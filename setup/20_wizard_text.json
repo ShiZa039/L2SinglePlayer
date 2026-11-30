@@ -89,7 +89,11 @@
     "mem_now": "Память игрового сервера: {0} ГБ — по грубой оценке хватит примерно на {1} ботов.",
     "mem_guide": "Как считать память. Оценка по двум прогонам (на 4 ГБ 138 ботов работали, 231 — уже нет): около 1,5 ГБ уходит на мир и геодату, дальше примерно 60 ботов на каждый гигабайт. 4 ГБ ≈ 150 ботов, 8 ГБ ≈ 390, 12 ГБ ≈ 630, 16 ГБ ≈ 870. Это не измерение: смотрите на свой прогон. Память берётся у компьютера по мере надобности; менять лимит можно только при остановленном сервере.",
     "play_oom": "В одном из последних запусков серверу не хватило памяти (OutOfMemoryError в логе ошибок): ботов было больше, чем вмещает лимит. Увеличьте память или создавайте меньше ботов.",
-    "a_mem": "Память: {0} ГБ"
+    "a_mem": "Память: {0} ГБ",
+    "build_git": "На этом компьютере не установлен Git — им скачивается ядро сервера. Скачайте Git for Windows с git-scm.com/download/win, установите с настройками по умолчанию и нажмите «Обновить».",
+    "build_path": "Папка проекта лежит в неподходящем месте: «{0}». В пути не должно быть пробелов и русских букв, и это не должна быть папка Program Files. Закройте мастер, перенесите всю папку, например в C:\\L2SinglePlayer, и запустите мастер оттуда.",
+    "h_nogit": "Подсказка: на компьютере нет Git. Установите Git for Windows (git-scm.com/download/win) и запустите шаг снова.",
+    "h_path": "Подсказка: папка проекта лежит в пути с пробелами, русскими буквами или в Program Files. Перенесите её в простой путь, например C:\\L2SinglePlayer."
   },
   "en": {
     "title": "L2SinglePlayer - setup wizard",
@@ -181,6 +185,10 @@
     "mem_now": "Game server memory: {0} GB - by a rough guide enough for about {1} bots.",
     "mem_guide": "How to count the memory. An estimate from two runs (138 bots worked on 4 GB, 231 did not): about 1.5 GB goes to the world and geodata, then roughly 60 bots a gigabyte. 4 GB ~ 150 bots, 8 GB ~ 390, 12 GB ~ 630, 16 GB ~ 870. Not a measurement: watch your own run. The memory is taken from the PC as it is needed; the limit can be changed only while the server is stopped.",
     "play_oom": "In one of the last runs the server ran out of memory (OutOfMemoryError in the error log): there were more bots than the limit holds. Give it more memory or create fewer bots.",
-    "a_mem": "Memory: {0} GB"
+    "a_mem": "Memory: {0} GB",
+    "build_git": "Git is not installed on this PC - the server core is downloaded with it. Get Git for Windows from git-scm.com/download/win, install it with the default options and press Refresh.",
+    "build_path": "The project folder is in a wrong place: '{0}'. The path must have no spaces and no non-English letters, and must not be inside Program Files. Close the wizard, move the whole folder, for example to C:\\L2SinglePlayer, and start the wizard from there.",
+    "h_nogit": "Hint: there is no Git on this PC. Install Git for Windows (git-scm.com/download/win) and run the step again.",
+    "h_path": "Hint: the project folder is in a path with spaces, non-English letters or inside Program Files. Move it to a plain path, for example C:\\L2SinglePlayer."
   }
 }

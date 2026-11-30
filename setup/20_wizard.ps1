@@ -53,6 +53,9 @@ function Get-L2State {
   $st.Jdk = [bool](Get-ChildItem $tools -Directory -Filter 'jdk-27*' -ErrorAction SilentlyContinue | Select-Object -First 1)
   $st.Ant = [bool](Get-ChildItem $tools -Directory -Filter 'apache-ant-*' -ErrorAction SilentlyContinue | Select-Object -First 1)
   $st.Zip = Test-Path (Join-Path $Root 'L2J_Mobius\build\L2J_Mobius_CT_0_Interlude.zip')
+  # What stops step 1 (setup\01_setup checks the same): no git, a path with spaces / non-English letters, Program Files.
+  $st.Git = [bool](Get-Command git -ErrorAction SilentlyContinue)
+  $st.PathBad = [bool](($Root -match '\s') -or ($Root -match '[^\x00-\x7F]') -or ($Root -match '(?i)\\Program Files'))
   $st.Server = Test-Path (Join-Path $Root 'server\game\config')
   $st.Db = @(Get-L2MariaDb)
   $st.DbRec = $st.Db | Where-Object { $_.Recommended } | Select-Object -First 1
@@ -108,8 +111,10 @@ function Get-L2Steps($st) {
     if (-not $st.Jdk) { $miss += 'JDK 27' }
     if (-not $st.Ant) { $miss += 'Apache Ant' }
     if (-not $st.Zip) { $miss += 'L2J Mobius (build)' }
-    $lines += (T 'build_miss' ($miss -join ', ')); $lines += (T 'build_need')
-    $acts += (New-L2Action (T 'a_build') (Join-Path $Setup '01_setup.bat') '' 'run')
+    $lines += (T 'build_miss' ($miss -join ', '))
+    if ($st.PathBad) { $status = 'blocked'; $lines += (T 'build_path' $Root) }
+    if (-not $st.Git) { $status = 'blocked'; $lines += (T 'build_git') }
+    if ($status -eq 'ready') { $lines += (T 'build_need'); $acts += (New-L2Action (T 'a_build') (Join-Path $Setup '01_setup.bat') '' 'run') }
   }
   $steps += (New-L2Step 'build' $status $lines $acts '01_setup.log')
 
@@ -211,6 +216,8 @@ function Get-L2LogView($logName) {
   $hints = @()
   if ($content -match 'SETUP \d+\w*(?: UNDO)? FAILED: ([^\r\n]+)') { $hints += (T 'h_failed' $Matches[1]) }
   elseif ($content -match 'SETUP \d+\w*(?: UNDO)? FINISHED') { $hints += (T 'h_finished') }
+  if ($content -match "Git is not installed|'git' is not recognized") { $hints += (T 'h_nogit') }
+  if ($content -match 'has a space in its path|non-English letters in its path|inside Program Files') { $hints += (T 'h_path') }
   if ($content -match 'mysql\.exe not found') { $hints += (T 'h_db_notfound') }
   if ($content -match 'Root login failed|Could not log in as root') { $hints += (T 'h_root') }
   if ($content -match 'Server is running') { $hints += (T 'h_running') }
