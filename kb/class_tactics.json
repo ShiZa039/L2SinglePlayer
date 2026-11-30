@@ -1,0 +1,2661 @@
+{
+ "_comment": "Core 19.11c (user 19.11 quiz): the class play from the Interlude guides (claude/combat_guides_2026-11-19.md). Written by kb\\tools\\gen_class_tactics.py, hand edits need no build (//aibot reload). Every list is ordered by preference; a skill is only tried when its landing / hit chance on that target by the core's formula is 5 %+ (control: 1-3 tries a fight).",
+ "pvpOnly": [
+  1394
+ ],
+ "classes": {
+  "0": {
+   "name": "Human Fighter",
+   "focus": 3
+  },
+  "1": {
+   "name": "Warrior",
+   "focus": 5,
+   "control": [
+    100
+   ],
+   "openers": {
+    "any": []
+   }
+  },
+  "2": {
+   "name": "Gladiator",
+   "focus": 5,
+   "control": [
+    260,
+    100
+   ],
+   "emergency": [
+    [
+     287,
+     60,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     261,
+     5
+    ],
+    "archer": [
+     6,
+     260
+    ],
+    "mage": [
+     6,
+     260
+    ]
+   }
+  },
+  "3": {
+   "name": "Warlord",
+   "focus": 5,
+   "control": [
+    452,
+    48
+   ],
+   "emergency": [
+    [
+     181,
+     15,
+     "any"
+    ],
+    [
+     287,
+     60,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     452
+    ]
+   }
+  },
+  "4": {
+   "name": "Human Knight",
+   "focus": 6,
+   "control": [
+    92
+   ],
+   "emergency": [
+    [
+     110,
+     25,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     92
+    ]
+   }
+  },
+  "5": {
+   "name": "Paladin",
+   "focus": 6,
+   "heals": [
+    262
+   ],
+   "control": [
+    92,
+    403,
+    404
+   ],
+   "emergency": [
+    [
+     110,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     92,
+     403
+    ],
+    "archer": [
+     403,
+     92
+    ],
+    "mage": [
+     403,
+     92
+    ]
+   }
+  },
+  "6": {
+   "name": "Dark Avenger",
+   "focus": 6,
+   "control": [
+    127,
+    92,
+    65,
+    403
+   ],
+   "emergency": [
+    [
+     110,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     127,
+     92,
+     70
+    ],
+    "dagger": [
+     127,
+     92
+    ],
+    "archer": [
+     127,
+     92
+    ],
+    "mage": [
+     127,
+     92
+    ],
+    "melee": [
+     127,
+     92,
+     70
+    ]
+   }
+  },
+  "7": {
+   "name": "Rogue",
+   "focus": 3,
+   "emergency": [
+    [
+     111,
+     50,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     96
+    ]
+   }
+  },
+  "8": {
+   "name": "Treasure Hunter",
+   "focus": 3,
+   "detarget": [
+    11,
+    12,
+    106
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     96
+    ],
+    "archer": [
+     96,
+     412
+    ],
+    "melee": [
+     412,
+     96
+    ],
+    "tank": [
+     96,
+     412
+    ],
+    "mage": [
+     96
+    ]
+   }
+  },
+  "9": {
+   "name": "Hawkeye",
+   "focus": 3,
+   "control": [
+    101
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     101,
+     19
+    ]
+   }
+  },
+  "10": {
+   "name": "Human Mystic",
+   "focus": 3
+  },
+  "11": {
+   "name": "Human Wizard",
+   "focus": 3,
+   "control": [
+    1069,
+    1160
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "melee": [
+     1160
+    ],
+    "any": []
+   }
+  },
+  "12": {
+   "name": "Sorcerer",
+   "focus": 3,
+   "control": [
+    1069,
+    1160,
+    1169,
+    1056
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "melee": [
+     1160,
+     1083
+    ],
+    "any": [
+     1083
+    ],
+    "dagger": [
+     1160,
+     1083
+    ],
+    "tank": [
+     1160,
+     1083
+    ],
+    "archer": [
+     1083
+    ],
+    "mage": [
+     1069,
+     1083
+    ],
+    "summoner": [
+     1083
+    ],
+    "healer": [
+     1069,
+     1083
+    ]
+   }
+  },
+  "13": {
+   "name": "Necromancer",
+   "focus": 3,
+   "control": [
+    1064,
+    1170,
+    1069,
+    1169,
+    1298
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "melee": [
+     1298,
+     1263,
+     1170
+    ],
+    "any": [
+     1263,
+     1064,
+     1170
+    ],
+    "dagger": [
+     1069,
+     1263,
+     1170
+    ],
+    "tank": [
+     1069,
+     1263,
+     1170
+    ],
+    "archer": [
+     1069,
+     1263,
+     1170
+    ],
+    "mage": [
+     1263,
+     1064,
+     1170
+    ],
+    "summoner": [
+     1169,
+     1263,
+     1064
+    ],
+    "healer": [
+     1263,
+     1064,
+     1170,
+     1269
+    ]
+   }
+  },
+  "14": {
+   "name": "Warlock",
+   "focus": 3,
+   "control": [
+    1069,
+    1160
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "melee": [
+     1160,
+     1069
+    ],
+    "any": [
+     1386,
+     1380
+    ],
+    "dagger": [
+     1069,
+     1160
+    ]
+   }
+  },
+  "15": {
+   "name": "Cleric",
+   "focus": 1,
+   "heals": [
+    1015,
+    1011
+   ],
+   "control": [
+    1069,
+    1201
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1069,
+     1201
+    ]
+   }
+  },
+  "16": {
+   "name": "Bishop",
+   "focus": 0,
+   "heals": [
+    1218,
+    1015,
+    1401,
+    1217,
+    1011
+   ],
+   "lastHeal": [
+    1271
+   ],
+   "control": [
+    1394,
+    1398,
+    1395,
+    1069,
+    1396
+   ],
+   "addControl": [
+    1069
+   ],
+   "emergency": [
+    [
+     1418,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     1394,
+     1398
+    ],
+    "dagger": [
+     1394,
+     1398
+    ],
+    "melee": [
+     1394,
+     1398
+    ],
+    "tank": [
+     1398,
+     1394
+    ],
+    "archer": [
+     1394,
+     1398
+    ],
+    "mage": [
+     1394,
+     1398,
+     1396
+    ],
+    "summoner": [
+     1395,
+     1394,
+     1398
+    ],
+    "healer": [
+     1069,
+     1398,
+     1396
+    ]
+   }
+  },
+  "17": {
+   "name": "Prophet",
+   "focus": 4,
+   "heals": [
+    1015,
+    1011
+   ],
+   "control": [
+    1201,
+    1398,
+    1395,
+    1272
+   ],
+   "addControl": [
+    1201
+   ],
+   "openers": {
+    "any": [
+     1201,
+     1398
+    ],
+    "dagger": [
+     1201,
+     1398
+    ],
+    "melee": [
+     1201,
+     1398
+    ],
+    "tank": [
+     1398,
+     1201
+    ],
+    "archer": [
+     1201
+    ],
+    "mage": [
+     1398,
+     1201
+    ],
+    "summoner": [
+     1395,
+     1201
+    ],
+    "healer": [
+     1398,
+     1201
+    ]
+   }
+  },
+  "18": {
+   "name": "Elven Fighter",
+   "focus": 3
+  },
+  "19": {
+   "name": "Elven Knight",
+   "focus": 6,
+   "control": [
+    102
+   ],
+   "openers": {
+    "any": [
+     102
+    ]
+   }
+  },
+  "20": {
+   "name": "Temple Knight",
+   "focus": 6,
+   "control": [
+    102,
+    402
+   ],
+   "emergency": [
+    [
+     110,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     102,
+     402
+    ],
+    "archer": [
+     102,
+     402
+    ]
+   }
+  },
+  "21": {
+   "name": "Sword Singer",
+   "focus": 4,
+   "control": [
+    402,
+    102,
+    407
+   ],
+   "emergency": [
+    [
+     110,
+     25,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     402,
+     102
+    ],
+    "archer": [
+     102,
+     402
+    ],
+    "mage": [
+     402,
+     407
+    ]
+   }
+  },
+  "22": {
+   "name": "Elven Scout",
+   "focus": 3,
+   "emergency": [
+    [
+     111,
+     50,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     102,
+     96
+    ]
+   }
+  },
+  "23": {
+   "name": "Plains Walker",
+   "focus": 3,
+   "detarget": [
+    12
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     102,
+     96
+    ],
+    "archer": [
+     102,
+     412,
+     96
+    ],
+    "melee": [
+     102,
+     412
+    ]
+   }
+  },
+  "24": {
+   "name": "Silver Ranger",
+   "focus": 3,
+   "control": [
+    102,
+    101
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     101,
+     19
+    ],
+    "melee": [
+     102,
+     101
+    ],
+    "dagger": [
+     101,
+     102
+    ]
+   }
+  },
+  "25": {
+   "name": "Elven Mystic",
+   "focus": 3
+  },
+  "26": {
+   "name": "Elven Wizard",
+   "focus": 3,
+   "control": [
+    1069
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": []
+   }
+  },
+  "27": {
+   "name": "Spellsinger",
+   "focus": 3,
+   "control": [
+    1236,
+    1069,
+    1169,
+    1056
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1071
+    ],
+    "dagger": [
+     1236,
+     1071
+    ],
+    "melee": [
+     1236,
+     1071
+    ],
+    "tank": [
+     1236,
+     1071
+    ],
+    "archer": [
+     1071
+    ],
+    "mage": [
+     1069,
+     1071
+    ],
+    "summoner": [
+     1071
+    ],
+    "healer": [
+     1069,
+     1071
+    ]
+   }
+  },
+  "28": {
+   "name": "Elemental Summoner",
+   "focus": 3,
+   "control": [
+    1069,
+    1206
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1223,
+     1380
+    ],
+    "melee": [
+     1206,
+     1069
+    ],
+    "dagger": [
+     1069,
+     1206
+    ]
+   }
+  },
+  "29": {
+   "name": "Elven Oracle",
+   "focus": 1,
+   "heals": [
+    1015,
+    1011
+   ],
+   "control": [
+    1069,
+    1201
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1069,
+     1201
+    ]
+   }
+  },
+  "30": {
+   "name": "Elven Elder",
+   "focus": 1,
+   "heals": [
+    1015,
+    1401,
+    1217,
+    1011
+   ],
+   "control": [
+    1394,
+    1398,
+    1395,
+    1069,
+    1206
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1394,
+     1398
+    ],
+    "dagger": [
+     1394,
+     1398,
+     1206
+    ],
+    "melee": [
+     1394,
+     1206,
+     1398
+    ],
+    "tank": [
+     1398,
+     1394
+    ],
+    "archer": [
+     1394,
+     1206
+    ],
+    "mage": [
+     1394,
+     1398
+    ],
+    "summoner": [
+     1395,
+     1394
+    ],
+    "healer": [
+     1069,
+     1398
+    ]
+   }
+  },
+  "31": {
+   "name": "Dark Fighter",
+   "focus": 3
+  },
+  "32": {
+   "name": "Palus Knight",
+   "focus": 6,
+   "control": [],
+   "openers": {
+    "any": []
+   }
+  },
+  "33": {
+   "name": "Shillien Knight",
+   "focus": 6,
+   "control": [
+    105,
+    279,
+    122,
+    115
+   ],
+   "emergency": [
+    [
+     110,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     122,
+     105,
+     115
+    ],
+    "archer": [
+     105,
+     279
+    ],
+    "mage": [
+     279,
+     105
+    ]
+   }
+  },
+  "34": {
+   "name": "Bladedancer",
+   "focus": 4,
+   "control": [
+    402,
+    105,
+    122,
+    115
+   ],
+   "emergency": [
+    [
+     110,
+     25,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     105,
+     122,
+     115
+    ],
+    "archer": [
+     105,
+     402
+    ],
+    "mage": [
+     105,
+     122
+    ],
+    "tank": [
+     122,
+     115
+    ]
+   }
+  },
+  "35": {
+   "name": "Assassin",
+   "focus": 3,
+   "emergency": [
+    [
+     111,
+     50,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     96,
+     129
+    ]
+   }
+  },
+  "36": {
+   "name": "Abyss Walker",
+   "focus": 3,
+   "detarget": [
+    11,
+    106
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     122,
+     96
+    ],
+    "archer": [
+     105,
+     412,
+     96
+    ],
+    "melee": [
+     122,
+     115,
+     412
+    ],
+    "tank": [
+     122,
+     115,
+     96
+    ],
+    "mage": [
+     105,
+     122
+    ]
+   }
+  },
+  "37": {
+   "name": "Phantom Ranger",
+   "focus": 3,
+   "control": [
+    105,
+    101,
+    122,
+    115
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     101,
+     122,
+     19
+    ],
+    "melee": [
+     105,
+     101,
+     115
+    ],
+    "dagger": [
+     101,
+     105
+    ],
+    "tank": [
+     122,
+     101
+    ]
+   }
+  },
+  "38": {
+   "name": "Dark Mystic",
+   "focus": 3
+  },
+  "39": {
+   "name": "Dark Wizard",
+   "focus": 3,
+   "control": [
+    1069
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": []
+   }
+  },
+  "40": {
+   "name": "Spellhowler",
+   "focus": 3,
+   "control": [
+    1064,
+    1069,
+    1169,
+    1160
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1074
+    ],
+    "dagger": [
+     1160,
+     1074
+    ],
+    "melee": [
+     1160,
+     1074
+    ],
+    "tank": [
+     1160,
+     1074
+    ],
+    "archer": [
+     1074
+    ],
+    "mage": [
+     1064,
+     1074
+    ],
+    "summoner": [
+     1074
+    ],
+    "healer": [
+     1064,
+     1074
+    ]
+   }
+  },
+  "41": {
+   "name": "Phantom Summoner",
+   "focus": 3,
+   "control": [
+    1069,
+    1160,
+    1206
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1224,
+     1380
+    ],
+    "melee": [
+     1160,
+     1069
+    ],
+    "dagger": [
+     1069,
+     1160
+    ]
+   }
+  },
+  "42": {
+   "name": "Shillien Oracle",
+   "focus": 1,
+   "heals": [
+    1015,
+    1011
+   ],
+   "control": [
+    1201,
+    1069,
+    1206
+   ],
+   "addControl": [
+    1069,
+    1201
+   ],
+   "openers": {
+    "any": [
+     1201,
+     1206
+    ]
+   }
+  },
+  "43": {
+   "name": "Shillien Elder",
+   "focus": 1,
+   "heals": [
+    1015,
+    1217,
+    1011
+   ],
+   "control": [
+    1201,
+    1398,
+    1395,
+    1206
+   ],
+   "addControl": [
+    1201
+   ],
+   "openers": {
+    "any": [
+     1201,
+     1398
+    ],
+    "dagger": [
+     1201,
+     1206,
+     1398
+    ],
+    "melee": [
+     1201,
+     1206,
+     1398
+    ],
+    "tank": [
+     1398,
+     1201
+    ],
+    "archer": [
+     1206,
+     1201
+    ],
+    "mage": [
+     1398,
+     1201
+    ],
+    "summoner": [
+     1395,
+     1201
+    ],
+    "healer": [
+     1398,
+     1201
+    ]
+   }
+  },
+  "44": {
+   "name": "Orc Fighter",
+   "focus": 3
+  },
+  "45": {
+   "name": "Orc Raider",
+   "focus": 5,
+   "control": [
+    100
+   ],
+   "openers": {
+    "any": []
+   }
+  },
+  "46": {
+   "name": "Destroyer",
+   "focus": 5,
+   "control": [
+    260
+   ],
+   "emergency": [
+    [
+     287,
+     100,
+     "pvp"
+    ],
+    [
+     176,
+     60,
+     "any"
+    ],
+    [
+     139,
+     30,
+     "any"
+    ],
+    [
+     420,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     260,
+     315
+    ]
+   }
+  },
+  "47": {
+   "name": "Monk",
+   "focus": 5,
+   "control": [],
+   "openers": {
+    "any": []
+   }
+  },
+  "48": {
+   "name": "Tyrant",
+   "focus": 5,
+   "control": [
+    281,
+    95
+   ],
+   "openers": {
+    "any": [
+     281,
+     284
+    ],
+    "archer": [
+     95,
+     54
+    ],
+    "mage": [
+     54,
+     281
+    ]
+   }
+  },
+  "49": {
+   "name": "Orc Mystic",
+   "focus": 3
+  },
+  "50": {
+   "name": "Orc Shaman",
+   "focus": 4,
+   "control": [
+    1097,
+    1092,
+    1208
+   ],
+   "addControl": [
+    1097
+   ],
+   "openers": {
+    "any": [
+     1097,
+     1092
+    ]
+   }
+  },
+  "51": {
+   "name": "Overlord",
+   "focus": 2,
+   "control": [
+    1208,
+    1246,
+    1248,
+    1097,
+    260,
+    1092
+   ],
+   "seals": [
+    1208,
+    1246,
+    1104,
+    1248,
+    1099,
+    1247,
+    1210,
+    1108
+   ],
+   "addControl": [
+    1097
+   ],
+   "openers": {
+    "any": [
+     1104,
+     1245
+    ],
+    "melee": [
+     1208,
+     260,
+     1245
+    ],
+    "dagger": [
+     1208,
+     260
+    ],
+    "mage": [
+     1246,
+     1245
+    ],
+    "healer": [
+     1246,
+     1248
+    ]
+   }
+  },
+  "52": {
+   "name": "Warcryer",
+   "focus": 4,
+   "control": [
+    1097,
+    1092,
+    260
+   ],
+   "addControl": [
+    1097
+   ],
+   "openers": {
+    "any": [
+     1244,
+     1245
+    ],
+    "melee": [
+     1097,
+     1244,
+     1245
+    ],
+    "dagger": [
+     1097,
+     260
+    ],
+    "mage": [
+     1102,
+     1245
+    ]
+   }
+  },
+  "53": {
+   "name": "Dwarf Fighter",
+   "focus": 3
+  },
+  "54": {
+   "name": "Scavenger",
+   "focus": 5,
+   "control": [
+    100
+   ],
+   "openers": {
+    "any": [
+     100
+    ]
+   }
+  },
+  "55": {
+   "name": "Bounty Hunter",
+   "focus": 5,
+   "control": [
+    260
+   ],
+   "openers": {
+    "any": [
+     260
+    ]
+   }
+  },
+  "56": {
+   "name": "Artisan",
+   "focus": 5,
+   "control": [
+    100
+   ],
+   "openers": {
+    "any": [
+     100
+    ]
+   }
+  },
+  "57": {
+   "name": "Warsmith",
+   "focus": 5,
+   "control": [
+    260
+   ],
+   "openers": {
+    "any": [
+     260
+    ]
+   }
+  },
+  "88": {
+   "name": "Duelist",
+   "focus": 5,
+   "control": [
+    260,
+    100
+   ],
+   "emergency": [
+    [
+     287,
+     60,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     261,
+     5
+    ],
+    "archer": [
+     345,
+     6
+    ],
+    "mage": [
+     345,
+     6
+    ]
+   }
+  },
+  "89": {
+   "name": "Dreadnought",
+   "focus": 5,
+   "control": [
+    452,
+    48
+   ],
+   "emergency": [
+    [
+     181,
+     15,
+     "any"
+    ],
+    [
+     287,
+     60,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     452
+    ]
+   }
+  },
+  "90": {
+   "name": "Phoenix Knight",
+   "focus": 6,
+   "heals": [
+    262
+   ],
+   "control": [
+    92,
+    403,
+    404
+   ],
+   "emergency": [
+    [
+     110,
+     30,
+     "pvp"
+    ],
+    [
+     368,
+     40,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     92,
+     353,
+     403
+    ],
+    "archer": [
+     403,
+     92
+    ],
+    "mage": [
+     403,
+     92
+    ]
+   }
+  },
+  "91": {
+   "name": "Hell Knight",
+   "focus": 6,
+   "control": [
+    127,
+    92,
+    65,
+    403
+   ],
+   "emergency": [
+    [
+     110,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     127,
+     342,
+     92,
+     353
+    ],
+    "dagger": [
+     127,
+     92
+    ],
+    "archer": [
+     127,
+     92
+    ],
+    "mage": [
+     127,
+     92
+    ],
+    "melee": [
+     127,
+     92,
+     70
+    ]
+   }
+  },
+  "92": {
+   "name": "Sagittarius",
+   "focus": 3,
+   "control": [
+    354,
+    101
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     101,
+     19
+    ],
+    "melee": [
+     354,
+     101
+    ],
+    "dagger": [
+     354,
+     101
+    ]
+   }
+  },
+  "93": {
+   "name": "Adventurer",
+   "focus": 3,
+   "detarget": [
+    358,
+    11,
+    12,
+    106
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     96
+    ],
+    "archer": [
+     96,
+     412
+    ],
+    "melee": [
+     412,
+     96
+    ],
+    "tank": [
+     96,
+     412
+    ],
+    "mage": [
+     96
+    ]
+   }
+  },
+  "94": {
+   "name": "Archmage",
+   "focus": 3,
+   "control": [
+    1069,
+    1160,
+    1169,
+    1056
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "melee": [
+     1160,
+     1083,
+     1339
+    ],
+    "any": [
+     1083,
+     1339
+    ],
+    "dagger": [
+     1160,
+     1083,
+     1339
+    ],
+    "tank": [
+     1160,
+     1083
+    ],
+    "archer": [
+     1083
+    ],
+    "mage": [
+     1069,
+     1083,
+     1339
+    ],
+    "summoner": [
+     1083
+    ],
+    "healer": [
+     1069,
+     1083
+    ]
+   }
+  },
+  "95": {
+   "name": "Soultaker",
+   "focus": 3,
+   "control": [
+    1064,
+    1170,
+    1069,
+    1169,
+    1298
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "melee": [
+     1298,
+     1263,
+     1170
+    ],
+    "any": [
+     1263,
+     1064,
+     1337,
+     1170,
+     1343
+    ],
+    "dagger": [
+     1069,
+     1263,
+     1170
+    ],
+    "tank": [
+     1069,
+     1263,
+     1170
+    ],
+    "archer": [
+     1069,
+     1263,
+     1170
+    ],
+    "mage": [
+     1263,
+     1336,
+     1337,
+     1170,
+     1343
+    ],
+    "summoner": [
+     1169,
+     1263,
+     1064
+    ],
+    "healer": [
+     1263,
+     1336,
+     1337,
+     1170,
+     1343
+    ]
+   }
+  },
+  "96": {
+   "name": "Arcana Lord",
+   "focus": 3,
+   "control": [
+    1069,
+    1160
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "melee": [
+     1350,
+     1160
+    ],
+    "any": [
+     1350,
+     1351
+    ],
+    "dagger": [
+     1069,
+     1160
+    ],
+    "mage": [
+     1351,
+     1386
+    ]
+   }
+  },
+  "97": {
+   "name": "Cardinal",
+   "focus": 0,
+   "heals": [
+    1218,
+    1015,
+    1401,
+    1217,
+    1011
+   ],
+   "lastHeal": [
+    1271
+   ],
+   "control": [
+    1394,
+    1398,
+    1395,
+    1069,
+    1396,
+    1360
+   ],
+   "addControl": [
+    1069
+   ],
+   "emergency": [
+    [
+     1418,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     1394,
+     1398
+    ],
+    "dagger": [
+     1394,
+     1398
+    ],
+    "melee": [
+     1394,
+     1398
+    ],
+    "tank": [
+     1398,
+     1360,
+     1394
+    ],
+    "archer": [
+     1394,
+     1398
+    ],
+    "mage": [
+     1394,
+     1398,
+     1396
+    ],
+    "summoner": [
+     1395,
+     1394,
+     1398
+    ],
+    "healer": [
+     1069,
+     1398,
+     1396
+    ]
+   }
+  },
+  "98": {
+   "name": "Hierophant",
+   "focus": 4,
+   "heals": [
+    1015,
+    1011
+   ],
+   "control": [
+    1201,
+    1398,
+    1395,
+    1272
+   ],
+   "addControl": [
+    1201
+   ],
+   "openers": {
+    "any": [
+     1201,
+     1359,
+     1358,
+     1398
+    ],
+    "dagger": [
+     1201,
+     1398
+    ],
+    "melee": [
+     1201,
+     1398
+    ],
+    "tank": [
+     1398,
+     1201
+    ],
+    "archer": [
+     1201
+    ],
+    "mage": [
+     1398,
+     1201
+    ],
+    "summoner": [
+     1395,
+     1201
+    ],
+    "healer": [
+     1398,
+     1201
+    ]
+   }
+  },
+  "99": {
+   "name": "Eva's Templar",
+   "focus": 6,
+   "control": [
+    102,
+    402
+   ],
+   "emergency": [
+    [
+     110,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     102,
+     352,
+     402
+    ],
+    "archer": [
+     102,
+     402
+    ]
+   }
+  },
+  "100": {
+   "name": "Sword Muse",
+   "focus": 4,
+   "control": [
+    402,
+    102,
+    407
+   ],
+   "emergency": [
+    [
+     110,
+     25,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     402,
+     102
+    ],
+    "archer": [
+     102,
+     402
+    ],
+    "mage": [
+     402,
+     407
+    ],
+    "healer": [
+     437,
+     402
+    ]
+   }
+  },
+  "101": {
+   "name": "Wind Rider",
+   "focus": 3,
+   "detarget": [
+    358,
+    12
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     102,
+     96
+    ],
+    "archer": [
+     102,
+     412,
+     96
+    ],
+    "melee": [
+     102,
+     412
+    ]
+   }
+  },
+  "102": {
+   "name": "Moonlight Sentinel",
+   "focus": 3,
+   "control": [
+    102,
+    101
+   ],
+   "emergency": [
+    [
+     369,
+     50,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     101,
+     19
+    ],
+    "melee": [
+     354,
+     101
+    ],
+    "dagger": [
+     354,
+     101
+    ]
+   }
+  },
+  "103": {
+   "name": "Mystic Muse",
+   "focus": 3,
+   "control": [
+    1236,
+    1069,
+    1169,
+    1056
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1071,
+     1340
+    ],
+    "dagger": [
+     1236,
+     1071,
+     1340
+    ],
+    "melee": [
+     1236,
+     1071,
+     1340
+    ],
+    "tank": [
+     1236,
+     1071
+    ],
+    "archer": [
+     1071
+    ],
+    "mage": [
+     1069,
+     1071
+    ],
+    "summoner": [
+     1071
+    ],
+    "healer": [
+     1069,
+     1071
+    ]
+   }
+  },
+  "104": {
+   "name": "Elemental Master",
+   "focus": 3,
+   "control": [
+    1069
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1350,
+     1223
+    ],
+    "melee": [
+     1350,
+     1206
+    ]
+   }
+  },
+  "105": {
+   "name": "Eva's Saint",
+   "focus": 1,
+   "heals": [
+    1015,
+    1401,
+    1217,
+    1011
+   ],
+   "control": [
+    1394,
+    1398,
+    1395,
+    1069,
+    1206
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1394,
+     1359,
+     1398
+    ],
+    "dagger": [
+     1394,
+     1398,
+     1206
+    ],
+    "melee": [
+     1394,
+     1206,
+     1398
+    ],
+    "tank": [
+     1398,
+     1394
+    ],
+    "archer": [
+     1394,
+     1206
+    ],
+    "mage": [
+     1394,
+     1398
+    ],
+    "summoner": [
+     1395,
+     1394
+    ],
+    "healer": [
+     1069,
+     1398
+    ]
+   }
+  },
+  "106": {
+   "name": "Shillien Templar",
+   "focus": 6,
+   "control": [
+    105,
+    279,
+    122,
+    115
+   ],
+   "emergency": [
+    [
+     110,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     122,
+     342,
+     105,
+     352
+    ],
+    "archer": [
+     105,
+     279
+    ],
+    "mage": [
+     279,
+     105
+    ]
+   }
+  },
+  "107": {
+   "name": "Spectral Dancer",
+   "focus": 4,
+   "control": [
+    402,
+    105,
+    122,
+    115
+   ],
+   "emergency": [
+    [
+     110,
+     25,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     105,
+     122,
+     115
+    ],
+    "archer": [
+     105,
+     402
+    ],
+    "mage": [
+     105,
+     122
+    ],
+    "tank": [
+     122,
+     115
+    ]
+   }
+  },
+  "108": {
+   "name": "Ghost Hunter",
+   "focus": 3,
+   "detarget": [
+    358,
+    11,
+    106
+   ],
+   "emergency": [
+    [
+     111,
+     60,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     122,
+     96
+    ],
+    "archer": [
+     105,
+     412,
+     96
+    ],
+    "melee": [
+     122,
+     115,
+     412
+    ],
+    "tank": [
+     122,
+     115,
+     96
+    ],
+    "mage": [
+     105,
+     122
+    ]
+   }
+  },
+  "109": {
+   "name": "Ghost Sentinel",
+   "focus": 3,
+   "control": [
+    105,
+    101,
+    122,
+    115
+   ],
+   "emergency": [
+    [
+     369,
+     50,
+     "melee"
+    ]
+   ],
+   "openers": {
+    "any": [
+     101,
+     122,
+     19
+    ],
+    "melee": [
+     354,
+     105
+    ],
+    "dagger": [
+     354,
+     101
+    ],
+    "tank": [
+     122,
+     101
+    ]
+   }
+  },
+  "110": {
+   "name": "Storm Screamer",
+   "focus": 3,
+   "control": [
+    1064,
+    1069,
+    1169,
+    1160
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1074,
+     1341
+    ],
+    "dagger": [
+     1160,
+     1074
+    ],
+    "melee": [
+     1160,
+     1074
+    ],
+    "tank": [
+     1160,
+     1074
+    ],
+    "archer": [
+     1074
+    ],
+    "mage": [
+     1064,
+     1074,
+     1341
+    ],
+    "summoner": [
+     1341,
+     1074
+    ],
+    "healer": [
+     1064,
+     1074,
+     1341
+    ]
+   }
+  },
+  "111": {
+   "name": "Spectral Master",
+   "focus": 3,
+   "control": [
+    1069,
+    1160,
+    1206
+   ],
+   "addControl": [
+    1069
+   ],
+   "openers": {
+    "any": [
+     1351
+    ],
+    "melee": [
+     1160
+    ],
+    "dagger": [
+     1069,
+     1160
+    ],
+    "mage": [
+     1351
+    ]
+   }
+  },
+  "112": {
+   "name": "Shillien Saint",
+   "focus": 1,
+   "heals": [
+    1015,
+    1217,
+    1011
+   ],
+   "control": [
+    1201,
+    1398,
+    1395,
+    1206
+   ],
+   "addControl": [
+    1201
+   ],
+   "openers": {
+    "any": [
+     1201,
+     1358,
+     1398
+    ],
+    "dagger": [
+     1201,
+     1206,
+     1398
+    ],
+    "melee": [
+     1201,
+     1206,
+     1398
+    ],
+    "tank": [
+     1398,
+     1201
+    ],
+    "archer": [
+     1206,
+     1201
+    ],
+    "mage": [
+     1398,
+     1201
+    ],
+    "summoner": [
+     1395,
+     1201
+    ],
+    "healer": [
+     1398,
+     1201
+    ]
+   }
+  },
+  "113": {
+   "name": "Titan",
+   "focus": 5,
+   "control": [
+    260
+   ],
+   "emergency": [
+    [
+     287,
+     100,
+     "pvp"
+    ],
+    [
+     176,
+     60,
+     "any"
+    ],
+    [
+     139,
+     30,
+     "any"
+    ],
+    [
+     420,
+     30,
+     "pvp"
+    ]
+   ],
+   "openers": {
+    "any": [
+     362,
+     315
+    ]
+   }
+  },
+  "114": {
+   "name": "Grand Khavatari",
+   "focus": 5,
+   "control": [
+    281,
+    95
+   ],
+   "openers": {
+    "any": [
+     281,
+     284
+    ],
+    "archer": [
+     95,
+     54
+    ],
+    "mage": [
+     54,
+     281
+    ]
+   }
+  },
+  "115": {
+   "name": "Dominator",
+   "focus": 2,
+   "control": [
+    1208,
+    1246,
+    1248,
+    1097,
+    260,
+    1092
+   ],
+   "seals": [
+    1208,
+    1246,
+    1104,
+    1248,
+    1099,
+    1247,
+    1210,
+    1108,
+    1366,
+    1367
+   ],
+   "addControl": [
+    1097
+   ],
+   "openers": {
+    "any": [
+     1104,
+     1245
+    ],
+    "melee": [
+     1208,
+     260,
+     1245
+    ],
+    "dagger": [
+     1208,
+     260
+    ],
+    "mage": [
+     1246,
+     1245
+    ],
+    "healer": [
+     1246,
+     1248
+    ]
+   }
+  },
+  "116": {
+   "name": "Doom Cryer",
+   "focus": 4,
+   "control": [
+    1097,
+    1092,
+    260
+   ],
+   "addControl": [
+    1097
+   ],
+   "openers": {
+    "any": [
+     1244,
+     1245
+    ],
+    "melee": [
+     1097,
+     1244,
+     1245
+    ],
+    "dagger": [
+     1097,
+     260
+    ],
+    "mage": [
+     1102,
+     1245
+    ]
+   }
+  },
+  "117": {
+   "name": "Fortune Seeker",
+   "focus": 5,
+   "control": [
+    260
+   ],
+   "openers": {
+    "any": [
+     362,
+     260
+    ]
+   }
+  },
+  "118": {
+   "name": "Maestro",
+   "focus": 5,
+   "control": [
+    260
+   ],
+   "openers": {
+    "any": [
+     362,
+     260
+    ]
+   }
+  }
+ },
+ "names": {
+  "5": "Double Sonic Slash",
+  "6": "Sonic Blaster",
+  "11": "Trick",
+  "12": "Switch",
+  "19": "Double Shot",
+  "48": "Thunder Storm",
+  "54": "Force Blaster",
+  "65": "Horror",
+  "70": "Drain Health",
+  "92": "Shield Stun",
+  "95": "Cripple",
+  "96": "Bleed",
+  "100": "Stun Attack",
+  "101": "Stunning Shot",
+  "102": "Entangle",
+  "105": "Freezing Strike",
+  "106": "Veil",
+  "110": "Ultimate Defense",
+  "111": "Ultimate Evasion",
+  "115": "Power Break",
+  "122": "Hex",
+  "127": "Hamstring",
+  "129": "Poison",
+  "139": "Guts",
+  "176": "Frenzy",
+  "181": "Revival",
+  "260": "Hammer Crush",
+  "261": "Triple Sonic Slash",
+  "262": "Holy Blessing",
+  "279": "Lightning Strike",
+  "281": "Soul Breaker",
+  "284": "Hurricane Assault",
+  "287": "Lionheart",
+  "315": "Crush of Doom",
+  "342": "Touch of Death",
+  "345": "Sonic Rage",
+  "352": "Shield Bash",
+  "353": "Shield Slam",
+  "354": "Hamstring Shot",
+  "358": "Bluff",
+  "362": "Armor Crush",
+  "368": "Vengeance",
+  "369": "Evade Shot",
+  "402": "Arrest",
+  "403": "Shackle",
+  "404": "Mass Shackling",
+  "407": "Psycho Symphony",
+  "412": "Sand Bomb",
+  "420": "Zealot",
+  "437": "Song of Silence",
+  "452": "Shock Stomp",
+  "1011": "Heal",
+  "1015": "Battle Heal",
+  "1056": "Cancellation",
+  "1064": "Silence",
+  "1069": "Sleep",
+  "1071": "Surrender To Water",
+  "1074": "Surrender To Wind",
+  "1083": "Surrender To Fire",
+  "1092": "Fear",
+  "1097": "Dreaming Spirit",
+  "1099": "Seal of Slow",
+  "1102": "Aura Sink",
+  "1104": "Seal of Winter",
+  "1108": "Seal of Flame",
+  "1160": "Slow",
+  "1169": "Curse Fear",
+  "1170": "Anchor",
+  "1201": "Dryad Root",
+  "1206": "Wind Shackle",
+  "1208": "Seal of Binding",
+  "1210": "Seal of Gloom",
+  "1217": "Greater Heal",
+  "1218": "Greater Battle Heal",
+  "1223": "Surrender To Earth",
+  "1224": "Surrender To Poison",
+  "1236": "Frost Bolt",
+  "1244": "Freezing Flame",
+  "1245": "Steal Essence",
+  "1246": "Seal of Silence",
+  "1247": "Seal of Scourge",
+  "1248": "Seal of Suspension",
+  "1263": "Curse Gloom",
+  "1269": "Curse Disease",
+  "1271": "Benediction",
+  "1272": "Word of Fear",
+  "1298": "Mass Slow",
+  "1336": "Curse of Doom",
+  "1337": "Curse of Abyss",
+  "1339": "Fire Vortex",
+  "1340": "Ice Vortex",
+  "1341": "Wind Vortex",
+  "1343": "Dark Vortex",
+  "1350": "Warrior Bane",
+  "1351": "Mage Bane",
+  "1358": "Block Shield",
+  "1359": "Block Wind Walk",
+  "1360": "Mass Block Shield",
+  "1366": "Seal of Despair",
+  "1367": "Seal of Disease",
+  "1380": "Betray",
+  "1386": "Arcane Disruption",
+  "1394": "Trance",
+  "1395": "Erase",
+  "1396": "Magical Backfire",
+  "1398": "Mana Burn",
+  "1401": "Major Heal",
+  "1418": "Celestial Shield"
+ }
+}

@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L2 ИИ-боты: статус</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Forum&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a status review shown to other people, in the game's own frame
+   IDEA the Lineage 2 client itself: bronze-framed dark windows, gold captions, a quest journal
+   PICTURE a matrix of every bot system, each cell coloured by how proven it is; plus a live Alt+B window and a route map
+   COLOUR night-brown ground, parchment ink, gold captions; five status colours carry the meaning
+   TYPE Forum for captions + PT Sans for text; Tahoma inside the game-window mock-up
+   LAYOUT sticky nav of seven views; overview = title, status bar, matrix with detail beside it; phone stacks everything */
+:root{color-scheme:dark;--bg:#13110d;--bg2:#1b1712;--bg3:#241f17;--edge:#3f382c;--edge2:#7a6a4d;--ink:#ece3cd;--dim:#ab9f86;--gold:#e7c873;--ok:#66c86f;--part:#58b8c6;--wait:#e6a63d;--bug:#ec6a55;--plan:#9a9384}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "PT Sans",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Forum,"PT Serif",Georgia,serif;font-weight:400;line-height:1.08;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,50px);color:var(--gold)}
+h2{font-size:clamp(30px,3.4vw,42px);color:var(--gold)}
+h3{font-size:22px;color:var(--ink)}
+p{margin:0}
+a{color:var(--gold)}
+.band{padding:clamp(24px,3.4vw,48px) max(4vw,16px)}
+.w{max-width:1240px;margin:0 auto}
+.sub{color:var(--dim);max-width:72ch;margin-top:12px}
+.s-ok{--c:var(--ok)}.s-part{--c:var(--part)}.s-wait{--c:var(--wait)}.s-bug{--c:var(--bug)}.s-plan{--c:var(--plan)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c);flex:none;vertical-align:1px}
+.tag{display:inline-block;font-size:13px;line-height:20px;padding:0 8px;border-radius:10px;border:1px solid color-mix(in srgb,var(--c) 60%,transparent);color:var(--c);white-space:nowrap}
+.b{min-height:44px;padding:0 16px;border:1px solid #0b0a08;border-radius:3px;background:linear-gradient(#57513f,#37322a 55%,#2a2620);box-shadow:inset 1px 1px 0 #7a7360,inset -1px -1px 0 #1d1a15;color:#f3ecd8;font:15px "PT Sans",Arial,sans-serif;cursor:pointer}
+.b:hover{background:linear-gradient(#6b6450,#443e33 55%,#332e26)}
+.b:focus-visible,.chip:focus-visible,.tabs a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.b[aria-pressed=true]{background:linear-gradient(#6d5d30,#4a3f1d);color:#ffe9a8;box-shadow:inset 1px 1px 0 #9b8a52,inset -1px -1px 0 #2a2410}
+/* nav */
+.nav{position:sticky;top:0;z-index:20;background:linear-gradient(#2a2419,#19150f);border-bottom:1px solid #000;box-shadow:0 1px 0 var(--edge)}
+.navin{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:6px max(4vw,16px)}
+.brand{font-family:Forum,serif;color:var(--gold);font-size:21px;flex:none}
+.tabs{display:flex;gap:4px;overflow-x:auto;flex:1;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs a{flex:none;min-height:44px;display:flex;align-items:center;padding:0 13px;color:var(--dim);text-decoration:none;border:1px solid transparent;border-radius:3px;font-size:15px}
+.tabs a:hover{color:var(--ink);border-color:var(--edge)}
+.tabs a[aria-current=page]{color:#fff3cf;background:linear-gradient(#5a4c2c,#3a311c);border-color:#8a7647}
+.pn{display:flex;align-items:center;gap:6px;flex:none;color:var(--dim);font-size:14px}
+.pn .b{width:44px;padding:0}
+@media(max-width:760px){.brand,.pn span{display:none}}
+.view{display:none}.view.on{display:block}
+/* overview */
+.head{background:radial-gradient(ellipse at 20% 0%,#2c2416,transparent 60%),var(--bg)}
+.sbar{display:flex;height:20px;margin-top:26px;border:1px solid #000;box-shadow:0 0 0 1px var(--edge)}
+.sbar i{background:var(--c)}
+.slab{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:14px 20px;margin-top:14px}
+.sl{text-decoration:none;color:var(--ink);display:grid;gap:2px;padding:4px 0}
+.sl b{font:400 clamp(34px,4vw,46px)/1 Forum,serif;color:var(--c)}
+.sl span{font-weight:700}
+.sl small{color:var(--dim);font-size:13px;line-height:1.35}
+.sl:hover span{text-decoration:underline}
+.mat{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:28px;align-items:start}
+.mrow{display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 16px;padding:14px 0;border-top:1px solid var(--edge)}
+.mrow h3{font-size:21px;color:var(--gold);padding-top:6px}
+.cells{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 11px;border:1px solid color-mix(in srgb,var(--c) 42%,transparent);background:color-mix(in srgb,var(--c) 13%,var(--bg2));color:var(--ink);border-radius:3px;font:14px/1.25 "PT Sans",Arial,sans-serif;text-align:left;cursor:pointer}
+.chip:hover{background:color-mix(in srgb,var(--c) 24%,var(--bg2))}
+.chip.sel{outline:2px solid var(--c);outline-offset:1px}
+.detail{position:sticky;top:80px;background:var(--bg2);border:1px solid var(--edge2);box-shadow:0 0 0 1px #000,0 12px 30px #0008;padding:18px 20px}
+.detail h3{margin:10px 0 8px;font-size:26px}
+.detail p{color:var(--ink)}
+.detail dl{margin:14px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:14px}
+.detail dt{color:var(--dim)}
+.detail dd{margin:0}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));border-top:1px solid var(--edge)}
+.fg{padding:16px 16px 6px 0}
+.fg b{display:block;font:400 clamp(30px,3.4vw,40px)/1.05 Forum,serif;color:var(--ink);white-space:nowrap}
+.fg span{color:var(--dim);font-size:14px;line-height:1.35;display:block;margin-top:4px}
+@media(max-width:980px){.mat{grid-template-columns:minmax(0,1fr)}.detail{position:static}}
+@media(max-width:640px){.mrow{grid-template-columns:minmax(0,1fr)}}
+/* list */
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:20px}
+.ctl select,.ctl input{min-height:44px;font:16px "PT Sans",Arial,sans-serif;background:#0e0c09;color:var(--ink);border:1px solid var(--edge2);border-radius:3px;padding:0 10px}
+.ctl input{flex:1 1 200px}
+.fchip{min-height:44px;padding:0 12px;display:inline-flex;align-items:center;gap:8px;border:1px solid color-mix(in srgb,var(--c) 50%,transparent);background:transparent;color:var(--dim);border-radius:22px;font:15px "PT Sans",Arial,sans-serif;cursor:pointer}
+.fchip[aria-pressed=true]{background:color-mix(in srgb,var(--c) 20%,var(--bg2));color:var(--ink)}
+.lcount{color:var(--dim);font-size:14px;margin-left:auto}
+.grp{margin-top:30px}
+.grp h3{display:flex;align-items:center;gap:10px;font-size:28px;color:var(--c)}
+.grp h3 .n{font-family:"PT Sans";font-size:16px;color:var(--dim)}
+.gd{color:var(--dim);font-size:14px;margin:4px 0 6px}
+.li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) 12em;gap:4px 20px;padding:12px 0;border-top:1px solid var(--edge)}
+.lt{font-weight:700}
+.lt small{display:block;font-weight:400;color:var(--dim);font-size:13px}
+.le{color:#d9cfb7}
+.lg{display:flex;flex-direction:column;gap:5px;align-items:flex-start;font-size:13px;color:var(--dim)}
+.empty{color:var(--dim);padding:30px 0}
+@media(max-width:820px){.li{grid-template-columns:minmax(0,1fr)}}
+/* L2 window */
+.wscroll{overflow-x:auto;margin-top:18px;padding-bottom:6px}
+.wnd{min-width:640px;max-width:1000px;border:1px solid #5b5446;box-shadow:0 0 0 1px #000,0 14px 40px #000;background:#16140f;font:13px/1.35 Tahoma,Verdana,"Segoe UI",Arial,sans-serif;color:#d8d2c4;position:relative}
+.wt{height:30px;display:flex;align-items:center;gap:8px;padding:0 10px;background:linear-gradient(#3a352b,#24211b);border-bottom:1px solid #000;color:#cfc3a3;font-weight:bold}
+.wt .x{margin-left:auto;width:18px;height:18px;border:1px solid #6d6553;background:#2b271f;text-align:center;line-height:16px;font-weight:normal}
+.wtabs{display:flex;flex-wrap:wrap;gap:2px;padding:5px 10px 0;background:#1d1a15;border-bottom:1px solid #3a352b}
+.wtabs button{min-height:32px;padding:0 13px;background:#2a261f;border:1px solid #3d382d;border-bottom:none;color:#a59c85;font:13px Tahoma,Verdana,Arial,sans-serif;cursor:pointer}
+.wtabs button.on{background:#3b3528;color:#f0e3bd}
+.wtabs button .dot{width:7px;height:7px;margin-left:6px}
+.wb{min-height:420px;padding:10px 14px 14px;background:radial-gradient(ellipse at 50% 0%,rgba(80,70,50,.18),transparent 60%),linear-gradient(#191714,#12110f)}
+table.t{width:100%;border-collapse:collapse}
+table.t td{padding:5px 6px;vertical-align:middle}
+.hd td{background:#2c2a26;color:#cbbf9f}
+.r0{background:#141312}.r1{background:#1b1a18}
+tr.pick{cursor:pointer}tr.pick:hover td{background:#2a2518}
+tr.sel td{background:#2e2a14}
+.lv{color:#e3c46e}.dm{color:#8c877c}.gr{color:#7fdc6a}.rd{color:#ff8a7a}.bl{color:#8fc0ff}
+.lb{display:inline-block;min-height:24px;padding:0 9px;line-height:22px;color:#f2eee4;font-size:12.5px;cursor:pointer;white-space:nowrap;background:linear-gradient(#5a5852,#3a3935 55%,#2d2c29);border:1px solid #121110;box-shadow:inset 1px 1px 0 #77746c,inset -1px -1px 0 #24231f;font-family:Tahoma,Arial,sans-serif}
+.lb:hover{background:linear-gradient(#706d65,#4a4842 55%,#383632)}
+.lb.on{background:linear-gradient(#6d5f33,#4a3f1d);color:#ffe9a8}
+.g{display:inline-block;min-width:19px;padding:0 3px;margin-right:5px;font:bold 11px/15px Tahoma,Arial;text-align:center;border:1px solid #000;color:#000}
+.gNG{background:#9a9a9a}.gD{background:#6fa7e0}.gC{background:#7ccf6a}.gB{background:#e0c35a}.gA{background:#e48f4a}.gS{background:#d46ad4}
+.inv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.slot{display:flex;align-items:center;gap:8px;padding:5px 6px;border-bottom:1px solid #26231d;cursor:pointer}
+.slot:hover{background:#2a2518}
+.ic{width:32px;height:32px;flex:none;border:1px solid #000;display:grid;place-items:center;font:bold 11px Tahoma;color:#fff;text-shadow:0 1px 0 #000;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.bag{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.secl{margin:12px 0 6px;padding:4px 7px;background:#2c2a26;color:#e3c46e}
+.bio p{margin:0 0 8px}
+.bio .old{color:#6f6a5e}
+.bio .new{color:#ffe08a}
+.wmsg{position:absolute;left:50%;top:84px;transform:translateX(-50%);padding:6px 16px;color:#ffe9a8;font-size:15px;text-shadow:0 0 4px #000,0 0 2px #000;pointer-events:none;transition:opacity .5s;opacity:0;white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis}
+.tabst{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-top:18px;padding:12px 14px;background:var(--bg2);border:1px solid var(--edge)}
+.log{margin-top:10px;background:#0d0c0a;border:1px solid #3a352b;padding:8px;height:130px;overflow:auto;font:12.5px/1.45 Consolas,monospace;color:#b9b19c}
+/* map */
+.mapg{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;margin-top:18px;align-items:start}
+.tools,.lays{display:flex;flex-wrap:wrap;gap:6px}
+.lays{margin-top:8px}
+.lay{min-height:40px;padding:0 11px;border-radius:20px;border:1px solid var(--edge2);background:transparent;color:var(--dim);font:14px "PT Sans",Arial,sans-serif;cursor:pointer}
+.lay[aria-pressed=true]{background:#2c2618;color:var(--ink)}
+.fig{position:relative;aspect-ratio:5/3;margin-top:12px;border:1px solid #5b5446;box-shadow:0 0 0 1px #000}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.fig svg text{font:17px "PT Sans",Arial,sans-serif;fill:#efe6cf;paint-order:stroke;stroke:#11150c;stroke-width:4px}
+.minfo{background:var(--bg2);border:1px solid var(--edge2);padding:16px 18px;font-size:15px}
+.minfo h3{font-size:22px;margin-bottom:6px;color:var(--gold)}
+.minfo ul{margin:8px 0 0;padding-left:18px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:14px;color:var(--dim)}
+.legend i{display:inline-block;width:22px;height:4px;vertical-align:4px;margin-right:6px}
+@media(max-width:980px){.mapg{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.fig svg text{display:none}}
+/* quests, runs */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;margin-top:22px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.bars{display:grid;gap:12px}
+.br{display:grid;grid-template-columns:7.5em minmax(0,1fr) max-content;gap:12px;align-items:center}
+.br .lab{font-size:15px}
+.br .lab small{display:block;color:var(--dim);font-size:13px}
+.trk{display:flex;height:24px;background:#0d0c09;border:1px solid var(--edge)}
+.trk i{display:block;height:100%}
+.br .val{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px}
+.cap{color:var(--dim);font-size:14px;margin-top:10px}
+.scroll{overflow-x:auto}
+table.d{width:100%;border-collapse:collapse;margin-top:16px;font-size:15px}
+table.d th{text-align:left;color:var(--dim);font-weight:400;font-size:14px;border-bottom:1px solid var(--edge2);padding:8px 10px 8px 0}
+table.d td{border-bottom:1px solid var(--edge);padding:10px 10px 10px 0;vertical-align:top}
+table.d td.num,table.d th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--edge)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--dim);white-space:normal}.stack td:empty{display:none}}
+/* roadmap */
+.route{position:relative;padding-left:34px;margin-top:14px}
+.route::before{content:"";position:absolute;left:11px;top:6px;bottom:6px;width:4px;background:linear-gradient(var(--ok),var(--ok) 50%,var(--plan))}
+.stn{position:relative;padding:8px 0 14px}
+.stn::before{content:"";position:absolute;left:-30px;top:13px;width:14px;height:14px;border-radius:50%;background:var(--c);border:2px solid #000;box-shadow:0 0 0 2px var(--bg)}
+.stn.cur::before{width:20px;height:20px;left:-33px;top:10px;box-shadow:0 0 0 3px color-mix(in srgb,var(--wait) 35%,transparent)}
+.stn .dt{color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums}
+.stn b{display:block;font-size:17px}
+.stn p{color:#d6ccb3;font-size:15px}
+.fut{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:18px;margin-top:16px}
+.fut div{border-top:2px solid var(--plan);padding-top:10px}
+.fut b{display:block;font-family:Forum,serif;font-size:22px;font-weight:400}
+.fut p{color:var(--dim);font-size:15px;margin-top:4px}
+.foot{color:var(--dim);font-size:14px;border-top:1px solid var(--edge)}
+@media(prefers-reduced-motion:reduce){.wmsg{transition:none}}
+</style>
+</head>
+<body>
+<nav class="nav" aria-label="Разделы">
+  <div class="navin">
+    <span class="brand">L2 ИИ-боты</span>
+    <div class="tabs" id="tabs"></div>
+    <div class="pn"><button class="b" id="prev" aria-label="Предыдущий раздел">←</button><span id="pos">1 / 7</span><button class="b" id="next" aria-label="Следующий раздел">→</button></div>
+  </div>
+</nav>
+
+<main>
+<!-- OVERVIEW -->
+<section class="view" data-v="overview">
+  <div class="band head"><div class="w">
+    <h1>Боты живут сами: прогоны подтвердили <span id="okN">0</span> <span id="okW">умений</span> из <span id="allN">0</span></h1>
+    <p class="sub">Lineage 2 Interlude, оффлайн-сервер, 100 ботов на ноутбуке и две локальные модели (Qwen3 4B и 8B). Сверено с docs/STATUS.md и логами сервера: после 20.11 изменений не было. Последний запуск — 20.11, 09:57–10:18, 100 ботов, сборка с Core 18.11–19.11b; Core 19.11c и 20.11 написаны, но ещё не собраны.</p>
+    <div class="sbar" id="sbar" role="img" aria-label="Пункты по статусам"></div>
+    <div class="slab" id="slab"></div>
+  </div></div>
+  <div class="band" style="padding-top:8px"><div class="w mat">
+    <div id="matrix"></div>
+    <aside class="detail" id="detail" aria-live="polite"></aside>
+  </div></div>
+  <div class="band" style="padding-top:0"><div class="w">
+    <h3 style="color:var(--gold);font-size:26px;margin-bottom:6px">Цифры последних прогонов</h3>
+    <div class="figs">
+      <div class="fg"><b>100</b><span>ботов одновременно, прогоны 16.11 и 18.11</span></div>
+      <div class="fg"><b>48 / ч</b><span>убийств на бота при 0,4 смерти в час, 1–37 ур. (16.11)</span></div>
+      <div class="fg"><b>344 / 18</b><span>квестов сдано / брошено за 1 ч 45 (16.11)</span></div>
+      <div class="fg"><b>434</b><span>сделки на Рынке и 73 обмена за 1 ч 42 (18.11)</span></div>
+      <div class="fg"><b>400</b><span>выученных дорог и 47 ловушек в общей памяти (18.11)</span></div>
+      <div class="fg"><b>0</b><span>ошибок Java; 421 запрос к модели, все 200 OK (18.11)</span></div>
+    </div>
+  </div></div>
+</section>
+
+<!-- LIST -->
+<section class="view" data-v="list">
+  <div class="band"><div class="w">
+    <h2>Что боты умеют железно, а что ещё нет</h2>
+    <p class="sub">Каждый пункт с доказательством из прогона или с тем, чего не хватает для проверки. «Железно» значит: в логе прогона есть цифры.</p>
+    <div class="ctl" id="fst"></div>
+    <div class="ctl">
+      <select id="farea" aria-label="Раздел"></select>
+      <input id="fq" type="search" placeholder="Поиск: пати, Рынок, РБ…" aria-label="Поиск">
+      <button class="b" id="copy">Скопировать список</button>
+      <span class="lcount" id="lcount"></span>
+    </div>
+    <div id="list"></div>
+  </div></div>
+</section>
+
+<!-- PANEL -->
+<section class="view" data-v="panel">
+  <div class="band"><div class="w">
+    <h2>Alt+B: ГМ-панель ботов</h2>
+    <p class="sub">Кликабельный макет окна в стиле клиента. Выберите бота в списке, вкладки покажут его. Точка на вкладке — её статус. Имена, классы и уровни Oros, Lorek и Belka взяты из логов 19.11, остальное — пример данных.</p>
+    <div class="tabst" id="tabst"></div>
+    <div class="wscroll"><div class="wnd" id="wnd">
+      <div class="wt">Community Board <span class="dm" style="font-weight:normal">· Alt+B (ГМ)</span><span class="x">x</span></div>
+      <div class="wtabs" id="wtabs"></div>
+      <div class="wb" id="wb"></div>
+      <div class="wmsg" id="wmsg"></div>
+    </div></div>
+  </div></div>
+</section>
+
+<!-- MAP -->
+<section class="view" data-v="map">
+  <div class="band"><div class="w">
+    <h2>Карта маршрутов в браузере</h2>
+    <p class="sub">Сервер сам поднимает страницу на 127.0.0.1:8787, команда //aibot map пишет адрес. Подложка — геодата сервера, правки применяются сразу, без перезапуска. Ниже схема для показа: местность выдумана, слои и инструменты — как в редакторе v1.</p>
+    <div class="mapg">
+      <div>
+        <div class="tools" id="mtools"></div>
+        <div class="lays" id="mlays"></div>
+        <div class="fig"><svg id="msvg" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Схема карты маршрутов"></svg></div>
+        <div class="legend" id="mleg"></div>
+      </div>
+      <aside class="minfo" id="minfo" aria-live="polite"></aside>
+    </div>
+  </div></div>
+</section>
+
+<!-- QUESTS -->
+<section class="view" data-v="quests">
+  <div class="band"><div class="w">
+    <h2>Почему боты бросают квесты: шесть причин, две закрыты</h2>
+    <p class="sub">На низких уровнях брошенных квестов стало в 6 раз меньше, чем 30.10. Застревают теперь квесты 55+ и квесты, чей скрипт план не понимает.</p>
+    <div class="two">
+      <div>
+        <h3>Сдано и брошено за прогон</h3>
+        <div class="bars" id="qbars" style="margin-top:14px"></div>
+        <p class="cap"><span class="dot s-ok"></span> сдано &nbsp; <span class="dot s-bug"></span> брошено. 18.11 (55–71 ур.): сдано 5, брошено 0, тайм-аутов 25.</p>
+      </div>
+      <div>
+        <h3>Чем 68 брошенных 07.11 отличались</h3>
+        <div class="bars" id="qwhy" style="margin-top:14px"></div>
+        <p class="cap">Прогон 07.11 вечер, 50 ботов с 1 ур., 2 ч.</p>
+      </div>
+    </div>
+    <div class="scroll"><table class="d stack" id="qtab"></table></div>
+  </div></div>
+</section>
+
+<!-- RUNS -->
+<section class="view" data-v="runs">
+  <div class="band"><div class="w">
+    <h2>С 30.10 по 16.11: убийств в час в 5 раз больше, смертей в 6 раз меньше</h2>
+    <p class="sub">Убийства и смерти в час на одного бота. Уровни в прогонах разные: на 55–71 мобы живут дольше, поэтому 18.11 показывает 27 убийств в час, и это нормально. Запуски 19.11 и 20.11 короткие (20.11 — 21 мин, драка кланов у Rune) и не разбирались, поэтому в таблице их нет.</p>
+    <div class="bars" id="rbars" style="margin-top:22px"></div>
+    <p class="cap"><span class="dot s-ok"></span> убийств в час (шкала до 50) &nbsp; <span class="dot s-bug"></span> смертей в час (шкала до 6)</p>
+    <div class="scroll"><table class="d stack" id="rtab"></table></div>
+  </div></div>
+</section>
+
+<!-- ROADMAP -->
+<section class="view" data-v="roadmap">
+  <div class="band"><div class="w">
+    <h2>Роадмап: сначала проверка того, что уже написано</h2>
+    <p class="sub">Принцип проекта: после каждого блока прогон без присмотра и разбор лога, каждая новая фича сначала проходит квиз. Порядок ниже взят из плана работ.</p>
+    <div class="two">
+      <div>
+        <h3>Пройдено за 3 недели</h3>
+        <div class="route" id="hist"></div>
+      </div>
+      <div>
+        <h3>Впереди, по порядку</h3>
+        <div class="route" id="nxt"></div>
+      </div>
+    </div>
+    <h3 style="margin-top:30px">Большие блоки, квизов по ним ещё не было</h3>
+    <div class="fut" id="fut"></div>
+  </div></div>
+</section>
+</main>
+
+<footer class="band foot"><div class="w">Источники: документы проекта «Lineage2 Interlude offline с ИИ ботами»: план работ, разборы прогонов 06.11, 07.11, 08.11, 15.11, 16.11, 18.11, спецификации кланов (18.11), боя и Семи Печатей (19.11), нагрузки моделей (20.11); docs/STATUS.md на ноутбуке (изменён 20.11 в 10:38) и логи сервера за 20.11 (java0.log, aibots/debug.log). Стрелки ← → листают разделы.</div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const plural=(n,a,b,c)=>{const m=n%10,h=n%100;return m==1&&h!=11?a:(m>=2&&m<=4&&(h<12||h>14))?b:c};
+
+const ST={ok:["Железно","подтверждено прогонами, есть цифры"],part:["Частично","работает, но проверено не всё"],wait:["Ждёт проверки","написано; сборки, прогона или игрока ещё не было"],bug:["Открытая проблема","видно в прогонах, решения пока нет"],plan:["В планах","ещё не делали"]};
+const SO=["ok","part","wait","bug","plan"];
+const AR={quest:"Развитие и квесты",move:"Дороги",fight:"Бой",eco:"Экономика и шмот",buff:"Бафы и сделки",party:"Пати",talk:"Речь и память",clan:"Кланы, РБ, осады",world:"Мир и события",tools:"Инструменты ГМа",llm:"Нейросети"};
+const ND={b:"нужна сборка 09",p:"нужен живой игрок",r:"нужен разбор прогона"};
+
+const F=[
+["quest","ok","Качаются сами с 1 уровня","16.11: 100 новых ботов, медиана 19 ур. за 1 ч 45. 18.11: медиана 61 → 64, рост у 78 из 100.","Прогоны 16.11, 18.11",""],
+["quest","ok","Берут и сдают стартовые квесты","16.11: выбрано 449, сдано 344, брошено 18. Стартовых квестов без дороги 0 из 106.","Прогон 16.11",""],
+["quest","ok","Квесты на заряды новичка","#257, #260, #265, #273, #293: за 2 ч сдано 44.","Прогон 07.11, вечер",""],
+["quest","ok","1-я профессия вовремя","16.11: профессия у 36 из 40 ботов, доросших до 20 ур.","Прогон 16.11",""],
+["quest","part","2-я профессия","В логах 15–19.11 есть Prophet 56, Overlord 52, Bishop 73, Elven Elder 75. Отдельного счёта по прогону нет.","Логи 15–19.11","r"],
+["quest","wait","Общий стоп-лист квестов","3 разных бота застряли на шаге за 6 ч → квест закрыт для всех на 24 ч; в логе видно, какой шаг чинить.","Core 18.11","r"],
+["quest","wait","Квесты на рецепты A и S","358, 617, 619, 623 добавлены в план; боты ещё не доросли до 63–80 ур.","Core 16.11d","r"],
+["quest","bug","Квесты 55+ почти не сдаются","18.11: 36 % времени на квестах, сдано 5. #115 (скульптуры) и #371 (урны) убраны из плана.","Прогон 18.11",""],
+["quest","bug","Один уникальный квестовый моб на всех","#107: 2 из 13 ботов, #164: 0 из 4. Лимита ботов на такого моба нет.","Прогон 16.11",""],
+["quest","bug","#156 Millennium Love","Первая сдача у Lilith не срабатывает в 78 из 108 разговоров. Причина не найдена.","Прогон 16.11",""],
+["quest","plan","Туториал (Q255)","В плане квестов его нет: заряды от гида и Grand Master новички не получают.","План работ, шаг 4",""],
+["move","ok","Ходят по миру: дороги, ГК, SoE","18.11: ходьба 24 % времени, SoE и /unstuck 1,5 %.","Прогон 18.11",""],
+["move","ok","Выученные дороги и ловушки общие","За прогон 18.11: дороги 327 → 400, ловушки 26 → 47.","Прогон 18.11",""],
+["move","ok","Память дорог переживает вайп","16.11 сохранены 327 дорог, 26 ловушек, 200 тупиков.","Вайп 16.11",""],
+["move","ok","Учатся дороге за игроком","Повёл к Siff: путь в Elven Ruins (117 точек) знают все боты.","Проверено 30.10",""],
+["move","ok","Не тонут на суше, нет петли у ворот","07.11: утоплений 0 (было 349). 08.11: петли «выбежал из города → SoE» нет.","Прогоны 07.11, 08.11",""],
+["move","ok","Скидываются на телепорт","16.11: 28 из 28 встреч «не хватает на телепорт» дошли и передали деньги.","Прогон 16.11",""],
+["move","part","Дороги к квестовым местам","Стартовых квестов без пути 0 из 106; всего 19 из 244 квестов с недостижимым шагом.","Харнесс QuestReach2, 16.11",""],
+["move","part","SoE и /unstuck по ситуации","20.11: 15 раз чтение сбито боем («защищает Daros», «отбивается»); от смерти дочитывает. Разбора прогона не было.","Core 18.11e, лог 20.11","r"],
+["move","plan","Плотный граф дорог (N2 б)","Узлы сеткой ~3 000 по проходимой земле; выученные пути и правки карты станут рёбрами одного графа.","План работ, шаг 4",""],
+["fight","ok","Охота: пулл по одному, банки, отдых","16.11 (1–37 ур.): 48 убийств и 0,4 смерти в час на бота. 18.11 (55–71 ур.): 27 и 0,82.","Прогоны 16.11, 18.11",""],
+["fight","ok","Автобанки GHP","18.11: автобанка у 82 из 100 ботов, 1 539 срабатываний.","Прогон 18.11",""],
+["fight","ok","Саммонеры воюют петом","Пет, хил пета, кубики; 18.11 после рестарта восстановлено 20 петов.","Прогон 18.11",""],
+["fight","ok","Общее смертельное место квеста","3 бота умерли от моба на 3+ уровня выше → место закрыто для всех до уровня «убийца − 2» на 6 ч.","Core 16.11, прогоны 17–18.11",""],
+["fight","ok","Не кастуют скилл без нужного оружия","16.11 мечник жал Power Shot 316 раз за 2,5 мин; теперь условия скилла проверяются до каста.","Core 16.11, прогоны 17–18.11",""],
+["fight","ok","Споры за мобов, месть, PK","18.11: 264 «моб отнят», 6 предупреждений, 4 драки, цепочка мести; 19 смертей от ботов.","Прогон 18.11",""],
+["fight","ok","PK отмывает карму на мобах","18.11: Perek отмыл без петли (16.11 Dimeth час сидел в /unstuck).","Прогон 18.11",""],
+["fight","wait","Hawkeye без Snipe, бафф пету без кругов","18.11: Valvin, Kalan, Joriel стояли под Snipe по ~35 мин; Arus 422 раза кастовал на пета один и тот же баф.","Core 18.11","r"],
+["fight","wait","Свитки восстановления снимают штраф смерти","15.11: штраф дорастал до 10 уровня, за 409 походов прочитано 10 свитков.","Core 15.11","r"],
+["fight","wait","Пулл к отдыхающим","В игре с 20.11, но за 21 мин ни одного «PULL start». Пока кто-то сидит, бодрые бойцы тянут 1–2 моба к лагерю.","Core 18.11e","r"],
+["fight","part","Бой v2: скиллы по классу и этапу","20.11: 89 профилей классов загружены, 3 723 строки тактики за 21 мин. Но Curse: Weakness кастовали 460 раз — это чинит 19.11c.","Core 19.11, лог 20.11","r"],
+["fight","part","Кайт, дистанция, рывки ближников","20.11: «держит дистанцию» 179 раз, ближник бросал погоню через 10 с 190 раз, пет бил врага 244 раза.","Core 19.11, лог 20.11","r"],
+["fight","part","Фокус пати, защита хила, ожидание реса","20.11 в клановой драке у Rune: 576 смен фокуса пати; 88 убитых ждали реса, 41 подняли союзники.","Core 19.11, лог 20.11","r"],
+["fight","wait","Шанс скилла по формуле ядра","19.11 Bishop 73 и Elven Elder 75 против даггера 78 кидали дебафы с шансом 0 %; 20.11 Curse: Weakness — 460 раз за 21 мин. Тактики по гайдам Interlude написаны, не собраны.","Core 19.11c","b"],
+["fight","plan","Бой без глупых смертей (N6)","Отдельный блок после крафта B и графа дорог.","План работ, шаг 4",""],
+["eco","ok","Шмот по классу и грейду","07.11: вещи петов больше не надевают (раньше сотни раз). 18.11: 99 из 100 ботов на 55–71 ур. в C.","Прогоны 07.11, 18.11",""],
+["eco","ok","Броня раньше оружия, расходники со склада","Походов «сумка полная» 35 вместо 1 594.","Прогон 14–15.11",""],
+["eco","ok","Бесплатные заряды, руда, кристаллы","ГМ-шоп ботам: SS и BSpS до 10 000, руда по 1 адене, кристаллы саммонеров.","Прогоны 16.11, 18.11",""],
+["eco","ok","Рынок: лоты, поштучно, обмены","18.11: 434 сделки, 301 предложение обмена, 73 обмена.","Прогон 18.11",""],
+["eco","ok","Ценное не сдают в NPC","Части, рецепты, шмот A+ и топ-сеты C — только склад и Рынок; цены по якорям x25.","Core 16.11b–c, прогон 18.11",""],
+["eco","wait","Цены B = 2× C","Sword of Damascus 10,5 кк (было 39,3), Doom Plate 3,8 кк (было 23,6).","Core 18.11","r"],
+["eco","wait","Торговый чат WTS / WTB","В игре с 20.11. Бот пишет не чаще раза в 15 мин: самый дорогой лот и самое нужное.","Core 18.11e","r"],
+["eco","bug","Крафт B не доходит до вещи","Цели крафта у 75 ботов упираются в рецепт и куски B; B-вещей 0.","Прогон 18.11",""],
+["eco","plan","Заточка и гномы-крафтеры","Create Item на заказ ботам и игроку.","План работ, шаг 5",""],
+["eco","plan","Обмен, который предлагает игрок","Сейчас игрок только торгуется шёпотом за адену.","После Core 16.11d",""],
+["buff","ok","Бафы бот ↔ бот","18.11: 50 сделок, 22 сорвано (16.11 было 0 и 2).","Прогон 18.11",""],
+["buff","part","Полный набор по профессии, 2 часа","81 баф, сонги и денсы по 2 ч, набор по шпаргалке «24 бафа по классам». Между ботами работает, живому игроку не проверено.","Core 15.11c–f","p"],
+["buff","wait","Баффер сам летит к игроку","SoE + цепочка ГК; не идёт только из рейда, осады, ивента, PvP.","Core 15.11f","p"],
+["buff","wait","Оплата после бафа, долги","После случая с Orard (взял 40 000, не бафнул): платишь после, «у меня всего N» режет набор, при входе бот предлагает вернуть деньги или добафать.","Core 16.11e","p"],
+["buff","wait","Заряды игроку у ботов","В ГМ-шопе игроку зарядов нет; боты продают дорого: × (3 + 1,5 × жадность).","Core 15.11, 19.11","p"],
+["party","ok","Собирают пати и охотятся вместе","15.11: 454 вступления. Рабочая пати даёт в 3–5 раз больше опыта, чем соло.","Прогоны 08.11, 15.11",""],
+["party","ok","Отдых и плата в пати","18.11: 58 раз «пусть отдохнёт», 26 раз «отряд заплатил».","Прогон 18.11",""],
+["party","wait","Пати не стоит, пока лидер занят","18.11 пати стояла 22 % времени. Теперь участник бьёт мобов рядом, если лидер минуту не в бою.","Core 18.11","r"],
+["party","wait","Лут по очереди + спойл","В лог не пишется, поэтому не проверено.","Core 17.11b","r"],
+["party","wait","Тепло к игроку, смена лута словами","В прогоне не было игрока.","Core 17.11b–d","p"],
+["talk","ok","Говорят языком мира и по характеру","18.11: «Уходи, Daros, пока песня не стала реквиемом»; сленг 6 строк из 563.","Прогон 18.11",""],
+["talk","ok","Просят помощи, благодарят, торгуются","Чат 16.11: просьбы о помощи, спасибо, торг за бафы.","Прогон 16.11",""],
+["talk","ok","Предки: память ушедших поколений","Вайп 16.11: 50 ботов ушли в предки, новые рассказывают их истории как истории родни.","Вайп 16.11",""],
+["talk","wait","Досье: родина, семья, цель, мечта, тайна","426 кусков текста; 100 досье — все разные; ~24 % ботов в парах родни.","Core 18.11b","p"],
+["talk","wait","Помнят собеседника, узнают при встрече","Запоминают, что ты рассказал о себе; через 2 ч могут заговорить первыми.","Core 18.11b","p"],
+["talk","part","Без эха и выдуманных мест","18.11 Fenan повторял Oror слово в слово. 20.11 фильтр 6 раз поймал эхо, и бот промолчал.","Core 18.11, лог 20.11","r"],
+["talk","wait","Действия по просьбе игрока","talk_npc, choose, equip, use_item, use_skill, pickup, emote: бот делает то же, что игрок.","R5-W/S/K, 30.10","p"],
+["talk","wait","Новый навык со слов игрока","Файл выученных навыков пуст: ни разу не пробовали.","Кнопка в Alt+B","p"],
+["talk","wait","Хроника мира без повторов","С 19.11 06:00 ни одной главы: 8B читала промпт 8,5 мин; 12 глав подряд с одним названием.","Core 20.11","b"],
+["clan","part","Кланы ботов растут сами","В игре с 18.11: имя, девиз, герб. 20.11 формат герба снят с клиента, гербы рисуются с основания клана.","Core 18.11c–e, лог 20.11","r"],
+["clan","part","Клан-вары","20.11: 56 из 60 событий хроники — одна клановая драка у Rune; за 21 мин 158 смертей, почти все от ботов и их петов.","Core 18.11c, лог 20.11","r"],
+["clan","wait","Казна, склад, займы, «поносить» шмот","Взносы 5–20 % по характеру; у каждого накопления есть цель.","Core 18.11c","r"],
+["clan","wait","Офицеры, голосования, переворот, раскол","Ничья в голосовании — решает глава; плохого главу офицеры свергают или раскалывают клан.","Core 18.11c","r"],
+["clan","wait","Вербовка, подкуп, давление, месть","20–30 % ботов без клана; жестокие кланы давят бесклановых.","Core 18.11c","r"],
+["clan","wait","Переговоры глав в Гиране, альянсы","Условия мира каждый раз свои; в альянсе до 2 кланов; союзника можно переманить.","Core 18.11c","r"],
+["clan","wait","Игрок создаёт свой клан или вступает к ботам","Боты решают по отношению, уровню, расе; могут попросить взнос или услугу.","Core 18.11c","p"],
+["clan","wait","РБ-походы пачками по ролям","18.11 вечером рейдов не было из-за разброса уровней; теперь группы по 8 ур. и допуск по грейду.","Core 18.11d–e","r"],
+["clan","wait","Варовцы мешают на чужом РБ","Примерно 1 рейд из 4; план каждый раз свой: хилы, агро, кража дропа.","Core 18.11d","r"],
+["clan","wait","Эпики всеми кланами","Queen Ant, Core, Orfen, Zaken: перемирие на бой, потом драка за дроп. Нужен A-грейд и 80 ур.","Core 18.11d","r"],
+["clan","wait","Клан-холлы","Аукцион, аренда, бафы управляющего, телепорт, место сбора.","Core 18.11c–d","r"],
+["clan","wait","Осады каждый день в 20:00","Пока кланы 0–1 ур., осад нет; отладка — Alt+B → Siege.","Core 18.11c–e","r"],
+["clan","wait","Клан-скиллы и яйца","Глава покупает яйца и предметы уровня в бот-шопе и учит скиллы у мастера.","Core 18.11c","r"],
+["world","wait","Семь Печатей","В игре с 20.11. Боты 20+ записываются сами, сдают камни, тратят Ancient Adena по порядку; записей за 21 мин не было.","Core 19.11b","r"],
+["world","part","Гиды в подземелья, Маммон в Гиране","20.11: 22 гида у жрецов 11 городов и 3 NPC Маммона в Гиране появились, 797 строк мультиселла загружено. Игроком не проверено.","Core 19.11b, лог 20.11","p"],
+["world","wait","Фестиваль Тьмы","В игре с 20.11. Координатор собирает команды ботов одной стороны и уровня; можно позвать живого.","Core 19.11b","r"],
+["world","part","Манор","20.11: 26 походов к Manor Manager за 21 мин — купили Harvester и семена своих земель. До урожая прогон не дошёл.","Core 19.11b, лог 20.11","r"],
+["world","plan","Олимпиада","Квиза ещё не было. В Interlude нужен сабкласс 75 и квест дворянства.","—",""],
+["world","plan","Сабкласс, дворянство, герои","Ступень к Олимпиаде.","—",""],
+["world","plan","Дуэли и ивенты","Отдельная итерация боя: дуэли, TvT, CTF.","—",""],
+["world","plan","Итерация 3 «живость»","Финальный блок плана работ.","План работ, шаг 5",""],
+["tools","ok","Карта маршрутов в браузере, v1","16.11 через неё проложены дороги к #409, #161 / #218, #411: стартовых квестов без пути 3 → 0.","U4, 07.11",""],
+["tools","ok","Отчёт тупиков","После вайпа 16.11 на карте 77 точек застревания с ботами и целями.","Прогон 16.11",""],
+["tools","part","Alt+B: список ботов, телепорт, локация","С 06.11; окно снова 646×530 после правки 18.11e.","Core 06.11e, 18.11e",""],
+["tools","part","Alt+B → Siege: отладочная осада","19.11 исправлен краш клиента на странице сторон; полной осады ещё не было.","Core 18.11e","r"],
+["tools","wait","Alt+B: инвентарь бота как Alt+V","Клик надевает и снимает, режимы Info и Delete.","Core 07.11f","p"],
+["tools","wait","Alt+B → Biography и Clans","Досье бота и кланы видит только ГМ.","Core 18.11b–c","p"],
+["tools","plan","Карта v2","Двери и NPC-телепорты как связи, «отправить бота», «только с уровня N», квестовые места.","План работ, шаг 5",""],
+["tools","plan","Ночной отчёт (N5)","Сводка прогона без ручного разбора лога.","План работ, шаг 4",""],
+["llm","ok","Две локальные модели на ноутбуке","4B на видеокарте отвечает в чате, 8B на процессоре думает в фоне. 18.11: 421 запрос, все 200 OK, медиана 5 с.","Прогон 18.11",""],
+["llm","ok","Решения — код, модель — слова","Бой, хил, бафы, пати, РБ, осады, цены и торг модель не ждут.","Проверено по коду 20.11",""],
+["llm","ok","Мир запоминает, а не модели","Веса не меняются; растут дороги, ловушки, отношения, обиды, предки, хроника.","Прогон 18.11",""],
+["llm","wait","Разгрузка процессора","8B — 3 потока и низкий приоритет, 4B — кэш 2 ГБ; стратегия по событию, не чаще раза в 15 мин. В логе 20.11 ещё «strategy every 40 min» — значит, не собрано.","Core 20.11","b"]
+];
+
+/* ---------- routing ---------- */
+const V=[["overview","Обзор"],["list","Умеют / нет"],["panel","Alt+B"],["map","Карта"],["quests","Квесты"],["runs","Прогоны"],["roadmap","Роадмап"]];
+$("#tabs").innerHTML=V.map(v=>`<a href="#${v[0]}" data-v="${v[0]}">${v[1]}</a>`).join("");
+let cur="overview";
+function show(){
+  const h=location.hash.slice(1);
+  cur=V.some(v=>v[0]==h)?h:"overview";
+  $$(".view").forEach(s=>s.classList.toggle("on",s.dataset.v==cur));
+  $$("#tabs a").forEach(a=>{if(a.dataset.v==cur)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+  const i=V.findIndex(v=>v[0]==cur);
+  $("#pos").textContent=(i+1)+" / "+V.length;
+  const ta=$(`#tabs a[data-v="${cur}"]`); if(ta)ta.scrollIntoView({block:"nearest",inline:"nearest"});
+  if(cur=="map")startBots(); else stopBots();
+}
+function step(d){const i=V.findIndex(v=>v[0]==cur);const n=V[(i+d+V.length)%V.length][0];location.hash=n;window.scrollTo(0,0)}
+$("#prev").addEventListener("click",()=>step(-1));
+$("#next").addEventListener("click",()=>step(1));
+document.addEventListener("keydown",e=>{const t=e.target.tagName;if(t=="INPUT"||t=="SELECT"||t=="TEXTAREA")return;if(e.key=="ArrowRight")step(1);if(e.key=="ArrowLeft")step(-1)});
+window.addEventListener("hashchange",show);
+
+/* ---------- overview ---------- */
+const cnt={};SO.forEach(s=>cnt[s]=F.filter(f=>f[1]==s).length);
+$("#okN").textContent=cnt.ok;$("#okW").textContent=plural(cnt.ok,"умение","умения","умений");$("#allN").textContent=F.length;
+$("#sbar").innerHTML=SO.map(s=>`<i class="s-${s}" style="flex:${cnt[s]}" title="${ST[s][0]}: ${cnt[s]}"></i>`).join("");
+$("#slab").innerHTML=SO.map(s=>`<a class="sl s-${s}" href="#list" data-st="${s}"><b>${cnt[s]}</b><span><i class="dot"></i> ${ST[s][0]}</span><small>${ST[s][1]}</small></a>`).join("");
+$("#matrix").innerHTML=Object.keys(AR).map(a=>{
+  const it=F.map((f,i)=>[f,i]).filter(x=>x[0][0]==a).sort((x,y)=>SO.indexOf(x[0][1])-SO.indexOf(y[0][1]));
+  return `<div class="mrow"><h3>${AR[a]}</h3><div class="cells">${it.map(x=>`<button class="chip s-${x[0][1]}" data-i="${x[1]}"><i class="dot"></i>${esc(x[0][2])}</button>`).join("")}</div></div>`;
+}).join("");
+function detail(i){
+  const f=F[i];
+  $("#detail").innerHTML=`<span class="tag s-${f[1]}">${ST[f[1]][0]}</span><h3>${esc(f[2])}</h3><p>${esc(f[3]||"Подробностей в документах пока нет.")}</p><dl><dt>Источник</dt><dd>${esc(f[4])}</dd>${f[5]?`<dt>Не хватает</dt><dd>${ND[f[5]]}</dd>`:""}<dt>Раздел</dt><dd>${AR[f[0]]}</dd></dl>`;
+  $$("#matrix .chip").forEach(c=>c.classList.toggle("sel",+c.dataset.i==i));
+}
+$("#matrix").addEventListener("click",e=>{const c=e.target.closest(".chip");if(c){detail(+c.dataset.i);if(innerWidth<980)$("#detail").scrollIntoView({behavior:"smooth",block:"nearest"})}});
+detail(F.findIndex(f=>f[2].startsWith("Рынок")));
+
+/* ---------- list ---------- */
+let flt=new Set(SO),farea="all",fq="";
+$("#fst").innerHTML=SO.map(s=>`<button class="fchip s-${s}" data-st="${s}" aria-pressed="true"><i class="dot"></i>${ST[s][0]} · ${cnt[s]}</button>`).join("");
+$("#farea").innerHTML=`<option value="all">Все разделы</option>`+Object.keys(AR).map(a=>`<option value="${a}">${AR[a]}</option>`).join("");
+function items(){return F.filter(f=>flt.has(f[1])&&(farea=="all"||f[0]==farea)&&(!fq||(f[2]+" "+f[3]+" "+f[4]).toLowerCase().includes(fq)))}
+function renderList(){
+  const it=items();
+  $$("#fst .fchip").forEach(b=>b.setAttribute("aria-pressed",flt.has(b.dataset.st)));
+  $("#list").innerHTML=SO.filter(s=>flt.has(s)).map(s=>{
+    const g=it.filter(f=>f[1]==s);if(!g.length)return "";
+    return `<section class="grp s-${s}"><h3><i class="dot"></i>${ST[s][0]} <span class="n">${g.length}</span></h3><p class="gd">${ST[s][1]}</p>${g.map(f=>`<div class="li"><div class="lt">${esc(f[2])}<small>${AR[f[0]]}</small></div><div class="le">${esc(f[3]||"—")}</div><div class="lg"><span>${esc(f[4])}</span>${f[5]?`<span class="tag s-wait">${ND[f[5]]}</span>`:""}</div></div>`).join("")}</section>`;
+  }).join("")||`<p class="empty">Ничего не нашлось. Сбросьте фильтры или поиск.</p>`;
+  $("#lcount").textContent=it.length+" из "+F.length;
+}
+$("#fst").addEventListener("click",e=>{const b=e.target.closest(".fchip");if(!b)return;const s=b.dataset.st;if(flt.has(s)&&flt.size>1)flt.delete(s);else flt.add(s);renderList()});
+$("#farea").addEventListener("change",e=>{farea=e.target.value;renderList()});
+$("#fq").addEventListener("input",e=>{fq=e.target.value.trim().toLowerCase();renderList()});
+$("#slab").addEventListener("click",e=>{const a=e.target.closest(".sl");if(a){flt=new Set([a.dataset.st]);farea="all";$("#farea").value="all";renderList()}});
+$("#copy").addEventListener("click",async()=>{
+  const it=items();
+  const txt="L2 ИИ-боты — статус на 20.11.2026\n\n"+SO.filter(s=>flt.has(s)).map(s=>{const g=it.filter(f=>f[1]==s);return g.length?`${ST[s][0].toUpperCase()} (${g.length})\n`+g.map(f=>`— ${f[2]}${f[3]?": "+f[3]:""}${f[5]?" ["+ND[f[5]]+"]":""}`).join("\n"):""}).filter(Boolean).join("\n\n");
+  const b=$("#copy");
+  try{await navigator.clipboard.writeText(txt);b.textContent="Скопировано"}catch(err){b.textContent="Не удалось скопировать"}
+  setTimeout(()=>b.textContent="Скопировать список",1800);
+});
+renderList();
+
+/* ---------- Alt+B panel ---------- */
+const BOTS=[
+{n:"Oros",c:"Bishop",l:73,r:"heal",loc:"Forest of the Dead",a:"В пати, хилит",clan:"Ashen Vow"},
+{n:"Lorek",c:"Elven Elder",l:75,r:"heal",loc:"Imperial Tomb",a:"Квест: Relics of the Old Empire",clan:"Moonwardens"},
+{n:"Belka",c:"Phantom Ranger",l:66,r:"archer",loc:"Valley of Saints",a:"В пати, ассист",clan:"Ashen Vow"},
+{n:"Kaleth",c:"Overlord",l:58,r:"buff",loc:"Giran",a:"Продаёт бафы",clan:"Blood of Paagrio"},
+{n:"Valvin",c:"Hawkeye",l:64,r:"archer",loc:"Tower of Insolence",a:"Охота",clan:"—"},
+{n:"Arus",c:"Warlock",l:62,r:"summ",loc:"Cemetery",a:"Охота с котом Kai",clan:"Moonwardens"},
+{n:"Perek",c:"Abyss Walker",l:60,r:"dagger",loc:"Hot Springs",a:"Отмывает карму",clan:"—",pk:1},
+{n:"Wilis",c:"Warlord",l:63,r:"fighter",loc:"Дорога в Oren",a:"Квест: Devil's Legacy",clan:"Iron Hearth"}
+];
+const GEAR={
+heal:[["Оружие","Demon's Staff"],["Верх","Demon's Tunic"],["Низ","Demon's Stockings"],["Шлем","Elemental Hood"],["Сапоги","Divine Boots"],["Ожерелье","Necklace of Mermaid"]],
+buff:[["Оружие","Pa'agrian Hammer"],["Верх","Demon's Tunic"],["Низ","Demon's Stockings"],["Шлем","Elemental Hood"],["Сапоги","Divine Boots"],["Ожерелье","Necklace of Mermaid"]],
+summ:[["Оружие","Cursed Staff"],["Верх","Karmian Tunic"],["Низ","Karmian Stockings"],["Шлем","Hood of Summoning"],["Сапоги","Divine Boots"],["Ожерелье","Necklace of Mermaid"]],
+archer:[["Оружие","Eminence Bow"],["Верх","Plated Leather"],["Низ","Plated Leather Gaiters"],["Шлем","Composite Helmet"],["Сапоги","Composite Boots"],["Ожерелье","Necklace of Protection"]],
+dagger:[["Оружие","Crystal Dagger"],["Верх","Drake Leather Armor"],["Шлем","Composite Helmet"],["Сапоги","Composite Boots"],["Перчатки","Mithril Gauntlets"],["Ожерелье","Necklace of Protection"]],
+fighter:[["Оружие","Poleaxe"],["Верх","Full Plate Armor"],["Шлем","Composite Helmet"],["Сапоги","Composite Boots"],["Перчатки","Mithril Gauntlets"],["Ожерелье","Necklace of Protection"]]
+};
+const MAGE={heal:1,buff:1,summ:1};
+const inv={};
+function invOf(i){
+  if(inv[i])return inv[i];
+  const b=BOTS[i];
+  const gear=GEAR[b.r].map(x=>({s:x[0],n:x[1],g:"C",eq:true}));
+  const bag=[{n:"Greater Healing Potion",q:120,g:"NG"},{n:"Scroll of Escape",q:4,g:"NG"},{n:"Scroll of Resurrection",q:5,g:"NG"},{n:MAGE[b.r]?"Blessed Spiritshot (C)":"Soulshot (C)",q:10000,g:"C"},{n:"Scroll of Recovery (C)",q:2,g:"C"}];
+  if(b.r=="heal"||b.r=="buff")bag.push({n:"Spirit Ore",q:500,g:"NG"});
+  if(b.r=="summ")bag.push({n:"Crystal: C-Grade",q:2000,g:"C"});
+  bag.push({n:b.r=="archer"?"Elemental Bow":b.r=="dagger"?"Dark Elven Dagger":MAGE[b.r]?"Sage's Staff":"Orcish Glaive",q:1,g:"C",s:"Оружие",spare:true});
+  return inv[i]={gear,bag};
+}
+const TB=[
+["bots","Bots","part","Список ботов, телепорт к боту и «сюда», текущее место. Окно 646×530 вернули правкой 18.11e."],
+["inv","Inventory","wait","Как твой Alt+V: клик надевает и снимает, режимы Info и Delete. Core 07.11f, нужна проверка в игре."],
+["quest","Quests","wait","Квесты бота и шаги — по заявке 06.11. Что сейчас во вкладке, в документах не записано: сверить в игре."],
+["buff","Buffs","wait","Бафы и дебафы бота с остатком времени — по заявке 06.11; сверить в игре."],
+["bio","Biography","wait","Досье видит только ГМ: жёлтое — вспомнил недавно, серое — ещё не вспомнил. Core 18.11b."],
+["clan","Clans","part","Кланы ботов, главы, вары, альянсы. Core 18.11c, в игре с 18.11."],
+["siege","Siege","part","Отладочная осада: владелец, стороны, старт через минуту, End now, лог. 19.11 исправлен краш на странице сторон."],
+["mkt","Market","ok","Рынок для игроков и ботов: 434 сделки и 73 обмена за прогон 18.11."]
+];
+let sel=0,wtab="bots",imode="use";
+const sieLog=["20:00 · отладка: замок Gludio, владелец NPC","20:00 · стороны пусты: добавьте атакующих"];
+let sieOwner="NPC",sieAtt=[],sieRun=false;
+function wmsg(t){const m=$("#wmsg");m.textContent=t;m.style.opacity=1;clearTimeout(wmsg.t);wmsg.t=setTimeout(()=>m.style.opacity=0,2200)}
+function icon(n,g){const h=[...n].reduce((a,c)=>a*31+c.charCodeAt(0)>>>0,7)%360;return `<span class="ic" style="background:linear-gradient(135deg,hsl(${h} 38% 42%),hsl(${h} 45% 22%))">${esc(n.replace(/[^A-Za-z]/g,"").slice(0,2))}</span>`}
+const CL=[
+{n:"Ashen Vow",lv:1,m:14,lead:"Oros",motto:"Пепел помнит всех",war:"Blood of Paagrio",ally:"—",cr:["#c9a24a","#3a2a14"]},
+{n:"Moonwardens",lv:1,m:11,lead:"Lorek",motto:"Луна видит дальше",war:"—",ally:"Iron Hearth",cr:["#9fc3e8","#1b2740"]},
+{n:"Blood of Paagrio",lv:1,m:12,lead:"Kaleth",motto:"Огонь не просит",war:"Ashen Vow",ally:"—",cr:["#e0553c","#2a0f0a"]},
+{n:"Iron Hearth",lv:0,m:8,lead:"Wilis",motto:"Молот и клятва",war:"—",ally:"Moonwardens",cr:["#b8b8b0","#2b2b28"]},
+{n:"Gray Tide",lv:0,m:6,lead:"Valvin",motto:"Прилив возвращается",war:"—",ally:"—",cr:["#7fb8a8","#122520"]}
+];
+function crest(c,seed){let s=seed+7,o="";for(let y=0;y<6;y++)for(let x=0;x<4;x++){s=s*16807%2147483647;const on=s%3==0;if(on){o+=`<rect x="${x*2}" y="${y*2}" width="2" height="2" fill="${c[0]}"/><rect x="${14-x*2}" y="${y*2}" width="2" height="2" fill="${c[0]}"/>`}}return `<svg width="32" height="24" viewBox="0 0 16 12" style="vertical-align:middle;border:1px solid #000;background:${c[1]}">${o}</svg>`}
+function renderPanel(){
+  const t=TB.find(x=>x[0]==wtab),b=BOTS[sel];
+  $("#tabst").innerHTML=`<span class="tag s-${t[2]}">${ST[t[2]][0]}</span><span><b>${t[1]}.</b> ${t[3]}</span>`;
+  $("#wtabs").innerHTML=TB.map(x=>`<button class="${x[0]==wtab?"on":""}" data-t="${x[0]}">${x[1]}<i class="dot s-${x[2]}"></i></button>`).join("");
+  let h="";
+  if(wtab=="bots"){
+    h=`<table class="t"><tr class="hd"><td>Имя</td><td>Класс</td><td>Ур.</td><td>Где</td><td>Что делает</td><td></td></tr>`+BOTS.map((x,i)=>`<tr class="pick ${i==sel?"sel":"r"+(i%2)}" data-b="${i}"><td class="lv">${x.n}${x.pk?' <span class="rd">PK</span>':""}</td><td>${x.c}</td><td>${x.l}</td><td>${x.loc}</td><td class="dm">${x.a}</td><td style="white-space:nowrap"><span class="lb" data-act="tp">TP</span> <span class="lb" data-act="here">Сюда</span></td></tr>`).join("")+`</table><div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="lb" data-act="skill">New AI skill</span><span class="dm">Выбран: <span class="lv">${b.n}</span>. Остальные вкладки показывают его.</span></div>`;
+  }else if(wtab=="inv"){
+    const v=invOf(sel);
+    h=`<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><span class="dm">Режим:</span>${[["use","Надеть / снять"],["info","Info"],["del","Delete"]].map(m=>`<span class="lb ${imode==m[0]?"on":""}" data-mode="${m[0]}">${m[1]}</span>`).join("")}<span class="dm" style="margin-left:auto">${b.n} · ${b.c} ${b.l}</span></div><div class="inv"><div><div class="secl">Надето</div>${v.gear.filter(x=>x.eq).map((x,k)=>`<div class="slot" data-k="g${v.gear.indexOf(x)}">${icon(x.n)}<span><span class="g g${x.g}">${x.g}</span>${esc(x.n)}<br><span class="dm">${x.s}</span></span></div>`).join("")}</div><div><div class="secl">Сумка</div><div class="bag">${v.bag.map((x,k)=>`<div class="slot" data-k="b${k}">${icon(x.n)}<span><span class="g g${x.g}">${x.g}</span>${esc(x.n)}<br><span class="dm">${x.spare?"запасное":"× "+x.q.toLocaleString("ru")}</span></span></div>`).join("")}${v.gear.filter(x=>!x.eq).map(x=>`<div class="slot" data-k="g${v.gear.indexOf(x)}">${icon(x.n)}<span><span class="g g${x.g}">${x.g}</span>${esc(x.n)}<br><span class="dm">снято</span></span></div>`).join("")}</div></div></div>`;
+  }else if(wtab=="quest"){
+    const q=[["Devil's Legacy","2 / 3","Собирает сундуки пиратов","gr","идёт"],["Relics of the Old Empire","380 / 1000","Части реликвий в Imperial Tomb",b.l>=74?"gr":"dm",b.l>=74?"идёт":"с 74 ур."],["The Other Side of Truth (#115)","—","Ветку скульптур план не умеет","rd","убран из плана 18.11"],["Shriek of Ghosts (#371)","—","План искал урну вместо мобов","rd","убран из плана 18.11"],["Illegitimate Child of a Goddess","0 / 108","Snake Scale → рецепт A",b.l>=63?"bl":"dm",b.l>=63?"в очереди":"с 63 ур."]];
+    h=`<table class="t"><tr class="hd"><td>Квест</td><td>Шаг</td><td>Что делает</td><td>Состояние</td></tr>`+q.map((x,i)=>`<tr class="r${i%2}"><td class="lv">${esc(x[0])}</td><td>${x[1]}</td><td>${x[2]}</td><td class="${x[3]}">${x[4]}</td></tr>`).join("")+`</table><p class="dm" style="margin-top:10px">Стоп-лист: квест, на котором застряли 3 разных бота за 6 ч, закрыт для всех на 24 ч.</p>`;
+  }else if(wtab=="buff"){
+    const L=[["Might",118],["Shield",118],["Wind Walk",117],["Haste",117],["Focus",116],["Death Whisper",116],["Guidance",115],["Bless the Body",115],["Magic Barrier",114],["Berserker Spirit",0],["Chant of Victory",0]];
+    h=`<p class="dm" style="margin-bottom:8px">Бафы лежат 2 ч. Berserker и Victory кастуются только с согласия покупателя.</p><table class="t"><tr class="hd"><td>Баф</td><td>Осталось</td><td>Источник</td></tr>`+L.map((x,i)=>`<tr class="r${i%2}"><td>${icon(x[0])} ${x[0]}</td><td class="${x[1]?"gr":"dm"}">${x[1]?x[1]+" мин":"спросить игрока"}</td><td class="dm">${x[1]?"бот-баффер, полный набор":"—"}</td></tr>`).join("")+`</table>`;
+  }else if(wtab=="bio"){
+    const S=[["Родина",1,`${b.n} родился там, где туман по утрам прячет дороги, и до сих пор не любит ходить без карты.`],["Семья",1,"Отец ушёл за Мост Глудио и не вернулся; мать держала лавку трав и учила считать каждую монету."],["Цель и мечта",1,"Цель — стать тем, к кому идут за помощью. Мечта — увидеть, как его клан берёт замок."],["Детство",10,"Мальчишкой он прятался в амбаре, слушая, как старики спорят о Гигантах."],["Наставник",20,"Наставник говорил: «Сила, которую не делишь, гниёт в руках»."],["Вера",25,"Верит в Эйнхасад, но молится редко, только перед боем."],["Друг юности",35,"Друг юности ушёл в другой клан; при встрече они до сих пор кивают друг другу."],["Потеря",45,"Потерял брата у Cruma Tower и с тех пор не ходит туда один."],["Страх",55,"Боится воды глубже пояса."],["Тайна",70,"Тайну расскажет только близкому другу."]];
+    h=`<div class="bio"><p class="dm">Пример формата. Настоящие досье код собирает из 426 кусков, у каждого бота своё; часть вспоминается с уровнем.</p>`+S.map(x=>{const got=b.l>=x[1],fresh=got&&b.l-x[1]<6;return `<div class="secl">${x[0]}${x[1]>1?` <span class="dm">· вспоминает на ${x[1]} ур.</span>`:""}</div><p class="${got?(fresh?"new":""):"old"}">${got?esc(x[2]):"Ещё не вспомнил."}</p>`}).join("")+`<div class="secl">Knows about you</div><p>AnnaFrey: воин, ищет Damascus; говорили у ГК Гирана. При новой встрече узнает и спросит, как дела.</p></div>`;
+  }else if(wtab=="clan"){
+    h=`<p class="dm" style="margin-bottom:8px">Пример данных: в игре 4–6 кланов растут сами, 20–30 % ботов без клана.</p><table class="t"><tr class="hd"><td>Герб</td><td>Клан</td><td>Ур.</td><td>Людей</td><td>Глава</td><td>Вар</td><td>Альянс</td></tr>`+CL.map((c,i)=>`<tr class="r${i%2}"><td>${crest(c.cr,i*97+3)}</td><td><span class="lv">${c.n}</span><br><span class="dm">«${c.motto}»</span></td><td>${c.lv}</td><td>${c.m}</td><td>${c.lead}</td><td class="${c.war!="—"?"rd":"dm"}">${c.war}</td><td class="${c.ally!="—"?"bl":"dm"}">${c.ally}</td></tr>`).join("")+`</table>`;
+  }else if(wtab=="siege"){
+    h=`<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="dm">Замок:</span><span class="lb on">Gludio</span><span class="dm">Владелец:</span><span class="lb" data-act="own">${sieOwner}</span><span class="dm">Атака:</span><span class="lb" data-act="att">+ Ashen Vow</span><span class="lb" data-act="att2">+ Blood of Paagrio</span></div><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px"><span class="dm">Старт через 1 мин на:</span>${[10,20,30].map(m=>`<span class="lb" data-act="start" data-m="${m}">${m} мин</span>`).join("")}<span class="lb" data-act="end">End now</span><span class="lb" data-act="ss">Next SS period</span></div><div class="log" id="slog">${sieLog.map(esc).join("<br>")}</div><p class="dm" style="margin-top:8px">В игре лог пишется ещё и в log\\aibots\\siege_&lt;замок&gt;.log.</p>`;
+  }else if(wtab=="mkt"){
+    const M=[["Sword of Damascus","B","10 500 000","Ralan","лот целиком"],["Spirit Ore","NG","24 / шт.","Seran","поштучно, 5 000"],["Necklace of Mermaid +3","C","1 450 000","Marion","или обмен"],["Doom Plate Armor","B","3 800 000","Torek","лот целиком"]];
+    h=`<table class="t"><tr class="hd"><td>Предмет</td><td>Цена</td><td>Продавец</td><td>Условия</td><td></td></tr>`+M.map((x,i)=>`<tr class="r${i%2}"><td>${icon(x[0])} <span class="g g${x[1]}">${x[1]}</span>${x[0]}</td><td class="lv">${x[2]}</td><td>${x[3]}</td><td class="dm">${x[4]}</td><td><span class="lb" data-act="buy">Buy</span></td></tr>`).join("")+`</table><p style="margin-top:12px">Полный макет Рынка с поиском, лотами и обменами — <a href="https://claude.ai/artifact/Ey1WQETMPrpuwgqvzEEyGs">отдельная страница от 15.11</a>.</p><p class="dm">Пример данных; цены B по правке 18.11 (B = 2× C).</p>`;
+  }
+  $("#wb").innerHTML=h;
+}
+$("#wtabs").addEventListener("click",e=>{const b=e.target.closest("button");if(b){wtab=b.dataset.t;renderPanel()}});
+$("#wb").addEventListener("click",e=>{
+  const act=e.target.closest("[data-act]"),row=e.target.closest("tr[data-b]"),md=e.target.closest("[data-mode]"),sl=e.target.closest(".slot");
+  if(row){sel=+row.dataset.b}
+  if(md){imode=md.dataset.mode;renderPanel();return}
+  if(sl&&wtab=="inv"){
+    const v=invOf(sel),k=sl.dataset.k,isG=k[0]=="g",idx=+k.slice(1),it=isG?v.gear[idx]:v.bag[idx];
+    if(imode=="info"){wmsg(`${it.n}: грейд ${it.g}${it.q?", × "+it.q.toLocaleString("ru"):""}`);return}
+    if(imode=="del"){wmsg("В макете не удаляет. В игре — удаление из инвентаря бота");return}
+    if(isG){it.eq=!it.eq;wmsg((it.eq?"Надето: ":"Снято: ")+it.n)}
+    else if(it.spare){const w=v.gear.find(x=>x.s=="Оружие");const old=w.n;w.n=it.n;it.n=old;w.eq=true;wmsg("Надето: "+w.n)}
+    else wmsg("Это не надевается");
+    renderPanel();return;
+  }
+  if(act){
+    const a=act.dataset.act,b=BOTS[sel];
+    if(a=="tp")wmsg(`ГМ телепортирован к ${b.n}: ${b.loc}`);
+    if(a=="here")wmsg(`${b.n} идёт к ГМу: SoE, цепочка ГК, пешком`);
+    if(a=="skill")wmsg(`Скажи ${b.n}, что делать: навык соберётся из действий игрока`);
+    if(a=="buy")wmsg("Куплено: предмет в сумку, адена продавцу (макет)");
+    if(a=="own"){sieOwner=sieOwner=="NPC"?"Moonwardens":"NPC";sieLog.push("владелец: "+sieOwner)}
+    if(a=="att"&&!sieAtt.includes("Ashen Vow")){sieAtt.push("Ashen Vow");sieLog.push("атака: Ashen Vow (14 ботов)")}
+    if(a=="att2"&&!sieAtt.includes("Blood of Paagrio")){sieAtt.push("Blood of Paagrio");sieLog.push("атака: Blood of Paagrio (12 ботов)")}
+    if(a=="start"){if(!sieAtt.length)sieLog.push("нет атакующих: старт отменён");else{sieRun=true;sieLog.push(`старт через 1 мин на ${act.dataset.m} мин; боты едут на места`,"флаг штаба: Ashen Vow, Build Headquarters","хилы встали за воротами, Варсмит ведёт голема")}}
+    if(a=="end"){sieLog.push(sieRun?"End now: осада закрыта, замок остаётся у "+sieOwner:"осада не идёт");sieRun=false}
+    if(a=="ss")sieLog.push("Next SS period: смена периода Семи Печатей через хук ядра");
+    if(wtab=="siege"){renderPanel();const lg=$("#slog");if(lg)lg.scrollTop=lg.scrollHeight;return}
+  }
+  if(row)renderPanel();
+});
+renderPanel();
+
+/* ---------- route map ---------- */
+const MN={g1:{x:230,y:410,t:"gk",n:"ГК деревни эльфов"},a:{x:310,y:360},b:{x:400,y:325},c:{x:480,y:300},d:{x:560,y:262,t:"door",n:"Ворота рощи"},e:{x:640,y:230},m:{x:770,y:150,t:"npc",n:"Thalia у Mother Tree"},f:{x:360,y:480},h:{x:500,y:455},i:{x:640,y:425},j:{x:790,y:390,t:"gk",n:"ГК у руин"},r:{x:880,y:480,t:"npc",n:"Вход в руины"},k:{x:300,y:240},l:{x:450,y:172}};
+const ME=[["g1","a",1,"ok"],["a","b",1,"ok"],["b","c",2,"ok"],["c","d",2,"path"],["d","e",2,"ok"],["e","m",3,"ok"],["a","f",1,"ok"],["f","h",1,"ok"],["h","i",2,"ok"],["i","j",2,"ok"],["j","r",3,"ok"],["b","k",2,"ok"],["k","l",3,"no"],["l","e",3,"ok"],["h","c",2,"path"],["i","e",2,"ok"]];
+const ZN=[{x:520,y:530,r:62,n:"Охота 12–16",lx:588,ly:540},{x:300,y:180,r:55,n:"Охота 18–22"},{x:705,y:330,r:50,n:"Охота 20–24"}];
+const LRN=[[400,325],[425,285],[470,255],[530,238],[600,214],[690,186],[770,150]];
+const TRP=[{x:432,y:248,n:"Ловушка: два REPEATED на одном месте за 2 мин — бот уходит SoE, место в learned_routes"}];
+const DED=[{x:462,y:182,n:"Тупик: 3 бота за 20 мин застряли здесь по пути к Dryad Elder — цель недостижима, точка в отчёте"}];
+const MB=[{n:"Iseth",lv:14,p:["g1","a","b","c","d","e","m"],road:"граф дорог",goal:"Thalia, квест #161",sp:38},{n:"Torard",lv:22,p:["f","h","i","j","r"],road:"выученная дорога",goal:"Elven Ruins",sp:30},{n:"Marka",lv:12,p:["a","f","h","c","b"],road:"поиск по геодате",goal:"охота 12–16",sp:26}];
+const DL=["","низкая","средняя","высокая"],DCOL={1:"#7cb15f",2:"#dea43f",3:"#de5a42"},CCOL={ok:"#66c86f",path:"#ebc94c",no:"#ec6a55"};
+const CTXT={ok:"прямо (зелёный)",path:"обход поиском ядра (жёлтый)",no:"никак (красный): бот встанет у точки"};
+const ROUTE=["g1","a","b","c","d","e","m"];
+let mtool="info",routeOn=false,closed=new Set(),edits=[],gmPt=null,drag=null;
+const LY=[["graph","Граф дорог"],["nodes","Узлы"],["tp","Телепорты"],["zones","Зоны охоты"],["learned","Выученные пути"],["traps","Ловушки"],["dead","Тупики"],["bots","Живые боты"]];
+const lay={};LY.forEach(l=>lay[l[0]]=true);
+const TL=[["info","Смотреть"],["check","Проверить"],["route","A → B как бот"],["close","Закрыть дорогу"],["move","Перерисовать"],["gm","GM сюда"]];
+$("#mtools").innerHTML=TL.map(t=>`<button class="b" data-t="${t[0]}" aria-pressed="${t[0]==mtool}">${t[1]}</button>`).join("");
+$("#mlays").innerHTML=LY.map(l=>`<button class="lay" data-l="${l[0]}" aria-pressed="true">${l[1]}</button>`).join("");
+const svg=$("#msvg");
+const ek=e=>e[0]+"-"+e[1];
+function info(h){$("#minfo").innerHTML=h+editsHtml()}
+function editsHtml(){return `<div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--edge)"><b>Правки: ${edits.length}</b>${edits.length?`<ul>${edits.slice(-4).map(x=>`<li>${esc(x.t)}</li>`).join("")}</ul><button class="b" id="undo" style="margin-top:8px">Отменить последнюю</button>`:`<p class="dm" style="color:var(--dim);font-size:14px">В игре правки пишутся в route_edits.json, граф пересобирается сразу.</p>`}</div>`}
+const HELP={
+info:"<h3>Смотреть</h3><p>Нажмите на дорогу, узел, бота, ловушку или тупик. Цвет дороги — опасность агро-мобов для уровня из панели.</p>",
+check:"<h3>Проверить</h3><p>Дороги окрашены так, как их пройдёт бот: зелёный — прямо, жёлтый — обход поиском ядра (лестницы, ворота), красный — никак. 12,7 % хопов сгенерированного графа требуют обхода.</p>",
+close:"<h3>Закрыть дорогу</h3><p>Нажмите на отрезок: боты перестанут им ходить. Нажмите ещё раз, чтобы открыть.</p>",
+move:"<h3>Перерисовать</h3><p>Перетащите узел, отрезки потянутся за ним. В редакторе можно ещё вставлять и удалять точки.</p>",
+gm:"<h3>GM сюда</h3><p>Нажмите в любое место: персонаж ГМа телепортируется туда в игре.</p>"};
+function routeInfo(){const seg=[];for(let i=0;i<ROUTE.length-1;i++){const e=ME.find(x=>(x[0]==ROUTE[i]&&x[1]==ROUTE[i+1])||(x[1]==ROUTE[i]&&x[0]==ROUTE[i+1]));seg.push(e)}
+  const bad=seg.filter(e=>closed.has(ek(e)));
+  return `<h3>A → B как бот</h3><p>ГК деревни → Thalia у Mother Tree, бот 15 ур. с 2 000 адены.</p><ul>${seg.map(e=>`<li><span style="color:${CCOL[e[3]]}">●</span> ${e[0]}–${e[1]}: ${CTXT[e[3]]}${closed.has(ek(e))?" · <b style=\"color:var(--bug)\">закрыта</b>":""}</li>`).join("")}</ul><p style="margin-top:8px">${bad.length?"Дорога закрыта правкой: бот пойдёт в обход через нижний луг.":"Пешком 6 отрезков, телепорт не нужен. Ворота рощи бот обходит поиском ядра."}</p>`}
+function pts(id){return MN[id]}
+function drawMap(){
+  let s=`<defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c3522"/><stop offset="1" stop-color="#1c2315"/></linearGradient><pattern id="ht" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="9" stroke="#3b4c2b" stroke-width="4"/></pattern><linearGradient id="rv" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#284f66"/><stop offset="1" stop-color="#386b85"/></linearGradient></defs><rect width="1000" height="600" fill="url(#gr)"/>`;
+  s+=`<ellipse cx="160" cy="200" rx="170" ry="120" fill="url(#ht)" opacity=".8"/><ellipse cx="620" cy="110" rx="260" ry="90" fill="url(#ht)" opacity=".7"/><ellipse cx="900" cy="300" rx="130" ry="110" fill="url(#ht)" opacity=".6"/>`;
+  s+=`<path d="M0,575 C180,540 270,605 430,580 S720,525 1000,565" stroke="url(#rv)" stroke-width="30" fill="none"/><path d="M0,575 C180,540 270,605 430,580 S720,525 1000,565" stroke="#9cc9de" stroke-width="2" fill="none" opacity=".35"/>`;
+  s+=`<path d="M330,60 C380,95 420,70 470,110 S560,120 590,170" stroke="#6b5a40" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M330,60 C380,95 420,70 470,110 S560,120 590,170" stroke="#a48a5e" stroke-width="3" fill="none" transform="translate(-3,-4)"/>`;
+  s+=`<rect x="95" y="395" width="125" height="92" rx="4" fill="#3b3426" stroke="#8a7650" stroke-width="2"/><rect x="105" y="405" width="40" height="30" fill="#4c4330"/><rect x="155" y="440" width="52" height="36" fill="#4c4330"/><text x="100" y="512">Деревня эльфов</text>`;
+  if(lay.zones)s+=ZN.map((z,i)=>`<circle cx="${z.x}" cy="${z.y}" r="${z.r}" fill="#c9a24a" fill-opacity=".1" stroke="#c9a24a" stroke-dasharray="6 5" data-k="zone" data-i="${i}"/><text x="${z.lx||z.x-z.r+6}" y="${z.ly||z.y-z.r-6}">${z.n}</text>`).join("");
+  if(lay.graph){
+    s+=ME.map(e=>{const a=pts(e[0]),b=pts(e[1]),c=closed.has(ek(e));const col=c?"#ec6a55":mtool=="check"?CCOL[e[3]]:DCOL[e[2]];return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${col}" stroke-width="${mtool=="check"?6:5}" stroke-linecap="round" ${c?'stroke-dasharray="4 10" opacity=".9"':'opacity=".95"'}/>`}).join("");
+    if(routeOn){const p=ROUTE.map(id=>pts(id).x+","+pts(id).y).join(" ");s+=`<polyline points="${p}" fill="none" stroke="#fff3cf" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" opacity=".35"/>`;
+      for(let i=0;i<ROUTE.length-1;i++){const e=ME.find(x=>(x[0]==ROUTE[i]&&x[1]==ROUTE[i+1])||(x[1]==ROUTE[i]&&x[0]==ROUTE[i+1]));const a=pts(ROUTE[i]),b=pts(ROUTE[i+1]);s+=`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${closed.has(ek(e))?"#ec6a55":CCOL[e[3]]}" stroke-width="5" stroke-linecap="round"/>`}
+      const A=pts("g1"),B=pts("m");s+=`<text x="${A.x-14}" y="${A.y+34}">A</text><text x="${B.x+14}" y="${B.y-12}">B</text>`}
+    s+=ME.map((e,i)=>{const a=pts(e[0]),b=pts(e[1]);return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="transparent" stroke-width="22" data-k="edge" data-i="${i}" style="cursor:pointer"/>`}).join("");
+  }
+  if(lay.tp){const a=pts("g1"),b=pts("j");s+=`<path d="M${a.x},${a.y} Q${(a.x+b.x)/2},${Math.min(a.y,b.y)+150} ${b.x},${b.y}" stroke="#8fb8ff" stroke-width="3" stroke-dasharray="9 7" fill="none"/><text x="${(a.x+b.x)/2-46}" y="${Math.min(a.y,b.y)+96}">ГК → ГК</text>`}
+  if(lay.learned)s+=`<polyline points="${LRN.map(p=>p.join(",")).join(" ")}" fill="none" stroke="#e7c873" stroke-width="3" stroke-dasharray="2 8" stroke-linecap="round" data-k="learned"/>`;
+  if(lay.nodes)s+=Object.keys(MN).map(id=>{const n=MN[id];
+    if(n.t=="gk")return `<g data-k="node" data-id="${id}" style="cursor:pointer"><rect x="${n.x-11}" y="${n.y-11}" width="22" height="22" transform="rotate(45 ${n.x} ${n.y})" fill="#8fb8ff" stroke="#0d1420" stroke-width="2"/></g><text x="${n.x+16}" y="${n.y+28}">${n.n}</text>`;
+    if(n.t=="npc")return `<g data-k="node" data-id="${id}" style="cursor:pointer"><circle cx="${n.x}" cy="${n.y}" r="12" fill="#e7c873" stroke="#2a2108" stroke-width="3"/><circle cx="${n.x}" cy="${n.y}" r="4" fill="#2a2108"/></g><text x="${n.x+16}" y="${n.y+6}">${n.n}</text>`;
+    if(n.t=="door")return `<g data-k="node" data-id="${id}" style="cursor:pointer"><rect x="${n.x-9}" y="${n.y-13}" width="18" height="26" rx="2" fill="#a06a3a" stroke="#1d1008" stroke-width="2"/><line x1="${n.x}" y1="${n.y-11}" x2="${n.x}" y2="${n.y+11}" stroke="#1d1008"/></g><text x="${n.x+14}" y="${n.y-14}">${n.n}</text>`;
+    return `<circle cx="${n.x}" cy="${n.y}" r="${mtool=="move"?9:6}" fill="#e6dcc3" stroke="#14170e" stroke-width="2" data-k="node" data-id="${id}" style="cursor:${mtool=="move"?"grab":"pointer"}"/>`}).join("");
+  if(lay.traps)s+=TRP.map((t,i)=>`<g data-k="trap" data-i="${i}" style="cursor:pointer"><circle cx="${t.x}" cy="${t.y}" r="15" fill="#000" fill-opacity=".01"/><path d="M${t.x-9},${t.y-9}L${t.x+9},${t.y+9}M${t.x+9},${t.y-9}L${t.x-9},${t.y+9}" stroke="#ec6a55" stroke-width="4" stroke-linecap="round"/></g>`).join("");
+  if(lay.dead)s+=DED.map((t,i)=>`<circle cx="${t.x}" cy="${t.y}" r="9" fill="#f08a3c" stroke="#2a1404" stroke-width="2" data-k="dead" data-i="${i}" style="cursor:pointer"/>`).join("");
+  if(gmPt)s+=`<g><circle cx="${gmPt.x}" cy="${gmPt.y}" r="14" fill="none" stroke="#fff3cf" stroke-width="3"/><text x="${gmPt.x+18}" y="${gmPt.y+6}">GM</text></g>`;
+  s+=`<g id="botsg">${lay.bots?MB.map((b,i)=>`<g data-k="bot" data-i="${i}" style="cursor:pointer"><circle r="16" fill="#000" fill-opacity=".01"/><circle r="9" fill="#58b8c6" stroke="#06181b" stroke-width="3"/></g>`).join(""):""}</g>`;
+  svg.innerHTML=s;placeBots();
+}
+const bt=MB.map((b,i)=>i*0.33);let last=0,raf=0;
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function polyPos(ids,f){const P=ids.map(pts);const L=[];let tot=0;for(let i=0;i<P.length-1;i++){const d=Math.hypot(P[i+1].x-P[i].x,P[i+1].y-P[i].y);L.push(d);tot+=d}let t=f*tot;for(let i=0;i<L.length;i++){if(t<=L[i]){const k=t/L[i];return{x:P[i].x+(P[i+1].x-P[i].x)*k,y:P[i].y+(P[i+1].y-P[i].y)*k,tot}}t-=L[i]}const z=P[P.length-1];return{x:z.x,y:z.y,tot}}
+function placeBots(){const g=$("#botsg");if(!g)return;[...g.children].forEach((el,i)=>{const ph=bt[i]%2,f=ph<1?ph:2-ph;const p=polyPos(MB[i].p,f);el.setAttribute("transform",`translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`)})}
+function tick(ts){if(!last)last=ts;const dt=Math.min(.1,(ts-last)/1000);last=ts;MB.forEach((b,i)=>{const tot=polyPos(b.p,0).tot||1;bt[i]+=dt*b.sp/tot});placeBots();raf=requestAnimationFrame(tick)}
+function startBots(){if(reduce||raf)return;last=0;raf=requestAnimationFrame(tick)}
+function stopBots(){if(raf)cancelAnimationFrame(raf);raf=0}
+function svgPt(e){const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())}
+function setTool(t){
+  if(t=="route"){routeOn=!routeOn;mtool=routeOn?"route":"info"}else{routeOn=false;mtool=t}
+  $$("#mtools .b").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t==mtool));
+  drawMap();info(mtool=="route"?routeInfo():HELP[mtool]);
+}
+$("#mtools").addEventListener("click",e=>{const b=e.target.closest("button");if(b)setTool(b.dataset.t)});
+$("#mlays").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const k=b.dataset.l;lay[k]=!lay[k];b.setAttribute("aria-pressed",lay[k]);drawMap()});
+$("#minfo").addEventListener("click",e=>{if(e.target.id!="undo")return;const x=edits.pop();if(!x)return;if(x.k=="close"){closed.has(x.e)?closed.delete(x.e):closed.add(x.e)}if(x.k=="move"){MN[x.id].x=x.ox;MN[x.id].y=x.oy}drawMap();info(mtool=="route"?routeInfo():HELP[mtool])});
+svg.addEventListener("pointerdown",e=>{
+  const t=e.target.closest("[data-k]");const k=t&&t.dataset.k;
+  if(mtool=="move"&&k=="node"){const id=t.dataset.id;drag={id,ox:MN[id].x,oy:MN[id].y};svg.setPointerCapture(e.pointerId);return}
+  if(mtool=="gm"){const p=svgPt(e);gmPt={x:Math.round(p.x),y:Math.round(p.y)};drawMap();info(`<h3>GM сюда</h3><p>ГМ телепортирован в точку ${(40000+gmPt.x*12).toLocaleString("ru")}, ${(52000-gmPt.y*12).toLocaleString("ru")} (координаты для примера).</p>`);return}
+  if(!t){info(mtool=="route"?routeInfo():HELP[mtool]);return}
+  if(k=="edge"){const ed=ME[+t.dataset.i];
+    if(mtool=="close"){const key=ek(ed);closed.has(key)?closed.delete(key):closed.add(key);edits.push({k:"close",e:key,t:(closed.has(key)?"Закрыта ":"Открыта ")+"дорога "+ed[0]+"–"+ed[1]});drawMap();info(routeOn?routeInfo():HELP.close);return}
+    info(`<h3>Отрезок ${ed[0]}–${ed[1]}</h3><p>Опасность для 15 ур.: ${DL[ed[2]]}.</p><p>Как пройдёт бот: ${CTXT[ed[3]]}.</p>${closed.has(ek(ed))?"<p><b>Закрыта правкой.</b></p>":""}`);return}
+  if(k=="node"){const n=MN[t.dataset.id];info(`<h3>${n.n||"Узел "+t.dataset.id}</h3><p>${n.t=="gk"?"Гейткипер: телепорты с направлениями и ценами из KB.":n.t=="npc"?"NPC из поиска по карте: сюда ведут квестовые шаги.":n.t=="door"?"Дверь: в v2 станет особой связью графа.":"Узел графа дорог: у ГК и стоянок мобов, вход с дороги — ближайший по пути."}</p>`);return}
+  if(k=="bot"){const b=MB[+t.dataset.i];info(`<h3>${b.n}, ${b.lv} ур.</h3><p>Идёт к цели: ${b.goal}.</p><p>Сейчас ведёт: ${b.road}. В редакторе есть кнопка «Как дойдёт» — путь A → B от точки бота.</p>`);return}
+  if(k=="trap"){info(`<h3>Ловушка</h3><p>${TRP[+t.dataset.i].n}.</p>`);return}
+  if(k=="dead"){info(`<h3>Тупик</h3><p>${DED[+t.dataset.i].n}. Отсюда отчёт можно удалить или проложить дорогу.</p>`);return}
+  if(k=="zone"){info(`<h3>${ZN[+t.dataset.i].n}</h3><p>Зона охоты из KB: стоянки мобов и их уровни.</p>`);return}
+  if(k=="learned"){info(`<h3>Выученный путь</h3><p>Записан, когда бота провели или он сам дошёл. Общий для всех ботов, переживает вайп.</p>`)}
+});
+svg.addEventListener("pointermove",e=>{if(!drag)return;const p=svgPt(e);MN[drag.id].x=Math.max(10,Math.min(990,p.x));MN[drag.id].y=Math.max(10,Math.min(590,p.y));if(!drawMap.q){drawMap.q=requestAnimationFrame(()=>{drawMap.q=0;drawMap()})}});
+svg.addEventListener("pointerup",()=>{if(!drag)return;const n=MN[drag.id];if(Math.hypot(n.x-drag.ox,n.y-drag.oy)>3)edits.push({k:"move",id:drag.id,ox:drag.ox,oy:drag.oy,t:"Перерисован узел "+drag.id});drag=null;info(HELP.move)});
+$("#mleg").innerHTML=`<span><i style="background:${DCOL[1]}"></i>опасность низкая</span><span><i style="background:${DCOL[2]}"></i>средняя</span><span><i style="background:${DCOL[3]}"></i>высокая</span><span><i style="background:#8fb8ff"></i>телепорт ГК</span><span><i style="background:#e7c873"></i>выученный путь</span><span><i style="background:#58b8c6;height:10px;width:10px;border-radius:50%"></i>бот</span>`;
+drawMap();info(HELP.info);
+
+/* ---------- quests ---------- */
+const QT=[["30.10","ночь, 19 ботов",12,109],["06.11","день, ~50 ботов",145,88],["07.11","вечер, 50 ботов",179,68],["16.11","100 ботов с 1 ур.",344,18]];
+const qmax=Math.max(...QT.map(q=>q[2]+q[3]));
+$("#qbars").innerHTML=QT.map(q=>`<div class="br"><div class="lab">${q[0]}<small>${q[1]}</small></div><div class="trk"><i style="width:${q[2]/qmax*100}%;background:var(--ok)"></i><i style="width:${q[3]/qmax*100}%;background:var(--bug)"></i></div><div class="val">${q[2]} / ${q[3]}</div></div>`).join("");
+const QW=[["Нельзя начать боту",36],["NPC далеко, без ГК",16],["Мобы недостижимы",11],["Тайм-аут",5]];
+$("#qwhy").innerHTML=QW.map(q=>`<div class="br"><div class="lab" style="font-size:14px">${q[0]}</div><div class="trk"><i style="width:${q[1]/36*100}%;background:var(--wait)"></i></div><div class="val">${q[1]}</div></div>`).join("");
+const QR=[
+["Квест нельзя начать боту","07.11: 36 из 68. #118, #123 (спонсор академии клана), #333 (Black Lion Mark), #505.","Убраны из плана; 2 отказа NPC — квест пропускают все на 24 ч.","Решено.","ok"],
+["Смертельное место","#106 Forgotten Truth: 29 из 75 смертей у Spider Nest на 10–15 ур.","3 смерти от моба на 3+ выше → место закрыто для всех до «убийца − 2» на 6 ч.","Работает в прогонах 17–18.11.","ok"],
+["Нет дороги к NPC, мобам или месту","06.11: все 10 брошенных. 07.11: 27 из 68.","Место считается через ГК (07.11c); дороги на карте маршрутов (16.11).","Стартовых без пути 0 из 106; всего 19 из 244 квестов с недостижимым шагом.","part"],
+["План не понимает скрипт квеста","#105: не тот вождь, 0 из 23. #115: скульптуры, 19 % всего времени. #371: урна вместо мобов, 10 %.","#105 починен (16.11); #115 и #371 убраны из плана (18.11).","#156 Millennium Love — причина не найдена; у #159 ошибка шага в плане.","part"],
+["Тайм-аут: ничего не меняется","18.11: 25 тайм-аутов на квестах 55+.","3 разных бота застряли на шаге → квест закрыт для всех на 24 ч.","В игре с 18.11, разбора прогона ещё не было.","wait"],
+["Один уникальный моб на всех","#107 Baranka's Messenger: 2 из 13 ботов. #164 Kirunak: 0 из 4.","Нужен лимит ботов на такого моба.","Не сделано.","bug"]
+];
+$("#qtab").innerHTML=`<thead><tr><th>Причина</th><th>Пример из прогона</th><th>Что сделали</th><th>Сейчас</th><th>Статус</th></tr></thead><tbody>`+QR.map(r=>`<tr><td data-l="Причина"><b>${esc(r[0])}</b></td><td data-l="Пример">${esc(r[1])}</td><td data-l="Сделали">${esc(r[2])}</td><td data-l="Сейчас">${esc(r[3])}</td><td data-l="Статус"><span class="tag s-${r[4]}">${ST[r[4]][0]}</span></td></tr>`).join("")+`</tbody>`;
+
+/* ---------- runs ---------- */
+const R=[["30.10","ночь",19,"—","15 ч",8.8,2.4,"12 / 109"],["07.11","ночь",50,"до 48","10 ч",8.5,6,"—"],["07.11","вечер",50,"1 → 12–34","2 ч",44,1.1,"179 / 68"],["14–15.11","ночь",50,"57 → 59","5,6 ч",9.3,3.75,"—"],["16.11","новое поколение",100,"1 → 14–37","1 ч 45",48,0.4,"344 / 18"],["18.11","то же поколение",100,"61 → 64","1 ч 42",27,0.82,"5 / 0, 25 тайм-аутов"]];
+const n1=v=>String(v).replace(".",",");
+$("#rbars").innerHTML=R.map(r=>`<div class="br" style="grid-template-columns:8.5em minmax(0,1fr) minmax(0,1fr)"><div class="lab">${r[0]}<small>${r[2]} ботов · ${r[3]} ур.</small></div><div style="display:flex;align-items:center;gap:8px"><div class="trk" style="flex:1"><i style="width:${r[5]/50*100}%;background:var(--ok)"></i></div><span class="val" style="width:3.2em">${n1(r[5])}</span></div><div style="display:flex;align-items:center;gap:8px"><div class="trk" style="flex:1"><i style="width:${r[6]/6*100}%;background:var(--bug)"></i></div><span class="val" style="width:3.2em">${n1(r[6])}</span></div></div>`).join("");
+$("#rtab").innerHTML=`<thead><tr><th>Прогон</th><th class="num">Ботов</th><th>Уровни</th><th>Длина</th><th class="num">Убийств/ч</th><th class="num">Смертей/ч</th><th>Квесты: сдано / брошено</th></tr></thead><tbody>`+R.map(r=>`<tr><td data-l="Прогон">${r[0]}, ${r[1]}</td><td class="num" data-l="Ботов">${r[2]}</td><td data-l="Уровни">${r[3]}</td><td data-l="Длина" style="white-space:nowrap">${r[4]}</td><td class="num" data-l="Убийств/ч">${n1(r[5])}</td><td class="num" data-l="Смертей/ч">${n1(r[6])}</td><td data-l="Квесты">${r[7]}</td></tr>`).join("")+`</tbody>`;
+
+/* ---------- roadmap ---------- */
+const HIST=[["30.10","Первая ночь: 19 ботов, 15 ч","+50 уровней, но 109 квестов брошено. Каталог действий игрока: talk_npc, equip, use_item."],["05.11","Переход на Opus","Цель — довести ботов до живой игры."],["06.11","Ядро","Спасение квестов, деньги между ботами, стратегии от модели."],["07.11","Стабильность и карта маршрутов","Вода, шмот по классу, профессии, петля у ворот; редактор карты v1."],["08–14.11","Экономика 50+","Склад на расходники, броня раньше оружия, цели крафта."],["15.11","Бафы, Рынок, петы","81 баф полным набором, Рынок с обменами, бесплатные заряды и руда."],["16.11","100 ботов с 1 уровня","Долги за бафы, цены x25, квесты на рецепты A и S."],["17.11","Пати и характер","Отдых и плата в пати, споры за мобов, речь по лору."],["18.11","Разговоры и кланы","Досье и память; кланы, вары, альянсы, РБ, эпики, холлы, осады."],["19.11","Бой v2 и Семь Печатей","Скиллы по классам, кайт, фокус пати; Маммон, AA, фестиваль, манор."],["20.11","Нагрузка нейросетей","Хроника, стратегия, потоки 8B и 4B."]];
+$("#hist").innerHTML=HIST.map(h=>`<div class="stn s-ok"><span class="dt">${h[0]}</span><b>${h[1]}</b><p>${h[2]}</p></div>`).join("");
+const NX=[["Шаг 0","Сборка 09 с Core 19.11c и 20.11, затем прогон без вайпа","В игре сейчас сборка до 19.11b. Дальше +50 ботов, PvP игроком против мага, лучника, даггера, саммонера; РБ по группам, пулл, гербы, отладочная осада; разбор лога.",1],["Шаг 0b","Семь Печатей в игре","Гид с записью и без, смена периода, подземелья, фестиваль, манор."],["Шаг 1","Бафы глазами игрока","Оплата после бафа, «у меня всего N», выход до бафа и вопрос при входе."],["Шаг 2","Рынок и бафферы к игроку","Нужен живой игрок онлайн. Плюс #156 и лимит на уникального квестового моба."],["Шаг 3","Инвентарь бота в Alt+B","Клик надевает и снимает, как Alt+V."],["Шаг 4","Крафт B → граф дорог → бой без глупых смертей","Затем туториал Q255, N3 и ночной отчёт N5."],["Шаг 5","Действия по просьбе → карта v2 → заточка и гномы-крафтеры","Затем R7, R6, R8 (подробности в docs/STATUS.md) и итерация 3 «живость»."]];
+$("#nxt").innerHTML=NX.map(h=>`<div class="stn ${h[3]?"cur s-wait":"s-plan"}"><span class="dt">${h[0]}${h[3]?" · сейчас":""}</span><b>${h[1]}</b><p>${h[2]}</p></div>`).join("");
+const FU=[["Олимпиада","Сабкласс 75 → квест дворянства → бои 1 на 1 и герои."],["Эпики 80 ур.","Код готов в 18.11d, но нужен A-грейд, а боты пока в C."],["Дуэли и ивенты","TvT, CTF, дуэли: отдельная итерация боя."],["Рыбалка и страйдеры","В каталоге действий игрока помечены «позже»."]];
+$("#fut").innerHTML=FU.map(f=>`<div><b>${f[0]}</b><p>${f[1]}</p></div>`).join("");
+
+show();
+}
+</script>
+</body>
+</html>

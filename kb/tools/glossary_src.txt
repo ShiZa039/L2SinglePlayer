@@ -1,0 +1,462 @@
+# Источник словаря сленга для kb\glossary.json (генератор kb_glossary.py). Правится руками; ID сюда НЕ пишутся -
+# генератор находит их в kb\*.json по точным именам и пишет в лог всё, что не нашлось (такие ссылки в словарь не попадают).
+#
+# Формат строки:  термины | вид | смысл | ссылки | поиск
+#   термины - через запятую: русский, транслит, английский ("тт, tt, тателла"). Регистр и ё не важны.
+#   вид     - chat / item / gear / material / npc / place / class / skill / mechanic / quest / number
+#   смысл   - коротко, по-русски, для модели
+#   ссылки  - через ;  item:Точное имя | items:Префикс имени | set:часть имени комплекта | skill:Имя | class:ENUM |
+#             npc:Имя | area:Официальная зона | town:Город | quest:Название квеста
+#   поиск   - (необязательно) текст, которым kb ищет предметы вместо термина; по умолчанию - имя/префикс ссылки
+# Один термин может быть в нескольких строках - это разные значения (модель выбирает по контексту).
+# Источники: опыт игроков, статья l2db.ru/articles/24 (пересказ), списки квестов linedia.ru и l2-servera.com (только названия).
+
+# ---------------------------------------------------------------- чат
+привет, ку, хай, хаюшки, здарова, прю, ky, hi, hello, hey | chat | приветствие | |
+пока, бай, bb, bye, поки, пок, покушки | chat | прощание | |
+спс, сенкс, сенки, thx, sps, спасибки, пасиб | chat | спасибо (в чате «спс» почти всегда «спасибо», а не спириты) | |
+нп, np, не за что | chat | пожалуйста, не за что | |
+плз, пж, pls, plz, пожалуйста | chat | пожалуйста (просьба) | |
+лол, lol, гы, рофл, rofl, ахах | chat | смех | |
+грац, грац, gz, grats, поздравляю | chat | поздравление (обычно с уровнем, вещью, профой) | |
+динг, ding, лвл ап, level up, апнулся | chat | получил новый уровень | |
+го, go, погнали | chat | пойдём, начинаем | |
+норм, норм, ок, ok, гуд, good | chat | всё нормально, согласие | |
+мб, mb | chat | может быть | |
+афк, afk | chat | отошёл от компьютера, не отвечает | |
+омг, omg, втф, wtf | chat | удивление / возмущение | |
+приват, пм, pm, лс, личка | chat | личное сообщение | |
+чар, перс, персонаж | chat | игровой персонаж | |
+твинк, твин | chat | второй персонаж того же игрока (обычно баффер или крафтер) | |
+нуб, нубас, нуп, нюб, noob, newbie | chat | новичок / плохо знающий игру | |
+крыса, лутстил, мобстил | chat | тот, кто ворует чужой лут или мобов | |
+паровоз, трейн, train | chat | толпа агрессивных мобов, которая бежит за игроком | |
+ганг, ганк, gank | chat | групповое нападение на игрока | |
+ребут, релог, relog | chat | перезайти в игру / сменить персонажа | |
+юзать, юзнуть | chat | использовать | |
+куй, бля, нах | chat | мат, ругательство (не просьба и не команда) | |
+
+# ---------------------------------------------------------------- торговля и числа
+wts, втс, продам | mechanic | хочу продать (WTS) | |
+wtb, втб, куплю | mechanic | хочу купить (WTB) | |
+wtt, втт, обмен, меняю | mechanic | хочу обменять (WTT) | |
+лавка, прайват шоп, приват шоп, оффтрейд, офф трейд, шоп | mechanic | личная торговая лавка игрока (сидит и продаёт/покупает) | |
+к, k, кило | number | тысяча: 50к = 50 000 | |
+кк, kk, лям, лимон | number | миллион: 2кк = 2 000 000 | |
+ккк, kkk, ярд | number | миллиард | |
+адена, адены, аден, деньги, бабло | item | основная валюта игры | item:Adena |
+аа, ancient adena, древняя адена | item | Ancient Adena - валюта Семи Печатей (камни печатей -> АА у жреца) | item:Ancient Adena |
+
+# ---------------------------------------------------------------- расходники
+хп, hp, хилка, хилки, банка хп, банки хп, хп банка, хп банки, лечилка, баночка, баночки, баночек | item | зелья лечения; какую - выбирать по уровню и магазину (Lesser / обычная / Greater) | item:Lesser Healing Potion; item:Healing Potion; item:Greater Healing Potion | Healing Potion
+хп | mechanic | очки здоровья (HP) персонажа или моба | |
+мп, mp, манка, банка маны, мана банка | item | восстановление маны: Mana Drug / Mana Potion (в Interlude у NPC почти не продаются) | item:Mana Drug; item:Mana Potion | Mana
+мп, мана | mechanic | очки маны (MP) | |
+цп, cp, цп банка, цпшки, цп банки | item | банки CP (CP Potion, Greater CP Potion) | item:CP Potion; item:Greater CP Potion | CP Potion
+цп | mechanic | Combat Points - щит над HP, в PvP снимается первым | |
+гхп, ghp, большая хилка | item | Greater Healing Potion | item:Greater Healing Potion |
+квик, квики, хаст банка, банка скорости атаки, хасты | item | Haste Potion (скорость атаки) | item:Haste Potion |
+алакрити, банка каста | item | Potion of Alacrity (скорость каста) | item:Potion of Alacrity |
+сс, ss, соски, сски, сосок, сосы, соулшоты, соулы, шоты | item | Soulshot - заряды физ. урона; грейд = грейду оружия | items:Soulshot: | Soulshot
+спириты, спы, спиритшоты, sps | item | Spiritshot - заряды маг. урона | items:Spiritshot: | Spiritshot
+бсс, bss, блессы, блесс, блес соски, блесс спириты | item | Blessed Spiritshot - усиленные заряды для магов и хилов | items:Blessed Spiritshot: | Blessed Spiritshot
+соски | item | иногда так называют и спириты (бутылки с зарядами вообще) | items:Spiritshot: | Spiritshot
+сое, соэ, soe, соешка, свиток в город, скролл в город, свиток телепорта | item | Scroll of Escape - телепорт в ближайший город | item:Scroll of Escape |
+бсое, bsoe, блесс сое, блессед сое | item | Blessed Scroll of Escape - мгновенный телепорт в город | item:Blessed Scroll of Escape |
+рес, ресс, ress, свиток реса, свиток воскрешения | item | Scroll of Resurrection | item:Scroll of Resurrection |
+бресс, блесс рес, бресс скролл | item | Blessed Scroll of Resurrection - воскрешение с возвратом опыта | item:Blessed Scroll of Resurrection |
+рес, ресс, ress, ресни, реснуть | mechanic | воскресить (просьба воскресить скиллом или свитком) | skill:Resurrection |
+стрелы, стрел, стрелки, арроу | item | стрелы; грейд стрел = грейду лука | item:Wooden Arrow; items:Bone Arrow; items:Fine Steel Arrow; items:Silver Arrow; items:Mithril Arrow; items:Shining Arrow | Arrow
+заточка, заточки, точка, енч, энчант, энчанты, свиток заточки, ев, ew | item | Scroll: Enchant Weapon / Armor; грейд свитка = грейду вещи | items:Scroll: Enchant Weapon; items:Scroll: Enchant Armor | Scroll: Enchant
+ев, ew, точка на пуху, заточка на оружие | item | Scroll: Enchant Weapon (на оружие) | items:Scroll: Enchant Weapon | Scroll: Enchant Weapon
+еа, ea, точка на броню, заточка на броню | item | Scroll: Enchant Armor (на броню и бижу) | items:Scroll: Enchant Armor | Scroll: Enchant Armor
+блесс точка, блесс заточка, бев, bew, беа, bea | item | Blessed Scroll: Enchant - при провале вещь не ломается, а сбрасывается на +0 | items:Blessed Scroll: Enchant | Blessed Scroll: Enchant
+кри, кристаллы, кристалы, кристы, кри д, кри с | item | Crystal: D/C/B/A/S - из кристаллизации вещей; на соски и крафт | items:Crystal: | Crystal:
+гемы, гемстоуны, гемстоун | item | Gemstone D/C/B/A/S - для SA и крафта | items:Gemstone | Gemstone
+ск, sc, ски, соул кристалл, кристалл души, кристаллы души | item | Soul Crystal (красный/синий/зелёный, стадии 1-13) - качается на мобах, нужен для SA | items:Red Soul Crystal; items:Blue Soul Crystal; items:Green Soul Crystal | Soul Crystal
+лс, ls, лайфстоун, лайф стоун | item | Life Stone - для аугментации оружия (с 46 ур.) | items:Life Stone; items:Top-Grade Life Stone | Life Stone
+камни, камни печатей, синие камни, зелёные камни, красные камни | item | Seal Stones Семи Печатей (синий/зелёный/красный) - сдаются жрецу за Ancient Adena | item:Blue Seal Stone; item:Green Seal Stone; item:Red Seal Stone | Seal Stone
+
+# ---------------------------------------------------------------- ресурсы для крафта
+ресы, ресурсы, мат, маты, материалы | material | ресурсы для крафта (кожа, кости, руда, коксы...) - добываются спойлом | |
+кости, кость | material | Animal Bone | item:Animal Bone |
+шкуры, шкура, скин | material | Animal Skin | item:Animal Skin |
+кожа, лезер | material | Leather | item:Leather |
+нитки, нить, тред | material | Thread | item:Thread |
+стемы, стем, стебли | material | Stem | item:Stem |
+суеда, сюеда, замша | material | Suede | item:Suede |
+уголь, коал | material | Coal | item:Coal |
+древесный уголь, чаркоал | material | Charcoal | item:Charcoal |
+железо, руда, айрон | material | Iron Ore | item:Iron Ore |
+варник, варниш, лак | material | Varnish | item:Varnish |
+серебро, сильвер | material | Silver Nugget | item:Silver Nugget |
+мифрил, мифрилка, мифрил руда | material | Mithril Ore | item:Mithril Ore |
+ориха, орих, ориарукон, орихалк | material | Oriharukon Ore (руда) / Oriharukon (слиток) | item:Oriharukon Ore; item:Oriharukon | Oriharukon
+адамант, адамантит | material | Adamantite Nugget | item:Adamantite Nugget |
+соп, sop, стоун оф пьюрити, камень чистоты | material | Stone of Purity | item:Stone of Purity |
+коксы, кокс | material | Cokes | item:Cokes |
+синт коксы, синтетик коксы | material | Synthetic Cokes | item:Synthetic Cokes |
+асофе, asofe | material | Asofe | item:Asofe |
+тонсы, thons | material | Thons | item:Thons |
+энрия, enria | material | Enria | item:Enria |
+мг, клей, молд глю | material | Mold Glue | item:Mold Glue |
+мл, молд лубрикант | material | Mold Lubricant | item:Mold Lubricant |
+мх, молд хардер, молд хардинер | material | Mold Hardener | item:Mold Hardener |
+сталь, стил | material | Steel | item:Steel |
+корд | material | Cord | item:Cord |
+кбп, костная мука | material | Coarse Bone Powder | item:Coarse Bone Powder |
+хемп, брейдед хемп, конопля | material | Braided Hemp | item:Braided Hemp |
+воп, вп, варниш оф пьюрити | material | Varnish of Purity | item:Varnish of Purity |
+компаунд, кб, компаунд брейд | material | Compound Braid | item:Compound Braid |
+мт, металл нить, металлик тред | material | Metallic Thread | item:Metallic Thread |
+мф, металлик файбер | material | Metallic Fiber | item:Metallic Fiber |
+крафт кожа, крафтед лезер | material | Crafted Leather | item:Crafted Leather |
+аф, артизан фрейм, рама | material | Artisan's Frame | item:Artisan's Frame |
+бф, блэксмит фрейм | material | Blacksmith's Frame | item:Blacksmith's Frame |
+ма, мифрил алой, мифрил сплав | material | Mithril Alloy | item:Mithril Alloy |
+дмп, дюрабл метал плейт | material | Durable Metal Plate | item:Durable Metal Plate |
+реки, рецы, рец, рецепт, рецепты | item | Recipe: ... - книга рецепта крафта (гномы) | items:Recipe: | Recipe
+части, куски, кусок, части сета, ключевые части | material | ключевые части вещей для крафта (Part, Edge, Design, Pattern, Fabric...) - спойл/дроп с мобов | |
+
+# ---------------------------------------------------------------- шмот общее
+шмот, эквип, снаряга, одежда | gear | надетое снаряжение | |
+пуха, пушка, ствол, оружие, майс | gear | оружие | |
+бижа, бижутерия, украшения, бижу, бижи | gear | серьги, ожерелье, кольца (2 серьги + некла + 2 кольца) | |
+некла, ожерелье, ожерелка, неклу | gear | ожерелье (Necklace) | | Necklace
+серьги, серьга, серьгу, серёжки | gear | серьги (Earring) | | Earring
+кольца, кольцо, ринги, ринг | gear | кольца (Ring) | | Ring
+сет, комплект, фулл сет | gear | комплект брони - даёт бонус, если надеты все части | |
+тяж, тяжёлка, хеви, heavy, тяжелая броня | gear | тяжёлая броня (воины, танки) | |
+лайт, лёгкая, легкая броня, light | gear | лёгкая броня (лучники, кинжальщики, гномы) | |
+роба, роба мага, robe | gear | роба - броня магов | |
+щит, шилд | gear | щит | |
+бб, бибошка | gear | кулаки (Fist) для монков/тиранов | |
+дуалы, дуал, двуручи, даблы | gear | Dual Sword - парные мечи (Gladiator, Bladedancer...) | |
+бов, лук, bow | gear | лук | |
+кинжал, даггер, дага, даги | gear | кинжал (Dagger) | |
+копьё, пика, полка, пол | gear | древковое оружие (Polearm) | |
+шина, шиник | gear | шина - оружие-«зубочистка» новичка (сленг; конкретный предмет уточнить по контексту) | |
+
+# ---------------------------------------------------------------- комплекты брони
+нг, ноу грейд, no grade | gear | вещи без грейда (до 20 ур.) | |
+брига, бригандина, бригантина | gear | Brigandine - D тяж | set:Brigandine | Brigandine
+мифрил, мифрилка, мифрил сет | gear | Mithril - D тяж (сет с щитом) | set:Mithril Breastplate | Mithril
+манта, мантикора, манти | gear | Manticore Skin - D лёгкий | set:Manticore | Manticore
+рейнфорс, рейнфорсд | gear | Reinforced Leather - D лёгкий | set:Reinforced Leather | Reinforced Leather
+ноледж, нолидж, сет знаний | gear | Tunic of Knowledge - D роба | set:Knowledge | Knowledge
+девошн, девотион | gear | Tunic of Devotion - D роба | set:Devotion | Devotion
+фп, фулл плейт, фулплейт, full plate | gear | Full Plate - C тяж | set:Full Plate | Full Plate
+композит, кмп | gear | Composite - C тяж | set:Composite | Composite
+чейн, чейнмейл | gear | Chain Mail - C тяж | set:Chain Mail | Chain Mail
+плейтед, плейтед лезер, пл | gear | Plated Leather - C лёгкий | set:Plated Leather | Plated Leather
+тека, теки, тека лезер | gear | Theca Leather - C лёгкий | set:Theca | Theca
+дрейк, дрейк лезер | gear | Drake Leather - C лёгкий | set:Drake | Drake Leather
+карма, кармиан, кармиан сет | gear | Karmian - C роба | set:Karmian | Karmian
+демонс, демон сет | gear | Demon's - C роба | set:Demon | Demon's
+дивайн, дивайн сет | gear | Divine - C роба | set:Divine | Divine
+бв, блю вульф, синий волк, bw | gear | Blue Wolf - B (тяж / лайт / роба) | set:Blue Wolf | Blue Wolf
+дум, дамный сет, doom | gear | Doom - B (тяж / лайт / роба) | set:Doom | Doom
+авадон, ава | gear | Avadon - B (тяж / лайт / роба) | set:Avadon | Avadon
+зубей, зубеи, зуби | gear | Zubei's - B (тяж / лайт / роба) | set:Zubei | Zubei
+дк, dc, дарк кристалл, тёмный кристалл | gear | Dark Crystal - A (тяж / лайт / роба), «ДК перчи» = Dark Crystal Gloves | set:Dark Crystal | Dark Crystal
+тл, таллум, таллум сет | gear | Tallum - A (тяж / лайт / роба) | set:Tallum | Tallum
+нм, ниг, нигмар, найтмер, кошмар | gear | Nightmare - A (Armor of Nightmare и др.) | set:Nightmare | Nightmare
+маж, мажа, мажестик, маджестик | gear | Majestic - A (тяж / лайт / роба) и бижа Majestic | set:Majestic; items:Majestic Necklace; items:Majestic Earring; items:Majestic Ring | Majestic
+им, ик, импер, империал, имперка | gear | Imperial Crusader - S тяж | set:Imperial Crusader | Imperial Crusader
+драк, драко, драконик, драконик лайт | gear | Draconic Leather - S лёгкий | set:Draconic | Draconic Leather
+ма роба, майор, мажор аркана, арканка | gear | Major Arcana - S роба | set:Major Arcana | Major Arcana
+перчи, перчатки, гловы, перчаток | gear | перчатки (Gloves / Gauntlets) | | Gloves
+сапоги, боты, бутсы, сапог | gear | обувь (Boots) | | Boots
+шлем, хелм, шапка, шлема | gear | шлем (Helmet) | | Helmet
+
+# ---------------------------------------------------------------- бижутерия
+тт, tt, тателла, татеоссиан, тт бижа, тт бижу | gear | Tateossian - S бижа (серьга, ожерелье, кольцо) | item:Tateossian Necklace; item:Tateossian Earring; item:Tateossian Ring | Tateossian
+маж бижа, мажестик бижа | gear | Majestic - A бижа | items:Majestic Necklace; items:Majestic Earring; items:Majestic Ring | Majestic
+феникс, феникс бижа, фениксы | gear | Phoenix - A бижа | item:Phoenix Necklace; item:Phoenix Earring; item:Phoenix Ring | Phoenix
+адамант бижа, адамантит бижа | gear | Adamantite - B бижа | item:Adamantite Necklace; item:Adamantite Earring; item:Adamantite Ring | Adamantite
+сейдж, сейдж бижа | gear | Sage's - B бижа | item:Sage's Necklace; item:Sage's Earring; item:Sage's Ring | Sage's
+мунстоун, лунный камень | gear | Moonstone Earring - C серьга | item:Moonstone Earring | Moonstone
+аква, аквастоун | gear | Aquastone - C бижа | item:Aquastone Necklace; item:Aquastone Ring | Aquastone
+русалка, мермейд | gear | Necklace of Mermaid - C | item:Necklace of Mermaid |
+эльфийская бижа, элвен бижа | gear | Elven - D бижа | items:Elven Necklace; items:Elven Earring; items:Elven Ring | Elven
+
+# ---------------------------------------------------------------- эпическая бижа
+эпик, эпики, эпик бижа, эпа | gear | эпическая бижутерия с эпических РБ (Queen Ant, Core, Orfen, Zaken, Baium, Antharas, Valakas) | |
+ринг аки, ринг квин ант, кольцо аки, qa ring | gear | Ring of Queen Ant | item:Ring of Queen Ant |
+ринг ядра, ринг кора, кольцо ядра | gear | Ring of Core | item:Ring of Core |
+серьга орфен, серьга орфы, ушко орфен | gear | Earring of Orfen | item:Earring of Orfen |
+серьга закена, серьга зака, зак серьга | gear | Earring of Zaken | item:Earring of Zaken |
+ринг баюма, кольцо баюма, баюм ринг | gear | Ring of Baium | item:Ring of Baium |
+серьга антараса, серьга анта, ак серьга | gear | Earring of Antharas | item:Earring of Antharas |
+некла валакаса, ожерелье валакаса, вала некла | gear | Necklace of Valakas | item:Necklace of Valakas |
+ушки, кошачьи уши, енотовые уши, заячьи уши, квест на ушки | gear | Cat/Raccoon/Rabbit Ears - аксессуар-шапка из квеста An Obvious Lie (45 ур., Гиран) | item:Cat Ears; item:Raccoon Ears; item:Rabbit Ears; quest:An Obvious Lie | Ears
+
+# ---------------------------------------------------------------- оружие по имени
+фб, fb, форготтен, форгот | gear | Forgotten Blade - S меч | item:Forgotten Blade |
+хд, дивайдер, хевенс дивайдер | gear | Heaven's Divider - S двуручный меч | item:Heaven's Divider |
+ас, ангел, ангел слеер, angel slayer | gear | Angel Slayer - S кинжал | item:Angel Slayer |
+базальт, базик | gear | Basalt Battlehammer - S молот | item:Basalt Battlehammer |
+импер стафф, имп посох | gear | Imperial Staff - S посох | item:Imperial Staff |
+аркана, арка, аркана мейс | gear | Arcana Mace - S маг. дубина | item:Arcana Mace |
+дб, db, драконик бов, драк лук | gear | Draconic Bow - S лук | item:Draconic Bow |
+дха, драгон хантер | gear | Dragon Hunter Axe - S двуручный топор | item:Dragon Hunter Axe |
+сейнт спир, сейнт | gear | Saint Spear - S копьё | item:Saint Spear |
+сплинтер, демон сплинтер | gear | Demon Splinter - S кастеты | item:Demon Splinter |
+шайнинг бов | gear | Shining Bow - S лук | item:Shining Bow |
+дле, легион, дарк легион | gear | Dark Legion's Edge - A меч | item:Dark Legion's Edge |
+сом, som, миракл, миракли | gear | Sword of Miracles - A маг. меч | item:Sword of Miracles |
+элементал, элем сворд | gear | Elemental Sword - A маг. меч | item:Elemental Sword |
+таллум блейд, тб | gear | Tallum Blade - A меч | item:Tallum Blade |
+шаид, шиид, шайд | gear | Shyeed's Bow - A лук | item:Shyeed's Bow |
+карнаж, карнадж | gear | Carnage Bow - A лук | item:Carnage Bow |
+соул бов | gear | Soul Bow - A лук | item:Soul Bow |
+орхидея, орхид, блади орхид | gear | Bloody Orchid - A кинжал | item:Bloody Orchid |
+сепаратор, соул сепаратор | gear | Soul Separator - A кинжал | item:Soul Separator |
+слеер, драгон слеер, дс | gear | Dragon Slayer - A двуручный меч | item:Dragon Slayer |
+метеор, метеор шауэр | gear | Meteor Shower - A молот | item:Meteor Shower |
+бранч, ветка матери | gear | Branch of the Mother Tree - A посох | item:Branch of the Mother Tree |
+дасп, даспарион | gear | Dasparion's Staff - A посох | item:Dasparion's Staff |
+инферно, инфернал | gear | Infernal Master - A кастеты | item:Infernal Master |
+алебарда, халберд | gear | Halberd - A копьё | item:Halberd |
+элизиан | gear | Elysian - A двуручный меч | item:Elysian |
+дум крашер | gear | Doom Crusher - A двуручный молот | item:Doom Crusher |
+дамаск, дамаскус | gear | Sword of Damascus - B меч | item:Sword of Damascus |
+валя, вальхалла | gear | Sword of Valhalla - B маг. меч | item:Sword of Valhalla |
+гвардиан, гардиан сворд | gear | Guardian Sword - B меч | item:Guardian Sword |
+грейт сворд | gear | Great Sword - B двуручный меч | item:Great Sword |
+хелл найф, хелнайф | gear | Hell Knife - B кинжал | item:Hell Knife |
+крис | gear | Kris - B кинжал | item:Kris |
+перил, бов оф перил | gear | Bow of Peril - B лук | item:Bow of Peril |
+арт оф батл, аоб | gear | Art of Battle Axe - B топор | item:Art of Battle Axe |
+самурай, самурайка, сл | gear | Samurai Longsword - C меч (популярные дуалы Samurai*Samurai) | item:Samurai Longsword |
+кд, кристал даггер, кристалка | gear | Crystal Dagger - C кинжал | item:Crystal Dagger |
+акат, акат лук | gear | Akat Long Bow - C лук | item:Akat Long Bow |
+гомункулус, гомик | gear | Homunkulus's Sword - C маг. меч | item:Homunkulus's Sword |
+якса, якса мейс | gear | Yaksa Mace - C маг. дубина | item:Yaksa Mace |
+сор, sor, револющен, сворд оф револющен | gear | Sword of Revolution - D меч | item:Sword of Revolution |
+
+# ---------------------------------------------------------------- NPC и сервисы
+гк, gk, гейт, гейткипер, телепортист, телепорт | npc | Gatekeeper - телепортирует между городами и зонами за адену | | Gatekeeper
+вх, wh, склад, кладовщик, вархаус, банк | npc | Warehouse Keeper - склад (свой и клановый) | | Warehouse
+кузня, кузнец, бс, бс нпц, блэксмит | npc | Blacksmith - кристаллизация (у гномов-кузнецов), SA для C/B, крафт оружия | | Blacksmith
+торговец, трейдер, магазин, нпц шоп, лавка нпц | npc | Trader - продаёт расходники и снаряжение | | Trader
+гм шоп, гмшоп, gm shop | npc | ГМ-магазин сервера (custom NPC): снаряжение до C без расходников | |
+маммон, мамон, блэксмит маммона, торговец маммона, бм, черный рынок | npc | Merchant / Blacksmith of Mammon - бродят по катакомбам и некрополям (Семь Печатей): распечатка A/S, SA для A/S, обмен АА | | Mammon
+жрец рассвета, жрец заката, жрецы, присты печатей | npc | Priest of Dawn / Priest of Dusk - регистрация в Семи Печатях, сдача камней | | Priest
+менеджер проф, класс мастер, проф мастер | npc | менеджер профессий сервера (платная 1-я/2-я профа; 3-я - только квестом) | |
+менеджер ивентов, ивент менеджер | npc | менеджер ивентов (у каждого ГК) | |
+тренер, учитель, мастер скиллов, гильдия | npc | учитель класса - учит скиллы за SP (на сервере автоизучение без книг) | |
+
+# ---------------------------------------------------------------- города и места
+ти, тишка, говорящий остров, ток айленд, talking island | place | Talking Island Village - стартовая деревня людей | town:Talking Island Village; area:Talking Island |
+глудин, глудин виладж | place | Gludin Village | town:Gludin Village |
+глудио | place | Town of Gludio | town:Town of Gludio |
+дион | place | Town of Dion | town:Town of Dion |
+гиран | place | Town of Giran - центр торговли | town:Town of Giran |
+орен | place | Town of Oren | town:Town of Oren |
+аден | place | Town of Aden | town:Town of Aden |
+хейн, хайн | place | Heine | town:Heine |
+годдард, годард | place | Town of Goddard | town:Town of Goddard |
+руна, руна таун | place | Rune Township | town:Rune Township |
+шутгарт, шуттгарт | place | Town of Schuttgart | town:Town of Schuttgart |
+хв, хантер виладж, деревня охотников | place | Hunters Village | town:Hunters Village |
+флоран | place | Floran Village (деревня у Диона, гейткипера нет в списке телепортов - не проверено) | |
+дев, деревня тёмных эльфов, дарк эльф виладж | place | Dark Elven Village | town:Dark Elf Village |
+эльфийская деревня, элф виладж | place | Elven Village | town:Elven Village |
+орк таун, орки, деревня орков, орк виладж | place | Orc Village | town:Orc Village |
+гномы, деревня гномов, дварф виладж | place | Dwarven Village | town:Dwarven Village |
+крума, кт, круматауэр, башня крумы | place | Cruma Tower - подземелье 40+ | area:Cruma Tower |
+муравейник, ант нест, ан | place | Ant Nest - логово Queen Ant | area:The Ant Nest |
+роД, род, руины отчаяния | place | Ruins of Despair (15+) | area:Ruins of Despair |
+руины агонии, роа | place | Ruins of Agony (15+) | area:Ruins of Agony |
+дп, дэс пасс, перевал смерти | place | Death Pass (35+) | area:Death Pass |
+дв, долина драконов, драгон валей | place | Dragon Valley | area:Dragon Valley |
+лоа, логово антараса | place | Antharas' Lair | area:Antharas' Lair |
+тои, башня дерзости, тауэр оф инсоленс | place | Tower of Insolence | area:Tower of Insolence |
+фог, кузня богов, фордж оф годс | place | Forge of the Gods | area:Forge of the Gods |
+варка, варка силенос | place | Varka Silenos (Goddard) - враги Кетры | area:Varka Silenos Barracks |
+кетра, кетра орки | place | Ketra Orc Outpost (Goddard) - враги Варки | area:Ketra Orc Outpost |
+бс, бист фарм, ферма зверей | place | Beast Farm | area:Beast Farm |
+ко, кладбище, семетри | place | Cemetery (Aden) | area:Cemetery |
+ха, хардин, академия хардина | place | Hardin's Private Academy | town:Hardin's Private Academy |
+плато, плато бессмертия, имморталь плато | place | Immortal Plateau (Орк-таун) | area:Immortal Plateau |
+пещера испытаний, кейв оф триалс | place | Cave of Trials (Орк-таун) | area:Cave of Trials |
+замёрзший водопад, фроузен | place | Frozen Waterfall (Орк-таун) | area:Frozen Waterfalls |
+исчезающие болота, болота | place | Cruma Marshlands | area:Cruma Marshlands |
+катакомбы, кати, катакомба | mechanic | катакомбы Семи Печатей - кач в группе, вход по периоду и стороне печатей | |
+некрополь, некрополи, неки, некры | mechanic | некрополи Семи Печатей - кач 40+, Маммон, камни | |
+респ, респаун, spawn | mechanic | место/время появления монстров или игроков | |
+спот, место кача | mechanic | точка охоты | |
+
+# ---------------------------------------------------------------- классы (2-я и 3-я профы)
+вл, вар лорд, варлорд, wl | class | Warlord - человек-воин с копьём | class:WARLORD |
+глад, гладиатор | class | Gladiator - человек, парные мечи | class:GLADIATOR |
+пал, пала, паладин | class | Paladin - человек-танк | class:PALADIN |
+да, дарк авенджер, авенджер | class | Dark Avenger - человек-танк с пантерой | class:DARK_AVENGER |
+тх, th, треж, трежер хантер | class | Treasure Hunter - человек, кинжалы | class:TREASURE_HUNTER |
+хе, хокай, хокаи, he | class | Hawkeye - человек-лучник | class:HAWKEYE |
+сорк, сорка, сорсерер | class | Sorcerer - человек-маг огня | class:SORCERER |
+некр, некрос, некромант | class | Necromancer - человек-маг тьмы | class:NECROMANCER |
+варлок, вар лок, warlock | class | Warlock - человек-саммонер (котики) | class:WARLOCK |
+биш, бишоп, епископ | class | Bishop - человек-хил | class:BISHOP |
+профет, проф, пп | class | Prophet - человек-баффер | class:PROPHET |
+тк, темпл кнайт, темпл | class | Temple Knight - эльф-танк | class:TEMPLE_KNIGHT |
+св, свс, свордсингер, сингер | class | Sword Singer - эльф, песни (сонги) | class:SWORD_SINGER |
+пв, плейнсвокер, плейнс | class | Plains Walker - эльф, кинжалы | class:PLAINS_WALKER |
+ср, сильвер, сильвер рейнджер | class | Silver Ranger - эльф-лучник | class:SILVER_RANGER |
+синга, спелсингер, спеллсингер | class | Spellsinger - эльф-маг воды | class:SPELLSINGER |
+ес, элем саммонер, элементал саммонер | class | Elemental Summoner - эльф-саммонер | class:ELEMENTAL_SUMMONER |
+ее, элдер, эльфийский элдер | class | Elven Elder - эльф-хил | class:ELDER |
+шк, шилен кнайт, шилка | class | Shillien Knight - тёмный эльф-танк | class:SHILLIEN_KNIGHT |
+бд, блейд дансер, дансер | class | Bladedancer - тёмный эльф, танцы (денсы) | class:BLADEDANCER |
+ав, абисс, абисс вокер | class | Abyss Walker - тёмный эльф, кинжалы | class:ABYSS_WALKER |
+пр, фантом, фантом рейнджер | class | Phantom Ranger - тёмный эльф-лучник | class:PHANTOM_RANGER |
+сх, хаулер, спелхаулер | class | Spellhowler - тёмный эльф-маг ветра | class:SPELLHOWLER |
+пс, фантом саммонер | class | Phantom Summoner - тёмный эльф-саммонер | class:PHANTOM_SUMMONER |
+ше, шилен элдер | class | Shillien Elder - тёмный эльф-хил | class:SHILLIEN_ELDER |
+дестр, дестрой, деструктор | class | Destroyer - орк с двуручником | class:DESTROYER |
+тир, тирант, тиран | class | Tyrant - орк-монах, кулаки | class:TYRANT |
+ол, оверлорд | class | Overlord - орк-баффер клана | class:OVERLORD |
+вк, варкрай, варкраер | class | Warcryer - орк-баффер (хаст, ВВ) | class:WARCRYER |
+бх, bh, баунти, баунти хантер, спойлер | class | Bounty Hunter - гном-спойлер | class:BOUNTY_HUNTER |
+варсмит, крафтер, кузнец гном | class | Warsmith - гном-крафтер | class:WARSMITH |
+дуэлист, дуэль, дуэлянт | class | Duelist (3-я профа Gladiator) | class:DUELIST |
+дред, дредноут | class | Dreadnought (3-я профа Warlord) | class:DREADNOUGHT |
+фк, феникс кнайт | class | Phoenix Knight (3-я профа Paladin) | class:PHOENIX_KNIGHT |
+хк, хелл кнайт | class | Hell Knight (3-я профа Dark Avenger) | class:HELL_KNIGHT |
+саг, сагитариус, сага | class | Sagittarius (3-я профа Hawkeye) | class:SAGITTARIUS |
+адв, адвентурер | class | Adventurer (3-я профа Treasure Hunter) | class:ADVENTURER |
+архимаг, арчмаг, ам | class | Archmage (3-я профа Sorcerer) | class:ARCHMAGE |
+соултейкер, ст | class | Soultaker (3-я профа Necromancer) | class:SOULTAKER |
+аркана лорд, ал | class | Arcana Lord (3-я профа Warlock) | class:ARCANA_LORD |
+кардинал, кард | class | Cardinal (3-я профа Bishop) | class:CARDINAL |
+иерофант, иер | class | Hierophant (3-я профа Prophet) | class:HIEROPHANT |
+ева темплар, ет | class | Eva's Templar (3-я профа Temple Knight) | class:EVA_TEMPLAR |
+сворд муза, свордмуза, см | class | Sword Muse (3-я профа Sword Singer) | class:SWORD_MUSE |
+винд райдер, вр | class | Wind Rider (3-я профа Plains Walker) | class:WIND_RIDER |
+мунлайт, мс, мунлайт сентинел | class | Moonlight Sentinel (3-я профа Silver Ranger) | class:MOONLIGHT_SENTINEL |
+мистик муза, мм | class | Mystic Muse (3-я профа Spellsinger) | class:MYSTIC_MUSE |
+элементал мастер, ем | class | Elemental Master (3-я профа Elemental Summoner) | class:ELEMENTAL_MASTER |
+ева сейнт | class | Eva's Saint (3-я профа Elven Elder) | class:EVA_SAINT |
+шилен темплар, шт | class | Shillien Templar (3-я профа Shillien Knight) | class:SHILLIEN_TEMPLAR |
+спектрал дансер, сд | class | Spectral Dancer (3-я профа Bladedancer) | class:SPECTRAL_DANCER |
+гост хантер, гх | class | Ghost Hunter (3-я профа Abyss Walker) | class:GHOST_HUNTER |
+гост сентинел, гс | class | Ghost Sentinel (3-я профа Phantom Ranger) | class:GHOST_SENTINEL |
+шторм, шторм скример | class | Storm Screamer (3-я профа Spellhowler) | class:STORM_SCREAMER |
+спектрал мастер, спм | class | Spectral Master (3-я профа Phantom Summoner) | class:SPECTRAL_MASTER |
+шилен сейнт, шс | class | Shillien Saint (3-я профа Shillien Elder) | class:SHILLIEN_SAINT |
+титан | class | Titan (3-я профа Destroyer) | class:TITAN |
+кхаватари, хават, гранд кхаватари | class | Grand Khavatari (3-я профа Tyrant) | class:GRAND_KHAVATARI |
+доминатор, дом | class | Dominator (3-я профа Overlord) | class:DOMINATOR |
+думкраер, думкрай | class | Doomcryer (3-я профа Warcryer) | class:DOOMCRYER |
+фортуна, фс, фортун сикер | class | Fortune Seeker (3-я профа Bounty Hunter) | class:FORTUNE_SEEKER |
+маэстро | class | Maestro (3-я профа Warsmith) | class:MAESTRO |
+дд, dd, дамагер | mechanic | damage dealer - тот, кто наносит урон | |
+танк | mechanic | держит мобов на себе, защищает группу (Paladin, DA, TK, SK) | |
+хилер, хил, лекарь | mechanic | лечит группу (Bishop, Elder, Shillien Elder) | |
+баффер, бафер, саппорт | mechanic | даёт бафы (Prophet, Overlord, Warcryer, сонги/денсы) | |
+нюк, нюкер, маг дд | mechanic | маг, бьющий заклинаниями | |
+саммонер, суммонер, самонер | mechanic | класс с питомцем-саммоном | |
+лучник, арчер | mechanic | класс с луком | |
+кинжальщик, даггерщик | mechanic | класс с кинжалом (TH, PW, AW) - бьёт в спину | |
+маг, мистик | mechanic | магический класс | |
+воин, файтер | mechanic | физический класс | |
+
+# ---------------------------------------------------------------- скиллы и бафы
+спойл, спойлить | skill | Spoil - пометить моба, чтобы после смерти забрать доп. лут Sweeper'ом | skill:Spoil |
+масс спойл, спойл фестиваль | skill | Spoil Festival - спойл по площади | skill:Spoil Festival |
+свип, свипнуть, свипер | skill | Sweeper - собрать спойл с трупа | skill:Sweeper |
+бафф, баф, бафы, buff, афф | mechanic | положительный эффект от скилла (на себя или от баффера) | |
+дебафф, дебаф | mechanic | отрицательный эффект на цель | |
+ребаф, рб | mechanic | обновить бафы | |
+на селфе, селф бафы | mechanic | только свои бафы класса, без баффера | |
+вв, ww, винд вок, ветер | skill | Wind Walk - бафф на скорость бега | skill:Wind Walk |
+хаст, хаста, haste | skill | Haste - бафф на скорость атаки | skill:Haste |
+шилд, шилд баф | skill | Shield - бафф на P.Def | skill:Shield |
+майт, might | skill | Might - бафф на P.Atk | skill:Might |
+ббоди, блесс боди, бб | skill | Blessed Body - бафф на HP | skill:Blessed Body |
+бсоул, блесс соул | skill | Blessed Soul - бафф на MP | skill:Blessed Soul |
+акумен, acumen | skill | Acumen - бафф на скорость каста | skill:Acumen |
+эмпа, эмпауэр, empower | skill | Empower - бафф на M.Atk | skill:Empower |
+фокус, focus | skill | Focus - бафф на шанс крита | skill:Focus |
+ДВ баф, дет виспер, death whisper | skill | Death Whisper - бафф на силу крита | skill:Death Whisper |
+гайданс, guidance | skill | Guidance - бафф на точность | skill:Guidance |
+ментал шилд, мент | skill | Mental Shield - защита от сна/страха | skill:Mental Shield |
+сонги, песни | mechanic | песни Sword Singer (бафы группе) | |
+денсы, данс, танцы | mechanic | танцы Bladedancer (бафы группе) | |
+хил, heal | skill | Heal - лечение | skill:Heal |
+батл хил | skill | Battle Heal - быстрое лечение | skill:Battle Heal |
+грейт хил, грейтер хил | skill | Greater Heal | skill:Greater Heal |
+речардж, рекардж, речарж | skill | Recharge - восстановить MP другому | skill:Recharge |
+рес скилл, воскрешение | skill | Resurrection | skill:Resurrection |
+агро, агр, агрить, сагрить, агриться | mechanic | заставить моба атаковать себя / моб атакует первым | skill:Aggression |
+ульт, уд, ультимейт, ультимейт дефенс | skill | Ultimate Defense - временная огромная защита | skill:Ultimate Defense |
+френзи | skill | Frenzy - много урона при низком HP | skill:Frenzy |
+гатс | skill | Guts - много защиты при низком HP | skill:Guts |
+зилот | skill | Zealot - скорость атаки при низком HP | skill:Zealot |
+бэкстаб, бекстаб | skill | Backstab - удар кинжалом в спину | skill:Backstab |
+делали, деадли блоу, дедли блоу | skill | Deadly Blow - удар кинжалом | skill:Deadly Blow |
+лаки | skill | Lucky - без потери опыта при смерти до 9 ур. | skill:Lucky |
+стан, стун | mechanic | оглушение цели | |
+слип, сон | mechanic | усыпление цели | |
+рут, рута, холд | mechanic | обездвиживание цели | |
+
+# ---------------------------------------------------------------- механики
+кач, качаться, качать, прокачка, фарм, фармить, гринд | mechanic | охота на мобов ради опыта/адены/дропа | | hunting zone
+экспа, экспу, опыт, exp, xp | mechanic | опыт | |
+сп, sp | mechanic | очки умений (SP) - за них учат скиллы | |
+лут, дроп, дропнуть, выпало | mechanic | предметы, выпавшие с моба | |
+пати, пт, группа, party, pt | mechanic | группа игроков (до 9) | |
+пл, пати лидер | mechanic | лидер группы | |
+асист, ассист, assist | mechanic | бить цель лидера группы | |
+лфг, lfg, ищу пати | mechanic | ищу группу | |
+глф, лфм, lfm, glf | mechanic | группа ищет участников | |
+кп, командный канал | mechanic | Command Channel - объединение пати (рейды) | |
+рб, raid boss, рейд босс, босс | mechanic | рейд-босс | |
+грб, эпик босс | mechanic | эпический РБ (Antharas, Valakas, Baium, Zaken, Queen Ant, Core, Orfen, Frintezza) | |
+пк, pk, пкшник, красный | mechanic | игрок-убийца с кармой (красный ник); с него могут падать вещи | |
+карма | mechanic | штраф за убийство невинных - отмывается опытом | |
+флаг, фиолетовый, пвп флаг | mechanic | атаковал игрока - фиолетовый ник, можно бить без кармы | |
+пвп, pvp, пвп-шник | mechanic | бой игрок против игрока | |
+пве, pve, пвм, pvm | mechanic | бой с монстрами | |
+кх, кланхолл, клан холл | mechanic | клан-холл | |
+осада, сидж, siege | mechanic | осада замка | |
+вар, клан вар, войнушка | mechanic | война кланов | |
+али, альянс | mechanic | альянс кланов | |
+ноблес, нубл, ноблесс | mechanic | Noblesse - статус после цепочки квестов на 76+ с сабклассом | |
+саб, сабкласс, сабы | mechanic | второй класс персонажа (с 75 ур., квест) | |
+хиро, герой | mechanic | герой Олимпиады | |
+олимп, олимпиада, оли | mechanic | Великая Олимпиада - PvP для ноблесс | |
+7с, семь печатей, ssq | mechanic | Seven Signs - соревнование Рассвета и Заката, катакомбы/некрополи, АА | |
+са, sa, вставить са, спец абилка | mechanic | Special Ability оружия: Soul Crystal + Gemstone у кузнеца (C/B) или кузнеца Маммона (A/S) | |
+аугмент, аугментация, ауг | mechanic | вставка Life Stone в оружие у кузнеца (случайный бонус) | |
+крафт, скрафтить, крафтить | mechanic | изготовление вещи по рецепту (гномы) из ресурсов и ключевых частей | |
+кристаллизовать, кристалить, разбить | mechanic | разбить вещь на кристаллы (Crystallize, скилл гнома или у кузнеца) | |
+безопаска, безопасная заточка, сейф | mechanic | безопасная заточка: до +3 (полный сет брони +4) вещь не ломается | |
+сломать, сгорело, бум | mechanic | заточка не удалась - вещь кристаллизовалась | |
+распечатать, распечатка, сил | mechanic | Sealed A/S вещь - распечатать у кузнеца Маммона за АА | |
+профа, профу, проф, смена профессии | mechanic | смена класса: 1-я на 20 ур., 2-я на 40, 3-я на 76 | |
+фп профа, первая профа | mechanic | 1-я профессия (20 ур.) | |
+вторая профа | mechanic | 2-я профессия (40 ур.) - квесты на 3 марки | |
+третья профа, тп | mechanic | 3-я профессия (76 ур.) - только квест (Saga) | |
+нубл баф, нуб баф, ньюби бафф | mechanic | бафы от Newbie Helper до 25 (не проверено, есть ли на сервере) | |
+опыт за смерть, деп, дэлевел | mechanic | потеря опыта при смерти (с 10 ур.) | |
+танковать, танковка | mechanic | держать агро мобов на себе | |
+рест, сесть | mechanic | сесть отдыхать (быстрее реген HP/MP) | |
+дон, ботовод | mechanic | игрок-бот, повторяющий одно действие | |
+
+# ---------------------------------------------------------------- полезные квесты (названия с linedia.ru / l2-servera.com)
+квест на ушки, ушки | quest | An Obvious Lie - аксессуар-уши (45 ур., Гиран, Maximilian) | quest:An Obvious Lie |
+кубки, четыре кубка, гробницы | quest | Four Goblets - гробницы Императоров (Rune), ценные рецепты | quest:Four Goblets |
+монеты, монеты магии | quest | Coins of Magic - обмен монет на вещи (Hardin) | quest:Coins of Magic |
+квест на пета, квест на волка, гет а пет | quest | Get a Pet - питомец-волк (15 ур.) | quest:Get a Pet |
+квест на са, кристаллы душ квест, энханс | quest | Enhance Your Weapon - получить Soul Crystal для SA | quest:Enhance Your Weapon |
+кетра, альянс кетры | quest | Alliance with Ketra Orcs - союз с Кетрой (Goddard) | quest:Alliance with Ketra Orcs |
+варка, альянс варки | quest | Alliance with Varka Silenos - союз с Варкой (Goddard) | quest:Alliance with Varka Silenos |
+злые дела | quest | Acts of Evil | quest:Acts of Evil |
+черный лев, ханты, блек лион | quest | Hunt of the Black Lion | quest:Hunt of the Black Lion |
+реагенты, поставщик реагентов | quest | Supplier of Reagents - реагенты для алхимии | quest:Supplier of Reagents |
+квест на гк, гк оффер, gatekeeper offering | quest | Gatekeeper's Offering - бесплатные телепорты (не проверено, ищи в kb) | quest:Gatekeeper's Offering |
+квест на адену, адена квест | quest | квесты за адену для новичков: Dwarven Kinship (15+, 22000), Dangerous Seduction (тёмные эльфы, 21+), Sweetest Venom (18+), Offspring of Nightmares (15+), Scent of Death (11+) | quest:Dwarven Kinship; quest:Dangerous Seduction; quest:Sweetest Venom; quest:Offspring of Nightmares; quest:Scent of Death |
+квест на соски | quest | квесты с соулшотами для новичков: Spirit of Craftsman, Chains of Slavery | quest:Spirit of Craftsman; quest:Chains of Slavery |
+грибы, квест на грибы | quest | Trade with the Ivory Tower (8+) | quest:Trade with the Ivory Tower |

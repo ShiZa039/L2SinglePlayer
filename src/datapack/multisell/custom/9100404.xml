@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L2_Bot_Build GM shop: Greater Healing Potion for players, 2 000 adena (Core 17.11, user). The bots take it free (AiBrain.isGmFree). -->
+<list xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../xsd/multisell.xsd">
+	<npcs>
+		<npc>50100</npc>
+	</npcs>
+	<item>
+		<ingredient id="57" count="2000" />
+		<production id="1539" count="1" /> <!-- Greater Healing Potion -->
+	</item>
+</list>

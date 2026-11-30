@@ -1,0 +1,2564 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * Entry point of the bot system: registry, admin command //aibot, event listeners, restore after restart.
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.StringTokenizer;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.l2jmobius.commons.threads.ThreadPool;
+import org.l2jmobius.commons.util.Rnd;
+import org.l2jmobius.gameserver.entity.Location;
+import org.l2jmobius.gameserver.entity.World;
+import org.l2jmobius.gameserver.entity.actor.Creature;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.handler.AdminCommandHandler;
+import org.l2jmobius.gameserver.handler.IAdminCommandHandler;
+import org.l2jmobius.gameserver.mechanics.events.Containers;
+import org.l2jmobius.gameserver.mechanics.events.EventType;
+import org.l2jmobius.gameserver.mechanics.events.holders.actor.creature.OnCreatureDeath;
+import org.l2jmobius.gameserver.mechanics.events.holders.actor.player.OnPlayerChat;
+import org.l2jmobius.gameserver.mechanics.events.holders.actor.player.OnPlayerLevelChanged;
+import org.l2jmobius.gameserver.mechanics.events.listeners.ConsumerEventListener;
+import org.l2jmobius.gameserver.network.enums.ChatType;
+
+/**
+ * Bot registry and control.
+ * <ul>
+ * <li>Started from GameServer (one line marked {@code // AIBOTS-HOOK}) after offline traders/players are restored.</li>
+ * <li>Keeps the list of bots that should be online in {@code data/aibots/active.txt} and brings them back after a restart.</li>
+ * <li>Admin command {@code //aibot} (access: highest access level, i.e. "Master" 100).</li>
+ * </ul>
+ */
+public class AiBotManager
+{
+	private static final Logger LOGGER = Logger.getLogger(AiBotManager.class.getName());
+	private static final Path ACTIVE_FILE = Path.of("data", "aibots", "active.txt");
+
+	private static final int HEAR_RANGE = 1500; // General chat is heard around the speaker.
+	private static final long CONVERSATION_TIMEOUT_MS = 180_000; // A conversation ends after 3 minutes of silence.
+	private static final int MAX_BOT_CHAIN = 3; // Max bot-to-bot replies triggered by one player line.
+	private static final int AMBIENT_RANGE = 700; // Bots this close may start talking on their own (AiLife).
+	private static final int TRANSCRIPT_LINES = 10;
+	
+	private final Map<String, AiBot> _bots = new ConcurrentHashMap<>(); // key: lower-case name
+	private final Map<String, Conversation> _rooms = new ConcurrentHashMap<>();
+	private final AiLlm _llm = new AiLlm();
+	private volatile boolean _initialized = false;
+	/**
+	 * R4-fix2: one model request per bot for a player's lines at a time. Lines that come while it runs wait here and are answered
+	 * together right after the bot's answer is in the transcript (30.10: three queued requests of Oleok saw the same transcript and
+	 * all three answered the same sentence; Kalion's answers came 40-90 s late, one per line).
+	 */
+	private final Map<String, Pending> _pending = new ConcurrentHashMap<>();
+	/** R4-fix3: the player who last spoke to the bot (any channel) and when - an unnamed line near the bot is for it. */
+	private final Map<String, Object[]> _lastTalk = new ConcurrentHashMap<>();
+	private static final long BOUND_MS = 180_000;
+	/** R4-fix3: a player offers to lead the bot («провести тебя?», «пошли покажу», «давай отведу»). */
+	private static final java.util.regex.Pattern GUIDE_OFFER = java.util.regex.Pattern.compile("(?iu)(провест|провож|провед|отвед|отвест|довед|довест|покаж|показать\\s+дорог|пошли|пойд[её]м|ид[её]м\\s+со\\s+мной|за\\s+мной|provest|provozh|proved|otved|otvest|doved|dovest|pokazh|pokazat|poshli|poid[eyo]m|poyd[eyo]m|za\\s+mn[oy]i|lead\\s+you|show\\s+you|follow\\s+me)");
+	/** Core 06.11b: a player teaches a behaviour skill in chat ("новый навык: ...", "new skill: ..."). */
+	private static final java.util.regex.Pattern NEW_SKILL = java.util.regex.Pattern.compile("(?iu)^\\s*(новый\\s+(навык|скилл|скил)|nov(yi|yj|yy|ij|iy)\\s+(navyk|skill|skil)|new\\s+(ai\\s+)?skill)");
+	/** R4-fix3: the bot claims to know / show the way - false while it needs (or gets) a guide (30.10: Ulion "я могу провести"). */
+	private static final java.util.regex.Pattern FALSE_GUIDE = java.util.regex.Pattern.compile("(?iu)(иди\\s+за\\s+мной|следуй\\s+за\\s+мной|за\\s+мной[,!.]|я\\s+знаю(,)?\\s+(как|дорогу|куда|где)|могу\\s+(тебя\\s+)?(провести|показать|проводить)|покажу\\s+(тебе\\s+)?дорогу|проведу\\s+тебя|провожу\\s+тебя)");
+	/** R4-fix3: the player teaches («не ходи туда», «сначала отдохни», «в следующий раз...») - only then a lesson is stored. */
+	private static final java.util.regex.Pattern TEACH = java.util.regex.Pattern.compile("(?iuU)(\\bне\\s+(ходи|лезь|иди|бей|трогай|делай|бегай|агрь|бери|надо|стоит|нужно)|\\bne\\s+(hodi|lez|idi|bei|trogai|delai|begai|beri|nado|stoit|nuzhno)|хватит|перестань|в\\s+следующий\\s+раз|запомни|сначала|лучше\\s+(иди|бей|отдохни|сядь|не)|отдыхай|отдохни|осторожн|смелее|hvatit|perestan|zapomni|snachala|v\\s+sleduyushchi|luchshe|otdyhai|otdohni|ostorozhn|smelee|don'?t|never|next\\s+time|be\\s+careful)");
+	/** R4-fix3: ...and a place is meant («туда», «там», «это место») - only then «avoid_place». */
+	private static final java.util.regex.Pattern PLACE = java.util.regex.Pattern.compile("(?iuU)(туда|там\\b|сюда|здесь|это\\s+место|эту\\s+зону|tuda|tam\\b|suda|syuda|zdes|eto\\s+mesto|there|this\\s+place)");
+	private static final long PENDING_MAX_MS = 150_000;
+	/** R4-fix2: a player offers help in chat («кому нужна помощь», «nado pomoch?», "need help?") - bots that need it answer. */
+	private static final java.util.regex.Pattern HELP_OFFER = java.util.regex.Pattern.compile("(?iu)(кому[- ]?(то)?\\s+(нужн|надо)\\S*\\s+помо|нужна\\s+(ли\\s+)?помощь|надо\\s+(ли\\s+)?помоч|помочь\\s+кому|komu[- ]?(to)?\\s+(nuzhn|nado)\\S*\\s+pomo|nuzhna\\s+(li\\s+)?pomosch|nado\\s+(li\\s+)?pomo|pomoch\\s+komu|tebe\\s+nado\\s+pomo|need\\s+(any\\s+)?help|anyone\\s+need|who\\s+needs\\s+help)");
+	private static final int HELP_OFFER_BOTS = 2;
+
+	/** Player lines that came while the bot's model request ran (see {@link #_pending}). */
+	private static final class Pending
+	{
+		final long started = System.currentTimeMillis();
+		final List<String> lines = new ArrayList<>();
+		String speaker;
+		ChatType channel;
+		String channelName;
+		Conversation room;
+		boolean mentioned;
+		Player privateTo;
+	}
+
+	protected AiBotManager()
+	{
+	}
+
+	/** Called once on server start. */
+	public synchronized void init()
+	{
+		if (_initialized)
+		{
+			return;
+		}
+		_initialized = true;
+
+		AiDebugLog.init();
+		AiData.loadKb();
+		// Core 19.11 (user 19.11: "the healer killed in focus lies and waits for the allies' resurrection"): an offline-play player (a bot) is
+		// no longer logged out 10 s after death (Custom\OfflinePlay.ini OfflinePlayLogoutOnDeath - set here at run time, the ini stays).
+		org.l2jmobius.gameserver.config.custom.OfflinePlayConfig.OFFLINE_PLAY_LOGOUT_ON_DEATH = false;
+		AiWeb.init();
+		AiLife.init(); // R4: life.ini, world canon and chronicle, background jobs (biographies, memories, chapters, strategy).
+		AiPanel.installBoard(); // Core 07.11: the GM panel is the GM's Alt+B Home page.
+		AiBazaar.init(); // Core 15.11e: the Market (lots, history, login messages).
+		AiLearned.load(); // R4-fix: learned routes and dead-end reports.
+		AiMap.start(AiLife.mapPort()); // U4: the route map editor at http://127.0.0.1:<MapPort>/ (life.ini; 0 = off).
+		AiClan.init(); // Core 18.11c: clans, wars, alliances, raids, halls, sieges (clans.json).
+		AiFestival.init(); // Core 19.11b: the Festival of Darkness teams of the bots (the coordinator, every minute).
+		AiManor.init(); // Core 19.11b: the manor of the castles without an owner, the lords' manor by character.
+		AiCraftLab.init(); // Core 26.11b: a running craft lab goes on after a restart (craftlab.json).
+		AiSiegeSmith.init(); // Core 27.11 (user quiz 27.11): a Warsmith for every bot clan without one (3 min after the start).
+		ThreadPool.scheduleAtFixedRate(() ->
+		{
+			try
+			{
+				AiMove.samplePlayers(); // Players' trails: "show me the way" routes and passive learning.
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBotManager: player trail sampling failed", e);
+			}
+		}, 5000, 1000);
+		AiKb.loadAsync(); // ~20 MB of datapack JSON for the LLM tools; the server start does not wait for it.
+		ThreadPool.scheduleAtFixedRate(() ->
+		{
+			try
+			{
+				greetTick(); // Core 18.11: a bot that knows a player greets him first after a long parting (by character).
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBotManager: greeting tick failed", e);
+			}
+		}, 30_000, 5_000);
+		AdminCommandHandler.getInstance().registerHandler(new AdminAiBot());
+
+		final Consumer<OnCreatureDeath> onDeath = this::onCreatureDeath;
+		Containers.Global().addListener(new ConsumerEventListener(Containers.Global(), EventType.ON_CREATURE_DEATH, onDeath, this));
+		final Consumer<OnPlayerLevelChanged> onLevel = this::onPlayerLevelChanged;
+		Containers.Global().addListener(new ConsumerEventListener(Containers.Global(), EventType.ON_PLAYER_LEVEL_CHANGED, onLevel, this));
+		final Consumer<OnPlayerChat> onChat = this::onPlayerChat;
+		Containers.Global().addListener(new ConsumerEventListener(Containers.Global(), EventType.ON_PLAYER_CHAT, onChat, this));
+
+		int restored = 0;
+		for (String name : readActiveList())
+		{
+			try
+			{
+				getOrCreateEntry(name).spawn();
+				restored++;
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBotManager: could not restore bot " + name + ": " + e.getMessage());
+			}
+		}
+		AiRevive.manaGiftInit(getBots()); // Core 27.11f (user 27.11): 500 mana potions to every bot of the server, once.
+		AiGearGift.init(getBots()); // Core 27.11j (user quiz 27.11, round 10): A / S gear, shots, arrows, CP potions to every bot 61+, once.
+		LOGGER.info("AiBotManager: initialized, restored " + restored + " bot(s).");
+		if (AiDebugLog.on())
+		{
+			AiDebugLog.log("-", "SYS", "AiBotManager initialized, restored " + restored + " bot(s), KB zones " + AiData.getZones().size());
+		}
+	}
+
+	/** The LLM client (AiLife sends the background jobs through it). */
+	AiLlm llm()
+	{
+		return _llm;
+	}
+
+	private void onCreatureDeath(OnCreatureDeath event)
+	{
+		final Creature target = event.getTarget();
+		// R4: a player killed by a player - the bots involved remember it, the chronicle gets it.
+		if ((target != null) && target.isPlayer() && (event.getAttacker() != null) && event.getAttacker().isPlayable())
+		{
+			final Player victim = target.asPlayer();
+			final Player killer = event.getAttacker().asPlayer();
+			if ((killer != null) && (killer != victim) && !victim.isInDuel() && !victim.isOnEvent())
+			{
+				if (isBot(killer))
+				{
+					_bots.get(killer.getName().toLowerCase()).getCombat().onKilledPlayer(victim);
+					AiClanRecruit.onKill(_bots.get(killer.getName().toLowerCase()), victim); // Core 18.11c: revenge / help duties.
+				}
+				if (isBot(victim))
+				{
+					_bots.get(victim.getName().toLowerCase()).getCombat().onKilledByPlayer(killer);
+					AiClanRecruit.onMemberKilled(_bots.get(victim.getName().toLowerCase()), killer); // Core 18.11c: grievance, revenge.
+				}
+				AiClanWar.onWarKill(killer, victim); // Core 18.11c: the war count, boasts.
+			}
+		}
+		if (((target instanceof org.l2jmobius.gameserver.entity.actor.instance.RaidBoss) || (target instanceof org.l2jmobius.gameserver.entity.actor.instance.GrandBoss)) && (event.getAttacker() != null) && event.getAttacker().isPlayable())
+		{
+			AiRaid.onBossDeath((org.l2jmobius.gameserver.entity.actor.Npc) target, event.getAttacker().asPlayer()); // Core 18.11c: clan reputation.
+		}
+		if ((target != null) && target.isAttackable() && (event.getAttacker() != null) && event.getAttacker().isPlayable() && (event.getAttacker().asPlayer() != null))
+		{
+			AiRival.onMobKilled(target.asAttackable(), event.getAttacker().asPlayer()); // Core 17.11c: a monster taken near a hunting bot.
+		}
+		if ((target != null) && target.isAttackable() && (event.getAttacker() != null) && event.getAttacker().isPlayer())
+		{
+			final AiBot killer = _bots.get(event.getAttacker().getName().toLowerCase());
+			if ((killer != null) && (killer.getPlayer() == event.getAttacker()))
+			{
+				killer.onKill(target.asAttackable()); // Sweeper after own Spoil.
+			}
+			return;
+		}
+		if ((target == null) || !target.isPlayer())
+		{
+			return;
+		}
+		AiRival.onPlayerKilled(target.asPlayer()); // Core 17.11c: a side of a fight over a place may have fallen (to anyone).
+		final AiBot bot = _bots.get(target.getName().toLowerCase());
+		if ((bot != null) && (bot.getPlayer() == target))
+		{
+			bot.onDeath(event.getAttacker() == null ? "неизвестно кого" : event.getAttacker().getName(), event.getAttacker() == null ? 0 : event.getAttacker().getLevel());
+		}
+	}
+
+	private void onPlayerLevelChanged(OnPlayerLevelChanged event)
+	{
+		final Player player = event.getPlayer();
+		if ((event.getNewLevel() > event.getOldLevel()) && isBot(player))
+		{
+			final AiBot bot = _bots.get(player.getName().toLowerCase());
+			bot.event("level", "получил " + event.getNewLevel() + " уровень");
+			ThreadPool.schedule(bot::onLevelUp, 1000);
+		}
+	}
+	
+	private static final String[] NAME_START =
+	{
+		"Ar", "Bel", "Cor", "Dar", "El", "Fen", "Gal", "Hal", "Is", "Jor", "Kal", "Lor", "Mar", "Nor", "Or", "Per", "Ral", "Sil", "Tor", "Ul", "Val", "Wil", "Zar", "Kir", "Dim", "Vla", "Ser", "Ole", "Ign", "Rus"
+	};
+	private static final String[] NAME_END =
+	{
+		"an", "ek", "ion", "is", "or", "us", "ix", "en", "ar", "eth", "in", "ok", "ys", "ard", "iel", "os", "ka", "ra", "na", "vin"
+	};
+	
+	/** A free, valid character name like "Darek" or "Silion7". */
+	static String randomName()
+	{
+		for (int attempt = 0; attempt < 200; attempt++)
+		{
+			String name = NAME_START[Rnd.get(NAME_START.length)] + NAME_END[Rnd.get(NAME_END.length)];
+			if (attempt > 50)
+			{
+				name += Rnd.get(10, 99);
+			}
+			if (AiBot.isValidName(name) && !org.l2jmobius.gameserver.data.sql.CharInfoTable.getInstance().doesCharNameExist(name) && !retiredNames().contains(name.toLowerCase()) && !Files.exists(AiPersona.DIR.resolve(name.toLowerCase() + ".json")))
+			{
+				return name; // N1b: not a name of a wiped bot (the chronicle remembers them) and no stray memory file.
+			}
+		}
+		return "Bot" + Rnd.get(1000, 9999);
+	}
+	
+	/**
+	 * Creates {@code perClass} new bots of every base class at their race's starting village (one every 2 s,
+	 * so the server does not stutter) and lets them live on their own.
+	 */
+	public void populate(int perClass, Player gm)
+	{
+		final List<int[]> jobs = new ArrayList<>();
+		for (int cls : AiBot.BASE_CLASS_IDS)
+		{
+			for (int i = 0; i < perClass; i++)
+			{
+				jobs.add(new int[]
+				{
+					cls
+				});
+			}
+		}
+		for (int i = 0; i < jobs.size(); i++)
+		{
+			final int cls = jobs.get(i)[0];
+			ThreadPool.schedule(() ->
+			{
+				final String name = randomName();
+				final String result = spawnBot(name, cls, null);
+				if (gm != null)
+				{
+					gm.sendMessage(result);
+				}
+			}, 2000L * i);
+		}
+	}
+	
+	/**
+	 * N1b: creates {@code count} new Lv 1 bots, each with a calling from {@link AiCareer#ROSTER} (all 31 Interlude 2nd
+	 * professions, round robin - count 31 = every profession once), of the base class that profession grows from, at that race's
+	 * starting village, one every 2 s. The profession choice at 20 and 40 follows the calling.
+	 */
+	public void roster(int count, Player gm)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			final int target = AiCareer.ROSTER[i % AiCareer.ROSTER.length];
+			final int base = AiCareer.baseOf(target);
+			ThreadPool.schedule(() ->
+			{
+				final String name = randomName();
+				final String result = spawnBot(name, base, null, target);
+				LOGGER.info("AiBotManager: roster - " + result);
+				if (gm != null)
+				{
+					gm.sendMessage(result);
+				}
+			}, 2000L * i);
+		}
+	}
+
+	/** N1b: lower-case names of wiped bots (never given to a new bot - the chronicle and players remember them). */
+	private static final Path RETIRED_FILE = Path.of("data", "aibots", "retired.txt");
+	private static volatile java.util.Set<String> _retired;
+
+	private static java.util.Set<String> retiredNames()
+	{
+		java.util.Set<String> set = _retired;
+		if (set == null)
+		{
+			set = ConcurrentHashMap.newKeySet();
+			try
+			{
+				if (Files.exists(RETIRED_FILE))
+				{
+					for (String line : Files.readAllLines(RETIRED_FILE, StandardCharsets.UTF_8))
+					{
+						final String n = line.trim().toLowerCase();
+						if (!n.isEmpty() && !n.startsWith("#"))
+						{
+							set.add(n);
+						}
+					}
+				}
+			}
+			catch (IOException e)
+			{
+				LOGGER.log(Level.WARNING, "AiBotManager: cannot read " + RETIRED_FILE, e);
+			}
+			_retired = set;
+		}
+		return set;
+	}
+
+	/**
+	 * N1b {@code //aibot wipe confirm}: a new generation from level 1 that keeps what was learned. Deleted: every character on an
+	 * {@code aibot_} account (level, class, items, warehouse, quests, skills - the core's own character deletion) and the bots'
+	 * personal memory (moved to {@code data/aibots/archive/<time>/memory}: biography, relations, memories, career, lessons); Core 15.11f -
+	 * their Market lots, the private lots made for them and their market history ({@link AiBazaar#forget}).
+	 * Kept: learned routes and traps ({@code learned_routes.json}), learned skills ({@code learned_skills.json}), dead-end
+	 * reports, the world chronicle (the old bots become its legends), the KB and all settings. Wiped names go to
+	 * {@code retired.txt} and are not given again.
+	 * @return lines for the GM
+	 */
+	public synchronized List<String> wipe()
+	{
+		final List<String> out = new ArrayList<>();
+		// 0. Core 16.11e: money the bots owe live players for buffs not given goes back now, from the bag (the player online); an offline
+		// player hears at his login that it is lost (AiBuffs.botsGone). The players' debts to the bots go with the bots.
+		final List<String> wiped = new ArrayList<>();
+		for (AiBot bot : getBots())
+		{
+			wiped.add(bot.getName());
+			final Player bp = bot.getPlayer();
+			for (AiBuffs.Debt d : AiBuffs.debtsOfBot(bot.getName()))
+			{
+				if (!d.botOwes())
+				{
+					continue;
+				}
+				final Player to = World.getPlayer(d.player());
+				final int paid = (bp == null) || (to == null) ? 0 : AiSocial.payOut(bp, to, Math.min(d.amount(), bp.getAdena()));
+				if (paid > 0)
+				{
+					AiBuffs.settle(bot.getName(), d.player(), true, paid);
+					to.sendMessage(bot.getName() + " returned " + paid + " adena of a buff deal before leaving the world.");
+				}
+				out.add("Debt " + bot.getName() + " -> " + d.player() + " " + d.amount() + " adena: " + (paid >= d.amount() ? "returned" : paid > 0 ? "returned " + paid + ", the rest is lost" : to == null ? "the player is offline - told at his login" : "the bot has no adena"));
+			}
+		}
+		// 1. Every bot leaves the world (saved first, so nothing is written after the delete).
+		int despawned = 0;
+		for (AiBot bot : getBots())
+		{
+			if (bot.isSpawned())
+			{
+				bot.despawn();
+				despawned++;
+			}
+		}
+		_bots.clear();
+		saveActiveList();
+		// 2. Every bot character in the database, also ones no longer in active.txt.
+		final Map<Integer, String> chars = new java.util.LinkedHashMap<>();
+		final Map<String, int[]> classLevel = new java.util.HashMap<>(); // N1c: lower-case name -> [class id, level]
+		try (java.sql.Connection con = org.l2jmobius.commons.database.DatabaseFactory.getConnection();
+			java.sql.PreparedStatement ps = con.prepareStatement("SELECT charId, char_name, classid, level FROM characters WHERE account_name LIKE ?"))
+		{
+			ps.setString(1, AiBot.ACCOUNT_PREFIX.replace("_", "\\_") + "%");
+			try (java.sql.ResultSet rs = ps.executeQuery())
+			{
+				while (rs.next())
+				{
+					chars.put(rs.getInt("charId"), rs.getString("char_name"));
+					classLevel.put(rs.getString("char_name").toLowerCase(), new int[]
+					{
+						rs.getInt("classid"),
+						rs.getInt("level")
+					});
+				}
+			}
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: wipe - cannot list bot characters", e);
+			out.add("Wipe stopped: cannot read the characters table (" + e.getMessage() + "). Nothing deleted.");
+			return out;
+		}
+		int deleted = 0;
+		for (Map.Entry<Integer, String> c : chars.entrySet())
+		{
+			final Player still = World.getPlayer(c.getKey());
+			if (still != null)
+			{
+				org.l2jmobius.gameserver.network.Disconnection.of(still).storeAndDelete(); // An old store trader etc.
+			}
+			try
+			{
+				org.l2jmobius.gameserver.network.GameClient.deleteCharByObjId(c.getKey());
+				deleted++;
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBotManager: wipe - cannot delete " + c.getValue(), e);
+				out.add("Could not delete " + c.getValue() + ": " + e.getMessage());
+			}
+		}
+		// 2a. Core 15.11f: their Market lots, the private lots made for them and their market history go (the ids may be given again).
+		final int lots = AiBazaar.forget(chars.keySet(), chars.values());
+		// 2b. Core 16.11e: what they still owe live players is told at the player's login; what players owe them is gone.
+		wiped.addAll(chars.values());
+		AiBuffs.botsGone(wiped);
+		// 3. N1c: every wiped bot with a memory file becomes an ancestor (data/aibots/legacy.json) - new bots hear their stories.
+		final List<AiLegacy.Ancestor> generation = new ArrayList<>();
+		for (String n : chars.values())
+		{
+			final Path f = AiPersona.DIR.resolve(n.toLowerCase() + ".json");
+			final int[] cl = classLevel.getOrDefault(n.toLowerCase(), new int[]
+			{
+				0,
+				1
+			});
+			try
+			{
+				if (Files.exists(f))
+				{
+					final org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass pc = org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass.getPlayerClass(cl[0]);
+					generation.add(AiLegacy.fromPersona(AiData.parseJson(Files.readString(f, StandardCharsets.UTF_8)), pc == null ? "?" : pc.name(), cl[1]));
+				}
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBotManager: wipe - " + n + " could not become an ancestor: " + e.getMessage());
+			}
+		}
+		if (!generation.isEmpty())
+		{
+			AiLegacy.addGeneration(generation);
+		}
+		// 4. Personal memory to the archive; names retired.
+		final String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmm"));
+		final Path archive = Path.of("data", "aibots", "archive", stamp, "memory");
+		int archived = 0;
+		try
+		{
+			if (Files.isDirectory(AiPersona.DIR))
+			{
+				Files.createDirectories(archive);
+				try (java.util.stream.Stream<Path> files = Files.list(AiPersona.DIR))
+				{
+					for (Path f : files.filter(f -> f.toString().endsWith(".json")).toList())
+					{
+						Files.move(f, archive.resolve(f.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+						archived++;
+					}
+				}
+			}
+			final java.util.Set<String> retired = retiredNames();
+			final List<String> lines = new ArrayList<>();
+			if (!Files.exists(RETIRED_FILE))
+			{
+				lines.add("# Names of wiped AI bots (//aibot wipe) - never given to a new bot. One per line.");
+			}
+			for (String n : chars.values())
+			{
+				if (retired.add(n.toLowerCase()))
+				{
+					lines.add(n);
+				}
+			}
+			Files.write(RETIRED_FILE, lines, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+		}
+		catch (IOException e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: wipe - archive failed", e);
+			out.add("Archive of the memory files failed: " + e.getMessage());
+		}
+		final String summary = "Wipe: " + despawned + " bot(s) left the world, " + deleted + "/" + chars.size() + " character(s) deleted, " + lots + " market lot(s) removed, " + archived + " memory file(s) -> " + archive.getParent() + ", " + generation.size() + " became ancestors (" + AiLegacy.size() + " in legacy.json); kept: " + AiLearned.routeCount() + " learned route(s), " + AiLearned.traps().size() + " trap(s), " + AiLearned.problemCount() + " dead-end report(s), learned skills, chronicle, KB.";
+		LOGGER.info("AiBotManager: " + summary + " Names: " + chars.values());
+		AiChronicle.note("-", "Ушло старое поколение искателей приключений: " + String.join(", ", chars.values()) + ". Их дороги и уроки остались миру, а в деревнях просыпаются новые герои.", 4);
+		out.add(summary);
+		return out;
+	}
+
+	/** @return {@code true} if this player object is an online AI bot */
+	/**
+	 * R5-S, core hook H5 ({@code Player#sendPacket}): an NPC window sent to a client-less player. A bot reads it (AiAct): its text
+	 * and buttons go to the model's state, {@code choose} presses a button.
+	 */
+	public void onHtml(Player player, org.l2jmobius.gameserver.network.serverpackets.NpcHtmlMessage msg)
+	{
+		final AiBot bot = (player == null) ? null : getBot(player.getName());
+		if ((bot != null) && (bot.getPlayer() == player))
+		{
+			AiAct.onHtml(bot, msg);
+		}
+	}
+
+	/**
+	 * Core 26.11b, core hook H12 (Quest.giveItems / giveItemRandomly): the quest item multiplier of this player on top of the server's
+	 * QuestItemDropAmountMultiplier - x20 for a bot of the craft lab, 1 for everyone else.
+	 */
+	public static float questItemBonus(Player player)
+	{
+		return AiCraftLab.questItemBonus(player);
+	}
+
+	public boolean isBot(Player player)
+	{
+		if (player == null)
+		{
+			return false;
+		}
+		final AiBot bot = _bots.get(player.getName().toLowerCase());
+		return (bot != null) && (bot.getPlayer() == player);
+	}
+	
+	/**
+	 * Core hook from RequestJoinParty (marked AIBOTS-HOOK): a player invites a bot. The bot has no client to show the dialog,
+	 * so it answers here. Stage 1: accepts invitations from players up to 10 levels apart, declines others.
+	 * @return {@code true} if the invitation was handled here (the caller must stop)
+	 */
+	public boolean onPartyInvite(Player requestor, Player target)
+	{
+		if (!isBot(target))
+		{
+			return false;
+		}
+		final AiBot bot = _bots.get(target.getName().toLowerCase());
+		if (AiDebugLog.on(target.getName()))
+		{
+			AiDebugLog.log(target.getName(), "PARTY", "party invite from " + requestor.getName() + " Lv" + requestor.getLevel() + " (my Lv " + target.getLevel() + ", in party " + target.isInParty() + ")");
+		}
+		ThreadPool.schedule(() ->
+		{
+			// Core 15.11 (15.11 02:53: Admin Lv 27 invited Kalus, Bladedancer 58, to get his dances - "level difference > 10"): a player
+			// buying buffs from this bot is taken into a party at any level (chants, songs and dances need it); a bot already in a party
+			// invites him into its own one instead (as its leader).
+			final boolean buffDeal = (bot != null) && bot.getBuffs().dealsWith(requestor.getName());
+			if (buffDeal && target.isInParty())
+			{
+				AiSocial.declinePartyInvite(requestor);
+				final String why = AiSocial.invite(target, requestor);
+				AiSocial.whisper(target, requestor, why == null ? "я уже в пати - кинул" + bot.getPersona().g("", "а") + " тебе приглашение в свою" : "я в пати и не могу тебя позвать (" + why + ") - выйди из своей, кину сам");
+				if (AiDebugLog.on(target.getName()))
+				{
+					AiDebugLog.log(target.getName(), "PARTY", "buff buyer " + requestor.getName() + " invited me while I am in a party - " + (why == null ? "invited him into mine" : "could not: " + why));
+				}
+				return;
+			}
+			if (AiSocial.hitBy(target, requestor))
+			{
+				// Core 26.11c (user quiz 26.11): he hit this bot lately - no party with him.
+				if (AiDebugLog.on(target.getName()))
+				{
+					AiDebugLog.log(target.getName(), "PARTY", "declined " + requestor.getName() + ": he attacked me within " + (AiSocial.PARTY_GRUDGE_MS / 60_000) + " min");
+				}
+				AiSocial.declinePartyInvite(requestor);
+				AiSocial.whisper(target, requestor, Rnd.get(2) == 0 ? "Ты меня только что бил — какая пати?" : "Сначала бьёшь, потом в пати зовёшь? Нет.");
+				return;
+			}
+			// Core 17.11 (user quiz: "not always, but most of the time"): raid / siege / event / own fight - no; else by character, ~85%.
+			if (!buffDeal && !target.isInParty() && (bot != null) && (bot.getCombat().isGroupBusy() || (Rnd.nextDouble() > Math.min(0.95, 0.7 + (AiBuffs.socialOf(bot) * 0.3)))))
+			{
+				if (AiDebugLog.on(target.getName()))
+				{
+					AiDebugLog.log(target.getName(), "PARTY", "declined " + requestor.getName() + ": " + (bot.getCombat().isGroupBusy() ? "busy (raid / siege / event / fight)" : "not now (character roll)"));
+				}
+				AiSocial.declinePartyInvite(requestor);
+				AiSocial.whisper(target, requestor, bot.getCombat().isGroupBusy() ? "Не сейчас - я в бою, который нельзя бросить. Позови чуть позже." : Rnd.get(2) == 0 ? "Прости, сейчас у меня своя тропа. Позови в другой раз." : "Не в этот час, друг. Позже - охотно.");
+				return;
+			}
+			if (!buffDeal && (Math.abs(requestor.getLevel() - target.getLevel()) > 10))
+			{
+				if (AiDebugLog.on(target.getName()))
+				{
+					AiDebugLog.log(target.getName(), "PARTY", "declined " + requestor.getName() + ": level difference > 10");
+				}
+				AiSocial.declinePartyInvite(requestor);
+				AiSocial.whisper(target, requestor, Rnd.get(2) == 0 ? "Наши пути слишком разные по силе - вместе нам не будет толку." : "Прости, друг, мы с тобой на разных ступенях силы.");
+				return;
+			}
+			final String error = AiSocial.acceptPartyInvite(target, requestor);
+			if (AiDebugLog.on(target.getName()))
+			{
+				AiDebugLog.log(target.getName(), "PARTY", error == null ? "joined the party of " + requestor.getName() : "could not join " + requestor.getName() + ": " + error);
+			}
+			if (error != null)
+			{
+				requestor.sendMessage(error);
+			}
+			else if (bot != null)
+			{
+				LOGGER.info("AiBotManager: " + target.getName() + " joined the party of " + requestor.getName() + ".");
+				askPartyForHelp(bot, requestor);
+			}
+		}, 1500 + Rnd.get(2500)); // A human needs a moment to click "accept".
+		return true;
+	}
+
+	/**
+	 * R4-fix U7: an invitation does not end the bot's quest - it asks the party in its own words whether they help with it. The
+	 * answer goes through the model like any line (plan quest_together / hunt_together / leave_party).
+	 */
+	private void askPartyForHelp(AiBot bot, Player requestor)
+	{
+		final String request = bot.getQuest().partyRequest();
+		final Player bp = bot.getPlayer();
+		if ((request == null) || (bp == null) || !bp.isInParty())
+		{
+			return;
+		}
+		bot.getQuest().askedParty(requestor.getName());
+		final Conversation room = room("party:" + bp.getParty().getLeaderObjectId());
+		room.join(bp.getName());
+		room.focus(List.of(bp.getName()));
+		if (AiDebugLog.on(bp.getName()))
+		{
+			AiDebugLog.log(bp.getName(), "PARTY", "asks " + requestor.getName() + " to help with " + request);
+		}
+		final String outcome = "ты вступил в группу к " + requestor.getName() + ". У тебя незаконченное дело: " + request + ". Спроси его в чате группы, поможет ли он тебе с этим заданием (скажи, что надо сделать)";
+		_llm.requestReport(bot, AiLlm.persona(bot, requestor.getName()), bot.stateForPrompt(), requestor.getName(), "чат группы", room.lines(), outcome, say -> deliver(bot, say, ChatType.PARTY, room, null, requestor, 0));
+	}
+
+	/** R4-fix2: is a real (non-bot) player online - the bots ask for help only when someone can hear it. */
+	public boolean realPlayerOnline()
+	{
+		for (Player p : World.getPlayers())
+		{
+			if (p.isOnline() && !isBot(p))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * R4-fix2: the bot asks real players for help in the shout chat (AiBot.helpTick): the model words the need in character
+	 * («кто проводит до Галлинта? сам не нахожу вход»). Answers come back as ordinary lines (the bot is named or offered help).
+	 */
+	void askForHelp(AiBot bot, String need)
+	{
+		final Player bp = bot.getPlayer();
+		if ((bp == null) || !bot.isSpawned())
+		{
+			return;
+		}
+		final Conversation room = room("shout:" + bp.getName());
+		room.join(bp.getName());
+		// R4-fix3: the facts are said by code, word for word; the model only gives a short opener in character (30.10: the model's
+		// own shouts were song lyrics, the instruction itself, or "у меня 100" for a bot holding 2783).
+		final String facts = helpShoutText(need);
+		final String outcome = "Сейчас ты крикнешь всем, что тебе нужна помощь (сам текст просьбы игра добавит после твоих слов). Скажи ТОЛЬКО короткое обращение к игрокам в своём характере, 2-6 слов, без подробностей, например «Эй, народ, выручайте!»";
+		_llm.requestReport(bot, AiLlm.persona(bot, "все"), bot.stateForPrompt(), "все", "крик на весь сервер", room.lines(), outcome, opener ->
+		{
+			final String hello = helpOpener(opener, outcome);
+			final String say = hello.isEmpty() ? facts : hello + " " + facts;
+			if (AiDebugLog.on(bp.getName()))
+			{
+				AiDebugLog.log(bp.getName(), "CHAT", "help request (" + need + ") -> opener \"" + opener + "\" -> shouts \"" + say + "\"");
+			}
+			deliver(bot, say, ChatType.SHOUT, room, null, null, 0);
+		});
+	}
+
+	/**
+	 * R4-fix3: the bot an unnamed line near it is meant for: one that stays / follows / assists for this player, else one he
+	 * talked to (any channel) within {@value #BOUND_MS} ms; the nearest of them, or {@code null}.
+	 */
+	private AiBot boundBot(List<AiBot> listeners, Player sender)
+	{
+		AiBot best = null;
+		double bestD = Double.MAX_VALUE;
+		boolean bestMode = false;
+		final long now = System.currentTimeMillis();
+		for (AiBot bot : listeners)
+		{
+			final Player bp = bot.getPlayer();
+			if (bp == null)
+			{
+				continue;
+			}
+			final boolean mode = sender.getName().equalsIgnoreCase(String.valueOf(bot.getGoals().getModePlayer()));
+			final Object[] talk = _lastTalk.get(bp.getName().toLowerCase());
+			final boolean talked = (talk != null) && sender.getName().toLowerCase().equals(talk[0]) && ((now - (Long) talk[1]) < BOUND_MS);
+			if (!mode && !talked)
+			{
+				continue;
+			}
+			final double d = bp.calculateDistance3D(sender);
+			if ((best == null) || (mode && !bestMode) || ((mode == bestMode) && (d < bestD)))
+			{
+				best = bot;
+				bestD = d;
+				bestMode = mode;
+			}
+		}
+		return best;
+	}
+
+	/** R4-fix3: the need as a shout: "Помогите: квест «X» брошен: ... - кто поможет?" (first letter up, one ending). */
+	private static String helpShoutText(String need)
+	{
+		final String n = need.trim();
+		final String body = n.isEmpty() ? n : Character.toUpperCase(n.charAt(0)) + n.substring(1);
+		return body + (body.endsWith(".") ? "" : ".") + " Кто поможет?";
+	}
+
+	/** R4-fix3: the model's opener, cut to one short phrase; nothing if it echoed the instruction or wrote a speech. */
+	private static String helpOpener(String opener, String instruction)
+	{
+		if ((opener == null) || opener.isBlank() || opener.equals(instruction))
+		{
+			return "";
+		}
+		String o = opener.trim();
+		final String low = o.toLowerCase();
+		if (low.contains("кому:") || low.contains("о чём сказать") || low.contains("помощь живых") || low.contains("текст просьбы") || low.contains("игра добавит"))
+		{
+			return "";
+		}
+		final int end = o.replaceAll("[!?.…]", ".").indexOf('.');
+		if ((end > 0) && (end < (o.length() - 1)))
+		{
+			o = o.substring(0, end + 1);
+		}
+		if ((o.length() > 60) || (o.split("\\s+").length > 8))
+		{
+			return "";
+		}
+		return o;
+	}
+
+	/** R4-fix2: bots that need help, the most in need first (a quest given up, deaths, no potions...), at most {@code limit}. */
+	private List<AiBot> needyBots(java.util.Collection<AiBot> among, int limit)
+	{
+		final List<AiBot> needy = new ArrayList<>();
+		for (AiBot bot : among)
+		{
+			final Player bp = bot.getPlayer();
+			if ((bp != null) && bot.isSpawned() && !bp.isDead() && !bot.needs().isEmpty())
+			{
+				needy.add(bot);
+			}
+		}
+		needy.sort((a, b) -> Integer.compare(b.needs().size(), a.needs().size()));
+		return needy.size() > limit ? needy.subList(0, limit) : needy;
+	}
+
+	/**
+	 * Phase 2b, core hook H6 from RequestDuelStart (marked AIBOTS-HOOK H6, after the core's checks: both can duel, within 250):
+	 * a player challenges a bot to a 1-vs-1 duel. The bot has no client to answer the window - it answers by character (AiPvp).
+	 * @return {@code true} if the request was handled here (the caller must stop)
+	 */
+	public boolean onDuelRequest(Player requester, Player target)
+	{
+		if (!isBot(target) || isBot(requester))
+		{
+			return false;
+		}
+		final AiBot bot = _bots.get(target.getName().toLowerCase());
+		if (bot == null)
+		{
+			return false;
+		}
+		bot.getPvp().onDuelRequest(requester);
+		return true;
+	}
+
+	/**
+	 * Core hook H4 from TradeRequest (marked AIBOTS-HOOK): a player asks a bot to trade. The bot accepts and takes gifts
+	 * (R4-fix U6: money for a teleport) - it confirms when the player confirmed and it gives nothing itself - then thanks him.
+	 * @return {@code true} if the request was handled here (the caller must stop)
+	 */
+	public boolean onTradeRequest(Player requester, Player target)
+	{
+		if (!isBot(target) || isBot(requester))
+		{
+			return false;
+		}
+		final AiBot bot = _bots.get(target.getName().toLowerCase());
+		if (AiDebugLog.on(target.getName()))
+		{
+			AiDebugLog.log(target.getName(), "TRADE", "trade request from " + requester.getName());
+		}
+		if ((bot != null) && bot.getShots().onTradeRequest(requester))
+		{
+			return true; // Core 15.11: the player buys shots - the bot puts them in the window.
+		}
+		if ((bot != null) && bot.getBazaar().onTradeRequest(requester))
+		{
+			return true; // Core 15.11e: a lot agreed in whispers, «2) trade» - the bot puts the goods in the window.
+		}
+		AiSocial.acceptGiftTrade(target, requester, gift ->
+		{
+			if (AiDebugLog.on(target.getName()))
+			{
+				AiDebugLog.log(target.getName(), "TRADE", "trade with " + requester.getName() + " ended" + (gift.isEmpty() ? " without a gift" : ": got " + gift));
+			}
+			if ((bot == null) || gift.isEmpty())
+			{
+				return;
+			}
+			if (bot.getGroup().onPaid(requester, gift))
+			{
+				bot.event("party", requester.getName() + " заплатил трейдом за час в группе: " + gift);
+				return; // Core 17.11: the hour in a live player's party without exp, paid.
+			}
+			if (bot.getBuffs().onPaid(requester, gift))
+			{
+				bot.event("buffs", requester.getName() + " заплатил трейдом: " + gift);
+				return; // Phase 2: payment for a buff deal - the deal goes on (casts), no thanks for a "gift".
+			}
+			bot.event("gift", requester.getName() + " подарил мне " + gift);
+			bot.getPersona().adjust(requester.getName(), 8, 5, "подарил " + gift);
+			bot.getGoals().giftReceived(); // R4-fix2: spend it soon (potions, shots, gear, the teleport for the quest).
+			bot.getQuest().helpReceived();
+			final Conversation room = room("pm:" + target.getName() + "|" + requester.getName());
+			report(bot, requester.getName(), ChatType.WHISPER, "личка", room, requester, requester.getName() + " дал тебе трейдом: " + gift + " (подарок). Поблагодари его");
+		});
+		return true;
+	}
+	
+	/**
+	 * Chat from real players. Conversation rules (like people standing together):
+	 * <ul>
+	 * <li>Private message to a bot - it always answers in private.</li>
+	 * <li>General/party chat - bots named in the line answer and join the conversation; while the player keeps talking
+	 * (within {@value #CONVERSATION_TIMEOUT_MS} ms, in hearing range) the joined bots get the following lines too and the LLM decides
+	 * from context whether a line is meant for them (field "addressed"). Other bots stay silent until named.</li>
+	 * <li>Shout/trade - only bots named in the line answer.</li>
+	 * <li>If a bot's own line names another bot nearby, that bot may answer it (bot-to-bot talk), up to {@value #MAX_BOT_CHAIN} hops.</li>
+	 * </ul>
+	 */
+	private void onPlayerChat(OnPlayerChat event)
+	{
+		final Player sender = event.getPlayer();
+		final String text = event.getText();
+		if ((sender == null) || (text == null) || text.isBlank() || isBot(sender))
+		{
+			return;
+		}
+		final ChatType type = event.getChatType();
+		if (AiDebugLog.on())
+		{
+			AiDebugLog.log("-", "CHAT", "IN " + type + " " + sender.getName() + (event.getTarget() != null ? " -> " + event.getTarget().getName() : "") + " at " + AiBot.pos(sender) + ": " + text);
+		}
+		if (AiSocial.lootRequest(sender, text))
+		{
+			return; // Core 17.11d (user quiz): "loot by turn" to the bot heading his party - the band's loot changed, it answered.
+		}
+		if (AiLimits.onChat(sender, type, event.getTarget(), text))
+		{
+			return; // Core 26.11c (user quiz 26.11): a Destroyer asks to be drained under the limits (or says "стоп").
+		}
+		switch (type)
+		{
+			case WHISPER:
+			{
+				final Player target = event.getTarget();
+				if (isBot(target) && AiClanRecruit.onWhisper(_bots.get(target.getName().toLowerCase()), sender, text))
+				{
+					break; // Core 18.11c: "согласен" to a recruiter's offer - the clan invitation.
+				}
+				if (isBot(target) && AiRaid.onWhisper(_bots.get(target.getName().toLowerCase()), sender, text))
+				{
+					break; // Core 18.11d: "иду" of a live player asked to a clan raid.
+				}
+				if (isBot(target))
+				{
+					final Conversation room = room("pm:" + target.getName() + "|" + sender.getName());
+					room.add(sender.getName(), text);
+					ask(_bots.get(target.getName().toLowerCase()), sender.getName(), true, ChatType.WHISPER, "личка", room, text, true, 0, sender);
+				}
+				break;
+			}
+			case CLAN:
+			case ALLIANCE:
+			{
+				AiClanTalk.onPlayerChat(sender, text, type == ChatType.ALLIANCE); // Core 18.11c: votes, commands, the clan answers.
+				break;
+			}
+			case GENERAL:
+			case PARTY:
+			{
+				final boolean party = type == ChatType.PARTY;
+				if (party && !sender.isInParty())
+				{
+					break;
+				}
+				final Conversation room = room(party ? "party:" + sender.getParty().getLeaderObjectId() : "near:" + sender.getName());
+				room.add(sender.getName(), text);
+				final List<AiBot> listeners = new ArrayList<>();
+				for (AiBot bot : _bots.values())
+				{
+					final Player bp = bot.getPlayer();
+					if ((bp == null) || !bot.isSpawned() || bp.isDead())
+					{
+						continue;
+					}
+					if (party ? (bp.getParty() == sender.getParty()) : (bp.calculateDistance3D(sender) <= HEAR_RANGE))
+					{
+						listeners.add(bot);
+					}
+				}
+				final String lower = text.toLowerCase();
+				final List<AiBot> named = listeners.stream().filter(b -> mentions(lower, b.getName())).toList();
+				if (AiDebugLog.on())
+				{
+					AiDebugLog.log("-", "CHAT", "  heard by " + listeners.stream().map(AiBot::getName).toList() + (party ? " (party)" : " (within " + HEAR_RANGE + ")") + ", named " + named.stream().map(AiBot::getName).toList() + ", conversation participants " + listeners.stream().filter(b -> room.isParticipant(b.getName())).map(AiBot::getName).toList() + (named.isEmpty() && listeners.stream().noneMatch(b -> room.isParticipant(b.getName())) ? " -> NOBODY ANSWERS (no bot named, none in the conversation)" : ""));
+				}
+				if (!party)
+				{
+					// R4-fix2: a bot named from afar does not hear the general chat - it answers in private, as if told (30.10:
+					// "Oleok tebe nado pomosch?" from 1500+ away went unanswered).
+					for (AiBot bot : _bots.values())
+					{
+						final Player bp = bot.getPlayer();
+						if ((bp != null) && bot.isSpawned() && !bp.isDead() && !listeners.contains(bot) && mentions(lower, bot.getName()))
+						{
+							final Conversation pm = room("pm:" + bp.getName() + "|" + sender.getName());
+							pm.add(sender.getName(), text);
+							if (AiDebugLog.on(bp.getName()))
+							{
+								AiDebugLog.log(bp.getName(), "CHAT", "named by " + sender.getName() + " from " + (int) bp.calculateDistance3D(sender) + " away (beyond hearing) - answers in private");
+							}
+							ask(bot, sender.getName(), true, ChatType.WHISPER, "личка", pm, text, true, 0, sender);
+						}
+					}
+				}
+				final boolean nobodyInFocus = !party && named.isEmpty() && listeners.stream().noneMatch(b -> room.isParticipant(b.getName()) && room.isInFocus(b.getName()));
+				final int[] nearBuffAsk = nobodyInFocus ? AiBuffs.buffRequest(text) : null;
+				if (nobodyInFocus && (AiShots.request(text, sender) != null))
+				{
+					// Core 15.11: "куплю соски" aloud - the bots with shots to spare whisper a price.
+					final List<String> offered = AiShots.answerMarket(sender, text);
+					if (AiDebugLog.on())
+					{
+						AiDebugLog.log("-", "SHOTS", "  shots request in GENERAL from " + sender.getName() + ": " + (offered.isEmpty() ? "NO bot has spare shots" : "offers from " + offered));
+					}
+				}
+				else if (nearBuffAsk != null)
+				{
+					// Core 08.11: "куплю бафы" said aloud to nobody in particular - the bots that can sell answer in private.
+					final List<String> offered = AiBuffs.answerMarket(sender, nearBuffAsk[0] == 1, text);
+					if (AiDebugLog.on())
+					{
+						AiDebugLog.log("-", "BUFFS", "  buff " + (nearBuffAsk[0] == 1 ? "request" : "offer") + " in GENERAL from " + sender.getName() + ": " + (offered.isEmpty() ? "NO bot can come now" : "offers from " + offered));
+					}
+				}
+				else if (named.isEmpty() && HELP_OFFER.matcher(text).find() && listeners.stream().noneMatch(b -> room.isParticipant(b.getName()) && room.isInFocus(b.getName())))
+				{
+					// R4-fix2: "кому нужна помощь?" to everyone around - the bots that need help answer what exactly they need.
+					final List<AiBot> needy = needyBots(listeners, HELP_OFFER_BOTS);
+					if (AiDebugLog.on())
+					{
+						AiDebugLog.log("-", "CHAT", "  help offer heard by " + listeners.size() + " bot(s), needing help: " + needy.stream().map(AiBot::getName).toList());
+					}
+					room.focus(needy.stream().map(AiBot::getName).toList());
+					for (AiBot bot : needy)
+					{
+						room.join(bot.getName());
+						ask(bot, sender.getName(), true, type, party ? "чат группы" : "общий чат", room, text, true, 0, sender);
+					}
+				}
+				else if (!named.isEmpty())
+				{
+					room.focus(named.stream().map(AiBot::getName).toList());
+					for (AiBot bot : named)
+					{
+						room.join(bot.getName());
+						ask(bot, sender.getName(), true, type, party ? "чат группы" : "общий чат", room, text, true, 0, sender);
+					}
+				}
+				else
+				{
+					// A line without a name goes to the bots the player spoke to last (if recently), not to everyone in the talk.
+					boolean answered = false;
+					for (AiBot bot : listeners)
+					{
+						if (room.isParticipant(bot.getName()) && room.isInFocus(bot.getName()))
+						{
+							answered = true;
+							ask(bot, sender.getName(), true, type, party ? "чат группы" : "общий чат", room, text, false, 0, sender);
+						}
+					}
+					final AiBot bound = answered ? null : boundBot(listeners, sender);
+					if (bound != null)
+					{
+						// R4-fix3: nobody in this talk, but a bot near him stays / follows for him or he talked to it lately (in
+						// private too) - the line is for that bot (30.10: "ne za chto idi" to Zarard after a private talk: nobody answered).
+						if (AiDebugLog.on(bound.getName()))
+						{
+							AiDebugLog.log(bound.getName(), "CHAT", "unnamed line from " + sender.getName() + " taken as addressed to me (I " + (sender.getName().equalsIgnoreCase(String.valueOf(bound.getGoals().getModePlayer())) ? bound.getGoals().getMode() + " for him" : "talked with him lately") + ")");
+						}
+						room.focus(List.of(bound.getName()));
+						room.join(bound.getName());
+						ask(bound, sender.getName(), true, type, party ? "чат группы" : "общий чат", room, text, true, 0, sender);
+					}
+				}
+				break;
+			}
+			case SHOUT:
+			case TRADE:
+			{
+				final Conversation room = room("near:" + sender.getName());
+				room.add(sender.getName(), text);
+				final String lower = text.toLowerCase();
+				boolean anyNamed = false;
+				for (AiBot bot : _bots.values())
+				{
+					if (bot.isSpawned() && mentions(lower, bot.getName()))
+					{
+						anyNamed = true;
+						room.join(bot.getName());
+						ask(bot, sender.getName(), true, type, type == ChatType.SHOUT ? "крик на весь сервер" : "торговый чат", room, text, true, 0, sender);
+					}
+				}
+				if (!anyNamed && (AiShots.request(text, sender) != null))
+				{
+					// Core 15.11: "WTB SS C" in the shout / trade chat - the bots with shots to spare whisper a price.
+					final List<String> offered = AiShots.answerMarket(sender, text);
+					if (AiDebugLog.on())
+					{
+						AiDebugLog.log("-", "SHOTS", "  shots request in " + type + " from " + sender.getName() + ": " + (offered.isEmpty() ? "NO bot has spare shots" : "offers from " + offered));
+					}
+					break;
+				}
+				final int[] buffAsk = anyNamed ? null : AiBuffs.buffRequest(text);
+				if (buffAsk != null)
+				{
+					// Core 08.11 (08.11 00:37: "Kuplyu bafy na voina" in the shout chat - no bot heard it): the bots that can come answer
+					// in private with their list and price, like players do.
+					final List<String> offered = AiBuffs.answerMarket(sender, buffAsk[0] == 1, text);
+					if (AiDebugLog.on())
+					{
+						AiDebugLog.log("-", "BUFFS", "  buff " + (buffAsk[0] == 1 ? "request" : "offer") + " in " + type + " from " + sender.getName() + (buffAsk[1] > 0 ? " (price " + buffAsk[1] + ")" : "") + ": " + (offered.isEmpty() ? "NO bot can come now" : "offers from " + offered));
+					}
+					break;
+				}
+				if (!anyNamed && (type == ChatType.SHOUT) && HELP_OFFER.matcher(text).find())
+				{
+					// R4-fix2: "Komu-to nado pomoch?" in the shout chat (30.10: nobody answered) - the bots most in need answer.
+					final List<AiBot> needy = needyBots(_bots.values(), HELP_OFFER_BOTS);
+					if (AiDebugLog.on())
+					{
+						AiDebugLog.log("-", "CHAT", "  help offer in shout, needing help: " + needy.stream().map(AiBot::getName).toList());
+					}
+					for (AiBot bot : needy)
+					{
+						room.join(bot.getName());
+						ask(bot, sender.getName(), true, type, "крик на весь сервер", room, text, true, 0, sender);
+					}
+				}
+				break;
+			}
+			default:
+			{
+				break;
+			}
+		}
+	}
+
+	/**
+	 * Asks the LLM for one bot and performs the result: chat line (after a "typing" delay), commanded plan,
+	 * and bot-to-bot follow-ups when the line names another bot nearby.
+	 */
+	private void ask(AiBot bot, String speaker, boolean speakerIsPlayer, ChatType channel, String channelName, Conversation room, String text, boolean mentioned, int chain, Player privateTo)
+	{
+		ask(bot, speaker, speakerIsPlayer, channel, channelName, room, text, mentioned, chain, privateTo, false);
+	}
+
+	/** R4-fix2: a request for a player's lines starts unless one runs for this bot; then the line waits ({@link #_pending}). */
+	private boolean begin(AiBot bot, String speaker, ChatType channel, String channelName, Conversation room, String text, boolean mentioned, Player privateTo)
+	{
+		final String key = bot.getName().toLowerCase();
+		synchronized (_pending)
+		{
+			final Pending running = _pending.get(key);
+			if ((running != null) && ((System.currentTimeMillis() - running.started) < PENDING_MAX_MS))
+			{
+				running.lines.add(text);
+				running.speaker = speaker;
+				running.channel = channel;
+				running.channelName = channelName;
+				running.room = room;
+				running.mentioned |= mentioned;
+				running.privateTo = privateTo;
+				if (AiDebugLog.on(bot.getName()))
+				{
+					AiDebugLog.log(bot.getName(), "CHAT", "line WAITS for the answer being written (" + running.lines.size() + " waiting): " + text);
+				}
+				return false;
+			}
+			_pending.put(key, new Pending());
+			return true;
+		}
+	}
+
+	/** R4-fix2: the answer is out (or there is none) - the lines that came meanwhile get one request now, with a fresh transcript. */
+	private void release(AiBot bot)
+	{
+		final Pending done;
+		synchronized (_pending)
+		{
+			done = _pending.remove(bot.getName().toLowerCase());
+		}
+		if ((done == null) || done.lines.isEmpty())
+		{
+			return;
+		}
+		if (AiDebugLog.on(bot.getName()))
+		{
+			AiDebugLog.log(bot.getName(), "CHAT", "answers the " + done.lines.size() + " line(s) that came meanwhile in one go");
+		}
+		ThreadPool.schedule(() -> ask(bot, done.speaker, true, done.channel, done.channelName, done.room, String.join(" / ", done.lines), done.mentioned, 0, done.privateTo, true), 300);
+	}
+
+	private void ask(AiBot bot, String speaker, boolean speakerIsPlayer, ChatType channel, String channelName, Conversation room, String text, boolean mentioned, int chain, Player privateTo, boolean followUp)
+	{
+		if ((bot == null) || !bot.isSpawned())
+		{
+			return;
+		}
+		final Player bp = bot.getPlayer();
+		final List<String> recent = room.lines();
+		final String persona = AiLlm.persona(bot, speaker, text + " " + String.join(" ", recent.subList(Math.max(0, recent.size() - 4), recent.size())));
+		if (!followUp)
+		{
+			bot.getPersona().talk(speaker, !speakerIsPlayer, speaker, text);
+		}
+		final List<String> transcript = room.lines();
+		final long asked = System.currentTimeMillis();
+		if (AiDebugLog.on(bp.getName()))
+		{
+			AiDebugLog.log(bp.getName(), "CHAT", "asks LLM: " + channelName + ", from " + speaker + (speakerIsPlayer ? "" : " (bot)") + ", mentioned " + mentioned + ", chain " + chain + ", transcript " + transcript.size() + " line(s): " + text);
+		}
+		final Player requester = speakerIsPlayer ? World.getPlayer(speaker) : null;
+		if (speakerIsPlayer)
+		{
+			_lastTalk.put(bp.getName().toLowerCase(), new Object[]
+			{
+				speaker.toLowerCase(),
+				System.currentTimeMillis()
+			});
+			bot.getGoals().heard(speaker); // R4-fix3: a STAY / SIT for him lasts on.
+		}
+		if (speakerIsPlayer && !followUp && (requester != null) && (mentioned || (room.focusCount() <= 1)) && NEW_SKILL.matcher(text).find())
+		{
+			// Core 06.11b: "Новый навык: собрать пачку - ..." in chat - the same as the GM panel's "New AI skill" (the model writes it).
+			AiPanel.composeFromChat(requester, bot, text);
+			return;
+		}
+		final java.util.function.Consumer<String> interim = line -> deliver(bot, line, channel, room, privateTo, requester, 0);
+		// Core 08.11: a line about buffs ("куплю бафы", "почём баф?", "дам 10000 за Might и Shield", "ок" to the bot's price) is a deal
+		// step now, answered by code with the list and the price - the model never chose sell_buffs (08.11, AnnaFrey and Aran).
+		if (speakerIsPlayer && !followUp && (requester != null) && bot.getBuffs().consentAnswer(speaker, text))
+		{
+			return; // Core 15.11: «да / нет» to "Berserker Spirit too?" - the sale goes on (no model).
+		}
+		if (speakerIsPlayer && !followUp && (requester != null) && bot.getBuffs().debtLine(requester, text))
+		{
+			if (AiDebugLog.on(bot.getName()))
+			{
+				AiDebugLog.log(bot.getName(), "BUFFS", "player DEBT line from " + speaker + ": \"" + text + "\" (no model)");
+			}
+			return; // Core 16.11e: «1) верну деньги 2) набафаю» - his answer about the bot's debt to him (no model).
+		}
+		if (speakerIsPlayer && !followUp && (requester != null) && (mentioned || (room.focusCount() <= 1)) && bot.getShots().playerLine(requester, text))
+		{
+			if (AiDebugLog.on(bot.getName()))
+			{
+				AiDebugLog.log(bot.getName(), "SHOTS", "player SHOTS line from " + speaker + ": \"" + text + "\" (no model)");
+			}
+			return; // Core 15.11: shots for a player - answered by code (price, where, trade).
+		}
+		if (speakerIsPlayer && !followUp && (requester != null) && (mentioned || (room.focusCount() <= 1)) && bot.getBazaar().playerLine(requester, text))
+		{
+			if (AiDebugLog.on(bot.getName()))
+			{
+				AiDebugLog.log(bot.getName(), "MARKET", "player MARKET line from " + speaker + ": \"" + text + "\" (no model)");
+			}
+			return; // Core 15.11e: a bargain about a lot of the bot - answered by code.
+		}
+		if (speakerIsPlayer && !followUp && (requester != null) && bot.getBuffs().dealStatusLine(speaker, text))
+		{
+			return; // Core 15.11f: «где ты?» / «ты идёшь?» during his deal - the road left and the minutes, by code (no new deal, no model).
+		}
+		final AiGoals.Step buffStep = speakerIsPlayer && !followUp && (requester != null) && (mentioned || (room.focusCount() <= 1)) ? bot.getBuffs().playerBuffLine(speaker, text) : null;
+		if (buffStep != null)
+		{
+			if (AiDebugLog.on(bp.getName()))
+			{
+				AiDebugLog.log(bp.getName(), "BUFFS", "player BUFF line from " + speaker + ": \"" + text + "\" -> " + buffStep + ", count " + buffStep.count() + " (no model)");
+			}
+			bot.getGoals().command(List.of(buffStep));
+			return;
+		}
+		// R4-fix P1: short commands ("стой", "за мной", "ко мне", "сядь", "иди качайся", "покажу", "вот он") run now, without the model.
+		AiGoals.Action command = speakerIsPlayer && !followUp && (mentioned || (room.focusCount() == 1)) ? AiGoals.instant(text, bp.getName()) : null;
+		if ((command == null) && speakerIsPlayer && !followUp && (mentioned || (room.focusCount() <= 1)) && !bot.getGoals().isBeingLed() && (bot.getQuest().guideNeed() != null) && GUIDE_OFFER.matcher(text).find())
+		{
+			// R4-fix3: the bot needs a guide and the player offers to lead it (30.10: "Ulion tebya provesti kuda-to?" - Ulion
+			// answered "иди за мной" and stood) - it follows him now and learns the way; the model only answers.
+			command = AiGoals.Action.LEAD;
+		}
+		final AiGoals.Action instant = command;
+		String state = bot.stateForPrompt();
+		if (instant != null)
+		{
+			final AiGoals.Step step = new AiGoals.Step(instant, speaker).withReporter(instant == AiGoals.Action.FOUND ? outcome -> report(bot, speaker, channel, channelName, room, privateTo, outcome) : null);
+			bot.getGoals().command(List.of(step));
+			state += "\nКоманда уже выполняется: " + instant.getDescription() + " (по просьбе " + speaker + ").";
+			if (AiDebugLog.on(bp.getName()))
+			{
+				AiDebugLog.log(bp.getName(), "PLAN", "INSTANT command from " + speaker + ": \"" + text + "\" -> " + instant + " (no model), " + bot.getGoals().describe());
+			}
+		}
+		final boolean owns = speakerIsPlayer && (chain == 0);
+		if (owns && !begin(bot, speaker, channel, channelName, room, text, mentioned, privateTo))
+		{
+			return; // R4-fix2: answered together with the next request, after the running one.
+		}
+		_llm.requestDecision(bot, persona, state, speaker, speakerIsPlayer, channelName, transcript, text, mentioned, interim, decision ->
+		{
+			if (AiDebugLog.on(bp.getName()))
+			{
+				AiDebugLog.log(bp.getName(), "CHAT", "decision after " + (System.currentTimeMillis() - asked) + " ms: addressed " + decision.addressed() + ", plan " + decision.plan() + ", say \"" + decision.say() + "\"");
+			}
+			if (!decision.addressed() || (decision.say() == null) || decision.say().isBlank())
+			{
+				if (owns)
+				{
+					ThreadPool.schedule(() -> release(bot), 200);
+				}
+			}
+			if (!decision.addressed())
+			{
+				return;
+			}
+			bot.getPersona().feel(speaker, decision.feeling());
+			if (decision.fight())
+			{
+				final Player target = World.getPlayer(speaker);
+				final String refused = bot.getCombat().requestFight(target, "оскорблён " + speaker + " и бросился в драку");
+				if (AiDebugLog.on(bp.getName()))
+				{
+					AiDebugLog.log(bp.getName(), "PVP", "chat: wants to FIGHT " + speaker + " (feeling " + decision.feeling() + ") -> " + (refused == null ? "ENGAGED" : "not now: " + refused));
+				}
+				if (refused == null)
+				{
+					AiChronicle.note(bp.getName(), bp.getName() + bot.getPersona().g(" не стерпел", " не стерпела") + " слов " + speaker + bot.getPersona().g(" и схватился", " и схватилась") + " за оружие", 2);
+				}
+			}
+			if (!decision.lesson().isBlank())
+			{
+				// R4-fix3: the 4B model wrote "lessons" on almost every line (30.10: "Zarard stoi" banned Zarard's zone for 3 h).
+				// A lesson is kept only if the player's words teach; a place is avoided only if a place is meant.
+				if (!TEACH.matcher(text).find())
+				{
+					if (AiDebugLog.on(bp.getName()))
+					{
+						AiDebugLog.log(bp.getName(), "PLAN", "LESSON IGNORED (the player's words teach nothing): \"" + decision.lesson() + "\", lever " + decision.lever());
+					}
+				}
+				else
+				{
+					applyLesson(bot, speaker, decision.lesson(), "avoid_place".equals(decision.lever()) && !PLACE.matcher(text).find() ? "none" : decision.lever());
+				}
+			}
+			if (!decision.plan().isEmpty())
+			{
+				// Each step reports its true outcome back to the player who asked (the model phrases it).
+				final List<AiGoals.Step> steps = new ArrayList<>();
+				for (AiGoals.Step step : decision.plan())
+				{
+					if ((instant != null) && INSTANT_LIKE.contains(step.action()))
+					{
+						continue; // Already done by code (instant command); the model only answers.
+					}
+					steps.add(step.withReporter(outcome -> report(bot, speaker, channel, channelName, room, privateTo, outcome)));
+				}
+				if (!steps.isEmpty())
+				{
+					bot.getGoals().setPlan(steps);
+				}
+			}
+			String said = decision.say();
+			if ((said != null) && !said.isBlank() && (bot.getGoals().isBeingLed() || (bot.getQuest().guideNeed() != null)) && FALSE_GUIDE.matcher(said).find())
+			{
+				final String fixed = bot.guideLine();
+				if (AiDebugLog.on(bp.getName()))
+				{
+					AiDebugLog.log(bp.getName(), "CHAT", "FALSE GUIDE CLAIM replaced (the bot does not know the way): \"" + said + "\" -> \"" + fixed + "\"");
+				}
+				said = fixed;
+			}
+			final String say = said;
+			if ((say == null) || say.isBlank())
+			{
+				return;
+			}
+			room.join(bp.getName());
+			// Humans type ~15 chars/s; the time the model already took counts as thinking/typing time.
+			final long typingDelay = Math.max(400, Math.min(800 + (say.length() * 60L) + Rnd.get(1200), 8000) - ((System.currentTimeMillis() - asked) / 2));
+			ThreadPool.schedule(() ->
+			{
+				if (!bp.isOnline())
+				{
+					if (AiDebugLog.on(bp.getName()))
+					{
+						AiDebugLog.log(bp.getName(), "CHAT", "went offline before answering");
+					}
+					if (owns)
+					{
+						release(bot);
+					}
+					return;
+				}
+				room.add(bp.getName(), say);
+				bot.noteSaid(say);
+				bot.getPersona().talk(speaker, !speakerIsPlayer, bp.getName(), say);
+				if (owns)
+				{
+					release(bot); // R4-fix2: the answer is in the transcript - the lines that came meanwhile now.
+				}
+				if (AiDebugLog.on(bp.getName()))
+				{
+					AiDebugLog.log(bp.getName(), "CHAT", "OUT " + channel + (channel == ChatType.WHISPER ? " -> " + (privateTo == null ? "?" : privateTo.getName()) : "") + " after typing " + typingDelay + " ms: " + say);
+				}
+				if (channel == ChatType.WHISPER)
+				{
+					AiSocial.whisperModel(bp, privateTo, say);
+					return;
+				}
+				AiSocial.sayModel(bp, channel, say);
+				// Ambient talk (AiLife): the partner answers without being named, a few lines each.
+				final AiBot partner = room.partnerOf(bp.getName());
+				if ((partner != null) && room.takeAmbientTurn())
+				{
+					final Player pp = partner.getPlayer();
+					if ((pp != null) && partner.isSpawned() && !pp.isDead() && (pp.calculateDistance3D(bp) <= HEAR_RANGE))
+					{
+						ask(partner, bp.getName(), false, channel, channelName, room, say, true, chain + 1, null);
+					}
+					return;
+				}
+				// Bot-to-bot: another bot named in this line may answer it.
+				if (chain >= MAX_BOT_CHAIN)
+				{
+					return;
+				}
+				final String lower = say.toLowerCase();
+				for (AiBot other : _bots.values())
+				{
+					final Player op = other.getPlayer();
+					if ((other == bot) || (op == null) || !other.isSpawned() || op.isDead() || !mentions(lower, other.getName()))
+					{
+						continue;
+					}
+					final boolean canHear = (channel == ChatType.PARTY) ? (op.getParty() == bp.getParty()) : (channel != ChatType.GENERAL) || (op.calculateDistance3D(bp) <= HEAR_RANGE);
+					if (AiDebugLog.on(other.getName()))
+					{
+						AiDebugLog.log(other.getName(), "CHAT", "named by bot " + bp.getName() + " (chain " + (chain + 1) + "), can hear " + canHear);
+					}
+					if (canHear)
+					{
+						room.join(other.getName());
+						ask(other, bp.getName(), false, channel, channelName, room, say, true, chain + 1, null);
+					}
+				}
+			}, typingDelay);
+		});
+	}
+
+	/** Plan steps of the same kind as an instant command (dropped from the model's plan when code already ran one). */
+	private static final java.util.Set<AiGoals.Action> INSTANT_LIKE = java.util.EnumSet.of(AiGoals.Action.STAY, AiGoals.Action.FOLLOW, AiGoals.Action.COME, AiGoals.Action.SIT, AiGoals.Action.STAND, AiGoals.Action.GO_HOME, AiGoals.Action.ASSIST, AiGoals.Action.HUNT_HERE, AiGoals.Action.LEAD, AiGoals.Action.FOUND, AiGoals.Action.UNSTUCK, AiGoals.Action.RESUME);
+
+	/**
+	 * R4-fix P1: a lesson in words goes to the bot's memory (every chat prompt shows it); only matched levers change the code:
+	 * avoid_place - the current zone is avoided 3 h; rest_more - rest to 90%, sit below 55% HP; careful / bolder - career risk.
+	 */
+	private void applyLesson(AiBot bot, String from, String lesson, String lever)
+	{
+		final AiPersona persona = bot.getPersona();
+		persona.addLesson(from, lesson);
+		String effect = "";
+		switch (lever)
+		{
+			case "avoid_place":
+			{
+				final String zone = bot.getHunt().avoidCurrentZone(from);
+				effect = zone == null ? "" : " - не хожу в " + zone + " 3 часа";
+				break;
+			}
+			case "rest_more":
+			{
+				persona.setCareer("lever.rest", "1");
+				effect = " - отдыхаю дольше";
+				break;
+			}
+			case "careful":
+			{
+				persona.setCareer("risk", "SAFE");
+				effect = " - выбираю места полегче";
+				break;
+			}
+			case "bolder":
+			{
+				persona.setCareer("risk", "BOLD");
+				effect = " - выбираю места посильнее";
+				break;
+			}
+			default:
+			{
+				break;
+			}
+		}
+		bot.forgetZone();
+		bot.event("lesson", from + " научил: " + lesson + effect);
+		if (AiDebugLog.on(bot.getName()))
+		{
+			AiDebugLog.log(bot.getName(), "PLAN", "LESSON from " + from + ": \"" + lesson + "\", lever " + lever + effect);
+		}
+	}
+
+	/**
+	 * The true outcome of a commanded step (AiGoals): the model phrases it in the bot's voice and the bot tells the player -
+	 * in the same channel if he can hear it, otherwise in a private message.
+	 */
+	private void report(AiBot bot, String requester, ChatType channel, String channelName, Conversation room, Player privateTo, String outcome)
+	{
+		final Player bp = bot.getPlayer();
+		if ((bp == null) || !bot.isSpawned())
+		{
+			return;
+		}
+		final String persona = AiLlm.persona(bot, requester);
+		_llm.requestReport(bot, persona, bot.stateForPrompt(), requester, channelName, room.lines(), outcome, say ->
+		{
+			final Player to = World.getPlayer(requester);
+			if (AiDebugLog.on(bp.getName()))
+			{
+				AiDebugLog.log(bp.getName(), "CHAT", "report to " + requester + " (" + (to == null ? "offline" : "online") + "): outcome \"" + outcome + "\" -> says \"" + say + "\"");
+			}
+			if ((to != null) && to.isOnline())
+			{
+				deliver(bot, say, channel, room, privateTo != null ? privateTo : to, to, 0);
+			}
+		});
+	}
+
+	/**
+	 * Says a line after a typing delay: whisper stays whisper; general/party chat goes to the channel when the player hears
+	 * the bot (within {@value #HEAR_RANGE} / same party), otherwise as a private message to him.
+	 */
+	private void deliver(AiBot bot, String say, ChatType channel, Conversation room, Player privateTo, Player requester, long alreadyWaited)
+	{
+		final Player bp = bot.getPlayer();
+		if ((bp == null) || (say == null) || say.isBlank())
+		{
+			return;
+		}
+		final long typingDelay = Math.max(300, Math.min(600 + (say.length() * 50L) + Rnd.get(800), 6000) - alreadyWaited);
+		ThreadPool.schedule(() ->
+		{
+			if (!bp.isOnline())
+			{
+				return;
+			}
+			ChatType out = channel;
+			Player whisperTo = privateTo;
+			if ((channel == ChatType.GENERAL) && (requester != null) && (bp.calculateDistance3D(requester) > HEAR_RANGE))
+			{
+				out = ChatType.WHISPER;
+				whisperTo = requester;
+			}
+			else if ((channel == ChatType.PARTY) && ((bp.getParty() == null) || (requester == null) || (requester.getParty() != bp.getParty())))
+			{
+				out = ChatType.WHISPER;
+				whisperTo = requester;
+			}
+			room.join(bp.getName());
+			room.add(bp.getName(), say);
+			bot.noteSaid(say);
+			if (AiDebugLog.on(bp.getName()))
+			{
+				AiDebugLog.log(bp.getName(), "CHAT", "OUT " + out + (out == ChatType.WHISPER ? " -> " + (whisperTo == null ? "?" : whisperTo.getName()) : "") + " after typing " + typingDelay + " ms: " + say);
+			}
+			if (out == ChatType.WHISPER)
+			{
+				if (whisperTo != null)
+				{
+					AiSocial.whisperModel(bp, whisperTo, say);
+				}
+				return;
+			}
+			AiSocial.sayModel(bp, out, say);
+		}, typingDelay);
+	}
+
+	/** Name match on word boundaries, so "Alex" does not match inside "Alexander". */
+	private static boolean mentions(String lowerText, String name)
+	{
+		final String n = name.toLowerCase();
+		int i = lowerText.indexOf(n);
+		while (i >= 0)
+		{
+			final boolean startOk = (i == 0) || !Character.isLetterOrDigit(lowerText.charAt(i - 1));
+			final int end = i + n.length();
+			final boolean endOk = (end >= lowerText.length()) || !Character.isLetterOrDigit(lowerText.charAt(end));
+			if (startOk && endOk)
+			{
+				return true;
+			}
+			i = lowerText.indexOf(n, i + 1);
+		}
+		return false;
+	}
+
+	private Conversation room(String key)
+	{
+		final Conversation room = _rooms.computeIfAbsent(key.toLowerCase(), k -> new Conversation());
+		room.expire();
+		return room;
+	}
+
+	/** Transcript and participants of one conversation (around a player, in a party, or a private chat). */
+	private static final class Conversation
+	{
+		private final Deque<String> _lines = new ArrayDeque<>();
+		private static final long FOCUS_MS = 120_000;
+		private final Map<String, Long> _participants = new ConcurrentHashMap<>();
+		private volatile String[] _pair; // Ambient talk of two bots (AiLife): the partner answers without being named.
+		private volatile int _ambientTurns;
+		private final java.util.Set<String> _focus = new java.util.HashSet<>();
+		private long _focusAt;
+		private volatile long _lastActivity = System.currentTimeMillis();
+
+		synchronized void add(String who, String text)
+		{
+			_lines.addLast(who + ": " + text);
+			while (_lines.size() > TRANSCRIPT_LINES)
+			{
+				_lines.removeFirst();
+			}
+			_lastActivity = System.currentTimeMillis();
+			if (_participants.containsKey(who.toLowerCase()))
+			{
+				_participants.put(who.toLowerCase(), _lastActivity);
+			}
+		}
+
+		synchronized List<String> lines()
+		{
+			return new ArrayList<>(_lines);
+		}
+
+		void join(String bot)
+		{
+			_participants.put(bot.toLowerCase(), System.currentTimeMillis());
+		}
+
+		/** The player named these bots: the next lines without a name are for them. */
+		synchronized void focus(List<String> bots)
+		{
+			_focus.clear();
+			for (String b : bots)
+			{
+				_focus.add(b.toLowerCase());
+			}
+			_focusAt = System.currentTimeMillis();
+		}
+		
+		/** @return {@code true} if the bot was named last (within {@value #FOCUS_MS} ms) or nobody was named lately */
+		synchronized int focusCount()
+		{
+			return _focus.size();
+		}
+
+		synchronized boolean isInFocus(String bot)
+		{
+			return _focus.isEmpty() || ((System.currentTimeMillis() - _focusAt) > FOCUS_MS) || _focus.contains(bot.toLowerCase());
+		}
+		
+		boolean isParticipant(String bot)
+		{
+			final Long since = _participants.get(bot.toLowerCase());
+			return (since != null) && ((System.currentTimeMillis() - since) < CONVERSATION_TIMEOUT_MS);
+		}
+
+		synchronized void expire()
+		{
+			if ((System.currentTimeMillis() - _lastActivity) > CONVERSATION_TIMEOUT_MS)
+			{
+				_lines.clear();
+				_participants.clear();
+				_focus.clear();
+				_pair = null;
+				_ambientTurns = 0;
+			}
+		}
+
+		synchronized void startAmbient(String a, String b, int turns)
+		{
+			_pair = new String[]
+			{
+				a,
+				b
+			};
+			_ambientTurns = turns;
+			_lastActivity = System.currentTimeMillis();
+		}
+
+		/** @return the other bot of an ambient talk, or {@code null} */
+		AiBot partnerOf(String bot)
+		{
+			final String[] pair = _pair;
+			if (pair == null)
+			{
+				return null;
+			}
+			final String other = pair[0].equalsIgnoreCase(bot) ? pair[1] : pair[1].equalsIgnoreCase(bot) ? pair[0] : null;
+			return other == null ? null : AiBotManager.getInstance().getBot(other);
+		}
+
+		synchronized boolean takeAmbientTurn()
+		{
+			if (_ambientTurns <= 0)
+			{
+				_pair = null;
+				return false;
+			}
+			_ambientTurns--;
+			return true;
+		}
+	}
+
+	/**
+	 * Ambient talk (AiLife, every AmbientTalkMinutes): a sociable bot starts a conversation with another bot standing near; they
+	 * answer each other a few lines in the general chat, in their characters, from their story and relations. Players near hear it.
+	 * @return what happened (for //aibot talk)
+	 */
+	String ambientTalk()
+	{
+		final List<AiBot> free = new ArrayList<>();
+		for (AiBot b : _bots.values())
+		{
+			final Player p = b.getPlayer();
+			if (b.isSpawned() && (p != null) && !p.isDead() && !p.isTeleporting() && !b.getCombat().isFighting() && !AiSocial.isSelling(p))
+			{
+				free.add(b);
+			}
+		}
+		java.util.Collections.shuffle(free);
+		AiBot bestA = null;
+		AiBot bestB = null;
+		double best = 0;
+		for (AiBot a : free)
+		{
+			for (AiBot b : free)
+			{
+				if ((a == b) || (a.getPlayer().calculateDistance3D(b.getPlayer()) > AMBIENT_RANGE))
+				{
+					continue;
+				}
+				// The talkative start; old friends and old enemies have more to say.
+				final double score = a.getPersona().traits().sociability() + (Math.abs(a.getPersona().affinity(b.getName())) / 100.0) + (Rnd.get(30) / 100.0);
+				if (score > best)
+				{
+					best = score;
+					bestA = a;
+					bestB = b;
+				}
+			}
+		}
+		if (bestA == null)
+		{
+			return "no two free bots stand within " + AMBIENT_RANGE + " of each other";
+		}
+		return startTalk(bestA, bestB);
+	}
+
+	private String startTalk(AiBot a, AiBot b)
+	{
+		final Player ap = a.getPlayer();
+		final Conversation room = room("talk:" + a.getName() + "|" + b.getName());
+		final int turns = 2 + (int) Math.round((a.getPersona().traits().sociability() + b.getPersona().traits().sociability()) * 1.5);
+		room.startAmbient(a.getName(), b.getName(), turns);
+		room.join(a.getName());
+		room.join(b.getName());
+		if (AiDebugLog.on(a.getName()))
+		{
+			AiDebugLog.log(a.getName(), "CHAT", "AMBIENT talk starts with " + b.getName() + " (" + (int) ap.calculateDistance3D(b.getPlayer()) + " away, " + turns + " turns, " + a.getPersona().relationText(b.getName()) + ")");
+		}
+		final String[] seed = openerSeed(a, b);
+		final boolean asked = _llm.requestOpener(a, AiLlm.persona(a, b.getName(), String.join(" ", room.lines())), a.stateForPrompt(), b.getName(), room.lines(), seed[0], say ->
+		{
+			if (say.isBlank() || !ap.isOnline() || !a.isSpawned())
+			{
+				return;
+			}
+			ThreadPool.schedule(() ->
+			{
+				room.add(a.getName(), say);
+				a.getPersona().talk(b.getName(), true, a.getName(), say);
+				if (seed[1] != null)
+				{
+					a.getPersona().told(b.getName(), seed[1]); // Core 18.11: that part of the past is told to him now.
+				}
+				if (AiDebugLog.on(a.getName()))
+				{
+					AiDebugLog.log(a.getName(), "CHAT", "OUT GENERAL (ambient to " + b.getName() + "): " + say);
+				}
+				AiSocial.sayModel(ap, ChatType.GENERAL, say);
+				ask(b, a.getName(), false, ChatType.GENERAL, "общий чат", room, say, true, 1, null);
+			}, 800 + (say.length() * 50L));
+		});
+		return asked ? a.getName() + " starts talking to " + b.getName() + " (" + turns + " turns)" : "LLM is down or the queue is full";
+	}
+
+	/**
+	 * Core 18.11 (quiz 18.11: «боты между собой — в новом режиме»): what the bot starts an ambient talk with - a part of its past not
+	 * told to the other yet (35 %), a question about the other's past (25 %), a brag / complaint about what happened lately (20 %),
+	 * or the old free choice; kin talk as kin.
+	 * @return {instruction, the section key told or null}
+	 */
+	private static String[] openerSeed(AiBot a, AiBot b)
+	{
+		final AiPersona p = a.getPersona();
+		final AiDossier d = p.dossier();
+		final AiPersona.Relation r = p.known(b.getName());
+		final String kin = d == null ? null : d.kinOf(b.getName());
+		final String start = "Рядом с тобой " + b.getName() + (kin != null ? ", тво" + (kin.contains("сестра") ? "я " : "й ") + kin + " по крови — говори как с родным" : "") + ". Заговори с ним первым в общий чат: одна-две живые реплики, обратись по нику. ";
+		final double roll = Rnd.nextDouble();
+		if ((d != null) && (roll < 0.35))
+		{
+			final AiDossier.Section s = d.nextToShare(r == null ? java.util.Set.of() : r.told, r == null ? 0 : r.trust);
+			if (s != null)
+			{
+				return new String[]
+				{
+					start + "К слову расскажи ему о себе (" + s.title().toLowerCase(java.util.Locale.ROOT) + (s.fresh() ? ", ты вспомнил" + p.g("", "а") + " это недавно" : "") + "), своими словами, коротко: " + s.text,
+					s.key
+				};
+			}
+		}
+		if (roll < 0.6)
+		{
+			final String[] asks =
+			{
+				"откуда он родом",
+				"о его семье",
+				"во что он верит",
+				"кто его учил ремеслу",
+				"о чём он мечтает",
+				"что он помнит о себе до Пробуждения"
+			};
+			return new String[]
+			{
+				start + "Спроси его — тебе правда интересно — " + asks[Rnd.get(asks.length)] + ". Можно сначала пару слов о себе.",
+				null
+			};
+		}
+		final String mem = p.memoriesText(3, null);
+		if ((roll < 0.8) && !mem.isEmpty())
+		{
+			return new String[]
+			{
+				start + "Похвастайся или пожалуйся (по характеру) на то, что с тобой было недавно: " + mem,
+				null
+			};
+		}
+		return new String[]
+		{
+			start + "Повод выбери сам по характеру и вашей истории: вспомни прошлую встречу или обиду, спроси о деле или о слухах саги, подколи, позови вместе поохотиться или поторгуйся. Не начинай каждый раз одинаково.",
+			null
+		};
+	}
+
+	// ---------------------------------------------------------------- Core 18.11: a known player comes near
+
+	/** Core 18.11: bot|player -> when the greeting was last considered (once per {@link AiLlm#MEETING_GAP_MS}). */
+	private final Map<String, Long> _greetRolls = new ConcurrentHashMap<>();
+	/** Core 18.11: player -> when a bot last greeted him (one bot at a time, not a chorus). */
+	private final Map<String, Long> _greeted = new ConcurrentHashMap<>();
+	private static final int GREET_RANGE = 600;
+
+	/**
+	 * Core 18.11 (quiz 18.11: «узнаёт и вспоминает», приветствие «по характеру»): a live player comes near a bot that talked with him
+	 * before and has not seen him for 2 h - the bot speaks first with a chance by character: friends and kin and the sociable often,
+	 * the gloomy rarely, enemies with a jab or a threat (no fight). Once per pair in 2 h, one bot per player in a minute.
+	 */
+	private void greetTick()
+	{
+		final long now = System.currentTimeMillis();
+		for (Player pl : World.getPlayers())
+		{
+			if ((pl == null) || !pl.isOnline() || pl.isDead() || _bots.containsKey(pl.getName().toLowerCase()) || pl.isInCombat() || ((now - _greeted.getOrDefault(pl.getName(), 0L)) < 60_000))
+			{
+				continue;
+			}
+			AiBot best = null;
+			double bestChance = 0;
+			boolean bestHostile = false;
+			for (Player bp : World.getVisibleObjectsInRange(pl, Player.class, GREET_RANGE))
+			{
+				final AiBot bot = _bots.get(bp.getName().toLowerCase());
+				if ((bot == null) || !bot.isSpawned() || bp.isDead() || bot.getCombat().isFighting() || AiSocial.isSelling(bp))
+				{
+					continue;
+				}
+				final AiPersona.Relation r = bot.getPersona().known(pl.getName());
+				if ((r == null) || (r.meetings < 1) || ((now - r.lastTalk) < AiLlm.MEETING_GAP_MS))
+				{
+					continue;
+				}
+				final String key = bot.getName() + "|" + pl.getName();
+				if ((now - _greetRolls.getOrDefault(key, 0L)) < AiLlm.MEETING_GAP_MS)
+				{
+					continue;
+				}
+				_greetRolls.put(key, now);
+				final AiPersona.Traits t = bot.getPersona().traits();
+				final boolean hostile = r.grudge || (r.affinity <= -40);
+				final boolean kin = (bot.getPersona().dossier() != null) && (bot.getPersona().dossier().kinOf(pl.getName()) != null);
+				final double chance = hostile ? 0.15 + (t.aggression() * 0.5) : Math.min(0.95, 0.1 + (t.sociability() * 0.6) + (Math.max(0, r.affinity) / 150.0) + (kin ? 0.3 : 0));
+				final boolean go = Rnd.nextDouble() < chance;
+				if (AiDebugLog.on(bot.getName()))
+				{
+					AiDebugLog.log(bot.getName(), "CHAT", "GREET roll for " + pl.getName() + " (" + r.label() + ", not seen " + ((now - r.lastTalk) / 60_000) + " min): chance " + String.format(java.util.Locale.ROOT, "%.2f", chance) + (go ? " -> speaks first" : " -> keeps quiet"));
+				}
+				if (go && (chance > bestChance))
+				{
+					best = bot;
+					bestChance = chance;
+					bestHostile = hostile;
+				}
+			}
+			if (best != null)
+			{
+				_greeted.put(pl.getName(), now);
+				greet(best, pl, bestHostile);
+			}
+		}
+	}
+
+	private void greet(AiBot bot, Player pl, boolean hostile)
+	{
+		final Player bp = bot.getPlayer();
+		final AiPersona p = bot.getPersona();
+		final AiPersona.Relation r = p.known(pl.getName());
+		final Conversation room = room("near:" + pl.getName());
+		final StringBuilder ask = new StringBuilder("Рядом появился ").append(pl.getName()).append(" — живой путник, вы давно не виделись. Заговори с ним первым в общий чат, 1-2 живые реплики: узнай его, назови по имени, коротко вспомни прошлую встречу (где, о чём — строка «Собеседник»).");
+		if (hostile)
+		{
+			ask.append(" Он тебе неприятен или враг — по характеру: колкость, насмешка или угроза, но без драки.");
+		}
+		else if ((r != null) && (Rnd.nextDouble() < AiLlm.SHARE_CHANCE))
+		{
+			final AiDossier d = p.dossier();
+			final AiDossier.Section s = d == null ? null : d.nextToShare(r.told, r.trust);
+			if ((s != null) && Rnd.nextBoolean())
+			{
+				ask.append(" К месту поделись тем, что вспомнил").append(p.g("", "а")).append(" о себе (").append(s.title().toLowerCase(java.util.Locale.ROOT)).append("): ").append(s.text);
+				p.told(pl.getName(), s.key);
+			}
+			else
+			{
+				final String mem = p.memoriesText(3, null);
+				if (!mem.isEmpty())
+				{
+					ask.append(" К месту похвастайся или пожалуйся на недавнее: ").append(mem);
+				}
+			}
+		}
+		_llm.requestOpener(bot, AiLlm.persona(bot, pl.getName(), String.join(" ", room.lines())), bot.stateForPrompt(), pl.getName(), room.lines(), ask.toString(), say ->
+		{
+			if (say.isBlank() || !bp.isOnline() || !bot.isSpawned() || !pl.isOnline())
+			{
+				return;
+			}
+			room.add(bot.getName(), say);
+			room.join(bot.getName());
+			room.focus(List.of(bot.getName()));
+			p.talk(pl.getName(), false, bot.getName(), say);
+			p.greeted(pl.getName());
+			bot.noteSaid(say);
+			if (AiDebugLog.on(bot.getName()))
+			{
+				AiDebugLog.log(bot.getName(), "CHAT", "OUT GENERAL (greets " + pl.getName() + (hostile ? ", hostile" : "") + "): " + say);
+			}
+			AiSocial.sayModel(bp, ChatType.GENERAL, say);
+		});
+	}
+
+	private AiBot getOrCreateEntry(String name)
+	{
+		return _bots.computeIfAbsent(name.toLowerCase(), k -> new AiBot(name));
+	}
+
+	/**
+	 * Creates the character if it does not exist yet, then spawns it.
+	 * @param name bot name
+	 * @param classId base class id, or -1 for a random base class (used only when the character is created)
+	 * @param where spawn point for a newly created bot, or {@code null} for the race's starting village
+	 * @return result message
+	 */
+	public String spawnBot(String name, int classId, Location where)
+	{
+		return spawnBot(name, classId, where, -1);
+	}
+
+	/**
+	 * @param calling N1b: a 2nd profession the new bot will grow into (only when the character is created now), or -1 - its
+	 *            traits choose ({@link AiCareer#ensureCalling})
+	 */
+	public String spawnBot(String name, int classId, Location where, int calling)
+	{
+		if (!AiBot.isValidName(name))
+		{
+			return "Invalid name: 3-16 latin letters/digits, starting with a letter.";
+		}
+		final AiBot bot = getOrCreateEntry(name);
+		if (bot.isSpawned())
+		{
+			return name + " is already in the world.";
+		}
+		boolean created = false;
+		try
+		{
+			if (org.l2jmobius.gameserver.data.sql.CharInfoTable.getInstance().getIdByName(name) <= 0)
+			{
+				final int cls = classId >= 0 ? classId : AiBot.BASE_CLASS_IDS[Rnd.get(AiBot.BASE_CLASS_IDS.length)];
+				AiBot.createCharacter(name, cls);
+				created = true;
+				if ((calling >= 0) && (AiCareer.baseOf(calling) == cls))
+				{
+					AiCareer.presetCalling(bot.getPersona(), calling);
+				}
+				// N1c: a new character hears the stories of 1-2 bots of a past generation.
+				final org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass pc = org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass.getPlayerClass(cls);
+				if (pc != null)
+				{
+					bot.getPersona().setHeritage(AiLegacy.assign(pc.getRace().name(), name));
+				}
+			}
+			bot.spawn();
+			if (created && (where != null))
+			{
+				bot.relocate(where);
+			}
+			saveActiveList();
+			return (created ? "Created and spawned " : "Spawned ") + bot.describe();
+		}
+		catch (Exception e)
+		{
+			if (!bot.isSpawned())
+			{
+				_bots.remove(name.toLowerCase());
+			}
+			LOGGER.log(Level.WARNING, "AiBotManager: spawn " + name + " failed", e);
+			return "Spawn failed: " + e.getMessage();
+		}
+	}
+
+	public String despawnBot(String name)
+	{
+		final AiBot bot = _bots.remove(name.toLowerCase());
+		if (bot == null)
+		{
+			return "No such bot: " + name;
+		}
+		bot.despawn();
+		saveActiveList();
+		return name + " left the world.";
+	}
+
+	public AiBot getBot(String name)
+	{
+		return name == null ? null : _bots.get(name.toLowerCase());
+	}
+
+	public List<AiBot> getBots()
+	{
+		return new ArrayList<>(_bots.values());
+	}
+
+	private List<String> readActiveList()
+	{
+		final List<String> names = new ArrayList<>();
+		if (!Files.exists(ACTIVE_FILE))
+		{
+			return names;
+		}
+		try
+		{
+			for (String line : Files.readAllLines(ACTIVE_FILE, StandardCharsets.UTF_8))
+			{
+				final String name = line.trim();
+				if (!name.isEmpty() && !name.startsWith("#") && AiBot.isValidName(name))
+				{
+					names.add(name);
+				}
+			}
+		}
+		catch (IOException e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: cannot read " + ACTIVE_FILE, e);
+		}
+		return names;
+	}
+
+	private synchronized void saveActiveList()
+	{
+		final List<String> lines = new ArrayList<>();
+		lines.add("# Bots that are brought online on server start. Managed by //aibot spawn / despawn.");
+		for (AiBot bot : _bots.values())
+		{
+			if (bot.isSpawned())
+			{
+				lines.add(bot.getName());
+			}
+		}
+		try
+		{
+			Files.createDirectories(ACTIVE_FILE.getParent());
+			Files.write(ACTIVE_FILE, lines, StandardCharsets.UTF_8);
+		}
+		catch (IOException e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: cannot write " + ACTIVE_FILE, e);
+		}
+	}
+
+	/**
+	 * <pre>
+	 * //aibot spawn &lt;name&gt; [classId]   create (if needed) and bring a bot online; a new bot appears next to you
+	 * //aibot despawn &lt;name&gt;|all      save and remove from the world
+	 * //aibot list                      all bots with level, HP, position, state
+	 * //aibot goto &lt;name&gt;             teleport yourself to the bot
+	 * //aibot recall &lt;name&gt;           teleport the bot to you and make your position its hunting home
+	 * //aibot roster [n]                N1b: n new Lv 1 bots, callings over all 31 2nd professions (default 31 = each once)
+	 * //aibot wipe confirm              N1b: delete every bot character, archive their memory; learned routes/skills/traps stay;
+	 *                                   N1c: each becomes an ancestor (legacy.json), every new bot hears the stories of 1-2 of them
+	 * //aibot kb &lt;text&gt;               what the LLM tool "kb" answers (slang, knowledge base, encyclopedia)
+	 * //aibot guide &lt;name&gt; [level]    what the LLM tool "guide" answers for the bot (its class guide)
+	 * //aibot web &lt;text&gt;              web search as the bots do it (agent.ini WebSearch), result cached
+	 * //aibot classes                   base class ids
+	 * //aibot bio &lt;bot&gt;               traits, biography, relations, memories (R4)
+	 * //aibot career &lt;bot&gt;            calling, goals, strategy (R4); //aibot strategy &lt;bot&gt; - reconsider soon
+	 * //aibot chronicle [n]             the last n chapters of the world chronicle (R4)
+	 * //aibot talk &lt;bot&gt; &lt;bot&gt;         make two bots talk now; //aibot fight &lt;bot&gt; &lt;player&gt; - test a fight
+	 * </pre>
+	 */
+	private class AdminAiBot implements IAdminCommandHandler
+	{
+		private final String[] COMMANDS =
+		{
+			"admin_aibot"
+		};
+
+		@Override
+		public boolean onCommand(String command, Player gm)
+		{
+			final StringTokenizer st = new StringTokenizer(command);
+			st.nextToken(); // admin_aibot
+			final String sub = st.hasMoreTokens() ? st.nextToken().toLowerCase() : "help";
+			final String arg = st.hasMoreTokens() ? st.nextToken() : null;
+			switch (sub)
+			{
+				case "spawn":
+				{
+					if (arg == null)
+					{
+						gm.sendMessage("Usage: //aibot spawn <name> [classId]");
+						return false;
+					}
+					int classId = -1;
+					if (st.hasMoreTokens())
+					{
+						try
+						{
+							classId = Integer.parseInt(st.nextToken());
+						}
+						catch (NumberFormatException e)
+						{
+							gm.sendMessage("classId must be a number, see //aibot classes");
+							return false;
+						}
+					}
+					gm.sendMessage(spawnBot(arg, classId, new Location(gm.getX(), gm.getY(), gm.getZ())));
+					return true;
+				}
+				case "despawn":
+				{
+					if (arg == null)
+					{
+						gm.sendMessage("Usage: //aibot despawn <name>|all");
+						return false;
+					}
+					if (arg.equalsIgnoreCase("all"))
+					{
+						for (AiBot bot : getBots())
+						{
+							gm.sendMessage(despawnBot(bot.getName()));
+						}
+					}
+					else
+					{
+						gm.sendMessage(despawnBot(arg));
+					}
+					return true;
+				}
+				case "list":
+				{
+					final List<AiBot> bots = getBots();
+					gm.sendMessage("AI bots: " + bots.size() + "; LLM: " + _llm.laneText() + "; learned routes " + AiLearned.routeCount() + ", dead ends " + AiLearned.problemCount());
+					for (AiBot bot : bots)
+					{
+						gm.sendMessage(bot.describe());
+					}
+					return true;
+				}
+				case "goto":
+				{
+					final AiBot bot = getBot(arg);
+					if ((bot == null) || !bot.isSpawned())
+					{
+						gm.sendMessage("Bot is not online: " + arg);
+						return false;
+					}
+					gm.teleToLocation(bot.getPlayer());
+					return true;
+				}
+				case "ssq":
+				{
+					// Core 19.11b: //aibot ssq - the Seven Signs state; //aibot ssq next - the next period now (core hook H9).
+					gm.sendMessage("next".equalsIgnoreCase(arg == null ? "" : arg.trim()) ? AiSigns.forcePeriodChange(gm) : AiSignsRules.periodLine());
+					gm.sendMessage(AiSocial.transliterate(AiFestival.describeTeams()));
+					return true;
+				}
+				case "signs":
+				{
+					// Core 19.11b: //aibot signs <bot> - its side, seal, contribution, stones, Ancient Adena; the manor of its place.
+					final AiBot sb = arg == null ? null : getBot(arg.trim());
+					final Player sp = sb == null ? (gm.getTarget() instanceof Player t ? t : null) : sb.getPlayer();
+					gm.sendMessage(sp == null ? "Usage: //aibot signs <bot> (or target a player)" : AiSocial.transliterate(sp.getName() + ": " + AiSigns.describe(sp) + "; " + AiManor.describe(sp)));
+					return true;
+				}
+				case "tactics":
+				{
+					// Core 19.11: //aibot tactics <bot> - its combat profile (role, the skills by use, the weak ones it skips).
+					final AiBot tb = arg == null ? null : getBot(arg.trim());
+					final Player tp = tb == null ? (gm.getTarget() instanceof Player t ? t : null) : tb.getPlayer();
+					gm.sendMessage(tp == null ? "Usage: //aibot tactics <bot> (or target a player)" : AiSocial.transliterate(AiTactics.describe(tp)));
+					return true;
+				}
+				case "crestref":
+				{
+					// Core 18.11d: the client's crest format from the GM's own clan crest (tools\crest_test\crest_test.bmp).
+					gm.sendMessage(AiClan.crestReference(gm));
+					return true;
+				}
+				case "clanlevel":
+				{
+					try
+					{
+						gm.sendMessage(AiClanCore.setClanLevel(gm, arg == null ? 3 : Integer.parseInt(arg)));
+					}
+					catch (NumberFormatException e)
+					{
+						gm.sendMessage("Usage: //aibot clanlevel <0-8>");
+					}
+					return true;
+				}
+				case "recall":
+				{
+					final AiBot bot = getBot(arg);
+					if ((bot == null) || !bot.isSpawned())
+					{
+						gm.sendMessage("Bot is not online: " + arg);
+						return false;
+					}
+					bot.relocate(new Location(gm.getX(), gm.getY(), gm.getZ()));
+					gm.sendMessage(bot.getName() + " recalled; this spot is its new hunting home.");
+					return true;
+				}
+				case "populate":
+				{
+					int perClass = 1;
+					if (arg != null)
+					{
+						try
+						{
+							perClass = Math.max(1, Math.min(5, Integer.parseInt(arg)));
+						}
+						catch (NumberFormatException e)
+						{
+							gm.sendMessage("Usage: //aibot populate <1-5 per class>");
+							return false;
+						}
+					}
+					gm.sendMessage("Creating " + (perClass * AiBot.BASE_CLASS_IDS.length) + " bots (" + perClass + " of each of 9 base classes) at their starting villages, one every 2 s...");
+					populate(perClass, gm);
+					return true;
+				}
+				case "roster":
+				{
+					int count = AiCareer.ROSTER.length;
+					if (arg != null)
+					{
+						try
+						{
+							count = Math.max(1, Math.min(100, Integer.parseInt(arg)));
+						}
+						catch (NumberFormatException e)
+						{
+							gm.sendMessage("Usage: //aibot roster [count 1-100] (31 = every 2nd profession once)");
+							return false;
+						}
+					}
+					gm.sendMessage("Creating " + count + " Lv 1 bots, callings round robin over all " + AiCareer.ROSTER.length + " 2nd professions, at their starting villages, one every 2 s (~" + ((count * 2) / 60) + " min)...");
+					roster(count, gm);
+					return true;
+				}
+				case "doorpacket":
+				{
+					// Core 27.11d (hook H13): //aibot doorpacket classic | mobius - how the doors are shown to the client.
+					gm.sendMessage(AiSocial.transliterate(AiDoorPacket.set(arg == null ? "classic" : arg)));
+					return true;
+				}
+				case "smiths":
+				{
+					// Core 27.11 (user quiz 27.11): //aibot smiths - a Warsmith 76 for every bot clan without one, now.
+					gm.sendMessage(AiSocial.transliterate(AiSiegeSmith.run(gm)));
+					return true;
+				}
+				case "craftlab":
+				{
+					// Core 26.11b: //aibot craftlab start | status | report | level <bot> <lv> | end confirm (the craft lab, Alt+B -> Lab).
+					final StringBuilder rest = new StringBuilder();
+					while (st.hasMoreTokens())
+					{
+						rest.append(rest.length() == 0 ? "" : " ").append(st.nextToken());
+					}
+					for (String line : AiCraftLab.command(gm, arg, rest.toString()))
+					{
+						gm.sendMessage(AiSocial.transliterate(line));
+					}
+					return true;
+				}
+				case "wipe":
+				{
+					if ((arg == null) || !arg.equalsIgnoreCase("confirm"))
+					{
+						gm.sendMessage("//aibot wipe confirm - DELETES every bot character (" + getBots().size() + " in the world) with level, items, warehouse and quests, moves their memory to data/aibots/archive, removes their Market lots. Keeps learned routes, traps, skills, chronicle, KB.");
+						return true;
+					}
+					for (String line : wipe())
+					{
+						gm.sendMessage(line);
+					}
+					return true;
+				}
+				case "reload":
+				{
+					AiData.loadKb();
+					AiWeb.init();
+					AiLife.init();
+					AiKb.loadAsync();
+					gm.sendMessage("KB reloaded: " + AiData.getZones().size() + " hunting zones; agent.ini, synonyms.txt and the tool KB are reloading in the background.");
+					return true;
+				}
+				case "translit":
+				{
+					if (arg != null)
+					{
+						AiSocial.setTranslit(arg.equalsIgnoreCase("on"));
+					}
+					gm.sendMessage("Bot output transliteration (Cyrillic -> Latin): " + (AiSocial.isTranslit() ? "ON" : "OFF") + ". Use //aibot translit on|off");
+					return true;
+				}
+				case "debug":
+				{
+					// //aibot debug [on|off|status|reload|bots <names|*>|cats <names|*>]
+					final String rest = st.hasMoreTokens() ? st.nextToken("").trim() : "";
+					switch (arg == null ? "status" : arg.toLowerCase())
+					{
+						case "on" -> AiDebugLog.setEnabled(true);
+						case "off" -> AiDebugLog.setEnabled(false);
+						case "reload" -> AiDebugLog.reload();
+						case "bots" -> AiDebugLog.setBots(rest.isEmpty() ? "*" : rest);
+						case "cats" -> AiDebugLog.setCategories(rest.isEmpty() ? "*" : rest);
+						default ->
+						{
+						}
+					}
+					gm.sendMessage(AiDebugLog.status());
+					gm.sendMessage("//aibot debug on|off|status|reload|bots <names|*>|cats <names|*>");
+					return true;
+				}
+				case "kb":
+				case "web":
+				{
+					// //aibot kb <text> - what the LLM tool "kb" answers; //aibot web <text> - the web search (runs in the background)
+					final String rest = ((arg == null ? "" : arg) + (st.hasMoreTokens() ? st.nextToken("") : "")).trim();
+					if (rest.isEmpty())
+					{
+						gm.sendMessage("Usage: //aibot kb <text> | //aibot web <text>");
+						return true;
+					}
+					final boolean web = sub.equals("web");
+					final Thread t = new Thread(() ->
+					{
+						final String answer = web ? AiWeb.search(gm.getName(), rest) : AiLore.lookup(rest, gm.getLevel(), gm.getX(), gm.getY(), AiTools.MAX_RESULT);
+						for (String line : answer.split("\n"))
+						{
+							for (int i = 0; i < line.length(); i += 200)
+							{
+								gm.sendMessage(line.substring(i, Math.min(line.length(), i + 200)));
+							}
+						}
+					}, "AiBot-" + sub);
+					t.setDaemon(true);
+					t.start();
+					return true;
+				}
+				case "guide":
+				{
+					// //aibot guide <bot> [level|question] - what the LLM tool "guide" answers for this bot (its class guide)
+					final AiBot bot = getBot(arg);
+					if ((bot == null) || !bot.isSpawned())
+					{
+						gm.sendMessage("Usage: //aibot guide <online bot> [level]");
+						return false;
+					}
+					final String rest = st.hasMoreTokens() ? st.nextToken("").trim() : "";
+					final Player bp = bot.getPlayer();
+					final String answer = AiLore.guide(AiSocial.classChain(bp), bp.getLevel(), rest);
+					for (int i = 0; i < answer.length(); i += 200)
+					{
+						gm.sendMessage(answer.substring(i, Math.min(answer.length(), i + 200)));
+					}
+					return true;
+				}
+				case "bio":
+				case "career":
+				case "strategy":
+				{
+					final AiBot bot = getBot(arg);
+					if ((bot == null) || !bot.isSpawned())
+					{
+						gm.sendMessage("Usage: //aibot " + sub + " <online bot>");
+						return false;
+					}
+					final String text;
+					if (sub.equals("bio"))
+					{
+						text = bot.getPersona().describe();
+					}
+					else if (sub.equals("career"))
+					{
+						final Player bp = bot.getPlayer();
+						final AiCareer c = bot.getCareer();
+						text = "Путь: " + c.pathText(bp) + "\nЦели:\n" + c.goalsText(bp) + "\nОси: route " + c.route() + ", risk " + c.risk() + " (zone level " + (c.levelBias() >= 0 ? "+" : "") + c.levelBias() + "), money " + c.money() + " (" + c.saveShare() + "% to the bank), profession " + c.professionMethod() + ", stance " + c.stance() + "; deaths/h " + c.deathsLastHour();
+					}
+					else
+					{
+						bot.getCareer().markDue();
+						text = bot.getName() + " will reconsider the strategy within a minute or two (when the LLM is idle).";
+					}
+					for (String line : text.split("\n"))
+					{
+						for (int i = 0; i < line.length(); i += 200)
+						{
+							gm.sendMessage(line.substring(i, Math.min(line.length(), i + 200)));
+						}
+					}
+					return true;
+				}
+				case "chronicle":
+				{
+					int n = 2;
+					try
+					{
+						n = arg == null ? 2 : Math.max(1, Math.min(10, Integer.parseInt(arg)));
+					}
+					catch (NumberFormatException e)
+					{
+						// default
+					}
+					final List<AiChronicle.Chapter> chapters = AiChronicle.lastChapters(n);
+					gm.sendMessage("Сага «" + AiChronicle.sagaTitle() + "»: " + chapters.size() + " глав(ы) показано, событий ждёт главы: " + AiChronicle.pending().size() + " (вес " + AiChronicle.pendingWeight() + ")");
+					for (AiChronicle.Chapter c : chapters)
+					{
+						final String text = "Глава " + c.number() + ". " + c.title() + ": " + c.text();
+						for (int i = 0; i < text.length(); i += 200)
+						{
+							gm.sendMessage(text.substring(i, Math.min(text.length(), i + 200)));
+						}
+					}
+					return true;
+				}
+				case "talk":
+				{
+					final AiBot a = getBot(arg);
+					final AiBot b = getBot(st.hasMoreTokens() ? st.nextToken() : null);
+					if ((a == null) || (b == null) || !a.isSpawned() || !b.isSpawned() || (a == b))
+					{
+						gm.sendMessage("Usage: //aibot talk <bot> <other bot> (both online)");
+						return false;
+					}
+					gm.sendMessage(startTalk(a, b));
+					return true;
+				}
+				case "fight":
+				{
+					final AiBot bot = getBot(arg);
+					final Player target = st.hasMoreTokens() ? World.getPlayer(st.nextToken()) : null;
+					if ((bot == null) || !bot.isSpawned() || (target == null))
+					{
+						gm.sendMessage("Usage: //aibot fight <bot> <player or bot near it>");
+						return false;
+					}
+					final String refused = bot.getCombat().requestFight(target, "по приказу свыше бросился на " + target.getName());
+					gm.sendMessage(refused == null ? bot.getName() + " attacks " + target.getName() : bot.getName() + " refuses: " + refused);
+					return true;
+				}
+				case "routes":
+				{
+					if ("clearbans".equalsIgnoreCase(arg))
+					{
+						AiLearned.clearBans();
+						gm.sendMessage("All shared bans lifted.");
+						return true;
+					}
+					if ("reload".equalsIgnoreCase(arg))
+					{
+						AiLearned.load();
+					}
+					gm.sendMessage("Learned routes: " + AiLearned.routeCount() + ", dead ends: " + AiLearned.problemCount() + " (data\\aibots\\route_problems.json)");
+					for (String line : AiLearned.describeRoutes(10))
+					{
+						gm.sendMessage("  " + line);
+					}
+					final List<String> bans = AiLearned.describeBans();
+					gm.sendMessage("Shared bans: " + bans.size());
+					for (String line : bans)
+					{
+						gm.sendMessage("  " + line);
+					}
+					return true;
+				}
+				case "rdbg":
+				{
+					AiRouteDebug.command(gm, arg, st.hasMoreTokens() ? st.nextToken() : null); // U4a: in-game route debugger.
+					return true;
+				}
+				case "map":
+				{
+					// U4: the route map editor (a page in a browser on the server's computer).
+					if ("reload".equalsIgnoreCase(arg))
+					{
+						AiData.reloadRoutes();
+						gm.sendMessage("Road graph reloaded with the edits: " + AiRoutes.describe());
+					}
+					final String url = AiMap.openInBrowser();
+					gm.sendMessage(url.isEmpty() ? "The map editor is off (life.ini MapPort = 0, or the port is busy - see the server log)." : "Map editor: opening " + url + " in the browser of this computer (Alt+Tab out of the game). No window? Type the address into any browser. Edits: " + AiRoutes.edits().size() + ".");
+					return true;
+				}
+				case "panel":
+				{
+					AiPanel.command(gm, command); // Core 06.11b: the GM window (bots, inventory, quests, effects, AI skills).
+					return true;
+				}
+				case "skill":
+				{
+					// Core 06.11b: //aibot skill <bot> <words> - the same as the panel's "New AI skill".
+					AiPanel.command(gm, "admin_aibot panel newskill " + command.replaceFirst("(?i)^\\s*admin_aibot\\s+skill\\s*", ""));
+					return true;
+				}
+				case "classes":
+				{
+					gm.sendMessage("0 Human Fighter, 10 Human Mystic, 18 Elf Fighter, 25 Elf Mystic, 31 Dark Elf Fighter, 38 Dark Elf Mystic, 44 Orc Fighter, 49 Orc Mystic, 53 Dwarf Fighter");
+					return true;
+				}
+				default:
+				{
+					gm.sendMessage("//aibot panel (GM window, Community Board) | skill <bot> <skill in words> | spawn <name> [classId] | despawn <name>|all | list | goto <name> | recall <name> | populate <n> | roster [n] | wipe confirm | reload | translit on|off | debug on|off|status | kb <text> | guide <bot> [level] | web <text> | classes | bio <bot> | career <bot> | strategy <bot> | chronicle [n] | talk <bot> <bot> | fight <bot> <player> | routes [reload|clearbans] | rdbg | map [reload]");
+					return true;
+				}
+			}
+		}
+
+		@Override
+		public String[] getCommandList()
+		{
+			return COMMANDS;
+		}
+	}
+
+	public static AiBotManager getInstance()
+	{
+		return SingletonHolder.INSTANCE;
+	}
+
+	private static class SingletonHolder
+	{
+		protected static final AiBotManager INSTANCE = new AiBotManager();
+	}
+}

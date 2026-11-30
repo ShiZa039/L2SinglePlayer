@@ -1,0 +1,61 @@
+# ===== Секреты и локальные настройки =====
+# (сервер целиком собирается скриптами из setup\, но на всякий случай — явно)
+server/game/config/Database.ini
+server/login/config/Database.ini
+server/game/config/hexid.txt
+server/game/data/aibots/agent.ini
+*.cnf
+.env
+.env.*
+
+# ===== Собранный сервер и его рабочие данные =====
+# Создаётся заново: setup\01_setup -> 02_database -> 09_build_bots -> 10_server_rules
+server/
+
+# Запускатели с путями конкретного ПК (их пишет setup\02_database)
+run/
+start_server.bat
+
+# ===== Сторонний код (скачивается скриптами) =====
+L2J_Mobius/
+external/
+
+# ===== Инструменты и модели (скачиваются скриптами) =====
+tools/jdk-*/
+tools/apache-ant-*/
+llm/bin/
+llm/models/
+llm/ngl_*.txt
+llm/threads_*.txt
+*.gguf
+
+# ===== Клиент игры и геодата (каждый кладёт свои) =====
+client/
+geodata_src/*
+!geodata_src/.gitkeep
+
+# Кэш страниц l2db.ru (setup\12_l2db_import скачает заново при необходимости)
+kb/source/
+
+# ===== Логи =====
+*.log
+**/log/
+**/logs/
+
+# ===== Бинарники, архивы, мусор =====
+*.exe
+*.dll
+*.lib
+*.jar
+*.class
+*.zip
+*.7z
+*.rar
+*.lnk
+*.lck
+Thumbs.db
+desktop.ini
+.DS_Store
+.idea/
+.vscode/
+*.iml

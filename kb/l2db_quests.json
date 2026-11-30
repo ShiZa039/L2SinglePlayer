@@ -1,0 +1,1464 @@
+{
+"source": "l2db.ru",
+"quests": {
+"1": {
+"name": "Letters of Love",
+"url": "https://l2db.ru/quests/1",
+"steps": [
+"1. Поговорите в центре деревни с Darin он даст вам Darin's Letter.",
+"2. Отнесите его к Gatekeeper Roxxy.",
+"3. Вернитесь к Darin он даст вам Darin's Receipt.",
+"4. Поговорите с Magister Baulro он даст вам Baulro Potion.",
+"5. Вернитесь к Darin получите 450 адэн."
+],
+"reward": ""
+},
+"2": {
+"name": "What Women Want",
+"url": "https://l2db.ru/quests/2",
+"steps": [
+"1. Поговорите с Arujien, который стоит в западной (W) части Elven Village. Он даст вам Arujien's Letter.",
+"2. Поговорите с Gatekeeper Mirabel на юго-восточном (SE) краю города.",
+"3. Поговорите с Trader Herbiel в магическом магазине в западной (W) части города.",
+"4. Поговорите с Arujien. Если вы предложите забыть ему о ней (to forget about her) он даст вам 450а и задание кончиться. Если вы сообщите ему, что он может понравиться Magister Greenis (that Greenis may like him), он даст вам Poetry Book чтобы отнести ей.",
+"5. Отнесите Poetry Book к Magister Greenis в основную постройку, она возьмет ее, но отвергнет бедного Arujien. Она даст вам Grennis's Letter для него.",
+"6. Возвращайтесь к Arujien с плохими новостями и он даст вам Mystic's Earring."
+],
+"reward": ""
+},
+"3": {
+"name": "Will the Seal be Broken?",
+"url": "https://l2db.ru/quests/3",
+"steps": [
+"1. Поговорите с Tetrarch Talloth.",
+"2. Убивайте Omen Beasts (17lvl, passive) до тех пор, пока не получите Onyx.",
+"3. Убивайте Tainted Zombies (18lvl, passive) до тех пор, пока не получите Taint Stone.",
+"4. Убивайте Lesser Succubus (20lvl, aggressive) до тех пор, пока не получите Succubus Blood.",
+"5. Отнесите всё к Tetrarch Talloth - получите 5000 ехр."
+],
+"reward": ""
+},
+"4": {
+"name": "Long live the Pa'agrio Lord!",
+"url": "https://l2db.ru/quests/4",
+"steps": [
+"1. Говорим с Centurion Nakusin (у входа в центральное здание), берем квест на получение подношений.",
+"2. Atuba Chief Varkees- (Honey Khandar) - на лестнице в центральном здании.",
+"3. Tataru Zu Hestui - (Bear Fur Cloak) - на площади напротив магической лавки.",
+"4. Trader Uska (Ancestor Skull) - в магическом магазине.",
+"5. Warehouse Keeper Grookin - (Bloody Axe) - в \"банке\".",
+"6. Gantaki Zu Urutu - (Deep Sea Orb) - у оружейного магазина.",
+"7. Trader Kunai - (Spider Dust) - в самом магазине.",
+"8. Сдаем квест и дары Centurion Nakusin и получаем 450а. (с) LineageII.ru & Pirate."
+],
+"reward": ""
+},
+"5": {
+"name": "Miner's Favor",
+"url": "https://l2db.ru/quests/5",
+"steps": [
+"1. Поговорите с Miner Bolter. Он находится между стартовой зоной и Dwarven Village. - получите Bolter's List и Bolter's Smelly Socks (вонючие носки Болтера).",
+"2. Поговорите с Trader Garita в магазине магии в южной части деревни - получите Mining Boots.",
+"3. Поговорите с Trader Shari в магазине оружия в центре деревни - получите Boomboom Powder.",
+"4. Поговорите с Warehouse Chief Reed на складах в центре деревни - получите Redstone Beer.",
+"5. Отнесите Bolter's Smelly Socks (вонючие носки Болтера) к Blacksmith Brunon - получите Miner's Pick.",
+"6. Отнесите все вещи к Miner Bolter."
+],
+"reward": "(с) Lineageii.ru & UniT"
+},
+"101": {
+"name": "Sword of Solidarity",
+"url": "https://l2db.ru/quests/101",
+"steps": [
+"1. Поговорите с Grand Master Roien в стартовой локации воинов-людей, что на юге Talking Island Village. Он Вам даст Roien's Letter.",
+"2. Отнесите письмо Blacksmith Altran, который находится в центре Talking Island Village. Он вам даст указания для путешествия в руинах.",
+"3. Отправляйтесь в Elven Ruins (подземелье на Talking Island Village) и убивайте Tunath Orc Marksman (10 уровень пассивные) и Tunath Orc Warriors (12 уровень агрессивные), пока не найдете Broken Blade Top и Broken Blade Bottom. Руины на северо-западе деревни. Вход в них через башню. Для того, чтобы войти или выйти надо поговорить со стражем (gatekeeper). Обе разновидности орков довольно сильны. Лучше всего изрядно прокачаться, прежде, чем брать этот квест. Или идти его выполнять с командой.",
+"4. Отдайте собранные обломки клинков Blacksmith Altran. Он даст Вам Altran's Note.",
+"5. Отдайте Altran's Note Grand Master Roien. Он даст Вам Broken Sword Handle.",
+"6. Отнесите Broken Sword Handle Blacksmith Altran."
+],
+"reward": "Sword of Solidarity, 100 Lesser Healing Potion, 10 Echo Crystal - Theme of Battle, 10 Echo Crystal - Theme of Love, 10 Echo Crystal - Theme of Solitude, 10 Echo Crystal - Theme of Feast, 10 Echo Crystal - Theme of Celebration."
+},
+"102": {
+"name": "Sea of Spores Fever",
+"url": "https://l2db.ru/quests/102",
+"steps": [
+"1. Побазарьте с Sentinel Knight Alberryus, он находиться снаружи (перед) основной лачуги (именуемой храмом) в Elven Village. Он даст вам Alberryus's Letter (рецепт местной бодяги).",
+"2. Alberryus's Letter надо отнести в главную лачугу к местному химику и барыге Master Cobendell. Он даст вам Evergreen Amulet (призванный защитить вас от Mentoff – злых духов леса).",
+"3. Мочите (по возможности в сортире) Dryads (уровень 13 пассивные) и Dryad Elder (уровень 14 пассивные) пока не захапаете 10 Dryad's Tears (вытяжка из адреналиновых желез Дриад). Вы найдете этих тварей выйдя из Elven Village через юго-западный (SW) выход и свернув на перекрестке на (можно просто на…) лево или выйдя через юго-восточный (SE) выход и пробежав кабанчиком пару мостов.",
+"4. Метнитесь к барыге Master Cobendell и отдайте ему 10 Dryad's Tears и Evergreen Amulet, что бы он мог замутить свое зелье. Ну вот, извольте 5 Cobendell's Medicines.",
+"5. Тащите 5 Cobendell's Medicines к Sentinel Knight Alberryus. Но больше одной дозы ему не давайте (скопытиться, у кого потом квесты брать?), да и потом остальные все равно его кореша заказывали (нельзя терять клиентуру).",
+"6. Еще одну дозу отнесите Sentinel Gartrandell он подвисает там же где и Sentinel Knight Alberryus.",
+"7. Еще одну для Sentinel Veltress. Стоит у юго-западного (SE) выхода из деревни.",
+"8. Парня по имени Sentinel Berryos ломает уже не первые сутки, так что бегом к нему, а то без дозы он может и поранить кого. Парень перекумаривает у северного (N) выхода из деревни.",
+"9. Ну и конечно же доза для Sentinel Rayen (он еще в детстве травкой баловался, а теперь и на эту дрянь подсел). Отыскать его можно как всегда у юго-западного (SW) выхода из деревни.",
+"10. Вернитесь за наградой к папе Sentinel Knight Alberryus."
+],
+"reward": "Staff of Sentinel или Sword of Sentinel."
+},
+"103": {
+"name": "Spirit of Craftsman",
+"url": "https://l2db.ru/quests/103",
+"steps": [
+"1. Поговорите с Blacksmith Karrod - получите Karrod's Letter.",
+"2. Отнесите его к Abyssal Celebrant Cecktinon - получите Cecktinon's First Voucher.",
+"3. Отнесите его к Magister Harne - получите Cecktinon's Second Voucher.",
+"4. Убивайте Skeleton Hunters (12lvl, aggressive) и Skeleton Hunter Archers (13lvl, passive) до тех пор, пока не накопите 10 Bone Fragments",
+"5. Отнесите их к Magister Harne - получите Soul Catcher.",
+"6. Отнесите его к Abyssal Celebrant Cecktinon - получите Preserving Oil.",
+"7. Убивайте Marsh Zombies (13lvl, passive) и Marsh Zombie Lords (14lvl, passive) до тех пор, пока не получите Zombie Head.",
+"8. Отнесите её к Abyssal Celebrant Cecktinon - получите Steelbender Head.",
+"9. Отнесите её к Blacksmith Karrod - получите Blood Saber."
+],
+"reward": ""
+},
+"104": {
+"name": "Spirit of Mirrors",
+"url": "https://l2db.ru/quests/104",
+"steps": [
+"1. Поговорить с Grand magister Gallint в стартовой локации магов-людей, что на юге Talking Island Viallage. Он даст Вам 3 Gallin's Oak Wands, которые станут квестовыми предметами Wand Spiritsound, как только будут использованы. После этого они окажутся в вашем квестовом инвентаре. Вам необходимо использовать Gallin's Oak Wands, чтобы доставить образовавнеся предметы 3-м духам, но Вы можете ослабить их эффект, если будете использовать другое оружие/заклинание.",
+"2. Убить Giant Toad Spirit of Mirrors . Она на южном берегу реки, среди других жаб в районе /loc -97k, 248k.",
+"3. Убить Orc Spirit Of Mirrors . Он почти на самом севере, на холме с северной стороны башни в районе /loc -99k, 235k.",
+"4. Убить Werewolf Spirit Of Mirrors . Он далеко на западном конце острова, рядом с водой, на северо-западе от водопада, около локации -122k, 236k. Поскольку проход к водопаду охраняет Giant Spider , придется обойти горы с севера или юга. Опасайтесь большого количества агрессивных монстров в этой местности.",
+"5. Заполучив 3 wands, отнести их к Grandmagister Gallint."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"105": {
+"name": "Skirmish with the Orcs",
+"url": "https://l2db.ru/quests/105",
+"steps": [
+"1. Поговорите с Sentinel Kendell у юго-восточного (SE) выхода из Elven Village. Он закажет вам убить определенного главаря Орков (orc chief).",
+"2. Найдите и убейте заказанного главаря Орков и получите Kaboo Chief Torque1: · #1 Kaboo Chief Uoph (Lvl 11 Passive). Приблизительное местонахождение 21000,41000. Юго-западный (SW) выход, идти до перекрестка, затем на север (N) и восток (E). . #2 Kaboo Chief Kracha (Lvl 11 Passive). Приблизительное местонахождение 34000,62000. Юго-западный (SW) выход и идти на юг (S). · #3 Kaboo Chief Batoh (Lvl 11 Passive). Приблизительное местонахождение 29000,79000. Рядом с Elf dungeon. · #4 Kaboo Chief Tanukia. Приблизительное местонахождение 21000,57000. Юго-западный (SW) выход, идти до перекрестка, искать на юго-западе (SW).",
+"3. Вернитесь к Sentinel Kendell с Kaboo Chief Torque1. Он закажет вам убить еще одного главаря Орков (orc chief).",
+"4. Найдите и убейте заказанного главаря Орков и получите Kaboo Chief Torc2: · #5 Kaboo Chief Turel. Приблизительное местонахождение 40000,69000. Юго-западный (SW) выход, направляйтесь на юг (S) и пересеките реку. · #6 Kaboo Chief Roko\">Kaboo Chief Roko. Приблизительное местонахождение 33000,79000. Запад (W) озера (lake), восток (E) Elven Dungeon. · #7 Kaboo Chief Kamut. Приблизительное местонахождение 46000,89000. Юго-восточный (SE) выход, все время идти вокруг озера по восточной стороне. · #8 Kaboo Chief Murika. Приблизительное местонахождение 57000,77000. Юго-восточный (SE) выход, пересечь 2 моста, вторые руины слева.",
+"5. Вернитесь к Sentinel Kendell с Kaboo Chief Torc2."
+],
+"reward": "Red Sunset Sword или Red Sunset Staff."
+},
+"106": {
+"name": "Forgotten Truth",
+"url": "https://l2db.ru/quests/106",
+"steps": [
+"1. Поговорите с Tetrarch Thifiell - получите Onyx Talisman 1.",
+"2. Отнесите его к Abyssal Celebrant Kartia - получите Onyx Talisman 2.",
+"3. Убивайте Tumran Orc Brigands (11lvl, passive) до тех пор, пока не получите Ancient Scroll и Ancient Clay Tablet.",
+"4. Отнесите всё к Abyssal Celebrant Kartia - получите Kartas Translation.",
+"5. Отнесите его к Tetrarch Thifiell - получите Eldritch Dagger."
+],
+"reward": ""
+},
+"107": {
+"name": "Merciless Punishment",
+"url": "https://l2db.ru/quests/107",
+"steps": [
+"1. Говорим с Urutu Chief Hatos (недалеко от Cave of Trials).",
+"2. Говорим с Centurion Parugon.",
+"3. Рекомендую купить 3 Scroll of Escape - т.к. придется долго и далеко бегать --- тут начинается \"Цикл\"",
+"4. бежим к Baranka Messenger - он находится не далеко от Cave (обозначена на карте) - если встать спиной к Cave, а лицом к пропасти, надо бежать направо до моста, где повернуть направо , там Baranka Messenger и найдете.",
+"5. Убить Baranka Messenger - получитть письмо. ВНИМАНИЕ: там еще будет 6 охранников.",
+"6. Отнести письмо Urutu Chief Hatos. ------------------",
+"7. повторить пункти 4-6 еще 2 раза",
+"8. Сдаем квест и получаем Butcher's Sword. Примечание: для Орков Мистиков Этот квест - халява, т.к. можно пробежав чуть-чуть (примено радиуса действия LDrain) за мост вдоль пропасти и повернув направо, забраться наверх, обойти камень и ты окажешься НАД шайкой предателей. Используя магию можно убить Баранку на расстоянии, остальных можно не трогать, правда при этом существует шанс , что один из предателей сможет поднятся к Вам, но ведь не все же). (с) LineageII.ru & Pirate."
+],
+"reward": ""
+},
+"108": {
+"name": "Jumble, Tumble, Diamond Fuss",
+"url": "https://l2db.ru/quests/108",
+"steps": [
+"1. Поговорите с Collector Gouph (в здании W.Guild). Он даст вам Gouph's Contract.",
+"2. Затем поговорите с Trader Reep (в магазине оружия). Он заберёт Gouph's Contract и даст вам Reep's Contract.",
+"3. Поговорите с Carrier Torocco (он прячется за зданием склада (warehouse)). Он заберёт Reep's Contract и даст Elven Wine.",
+"4. Пообщайтесь с Miner Maron (в стартовой локации игры). Maron заберёт Elven Wine, и даст вам Brunon's Dice.",
+"5. Поговорите с Blacksmith Brunon (в кузнице). Он заберёт Brunon's Dice и даст вам Brunon's Contract.",
+"6. Теперь вам нужно собрать 10 Aquamarines и 10 Chrysoberyls для этого надо убивать Goblin Brigand Lieutenant (lvl 10 aggressive) их можно найти в шахте Coal Mines. Число собранных вещей можно посматреть в инвентаре в разделе qwest. Старайтесь вылавливать Лейтинантов по одному, чтобы они находились на приличном растоянии друг от друга, иначе они нападут толпой и убить их будет весьма сложно.",
+"7. После этого возвращайтесь к Blacksmith Brunon (в кузнице). Он даст вам Gem Box.",
+"8. Поговорите с Collector Gouph. Он заберёт box и даст вам Coal Piece.",
+"9. Поговорите с Blacksmith Brunon (в кузнице). Он даст вам Brunon's Letter.",
+"10. Поговорите с Warehouse Keeper Murphrin (на складе (warehouse)). Он заберет письмо и даст Berry Tart.",
+"11. Теперь поговорите с Warehouse Keeper Airy. Она заберёт Berry Tart и даст Bat Diagram.",
+"12. Теперь нужно убивать Blade Bats (level 10 passive) пока из них не выпадет Star Diamond 1шт. Blade Bats можно найти в шахте soul mines.",
+"13. Теперь идём в город и говорим с Collector Gouph (в здании W.Guild) и получаем догожданный Silversmith Hammer."
+],
+"reward": ""
+},
+"151": {
+"name": "Cure for Fever Disease",
+"url": "https://l2db.ru/quests/151",
+"steps": [
+"1. Поговорите с Elias.",
+"2. Убивайте Giant Spiders (15lvl, aggressive) до тех пор, пока не получите Poison Sac.",
+"3. Отнесите её к Priest Yohanes - получите Fever Medicine.",
+"4. Отнесите его к Elias."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"152": {
+"name": "Shards of Golem",
+"url": "https://l2db.ru/quests/152",
+"steps": [
+"1. Поговорите с Magister Harrys (в храме) - получите Harrys's Receipt1.",
+"2. Отнесите его к Blacksmith Altran - получите Harrys's Receipt2.",
+"3. Убивайте Stone Golems (13lvl, passive) до тех пор, пока не накопите 5 Golem Shards.",
+"4. Отнесите их к Blacksmith Altran - получите Tool Box.",
+"5. Отнесите всё к Magister Harrys."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"153": {
+"name": "Deliver Goods",
+"url": "https://l2db.ru/quests/153",
+"steps": [
+"1. Поговорите с Guard Arnold - получите Delivery List, Clay Pot, Cloth Bundle, Heavy Wood Box.",
+"2. Отнесите Pot к Warehouse Keeper Rant - получите первый Receipt.",
+"3. Отнесите Cloth к Trader Silvia - получите второй Receipt.",
+"4. Отнесите Box к Trader Jackson - получите третий Receipt.",
+"5. Отнесите все Receipt к Guard Arnold"
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"154": {
+"name": "Sacrifice to the Sea",
+"url": "https://l2db.ru/quests/154",
+"steps": [
+"1. Поговорите с Lighthouse Keeper Rockswell.",
+"2. Убивайте Beared Keltirs (1lvl, passive), Young Keltirs (1lvl, passive) и Elder Keltirs (3lvl, passive) до тех пор, пока не накопите 10 Fox Fur.",
+"3. Отнесите их Cristel - получите 10 Fox Fur Yarn.",
+"4. Отнесите их к Warehouse Keeper Rolfe - получите Maiden Doll.",
+"5. Отнесите её к Lighthouse Keeper Rockswell."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"155": {
+"name": "Find Sir Windawood",
+"url": "https://l2db.ru/quests/155",
+"steps": [
+"1. Поговорите с Guard Abellos - получите Official Letter.",
+"2. Отнесите его к Sir Colin Windawood."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"156": {
+"name": "Millennium Love",
+"url": "https://l2db.ru/quests/156",
+"steps": [
+"1. Поговорите с Lilith в деревенском храме. Она расскажет Вам свою историю любви и даст Lilith's Letter, на тот случай, если ее возлюбленный жив.",
+"2. Отправляйтесь в Gludin и разыщите Master Baenedes в здании рядом с северными воротами. Он расскажет Вам о том, что Теон долгое время жил в деревне, но был очень замкнут, переживая утрату возлюбленной. Умер он совсем недавно, и оставил после себя Theon's Diary.",
+"3. Отнесите дневник Lilith."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"157": {
+"name": "Recover Smuggled Goods",
+"url": "https://l2db.ru/quests/157",
+"steps": [
+"1. Поговорите с Warehouse Keeper Wilford.",
+"2. Убивайте Giant Toads (5lvl, passive) до тех пор, пока не накопите 20 Adamantite Ore.",
+"3. Отнесите их к Warehouse Keeper Wilford."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"158": {
+"name": "Seed of Evil",
+"url": "https://l2db.ru/quests/158",
+"steps": [
+"1. Поговорите с High Priest Biotin в храме Talking Island Village.",
+"2. Идите в Elven Ruins к северо-западу от деревни и охотьтесь там на Nerkas (ур. 22, пассивный), пока не получите Clay Tablet. Войдя в руины идите прямо до упора, пока не придете в круглую комнату с выходом направо. Выйдя из комнаты ищите первый поворот направо. Пройдя через библиотеку сверните в любой проход.",
+"3. Принесите Clay Tablet в храм к High Priest Biotin - получите Sickle и 6000a. (с) LineageII.ru & ILLusory"
+],
+"reward": ""
+},
+"159": {
+"name": "Protect the Water Source",
+"url": "https://l2db.ru/quests/159",
+"steps": [
+"1. Поговорите с Hierarch Asterios в главной постройке (храме) Elven Village. Он даст вам Hyacinth Charm.",
+"2. Охотьтесь на Plague Zombies пока не добудете Plague Dust. Plague Zombies есть только в одном месте – исток реки к северо-западу от Elven Village и они отравляют воду!",
+"3. Вернитесь к Hierarch Asterios. Он подтвердит, что Plague Dust отравлена и отправит вас для добычи еще 5 Plague Dust для изучение.",
+"4. Убивайте Plague Zombies пока не добудете 5 Plague Dust.",
+"5. Принисите 5 Plague Dust в храм и отдайте их Hierarch Asterios."
+],
+"reward": "Ring of Anguish, 2,500a."
+},
+"160": {
+"name": "Nerupa's Request",
+"url": "https://l2db.ru/quests/160",
+"steps": [
+"1. Поговорите с Nerupa, которая находится под World Tree к северу (N) от Elven Village. Она даст вам Silvery Spidersilk.",
+"2. Поговорите с Trader Unoren в оружейном магазине на севере (N) Elven Village. Он возьмет у вас Silvery Spidersilk и даст Uno's Receipt.",
+"3. Поговорите с Trader Creamees в магическом магазине в западной (W) части Elven Village. Он возьмет у вас Uno's Receipt и даст Cel's Ticket.",
+"4. Поговорите с Warehouse Keeper Julia на складе в восточной (E) части Elven Village. Она заберет у вас Cel's Ticket и даст Nightshade Leaf.",
+"5. Отнесите Nightshade Leaf к Nerupa."
+],
+"reward": "5 Lesser Healing Potion, 1,000 ехр."
+},
+"161": {
+"name": "Fruit of the Mothertree",
+"url": "https://l2db.ru/quests/161",
+"steps": [
+"1. Поговорите с Andellia, находящейся к юго-востоку (SE) от Дерева в Elven Village. Она даст вам Andellria's Letter.",
+"2. Отнесите Andellria's Letter к Thalia. Вы найдетее ее, выйдя из Elven Village через юго-восточный (SE) выход и идя по дорожке через 2 моста, мимо руин и вокруг озера, к обсерватории. Она возмет у вас Andellria's Letter и даст The Mothertree's Fruit.",
+"3. Возвращайтесь в Elven Village и отдайте The Mothertree's Fruit Andellria."
+],
+"reward": "500a, 1,000 ехр."
+},
+"162": {
+"name": "Curse of the Underground Fortress",
+"url": "https://l2db.ru/quests/162",
+"steps": [
+"1. Поговорите с Trader Unoren в магазине оружия в Elven Village.",
+"2. Охотьтесь на Skeletons (всех мастей) пока не наберете 10 Bone Fragments.",
+"3. Охотьтесь на Mist Terrors (уровень 15 агрессивные) пока не соберете 3 Elf Skulls. Они находятся поглубже в подземелье.",
+"4. Отнесите Bone Fragments и Elf Skulls к Trader Unoren."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"163": {
+"name": "Legacy of the Poet",
+"url": "https://l2db.ru/quests/163",
+"steps": [
+"1. Поговорите с Sentinal Starden у юго-западного (SW) выхода из Elven Village.",
+"2. Убивайте Baraq Orc Fighters и Baraq Orc Fighter Lieutenant в первой комнате Elven Dungeon, что находится к юго-западу (SW) от Elven Village, до тех пор пока не соберете 4 missing Rumiel's Poems.",
+"3. Отнесите 4 missing Rumiel's Poems к Sentinal Starden."
+],
+"reward": "(с) LineageII.ru & Dilp"
+},
+"164": {
+"name": "Blood Fiend",
+"url": "https://l2db.ru/quests/164",
+"steps": [
+"1. Поговорите с Trader Creamees в магическом магазине в Elven Village.",
+"2. Пробивайтесь к последней комнате в Elven Fortress и убейте Kirunak (уровень 22 пассивный) что бы получить Kirunak Skull. Возьмите с собой друга или трех-четырех что бы они помогли вам пробиться к последней комнате и удерживали охрану Kirunak пока вы будете его убивать.",
+"3. Отнесите Kirunak Skull к Trader Creamees."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"165": {
+"name": "Shilen's Hunt",
+"url": "https://l2db.ru/quests/165",
+"steps": [
+"1. Поговорите с Sentry Nelsya.",
+"2. Убивайте Ashen Wolf (4lvl, passive) до тех пор, пока не накопите 13 Dark Bezoars.",
+"3. Отнесите их к Sentry Nelsya - получите Lesser Healing Potion и 1900 exp."
+],
+"reward": ""
+},
+"166": {
+"name": "Mass of Darkness",
+"url": "https://l2db.ru/quests/166",
+"steps": [
+"1. Поговорите с Abyssal Celebrant Undrias и получите Undrias's Letter.",
+"2. Поговорите с Warehouse Keeper Dorankus и Dreviant Wine.",
+"3. Поговорите с Master Trudy и получите Garmiel's Scripture.",
+"4. Поговорите с Trader Iria и получите Ceremonial Dagger.",
+"5. Abyssal Celebrant Undrias и получите в награду 250 адэн и 500exp"
+],
+"reward": ""
+},
+"167": {
+"name": "Dwarven Kinship",
+"url": "https://l2db.ru/quests/167",
+"steps": [
+"1. Поговорите с Warehouse Freightman Collette, он пожалуется, что соскучился по своим приятелям и даст Вам Collette's Letter с просьбой отнести его в Gludio Castle Town.",
+"2. Отнесите письмо Warehouse Keeper Haprock в Gludio Castle Town. Тот будет очень рад весточке от друга и вознаградит Вас за труды, а также попросит помочь ему. На складах было очень много работы, и он не успел на почтовый дилижанс, чтобы отправить Norman's Letter своему другу в Gludin Village.",
+"3. Доставьте письмо Warehouse Keeper Norman в Gludin Village. На самом деле, письмо оказалось отчетами о прибылях компании, а не дружескими посланиями. За обещание молчать, Norman готов заплатить."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"168": {
+"name": "Deliver Supplies",
+"url": "https://l2db.ru/quests/168",
+"steps": [
+"1. Поговорите с Sentry Jenna - получите Jennie's Letter.",
+"2. Отнесите его к Master Harant - получите 3 Sentry Blades.",
+"3. Отнесите первый клинок к Sentry Jenna.",
+"4. Отнесите второй клинок к Sentry Altima (Kristin - PG) - получите Old Bronze Sword.",
+"5. Отнесите третий клинок к Sentry Roselyn - получите второй Old Bronze Sword.",
+"6. Отнесите оба Old Bronze Sword к Sentry Jenna - получите 450а."
+],
+"reward": ""
+},
+"169": {
+"name": "Offspring of Nightmares",
+"url": "https://l2db.ru/quests/169",
+"steps": [
+"1. Поговорите с Magister Vlasty.",
+"2. Убивайте Lesser Dark Horrors (15lvl, aggressive) и Dark Horrors (16lvl, aggressive) до тех пор, пока не получите Perfect Skull. Также вы будете получать Cracked Skulls.",
+"3. Отнесите всё к Magister Vlasty - получите Bone Gaiters и 30a за каждый Cracked Skulls."
+],
+"reward": ""
+},
+"170": {
+"name": "Dangerous Seduction",
+"url": "https://l2db.ru/quests/170",
+"steps": [
+"1. Поговорите с Tetrarch Vellior.",
+"2. Убейте Merkenis (22lvl, Succubus, aggressive) сами - получите Nightmare Crystal. Опасайтесь охраны вокруг. Босс респавнится каждые 2-3 минуты.",
+"3. Отнесите Nightmare Crystal к Tetrarch Vellior - получите Piece Bone Breastplate."
+],
+"reward": ""
+},
+"211": {
+"name": "Trial of the Challenger",
+"url": "https://l2db.ru/quests/211",
+"steps": [
+"1. Поговорите с Kash.",
+"2. Убейте Shyslassys (36lvl) сами (ищите её ПОД водопадом).",
+"3. Откройте Chest of Shyslassys при помощи Broken Key.",
+"4. Поговорите с Kash.",
+"5. Поговорите с Martien.",
+"6. Убейте Gorr (36lvl) сами.",
+"7. Поговорите с Martien.",
+"8. Убейте Baraham (36lvl) сами.",
+"9. Поговорите с появившимся там же Champion Raldo.",
+"10. Поговорите с Gray Pillar'S Filaur.",
+"11. Убейте Queen of Succubus (34lvl) сами (в самом конце Mithril Mines).",
+"12. Поговорите с появившимся там же Champion Raldo - получите Mark of the Challenger. (с) LineageII.ru & ILLusory"
+],
+"reward": ""
+},
+"212": {
+"name": "Trial of Duty",
+"url": "https://l2db.ru/quests/212",
+"steps": [
+"1. Поговорите с Grandmaster Hannavalt.",
+"2. Поговорите с Sir Aaron Tanford - получите особый меч.",
+"3. Убивайте Skeleton Marauders (29lvl) и Skeleton Raiders (30lvl) до тех пор, пока не появится Spirit of Sir Herod.",
+"4. Убейте Spirit of Sir Herod, причём последний удар надо обязательно нанести выданным вам особым мечом.",
+"5. Поговорите с Sir Aaron Tanford.",
+"6. Поговорите с Sir Kiel Nighthawk.",
+"7. Убивайте Strains (31lvl) и Ghouls (32lvl) до тех пор, пока не накопите 10 Report Pieces.",
+"8. Поговорите с Sir Kiel Nighthawk.",
+"9. Убейте Hangman Tree (35lvl) - появится Spirit of Sir Talianus.",
+"10. Поговорите с Spirit of Sir Talianus.",
+"11. Поговорите с Sir Kiel Nighthawk.",
+"12. Поговорите с Isael Silvershadow.",
+"13. Убивайте Leto Lizardmen (35lvl) до тех пор, пока не накопите 20 Militia's Articles.",
+"14. Поговорите с Isael Silvershadow.",
+"15. Поговорите с Priest Dustin.",
+"16. Убивайте Breka Orc Overlord (35lvl) до тех пор, пока не получите Sir Athebaldt's Skull, Ribs, Shin.",
+"17. Поговорите с Priest Dustin.",
+"18. Поговорите с Sir Collin Windawood.",
+"19. Поговорите с Priest Dustin.",
+"20. Поговорите с Grand Master Hannavalt - получите Mark of Duty (с) LineageII.ru & ILLusory Альтернативное прохождение ЗАДАНИЕ ВЫПОЛНЯЕТСЯ КОГДА УЖЕ ЕСТЬ 40 ЛВЛ Human Knight --> Paladin[ Paladin (Паладин). Хотя Dark Avenger и превосходит Паладина по части танкования, особенно на невысоких левелах, Паладин и не претендует на соперничество с ним в этой области. Хотя у паладина нет пантеры, у него все таки есть умения Hate и Ultimate Defens (UD) (Абсолютная защита), и разумеется основные \"фишки\" Паладина - лечение и умения, воздействующие на мертвых. Хотя вы, возможно, считаете Paladin танком-лекарем, постарайтесь использовать свою ману на shild stun, а не на лечение, за исключение критических "
+],
+"reward": ""
+},
+"213": {
+"name": "Trial of the Seeker",
+"url": "https://l2db.ru/quests/213",
+"steps": [
+"1) Giran Town - Master Dufner В человеческой гильдии бойцов (Human Fighter's Guild) в Гиране (Giran Town), рядом с Восточным входом, вы найдете Дафнера (Master Dufner). После того, как вы согласитесь выполнить этот квест, вы получите Dufner's Item. Описание: «Письмо, написанное Дафнером, отсылается в Dion Castle Town's Терри (Master Terry)». Получите Dufner's Letter.",
+"2) Dion Town - Master Terry Когда вы достигнете Дайона (Dion Town), найдите в человеческой гильдии бойцов (Human Fighter's Guild) Терри (Master Terry). Отдайте ему письмо, после чего получите от него задание и замечательную вещь Terry's Order1. Описание: «Идите и исследуйте Execution Ground's на наличие там Crawler Frag».",
+"3) Execution Ground – сезон охоты открыт (Neer Ghoul Berserker). Когда доберетесь до Execution Ground, то столкнетесь с двумя видами семейства Neer Crawler. Первый вид Neer Crawler. На него охотится не надо. Он занесен в Красную книгу и квестовая шмотка из него не выпадет. Вам же надо найти и уничтожить более сильного представителя этого семейства - Neer Ghoul Berserker. Его местообитание находится к северу от Execution Ground. С этого гадкого типа вам надо срубить Таинственный Волшебный Кристалл (Mysterious Runestone). Как только сделаете это, возвращайтесь к Терри (Master Terry). Часть II",
+"1) Когда придете к нему, то сразу начинайте выбивать из него информацию. Применять можно самые грязные методы. Список монстров следующий: a. Turek Orc Warlord (найдете в Orc Barracs). С него вы должны снять следующий кристалл - Turek Runestone (цвет белый с дымком… как сухарики). b. Ant Captain (найдете в Wasteland). Выбиваем у него - Ant Runestone (цвет белый). c. Ol Mahum Captain (найдете в Resistance's Hideout). Он вам задолжал Ol Mahum Runestone (Ахтунг: цвет розовый). d. Turak Bugbear Warrior (к северу от Giran Town). Кристалл - Turak Bugbear Runestone (золотой цвет). Когда соберете всю коллекцию – маршируйте к Master Terry в Dion Town. Часть III",
+"1) Как только дойдете до его лежбища, спросите, что вам надо делать еще. Он вам ответит, чтобы вы взяли письмо и сундук и отнесли все это барахло Витьку в Город Охотников (Victor в Hunter's Town). Получите \"Terry's Chest\". Описание: «В сундуке яйцо, в яйце игла, в игле – смерть кощеева… тьфу ты… в сундуке лежат таинственные кристальчики».",
+"2) Hunter's Town - Trader Victor Доберетесь до Hunter's Town – ищите Витю. Когда Витя спросит настоящее имя Терри, выбираем Alterbar Karrios Скажите Вите, что принесете ему пользу и получите запрос Витька (Viktor's Request). Описание: «Письменный запрос дан Витей. Пожалуйста, соберите 10 чешуек медуз (Medusas Scales).» Medusa может быть найдена к северо-востоку от Гирана (Giran Town). Немного к востоку от локации Turak Bugbear Warrior. Когда убьете Медузу, то получите чешуйку (Medusa's Scale). Как только наберете 10 чешуек, возвращайтесь к Виктору. Часть IV",
+"1) Придете к Вите, он пересчитает чешуйки и пустит даже слезу от счастья, но у него есть проблема. Он отошлет вас к Магистру Марине (Magister Marina) в Башню Слоновой кости (Ivory Tower), чтобы она исследовала магические кристаллы. Вы получите аналитический запрос (Analysis Request). Описание: «Отправитель - Trader Victor, кому - Magister Marina в Ivory Tower. Запрос на исследование Abyss's Magic Crystals».",
+"2) Ivory Tower находится наверху от Oren Castle. Войдете в Башню, Магистр находится вдали от gatekeeper на 2 этаже человеческой гильдии волшебников (Human Wizard Guild). Разговаривая с ней, выбираете , получаете письмо (Marinas Letter). Описание: «Письмо Магистра Марины отсылается в Dwarf Town кузнецу Бронку (Head Blacksmith Bronk). Ступайте в Dwarf Town и ищите кузнеца. Он вам даст Experiment Tool. Описание: «Инструмент, созданный кузнецом Бронком (Head Blacksmith Bronk), используется для экспериментов. Надо доставить Магистру Марине». Ступайте обратно в Башню Слоновой кости к Марусику. Часть V",
+"1) Относите инструмент Марине, она завершит свои исследования магических кристаллов, и от вас потребуется вернуться в Дайон (Dion Town) к Терри (Master Terry). Получите результаты исследований (Analysis Result) и с ними почешите в Дайон (Dion Town).",
+"2) Терри (Master Terry) даст вам новый список (List of Host) монстров, убив которых, вы получите кристаллы (этот лист вы получите только после достижении 36 уровня): * Marsh Stakato Drone (обитает в области Cruma Tower). Получите Abyss Runestone1. * Ant Warrior Captain (найдете в Wasteland). Получите Abyss Runestone3. * Breka Orc Overlord (к северу от Giran Town, практически в Dragon Valley). Получите Abyss Runestone2. * Leto Lizardman Warrior (недалеко от Iris Lake, к западу от Hunter's Town, к югу Oren Castle). Получите Abyss Runestone4. Возвращайтесь к Терри, когда соберете все 4 кристалла. Теперь, когда Терри закончил делать свой отчет, он даст вам Terry's Report. Описание: «Отчет о 4 ти",
+"3) Возвращайтесь в Гиран, в Гильдию бойцов к Дафнеру. Здесь вы получите марку Mark of the Seeker Описание: «Данный ваучер подтверждает завершение испытания (Trial of Seeker) на смену профессии»."
+],
+"reward": ""
+},
+"214": {
+"name": "Trial of the Scholar",
+"url": "https://l2db.ru/quests/214",
+"steps": [
+"1. Поговорите с Magister Mirien, получите Mirien's Sigil1.",
+"2. Поговорите с High Priest Sylvain, получите High Priest's Sigil.",
+"3. Поговорите с Maria, получите Marya's Letter1.",
+"4. Поговорите с Captain Lucas, получите Lucas's Letter.",
+"5. Поговорите с Maria, получите Marya's Letter2.",
+"6. Поговорите с Astrologer Creta, выбираем “Ask about thief”, получите Creta's Letter1.",
+"7. Поговорите с Maria - получите Lucilla's Handbag.",
+"8. Отнесите её к Astrologer Creta - получите Creta's Painting1.",
+"9. Отнесите её к Maria, получите Creta's Painting2.",
+"10. Поговорите с Captain Lucas, получите Creta's Painting3.",
+"11. Убивайте Leto Lizardman Warrior (38lvl) до тех пор, пока не накопите 5 Brown Scroll Scrap.",
+"12. Отнесите всё к Maria - получите Crystal of Purity1.",
+"13. Отнесите его к High Priest Sylvain, получите Symbol of Sylvain.",
+"14. Поговорите с Magister Mirien, получите Mirien's Sigil2.",
+"15. Поговорите с Grand Magister Jurek, получите Grand Magister's Sigil и Jurek's List.",
+"16. Убивайте Monster Eye Destroyer (26lvl) до тех пор, пока не накопите 5 Monster Eye Destroyer Skin.",
+"17. Убивайте Breka Orc Shaman (34lvl) до тех пор, пока не накопите 5 Shaman's Necklace.",
+"18. Убивайте Shackle (45lvl) до тех пор, пока не накопите 2 Shackle's Scalp.",
+"19. Отнесите всё к Grand Magister Jurek, получите Symbol of Jurek.",
+"20. Поговорите с Magister Mirien , получите Mirien's Sigil3.",
+"21. Поговорите с Wiseman Cronos, при разговоре выбираете любые строки, получите Crono's Sigil и Crono's Letter.",
+"22. Поговорите с Magister Dieter, получите Dieter's Key.",
+"23. Поговорите с Astrologer Creta, получите Creta's Letter2.",
+"24. Поговорите с Magister Dieter, получите Dieter's Letter и Dieter's Diary.",
+"25. Поговорите с Trader Edroc - получите Raut's Letter Envelope.",
+"26. Отнесите его к Warehouse Keeper Raut, получите Scripture Chapter 1 и Strong Liquor.",
+"27. Поговорите с Drunkard Triff, получите Treaf's Ring.",
+"28. Поговорите с Warehouse Keeper Valkon, получите Valkon's Request.",
+"29. Поговорите с Maria - получите Crystal of Purity2.",
+"30. Убивайте Grandis (40lvl) до тех пор, пока не получите Scripture Chapter 3."
+],
+"reward": ""
+},
+"216": {
+"name": "Trial of the Guildsman",
+"url": "https://l2db.ru/quests/216",
+"steps": [
+"1. Квест начинается в славном городе Giran. Чтобы получить квест, идите к складу и поговорите с заведующим Волконом (Warehouse Keeper Valkon). Warehouse Keeper Valkon: Для начала вы должны заплатить вступительный взнос – 2,000a. Все членские взносы используются для технического развития гильдии и поддержки ремесленников. Расстаемся с 2000 adena, чтобы получить Valkon's Recommendation. Ваша задача – сделать 7 Колец Подмастерьев (Journeyman Ring). Чтобы сделать кольцо, вам потребуются ингредиенты и рецепт (Recipe: Journeyman Ring).",
+"2. Прежде всего, вам нужно получить Recipe: Journeyman Ring. Ступайте в Execution Ground и убейте Mandragora Blossom. Получите Mandragora Berry. (Вероятность дропа: 100%)",
+"3. После получения Ягоды Мандрагоры (Mandragora Berry), отправляйтесь в Talking Island Village и посетите Кузнеца Алтрана (Blacksmith Altran), получите Altran's Instructions, Recipe: Journeyman's Ring, Altran's Recommend1, Altran's Recommend2. Blacksmith Altran: Так, что тут у нас? Аха, рецепт изготовления Кольца Подмастерья. [Производство Кольца Подмастерья] [Необходимые ингредиенты]: 1 Journeyman Gem, 1 Journeyman Deco Bead, 1 Steel, 10 Varnish, 10 Crystal: D Grade [Результат]: 1 Journeyman Ring Steel и Varnish часто используются в работе, поэтому найти их не составит труда. Journeyman Gem и Journeyman Deco Bead найти гораздо тяжелее. [Создание Кольца Подмастерья Любой гном-новичок может с",
+"4. В Gludin Village найдите Завсклада Нормана (Warehouse Keeper Norman), он даст Norman's Instructions и Norman's Receipt. Примечание: Для дальнейшего прохождения квеста у вас должен быть уровень 36+. После этого следуйте в Gludio Castle Town Castle Town к кузнецу Пинтеру (Blacksmith Pinter), он даст Вам Pinter's Instructions. Blacksmith Pinter: Вы думаете, что сможете достать amber bead сами? Гы! Вы даже не Scavenger! Ох, ладно, если вы так настаиваете, я скажу вам, где их можно получить. В Пустоши (Wasteland) обитают огромные муравьи (в южной части Gludio Castle Town). Они добывают янтарь. Так вот, чтобы получить янтарные бусинки, тебе придется поохотиться на Worker Ant и Worker Ant Genera",
+"5. В Пустоши убивайте Ant, Ant Captain, Ant Overseer до тех пор, пока не выпадет Amber Lump. Сделав 70 янтарных бусин, возвращайтесь в Gludio Castle Town. (вероятность дропа: 25-30%). “Возможен следующий баг: когда я начал убивать антов (их надо убивать пока не соберёшь 70 ягод), у меня разбилась иконка, и в конце у меня получилось 2 иконки. В одной я собрал 69 ягод, а в другой 1, вмести получается 70 и больше из антов ягоды не падают, и при сдаче квеста получается баг... решить проблему можно, удалив одну из иконок, и до собирав оставшееся кол-во ягод... (Благодарю MADwart за описание этого глюка).” Примечание: Scavenger’ы должны охотится только для получения Amber Bead.",
+"6. Blacksmith Pinter: Хорошая работа! Разве они не прекрасны? Сперва отделите 50 бусинок … Теперь, я начну! Я возьму эти и сделаю роскошные Journeyman Deco Beads. Готово! Вот ваши 7 Journeyman Deco Beads. Удачи! Теперь отправляйтесь в Hunter's Village. Примечание: если вы пойдете пешком, то вам придется идти весь путь до пещер перед Деревней Охотников, потому что в том случае, если вы воспользуетесь scroll of escape, вы окажетесь в Oren’е.",
+"7. В Hunter's Village вам надо найти кузнеца Данинга (Blacksmith Duning). Blacksmith Duning: Мы оба гномы, а гномы должны держаться вместе и помогать друг другу. Я потерял все мои ключи (Duning's Key). Если весть об этом распространиться, то и моя репутация, и репутация гильдии будет запятнана. Пожалуйста, мой юный друг, помоги мне. Найди ключи! Получите также Duning's Instructions.",
+"8. Чтобы получить ключи, охотьтесь на Breka Orc, Breka Orc Archer, Breka Orc Warrior, Breka Orc Shaman, Breka Orc Overlord. (шанс дропа: 25-35%)",
+"9. Как только наберете 30 Duning's Key, возвращайтесь к Blacksmith Duning. Тогда он даст вам свой ключ. Blacksmith Duning: Огромное спасибо мой юный друг! Репутация гильдии, да и моя, спасены! Я боюсь, что меня бы вышвырнули вон из-за этого недоразумения. У меня есть один должок. Пожалуйста, отнесите эти ключи завскладом Warehouse Keeper Norman.",
+"10. После того, как отдадите ключ Данинга Warehouse Keeper Norman, он отблагодарит вас и тонко пометит, что нуждается в большем количестве ингредиентов. Warehouse Keeper Norman: Да, молодец! Теперь я дам тебе список ингредиентов (Norman's List), которые надо найти. Во-первых, нам нужен Gray Bone Powder в качестве шлифовального материала. Получить этот компонент можно из нежити, например: Ghoul и Strain, которые обитают в Execution Ground. Во-вторых, необходим Granite Whetstone для полировки поверхности драгоценного камня. Найдете в Granite Golem’ах. В-третьих, Red Pigment. Можно получить из Dead Seeker, обитающих также в Execution Ground. И наконец, Braided Yarn, добудете из Silenos, найти к",
+"11. В Execution Ground вам надо поймать и уничтожить: Ghoul, Strain, Granite Golem, Dead Seeker. Заниматься сим действием надо до тех пор, пока не соберете 70 Gray Bone Powder, 70 Granite Whetstone и 70 Red Pigment. -- 70 Red Pigment -из- Dead Seeker -- 70 Gray Bone Powder -из- Ghoul, Strain -- 70 Granite Whetstone -из- Granite Golem",
+"12. В Giran Castle Town охотьтесь на Silenos до тех пор, пока не соберете 70 Braided Yarn. -- 70 Braided Yarn -из- Silenos",
+"13. Собрав всё, возвращайтесь к Warehouse Keeper Norman. Не забудьте, что вам еще потребуется 7 x Steel, 70 x Varnish, 70 x Crystal: D Grade. Warehouse Keeper Norman: Хорошо сработано! Самое тяжелое это собрать материалы, а уж изготовление не составляет труда. Хотите верьте, хотите нет, но когда я был молодым… Ох! Пока мы разговаривали, драгоценности приняли окончательную форму. Это Драгоценный камень Подмастерья (Journeyman's Gem). Получаем 7 Journeyman's Gem.",
+"14. Делайте 7 Колец Подмастерьев и возвращайтесь обратно в Giran Castle Town к Warehouse Keeper Valkon. На последний вопрос вы должны выбрать ПЕРВЫЙ ответ: “I learned the mind attitude and virtues that one should possess as a faithful union member”. Отдайте ему Кольца Подмастерьев и получите 32,000 experience, 3900 SP и, конечно же, Mark of Guildsman. Считаем затраты на передвижение: 1.1. Giran Castle Town = Start 1.2. – пешком - EG = 0a 1.3.a. EG – escape - Dion = 480a 1.3.b. Dion – в - Gludio Castle Town = 4,100a * Gludio Castle Town – в - Gludin = 2,900a * Gludin – в - Talkin Island Village = 18,000a 1.4. Talkin Island Village – в - Gludin = 18,000a * Gludin – в - Gludio Castle Town = 2,9"
+],
+"reward": ""
+},
+"219": {
+"name": "Testimony of Fate",
+"url": "https://l2db.ru/quests/219",
+"steps": [
+"1. Квест начинается в Giran Castle Town. Сначала вам надо найти Гильдию Темных Эльфов (Dark Elf guild), которая находится в западной части города. Там вам надо найти Magister Kaira и поговорить с ней, она даст Вам Kaira's Letter1.",
+"2. В своей беседе она скажет, чтобы вы нашли Brother Metheus, который находится в этом же городе, но в восточной части, вы получите Metheus's Funeral Jar.",
+"3. После разговора с ним, вам надо будет отправиться в Execution Ground и там найти останки его сестры. Предмет поиска вы найдете, убив Hangman tree. Как только получите останки (Kasandra's Remains), отнесите их Brother Metheus.",
+"4. Получив останки, Brother Metheus захочет мести. Для этого ему будет нужен яд (Belladonna) (вы получите Herbalism Textbook). От вас же потребуется отправиться в Dion Castle Town и отыскать там Master Ixia. Она находится в Dion Castle Town Dark Elf guild building (рядом с южным входом). Master Ixia даст вам задание собрать следующие ингредиенты (вы получите Ixia's List): 10 Medusa's Ichor, 10 Marsh Spider Fluids, 10 Dead Seeker Dung, 10 Tyrant's Blood, и 10 Nightshade Root. Она скажет вам, что Dead Seeker находится в Execution Ground, Tyrant в Wasteland, а Nightshade Root вы получите от Marsh Stakato в Cruma Swamp.",
+"1. В Wasteland вы найдете Tyrant Kingpin и Tyrant, с которых получите 10 Tyrant's Blood. Вокруг этой области много злобных существ, поэтому будьте осторожны… (=",
+"2. Идите в Cruma swamp. Прогулявшись вокруг Cruma Tower, вы найдете Marsh Stakato, Marsh Stakato Drone, Marsh Stakato Worker, и Marsh Stakato Soldier. От них вы получите Nightshade Root",
+"3. В этой же самой области вы найдете Marsh Spider. Здесь вы соберете 10 Marsh Spider Fluids.",
+"4. Далее ступайте в Execution Ground, чтобы найти Dead Seeker, с котрого вы получите предмет поиска - Dead Seeker Dung.",
+"5. Если вы выйдете из Giran Castle Town через восточный вход и пройдете по дороге, то через некоторое время вы увидите Amber Basilisk, Turak Bugbear Warrior, Harpy, и также Medusa, убив которую вы получите Medusa's Ichor.",
+"6. Вернитесь со всем этим добром к Master Ixia. Она сделает предмет Belladonna и даст вам наставление быть с ним осторожным, т.к. одна капля никотина убивает лошадь, а этот яд снесет быка. Затем вернитесь к Brother Metheus в Giran Castle Town.",
+"7. Brother Metheus даст вам квестовую вещь Alder's Skull1, которую надо отнести Magister Kaira в Dark Elf guild, от нее получите Alder's Skull2. Она вас пошлет искать Magister Roa. Его вы найдете в Human Wizard guild. При разговоре с ней, выбирите “Even with you hands put on, the moon will shine” получите Alder's Receipt.",
+"8. Далее вам нужно будет отправиться в Gludin Village и там отыскать Warehouse Keeper Norman, который даст вам книгу (Revelations Manuscript). Ее надо отнести Magister Kaira от нее получите Kaira's Recommendation. (примечание: к этому моменту у вас уже должен быть 38 уровень).",
+"9. Затем вам надо идти в Dark Elven Village и найти High Tetrarch Thifiell у него вы получите Letter of Thifiell и Palus Charm. Заплатите 4300 adena gatekeeper’у и попадете в Dark Elven Village. High Tetrarch Thifiell стоит справа от gatekeeper.",
+"10. High Tetrarch Thifiell отошлет вас к Волшебнице Arkenia (Altar of Rites). Можете заплатить gatekeeper’у 1100 adena, чтобы телепортироваться к Southern area of the Dark Elf forest. Arkenia даст задание (Arkenia's Note) найти Red Fairy Dust и Ti Mi Riran's Sap (Blight Treant Sap). Чтобы получить Red Fairy Dust, вам надо поговорить с Bloody Pixy, который даст вам задание (Pixy Garnet).",
+"11. Разговариваем с Blight Treant (нечто похожее на дерево). Получите (Blight Treant Seed), будет необходимо убить Black Willow Lurker.",
+"12. Охотимся на Grandis, пока не получим 10 Grandis's Skull.",
+"13. Охотимся на Karul Bugbear, пока не получим 10 Karul Bugbear Skull.",
+"14. Охотимся на Breka Orc Overlord, пока не получим 10 Breka Overlord Skull.",
+"15. Охотимся на Leto Lizardman Overlord. пока не получим 10 Leto Overlord Skull. Чтобы добраться до Breka Orc Overlord, надо выйти из северного выхода Giran Castle Town и бежать по тропе, которая ведет в Dragon Valley.",
+"16. Охотимся на Black Willow Lurker, пока не получим Black Willow Leaf Black Willow Lurker вы сможете найти между Школой Темных Искусств (school of dark arts) и областью гор/водопадов.",
+"17. Возвращаемся Bloody Pixy, получите Red Fairy Dust.",
+"18. Идем к Blight Treant, Для получения Blight Treant Sap.",
+"19. Собрав все ингредиенты, ступайте к Arkenia. Отдав их, вы получите взамен Arkenia's Letter.",
+"20. Теперь со спокойной совестью возвращайтесь к High Tetrarch Thifiell и отбирайте у него Mark of Fate (с) Lineageii.ru & UniT"
+],
+"reward": ""
+},
+"220": {
+"name": "Testimony of Glory",
+"url": "https://l2db.ru/quests/220",
+"steps": [
+"1. 10 Manashen Shard, получите, убивая Manashen Gargoyle (найдете в Ivory Tower).",
+"2. 10 Tyrant Talon, получите, убивая Tyrant и Tyrant Kingpin (найдете в Wasteland).",
+"3. 10 Guardian Basilisk Fang, получите, убивая Guardian Basilisk (найдете в Death Pass). Примечание: В списке по ошибке написано просто Manasen. Охотиться надо на Manashen Gargoyle. Собрав все вещи, вернитесь к Prefect Vokian. Он даст вам Ожерелье Власти (Necklace of Authority), (Vokian's Order 2) и пошлет вас в Dion Castle Town. Там вы должны поговорить с Gandi Chief Chianta. Его вы найдете рядом с другими орками. За домами в «углу» города. Gandi Chief Chianta даст вам задание (Chiantas Order1) собрать 5 скипетров меньших племен орков (Breka, Enku, Leunt, Vuku, и Gandi). Вы должны поговорить с Seer Manakia в Giran Castle Town, чтобы узнать о племенах Enku и Breka. Он стоит рядом с Prefect V"
+],
+"reward": ""
+},
+"222": {
+"name": "Test of the Duelist",
+"url": "https://l2db.ru/quests/222",
+"steps": [
+"1) Town of Oren - Enchanted Monstereye, Leto Lizardman Overlord",
+"2) Town of Aden - Tamlin Orc, Tamlin Orc Archer",
+"3) Giran Castle Town - Fettered Soul, Breka Orc Overlord",
+"4) Dion Castle Town - Marsh Stakato Drone, Dead Seeker",
+"5) Gludio Castle Town - Puncher, Noble Ant Leader Завалить всех монстров довольно-таки проблематично, поэтому можете попробовать делать это в пати. Но помните, что последний удар должен быть за вами. Собираем: - 10 Tempered Eye Meat, падает из Enchanted Monstereye: основание утеса возле Ivory Tower. Если вы спуститесь с моста (возле входа в башню), то увидите монстра. - 10 Chief's Amulet, падает из Leto Lizardman Overlord: На левой стороне от дороги, ведущей в Hunters Village. На картинке выше красного эллипса находится Town of Oren, а справа - Hunters Village. - 10 Tamrin Orc's Ring, падает из Tamlin Orc. - 10 Tamrin Orc's Arrow, падает из Tamlin Orc Archer: Когда вы идете к Hunters Village",
+"1) Cruma Tower - Excuro, Krator.",
+"2) Giran Castle Town – Grandis",
+"3) Север Town of Oren - Timak Orc Overlord",
+"4) Town of Aden – Lakin Собираем: - 3 Excuro's Skin падает из Excuro. - 3 Krator's Shard падает из Krator: Cruma Tower, внутри на 1-м этаже. - 3 Grandi's Skin падает из Grandis: Giran Castle Town. Выше Dragon Valley. - 3 Timak Orc's Belt падает из Timak Orc Overlord: Область, где дорога к северу от Ivory Tower имеет форму овала. - 3 Lakin's Mace падает из Lakin: От Hunters Village идите направо/на восток и после того, как пересечете мост, увидите, где появляются эти монстры. Теперь ступайте к Duelist Kaien и вы получите 'Mark of Duelist'. Квест выполнен. Если это ваш третий квест, то для смены профессии нужно идти к Grand master. (с) Lineageii.ru & UniT"
+],
+"reward": ""
+},
+"225": {
+"name": "Test of the Searcher",
+"url": "https://l2db.ru/quests/225",
+"steps": [
+"1. Алекса найдете на востоке Floran Village. Если вы пойдете с востока города прямо по дороге, то он будет стоять перед домом. Поговорив с ним, получите Alex's Warrant. После идите к Militiaman Leirynn. Найдете его в левой части Floran Village (там, где мост). От него вы получите задание собрать 10 Delu's Totems, которые вы получите, охотясь на Delu Lizardmen Shaman.",
+"2. От гавани Гирана ступайте по северо-восточной дороге и вы найдете Delu Lizardmen Shaman. Собрав 10 тотемов, возвращайтесь к Militiaman Leirynn.",
+"3. На сей раз, вы получите задание убить вождя племени Delu, Chief Kalkis. В качестве доказательства проделанной работы надо будет принести Chief Kalki's Fang. Находится он рядом с областью, где вы вели отстрел шаманов. Когда вы свершите убийство и получите зубы, вернитесь к работодателю. Взамен получите странную карту (квестовый предмет). После чего возвращайтесь к Alex'уl.",
+"4. Он скажет, что его друг Алкоголик Боря (Drunkard Borys) в Gludio Castle Town сможет дать гораздо больше информации. Найдете его в юго-западном углу города, позади кузницы и здания гильдии темных эльфов. Боря проявит себя с лучшей стороны и сообщит, что темных эльф Tyra торгует первоклассным 40%-м кефиром, очищенным молоком (top-grade Malukian grape juice). Вот его-то и надо будет принести теске первого президента России.",
+"5. Tyra найдете в регионе темных эльфов на западе от Initiation Altar, левее дороги. На картинке сверху изображена школа темных искусств, а справа алтарь инициации. Твити попросит принести ей 10 Red Spore Dust, которые вы получите, убивая Giant Fungus в Sea of Spores.",
+"6. Когда соберете нужное количество ингредиентов (возможна ошибка в количестве, поэтому лучше собрать 20), вернитесь к Tyra, получите от нее виноградный сок. С ним возвращайтесь к Боре. На этот раз, он пошлет вас в Wasteland к Bodyguard Jax(найдете у южного входа в Пустошь). Джэкс даст вам свой дневник и попросит найти Solt's Map и Makel's Map.",
+"7. В Execution Ground вам надо убить Hangman Tree, чтобы собрать 4 Torn Map Piece2. Затем отправляйтесь в Death Pass и убийте Road Scavenger, надо собрать 4 Torn Map Piece1. После этого вернитесь к Джэксу.",
+"8. Джэкс наконец-то даст вам карту, с которой ступайте к Alex в Floran Village.",
+"9. Он вам скажет отправляться в место, которое отмечено на карте красным флагом. Как только придете на то место, то увидите дерево. Проведя с ним нехитрую операцию, получите 20 gold bars. Вернуться надо с золотишком.",
+"10. Alex даст вам взамен рекомендательное письмо, с которым надо вернуться к Master Luther. От него получите Mark of Searcher. (с) LineageII.ru & ILLusory"
+],
+"reward": ""
+},
+"226": {
+"name": "Test of the Healer",
+"url": "https://l2db.ru/quests/226",
+"steps": [
+"1. Поговорите с Priest Bandellos (Giran ). Он объяснит что этот тест может пройти только тот, кто полностью осознает чистоту Света и силу Лечения. Также он расскажет, что по пророчеству появится девушка, владеющая силой Einhasad и очистит мир от неверных. Эту девушку вы и должны найти.",
+"2. Поговорите с Perrin. Он находится у дома на вершине холма к северу от Gludin Harbor.",
+"3. Этот Perrin призовет Tatoma; убейте эту зверушку и снова поговорите с Perrin.",
+"4. Поговорите с Allana. Она находится западнее, на противоположном холме от Perrin.",
+"5. Поговорите с Father Gupu. Находится он западнее Gludio (-28К, 121К). Когда он попросит дать ему 100К аден, не отдавайте, самим пригодятся.",
+"6. Поговорите с Master Sorius (Gludio ).",
+"7. Идите до конца по дороге на север к Orc Barracks, когда дойдете до конца, идите на юг. Daurin Hammercrush находится в первом лагере Turek (-98К, 107К). Ну вы поняли, поговорить надо.",
+"8. Убейте двух Leto Lizardman Agents и Leto Lizardman Leader и снова поговорите с Daurin Hammercrush.",
+"9. Поговорите с Mysterious Dark Elf в Altar of Rites. Он призовет трех Leto Lizardman Assasin чтобы вы не задавали лишних вопросов, что с ними надо сделать – итак понятно.",
+"10. Снова поговорите с Mysterious Dark Elf, она подумает и призовет трех Leto Lizardman Snipers (как будто это ей поможет).",
+"11. Проявите настойчивость и поговорите с ней еще раз, эта наивность призовет еще Leto Lizardman Lord и 2 Wizard.",
+"12. Поговорите с Saint Kristina, она находится на юго-западе Altar Rites в районе трех красных тентов (-54К, 86К).",
+"13. Поговорите с Master Sorius.",
+"14. Поговорите с Priest Bandellos и получите почетный значок доктора (Mark of the Healer). (с) LineageII.ru & ILLusory"
+],
+"reward": ""
+},
+"231": {
+"name": "Test of the Maestro",
+"url": "https://l2db.ru/quests/231",
+"steps": [
+"1) Black Anvil's Arin.",
+"2) Silver Scale's Balanki.",
+"3) Gray Pillar's Filaur. Итак, поехали: 3.2. Поговорите с Black Anvil's Arin, вы получите Paint of Teleport Device. Black Anvil's Arin: Изделия Гильдии Черной Наковальни считаются вершиной технологии гномов. Мы ответственны за возрождение технологий древних гигантов. Если я стану Верховным Старейшиной, то мы удвоим наши темпы технологического развития. Это будет новый этап истории, в котором в сфере техники да и вообще в создании различных предметов гномам не будет равных. Мы займем лидирующее место среди всех рас. Так вам нужно рекомендательное письмо? Такие вещи просто так не даются. Недавно мы разработали новый мобильный телепорт. Но он был украден. Мы подозреваем Мастера Тому (Master Tom"
+],
+"reward": ""
+},
+"232": {
+"name": "Test of the Lord",
+"url": "https://l2db.ru/quests/232",
+"steps": [
+"1. Atuba Chief Varkees – пошлет вас в Giran Castle Town поговорить с Seer Manakia. Находится он в северо-западном углу города. От него вы получите задание собрать 20 Breka Orc Fang. Breka orcs найдете к северу от Giran Castle Town и к югу от Dragon Valley.",
+"2. Neruga Chief Tantus – потребует, чтобы вы получили 1000 костяных стрел (bone arrows) и Neruga Axe Blade. Топор следует купитьу торговца оружием Trader Jakal, расположенного в деревне за 1000 adena, а вместо костяных стрел подойдут обычные магазинные Hub scent.",
+"3. Urutu Chief Hatos – попросит вас поговорить с кузнецом Blacksmith Sumari, находится он в деревне. Тот, в свою очередь, даст задание получить темное лезвие от Prefect Dowki в Dion Castle Town. Для Prefect Dowki вам надо будет собрать 10 Timak Orc Skulls. Timak Orcs найдете в области Ivory Tower.",
+"4. Duda-mara – пошлет вас убить Marsh spider в болоте Cruma. Вам необходимо будет собрать 10 legs and 10 antennae.",
+"5. Для Kazkin Zu Gandi надо будет собрать 20 Cornea of Enchanted Monster Eye, которые получите, убивая Enchanted Monstereye недалеко от Ivory Tower (к северу от башни). Выполнив задание пяти вождей, вернитесь к Какаю в деревню орков. Если вы думаете, что квест окончен, то вы заблуждаетесь. Какай отошлет вас в Cave of Trials поговорить с Ancestor Martankus [Martankus – большое лицо, выгравированное в стене]. Старый дух попросит принести ему 1 Ragna Orc Head. Ragna Orc найдете в этой локации, ндалеко от Cave of Trials. После того, как принесете духу голову, возвращайтесь к Какаю. Получите ваучер."
+],
+"reward": ""
+},
+"233": {
+"name": "Test of the War Spirit",
+"url": "https://l2db.ru/quests/233",
+"steps": [
+"1. Старуете вы в Dion Castle Town, где нао поговрить с Seer Somak. Он скажет, что вы должны вызвать духов умерших героев (Braki the Clever, Kiruna the Brave, Tonar the Super, Hermodt the Indomitable) и использовать их силу.",
+"2. Посетите Orim’а. Найти его можно на восточной стороне холма в северной части Death Pass. Он даст задание собрать по 10 ингредиентов: Porta's Eye - из Porta, Excuro's Scale из Excuro, и Mordeos Talon из Mordeo. Эти монстры обитают на первом таже Cruma Tower.",
+"3. Собрав все материалы, вернитесь к Ориму. Взамен получите останки Braki's Remains1.",
+"4. Теперь ступайте в Gludio к Seer Racoy, разговариваем с ним, получаем Racoy's Totem. Он вам скажет посетить Priestess Vivyan (найдете в этом же городе), разговариваем с ней, получаем Vivyan's Letter. Она пошлет вас к южному входу Пустоши (Wasteland) поговорить с Trader Sarien.",
+"5. Trader Sarien даст вам Книгу Насекомых (Insect Diagram Book) и задание собрать 5 pieces of Kiruna: Kiruna's Skull, Kiruna's Rib Bone, Kiruna's Spine, Kiruna's Arm Bone и Kiruna's Thigh Bone. Чтобы их раздобыть, ступайте в Ant Nest и убивайте Noble Ant и Noble Ant Leader. Лучше эту часть выполнить в пати. Собрав все ингредиенты, вернитесь к Seer Racoy в Gludio, разговариваем с ним, получаем Kiruna's Remains1.",
+"6. Seer Racoy, в свою очередь, пошлет вас к Seer Pekiron (Oren). Seer Pekiron даст вам Pekiron's Totem и отправит убивать Leto Lizardman Shaman. С них вы должны собрать 5 piece of Tonar: Tonar's Skull, Tonar's Rib Bone, Tonar's Spine, Tonar's Arm Bone и Tonar's Thigh Bone. Проблем с поиском этих шаманов возникнуть не должно, они по всей области Орена бегают. Вернитесь к Seer Pekiron, когда соберете нужное число предметов. Взамен вы получите Tonar's Remains1.",
+"7. Самое время отправиться в Giran к Seer Manakia. Seer Manakia даст вам Manakia's Totem и отправит на охоту на Medusa и Stenoa Gorgon Queen. Вам надо собрать 5 pieces of Hermodt: Hermodt's Skull, Hermodt's Rib Bone, Hermodt's Spine, Hermodt's Arm Bone и Hermodt's Thigh Bone.",
+"8. После этого вернитесь к Seer Manakia, он даст вам Hermodt's Remains1.",
+"9. Со всеми 4-мя останками возвращайтесь к Seer Somak, он даст вам Vendetta Totem. И пошлет вас охотимся на Tamlin Orc и Tamlin Orc Archer, пока не соберем 13 Tamlin Orc Head. Tamlin Orc’ов можно найти к западу от Hunter Village, южнее дороги.",
+"10. Нарубив чертову дюжину голов, вернитесь к Seer Somak, разговариваем с ним, получаем Braki's Remains2, Tonar's Remains2, Hermodt's Remains2, Kiruna's Remains2 и Warspirit Totem. Затем он вас пошлет к Ancestor Martankus в Cave of Trials. От Ancestor Martankus вы и получите Mark of War Spirit. И в придачу 23000 experience и 2900 SP. (с) Lineageii.ru & UniT"
+],
+"reward": ""
+},
+"257": {
+"name": "The Guard is Busy",
+"url": "https://l2db.ru/quests/257",
+"steps": [
+"1. Поговорите с Captain Gilbert - получите Gludio Lord's Mark.",
+"2. Убивайте Werewolf (9lvl), Werewolf Hunters (10lvl) и Werewolf Chieftains (12lvl) - будете получать Werewolf's Fang.",
+"3. Убивайте Orcs (6lvl), Orc Grunts (7lvl), Orc Archers (8lvl), Ork Fighters (10lvl), Orc Lieutenants (11lvl) и Orc Fighter Leaders (12lvl) - будете получать Orc's Amulets с мобов ниже 9lvl включительно, Orc's Necklaces - с остальных.",
+"4. Отнесите их к Captain Gilbert."
+],
+"reward": ""
+},
+"258": {
+"name": "Bring Wolf Pelts",
+"url": "https://l2db.ru/quests/258",
+"steps": [
+"1. Поговорите с Trader Lector.",
+"2. Убивайте Wolf (4lvl, passive) до тех пор, пока не накопите 40 Wolf Pelts.",
+"3. Отнесите их к Trader Lector. Начальная награда: вещь стоимостью до 1000 Аден, при последующем прохождении квеста награда уменьшается."
+],
+"reward": ""
+},
+"259": {
+"name": "Rancher's Plea",
+"url": "https://l2db.ru/quests/259",
+"steps": [
+"1. Поговорите с Edmond.",
+"2. Убивайте Giant Spiders, Talon Spiders и Blade Spiders - будете получать Giant Spider Skins.",
+"3. Отнесите их либо к Edmond."
+],
+"reward": "2 Healing Potion 50 Wooden Arrow 60 Soulshot: No Grade 30 Spiritshot: No Grade (с) LineageII.ru & Dilp"
+},
+"260": {
+"name": "Hunt the Orcs",
+"url": "https://l2db.ru/quests/260",
+"steps": [
+"1. Поговорите с Sentinel Rayen.",
+"2. Убивайте Kaboo Orc (6lvl, passive), Kaboo Orc Grunts (7lvl, passive), Kaboo Orc Archers (8lvl, passive), Kaboo Orc Fighters (10lvl, aggressive), Kaboo Orc Fighter Lieutenants (11lvl, passive) и Kaboo Orc Fighter Leaders (12lvl, passive) - будете получать Orc's Amulets с мобов ниже 9lvl включительно, Orc's Necklaces - с остальных.",
+"3. Отнесите их к Sentinel Rayen."
+],
+"reward": ""
+},
+"261": {
+"name": "Collector's Dream",
+"url": "https://l2db.ru/quests/261",
+"steps": [
+"1. Поговорите с Alshupes.",
+"2. Убивайте Crimson Spiders, Hook Spiders и Pincer Spiders до тех пор, пока не накопите 8 Giant Spider's Legs.",
+"3. Отнесите их к Alshupes."
+],
+"reward": "(с) LineageII.ru & Dilp"
+},
+"262": {
+"name": "Trade with the Ivory Tower",
+"url": "https://l2db.ru/quests/262",
+"steps": [
+"1. Поговорите с Trader Vollodos.",
+"2. Убивайте Green Fungus (9lvl, passive) и Blood Fungus (12lvl, passive) до тех пор, пока не накопите 10 Fungus Sac.",
+"3. Отнесите их к Trader Vollodos."
+],
+"reward": ""
+},
+"263": {
+"name": "Orc Subjugation",
+"url": "https://l2db.ru/quests/263",
+"steps": [
+"1. Поговорите с Sentry Kayleen.",
+"2. Убивайте Balor Orc Archers (8lvl, passive), Balor Orc Fighters (10lvl, aggressive), Balor Orc Lieutenants (11lvl, passive), Balor Orc Fighter Leaders (12lvl, aggressive) - будете получать Ork Amulets с Balor Orc Archers и Ork Necklaces с остальных.",
+"3. Отнесите их к Sentry Kayleen - за каждый Ork Amulets получите 5а, за Ork Necklaces - 15а. Этот квест бесконечен."
+],
+"reward": ""
+},
+"264": {
+"name": "Keen Claws",
+"url": "https://l2db.ru/quests/264",
+"steps": [
+"1. Поговорите с Trader Payne.",
+"2. Убивайте Ashen Wolf (4lvl, passive) и Goblins (5lvl, passive) до тех пор, пока не накопите 50 Wolf Claw.",
+"3. Отнесите их к Trader Payne."
+],
+"reward": ""
+},
+"265": {
+"name": "Chains of Slavery",
+"url": "https://l2db.ru/quests/265",
+"steps": [
+"1. Поговорите с Sentry Altima (Kristin - PG).",
+"2. Убивайте Imps (6lvl, passive) и Imp Elders (7lvl, passive) - будете получать Imp Shackle.",
+"3. Отнесите их к Sentry Kristin - получите 5а за каждые Imp Shackle. Этот квест бесконечен."
+],
+"reward": ""
+},
+"266": {
+"name": "Pleas of Pixies",
+"url": "https://l2db.ru/quests/266",
+"steps": [
+"1. Поговорите с Pixy Murika.",
+"2. Убивайте Red Keltirs (2lvl, passive) и Gray Wolves (4lvl, passive) до тех пор, пока не накопите 100 Predator's Fangs.",
+"3. Отнесите все Pixy Murika."
+],
+"reward": ""
+},
+"267": {
+"name": "Wrath of Verdure",
+"url": "https://l2db.ru/quests/267",
+"steps": [
+"1. Поговорите с Treant Bremec – одним из трех стражников. Он находится в руинах к северо-западу (NW) от Elven Village, покиньте деревню через юго-западный (SW) выход и сразу же направляйтесь на северо-запад (NW).",
+"2. Охотьтесь на Goblin Raiders (уровень 5 пассивные) и собирайте Goblin Clubs.",
+"3. В любое время возвращайтесь к Treant Bremec и обменивайте Goblin Clubs на Silvery Leaves.",
+"4. Продавайте Silvery Leaves по 10а за штуку. Вы можете выполнять это задание бесконечно, набирать любое количество квестовых вещей и обменивать их в любое время."
+],
+"reward": ""
+},
+"271": {
+"name": "Proof of Valor",
+"url": "https://l2db.ru/quests/271",
+"steps": [
+"1. Говорим с Praetorian Rukain (у северного выхода из города)",
+"2. Истребляем Kasha Wolf и собераем Kasha Wolf Fang (надо 50 шт)",
+"3. Сдаем квест Praetorian Rukain и получаем ожерелье. Примечание: выполнение этого квеста НЕОБХОДИМО для получения одного из последующих. (с) LineageII.ru & Pirate."
+],
+"reward": ""
+},
+"272": {
+"name": "Wrath of Ancestors",
+"url": "https://l2db.ru/quests/272",
+"steps": [
+"1. Говорим с Seer Livina (в комнате в центральном здании).",
+"2. Истребляем Goblin Grave Robbers (агрессивные) и собираем Goblin Grave RobbersHeads (надо 50 шт).",
+"3. Сдаем квест Seer Livina и получаем 1500а. (с) LineageII.ru & Pirate."
+],
+"reward": ""
+},
+"273": {
+"name": "Invaders of the Holy Land",
+"url": "https://l2db.ru/quests/273",
+"steps": [
+"1. Говорим с Atuba Chief Varkees.",
+"2. Истребляем Rakeclaw Imps, Rakeclaw Imps Hunters, Rakeclaw Imps Cheiftanes и собираем Black Soulstone, Red Soulstone.",
+"3. Сдаем квест Atuba Chief Varkees и получаем деньги (за каждый Red Soulstone - 50a, за Black Soulstone - 5a). Квест можно сдавать и брать до бесконечности. (с) LineageII.ru & Pirate."
+],
+"reward": ""
+},
+"274": {
+"name": "Skirmish with the Werewolves",
+"url": "https://l2db.ru/quests/274",
+"steps": [
+"1. говорим с Prefect Brukurse (на севере от города на \"петле\").",
+"2. Истребляем Maraku Werewolf и собираем Maraku Werewolf Head (надо 40 шт) и Maraku Werewolf Totem",
+"3. Сдаем квест Atuba Chief Varkees и получаем деньги 1200a + бонусы за тотемы (600а/шт.) Примечание: лучше брать сразу несколько квестов, т.к. на петле пасутся разу Импы, Летучие мыши и Вервольфы. (с) LineageII.ru & Pirate."
+],
+"reward": ""
+},
+"275": {
+"name": "Dark Winged Spies",
+"url": "https://l2db.ru/quests/275",
+"steps": [
+"1. Говорим с Neruga Chief Tantus (центральное здание).",
+"2. Истребляем Darkwing Bats и собераем Darkwing Bat Fang (надо 70 шт). Иногда будем получать Varangka's Parasite и тут же появиться Varangka'S Tracker? если ее убьете получите сразу 5 клыков.",
+"3. Сдаем квест Neruga Chief Tantus и получаем 3500а. (с) LineageII.ru & Pirate."
+],
+"reward": ""
+},
+"276": {
+"name": "Totem of the Hestui",
+"url": "https://l2db.ru/quests/276",
+"steps": [
+"1. Дает задание Seer Tanapi (главное здание слева).",
+"2. Убиваем 60 Kasha Bear (они в обилии водятся на Frozen Waterfalls): за каждого будут давать Kasha Parasite, что является ключом к вызову Kasha Bear Totem Spirit (это невидимый медведь), которого и надо убить, после чего получим Kasha Crystal.",
+"3. Возвращаемся в деревню и получаем у Seer Tanapi тотем Totem of Hestui, который можно продать за 5.500a. (с) LineageII.ru & Pirate."
+],
+"reward": ""
+},
+"277": {
+"name": "Gatekeeper's Offering",
+"url": "https://l2db.ru/quests/277",
+"steps": [
+"1. Поговорите с Gatekeeper Tamil.",
+"2. Убивайте Greystone Golems (13lvl, passive) до тех пор, пока не накопите 20 Starstones.",
+"3. Отнесите их к Gatekeeper Tamil."
+],
+"reward": ""
+},
+"291": {
+"name": "Revenge of the Redbonnet",
+"url": "https://l2db.ru/quests/291",
+"steps": [
+"1. Поговорите с Maryse Redbonnet.",
+"2. Убивайте Black Wolf (4lvl, passive) до тех пор, пока не накопите 40 Black Wolf Pelts.",
+"3. Отнесите их к Maryse Redbonnet."
+],
+"reward": "Grandma's Hairpin (100a), Grandma's Necklace (300 Adena), Grandma's Mirror (500 Adena) и Grandma's Pearl (5000 Adena)."
+},
+"292": {
+"name": "Brigands Sweep",
+"url": "https://l2db.ru/quests/292",
+"steps": [
+"1. Поговорите с Elder Spiron в Elder Hall, в южной части Деревни Гномов.",
+"2. Охотьтесь на Goblins (любой тип, в вашем случае - Goblin Brigand (Lvl 8 Passive), Goblin Lookout, Goblin Lord (Lvl 13 Passive)). Вы можете найти их во многих местах на всех землях Гномов.",
+"3. Возвращайтесь к Elder Spiron в любое время и с любым количеством предметов, которые вы должны собирать. Elder Balanki может заплатить 120а за Suspicious Memos."
+],
+"reward": "Goblin Necklaces 12a, Goblin Pendants 36a."
+},
+"293": {
+"name": "The Hidden Veins",
+"url": "https://l2db.ru/quests/293",
+"steps": [
+"1. Поговорите с Elder Filaur в Elder Hall, который находится в южной части Деревни Гномов.",
+"2. Охотьтесь на Utuku Orcs и соберите Oriharukon Ore и Torn Map Fragments.",
+"3. Каждый набор из 4 Torn Map Fragments может быть превращён в Combined Map. Чтобы это сделать вы должны посетить Priestess Of The Earth Chichirin, которая находится напротив здания старейшин.",
+"4. Поговорите с Elder Filaur и отдайте ему Oriharukon Ore (10a) и Combined Map (1000a). Вы можете продолжить этот квест в любое время и возвращаться с любым количеством руды и карт."
+],
+"reward": ""
+},
+"294": {
+"name": "Covert Business",
+"url": "https://l2db.ru/quests/294",
+"steps": [
+"1. Поговорите с Keef.",
+"2. Охотьтесь на Blade Bats (уровень 10, пассивный) или Barbed Bats (уровень 12 пассивный) и добудьте 100 Bat Fangs клыки летучих мышей. Вы можете найти их в шахтах (например, в Coal Mine).",
+"3. Отдайте Bat Fangs - Keef. При первом прохождении наградой будут 60 SP и Ring of Raccoon. С последующих прохождений вы будете получать 60 SP и 2400a. На заметку: без Ring of Raccoon вы не сможете пройти квест для 15 уровня, так как вам его просто не дадут."
+],
+"reward": ""
+},
+"295": {
+"name": "Dreaming of the Skies",
+"url": "https://l2db.ru/quests/295",
+"steps": [
+"1. Поговорите с Black Anvil's Arin.",
+"2. Убивайте Magical Weaver (11lvl, passive) до тех пор, пока не накопите 50 Floating Stone.",
+"3. Отнесите их к Black Anvil's Arin - получите 60SP и 2400а. Первый раз вместо денег получаете Ring Of Firefly."
+],
+"reward": ""
+},
+"296": {
+"name": "Tarantula's Spider Silk",
+"url": "https://l2db.ru/quests/296",
+"steps": [
+"1. Поговорите с Trader Mion.",
+"2. Убивайте Hunter Tarantula (16lvl, passive) и Plunder Tarantula (17lvl, aggressive) - будете получать Tarantula Spider Silk и Tarantula Spinnerette.",
+"3. Отнесите Tarantula Spinnerette к Defender Nathan - получите 20 Tarantula Spider Silk за штуку.",
+"4. Отнесите их к Trader Mion."
+],
+"reward": ""
+},
+"297": {
+"name": "Gatekeeper's Favor",
+"url": "https://l2db.ru/quests/297",
+"steps": [
+"1. Поговорите с Gatekeeper Wirphy.",
+"2. Убивайте Whinstone Golems до тех пор, пока не накопите 20 Starstones.",
+"3. Отнесите их к Gatekeeper Wirphy."
+],
+"reward": "(с) LineageII.ru & Dilp"
+},
+"303": {
+"name": "Collect Arrowheads",
+"url": "https://l2db.ru/quests/303",
+"steps": [
+"1. Поговорите с Master Minia в гильдии бойцов.",
+"2. Убивайте Tunath Orc Marksman (находятся в Elven Ruins) до тех пор, пока не накопите 10 Orcish Arrowhead.",
+"3. Отнесите их к Master Minia."
+],
+"reward": "(с) LineageII.ru & Dilp"
+},
+"306": {
+"name": "Crystals of Fire and Ice",
+"url": "https://l2db.ru/quests/306",
+"steps": [
+"1. Поговорите с Trader Katerina.",
+"2. Убивайте Undines (17lvl, aggressive) и Salamanders (17lvl, passive) (находятся в Elven Ruins) - будете получать Ice Shards и Flame Shards.",
+"3. Отнесите их к Trader Katerina. Награда получите 60 Adena за каждый Shard. (с) LineageII.ru & ILLusory"
+],
+"reward": ""
+},
+"313": {
+"name": "Collect Spores",
+"url": "https://l2db.ru/quests/313",
+"steps": [
+"1. Поговорите с Trader Herbiel.",
+"2. Убивайте Spore Fungus (9lvl, passive) до тех пор, пока не накопите 10 Fungus Sac.",
+"3. Отнесите их к Trader Herbiel."
+],
+"reward": ""
+},
+"316": {
+"name": "Destroy Plague Carriers",
+"url": "https://l2db.ru/quests/316",
+"steps": [
+"1. Поговорите с Master Ellenia в храме в Elven Village.",
+"2. Убивайте Sukar Wererats (уровень 18 пассивные) и Sukar Wererat Leaders (уровень 19 агрессивные) от которых остаются Wererat's Fangs, и их главаря Varool Foulclaw (уровень 20 пассивный) от которого иногда остается Varool Foulclaw's Fang. Как только получите Varool Foulclaw's Fang, несите его к Master Ellenia, потому как вы не получите другого пока не завершите задание.",
+"3. Вернитесь к Master Ellenia. Награда Wererat's Fangs за 60 Adena и Varool Foulclaw's Fang за 10,000 Adena (с) LineageII.ru & ILLusory"
+],
+"reward": ""
+},
+"317": {
+"name": "Catch the Wind",
+"url": "https://l2db.ru/quests/317",
+"steps": [
+"1. Поговорите с Rizraell.",
+"2. Убивайте Lireins (18lvl, aggressive) и Lirein Elders (19lvl, aggressive) - будете получать Wind Shard.",
+"3. Отнесите их к Rizraell."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"319": {
+"name": "Scent of Death",
+"url": "https://l2db.ru/quests/319",
+"steps": [
+"1. Поговорите с Trader Minaless.",
+"2. Убивайте Marsh Zombie (13lvl, passive) и Marsh Zombie Lords (14lvl, passive) до тех пор, пока не получите 5 Zombie's Skin.",
+"3. Отнесите её к Trader Minaless."
+],
+"reward": ""
+},
+"320": {
+"name": "Bones Tell the Future",
+"url": "https://l2db.ru/quests/320",
+"steps": [
+"1. Поговорите с Tetrarch Kaitar.",
+"2. Убивайте Skeleton Hunters (12lvl, aggressive) и Skeleton Hunter Archers (13lvl, passive) до тех пор, пока не накопите 10 Bone Fragments.",
+"3. Отнесите их к Tetrarch Kaitar - получите 1000a и 3000 exp. Этот квест можно повторить."
+],
+"reward": ""
+},
+"324": {
+"name": "Sweetest Venom",
+"url": "https://l2db.ru/quests/324",
+"steps": [
+"1. Поговорите с Astaron.",
+"2. Убивайте Poison Spiders (18lvl, passive) и Arachnid Trackers(19lvl, aggressive) до тех пор, пока не накопите 10 Venom Sacs.",
+"3. Отнесите их к Astaron. Награда 3500a. (с) LineageII.ru & ILLusory"
+],
+"reward": ""
+},
+"325": {
+"name": "Grim Collector",
+"url": "https://l2db.ru/quests/325",
+"steps": [
+"1. Поговорите с Guard Curtis.",
+"2. Поговорите с Samed - получите Anatomy Diagram.",
+"3. Убивайте Shield Skeletons (15lvl, passive), Skeleton Infantrymen (16lvl, passive), Tracker Skeletons (17lvl, passive), Tracker Skeleton Leaders (18lvl, aggressive), Scout Skeletons (19lvl, passive), Skeleton Bowmen (20lvl, passive) - будете получать Skulls, Rib Bones, Arm Bones, Spines и Thigh Bones.",
+"4. Убивайте Ruin Zombies (15lvl, passive), Ruin Zombie Leaders (16lvl, passive), Zombie Soldiers (19lvl, passive), Zombie Warriors (22lvl, aggressive) - будете получать Zombie Heads, Zombie Hearts и Zombie Livers.",
+"5. Поговорите с Varsak - из каждого набора Skull+Rib Bone+Arm Bone+Spine+Thigh Bone получите (вероятность успешной сборки 80%) Complete Skeleton (поговорите с ним столько раз, сколько у вас полных наборов).",
+"6. Отнесите всё к Samed."
+],
+"reward": "Skull по 50а; Rib Bone - по 15а; Arm Bone, Spine и Thigh Bone - по 10а; Zombie Head - по 30а; Zombie Heart и Zombie Liver - по 20а. (с) LineageII.ru & ILLusory"
+},
+"326": {
+"name": "Vanquish Remnants",
+"url": "https://l2db.ru/quests/326",
+"steps": [
+"1. Поговорите с Leopold, он находится в Глудине.",
+"2. Убивайте Ol Mahums всех видов (21-29lvls) - будете получать Red, Blue и Black Badge.",
+"3. Отнесите всё к Leopold."
+],
+"reward": "Black Lion Mark будет нужна, для выполнения квеста Hunt of the Black Lion. Этот квест бесконечен. (с) LineageII.ru & ILLusory"
+},
+"327": {
+"name": "Recover the Farmland",
+"url": "https://l2db.ru/quests/327",
+"steps": [
+"1. Поговорите с Piotur.",
+"2. Убивайте Turek Orcs всех видов (25-34lvls) - будете получать Turek Dog Tag и Turek Medallion. Возможно, будете получать Bronze Mirror Piece, Jade Necklace Beads, Clay Urn Fragments, Brass Trinket Pieces.",
+"3. Отнесите всё к Piotur."
+],
+"reward": ""
+},
+"328": {
+"name": "Sense for Business",
+"url": "https://l2db.ru/quests/328",
+"steps": [
+"1. 1. Поговорите с Trader Sarien, стоящим неподалеку от южного прохода в Wasteland. Он попросит Вас достать ему пару редких магических ингридиентов, обещая щедро заплатить..",
+"2. Убивайте Monster Eye Watchers (25lvl, pass) и Monster Eye Destroyers (26lvl, aggr) - будете получать Monster Eye Carcass и изредка Monster Eye's Lens.",
+"3. Убивайте Basilisks (28lvl, aggr) - будете получать Basilisk's Gizzards.",
+"4. Отнесите всё к Trader Sarien."
+],
+"reward": "(с) LineageII.ru & ILLusory"
+},
+"329": {
+"name": "Curiosity of a Dwarf",
+"url": "https://l2db.ru/quests/329",
+"steps": [
+"1. Поговорите с Trader Rolento",
+"2. Убивайте Granite Golem или Puncher и собирайте Golem Heartstones",
+"3. Trader Rolento заплатит вам 40а за Broken Stoneheart и 800а за Unbroken Golem`s Stoneheart. (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"330": {
+"name": "Adept of Taste",
+"url": "https://l2db.ru/quests/330",
+"steps": [
+"1. Сок Мандрагоры (Mandragora Sap) Trader Sonia (маг.магазин) поможет Вам получить сок. Она даст Вам Botany Book для первых классов и скажет охотиться на Мандрагор (Mandragora) для получения их корней. Мандрагоры водятся к востоку от Dion town (на краю EG). Мандрагора дает Красный Корень Мандрагоры (Red Mandragora Root) и более редкий Белый Корень Мандрагоры (White Mandragora Root). Вы должны собрать 40 красных корней, чтобы сделать Красный Сок Мандрагоры (Red Mandragora Sap), однако, если Вы соберете 40 белых корней, то она сделает Вам более качественный Белый Сок Мандрагоры (White Mandragora Sap).",
+"2. Мед (Honey) Guard Jacob (у западных ворот Dion’а ) поможет Вам добыть мед. Он даст Вам книжку по пчеловодству (Insect Book) и скажет Вам охотиться на Сверхъестественную Пчелу (Stinger) и Кровавую Пчелу (Bloody Bee) ради нектара. Пчелы водятся в районе болота к северу от города. Кровавые Пчелы - югу от города, около первой развилки дороги. Обе пчелы могут с собой таскать: Нектар (Nectar) и более редкое Королевское Желе (Royal Jelly). Вы должны собрать 20 Nectar, чтобы сделать Мед, однако, если Вы соберете 10 Royal Jelly, то он сделает Вам более качественный Золотой Мед (Golden Honey).",
+"3. Пучок петрушки (Moss Bundle) Так как на базар идти далеко, Father Glyvka (в храме) поможет Вам достать эту петрушку. Он даст Вам учебник ботаники для вторых классов и скажет Вам охотиться на Серого Муравья (Gray Ant) и Темно-красного Муравья (Crimson Ant). Оба муравья расположены к северу от Диона, за горами. Муравьи носят с собой два вида петрушки: Зеленую Петрушку (Green Marsh Moss) и более редкую Коричневую Петрушку (Brown Marsh Moss). Вы должны конфисковать 20 веточек петрушки для него, чтобы он смог ее обмотать ниткой и получить Пучок Зеленой Петрушки (Green Moss Bundle), однако, если Вам удастся достать 20 веточек завядшей петрушки, то он сделает Вам более качественный Пучок Коричне",
+"4. Дионская картошка (Dionian Potato) Бакалейщик Пано (Grocer Pano), который живет на хуторе Флорин (Florin), продает картошку. Хутор этот расположен на юге от Диона. Причем за адены он ее продавать не желает, а даст Вам Контракт и скажет Вам охотиться на хобгоблинов (Hobgoblin) ради их амулетов (Hobgoblin Amulet). Хобгоблины водятся... Да Вы их и сами видели пока шли на этот хутор. Вы должны собрать 30 амулетов, и он сжалится над Вами и даст этой картошки (Dionian Potato).",
+"5. Мясо Монстроглаза (Monster Eye Meat) Magister Rollant (в храме Диона) даст Вам учебник анатомии (Creature Book) и скажет охотиться на Искателя (Monster Eye Searcher) и Наблюдателя (Monster Eye Gazer) и собирать их тушки (Monster Eye Body). Вы должны собрать 30 тушек, он их разделает и даст Вам Мясо Монстроглаза (Monster Eye Meat). Эти монстры находятся на юго-западе Диона и вокруг Cruma Town. Вы должны были собрать 5 компонентов: мясо, картошку, пучок петрушки (Зеленый или Коричневый*), сок мандрагоры (Красный или Белый*) и мед (простой или Золотой*). Тащите все это добро к Jonas’у, который сделает из этого всего Бифштекс с гарниром. Возьмите этот Бифштекс и тащите Magister Mirien на проб"
+],
+"reward": ""
+},
+"331": {
+"name": "Arrow of Vengeance",
+"url": "https://l2db.ru/quests/331",
+"steps": [
+"1. Поговорите с Guard Belton.",
+"2. Убивайте Harpy (32lvl) - будете получать Harpy Feather.",
+"3. Убивайте Medusa (34lvl) - будете получать Medusa Venom.",
+"4. Убивайте Wyrm (35lvl) - будете получать Wyrm's Tooth.",
+"5. Отнесите всё к Guard Belton - за каждый Harpy Feather получите 80а, за Medusa Venom - 90a и за Wyrm's Tooth - 100а. Этот квест можно повторять."
+],
+"reward": ""
+},
+"333": {
+"name": "Hunt of the Black Lion",
+"url": "https://l2db.ru/quests/333",
+"steps": [
+"1. Поговорите с Mercenary Sophya Выберите одно задание из четырёх возможных:",
+"1) Drive the Undead from Execution Grounds Цели: Specter, Sorrow Maiden , Neer Crawler, Neer Ghoul Berserker, Strain, Ghoul . Дроп: Undead Ash, Cargo Box.",
+"2) Drive the Ol Mahum from Partisan Hideaway Цели: Ol Mahum Guerilla, Ol Mahum Raider, Ol Mahum Marksman, Ol Mahum Sergeant, Ol Mahum Captain. Дроп: Bloody Axe, Cargo Box.",
+"3) Drive the Delu Lizardmen from Southern Shore Area Цели: Delu Lizardman, Delu Lizardman Scout , Delu Lizardman Warrior. Дроп: Delu Lizardman Fang, Cargo Box.",
+"4) Kill Marsh Stakato in Cruma Marshlands Цели: Marsh Stakato, Marsh Stakato Worker, Marsh Stakato Soldier, Marsh Stakato Drone. Дроп: Stakato Talon, Cargo Box. Подсказка: Следующие три пункта можно выполнять в любом порядке (или вообще не выполнять).",
+"2. Поговорите с Mercenary Sophya."
+],
+"reward": "* По 35а за штуку - Undead Ash, Bloody Axe, Delu Lizardman Fang, Stakato Talon (далее эти вещи называю Drop Item). * За 20-49 Drop Item - 1 Lion Claw. * За 50-99 Drop Item - 2 Lion Claw. * За 100+ Drop Item - 3 Lion Claw. * За 10 Lion Claw - 1 Lion Eye. * За 10 Lion Claw (при наличии у вас 1-4 Lion Eye) - 20 Healing Potions, 100 Soulshots D-Grade, 50 Spiritshots D-Grade, 20 Scrolls of Escape, 3 Swift Attack Potions - надо выбрать одно из пяти. * За 10 Lion Claw (при 5-8 Lion Eye) - 25 Healing Potions, 200 Soulshots D-Grade, 100 Spiritshots D-Grade, 20 Scrolls of Escape, 3 Swift Attack Potions."
+},
+"334": {
+"name": "The Wishing Potion",
+"url": "https://l2db.ru/quests/334",
+"steps": [
+"1. Ivory Tower: Поговорите с Alchemist Matild - получите Alchemy Text.",
+"2. Cruma Tower: Убейте Secret Keeper Tree (47lvl) - получите Secret Book of Potion.",
+"3. Ivory: Отнесите её к Alchemist Matild и получите 2 рецепта.",
+"4. Giran: Убивайте Amber Basilisk (30lvl) до тех пор, пока не получите Amber Scale.",
+"5. Giran: Убивайте Turak Bugbear (31lvl) до тех пор, пока не получите Bugbear Blood.",
+"6. Giran: Убивайте Silenos (30lvl) до тех пор, пока не получите Sileno's Horn.",
+"7. Floran Village: Убивайте Glass Jaguar (27lvl) до тех пор, пока не получите Glass Eye of the Glass Jaguar.",
+"8. Cruma Tower: Убивайте Horror Mist Ripper (27lvl) до тех пор, пока не получите Horror Ectoplasm.",
+"9. Orc Barracs: Убивайте Whispering Wind (30lvl) до тех пор, пока не получите Wind Soulstone.",
+"10. Westland: Убивайте Tyrant (35lvl) до тех пор, пока не получите Tyrant's Chitin.",
+"11. Westland: Убивайте Ant Soldier (35lvl) до тех пор, пока не получите Ant Soldier Aphid.",
+"12. Ivory Tower: Отнесите собранные 8 ингридиентов к Alchemist Matild - получите Matild's Orb и первый Wish Potion. Поговорите с Alchemist Matild и выберите одно из 4х желаний. Желания и возможные варианты их исполнения: Wish for wealth: - получите от 1kk до 10kk adena. - получите 10000a. - призовёте трёх Grima (~50lvl) - после смерти, возможно, выпадет от 1 до 5 золотых слитков (по 5000a каждый) Wish to be King: - получите Certificate of Royalty (500a). - получите Ancient Crown (5a). - призовёте цепочку монстров (после смерти каждого ВОЗМОЖНО респавнится следующий): Alexandro Sanches -> Abyss King Bonaparterius -> Overlord Ramsebalius -> Great Demon King Последний монстр после смерти возмож",
+"1) После исполнения желания, в вашем инвентаре останется Secret Book of Potion. И при повторном выполнении квеста вам НЕ нужно убивать Secret Keeper Tree (47lvl). Начинайте выполнять квест с пункта №3.",
+"2) 8 ингридиентов можно собирать в любом порядке. (с) LineageII.ru & Warriors"
+],
+"reward": ""
+},
+"335": {
+"name": "Song of the Hunter",
+"url": "https://l2db.ru/quests/335",
+"steps": [
+"1. Union Member Tor (Hunter' Village) упомянет, что Cybellin’е (Hunter’s Village) нужна помощь.",
+"2. Поговорите с Cybellin. Она даст вам Cybellin's Dagger и кристалл.",
+"3. Охотьтесь на Leto Lizardman (добивать их нужно именно тем кинжалом, который вам дали). (с) Lineageii.ru & UniT"
+],
+"reward": ""
+},
+"337": {
+"name": "Audience with the Land Dragon",
+"url": "https://l2db.ru/quests/337",
+"steps": [
+"1. Поговорите с Seal Guardian Gabriel в Гиране. Она скажет вам посетить 4 Seal Watcher’ов: Примечание: На самом деле в п.1 необязательно сначала обходить вотчеров. Поговорив с Габриель, можно сразу убивать монстров по списку в произвольом порядке (квестовые штучки всё равно будут падать). * Поговорите с Magister Kaiena на 4 этаже Ивори. Она скажет вам убивать Marsh Stalker и Marsh Drake (Blazing Swamp) пока не получите 1 Stalker Horn и 1 Drake Talon. Вернитесь к Magister Kaiena, она даст вам Mark of Watchman. * Поговорите с High Priest Orven в Адене. Идите на Forbidden Gateaway и убивайте там Bloody Queen пока не появятся Sacrifice of Sacrificed. Бейте их пока не получите Remains of Sacrific",
+"2. Вернитесь к Seal Guardian Gabriel. Она скажет вам посетить 2 других Seal Watcher’ов. * Поговорите с Warehouse Chief Moke в Глудине. Он скажет вам убить Abyssal Jewel. Он находится на побережье возле гор, отделяющих территорию Глудина от территории темных эльфов. В какой то момент когда вы будете бить Jewel появятся его охранники. Убейте 1 из них чтобы получить Mara Fang. Через некоторое время они исчезнут. Когда у Jewela остается мало HP он исчезает, а вы получаете Abyss Fragment. Отнесите это Warehouse Chief Moke – он даст вам Mark of Watchman. * Поговорите с Blacksmith Helton в Орене. Он отправит вас к Sea of Spores убить еще 1 Abyssal Jewel. Все как в прошлый раз – много HP и охраннико",
+"3. Вернитесь в Гиран и поговорите с Seal Guardian Gabriel.",
+"4. Идите ко входу в Dragon Valley и поговорите с Eternal Watchman of Antharas Gilmore. Он скажет что есть еще 1 Abyssal Jewel.",
+"5. Идите в Dragon Valley и убивайте Cave Keeper и Cave Maiden пока не появится Abyssal Jewel. У него всего 4 охранника, но после исчезновения охранников исчезает и сам Jewel. Если вы не успели его убить то придеся все делать заново, так что надо взять с собой побольше друзей. Когда убьете Jewel получите Abyss Fragment. Несите его Eternal Watchman of Antharas Theodric у входа в Antharas Lair – он даст вам Portal Stone 1. Теперь вы можете 1 раз пройти к Антарасу, активировав Heart of Wardening глубоко в Antharas Lair."
+],
+"reward": ""
+},
+"401": {
+"name": "Path to a Warrior",
+"url": "https://l2db.ru/quests/401",
+"steps": [
+"1. Поговорите с Master Auron в тренажерном зале возле северных ворот Gludin Village. Он даст Вам Auron's Letter.",
+"2. Отнесите письмо Trader Simplon в оружейный магазин Gludio Castle Town. Он даст Вам Warrior Guild Mark.",
+"3. Отправляйтесь в Ruins of Argony к западу от Gludio Castle Town. Охотьтесь там на Tracker Skeleton (ур. 17, пассивный) и Tracker Skeleton Leader (ур. 18, агрессивный), пока не соберете 10 Rusted Bronze Sword.",
+"4. Отдайте клинки Trader Simplon. Он заберет Warrior Guild Mark и 10 Rusted Bronze Sword. Взамен получите Rusted Bronze Sword и Simplon's Letter.",
+"5. Отнесите письмо Master Auron, и он починит меч.",
+"6. Охотьтесь на Poison Spider (ур. 18, пассивный) и Arachnid Tracker (ур. 19, агрессивный) к юго-востоку от Gludio Castle Town, пока не наберете 20 Poison Spider's Leg. Вы ОБЯЗАНЫ убивать пауков выданным мечом, так что захватите с собой побольше SoulShot, и не забудьте запастись Antidote или заручитесь поддержкой Cleric.",
+"7. Отдайте паучьи лапки Master Auron, и он даст Вам Medallion Of Warrior.",
+"8. Поговорите с Grand master Ramos в тренажерном зале возле северных ворот Gludin Village, чтобы стать Warrior."
+],
+"reward": ""
+},
+"402": {
+"name": "Path to a Human Knight",
+"url": "https://l2db.ru/quests/402",
+"steps": [
+"1. Поговорите с Sir Klaus Vasper стоящим на площади у тренажерного зала возле северных ворот Gludin Village. Он попросит принести ему 3 Coin of Lord.",
+"2. Поговорите с High Priestess Levian в храме Эйнхазад Gludin Village. Она попросит Вас принести ей 20 Lizardman's Totem.",
+"3. Поговорите с Captain Bezique у западных ворот Gludin Village. Он попросит Вас принести ему 20 Poison Spider Leg.",
+"4. Идите на юго-восток от Gludin Village. Охотьтесь там на любых Langk Lizardman и Poison Spider (ур. 18, пассивный), пока не наберете соответствующие количества вещей.",
+"5. Поговорите с Captain Bezique и High Priestess Levian, чтобы получить от каждого по Coin of Lord.",
+"6. Отправляйтесь в Gludio Castle Town и поговорите там с Captain Bathis у северных ворот города. Идите на северо-восток от города и охотьтесь там на Bugbear Raider, пока не соберете 10 Bugbear Necklace.",
+"7. Возвращайтесь к Captain Bathis, чтобы получить последнюю Coin of Lord.",
+"8. Направляйтесь назад в Gludin Village и поговрите с Sir Klaus Vasper. Скажите ему, что Вы выполнили задание, и он даст Вам Sword of Ritual.",
+"9. Покажите меч Grand Master Ramos в тренажерном зале возле северных ворот Gludin Village, чтобы стать Knight. (с) LineageII.ru & Warriors"
+],
+"reward": ""
+},
+"403": {
+"name": "Path to a Rogue",
+"url": "https://l2db.ru/quests/403",
+"steps": [
+"1. Поговорите с Captain Bezique у западных ворот Gludin Village. Он даст Вам Bezique's Lette.",
+"2. Отнесите письмо Neti в северной части деревни, в здании на юго-западной стороне части. Она даст Вам Neti's Dagger и Neti's Bow, которыми Вы ОБЯЗАНЫ пользоваться на протяжении всего задания. Это оружие малоэффективно против мертвых, так что прикупите побольше SoulShots, чтобы усилить урон оружия.",
+"3. Идите в Ruins of Argony к западу от Gludio Castle Town. Охотьтесь там с помощью лука и канжала на Spartoi, пока не наберете 10 Spartoi's Bone. Можно также охотиться на Skeleton, но из них гораздо реже выпадают Spartoi's Bone.",
+"4. Отнесите Spartoi's Bone к Neti, и она даст вам Horseshoe Of Light.",
+"5. Отдайте подкову Captain Bezique и получите Most Wanted List.",
+"6. С помощью выданного оружия охотьтесь на Cat\"s Eye Bandit (ур. 15, пассивный), пока не соберете 4 вещи: Stolen Necklace, Stolen Tomes, Stolen Jewelry и Stolen Ring. Найти Cat\"s Eye Bandit Вы можете по правую сторону от дороги из Gludin Village в Gludio Castle Town (/loc -49k, 147k). Лучше прихватите с собой пару крепих ребят, чтобы они защищали Вас от сильных Ol Mahum, которые водятся в той местности в изобилии.",
+"7. Верните собранные вещи Captain Bezique. Он даст Вам Bezique\"s Recommendation.",
+"8. Поговорите с Grand Master Ramos в тренажерном зале возле северных ворот Gludin Village, чтобы стать Rogue."
+],
+"reward": ""
+},
+"404": {
+"name": "Path to a Human Wizard",
+"url": "https://l2db.ru/quests/404",
+"steps": [
+"1. Поговорите с Parina, стоящей на входе в храм Эйнхазад.",
+"2. Идите в Ruins of Despair к югу от Gludio Castle Town и поговорите с Fire Salamander. Он где-то в области, где больше всего Zombie Soldier, Redeye Bat и Ruin Imp.",
+"3. Вам необходимо вернуть, украденный пауком Key of Flame. Убивайте Pinrul к западу от руин. Верните ключ Fire Salamander, и он даст Вам Flame Earring.",
+"4. Поговорите с Wind Sylph (в образе Lirein), что к востоку от Gludin Village где-то в области входа в Wasteland. Она даст Вам Broken Bronze Mirror и попросит кое-что принести ей.",
+"5. В Wasteland отыщите Lizardman of the Wasteland (в образе Lizardman) и отдайте ему зеркало, а взамен получите Wind Feather. Онесите перо к Wind Sylph, и она даст Вам Wind Bangel. Все монстры в Wasteland выше 20 уровня и агрессивные, поэтому будьте осторожны!",
+"6. Идите к Felmere Lakes к северо-востоку от Gludin Village, разыщите там Water Undine и поговорите с ним. Он хочет, чтобы Вы убили Water Seer, живущих по ту сторону реки. Убивайте Water Seer, пока не соберете 2 Sparkle Pebble, а затем отнесите их Water Undine. Он даст Вам Water Necklace.",
+"7. Идите в Ruins of Argony к западу от Gludio Castle Town, отыщите там Earth Snake (в образе Basilisk) и поговорите с ним. Он даст Вам Rust Gold Coin и попросит принести Red Soil, которую можно снять с убитых Red Bear. Медведей можно найти на холмах к югу от руин. Отнесите Red Soil к Earth Snake и получите Earth Ring.",
+"8. Собрав Flame Earring, Wind Bangel, Water Necklace и Earth Ring, возвращайтесь в Gludin Village и поговорите с Parina. Она заберет вещи и отдаст Вам Bead of Season.",
+"9. Поговорите с High Priestess Levian в храме Эйнхазад, чтобы стать Wizard. (с) LineageII.ru & Warriors"
+],
+"reward": ""
+},
+"405": {
+"name": "Path to a Cleric",
+"url": "https://l2db.ru/quests/405",
+"steps": [
+"1. Поговорите с Priest Zigaunt в храме Эйнхазад в Gludin Village. Он даст Вам Letter of Order 1. Вам необходимо отыскать 5 книг, полных ереси, и доставить их Priest Zigaunt. Для того, чтобы разузнать, где находятся эти книги, направляйтесь в Gludio Castle Town.",
+"2. Поговорите с Trader Simplon в магазине оружия. Он сознается, что купил 2 книги на аукционе, и что остальными покупателями были Priestess Viviante и Guard Praga. Забрав 2 Book of Simplon у Trader Simplon, навестите остальных.",
+"3. Поговорите с Priestess Vivyan в храме Эйнхазад. Узнав, что в книга считается ересью она придет в неописуемый ужас и немедленно отдаст Вам Book of Vivi, лишь бы не попасть в немилость Верховных Жрецов.",
+"4. Поговорите с Guard Praga у западных ворот города. Он расскажет Вам, что он недавно был в дозоре неподалеку от руин и потерял там медальон матери. Этот медальон был очень дорог Praga, и теперь его единственным утешением является книга. Он готов отдать книгу только если Вы отыщете потеряный медальон. Praga даст Вам Necklace of Mother.",
+"5. Направляйтесь в Ruins of Argony к северо-западу от Gludio Castle Town и охотьтесь на любых Zombie, пока из них не выпадет Pendant of Mother (в сами руины можно не заходить, т.к. по дороге к ним вы обнаружите нужных зомби). Отнесите его Guard Praga, и тот с радостью отдаст Вам Book of Praga, заметив при этом, что не нашел ничего еретического, и даже наоборот, много умных мыслей (ЕРЕТИК! СЖЕЧЬ!).",
+"6. Возвращайтесь в храм в Gludin Village и отдайте 4 книги Priest Zigaunt. Он передаст Вам Letter of Order 2 и указание направляться на Talking Island, где проживает автор книги Leoneil.",
+"7. Разыскав Lemoniell, заберите у нее Book of Lemoniell. Так же Lemoniell должна обещать, что больше никогда не будет писать книги подобного содержания и должна подписать соответствующий договор. Она согласна подписать договор только при условии, что знания не должны пропасть и унига будет сохранена в архивах Гильдии Магов.",
+"8. Поговорите с Grandmagister Gallint в Einhovant\"s School of Magic и он согласится взять книгу на сохранение. Возвращайтесь к Lemoniell и получите у нее Lemoniell\"s Covenant.",
+"9. Возвращайтесь в Gudin Village в храм и поговорите с Priest Zigaunt. За Ваши труды он даст Вам Mark of Faith. 10. Покажите ‘Mark of Faith’ High Priestess Levian. Выберите последовательно строчки 1,2,2. Теперь Вы - Cleric. (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"406": {
+"name": "Path to an Elven Knight",
+"url": "https://l2db.ru/quests/406",
+"steps": [
+"1. Идите в Gludio и поговорите с Grand master Rains (в маленьком здании к югу от церкви); при разговоре отвечайте 1,1,2.",
+"2. Недалеко от Grand master Rains стоит Master Sorius, при разговоре с ним выбирайте 2,1.",
+"3. Отправляйтесь на пустошь (северо-запад), и добудьте 20 осколков топаза (Topaz Pieces), убивая Skeletons.",
+"4. Вернитесь, и Master Sorius вручит вам письмо (a letter).",
+"5. Держите путь в Gludin и поговорите с кузнецом (Blacksmith Kluto) в юго-западной части города.",
+"6. Покиньте город через северо-восточный выход и найдите неподалеку Ol-Mahum Base, убейте Ol-Mahum Novices, и соберите 20 изумрудов (Emerald Piece). С изумрудами возвращайтесь к кузнецу (Blacksmith Kluto), последний даст вам коробку (Kluto Box).",
+"7. Идите в Gludio и поговорите с Master Sorius.",
+"8. Обратитесь к Grand master Rains и выберите 1,1,2 в ответах: теперь вы уже Elven Knight."
+],
+"reward": ""
+},
+"407": {
+"name": "Path to an Elven Scout",
+"url": "https://l2db.ru/quests/407",
+"steps": [
+"1. В Gludio Castle Town поговорите с Master Reisa. От нее вы получите Reisa's Letter2. Также она вам скажет идти в Abandoned Camp и там охотиться на Ol'Mahum Patrol. Но перед тем как покинуть город, вас попросят навестить Guard Moretti.",
+"2. Стражника найдете возле восточных ворот.Он заберет письмо, которое вы получили от Reisa (Reisa's Letter2).",
+"3. Ступайте в Abandoned Camp и охотьтесь на Ol'Mahum Patrol, пока не получите Prias's Torn Letter 1, 2, 3 и 4.",
+"4. Собрав 4 письма, вернитесь к Guard Moretti. Взамен получите Moretti's Herb и Moretti's Letter.",
+"5. Стражник даст задание найти и поговорить с Pippen. Найти его можно чутье севернее перекрестка трех дорог, ведущих из земель Эльфов, Темных Эльфов и Gludio. На месте будут руины, вот среди них он и стоит.",
+"6. Пиппин попросит вас расправиться с Ol'Mahum Sentrie, которые держат его в качестве пленника. Чтобы его освободить, вам понадобиться Ржавый Ключ (Rusted Key). Его получите, убив противников.",
+"7. Как только получите Ключ, освободите Пиппина. Отдайте ему Moretti's Herb и Moretti's Letter. Он же вам даст Pippen's Letter и скажет, чтобы вы возвращались кGuard Moretti в Gludio Castle Town.",
+"8. Когда отдадите письмо Пиппина Стражнику, то получите Honorary Guard. Теперь ступайте к Master Reisa.",
+"9. Reisa заберет Сертификат и даст вам свои Рекомендации (Reisa's Recommendation), которые необходимо отнести Grandmaster Rains.",
+"10. Как только достигните 20 уровня, идите к Grandmaster Rains вместе с рекомендациями. Вы станете Эльфийским Скаутом. (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"408": {
+"name": "Path to an Elven Wizard",
+"url": "https://l2db.ru/quests/408",
+"steps": [
+"1. Квест начинается в Gludio. Поговорите с верховным жрецом (High Priest Raymond).",
+"2. В Эльфийском городе поговорите с Rosella ( она в маленьком домике недалеко от фонтана), и получите письмо с амулетом.",
+"3. Поговорите с вашим тренером в городе (Magister Greenis), возьмите подвеску .",
+"4. Убивайте пауков (Pincer spiders) пока не получите 5 «Red Down», затем возвращайтесь к Greenis и заберите рубин (Magical Powers Ruby) (первый камешек).",
+"5. Возвращайтесь к Rosella и получите яблоко (Appetizing Apple).",
+"6. Поговорите с Thalya в беседке на юг от города (около озера) и возьмите у нее сок дерева (Sap of the Worldtree).",
+"7. Убивайте Dryad Elders, пока не соберете 5 золотых листиков. Их много на восточном направлении от города.",
+"8. Вернитесь к Thalya и возьмите аквамарин (Pure Aquamarine) (второй камешек)",
+"9. Поговорите с Rosella в городке эльфов.",
+"10. Идите к Norwind (у входа в Elf Dungeon) и получите Lucky Poutpour",
+"11. Отправляйтесь охотиться на Sukar Wererat Leader в глубину Elven Dungeon. С них надо добыть 2 предмета.",
+"12. По возвращении, Norwind даст вам аметист (Amethyst)(третий камешек).",
+"13. Отправляйтесь к Rosella – все драгоценные камешки исчезнут, а появится магический алмаз .",
+"14. Теперь идите в Gludio, и зайдите храм (Temple) у северных ворот. Обратитесь к High Priest Raymond и, затем, к Magister Rohmer.",
+"15. Бегите к учителю Magister Ramoniell, и становитесь на путь Elven Wizard! (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"409": {
+"name": "Path to an Elven Oracle",
+"url": "https://l2db.ru/quests/409",
+"steps": [
+"1. Найдите жреца (Priest Manuel) в Gludio Castle Town. Он отправит вас на поиски Allana.",
+"2. Allana находится около маяка (у доков к западу от Gludin).",
+"3. Как только вы с ней поговорите, она призовет Lizardman Boss Sub Leader и Lizardman Fighter. Убейте обоих и поговорите с ней вновь.",
+"4. Allana отправит вас к Perrin в северный маяк (North Lighthouse). Perrin призовет Bugbear. После смерти Bugbear обратитесь к Perrin снова. Он даст вам денежки, которые нужно отнести Allana.",
+"5. Allana скажет что вы опоздали, и взамен даст свой дневник (diary).",
+"6. Отнесите дневник Manuell, тот вам вручит Лист Прорицателя (Leaf of Oracle). Отправляйтесь к верховному жрецу и сможете выучить навыки Elven Oracle. (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"410": {
+"name": "Path to a Palus Knight",
+"url": "https://l2db.ru/quests/410",
+"steps": [
+"1. Поговорите с Master Virgil - получите Pallus Talisman.",
+"2. Убивайте Lycanthrope до тех пор, пока не накопите 13 Lycanthrope Skulls.",
+"3. Отнесите их к Master Virgil - получите Virgil's Letter.",
+"4. Отнесите письмо к Abyssal Celebrant Kalinta - получите Morte Talisman.",
+"5. Убивайте Poison Spider до тех пор, пока не получите Predator's Carapace.",
+"6. Убивайте Arachnid Tracker до тех пор, пока не накопите 5 Trimden Silk.",
+"7. Отнесите всё к Abyssal Celebrant Kalinta - получите Coffin of Eternal Rest.",
+"8. Отнесите его к Master Virgil - получите Gaze of Abyss.",
+"9. Получите 20lvl и поговорите с Grandmaster Tobias - получите профессию Palus Knight. (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"411": {
+"name": "Path to an Assassin",
+"url": "https://l2db.ru/quests/411",
+"steps": [
+"1. Поговорите с Triskel - получите письмо.",
+"2. Отнесите его к Arkenia - получите другое письмо.",
+"3. Отнесите его к Guard Leikan.",
+"4. Убивайте Moonstone Beast (17lvl, passive) до тех пор, пока не накопите 10 Omen Beast's Molar.",
+"5. Отнесите их к Guard Leikan.",
+"6. Убейте Calpico (13lvl, aggressive, с охраной) сами - получите Potion.",
+"7. Отнесите его к Arkenia - получите ещё одно письмо.",
+"8. Отнесите его к Triskel - получите Iron Heart.",
+"9. Получите 20lvl и поговорите с Grand Master Tobias - получите профессию Assassin. (с) LineageII.ru & Warriors"
+],
+"reward": ""
+},
+"412": {
+"name": "Path to a Dark Wizard",
+"url": "https://l2db.ru/quests/412",
+"steps": [
+"1. Поговорите с Varika - получите Seeds of Despair.",
+"2. Поговорите с Arkenia - получите Hub Scent.",
+"3. Поговорите с Annika - получите Candle.",
+"4. Убивайте Skeleton Hunter и Skeleton Hunter Archer до тех пор, пока не накопите 2 Knee Bone.",
+"5. Отнесите их к Annika - получите Seed Of Horror.",
+"6. Поговорите с Charkeren - получите Lucky Key.",
+"7. Убивайте Marsh Zombie и Marsh Zombie Lord до тех пор, пока не накопите 3 Family's Ashes",
+"8. Отнесите их к Charkeren - получите Seed of Anger.",
+"9. Убивайте Skeleton Scout сами до тех пор, пока не накопите 3 Herts of Lunacy.",
+"10. Отнесите их к Arkenia - получите Seeds of Lunacy.",
+"11. Отнесите все Seeds к Varika - получите Jewel of Darkness.",
+"12. Получите 20lvl и поговорите с Grandmaster Tobias - получите профессию Dark Wizard. (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"413": {
+"name": "Path to a Shillien Oracle",
+"url": "https://l2db.ru/quests/413",
+"steps": [
+"1. Поговорите с Magister Sidra - получите Sidra's Letter.",
+"2. Отнесите его к Magister Talbot.",
+"3. Убивайте Dark Succubus до тех пор, пока не накопите 5 Scrolls of Bloody Runes.",
+"4. Отнесите их к Magister Talbot - получите Garmiel Book и Prayer of Adon.",
+"5. Поговорите с Priest Adonius.",
+"6. Убивайте Shield Skeletonи до тех пор, пока не накопите 10 Ashen Bone.",
+"7. Отнесите их к Priest Adonius - получите Andariel Book.",
+"8. Отнесите обе Book к Magister Sidra - получите Orb of Abyss.",
+"9. Получите 20lvl и поговорите с Grandmaster Tobias - получите профессию Shillien Oracle. (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"414": {
+"name": "Path to an Orc Raider",
+"url": "https://l2db.ru/quests/414",
+"steps": [
+"1. Этот квест вам даст вам Prefect Karukia, тот что обучает воинским умениям в городе орков.",
+"2. Ему нужно 10 когтей (Ratman Fangs). Для этого вам нужно охотиться на Goblin Grave Robbers и Goblin Tomb Raiders (гоблин - расхититель гробниц ch61514;). Выходите через северные ворота и идите вдоль дороги, пока не увидите гоблинов. После своей смерти они оставляют немного зеленой крови (Green Blood). После сбора 25-30 кровяных проб, появится Kuruka Ratman Leader . Убив его, подберите коготь (Ratman Fang). Продолжайте эту процедуру, пока не наберете 10 когтей.",
+"3. Отнесите когти обратно Karukia, тот даст вам два, выбираемых случайным образом, донесения о предателях Betrayer Reports. Эти два документа скажут вам, где искать орков-предателей; их нужно убить и принести отрубленные головы префекту (Prefect Kasman) в Gludin Всего возможно 10 предателей (в скобках указаны их координаты [x; y]]) (Примечание: им требуется некоторое время для возрождения, поэтому если вы их не нашли, подождите немного пока они не появятся): * Orc Betrayer Heitafu[-100; 115] - южнее поля Turek Orc. * Orc Betrayer Bumbum [-87; 107] - по правой стороне на пути к Turek Orc. * Orc Betrayer Picubo [-14; 68] - около башни между мостом темных эльфов и нейтральной эльфийской зоной. ",
+"4. Отнесите головы предателей префекту (Prefect Kasman) в Gludin, и получите метку (Mark of Raider), которую нужно отнести главному префекту (High Prefect Osborn), чтобы вас смогли обучать навыкам Рейдера (Raider). (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"415": {
+"name": "Path to a Monk",
+"url": "https://l2db.ru/quests/415",
+"steps": [
+"1. Поговорите с Gantaki Zu Urutu у входа в оружейную лавку, он даст вам Pommegranate, с которого начнется этот квест. Этот орк учит вас воинским умениям в городке орков. Примечание: если вы ранее начали выполнять квест центуриона (Centurion Nakusin’s), вы должны его закончить, иначе Gantaki Zu Urutu не даст вам Pommegranate.",
+"2. Отнесите этот предмет Khavatari Rosheek [12; -142], который находится в области со льдом в горах.",
+"3. Он попросит убить медведей (Kasha Bears), и даст вам мешок (Leather Pouch). Убейте в округе 5 медведей (пока не наполнится мешок). Верните полную сумку, она поменяет свой вид, когда вы наберете нужное количество предметов. Примечание: вам скажут, что медведей нужно убивать только голыми руками, а убивая пауков, вы можете также использовать кулаки или комплект тренировочных перчаток, но без применения soulshots.",
+"4. Khavatari Rosheek даст другую сумку, и попросит убить 5 пауков (Kasha Blade Spiders), вы их найдете, если пересечете мост около льдистой местности, и пройдете по дороге дальше. Верните ему полную сумку. Примечание: чтобы дойти до ледяной области из города, выйдите на восточную дорогу. Идите по ней, увидите сначала гоблинов, затем грибы. Пройдите область, где собирают когти летучих мышек, и продолжайте идти по левой дороге. Вы увидите местность, скованную льдом, там встречаются медведи, оборотни и пауки; в верхнем левом углу этой местности и живет тот самый Khavatari Rosheek. 5.Следующую сумку необходимо наполнить останками 5 саламандр (Scarlet Salamanders), находящихся в пещерах города ор",
+"6. Возвратитесь в город и поговорите с Gantaki Zu Urutu, получите письмо.",
+"7. Телепортируйтесь в Gludin и поговорите с префектом (Prefect Kasman), он даст вам какую-то вещицу.",
+"8. Отнесите ее Khavatari Toruku, он находится к северу от Gludin, там где расположены домики орков. Khavatari Toruku даст вам кожаную сумку (leather purse).",
+"9. Теперь вам нужно убивать различных монстров поблизости от Gludin: * 3 Felim Lizardman Warriors (по левой стороне, к северу от Gludin); * 3 Langk Lizardman Warriors (неподалеку от Gludin на юг) * 3 Ratman warriors (около Gludin) * 3 Vuku Orc Fighters (к северу от Gludin)",
+"10. Несите теперь уже полную сумку Khavatari Toruku: получите Свиток Железной Воли (Iron Will Scroll) и письмо.",
+"11. Отнесите эти предметы префекту (Prefect Kasman), и он вам даст тотем (Khavatari Totem).",
+"12. Поговорите с главным префектом (High Prefect Osborn) и выберите в ответах 2,2 .Все, вы стали монахом (MONK). (с) LineageII.ru & ILLusory"
+],
+"reward": ""
+},
+"416": {
+"name": "Path to an Orc Shaman",
+"url": "https://l2db.ru/quests/416",
+"steps": [
+"1. Начать выполнять квест вы можете и на 19 уровне, но пока не станете 20 ур., главный префект (High Perfect Osborn) не позволит выполнить последний шаг. Пророк (Seer Umos) является вашим тренером.",
+"2. Квест вам выдает Tataru Zu Hestui (находится посередине города орков). Он попросит вас добыть медвежий пояс (Kasha Bear Pelt), оболочку паука (Kasha Blade Spider Husk) и огненное яйцо саламандры (Scarlet Salamander’s Fire Egg).",
+"3. Пауков и медведей (Kasha Blade Spiders и Kasha Bears) можно найти в больших количествах около замерзших водопадов, и еще к югу от пещеры(The Cave of Trials); алых саламандр (Scarlet Salamanders) вы найдете в Dungeon of Pain (Орочье подземелье).",
+"4. Принесите эти предметы Tataru Zu Hestui, который отправит вас на разговор с духом тотема (Hestui Totem Spirit). Чтобы найти его, необходимо идти на юг по пути, соединяющему город орков и храм орков(-49542 / -109564). Примерно на полпути между городом и храмом, поверните на юг. Дух стоит перед большим нагромождением камней. Дух тотема велит вам вернуться к Tataru Zu Hestui, который выдаст вам рекомендательное письмо для пророка Umos, находящегося в Глудине. Ему нужны 3 образца крови гризли (Grizzly Blood).",
+"5. Медведи гризли обитают в больших количествах с краю дороги около орочьих бараков (к северу от Gludin). Как только добудете 3 образца крови, возвращайтесь к Seer Umos.",
+"6. Umos отправит вас на поиски другого духа Duda-mara Totem Spirit [-86;136], находящегося в районе фермы, что сразу за стенами Gludin, немного в стороне от дороги к деревне темных эльфов.",
+"7. Дух попросит убить другого духа, живущего в качестве паразита в ядовитом пауке (Arachnid Tracker) и Trimden. Этих пауков можно найти около Gludin. Так же они есть и в том месте, где вы охотились на гризли (около орочьих бараков).",
+"8. Как только вы убьете Arachnid TrackerиTrimden, вы получите Durka Spirit – того самого паразита. Вам нужно собрать их штук 7-9, тогда появится их босс Durka Spirit Boss. Убейте его. По возвращении Duda-mara Totem Spirit даст вам кровь (Totem Spirit Blood).",
+"9. Отнесите кровь пророку Seer Umos. Он даст вам маску. Обратитесь к High Perfect Osborn (он стоит совсем рядом). Вот вы и стали шаманом. (с) LineageII.ru & Dilp"
+],
+"reward": ""
+},
+"417": {
+"name": "Path to become a Scavenger",
+"url": "https://l2db.ru/quests/417",
+"steps": [
+"1. Поговорите с Collector Pippi в Collector Building, которое находится на северо-западе Деревни Гномов. Она даст вам Pippi's Letter of Recommendation.",
+"2. Отнесите Pippi's Letter of Recommendation Trader Mion в Magic Shop на юге деревни. Она даст вам одну из трёх посылок, которые вы должны выполнить.",
+"3. Повторите пункт №2 5-20+ раз. Со временем она вам даст Mion's Letter. 4.Поговорите с Master Toma, чтобы получить Bear Picture. Он находится в одной из трёх локаций (координаты): 154K, -220K (маленький остров на северном побережье); 179k, -184k (северный выход из Mithril Mines) и 152k, -175k (дно спиралевидных звёзды внутри северного выхода из Coal mines). Он телепортиться между этими локациями достаточно часто, поэтому вам надо будет постараться поймать его.",
+"5. Охотьтесь на Hunter Bear в одиночку возле точки телепортации на северо-восточном побережье. Через каждые 20-30 убийств, будет появляться Honey Bear. Квестовый лут с него будет Honey Jar. Вам надо повторить всю процедуру столько раз, пока у вас не будет 5 Honey Jar.",
+"6. Найдите Master Toma (пункт №4) и отдайте ему Honey Jar. Он даст вам Tarantula Picture.",
+"7. Охотьтесь на Hunter Tarantula и на Plunder Tarantula до тех пор, пока не соберёте 20 Bead.",
+"8. Как вы наверное догадались, то вам опять надо найти Master Toma, чтобы отдать ему Beads. : Он даст Bead Parcel и отправит с заданием в Gludin.",
+"9. Поговорите с Warehouse Keeper Raut в Gludin. Он заберёт Bead Parcel и даст вам Rout's Teleport Scroll.",
+"10. Отнесите Rout's Teleport Scroll к Torai к западной границе Dragon Valley (координаты - 71k, 125k). Он даст вам Succubus Undies. Будьте ОЧЕНЬ осторожным, т.к. любой моб в этой зоне убьёт вас с нескольких ударов.",
+"11. Вернитесь к Warehouse Keeper Raut в Gludin. Он заберёт Succubus Undies и даст вам Ring Of Raven.",
+"12. Когда вы достигнете 20 уровня, поговорите с Warehouse Chief Moke в Gludin, чтобы стать Scavenger."
+],
+"reward": ""
+},
+"418": {
+"name": "Path to an Artisan",
+"url": "https://l2db.ru/quests/418",
+"steps": [
+"1. Поговорите с Blacksmith Silvera. Он даст вам Silvery's Ring.",
+"2. Охотьтесь на Boogle Ratman, чтобы собрать 10 Boogle Ratman Tooth и на Boogle Ratmen Leader, чтобы получить 2 Boogle Ratman Leader's Big Tooth. Вы можете найти их в Dwarven Mines (скорее всего в Mithril Mine).",
+"3. Отдайте Boogle Ratman Tooth и Boogle Ratman Leader's Big Tooth Blacksmith Silvera. Она даст вам 1st Pass Certificate.",
+"4. Воспользуйтесь Gatekeeper'ом, который находится на юге деревни, чтобы телепортнуться в Gludin.",
+"5. Поговорите с Blacksmith Kluto в кузне на юго-западе города. Он даст вам Kluto's Letter.",
+"6. Идите в Gludio и поговорите с Blacksmith Pinter в кузне, которая находится около западного выхода из города. Он возьмёт Kluto's Letter и даст вам Footprint Of Thief.",
+"7. Охотьтесь на Vuku Orc Fighters до тех пор, пока не добудете Stolen Secret Box.",
+"8. Отдайте Stolen Secret Box и Footprint Of Thief Blacksmith Pinter. Он даст вам Secret Box и .",
+"9. Вернитесь в Gludin и отдайте Secret Box, 1st Pass Certificate и Blacksmith Kluto. Будьте уверены, что вы не скажете ему как вы на самом деле добыли их или то, что у Pinter будут проблемы. Он даст вам Final Pass Certificate.",
+"10. Когда вы достигнете 20 уровня, Поговорите с Head Bracksmith Tapoy, чтобы стать Artisan"
+],
+"reward": ""
+},
+"419": {
+"name": "Get a Pet",
+"url": "https://l2db.ru/quests/419",
+"steps": [
+"1. Поговорите с Pet Manager Martin в здании к юго-западу от северных ворот Gludin Village. Он даст Вам Animal Slayer's List, в котором будет указано, на кого Вам предстоит охотиться и что необохдимо принести в доказательство.",
+"2. Возвращайтесь в свой родной город (место, откуда Вы начали) и охотьтесь на указанных монстров, пока не наберете 50 доказательств (клыки, когти и т.п.).",
+"3. Возвращайтесь в Gludin Village и отдайте доказательства Pet Manager Martin. Он даст Вам Animal Lover's List, с указанием, кого надо посетить, чтобы узнать побольше об образе жизни волков.",
+"4. Навестите Gatekeeper Bella в Gludio Castle Town, Guard Metty у южных ворот Dion Castle Town и Jeweler Ellie в магазине магии в Giran Castle Town.",
+"5. Возвращайтесь в Gludin Village и поговорите с Pet Manager Martin. Вам предстоит пройти тест на знание жизни волков. Ниже приведет список вопросов и правильных ответов.",
+"6. Чтобы Ваш волк быстрее набирал опыт, нужно, чтобы он наносил как можно больше урона врагу. Дайте ему ударить врага как можно больше раз. В: The pet shall disappear forever if you can\"t resurrect it within a certain amount of time. What is the maximum amount of time to resurrect a pet? О: 20 minutes. В: The owner can use its pet for many different purposes. Which one of the following is NOT the purpose of a pet use? О: Send someone to buy items from the village. В: Which one among the following does a wolf NOT eat? О: No response В: Normally, how would a wolf\"s tail be positioned? О: Tail is always hanging. В: The biological classification of the wolf is \"meat-eating mammal of a dog\"s fami",
+"7. Чтобы накормить животное, Вам надо покупать ему еду и использовать ее двойным кликом.",
+"8. Если Вы не Cleric, то обязательно покупайте Scroll of Resurrection, так как если Вашего питомца убьют, то у Вас есть всего 20 минут, чтобы воскресить его! (с) LineageII.ru & Warriors"
+],
+"reward": ""
+},
+"420": {
+"name": "Little Wing",
+"url": "https://l2db.ru/quests/420",
+"steps": [
+"1. Поговорите с Pet Manager Cooper. Он отправит вас к Wiseman Cronos (Hunter's Village).",
+"2. Wiseman Cronos попросит сделать Fairy Stone, и даст вам список необходимого. 3.a Для Fairy Stone вы должны собрать 10 Coal, 10 Charcoal, 1 Gemstone D, 3 Silver Nugget, и 10 Toad Lord Skins. Идите в болота Cruma Swamp и убивайте Toad для получения Toad Lord Skins. 3.b Для Deluxe Fairy Stone вы должны собрать 10 Coal, 10 Charcoal, >, 1 Gemstone C, 5 Silver Nugget, 1 Stone of Purity и 20 Toad Lord Skins. Идите в болота Cruma Swamp и убивайте Toad для получения Toad Lord Skins. (За Deluxe Fairy Stone к концу квеста случайным образом могут дать еду для дракона, могут дать броню для дракона или могут ничего не дать.)",
+"4. Идите в Dion и поговорите с Maria.",
+"5. Идите в Enchanted Valley. Вы должны найти Fairy mymyu. Она вам даст задание собрать яйца, которые были украдены (яйца нужно собрать для любого из 5ти Драконов). Она также даст вам Fairy Dust и Квест итем Monk's Hood (они нужны для разговора с одним из драконов).",
+"6. Идите прямо на запад Oren Castle и восходите на гору. Вы должны найти Drake Kalibran., он отправит вас убивать Road Scavenger по всему Death Pass, пока не соберёте 20 Egg of Drake Kalibran (яиц). Как только наберёте, возвращайтесь к Drake Kalibran. 6b. Drake Exarion в горах немного северо-западнее Oren Castle. Он отправит вас убивать Leto Lizardman Warrior, пока не наберёте 20 Egg of Drake Exarion. Как только наберёте, возвращайтесь к Drake Exarion. 6c. Wyvern Suzet находится между Partisan Hideaway и Death Pass. Она почти на \"y\" слова \"Hideaway\" на игровой карте. Он отправит вас убивать Breka Orc Overlord чуть севернее Giran. После того, как наберёте 20 яиц, возвращайтесь к Wyvern Suzet.",
+"7. Вернитесь к Fairy mymyu. Она даст вам flute для вызова (случайным образом Star Hatchling, Twilight Hatchling или Wind Hatchling) Hatchling (птенца). Примечания: Star Hatchling – Слабая атака, хорошая защита. Имеет скилл Hate (ненависти). Потребляет много еды. Wind Hatchling – Средняя защита, сильная атака. Имеет скилл сильной атаки. Потребляет среднее количество еды. Twilight Hatchling – Слабая защита, слабая атака. Потребляет минимальное количество еды."
+],
+"reward": ""
+},
+"501": {
+"name": "Proof of Clan Alliance",
+"url": "https://l2db.ru/quests/501",
+"steps": [
+"1. Квест берется лидером у Sir Cristof Rodemai c в Гиране (гильдия людей-войнов) лидером клана.",
+"2. Лидер с тремя лучшими нюкерами/ДД и одним/двумя клериком отправляется к Witch Kalis",
+"3. После разговора лидера с ведьмой, трое гильдийцев должны принести клятву верности лидеру: каждый из них кликает на статую, при этом есть 50% вероятность, что при клике наступит смерть присягающего. Взамен они получают Mark of Loyalty, которые нужно отдать лидеру.",
+"4. Трое избранных, со своими группами, отправляются на поиски четырех компонентов для противоядия: а) первая группа с избраным идет убивать Vanor Silenos Shaman б) вторая группа с избраным идет убивать Harit Lizardman Shaman в) третья группа идет убивать Oеl Mahum Witch Doctor",
+"5. Когда все три группы приходят в локацию где обитают данные мобы, лидер говорит с Witch Kalis. Она накладывает пойзон (наносит по 50 урона в еденицу времени, не в секунду) и лидер не может двигаться. Клерики лечать лидера любой ценой. Избранные же начинают охоту за компонентами к противоядию с помощью своей группы (последний удар обязательно должен нанести присягавший). Шанс выпадения компонента небольшой, поэтому убивать нужно быстро и много. Первый кто из избраных выбьет компонет сразу-же(!!!) сообщает об этом лидеру.",
+"6. После того, как три компонента собраны, все три группы собираются у Witch Atrea",
+"7. С ней начинает говорить присягнувший, который первым (!!!) выбил компонент. Ведьма сразу суммонит 16 сундуков, и в течении минуты все три группы должны их уничтожать, пока не найдут 4 сундука, которые при смерти кричат \"BINGO\". Если гильдийцы не успевают это сделать, то повторить тест обойдется в 10.000а. Бить сундуки может кто угодно, даже не член гильдии. По опыту замечено - нужные сундуки имеют раз в 6 больше ХП.",
+"8. Когда 4 кричащих сундука найдены, избраный снова говорит с ведьмой и она дает 4-й компонент для противоядия.",
+"9. Избраные в кратчайшие сроки должны доставить все 4 компонента своему лидеру у Witch Kalis около Ивори. Лидер отдает их ведьме, взамен получая Voucher of Faith и противоядие (сразу нужно выпить). Внимание: В рюкзаке у лидера должно быть свободное место, в том числе и для квестовых предметов!",
+"10. Теперь лидеру остается отнести Voucher of Faith в Гиран Sir Cristof Rodemai, и он даст Proof of Alliance. (Для получения Proof of Alliance у лидера должно быть 1'400'000 SP). (с) LineageII.ru & Dilp"
+],
+"reward": ""
+}
+}
+}

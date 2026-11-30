@@ -1,0 +1,2140 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * Bot hunting: zone by level, the way there (road / gatekeeper), hunting spots, monsters of a fitting level, autoplay.
+ * Spoil / sweep, newbie buffs and level-ups are reflexes in AiReflex.
+ * Part of the bot body (core calls allowed, like AiBot / AiMove / AiSocial).
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.l2jmobius.commons.util.Rnd;
+import org.l2jmobius.gameserver.ai.Intention;
+import org.l2jmobius.gameserver.entity.Location;
+import org.l2jmobius.gameserver.entity.World;
+import org.l2jmobius.gameserver.entity.WorldObject;
+import org.l2jmobius.gameserver.entity.actor.Attackable;
+import org.l2jmobius.gameserver.entity.actor.Creature;
+import org.l2jmobius.gameserver.entity.actor.Npc;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.holders.player.AutoPlaySettingsHolder;
+import org.l2jmobius.gameserver.entity.actor.holders.player.AutoUseSettingsHolder;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
+import org.l2jmobius.gameserver.entity.zone.ZoneId;
+import org.l2jmobius.gameserver.geoengine.GeoEngine;
+import org.l2jmobius.gameserver.taskmanagers.AutoPlayTaskManager;
+import org.l2jmobius.gameserver.taskmanagers.AutoUseTaskManager;
+
+/**
+ * HUNT mode of one bot (called by AiGoals every tick):
+ * <ol>
+ * <li>keep a hunting zone that fits the level (AiRoutes + kb/hunting_zones.json + kb/routes.json), or the spot set by
+ * "hunt here"; zones the bot could not walk to are avoided for {@value #BAD_ZONE_MS} ms;</li>
+ * <li>"in the zone" = near one of its spots (where its monsters really spawn, R1), not inside its circle;</li>
+ * <li>outside: the cheapest way (AiRoutes.bestWay) - walk the road to the best spot, or walk to a gatekeeper and pay his
+ * teleport; level 8-25 bots first take the Newbie Guide's buffs in their village; fight back only if attacked on the way;</li>
+ * <li>inside: the bot picks monsters of a fitting level itself ({@value #GREY_LEVELS} levels below to
+ * {@value #SEEK_MAX_LEVEL_ABOVE} above, those with a spoil list first; lower ones only when they attack), the built-in
+ * autoplay fights and loots; an empty spot sends the bot to the next spot of the zone;</li>
+ * <li>spoil like a spoiler (AiReflex, started and stopped with the autoplay): Spoil first on a new target, Sweeper after.</li>
+ * </ol>
+ */
+final class AiHunt
+{
+	private static final Logger LOGGER = Logger.getLogger(AiHunt.class.getName());
+	private static final int TARGET_MODE_MONSTERS = 1; // AutoPlayTaskManager.isTargetModeValid: 1 = monsters (not raids).
+	/** AutoPlayTaskManager.isMageCaster(): a player WITHOUT auto action 2 is treated as a mage and never melee-attacks. */
+	private static final int AUTO_ATTACK_ACTION = 2;
+	private static final int SEEK_IDLE_TICKS = 2; // ~6 s without a target -> go look for monsters.
+	private static final int SEEK_RANGE = 4000;
+	/** R4-fix2: was 4 - 30.10 log: Ulion Lv20 with a no-grade weapon died 13 times to Lv22-23 quest monsters. */
+	private static final int SEEK_MAX_LEVEL_ABOVE = 2;
+	/** Monsters this many levels below the bot give almost no exp: not chosen as targets (unless they attack). */
+	private static final int GREY_LEVELS = 5;
+	private static final int ENGAGE_RANGE = 900;
+	private static final long BAD_ZONE_MS = 15 * 60_000;
+	/** Next to the gatekeeper (talk distance) and how far to look for him around his town node. */
+	/** After a failed gatekeeper attempt (no way to him, could not pay) the bot walks for this long. */
+	private static final long NO_GK_MS = 10 * 60_000;
+	/** The core can report one death twice (seen in debug.log): deaths closer than this count once. */
+	private static final long SAME_DEATH_MS = 3000;
+	/** A spoilable monster counts as this much closer when choosing targets. */
+	private static final int SPOIL_TARGET_BONUS = 400;
+	/** R3: a monster the current quest needs counts this much closer, and may be this many levels higher than usual. */
+	private static final int QUEST_TARGET_BONUS = 2500;
+	private static final int QUEST_LEVEL_ABOVE = 1;
+	/**
+	 * Inside a zone but no monster to hunt for this long = the zone is empty for this bot (all far below a cliff, behind
+	 * town walls...): it is avoided like an unreachable one. 29.10 log: Valar / Serra stood 11 min in Orc Town, "inside"
+	 * the 6553-radius zone #21 whose monsters were unreachable.
+	 */
+	private static final long EMPTY_ZONE_MS = 90_000;
+	/** Ticks the core reports "moving" while the bot stands still before the move order is dropped (Zarard: 14 min). */
+	private static final int FROZEN_TICKS = 3;
+	/** Casters without MP sit down like players and stand up at {@value #REST_UNTIL_MP}% MP. */
+	private static final double REST_BELOW_MP = 0.25; // R4-fix2: was 0.12 (casters ran dry in the middle of a fight).
+	private static final double REST_UNTIL_MP = 0.7;
+	/** R4-fix P3: rest like a player - before the road and after a revive up to 80% HP (MP for casters), in the field below 40% HP. */
+	private static final double ROAD_REST_UNTIL = 0.8;
+	private static final double FIELD_REST_BELOW_HP = 0.55; // R4-fix2: was 0.4 - the next monster at 40% HP killed the bot.
+	/** The lesson "rest more" (AiPersona lever "rest") raises both thresholds. */
+	private static final double LESSON_REST_UNTIL = 0.9;
+	private static final double LESSON_FIELD_REST_BELOW_HP = 0.7;
+	/** Core 17.11 (user quiz): a party without a healer - aggressive zones count this many levels worse, above this share re-chosen. */
+	private static final double NO_HEALER_AGGRO_LEVELS = 6;
+	private static final double NO_HEALER_MAX_AGGRO = 0.5;
+	private final Set<Integer> _noHealerZoneTried = java.util.concurrent.ConcurrentHashMap.newKeySet();
+	/** Core 17.11: a bot leader waits for its members within this range (a resting member sits next to it). */
+	private static final int PARTY_WAIT_RANGE = 1500;
+	/** Core 17.11: a leader waiting for its party gives up after this long (a member that does not regen - bugged, poisoned). */
+	private static final long PARTY_WAIT_MS = 3 * 60_000L;
+	/** R4-fix P3: a monster with this many others around it (within {@value #CROWD_RANGE}) counts as {@value #CROWD_PENALTY} farther. */
+	private static final int CROWD_RANGE = 350;
+	private static final int CROWD_PENALTY = 900;
+	/** R4-fix P3: loot of own kills and on the road within this range is picked up (the autoplay only takes 200). */
+	private static final int LOOT_RANGE = 500;
+	/** R4-fix (lesson "do not go there"): the zone is avoided this long. */
+	private static final long LESSON_AVOID_MS = 3 * 60 * 60_000L;
+	/**
+	 * R4-fix2 (30.10 second run: 119 deaths of 19 bots in 40 min): a bot about to die runs away like a player - below
+	 * {@value #PANIC_HP} of HP with a monster on it, or below {@value #PANIC_HP_PACK} with {@value #PANIC_PACK}+ monsters on it.
+	 */
+	private static final double PANIC_HP = 0.3;
+	private static final double PANIC_HP_PACK = 0.5; // Ulion: 42% with two monsters on him, dead 3 s later (one hunt tick).
+	private static final int PANIC_PACK = 2;
+	/** R4-fix2b (user): run first, until the monsters give up ({@value #FLEE_MS} ms at most), then Scroll of Escape or /unstuck. */
+	private static final long FLEE_MS = 15_000;
+	private static final int FLEE_DISTANCE = 1800;
+	/** Still chased and this low - no more running: escape at once. */
+	private static final double FLEE_CRITICAL_HP = 0.12;
+	/** Monsters that target the bot this close count as chasing / attacking it (a pack running after it on the road). */
+	static final int CHASE_RANGE = 1200;
+	/** R4-fix2: deaths (and escapes) of the bot anywhere within this window (for "часто умираю" in the chat state). */
+	private static final long CAREFUL_WINDOW_MS = 20 * 60_000;
+	/** R4-fix2b: AiCoach marks: died without potions/shots, undergeared - for this long a town trip about it is urgent. */
+	private static final long SUPPLY_DEATH_MS = 30 * 60_000;
+	/** R4-fix2b: pull one at a time - no monster with another aggressive one this close (unless it already fights the bot). */
+	private static final int PULL_ONE_RANGE = 600;
+	/** R4-fix2: a quest place farther than this, with no affordable gatekeeper, is not walked to (Belvin swam 90 000 under the elven town). */
+	private static final int FAR_QUEST_WALK = 25_000;
+
+	private final AiBot _bot;
+	private final AiReflex _reflex;
+	private volatile AiData.Zone _zone; // Chosen by AiBrain for the current level.
+	private volatile AiData.Zone _manualZone; // Set by "hunt here" / recall / no reachable zone.
+	/** Core 17.11c: revenge - the place of the lost fight is the hunting place until then (0: none). */
+	private volatile long _revengeUntil;
+	private volatile boolean _manualByPlayer; // The manual spot was asked for by a player (kept even when empty, the bot says so).
+	private long _lastPrey; // Last time a fitting monster was seen / fought in the current zone.
+	private boolean _emptyReported;
+	private int _frozenTicks;
+	private int _frozenX;
+	private int _frozenY;
+	private boolean _resting;
+	private boolean _roadRest; // The current rest is the one before the road (up to 80% HP/MP).
+	private final Map<Integer, Long> _badZones = new ConcurrentHashMap<>();
+	private int _blockedZones;
+	private int _idleTicks;
+	private int[] _spot; // Spot of the current zone the bot walks to / hunts at.
+	private final Set<Integer> _failedSpots = new HashSet<>(); // Spot indexes of the current zone: unreachable or empty.
+
+	private boolean _inZone;
+	// R3 quests (AiQuest): a hunting place of quest monsters, or only a place to travel to (an NPC far away).
+	private volatile AiData.Zone _questZone;
+	private volatile Set<Integer> _questMobs = Set.of();
+	private volatile boolean _questTravelOnly;
+	private volatile boolean _questBlocked; // The quest place cannot be reached / has nothing to hunt.
+	private long _lastDeath;
+	private long _noGkUntil;
+	/** R5-W: the journey line in the debug log at most every 30 s. */
+	private long _journeyLogged;
+	/** R4-fix2: times of the recent deaths and panic escapes (any place). */
+	private final java.util.ArrayDeque<Long> _recentDeaths = new java.util.ArrayDeque<>();
+	/** R4-fix2: AiCoach gave the quest place up after repeated deaths - the quest engine drops the quest. */
+	private volatile boolean _questDeadly;
+	/** R4-fix2b: running away from monsters (until then), the point it runs to. */
+	private volatile long _fleeUntil;
+	private long _questWaitLogged;
+	private int[] _fleeTo;
+	/** R4-fix2b: fixes set by AiCoach after an analysed death (until these times). */
+	private volatile long _pullOneUntil;
+	private volatile long _levelCapUntil;
+	private volatile long _retreatUntil;
+	private volatile long _supplyDeathAt;
+	private volatile long _gearDeathAt;
+	/** R4-fix2: why the quest place is blocked (for the quest engine's words and the bot's "need help"). */
+	private volatile String _questBlockReason = "";
+	/** R4-fix3: the gatekeeper fee that would take the bot to the blocked quest place (0 = none / unknown). */
+	private volatile int _questBlockFee;
+	/** R4-fix3: the quest place was not found once - the bot tries again from the nearest town (until then) before asking for help. */
+	private volatile long _viaTownUntil;
+	private int _questRetries;
+	private boolean _viaTownUnstuck;
+	private static final long VIA_TOWN_MS = 8 * 60_000L;
+	/**
+	 * N1 (31.10 night log: 9 of 19 bots ended the night on an empty "fallback" spot): no zone has a way from where the bot stands
+	 * (a hole in the road graph - the south of Gludio, west Giran, outside Gludin) - it walks to the nearest town (Scroll of Escape
+	 * if far, /unstuck if there is no way) and chooses again from there, where the roads are. Until then, or 0.
+	 */
+	private volatile long _townReplanUntil;
+	private boolean _townReplanUnstuck;
+	private String _townReplanWhy = "";
+	private static final long TOWN_REPLAN_MS = 10 * 60_000L;
+	/** N1: a fallback spot (not a player's "hunt here") is kept at most this long, then the bot re-plans from town. */
+	private long _fallbackSince;
+	private static final long FALLBACK_MAX_MS = 8 * 60_000L;
+	/** N1: within this of a town's gatekeeper the bot is "in town" (the zone choice from here sees the roads). */
+	private static final int TOWN_NEAR = 2500;
+
+	AiHunt(AiBot bot)
+	{
+		_bot = bot;
+		_reflex = new AiReflex(bot);
+	}
+
+	private boolean dbg()
+	{
+		return AiDebugLog.on(_bot.getName());
+	}
+
+	private void dbg(String category, String message)
+	{
+		AiDebugLog.log(_bot.getName(), category, message);
+	}
+
+	AiData.Zone currentZone()
+	{
+		return _manualZone != null ? _manualZone : _questZone != null ? _questZone : _zone;
+	}
+
+	/** Core 07.11b: zone id -> other bots hunting there now (party mates hunt together and are not counted), for AiRoutes.chooseZone. */
+	private Map<Integer, Integer> crowd(Player player)
+	{
+		final Map<Integer, Integer> crowd = new java.util.HashMap<>();
+		for (AiBot other : AiBotManager.getInstance().getBots())
+		{
+			final Player op = other == _bot ? null : other.getPlayer();
+			if ((op == null) || (player.isInParty() && (op.getParty() == player.getParty())))
+			{
+				continue;
+			}
+			final AiData.Zone z = other.getHunt().currentZone();
+			if (z != null)
+			{
+				crowd.merge(z.id(), 1, Integer::sum);
+			}
+		}
+		return crowd;
+	}
+
+	/**
+	 * R3: the quest engine's place. {@code mobs} = monsters to prefer (quest items / kills); {@code travelOnly} = just get there
+	 * (gatekeeper or road, like to a hunting zone) - the engine walks the last steps to its NPC itself. A player's "hunt here"
+	 * stays first. {@code null} clears it.
+	 */
+	void setQuestTarget(AiData.Zone zone, Set<Integer> mobs, boolean travelOnly)
+	{
+		final AiData.Zone old = _questZone;
+		if ((zone == null) && (old == null))
+		{
+			// N1 (31.10 night log): the quest engine clears the place about once a minute even when there is none. That reset the
+			// hunt's spot, failed spots and "in zone" every minute, so an empty fallback spot never timed out (Belvin, Perka: 15 h)
+			// and a bot in a pit never gave its zone up (Ulion, Alex: the same 2 spots tried 1 200 times). Nothing to clear here.
+			_questMobs = Set.of();
+			_questTravelOnly = false;
+			return;
+		}
+		// R4-fix3: the quest engine makes a new Zone object every tick - the same place (id) keeps its spots, failures and retries.
+		if ((zone == null) || (old == null) || (zone.id() != old.id()))
+		{
+			_spot = null;
+			_failedSpots.clear();
+			_inZone = false;
+			_questBlocked = false;
+			_questDeadly = false;
+			_questBlockReason = "";
+			_questBlockFee = 0;
+			_questRetries = 0;
+			_viaTownUntil = 0;
+			if (dbg())
+			{
+				dbg("QUEST", zone == null ? "quest place cleared" : "quest place " + zone.name() + " (" + zone.spots().length + " spot(s), " + (travelOnly ? "travel only" : "hunt " + mobs) + ")");
+			}
+		}
+		_questZone = zone;
+		_questMobs = mobs == null ? Set.of() : mobs;
+		_questTravelOnly = travelOnly;
+	}
+
+	/** @return {@code true} if the quest place could not be reached or had nothing to hunt (the engine gives the step up) */
+	boolean isQuestBlocked()
+	{
+		return _questBlocked;
+	}
+
+	/** R4-fix2: @return {@code true} if AiCoach gave the quest place up after repeated deaths (the quest engine drops the quest) */
+	boolean isQuestDeadly()
+	{
+		return _questDeadly;
+	}
+
+	/** R4-fix2: why the quest place is blocked, in words ("" = unknown). */
+	String questBlockReason()
+	{
+		return _questBlockReason;
+	}
+
+	/** R4-fix3: gatekeeper fee to the blocked quest place (0 = no teleport there / not about money). */
+	int questBlockFee()
+	{
+		return _questBlockFee;
+	}
+
+	/** R4-fix2: deaths and panic escapes within the last {@value #CAREFUL_WINDOW_MS} ms. */
+	synchronized int recentDeaths()
+	{
+		final long now = System.currentTimeMillis();
+		while (!_recentDeaths.isEmpty() && ((now - _recentDeaths.peekFirst()) > CAREFUL_WINDOW_MS))
+		{
+			_recentDeaths.pollFirst();
+		}
+		return _recentDeaths.size();
+	}
+
+	/** R4-fix2b: AiCoach sent the bot to weaker monsters for a while (to level up / earn for gear) - zones 2 levels lower. */
+	boolean isRetreating()
+	{
+		return System.currentTimeMillis() < _retreatUntil;
+	}
+
+	/** R4-fix2b: AiCoach fixes. */
+	void pullOne(long until)
+	{
+		_pullOneUntil = Math.max(_pullOneUntil, until);
+	}
+
+	void levelCap(long until)
+	{
+		_levelCapUntil = Math.max(_levelCapUntil, until);
+	}
+
+	void retreat(long until)
+	{
+		_retreatUntil = Math.max(_retreatUntil, until);
+		_zone = null; // Choose again with the lower level.
+		_inZone = false;
+	}
+
+	void markSupplyDeath()
+	{
+		_supplyDeathAt = System.currentTimeMillis();
+	}
+
+	void markGearDeath()
+	{
+		_gearDeathAt = System.currentTimeMillis();
+	}
+
+	/** R4-fix2b (user): potions / shots are urgent only when the bot died without them lately - a well-dressed bot copes without. */
+	boolean diedWithoutSupplies()
+	{
+		return (System.currentTimeMillis() - _supplyDeathAt) < SUPPLY_DEATH_MS;
+	}
+
+	/** R4-fix2b: died undergeared lately - a gear trip is urgent. */
+	boolean diedUndergeared()
+	{
+		return (System.currentTimeMillis() - _gearDeathAt) < SUPPLY_DEATH_MS;
+	}
+
+	/** R4-fix2b: AiCoach gives a hunting place up for a while (a quest place: the quest is dropped and help asked for). */
+	void avoidPlace(int zoneId, long until, String reason)
+	{
+		final AiData.Zone quest = _questZone;
+		if ((quest != null) && (quest.id() == zoneId))
+		{
+			_questDeadly = true;
+			_questBlockReason = reason;
+			_inZone = false;
+			return;
+		}
+		_badZones.put(zoneId, until);
+		if ((_zone != null) && (_zone.id() == zoneId))
+		{
+			_zone = null;
+			_inZone = false;
+		}
+	}
+
+	/** @return {@code true} if the bot stands at the quest place (within a spot's range) */
+	boolean atQuestPlace(Player player)
+	{
+		final AiData.Zone zone = _questZone;
+		return (zone != null) && zone.near(player.getX(), player.getY(), AiRoutes.IN_SPOT);
+	}
+
+	boolean isInZone()
+	{
+		return _inZone;
+	}
+
+	/** Hunting zone will be chosen again (e.g. the craft wish list changed). */
+	void forgetZone()
+	{
+		_zone = null;
+	}
+
+	/**
+	 * Called by AiBot when the bot died (and by {@link #panic} when it runs away). R4-fix2b: the facts of the failure go to AiCoach
+	 * (the bot's own analysis, like a player thinking "why did I die"): potions and shots left, how many monsters, how much
+	 * stronger, missing gear, death penalty. AiCoach decides: fix the cause and try again; still failing - weaker monsters for a
+	 * while (level up, earn for gear); failing again - the place (a quest) is given up and help is asked for.
+	 */
+	void onDeath(Player player, String killer, int killerLevel, boolean escaped)
+	{
+		final long now = System.currentTimeMillis();
+		if (!escaped)
+		{
+			// Core 07.11 (07.11: Elos revived in Heine and at once read /unstuck "PANIC: monsters gave up" - the run from before the
+			// death was still on): dead is the end of the run.
+			_fleeUntil = 0;
+			_fleeTo = null;
+		}
+		if ((player == null) || ((now - _lastDeath) < SAME_DEATH_MS))
+		{
+			return;
+		}
+		_lastDeath = now;
+		synchronized (this)
+		{
+			_recentDeaths.addLast(now);
+		}
+		if ((killer == null) || (org.l2jmobius.gameserver.entity.World.getPlayer(killer) == null))
+		{
+			_bot.getGroup().onFailure(escaped); // Phase 2: 2 deaths / escapes in half an hour -> look for a party (PvP deaths do not count).
+		}
+		final AiData.Zone zone = currentZone();
+		final boolean inPlace = (zone != null) && !((zone == _manualZone) && _manualByPlayer) && !((zone == _questZone) && _questTravelOnly) && zone.near(player.getX(), player.getY(), AiRoutes.IN_SPOT + 1000);
+		final AiBrain.Profile profile = AiSocial.profile(player);
+		final int shot = AiBrain.shotFor(profile, AiSocial.weaponGrade(player));
+		final int potions = (int) (player.getInventory().getInventoryItemCount(1060, -1) + player.getInventory().getInventoryItemCount(1061, -1) + player.getInventory().getInventoryItemCount(1539, -1));
+		final int shots = (int) player.getInventory().getInventoryItemCount(shot, -1);
+		final boolean noWeapon = player.getInventory().getPaperdollItem(org.l2jmobius.gameserver.entity.itemcontainer.Inventory.PAPERDOLL_RHAND) == null;
+		final boolean noChest = player.getInventory().getPaperdollItem(org.l2jmobius.gameserver.entity.itemcontainer.Inventory.PAPERDOLL_CHEST) == null;
+		final boolean weaponLow = AiSocial.weaponGrade(player) < AiBrain.gradeForLevel(player.getLevel());
+		final int chasers = chasers(player);
+		// N1 (31.10: Jorka died ~135 times "on the road" to one Schuttgart zone through Lv 35-40 bandits, every death was "failure #1"):
+		// a death on the way counts for the place the bot was heading to - the ladder climbs and the destination is given up.
+		final boolean heading = !inPlace && (zone != null) && (zone.id() != -1) && !((zone == _manualZone) && _manualByPlayer);
+		final String place = inPlace ? zone.name() : heading ? "по дороге к " + zone.name() + " (у " + AiBot.pos(player) + ")" : "в дороге у " + AiBot.pos(player);
+		final int placeId = inPlace || heading ? zone.id() : Integer.MIN_VALUE;
+		final AiCoach.Report report = new AiCoach.Report(now, escaped, place, placeId, (inPlace || heading) && (zone == _questZone), player.getLevel(), killer, killerLevel, Math.max(1, chasers), potions, shots, noWeapon, noChest, weaponLow, player.getDeathPenaltyBuffLevel(), player.getAdena(), (int) player.getMaxHp());
+		_bot.getCoach().onFailure(report);
+	}
+
+	/** Monsters that target the bot within {@value #CHASE_RANGE} (attacking or running after it). */
+	static int chasers(Player player)
+	{
+		return World.getVisibleObjectsInRange(player, Monster.class, CHASE_RANGE, m -> AiBot.onMe(m, player)).size();
+	}
+
+	/** R4-fix2b: running away right now (AiBot keeps calling {@link #panic} until it is over). */
+	boolean isFleeing()
+	{
+		return _fleeUntil > 0;
+	}
+
+	/**
+	 * R4-fix2 / R4-fix2b (user: "сначала убежать от монстров, чтобы отстали, потом SoE, а если нет SoE - /unstuck"): a bot about to
+	 * die stops fighting and runs away from the monsters (a reachable point {@value #FLEE_DISTANCE} away from them); when they give
+	 * up (nobody targets it), or after {@value #FLEE_MS} ms, or below {@value #FLEE_CRITICAL_HP} of HP it reads a Scroll of Escape,
+	 * without one - /unstuck to the nearest town. Counts as a failure for AiCoach.
+	 * @return {@code true} while the bot runs / escapes (nothing else this tick)
+	 */
+	/** 06.11 (AiBot, a fight with a monster under AiCombat): would {@link #panic} run away now? */
+	boolean panicDue(Player player)
+	{
+		if (_fleeUntil > 0)
+		{
+			return true;
+		}
+		final int attackers = chasers(player);
+		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
+		return (attackers > 0) && ((hp < PANIC_HP) || ((attackers >= PANIC_PACK) && (hp < PANIC_HP_PACK)));
+	}
+
+	boolean panic(Player player)
+	{
+		if (_fleeUntil > 0)
+		{
+			return flee(player);
+		}
+		final int attackers = chasers(player);
+		if (attackers == 0)
+		{
+			return false;
+		}
+		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
+		if ((hp >= PANIC_HP) && ((attackers < PANIC_PACK) || (hp >= PANIC_HP_PACK)))
+		{
+			return false;
+		}
+		final WorldObject target = player.getTarget();
+		onDeath(player, target == null ? "?" : target.getName(), target instanceof Creature c ? c.getLevel() : 0, true);
+		stopHunting();
+		player.setTarget(null);
+		_bot.stand();
+		_fleeUntil = System.currentTimeMillis() + FLEE_MS;
+		_fleeTo = null;
+		if (dbg())
+		{
+			dbg("HUNT", "PANIC at " + AiBot.pos(player) + ": HP " + (int) player.getCurrentHp() + "/" + player.getMaxHp() + ", " + attackers + " monster(s) on me - RUNS AWAY first");
+		}
+		_bot.event("escape", "чуть не погиб (" + attackers + " мобов на мне, HP " + (int) (hp * 100) + "%) - убегаю");
+		return flee(player);
+	}
+
+	private boolean flee(Player player)
+	{
+		final long now = System.currentTimeMillis();
+		if (player.isInsideZone(org.l2jmobius.gameserver.entity.zone.ZoneId.PEACE))
+		{
+			_fleeUntil = 0; // Core 07.11: in town (revived, ran in) - safe, no SoE / unstuck needed.
+			_fleeTo = null;
+			return false;
+		}
+		final int chasers = chasers(player);
+		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
+		// Core 06.11b: SoE now takes 10 s of standing - while monsters still chase the bot it keeps running (up to 3 x FLEE_MS),
+		// the scroll is read once they gave up (or there is nowhere to run).
+		final boolean keepRunning = (chasers > 0) && ((now - (_fleeUntil - FLEE_MS)) < (3 * FLEE_MS));
+		if (keepRunning)
+		{
+			if ((_fleeTo == null) || !player.isMoving() || (Math.hypot(_fleeTo[0] - player.getX(), _fleeTo[1] - player.getY()) < 200))
+			{
+				_fleeTo = fleePoint(player);
+				_bot.getMove().reset();
+				if (dbg())
+				{
+					dbg("HUNT", "FLEE from " + chasers + " monster(s), HP " + (int) (hp * 100) + "% -> " + (_fleeTo == null ? "nowhere to run" : _fleeTo[0] + "," + _fleeTo[1] + "," + _fleeTo[2]));
+				}
+			}
+			if (_fleeTo != null)
+			{
+				_bot.getMove().go(_fleeTo[0], _fleeTo[1], _fleeTo[2], 100, "убегает от мобов");
+				return true;
+			}
+		}
+		_fleeUntil = 0;
+		_fleeTo = null;
+		if ((chasers == 0) && (player.getKarma() > 0))
+		{
+			// Core 16.11 (16.11 run: Dimeth with karma 494 - "monsters gave up" -> /unstuck -> a chaotic point outside the town -> no zone ->
+			// /unstuck, 130 times): a red name is not thrown out of its hunting place when the monsters gave up - it rests here.
+			if (dbg())
+			{
+				dbg("HUNT", "FLEE over (monsters gave up), karma " + player.getKarma() + " - rests here, no SoE / unstuck with a red name");
+			}
+			return false;
+		}
+		final String why = chasers == 0 ? "monsters gave up" : hp < FLEE_CRITICAL_HP ? "HP " + (int) (hp * 100) + "%, still chased" : "still chased after " + (FLEE_MS / 1000) + " s";
+		final boolean soe = _bot.useEscapeScroll("PANIC: " + why);
+		if (!soe)
+		{
+			_bot.teleportToTown("PANIC: " + why + ", no Scroll of Escape - /unstuck");
+			_bot.event("escape", "убежал(а) и ушёл в город через /unstuck (SoE не было)");
+		}
+		if (dbg())
+		{
+			dbg("HUNT", "ESCAPE after running (" + why + ") - " + (soe ? "Scroll of Escape" : "/unstuck (no SoE)"));
+		}
+		return true;
+	}
+
+	/** A reachable point {@value #FLEE_DISTANCE} away from the monsters chasing the bot (straight away first, then to the sides). */
+	private int[] fleePoint(Player player)
+	{
+		double cx = 0;
+		double cy = 0;
+		int n = 0;
+		for (Monster m : World.getVisibleObjectsInRange(player, Monster.class, CHASE_RANGE, m -> AiBot.onMe(m, player)))
+		{
+			cx += m.getX();
+			cy += m.getY();
+			n++;
+		}
+		double away = n == 0 ? Rnd.get(360) * (Math.PI / 180) : Math.atan2(player.getY() - (cy / n), player.getX() - (cx / n));
+		for (int turn : new int[]
+		{
+			0,
+			30,
+			-30,
+			60,
+			-60,
+			90,
+			-90
+		})
+		{
+			final double a = away + (turn * (Math.PI / 180));
+			final int x = player.getX() + (int) (Math.cos(a) * FLEE_DISTANCE);
+			final int y = player.getY() + (int) (Math.sin(a) * FLEE_DISTANCE);
+			final int z = GeoEngine.getInstance().getHeight(x, y, player.getZ());
+			if (_bot.getMove().canReach(x, y, z))
+			{
+				return new int[]
+				{
+					x,
+					y,
+					z
+				};
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * R4-fix2: a monster that attacks the bot (or runs after it, within {@value #CHASE_RANGE}) is fought first (30.10: bots let a
+	 * monster hit them while the autoplay took another one, or walked off to a quest monster - then 2-3 monsters killed them;
+	 * on the road a monster that aggroed while the bot ran past was ignored and the bot collected a train). The attacker with the
+	 * least HP is taken.
+	 * @return {@code true} if the target was changed to an attacker
+	 */
+	boolean focusAttacker(Player player)
+	{
+		if ((player.getTarget() instanceof Monster current) && AiBot.onMe(current, player))
+		{
+			petsAt(player, current); // Core 28.11: the pet fights it too.
+			return false; // Already fighting one that fights back.
+		}
+		Monster best = null;
+		final Creature pet = player.getSummon(); // Core 28.11 (user): a monster that hits the pet is killed too.
+		for (Monster m : World.getVisibleObjectsInRange(player, Monster.class, CHASE_RANGE, m -> AiBot.onMe(m, player) || ((pet != null) && !pet.isDead() && (AiBot.victimOf(m) == pet))))
+		{
+			if ((best == null) || ((m.getCurrentHp() / Math.max(1, m.getMaxHp())) < (best.getCurrentHp() / Math.max(1, best.getMaxHp()))))
+			{
+				best = m;
+			}
+		}
+		if (best == null)
+		{
+			return false;
+		}
+		final WorldObject was = player.getTarget();
+		player.setTarget(best);
+		petsAt(player, best); // Core 28.11
+		_bot.getMove().reset(); // Stop running on: turn round and fight it here, before more monsters join.
+		if (dbg())
+		{
+			dbg("COMBAT", "fights the attacker first: " + AiBot.describeObject(player, best) + " (was " + (was == null ? "none" : AiBot.describeObject(player, was)) + ")");
+		}
+		return true;
+	}
+
+	/**
+	 * Core 28.11 (user: "a monster hits them and they do not kill it, above all those with pets"): the summoner has no auto attack (the pet
+	 * fights) and the core's autoplay sends the pet only at a target it picked itself - so the pet and the servitors are sent at the monster
+	 * that fights the bot, unless they already fight it.
+	 */
+	private static void petsAt(Player player, Monster m)
+	{
+		if ((m == null) || m.isDead())
+		{
+			return;
+		}
+		final org.l2jmobius.gameserver.entity.actor.Summon s = player.getSummon(); // Interlude: one pet or servitor.
+		if ((s == null) || s.isDead() || ((s.getTarget() == m) && s.isInCombat()))
+		{
+			return;
+		}
+		s.setTarget(m);
+		s.getAI().setIntentionAttack(m);
+	}
+
+	/**
+	 * Respectful hunting: a monster that fights nobody, fights this bot, or fights a party mate of it. 06.11 22:09 (Iska): a melee
+	 * monster never sets its own target - who it fights is its AI's attack target ({@link AiBot#victimOf}).
+	 */
+	private static boolean freeOrMine(Monster m, Player player)
+	{
+		final Creature victim = AiBot.victimOf(m);
+		return (victim == null) || (victim == player) || (player.isInParty() && (victim instanceof Player tp) && player.getParty().containsPlayer(tp));
+	}
+
+	/** R4-fix2: a monster the bot already hit (HP below max) or that fights it is finished, never dropped for another one. */
+	private static boolean engaged(Player player, Monster m)
+	{
+		return AiBot.onMe(m, player) || (m.getCurrentHp() < m.getMaxHp());
+	}
+
+	/**
+	 * R4-fix2: how many levels above itself the bot looks for monsters: {@value #SEEK_MAX_LEVEL_ABOVE}, but 0 while it is weak -
+	 * a weapon below its grade, death penalty 2+, a caster without attack spells (an orc mystic below level 7 punches), or after
+	 * AiCoach found "too strong" / sent it to weaker monsters. Potions do not count (user: a well-dressed bot copes without).
+	 */
+	private int levelAbove(Player player)
+	{
+		final long now = System.currentTimeMillis();
+		final boolean weakWeapon = AiSocial.weaponGrade(player) < AiBrain.gradeForLevel(player.getLevel());
+		final boolean noSpells = AiSocial.profile(player).mage() && player.getAutoUseSettings().getAutoSkills().isEmpty() && !((AiTactics.role(player) == AiTactics.Role.SUMMONER) && player.hasServitor());
+		return weakWeapon || (now < _levelCapUntil) || isRetreating() || (player.getDeathPenaltyBuffLevel() >= 2) || noSpells ? 0 : SEEK_MAX_LEVEL_ABOVE;
+	}
+
+	/**
+	 * A spot of radius 1500 around the bot for its level.
+	 * @param byPlayer {@code true} for a player's "hunt here", {@code false} when no zone is reachable (fallback)
+	 */
+	void setSpotHere(Player player, boolean byPlayer)
+	{
+		final int level = player.getLevel();
+		_manualZone = new AiData.Zone(-1, "место рядом с " + AiBot.pos(player), player.getX(), player.getY(), player.getZ(), 1500, Math.max(1, level - 5), level + 5, level, 0, 0, "", null);
+		_manualByPlayer = byPlayer;
+		_fallbackSince = System.currentTimeMillis();
+		if (byPlayer)
+		{
+			_townReplanUntil = 0; // A player's "hunt here" wins over the re-plan.
+		}
+		_inZone = true;
+		_spot = _manualZone.spots()[0];
+		_lastPrey = System.currentTimeMillis();
+		_emptyReported = false;
+		if (dbg())
+		{
+			dbg("ZONE", "manual hunting spot set here (" + (byPlayer ? "asked by a player" : "fallback") + "): " + AiBot.pos(player) + " r1500 lvl " + Math.max(1, level - 5) + "-" + (level + 5));
+		}
+	}
+
+	// ---------------------------------------------------------------- autoplay on / off
+
+	/**
+	 * Enables the built-in autoplay + auto use: attack monsters (not raids) in short range, use known damage skills,
+	 * pick up drops, do not steal other players' mobs. In a party the autoplay assists the party leader (AssistLeader = True).
+	 */
+	void startHunting()
+	{
+		final Player player = _bot.getPlayer();
+		if ((player == null) || player.isDead())
+		{
+			return;
+		}
+		final AutoPlaySettingsHolder settings = player.getAutoPlaySettings();
+		settings.setNextTargetMode(TARGET_MODE_MONSTERS);
+		settings.setPickup(true);
+		settings.setShortRange(false); // Core 28.11 (user: "they run a few metres and hit a couple of monsters, the spot is full"): the long search range.
+		settings.setRespectfulHunting(true);
+
+		final AutoUseSettingsHolder use = player.getAutoUseSettings();
+		if ((AiTactics.role(player) == AiTactics.Role.SUMMONER) && player.hasServitor())
+		{
+			use.getAutoActions().remove(Integer.valueOf(AUTO_ATTACK_ACTION)); // Core 19.11 (user): the pet fights, the summoner stays back.
+		}
+		else if (!use.getAutoActions().contains(AUTO_ATTACK_ACTION))
+		{
+			use.getAutoActions().add(AUTO_ATTACK_ACTION);
+		}
+		AiReflex.refreshAutoSkills(player);
+		AiReflex.refreshAutoBuffs(player); // Core 06.11b: also drops heals put into auto buffs by older builds.
+
+		if (AiSiege.busy(_bot))
+		{
+			// Core 27.11d (user quiz 27.11 "the core's autoplay off in a siege"; the test 27.11: 710 starts in 14 min, it pulled the targets):
+			// the siege picks the targets - only the auto buffs, potions and shots work (the core uses the auto attack skills only while
+			// autoplaying). Only the bots on siege duty (AiSiege.assign: the registered clans' fighters); the duty ends with the siege -
+			// the next setHunting(true) of the bot's mode starts the autoplay again.
+			AutoUseTaskManager.getInstance().startAutoUseTask(player);
+			return;
+		}
+		AutoPlayTaskManager.getInstance().startAutoPlay(player);
+		AutoUseTaskManager.getInstance().startAutoUseTask(player);
+		_reflex.start();
+		if (dbg())
+		{
+			dbg("HUNT", "autoplay START at " + AiBot.pos(player) + ": auto skills " + AiBot.skillNames(player, use.getAutoSkills()) + ", auto buffs " + AiBot.skillNames(player, use.getAutoBuffs()) + ", actions " + use.getAutoActions() + ", soulshots " + player.getAutoSoulShot());
+		}
+	}
+
+	void stopHunting()
+	{
+		final Player player = _bot.getPlayer();
+		if (player != null)
+		{
+			if (dbg() && player.isAutoPlaying())
+			{
+				dbg("HUNT", "autoplay STOP at " + AiBot.pos(player) + " (mode " + _bot.getGoals().describe() + _bot.getGoals().debugTrip() + ")");
+			}
+			AutoPlayTaskManager.getInstance().stopAutoPlay(player);
+			AutoUseTaskManager.getInstance().stopAutoUseTask(player);
+		}
+		_reflex.stop();
+	}
+
+	void setHunting(boolean hunting)
+	{
+		final Player player = _bot.getPlayer();
+		if (player == null)
+		{
+			return;
+		}
+		if (hunting && !player.isAutoPlaying())
+		{
+			startHunting();
+		}
+		else if (!hunting && player.isAutoPlaying())
+		{
+			stopHunting();
+		}
+	}
+
+	// ---------------------------------------------------------------- HUNT tick
+
+	void tick()
+	{
+		try
+		{
+			final Player player = _bot.getPlayer();
+			if ((player == null) || player.isDead() || player.isTeleporting())
+			{
+				return;
+			}
+			if ((!player.isInParty() || _bot.getGroup().mayFlee()) && panic(player))
+			{
+				return; // R4-fix2: escaped to town with a Scroll of Escape.
+			}
+			// Autoplay's party assist leaves the AI in FOLLOW; after leaving the party the bot would follow forever.
+			if (!player.isInParty() && (player.getAI().getIntention() == Intention.FOLLOW))
+			{
+				player.getAI().setIntentionActive();
+			}
+			// In a party the autoplay assists the leader; no own zone logic (R4-fix U7: unless the party helps with the bot's quest).
+			// Phase 2: the leader of a party the bots made hunts with its own zone logic (the members assist it, AiGroup).
+			if (player.isInParty() && !_bot.getQuest().isPartyQuest() && !_bot.getGroup().leadsHunt())
+			{
+				if (dbg() && !player.isAutoPlaying())
+				{
+					dbg("HUNT", "in a party: autoplay assists the leader " + AiBot.describeObject(player, player.getParty().getLeader()));
+				}
+				setHunting(true);
+				_idleTicks = 0;
+				return;
+			}
+
+			if (_townReplanUntil > 0)
+			{
+				townReplan(player);
+				return; // N1: on the way to town to choose a zone from there.
+			}
+			final AiData.Zone zone = chooseZone(player);
+			if ((zone == null) && (_townReplanUntil > 0))
+			{
+				return; // N1: chooseZone just sent the bot to town.
+			}
+			if ((zone != null) && !zone.near(player.getX(), player.getY(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
+			{
+				travel(player, zone);
+				return;
+			}
+			if ((zone != null) && (zone == _questZone) && _questTravelOnly)
+			{
+				setHunting(_bot.isUnderAttack());
+				return; // Arrived: the quest engine walks to its NPC.
+			}
+			if (!_inZone && (zone != null))
+			{
+				if (dbg())
+				{
+					dbg("ZONE", "inside zone #" + zone.id() + " " + zone.name() + " at " + AiBot.pos(player) + " - hunting");
+				}
+				_bot.event("zone", "пришёл на место охоты: " + zone.name());
+				_lastPrey = System.currentTimeMillis();
+				_emptyReported = false;
+			}
+			_inZone = true;
+			_blockedZones = 0;
+			hunt(player, zone);
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiBot: hunt tick failed for " + _bot.getName(), e);
+			if (dbg())
+			{
+				dbg("SYS", "HUNT TICK EXCEPTION " + e);
+			}
+		}
+	}
+
+	/**
+	 * Core 07.11 (07.11 night: Lv 40-48 bots with No grade weapons hunted Lv 43-47 monsters and died ~6 times an hour, AiCoach cause
+	 * GEAR in 2 800 of 3 700 failures): levels the bot hunts below its own because its gear is behind its level - 5 per grade of the
+	 * weapon below the level's grade, 2 per grade of the body armor; at most 12. A new grade (20, 40, 52, 61, 76) counts from 3
+	 * levels later - the gear is bought on the next trip.
+	 */
+	static int gearLag(Player player)
+	{
+		final int expected = AiBrain.gradeForLevel(Math.max(1, player.getLevel() - 3)); // 3 levels of grace after a new grade opens.
+		final int weapon = AiSocial.weaponGrade(player);
+		final org.l2jmobius.gameserver.entity.item.instance.Item chest = player.getInventory().getPaperdollItem(org.l2jmobius.gameserver.entity.itemcontainer.Inventory.PAPERDOLL_CHEST);
+		final AiData.Gear cg = chest == null ? null : AiData.getGear(chest.getId());
+		final int armor = cg == null ? 0 : cg.grade();
+		return Math.min(12, (Math.max(0, expected - weapon) * 5) + (Math.max(0, expected - armor) * 2));
+	}
+
+	/** Spot nearest to the bot (where it hunts now). */
+	private static int[] nearestSpot(AiData.Zone zone, int x, int y)
+	{
+		int[] best = zone.spots()[0];
+		for (int[] s : zone.spots())
+		{
+			if (Math.hypot(s[0] - x, s[1] - y) < Math.hypot(best[0] - x, best[1] - y))
+			{
+				best = s;
+			}
+		}
+		return best;
+	}
+	
+	private static int spotIndex(AiData.Zone zone, int[] spot)
+	{
+		for (int i = 0; i < zone.spots().length; i++)
+		{
+			if (zone.spots()[i] == spot)
+			{
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	/** Core 19.11b: a Seven Signs dungeon outing - its zone is kept until this time (AiSigns takes the bot out). */
+	private volatile long _dungeonUntil;
+
+	/**
+	 * Core 19.11b (user 19.11: "one of their spots"): the bot was sent inside a necropolis / catacomb by its guide - it hunts that zone
+	 * until {@code until}; AiSigns takes it out (SoE, else /unstuck, in a quiet moment).
+	 */
+	void dungeonAt(AiData.Zone zone, long until)
+	{
+		_manualZone = zone;
+		_manualByPlayer = false;
+		_dungeonUntil = until;
+		_townReplanUntil = 0;
+		_badZones.remove(zone.id());
+		_zone = null;
+		_inZone = false;
+		_spot = null;
+		_lastPrey = System.currentTimeMillis();
+		_bot.getMove().reset();
+		if (dbg())
+		{
+			dbg("ZONE", "SEVEN SIGNS DUNGEON: hunts " + zone.name() + " (#" + zone.id() + ", lvl " + zone.lvlMin() + "-" + zone.lvlMax() + ") for " + ((until - System.currentTimeMillis()) / 60_000) + " min");
+		}
+	}
+
+	/** Core 19.11b: the end of a dungeon outing (the zones by level again). */
+	void leaveDungeon()
+	{
+		_dungeonUntil = 0;
+		_manualZone = null;
+		_zone = null;
+		_inZone = false;
+		_spot = null;
+	}
+
+	/** Core 19.11b: {@code 0}, or when the dungeon outing ends. */
+	long dungeonUntil()
+	{
+		return _dungeonUntil;
+	}
+
+	/**
+	 * Core 17.11c (user quiz): back to the place of a lost fight over it until {@code until} - its zone, or a spot zone there - the
+	 * winners are attacked on sight there (AiRival).
+	 */
+	void revengeAt(AiData.Zone zone, int x, int y, int z, long until)
+	{
+		final Player player = _bot.getPlayer();
+		final int level = player == null ? 1 : player.getLevel();
+		_manualZone = zone != null ? zone : new AiData.Zone(-1, "место проигранного боя", x, y, z, 1500, Math.max(1, level - 5), level + 5, level, 0, 0, "", null);
+		_revengeUntil = until;
+		_badZones.remove(_manualZone.id());
+		_inZone = false;
+		_spot = null;
+		if (dbg())
+		{
+			dbg("ZONE", "REVENGE: back to " + _manualZone.name() + " for " + ((until - System.currentTimeMillis()) / 60_000) + " min");
+		}
+	}
+
+	/** Manual spot first (dropped when outgrown), else a zone for the level that the bot has not failed to reach lately. */
+	private AiData.Zone chooseZone(Player player)
+	{
+		final int level = player.getLevel();
+		if ((_revengeUntil > 0) && (System.currentTimeMillis() > _revengeUntil))
+		{
+			_revengeUntil = 0;
+			_manualZone = null; // Core 17.11c: the revenge is over - zones by level again.
+		}
+		AiData.Zone zone = _manualZone;
+		if ((zone != null) && (level > (zone.lvlMax() + 3)))
+		{
+			_manualZone = zone = null; // Outgrew the place it was told to hunt at.
+			if (dbg())
+			{
+				dbg("ZONE", "outgrew the manual hunting spot (Lv " + level + ") - choosing a zone by level");
+			}
+		}
+		if ((zone != null) && !_manualByPlayer && (_revengeUntil == 0) && (_dungeonUntil == 0) && (player.getKarma() == 0) && ((System.currentTimeMillis() - _fallbackSince) > FALLBACK_MAX_MS)) // Core 16.11: a red name keeps a spot with monsters (empty - emptyZone). Core 19.11b: a dungeon outing keeps its zone (AiSigns ends it).
+		{
+			_manualZone = zone = null; // N1: a fallback spot is a stopgap, not a home.
+			if (!nearTown(player))
+			{
+				startTownReplan(player, "fallback spot kept " + (FALLBACK_MAX_MS / 60_000) + " min");
+				return null;
+			}
+		}
+		if (zone != null)
+		{
+			return zone;
+		}
+		if (_questZone != null)
+		{
+			if (!_questBlocked)
+			{
+				return _questZone;
+			}
+			// Core 07.11 (07.11 night: Isus stood 10 h in Dion, "quest place TOO FAR to walk and no affordable journey (10 700
+			// adena needed, have 385)" every 3 s): a quest place the bot cannot reach waits - the bot hunts and earns meanwhile;
+			// with the teleport money in the bag the quest place is tried again.
+			if ((_questBlockFee > 0) && (player.getAdena() >= (_questBlockFee + 1000L)))
+			{
+				_questBlocked = false;
+				_questBlockReason = "";
+				if (dbg())
+				{
+					dbg("QUEST", "quest place " + _questZone.name() + ": has " + player.getAdena() + " adena now (teleports " + _questBlockFee + ") - tries again");
+				}
+				return _questZone;
+			}
+			if (dbg() && ((System.currentTimeMillis() - _questWaitLogged) > 300_000))
+			{
+				_questWaitLogged = System.currentTimeMillis();
+				dbg("QUEST", "quest place " + _questZone.name() + " blocked (" + _questBlockReason + ") - hunts for money / level meanwhile, adena " + player.getAdena() + (_questBlockFee > 0 ? "/" + _questBlockFee : ""));
+			}
+		}
+		zone = _zone;
+		int biased = Math.max(1, level + _bot.getCareer().levelBias()); // R4: career risk SAFE -2 / BOLD +2.
+		int lag = gearLag(player);
+		if (_bot.getGroup().leadsHunt() && player.isInParty())
+		{
+			// Core 07.11 (user: two mages in No grade, no D weapon, no spiritshots, unbuffed, killed by the ants of the Ant Nest
+			// while the party hunted there): the party hunts for its worst-geared member.
+			for (Player m : player.getParty().getMembers())
+			{
+				lag = Math.max(lag, gearLag(m) - Math.max(0, m.getLevel() - player.getLevel()));
+			}
+		}
+		if (lag > 0)
+		{
+			biased = Math.max(1, biased - lag); // Core 07.11: gear behind the level - weaker monsters (cause GEAR in 75% of the deaths).
+		}
+		if (AiSocial.profile(player).mage() && (player.getInventory().getItemByItemId(1060) == null) && (player.getInventory().getItemByItemId(1061) == null) && (player.getInventory().getItemByItemId(AiBrain.GHP) == null) && player.getAutoSoulShot().isEmpty())
+		{
+			biased = Math.max(1, biased - 2); // R4-fix P3: a caster without potions and spiritshots hunts 2 levels lower (30.10: Oleok, 4 deaths).
+		}
+		if (isRetreating())
+		{
+			biased = Math.max(1, biased - 2); // R4-fix2b: AiCoach - weaker monsters for a while (level up, earn for gear).
+		}
+		else if (System.currentTimeMillis() < _levelCapUntil)
+		{
+			biased = Math.max(1, biased - 1); // R4-fix2b: AiCoach - the monsters were too strong.
+		}
+		// Core 17.11 (user quiz; 17.11 12:56 Devil's Isle - three casters, no healer, wiped): a party without a healer keeps out of
+		// zones full of aggressive monsters - its leader re-chooses when the zone is mostly aggressive.
+		final double aggroLevels = _bot.getGroup().leadsHunt() && !AiGroup.hasHealer(player.getParty()) ? NO_HEALER_AGGRO_LEVELS : 0;
+		if ((aggroLevels == 0) && !_noHealerZoneTried.isEmpty())
+		{
+			_noHealerZoneTried.clear(); // A healer came (or the party is over): next time the zones are judged again.
+		}
+		if ((zone == null) || !AiRoutes.fits(zone, biased) || isBad(zone.id()) || ((aggroLevels > 0) && (zone.aggroShare() > NO_HEALER_MAX_AGGRO) && !_noHealerZoneTried.contains(zone.id())))
+		{
+			if ((zone != null) && (aggroLevels > 0))
+			{
+				_noHealerZoneTried.add(zone.id()); // Asked once per zone: when no other zone fits, the party stays.
+			}
+			final Set<Integer> excluded = new HashSet<>();
+			final long now = System.currentTimeMillis();
+			_badZones.entrySet().removeIf(e -> e.getValue() < now);
+			excluded.addAll(_badZones.keySet());
+			excluded.addAll(AiLearned.bannedZones()); // R4-fix P2: zones another bot could not reach.
+			final AiData.Zone chosen = AiRoutes.chooseZone(biased, player.getX(), player.getY(), player.getZ(), _bot.getGoals().getWishZones(), excluded, (System.currentTimeMillis() < _noGkUntil) || (player.getKarma() > 0) ? 0 : player.getAdena(), crowd(player), aggroLevels); // Core 16.11: a red name walks (AltKarmaPlayerCanUseGK = False).
+			if ((chosen != null) && (chosen != zone))
+			{
+				LOGGER.info("AiBot: " + _bot.getName() + " (Lv " + level + ") heads to hunting zone #" + chosen.id() + " " + chosen.name() + " (lvl " + chosen.lvlMin() + "-" + chosen.lvlMax() + ").");
+			}
+			if (dbg())
+			{
+				dbg("ZONE", chosen == null ? "NO hunting zone fits Lv " + level + " (KB zones " + AiData.getZones().size() + ", avoided " + excluded + ") - hunting around " + AiBot.pos(player) : "chose zone #" + chosen.id() + " " + chosen.name() + " lvl " + chosen.lvlMin() + "-" + chosen.lvlMax() + " center " + chosen.x() + "," + chosen.y() + "," + chosen.z() + " r" + chosen.radius() + ", " + chosen.spots().length + " spot(s), nearest spot " + (int) chosen.spotDistance(player.getX(), player.getY()) + " away, previous " + (zone == null ? "none" : "#" + zone.id() + " " + zone.name()) + ", wish zones " + _bot.getGoals().getWishZones() + ", avoided " + excluded);
+			}
+			AiData.Zone picked = chosen;
+			final boolean inTown = nearTown(player);
+			if (picked == null)
+			{
+				// R4-fix P3: an easier zone with monsters instead of an empty spot around the bot (N1: from town at any distance).
+				picked = AiRoutes.easierZone(biased, player.getX(), player.getY(), player.getZ(), excluded, inTown);
+				if (dbg())
+				{
+					dbg("ZONE", picked == null ? "no easier zone either at " + AiBot.pos(player) + (inTown ? " (in town)" : " - re-plans from the nearest town") : "no zone fits - EASIER zone #" + picked.id() + " " + picked.name() + " lvl " + picked.lvlMin() + "-" + picked.lvlMax() + ", nearest spot " + (int) picked.spotDistance(player.getX(), player.getY()) + " away");
+				}
+			}
+			if ((picked == null) && !inTown)
+			{
+				// N1: no way from here to any zone is a hole in the road graph, not a reason to stand here for the night.
+				_zone = null;
+				_spot = null;
+				_failedSpots.clear();
+				startTownReplan(player, "no zone has a way from here");
+				return null;
+			}
+			_zone = zone = picked;
+			_inZone = false;
+			_spot = null;
+			_failedSpots.clear();
+			if (zone == null)
+			{
+				setSpotHere(player, false);
+				return _manualZone;
+			}
+		}
+		return zone;
+	}
+
+	private boolean isBad(int zoneId)
+	{
+		final Long until = _badZones.get(zoneId);
+		return (until != null) && (until > System.currentTimeMillis());
+	}
+
+	/**
+	 * On the way to the zone: fights back if attacked; Newbie Guide buffs first (village, level 8-25); then the cheapest way
+	 * (AiRoutes.bestWay): a gatekeeper teleport, or walking the road to the zone's best spot. An unreachable spot is skipped,
+	 * a zone with no reachable spot is avoided and another one chosen.
+	 */
+	private void travel(Player player, AiData.Zone zone)
+	{
+		if (dbg() && _inZone)
+		{
+			dbg("ZONE", "left zone #" + zone.id() + " " + zone.name() + " at " + AiBot.pos(player));
+		}
+		_inZone = false;
+		if (_bot.isUnderAttack())
+		{
+			if (dbg() && !player.isAutoPlaying())
+			{
+				dbg("HUNT", "attacked on the way to zone #" + zone.id() + " - fighting back (autoplay on)");
+			}
+			setHunting(true); // Fight back.
+			focusAttacker(player); // R4-fix2: the one that attacks, not the nearest one.
+			return;
+		}
+		if (player.isInCombat() && (player.getTarget() != null) && player.isAutoPlaying())
+		{
+			return; // Finish the fight, then walk on.
+		}
+		setHunting(false);
+		if (loot(player) || rest(player, true))
+		{
+			return; // R4-fix P3: own loot first, then rest to 80% before the road (30.10: Kalion walked into werewolves with 200/364 HP).
+		}
+		if (_reflex.newbieBuffs(player))
+		{
+			return;
+		}
+		if ((zone == _questZone) && (System.currentTimeMillis() < _viaTownUntil) && viaTown(player))
+		{
+			return; // R4-fix3: second try at the quest place - from the town (other roads, maybe a gatekeeper).
+		}
+		final AiRoutes.Field field = AiRoutes.field(player.getX(), player.getY(), player.getZ(), player.getLevel());
+		if ((zone != _manualZone) && (System.currentTimeMillis() >= _noGkUntil))
+		{
+			final AiRoutes.Way way = AiRoutes.bestWay(field, zone, player.getKarma() > 0 ? 0 : player.getAdena(), _bot.escapeArrival()); // Core 16.11: no gatekeeper for a red name.
+			if (way.byGatekeeper())
+			{
+				journeyTravel(player, zone, way);
+				return;
+			}
+			final AiRoutes.Way rich = (zone == _questZone) && (Math.hypot(zone.x() - player.getX(), zone.y() - player.getY()) > FAR_QUEST_WALK) ? AiRoutes.bestWay(field, zone, Integer.MAX_VALUE) : null;
+			// Core 07.11c: only when a teleport would help and the bot cannot pay it - or there is no way at all. With no teleport
+			// anywhere near the quest place a long walk is the way a player takes too (07.11: the Mother Tree for Fruit of the Mothertree).
+			if ((rich != null) && (rich.byGatekeeper() || !way.plan().exists()))
+			{
+				// R4-fix2: too far to walk and no money for the gatekeeper - earn it first (or ask for it) instead of a 90 000 walk.
+				_questBlocked = true;
+				_questBlockFee = rich.byGatekeeper() ? rich.fee() : 0;
+				_questBlockReason = rich.byGatekeeper() ? "далеко идти пешком, а на телепорты нужно " + rich.fee() + " адены (" + rich.describe() + ")" : "слишком далеко, а ни телепорта, ни дороги туда нет";
+				if (dbg())
+				{
+					dbg("QUEST", "quest place " + zone.name() + " TOO FAR to walk (" + (int) Math.hypot(zone.x() - player.getX(), zone.y() - player.getY()) + ") and no affordable journey (" + (rich.byGatekeeper() ? rich.fee() + " adena needed, have " + player.getAdena() + ": " + rich.describe() : "no teleport chain at all") + ")");
+				}
+				return;
+			}
+		}
+		if ((_spot == null) || _failedSpots.contains(spotIndex(zone, _spot)))
+		{
+			_spot = null;
+			double best = Double.MAX_VALUE;
+			for (int i = 0; i < zone.spots().length; i++)
+			{
+				final int[] s = zone.spots()[i];
+				final double c = field.cost(s[0], s[1], s[2]);
+				if (!_failedSpots.contains(i) && (c < best))
+				{
+					best = c;
+					_spot = s;
+				}
+			}
+			if (_spot == null)
+			{
+				blockedZone(player, zone, "no spot of the zone has a way from here");
+				return;
+			}
+			if (dbg())
+			{
+				dbg("ZONE", "zone #" + zone.id() + ": walks to spot " + _spot[0] + "," + _spot[1] + "," + _spot[2] + " (" + _spot[3] + " monsters, way " + (best == Double.MAX_VALUE ? "unknown" : (int) best) + ", straight " + (int) Math.hypot(_spot[0] - player.getX(), _spot[1] - player.getY()) + ")");
+			}
+		}
+		final int[] spot = _spot; // Core 15.11: 152 NPE "this._spot is null" - another call cleared it between the check and here.
+		if (spot == null)
+		{
+			return;
+		}
+		final AiMove.Result result = _bot.getMove().go(spot[0], spot[1], spot[2], 600, "идёт на охоту: " + zone.name());
+		if (result != AiMove.Result.BLOCKED)
+		{
+			return;
+		}
+		final int index = spotIndex(zone, spot);
+		_failedSpots.add(index);
+		if (dbg())
+		{
+			dbg("ZONE", "zone #" + zone.id() + " spot " + spot[0] + "," + spot[1] + "," + spot[2] + " UNREACHABLE from " + AiBot.pos(player) + " - " + (zone.spots().length - _failedSpots.size()) + " other spot(s) left");
+		}
+		_spot = null;
+		if (_failedSpots.size() >= zone.spots().length)
+		{
+			blockedZone(player, zone, "not found the way to any of its " + zone.spots().length + " spot(s)");
+		}
+	}
+	
+	/** R4-fix3: walk (SoE if far) to the nearest town's gatekeeper; there the quest place is tried again. */
+	private boolean viaTown(Player player)
+	{
+		final int t = AiRoutes.nearestTownAnyDistance(player.getX(), player.getY());
+		if (t < 0)
+		{
+			_viaTownUntil = 0;
+			return false;
+		}
+		final AiData.Town town = AiData.getTowns().get(t);
+		final double d = Math.hypot(town.x() - player.getX(), town.y() - player.getY());
+		if (d <= 900)
+		{
+			_viaTownUntil = 0;
+			_bot.getMove().reset();
+			if (dbg())
+			{
+				dbg("QUEST", "in " + AiKb.townName(t) + " - trying the quest place again from here");
+			}
+			return false;
+		}
+		if ((d > 8000) && _bot.hasEscapeScroll())
+		{
+			_bot.useEscapeScroll("second try at the quest place from town");
+			return true;
+		}
+		if (_bot.getMove().go(town.x(), town.y(), town.z(), 700, "идёт в " + AiKb.townName(t) + ", чтобы зайти к месту квеста с другой стороны") == AiMove.Result.BLOCKED)
+		{
+			// No way to the quest place and none to town either: the bot is in a pocket (30.10: Jorka 15 min in one hollow) -
+			// /unstuck, as the rule "no way to town" allows (ARCHITECTURE 13b); the quest place is tried from the town.
+			if (_viaTownUnstuck)
+			{
+				_viaTownUntil = 0;
+				return false;
+			}
+			_viaTownUnstuck = true;
+			_bot.teleportToTown("no way to the quest place nor to town - unstuck");
+			_bot.event("teleport", "застрял" + _bot.getPersona().g("", "а") + " - ни к месту квеста, ни в город дороги нет; /unstuck в город");
+			return true;
+		}
+		return true;
+	}
+
+	/** N1: within {@value #TOWN_NEAR} of the nearest town's gatekeeper (or in a peace zone). */
+	private static boolean nearTown(Player player)
+	{
+		if (player.isInsideZone(ZoneId.PEACE))
+		{
+			return true;
+		}
+		final int t = AiRoutes.nearestTownAnyDistance(player.getX(), player.getY());
+		if (t < 0)
+		{
+			return false;
+		}
+		final AiData.Town town = AiData.getTowns().get(t);
+		return Math.hypot(town.x() - player.getX(), town.y() - player.getY()) <= TOWN_NEAR;
+	}
+
+	/** N1: go to the nearest town and choose the zone again from there (see {@link #_townReplanUntil}). */
+	private void startTownReplan(Player player, String why)
+	{
+		if (player.getKarma() > 0)
+		{
+			karmaHunt(player, why); // Core 16.11: no town for a red name - it washes the karma on monsters near it.
+			return;
+		}
+		if (_townReplanUntil > 0)
+		{
+			return;
+		}
+		_townReplanUntil = System.currentTimeMillis() + TOWN_REPLAN_MS;
+		_townReplanUnstuck = false;
+		_townReplanWhy = why;
+		_manualZone = null;
+		_zone = null;
+		_spot = null;
+		_inZone = false;
+		_failedSpots.clear();
+		_bot.getMove().reset();
+		_bot.event("road", "отсюда не вижу дороги ни к одному месту охоты - иду в ближайший город, оттуда выберу заново");
+		if (dbg())
+		{
+			dbg("ZONE", "TOWN REPLAN (" + why + ") from " + AiBot.pos(player) + " - to the nearest town, the zone is chosen again there");
+		}
+	}
+
+	/** Core 16.11: monster spots tried for washing the karma (x/1000, y/1000 key -> when) - the next call takes another one. */
+	private final Map<Long, Long> _karmaTried = new ConcurrentHashMap<>();
+	private long _karmaLogged;
+	/** Core 16.11: a red name looks for monsters this far at most (straight). */
+	private static final int KARMA_RADIUS = 25_000;
+	/** Core 16.11: a karma spot is not taken again for this long (empty, unreachable). */
+	private static final long KARMA_RETRY_MS = 20 * 60_000L;
+
+	/**
+	 * Core 16.11 (user: "fix the karma loop, let it wash off"; 16.11 run: Dimeth killed Wilan, karma 535 - 130 /unstuck in a row for an
+	 * hour: gatekeepers refuse a red name (AltKarmaPlayerCanUseGK = False), an SoE / /unstuck throws it to a chaotic point outside the
+	 * town, from there "no zone has a way" - town re-plan - /unstuck again). No town and no teleport while the karma lasts: the nearest
+	 * monster spot of the bot's level (no stronger than +1) it has not tried in the last {@value #KARMA_RETRY_MS} ms - walked to (roads or
+	 * geodata), hunted there as a fallback spot; none - the monsters right here. Every kill washes karma (the core).
+	 */
+	private void karmaHunt(Player player, String why)
+	{
+		final long now = System.currentTimeMillis();
+		_karmaTried.values().removeIf(t -> (now - t) > KARMA_RETRY_MS);
+		final int level = player.getLevel();
+		final AiRoutes.Field field = AiRoutes.field(player.getX(), player.getY(), player.getZ(), level);
+		int[] best = null;
+		String bestName = "";
+		double bestCost = Double.MAX_VALUE;
+		for (AiData.Zone z : AiData.getZones())
+		{
+			if (isBad(z.id()) || (z.lvlMedian() > (level + 1)) || (z.lvlMax() < (level - 8)))
+			{
+				continue;
+			}
+			for (int[] s : z.spots())
+			{
+				final double straight = Math.hypot(s[0] - player.getX(), s[1] - player.getY());
+				if ((straight > KARMA_RADIUS) || _karmaTried.containsKey(karmaKey(s)))
+				{
+					continue;
+				}
+				final double walk = field.cost(s[0], s[1], s[2]);
+				final double cost = walk < Double.MAX_VALUE ? walk : straight * 2; // No road from a chaotic point: the geodata path tries.
+				if (cost < bestCost)
+				{
+					bestCost = cost;
+					best = s;
+					bestName = z.name();
+				}
+			}
+		}
+		_townReplanUntil = 0;
+		_zone = null;
+		_failedSpots.clear();
+		_bot.getMove().reset();
+		if (best == null)
+		{
+			setSpotHere(player, false);
+		}
+		else
+		{
+			_karmaTried.put(karmaKey(best), now);
+			_manualZone = new AiData.Zone(-1, "мобы для отмывания кармы (" + bestName + ")", best[0], best[1], best[2], 1500, Math.max(1, level - 8), level + 2, level, 0, 0, "", new int[][]
+			{
+				best
+			});
+			_manualByPlayer = false;
+			_fallbackSince = now;
+			_inZone = false;
+			_spot = best;
+			_lastPrey = now;
+			_emptyReported = false;
+		}
+		if ((now - _karmaLogged) > 60_000)
+		{
+			_karmaLogged = now;
+			_bot.event("karma", "с красным именем в город и к телепортистам нельзя - отмываю карму на мобах " + (best == null ? "здесь" : "у " + bestName));
+		}
+		if (dbg())
+		{
+			dbg("ZONE", "KARMA " + player.getKarma() + " (" + why + "): no town, gatekeeper or SoE with a red name - " + (best == null ? "hunts around " + AiBot.pos(player) : "walks to " + bestName + " at " + best[0] + "," + best[1] + "," + best[2] + " (" + (int) Math.hypot(best[0] - player.getX(), best[1] - player.getY()) + " away)"));
+		}
+	}
+
+	private static long karmaKey(int[] s)
+	{
+		return ((long) (s[0] / 1000) << 32) ^ ((s[1] / 1000) & 0xffffffffL);
+	}
+
+	/**
+	 * Called by the watchdog (AiBot, N1) when the bot made no progress for a long time: everything the hunt has decided about
+	 * where to go is dropped (the bot's own fallback spot, the zone, failed spots), the zone is chosen again from the nearest town.
+	 * A player's "hunt here" and a quest place stay (the quest engine has its own give-up).
+	 */
+	void replan(String why)
+	{
+		final Player player = _bot.getPlayer();
+		if (player == null)
+		{
+			return;
+		}
+		if ((_manualZone != null) && _manualByPlayer)
+		{
+			return;
+		}
+		_blockedZones = 0;
+		if (nearTown(player))
+		{
+			_manualZone = null;
+			_zone = null;
+			_spot = null;
+			_inZone = false;
+			_failedSpots.clear();
+			_bot.getMove().reset();
+			if (dbg())
+			{
+				dbg("ZONE", "REPLAN in town (" + why + ") - the zone is chosen again");
+			}
+			return;
+		}
+		startTownReplan(player, why);
+	}
+
+	/** @return {@code true} while the bot is on its way to town to choose a zone there (N1) */
+	boolean isTownReplan()
+	{
+		return _townReplanUntil > 0;
+	}
+
+	/** N1: one tick of the walk to town (fights back, loots, rests first; SoE if far; /unstuck once if there is no way). */
+	private void townReplan(Player player)
+	{
+		if (player.getKarma() > 0)
+		{
+			final String why = _townReplanWhy;
+			_townReplanUntil = 0;
+			karmaHunt(player, why); // Core 16.11: became a red name on the way to town.
+			return;
+		}
+		if (_bot.isUnderAttack())
+		{
+			setHunting(true);
+			focusAttacker(player);
+			return;
+		}
+		if (player.isInCombat() && (player.getTarget() != null) && player.isAutoPlaying())
+		{
+			return;
+		}
+		setHunting(false);
+		if (loot(player) || rest(player, true))
+		{
+			return;
+		}
+		final int t = AiRoutes.nearestTownAnyDistance(player.getX(), player.getY());
+		if (t < 0)
+		{
+			_townReplanUntil = 0;
+			return;
+		}
+		final AiData.Town town = AiData.getTowns().get(t);
+		final double d = Math.hypot(town.x() - player.getX(), town.y() - player.getY());
+		if (d <= 900)
+		{
+			_townReplanUntil = 0;
+			_bot.getMove().reset();
+			if (dbg())
+			{
+				dbg("ZONE", "TOWN REPLAN: in " + AiKb.townName(t) + " (" + _townReplanWhy + ") - choosing a zone from here");
+			}
+			return;
+		}
+		if (System.currentTimeMillis() > _townReplanUntil)
+		{
+			_townReplanUntil = 0;
+			_bot.teleportToTown("N1: " + (TOWN_REPLAN_MS / 60_000) + " min without reaching town (" + _townReplanWhy + ") - unstuck");
+			_bot.event("teleport", "так и не " + _bot.getPersona().g("дошёл", "дошла") + " до города - /unstuck");
+			return;
+		}
+		if (d > 2500)
+		{
+			// Core 06.11b (user): to town by SoE (10 s), without one by /unstuck (20 s) - not on foot.
+			if (!_bot.useEscapeScroll("N1: re-plan the hunt from town (" + _townReplanWhy + ")"))
+			{
+				_bot.teleportToTown("N1: re-plan the hunt from town (" + _townReplanWhy + "), no Scroll of Escape - /unstuck");
+			}
+			return;
+		}
+		if (_bot.getMove().go(town.x(), town.y(), town.z(), 700, "идёт в " + AiKb.townName(t) + ", чтобы выбрать место охоты оттуда") == AiMove.Result.BLOCKED)
+		{
+			if (_townReplanUnstuck)
+			{
+				_townReplanUntil = 0;
+				return;
+			}
+			_townReplanUnstuck = true;
+			_bot.teleportToTown("N1: no zone and no way to town (" + _townReplanWhy + ") - unstuck");
+			_bot.event("teleport", "застрял" + _bot.getPersona().g("", "а") + " - ни к месту охоты, ни в город дороги нет; /unstuck в город");
+		}
+	}
+
+	private void blockedZone(Player player, AiData.Zone zone, String why)
+	{
+		if ((zone == _questZone) && (_questRetries < 1))
+		{
+			// R4-fix3 (user: "пусть пробуют подольше сами"): the first time the quest monsters are not found, the bot tries again
+			// from the nearest town (another road, maybe a gatekeeper) before it asks players for help.
+			_questRetries++;
+			_viaTownUnstuck = false;
+			_failedSpots.clear();
+			_spot = null;
+			_viaTownUntil = System.currentTimeMillis() + VIA_TOWN_MS;
+			_bot.event("road", "не нашёл дорогу к " + zone.name() + " - попробую зайти с другой стороны, через город");
+			if (dbg())
+			{
+				dbg("QUEST", "quest place " + zone.name() + " not reached from " + AiBot.pos(player) + " (" + why + ") - SECOND TRY from the nearest town");
+			}
+			return;
+		}
+		if (zone == _questZone)
+		{
+			_questBlocked = true;
+			final AiRoutes.Way rich = AiRoutes.bestWay(AiRoutes.field(player.getX(), player.getY(), player.getZ(), player.getLevel()), zone, Integer.MAX_VALUE);
+			_questBlockFee = rich.byGatekeeper() ? rich.fee() : 0;
+			_questBlockReason = rich.byGatekeeper() && (rich.fee() > Math.max(0, player.getAdena() - 300)) ? "не нашёл дорогу пешком, а на телепорты нужно " + rich.fee() + " адены (" + rich.describe() + ")" : "не нашёл туда дорогу";
+			_failedSpots.clear();
+			_spot = null;
+			if (dbg())
+			{
+				dbg("QUEST", "quest place " + zone.name() + " UNREACHABLE from " + AiBot.pos(player) + " (" + why + ")");
+			}
+			return;
+		}
+		if (zone == _manualZone)
+		{
+			_manualZone = null;
+			_failedSpots.clear();
+			return;
+		}
+		_badZones.put(zone.id(), System.currentTimeMillis() + BAD_ZONE_MS);
+		if (player.getKarma() == 0)
+		{
+			AiLearned.ban("zone:" + zone.id(), "zone #" + zone.id() + " " + zone.name(), _bot.getName(), zone.x(), zone.y()); // R4-fix P2: for every bot.
+		} // Core 16.11: a red name failed only because the gatekeepers refuse it - not a hole in the roads for everybody.
+		_blockedZones++;
+		_zone = null;
+		_spot = null;
+		_failedSpots.clear();
+		LOGGER.info("AiBot: " + _bot.getName() + " cannot walk to zone #" + zone.id() + " " + zone.name() + " - choosing another one.");
+		_bot.event("blocked", "не смог дойти до места охоты " + zone.name() + " (не нашёл дорогу)");
+		if (dbg())
+		{
+			dbg("ZONE", "zone #" + zone.id() + " " + zone.name() + " UNREACHABLE from " + AiBot.pos(player) + " (" + why + ") - avoided for " + (BAD_ZONE_MS / 60000) + " min, blocked zones in a row " + _blockedZones);
+		}
+		if (_blockedZones >= 3)
+		{
+			_blockedZones = 0;
+			if (!nearTown(player))
+			{
+				// N1: 3 zones in a row out of reach is the place, not the zones (31.10: Ulion and Alex in a pit on the Gludio road).
+				startTownReplan(player, "3 zones in a row unreachable");
+				return;
+			}
+			if (dbg())
+			{
+				dbg("ZONE", "3 zones in a row unreachable from town - hunting around the current spot for a while");
+			}
+			setSpotHere(player, false);
+		}
+	}
+	
+	/**
+	 * R5-W: faster than walking (AiRoutes.bestWay = AiJourney): the first leg of the journey - walk to the teleporter (any of the
+	 * world, not only the town gatekeepers) and pay him, or read the Scroll of Escape; the next tick plans again from the new
+	 * place. A failed leg (no way to the teleporter, he is not there, the fee) - walking for {@value #NO_GK_MS} ms.
+	 */
+	private void journeyTravel(Player player, AiData.Zone zone, AiRoutes.Way way)
+	{
+		if (dbg() && (System.currentTimeMillis() >= _journeyLogged))
+		{
+			_journeyLogged = System.currentTimeMillis() + 30_000;
+			dbg("ZONE", "journey to zone #" + zone.id() + " " + zone.name() + " from " + AiBot.pos(player) + " (adena " + player.getAdena() + "): " + way.describe() + ", cost " + (int) way.cost());
+		}
+		switch (AiJourney.advance(_bot, player, way.plan(), "охота: " + zone.name()))
+		{
+			case TELEPORTED:
+			{
+				_spot = null;
+				LOGGER.info("AiBot: " + _bot.getName() + " travels to " + zone.name() + " - " + way.describe() + ".");
+				break;
+			}
+			case FAILED:
+			{
+				_noGkUntil = System.currentTimeMillis() + NO_GK_MS;
+				_bot.event("blocked", AiJourney.lastFailure(_bot) + " - иду " + (zone == _questZone ? "к месту квеста" : "на охоту") + " пешком");
+				if (dbg())
+				{
+					dbg("ZONE", "journey leg FAILED (" + AiJourney.lastFailure(_bot) + ") - walking to zone #" + zone.id() + " for " + (NO_GK_MS / 60_000) + " min");
+				}
+				break;
+			}
+			default:
+			{
+				break;
+			}
+		}
+	}
+
+	/** Inside the zone: keep a fitting target, let the autoplay fight; walk to monsters / wander inside the zone when idle. */
+	private void hunt(Player player, AiData.Zone zone)
+	{
+		if (unfreeze(player) || rest(player, false))
+		{
+			return;
+		}
+		setHunting(true);
+		if ((player.getTarget() != null) || player.isInCombat())
+		{
+			_lastPrey = System.currentTimeMillis();
+		}
+		else if ((System.currentTimeMillis() - _lastPrey) > EMPTY_ZONE_MS)
+		{
+			emptyZone(player, zone);
+			return;
+		}
+		final int level = player.getLevel();
+		final WorldObject target = player.getTarget();
+		final Set<Integer> questMobs = zone == _questZone ? _questMobs : Set.of();
+		if (focusAttacker(player) || (attackers(player) >= 2))
+		{
+			_idleTicks = 0;
+			return; // R4-fix P3 / R4-fix2: the monsters on the bot first, no new target.
+		}
+		if ((target instanceof Monster m) && !m.isAlikeDead() && !engaged(player, m) && (m.getLevel() < (level - GREY_LEVELS)) && !questMobs.contains(m.getId()))
+		{
+			// Autoplay picked the nearest monster, a much weaker one: take a better one if there is any.
+			final Monster better = findTarget(player, zone, ENGAGE_RANGE * 2);
+			if (better != null)
+			{
+				if (dbg())
+				{
+					dbg("HUNT", "drops weak target " + AiBot.describeObject(player, m) + " for " + AiBot.describeObject(player, better));
+				}
+				engage(player, better);
+				return;
+			}
+		}
+		if (!questMobs.isEmpty() && (target instanceof Monster m) && !m.isAlikeDead() && !questMobs.contains(m.getId()) && !engaged(player, m))
+		{
+			// The autoplay took the nearest monster; the quest needs other ones.
+			final Monster better = findTarget(player, zone, ENGAGE_RANGE * 2);
+			if ((better != null) && questMobs.contains(better.getId()))
+			{
+				if (dbg())
+				{
+					dbg("QUEST", "drops " + AiBot.describeObject(player, m) + " for the quest monster " + AiBot.describeObject(player, better));
+				}
+				engage(player, better);
+				return;
+			}
+		}
+		if ((target != null) || player.isMoving() || player.isInCombat())
+		{
+			_idleTicks = 0;
+			return;
+		}
+		if (loot(player))
+		{
+			return; // R4-fix P3: own drops beyond the autoplay's 200.
+		}
+		if (++_idleTicks < SEEK_IDLE_TICKS)
+		{
+			return;
+		}
+		_idleTicks = 0;
+		final Monster monster = findTarget(player, zone, SEEK_RANGE);
+		if (monster != null)
+		{
+			_lastPrey = System.currentTimeMillis();
+			engage(player, monster);
+			return;
+		}
+		// Nobody to hunt nearby: walk to a random reachable point around a spot of the zone (mostly the one the bot is at).
+		final int[] here = zone == null ? null : nearestSpot(zone, player.getX(), player.getY());
+		for (int i = 0; i < 5; i++)
+		{
+			final int[] around = (zone == null) || (Rnd.get(3) > 0) ? here : zone.spots()[Rnd.get(zone.spots().length)];
+			final int x = around == null ? player.getX() + Rnd.get(-1500, 1500) : around[0] + Rnd.get(-700, 700);
+			final int y = around == null ? player.getY() + Rnd.get(-1500, 1500) : around[1] + Rnd.get(-700, 700);
+			final int z = GeoEngine.getInstance().getHeight(x, y, player.getZ());
+			if ((Math.hypot(x - player.getX(), y - player.getY()) > 300) && _bot.getMove().canReach(x, y, z))
+			{
+				_bot.getMove().reset();
+				_bot.getMove().go(x, y, z, 150, "бродит по месту охоты в поисках мобов");
+				return;
+			}
+		}
+		if (dbg())
+		{
+			dbg("HUNT", "no monster within " + SEEK_RANGE + " and no reachable wander point around " + AiBot.pos(player));
+		}
+	}
+
+	/**
+	 * No monster for {@value #EMPTY_ZONE_MS} ms inside the zone. A zone by level is avoided like an unreachable one and another
+	 * is chosen; a fallback spot is dropped (the zone choice runs again); a player's "hunt here" spot stays, but the bot says
+	 * once in its journal that there is nothing to hunt (the model can tell the player).
+	 */
+	private void emptyZone(Player player, AiData.Zone zone)
+	{
+		_lastPrey = System.currentTimeMillis();
+		if (zone == null)
+		{
+			return;
+		}
+		if ((zone == _questZone) && ((_failedSpots.size() + 1) >= zone.spots().length))
+		{
+			_questBlocked = true; // Every spot of the quest monsters was empty for this bot.
+			_questBlockReason = "не нашёл там нужных мобов";
+			_failedSpots.clear();
+			_inZone = false;
+			if (dbg())
+			{
+				dbg("QUEST", "quest place " + zone.name() + " EMPTY (no quest monster for " + (EMPTY_ZONE_MS / 1000) + " s at every spot)");
+			}
+			return;
+		}
+		if ((zone == _manualZone) && _manualByPlayer)
+		{
+			if (!_emptyReported)
+			{
+				_emptyReported = true;
+				_bot.event("zone", "на месте, где попросили охотиться, нет подходящих мобов уже " + (EMPTY_ZONE_MS / 1000) + " с");
+				if (dbg())
+				{
+					dbg("ZONE", "manual spot (asked by a player) EMPTY for " + (EMPTY_ZONE_MS / 1000) + " s at " + AiBot.pos(player) + " - stays, journal says so");
+				}
+			}
+			return;
+		}
+		if (zone == _manualZone)
+		{
+			_manualZone = null;
+			if (dbg())
+			{
+				dbg("ZONE", "fallback spot EMPTY for " + (EMPTY_ZONE_MS / 1000) + " s at " + AiBot.pos(player) + " - dropped, choosing a zone again");
+			}
+		}
+		else if ((_failedSpots.size() + 1) < zone.spots().length)
+		{
+			// Another spot of the same zone first (the monsters here are taken / below a cliff).
+			final int[] here = nearestSpot(zone, player.getX(), player.getY());
+			_failedSpots.add(spotIndex(zone, here));
+			_spot = null;
+			_bot.event("zone", "на этом месте охоты пусто - иду к другой стоянке мобов в " + zone.name());
+			if (dbg())
+			{
+				dbg("ZONE", "zone #" + zone.id() + " spot " + here[0] + "," + here[1] + " EMPTY for this bot (" + (EMPTY_ZONE_MS / 1000) + " s) - next spot, " + (zone.spots().length - _failedSpots.size()) + " left");
+			}
+		}
+		else
+		{
+			_badZones.put(zone.id(), System.currentTimeMillis() + BAD_ZONE_MS);
+			_zone = null;
+			_spot = null;
+			_failedSpots.clear();
+			_blockedZones++;
+			LOGGER.info("AiBot: " + _bot.getName() + " finds no monsters it can reach in zone #" + zone.id() + " " + zone.name() + " - choosing another one.");
+			_bot.event("zone", "на месте охоты " + zone.name() + " не нашёл мобов, до которых можно дойти - ищу другое место");
+			if (dbg())
+			{
+				dbg("ZONE", "zone #" + zone.id() + " " + zone.name() + " EMPTY for this bot (no reachable monster for " + (EMPTY_ZONE_MS / 1000) + " s at " + AiBot.pos(player) + ") - avoided for " + (BAD_ZONE_MS / 60000) + " min, blocked zones in a row " + _blockedZones);
+			}
+		}
+		_inZone = false;
+		_bot.getMove().reset();
+	}
+
+	/**
+	 * The core sometimes keeps a bot "moving" to the point it stands on (no MOVE_TO end): autoplay and the hunt logic then
+	 * wait forever. After {@value #FROZEN_TICKS} ticks without moving the order is dropped (intention ACTIVE).
+	 * @return {@code true} if the bot was unfrozen this tick
+	 */
+	private boolean unfreeze(Player player)
+	{
+		if (!player.isMoving() || player.isCastingNow() || player.isAttackingNow())
+		{
+			_frozenTicks = 0;
+			return false;
+		}
+		if ((Math.abs(player.getX() - _frozenX) > 30) || (Math.abs(player.getY() - _frozenY) > 30))
+		{
+			_frozenX = player.getX();
+			_frozenY = player.getY();
+			_frozenTicks = 0;
+			return false;
+		}
+		if (++_frozenTicks < FROZEN_TICKS)
+		{
+			return false;
+		}
+		_frozenTicks = 0;
+		if (dbg())
+		{
+			dbg("STUCK", "FROZEN: core says moving to " + player.getXdestination() + "," + player.getYdestination() + "," + player.getZdestination() + " but the bot stands at " + AiBot.pos(player) + " for " + FROZEN_TICKS + " ticks - order dropped");
+		}
+		player.getAI().setIntentionActive();
+		player.setTarget(null);
+		_bot.getMove().reset();
+		return true;
+	}
+
+	/**
+	 * Rest like a player (R4-fix P3): sit down when nothing attacks the bot and stand up when rested.
+	 * <ul>
+	 * <li>Before the road ({@code road}): below {@value #ROAD_REST_UNTIL} of HP (casters: also of MP) - up to it. A revived bot
+	 * walks out of town through this too.</li>
+	 * <li>In the field: below {@value #FIELD_REST_BELOW_HP} of HP, or a caster below {@value #REST_BELOW_MP} of MP, with no
+	 * monster on it and no aggressive one close - up to {@value #ROAD_REST_UNTIL} of HP / {@value #REST_UNTIL_MP} of MP.</li>
+	 * <li>The lesson "rest more" (AiPersona lever "rest") raises the thresholds.</li>
+	 * </ul>
+	 * @return {@code true} while resting
+	 */
+	/** R4-fix3: a rest that does not heal (30.10: Kirok sat 25 min in the water of the elven village, HP going down) ends. */
+	private long _restStartedAt;
+	private double _restStartHp;
+	private long _noRestUntil;
+	private static final long REST_CHECK_MS = 45_000;
+	private static final long NO_REST_MS = 3 * 60_000L;
+
+	private boolean rest(Player player, boolean road)
+	{
+		final boolean caster = AiSocial.profile(player).mage();
+		final boolean lesson = "1".equals(_bot.getPersona().career("lever.rest", ""));
+		final double until = lesson ? LESSON_REST_UNTIL : ROAD_REST_UNTIL;
+		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
+		final double mp = player.getCurrentMp() / Math.max(1, player.getMaxMp());
+		if (!road && AiPull.active(_bot) && AiPull.tick(_bot, player))
+		{
+			return true; // Core 18.11e: the leader brings / kills the monsters it pulled to the sitters.
+		}
+		if (_resting)
+		{
+			final Player waitsFor = (System.currentTimeMillis() - _restStartedAt) < PARTY_WAIT_MS ? tiredMember(player) : null;
+			final boolean rested = (hp >= until) && (!caster || (mp >= (_roadRest ? until : REST_UNTIL_MP))) && (waitsFor == null);
+			if (!_roadRest && (waitsFor != null) && AiPull.fit(player) && !_bot.isUnderAttack() && AiPull.tick(_bot, player))
+			{
+				_resting = false; // Core 18.11e (user quiz): only waiting for a member and fit - pulls to the camp instead of sitting.
+				return true;
+			}
+			if (rested || _bot.isUnderAttack())
+			{
+				_resting = false;
+				_bot.stand();
+				if (dbg())
+				{
+					dbg("HUNT", "rest over" + (rested ? "" : " (ATTACKED)") + " (HP " + (int) player.getCurrentHp() + "/" + player.getMaxHp() + ", MP " + (int) player.getCurrentMp() + "/" + player.getMaxMp() + ")");
+				}
+				return false;
+			}
+			final long now = System.currentTimeMillis();
+			if (((now - _restStartedAt) > REST_CHECK_MS) && (player.getCurrentHp() <= (_restStartHp + (player.getMaxHp() * 0.02))) && (hp < until))
+			{
+				_resting = false;
+				_noRestUntil = now + NO_REST_MS;
+				_bot.stand();
+				_bot.event("rest", "сижу, а здоровье не прибавляется (" + (int) player.getCurrentHp() + "/" + player.getMaxHp() + ") - что-то не так с этим местом, иду дальше");
+				if (dbg())
+				{
+					dbg("HUNT", "rest DOES NOT HEAL (HP " + (int) _restStartHp + " -> " + (int) player.getCurrentHp() + " in " + ((now - _restStartedAt) / 1000) + " s at " + AiBot.pos(player) + ") - no rest for " + (NO_REST_MS / 60_000) + " min, walks on");
+				}
+				return false;
+			}
+			if (!player.isSitting())
+			{
+				_bot.sit();
+			}
+			_lastPrey = now;
+			return true;
+		}
+		if (System.currentTimeMillis() < _noRestUntil)
+		{
+			return false;
+		}
+		if (!road && AiLimits.underLimits(player))
+		{
+			return false; // Core 26.11c: under the limits on purpose (Frenzy / Guts / Zealot on) - fights, does not sit.
+		}
+		if ((player.getTarget() instanceof Creature c) && !c.isAlikeDead() && c.isMonster())
+		{
+			return false;
+		}
+		if (player.isInCombat() || _bot.isUnderAttack() || player.isInsideZone(ZoneId.SIEGE))
+		{
+			return false;
+		}
+		final boolean tired;
+		final String why;
+		if (road)
+		{
+			tired = (hp < until) || (caster && (mp < until));
+			why = "перед дорогой отдыхаю (HP " + (int) (hp * 100) + "%" + (caster ? ", MP " + (int) (mp * 100) + "%" : "") + ")";
+		}
+		else
+		{
+			final double below = lesson ? LESSON_FIELD_REST_BELOW_HP : FIELD_REST_BELOW_HP;
+			final Player member = tiredMember(player);
+			if ((member != null) && (hp >= below) && !(caster && (mp < REST_BELOW_MP)) && AiPull.fit(player) && AiPull.tick(_bot, player))
+			{
+				return true; // Core 18.11e (user quiz): a member sits - the fit leader pulls 1-2 monsters to the camp instead of waiting.
+			}
+			tired = (hp < below) || (caster && (mp < REST_BELOW_MP)) || (member != null);
+			why = hp < below ? "мало здоровья - сел отдохнуть" : (caster && (mp < REST_BELOW_MP)) ? "кончилась мана - сел отдохнуть" : member != null ? "жду " + member.getName() + " - пусть отдохнёт, без него дальше не тяну" : "";
+		}
+		if (!tired || (World.getNearestVisibleObjectInRange(player, Monster.class, 500, m -> !m.isAlikeDead() && m.isAggressive() && (Math.abs(m.getLevel() - player.getLevel()) < 10)) != null))
+		{
+			return false; // Rested enough, or an aggressive monster stands close: fight / walk on instead of sitting in its face.
+		}
+		_resting = true;
+		_restStartedAt = System.currentTimeMillis();
+		_restStartHp = player.getCurrentHp();
+		_roadRest = road;
+		setHunting(false);
+		_bot.getMove().reset();
+		_bot.sit();
+		_bot.event("rest", why);
+		if (dbg())
+		{
+			dbg("HUNT", (road ? "ROAD REST" : "FIELD REST") + " at " + AiBot.pos(player) + ": HP " + (int) player.getCurrentHp() + "/" + player.getMaxHp() + ", MP " + (int) player.getCurrentMp() + "/" + player.getMaxMp() + " - sits until " + (int) (until * 100) + "%" + (lesson ? " (lesson: rest more)" : ""));
+		}
+		return true;
+	}
+
+	/** Core 17.11: a caster below the field rest MP share (the same test for a hunting bot and an ASSIST member, AiGoals). */
+	static boolean lowOnMana(Player p)
+	{
+		return AiSocial.profile(p).mage() && ((p.getCurrentMp() / Math.max(1, p.getMaxMp())) < REST_BELOW_MP);
+	}
+
+	/** Core 17.11: low on HP, or a caster low on MP - time to sit down (field thresholds). */
+	static boolean partyTired(Player p)
+	{
+		return !p.isDead() && (((p.getCurrentHp() / Math.max(1, p.getMaxHp())) < FIELD_REST_BELOW_HP) || lowOnMana(p));
+	}
+
+	/** Core 17.11: rested enough to go on (the road thresholds: 80% HP, casters 70% MP). */
+	static boolean partyRested(Player p)
+	{
+		return p.isDead() || (((p.getCurrentHp() / Math.max(1, p.getMaxHp())) >= ROAD_REST_UNTIL) && (!AiSocial.profile(p).mage() || ((p.getCurrentMp() / Math.max(1, p.getMaxMp())) >= REST_UNTIL_MP)));
+	}
+
+	/**
+	 * Core 17.11 (17.11 12:56, Devil's Isle: Corix led two casters at 1-9% MP into the next pack, all three died): the bot leader of a
+	 * managed party waits while a member near it is tired (low HP, a caster low on MP) or still sits resting.
+	 * @return the member it waits for, or {@code null}
+	 */
+	private Player tiredMember(Player player)
+	{
+		if (!_bot.getGroup().leadsHunt())
+		{
+			return null;
+		}
+		for (Player m : player.getParty().getMembers())
+		{
+			if ((m == player) || m.isDead() || (player.calculateDistance3D(m) > PARTY_WAIT_RANGE) || AiLimits.underLimits(m) || AiLimits.beingDrained(m))
+			{
+				continue; // Core 26.11c: a Destroyer under the limits is low on purpose - nobody waits for it.
+			}
+			final AiBot b = AiBotManager.getInstance().getBot(m.getName());
+			final boolean resting = (b != null) && b.getGoals().isAssistResting();
+			if (resting ? !partyRested(m) : partyTired(m))
+			{
+				return m;
+			}
+		}
+		return null;
+	}
+
+	/** Monsters attacking the bot right now. */
+	private static int attackers(Player player)
+	{
+		return World.getVisibleObjectsInRange(player, Monster.class, 700, m -> AiBot.onMe(m, player)).size();
+	}
+
+	/**
+	 * R4-fix P3: picks up drops lying around (own kills beyond the autoplay's 200, and on the road - 30.10 log: herbs and coal left
+	 * behind on the way to a quest). Only free items or the bot's own, reachable in a straight line, while nothing attacks it.
+	 * @return {@code true} if the bot walks to / picks up an item this tick
+	 */
+	private boolean loot(Player player)
+	{
+		if (_bot.isUnderAttack() || !player.isInventoryUnder90(false) || player.isSitting())
+		{
+			return false;
+		}
+		final Item item = World.getFirstVisibleObjectInRange(player, Item.class, LOOT_RANGE, i -> i.isSpawned() && (!i.isProtected() || (i.getOwnerId() == player.getObjectId())) && GeoEngine.getInstance().canMoveToTarget(player.getX(), player.getY(), player.getZ(), i.getX(), i.getY(), i.getZ(), player.getInstanceId()));
+		if (item == null)
+		{
+			return false;
+		}
+		if (player.calculateDistance2D(item) > 20)
+		{
+			if (!player.isMoving())
+			{
+				player.getAI().setIntentionMoveTo(item);
+			}
+			return true;
+		}
+		if (dbg())
+		{
+			dbg("HUNT", "LOOT picks up " + item.getName() + " x" + item.getCount() + " at " + AiBot.pos(player));
+		}
+		player.doPickupItem(item);
+		return true;
+	}
+
+	/** R4-fix: a player's lesson "do not go there" - the zone the bot hunts in / walks to is avoided for 3 hours. */
+	String avoidCurrentZone(String who)
+	{
+		final AiData.Zone zone = _zone;
+		if ((zone == null) || (zone == _manualZone) || (zone.id() < 0))
+		{
+			return null;
+		}
+		_badZones.put(zone.id(), System.currentTimeMillis() + LESSON_AVOID_MS);
+		_zone = null;
+		_inZone = false;
+		_spot = null;
+		_failedSpots.clear();
+		if (dbg())
+		{
+			dbg("ZONE", "zone #" + zone.id() + " " + zone.name() + " AVOIDED for " + (LESSON_AVOID_MS / 60_000) + " min - lesson from " + who);
+		}
+		return zone.name();
+	}
+
+	/** Targets a monster close by (autoplay attacks it), or walks to a far one around obstacles. */
+	private void engage(Player player, Monster monster)
+	{
+		final double d = player.calculateDistance2D(monster);
+		if ((d <= ENGAGE_RANGE) && GeoEngine.getInstance().canSeeTarget(player, monster))
+		{
+			player.setTarget(monster);
+			if (dbg())
+			{
+				dbg("HUNT", "targets " + AiBot.describeObject(player, monster));
+			}
+			return;
+		}
+		// 06.11 22:06-22:10 (Peros stood 4 min): a reset on every tick made each call a "new goal" - the cached path was planned and
+		// never walked (the autoplay keeps the pump off). The same monster keeps its walk.
+		if (monster.getObjectId() != _engageId)
+		{
+			_engageId = monster.getObjectId();
+			_bot.getMove().reset();
+		}
+		_bot.getMove().go(monster.getX(), monster.getY(), monster.getZ(), 300, "идёт к мобу " + monster.getName());
+	}
+
+	/** The monster {@link #engage} walks to (a new one resets the walk). */
+	private int _engageId;
+
+	/**
+	 * Nearest live monster of a fitting level near a spot of the zone that the bot can walk to (checks the 5 nearest);
+	 * monsters with a spoil list count {@value #SPOIL_TARGET_BONUS} closer (a spoiler's choice).
+	 */
+	private Monster findTarget(Player player, AiData.Zone zone, int range)
+	{
+		final int level = player.getLevel();
+		final int minLevel = _bot.getGroup().minMobLevel(level, GREY_LEVELS); // Phase 2: a party does not grind grey mobs.
+		final int maxLevel = level + levelAbove(player) + _bot.getGroup().levelBonus(); // R4-fix2: 0 above while weak; a party takes harder ones.
+		final Set<Integer> questMobs = (zone != null) && (zone == _questZone) ? _questMobs : Set.of();
+		final List<Monster> found = new ArrayList<>(World.getVisibleObjectsInRange(player, Monster.class, range, m -> !m.isAlikeDead() && !m.isRaid() && (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel)) && ((m.getLevel() >= minLevel) || AiBot.onMe(m, player) || questMobs.contains(m.getId())) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && freeOrMine(m, player) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400))));
+		// R4-fix P3: one at a time - a monster standing in a pack counts farther (30.10: deaths to packs of werewolves).
+		final Map<Monster, Integer> crowd = new java.util.HashMap<>();
+		for (Monster m : found)
+		{
+			crowd.put(m, World.getVisibleObjectsInRange(m, Monster.class, CROWD_RANGE, o -> !o.isAlikeDead() && o.isAggressive()).size());
+		}
+		if (System.currentTimeMillis() < _pullOneUntil)
+		{
+			// R4-fix2b: AiCoach found "several monsters at once" - only monsters with no aggressive neighbour that could join.
+			found.removeIf(m -> !AiBot.onMe(m, player) && (World.getVisibleObjectsInRange(m, Monster.class, PULL_ONE_RANGE, o -> !o.isAlikeDead() && o.isAggressive() && !AiBot.onMe(o, player)).size() > 0));
+		}
+		found.sort(Comparator.comparingDouble(m -> player.calculateDistance2D(m) - (AiData.isSpoilable(m.getId()) ? SPOIL_TARGET_BONUS : 0) - (questMobs.contains(m.getId()) ? QUEST_TARGET_BONUS : 0) + (crowd.getOrDefault(m, 0) >= 2 ? CROWD_PENALTY : 0)));
+		for (int i = 0; (i < found.size()) && (i < 5); i++)
+		{
+			final Monster m = found.get(i);
+			if (_bot.getMove().canReach(m.getX(), m.getY(), m.getZ()))
+			{
+				return m;
+			}
+		}
+		return null;
+	}
+
+	// ---------------------------------------------------------------- reflexes (AiReflex)
+	
+	/** A monster this bot killed: journal, Sweeper after own Spoil ({@link AiReflex#onKill}). */
+	void onKill(Attackable mob)
+	{
+		_reflex.onKill(mob);
+	}
+	
+	/** A new kill counter starts after anything else happened (the journal line "killed N" counts one hunt). */
+	void resetKills()
+	{
+		_reflex.resetKills();
+	}
+	
+	/** Level reached: skills, paid profession, auto skills ({@link AiReflex#onLevelUp}). */
+	void onLevelUp()
+	{
+		_reflex.onLevelUp();
+	}
+
+	/** N1: a due profession is bought as soon as the adena is there (AiBot slow tick). */
+	void professionCheck()
+	{
+		_reflex.professionCheck();
+	}
+}

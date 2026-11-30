@@ -1,0 +1,422 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * R4-fix2b: the bot's own analysis of its failures (deaths and escapes) and what it changes because of them.
+ * Decisions only: no core calls (the facts come from AiHunt, the fixes go through AiHunt / AiQuest / AiGoals / AiPersona).
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * "Why did I die?" - like a player, and like a developer reading a bug report (user, 30.10): the cause is found first, the cause is
+ * fixed, and only when the bot still fails at the same place it goes to weaker monsters for a while (to level up, to earn money for
+ * shots and gear); a place that keeps killing it after that is given up (a quest - dropped, and the bot asks players for help).
+ * <ol>
+ * <li><b>Facts</b> ({@link Report}, from AiHunt at the death or escape): potions and shots left, how many monsters were on the
+ * bot, the killer's level against the bot's, missing weapon / body armor, a weapon below the level's grade, death penalty, adena.</li>
+ * <li><b>Causes</b> ({@link #causes}): NO_POTIONS, NO_SHOTS, PACK (2+ monsters), TOO_STRONG (killer 2+ levels above), GEAR,
+ * UNLUCKY (nothing found).</li>
+ * <li><b>Ladder</b> per place (zone id, quest places included) within {@value #PLACE_WINDOW_MS} ms:
+ * 1st failure - fix the causes and try again; 2nd - fix + weaker monsters for {@value #RETREAT_MS} ms (zone 2 levels lower,
+ * monsters not above the bot), the quest waits ({@link AiQuest#pause}), and the background model analyses the reports of THIS bot
+ * (only a bot that struggles) - its fix and its lesson in words are applied too; 3rd - the place is given up
+ * ({@link AiHunt#avoidPlace}: a hunting zone for {@value #GIVE_UP_MS} ms, a quest is dropped with a "need help").</li>
+ * </ol>
+ * Fixes: NO_POTIONS / NO_SHOTS - a town trip becomes urgent ({@link AiHunt#markSupplyDeath}, user: only after dying without them);
+ * PACK - one monster at a time ({@link AiHunt#pullOne}); TOO_STRONG - monsters not above the bot ({@link AiHunt#levelCap});
+ * GEAR - a gear trip is urgent, without money - weaker monsters to earn it.
+ */
+final class AiCoach
+{
+	private static final java.util.logging.Logger LOGGER = java.util.logging.Logger.getLogger(AiCoach.class.getName());
+	/** Failures at one place closer together than this climb the ladder. */
+	private static final long PLACE_WINDOW_MS = 40 * 60_000;
+	private static final long FIX_MS = 30 * 60_000;
+	private static final long RETREAT_MS = 25 * 60_000;
+	private static final long GIVE_UP_MS = 60 * 60_000;
+	/** Core 07.11c: a quest whose place has monsters far above the bot waits at most this long for the bot to outgrow them. */
+	private static final long OUTGROW_MS = 3 * 60 * 60_000L;
+	/** Levels the killer was above the bot that make it "too strong". */
+	private static final int TOO_STRONG_LEVELS = 2;
+	/** Adena below which "no gear" means "earn first" (no money for even a no-grade set). */
+	private static final int BROKE_ADENA = 5_000;
+	/**
+	 * Core 16.11 (16.11 run: Forgotten Truth, Lv 10-15 - 29 of the 75 deaths of 100 bots by Venomous Spider 18 / Prowler 17 at its
+	 * hunting place; every bot learnt it by its own death): the quest's hunting place where this many different bots died from a monster
+	 * at least {@value #DEADLY_LEVELS} levels above them within {@value #DEADLY_WINDOW_MS} ms is closed for every bot below
+	 * "the strongest killer - {@value #TOO_STRONG_LEVELS}" for {@value #DEADLY_MS} ms (AiQuest: not chosen, a bot at that step waits).
+	 */
+	private static final int DEADLY_BOTS = 3;
+	private static final int DEADLY_LEVELS = 3;
+	private static final long DEADLY_WINDOW_MS = 2 * 60 * 60_000L;
+	private static final long DEADLY_MS = 6 * 60 * 60_000L;
+	private static final Map<Integer, Deadly> DEADLY = new ConcurrentHashMap<>();
+
+	/** Core 16.11: the deaths at one quest's hunting place (bot -> when, the strongest killer, closed until). */
+	private static final class Deadly
+	{
+		final Map<String, Long> bots = new ConcurrentHashMap<>();
+		volatile int killerLevel;
+		volatile String killer = "";
+		volatile long until;
+	}
+
+	/** What happened (filled by AiHunt from the live character at the moment of the death / escape). */
+	record Report(long at, boolean escaped, String place, int placeId, boolean quest, int level, String killer, int killerLevel, int attackers, int potions, int shots, boolean noWeapon, boolean noChest, boolean weaponLow, int deathPenalty, int adena, int maxHp)
+	{
+		String text()
+		{
+			return (escaped ? "сбежал" : "погиб") + " (" + place + "), уровень " + level + ", убийца " + killer + (killerLevel > 0 ? " " + killerLevel + " ур." : "") + ", мобов на мне " + attackers + ", банок HP " + potions + ", зарядов " + shots + (noWeapon ? ", без оружия" : "") + (noChest ? ", без брони на тело" : "") + (weaponLow ? ", оружие ниже грейда по уровню" : "") + (deathPenalty > 0 ? ", штраф смерти " + deathPenalty : "") + ", адены " + adena;
+		}
+	}
+
+	enum Cause
+	{
+		NO_POTIONS("кончились банки HP"),
+		NO_SHOTS("кончились заряды"),
+		PACK("на мне было несколько мобов сразу"),
+		TOO_STRONG("моб был заметно сильнее меня"),
+		GEAR("плохой шмот"),
+		UNLUCKY("явной причины нет - не повезло");
+
+		final String words;
+
+		Cause(String words)
+		{
+			this.words = words;
+		}
+	}
+
+	/** Fixes the background model may choose (also what the code applies for each cause). */
+	private static final String[] FIXES =
+	{
+		"buy_potions",
+		"buy_shots",
+		"pull_one",
+		"weaker_mobs",
+		"farm_gear",
+		"ask_party",
+		"nothing"
+	};
+
+	private final AiBot _bot;
+	private final ArrayDeque<Report> _reports = new ArrayDeque<>();
+	private int _placeId = Integer.MIN_VALUE;
+	private int _stage;
+	private long _stageAt;
+
+	AiCoach(AiBot bot)
+	{
+		_bot = bot;
+	}
+
+	private void dbg(String message)
+	{
+		AiDebugLog.log(_bot.getName(), "COACH", message);
+	}
+
+	/** The last reports in words (the chat state can tell what went wrong). */
+	synchronized List<String> recent(int n)
+	{
+		final List<String> out = new ArrayList<>();
+		final long now = System.currentTimeMillis();
+		for (Report r : _reports)
+		{
+			if ((now - r.at()) < PLACE_WINDOW_MS)
+			{
+				out.add(r.text());
+			}
+		}
+		return out.size() > n ? out.subList(out.size() - n, out.size()) : out;
+	}
+
+	static Set<Cause> causes(Report r)
+	{
+		final Set<Cause> causes = EnumSet.noneOf(Cause.class);
+		if (r.potions() == 0)
+		{
+			causes.add(Cause.NO_POTIONS);
+		}
+		if (r.shots() == 0)
+		{
+			causes.add(Cause.NO_SHOTS);
+		}
+		if (r.attackers() >= 2)
+		{
+			causes.add(Cause.PACK);
+		}
+		if ((r.killerLevel() - r.level()) >= TOO_STRONG_LEVELS)
+		{
+			causes.add(Cause.TOO_STRONG);
+		}
+		if (r.noWeapon() || r.noChest() || r.weaponLow())
+		{
+			causes.add(Cause.GEAR);
+		}
+		if (causes.isEmpty())
+		{
+			causes.add(Cause.UNLUCKY);
+		}
+		return causes;
+	}
+
+	/** A death or an escape (AiHunt). */
+	void onFailure(Report r)
+	{
+		final long now = System.currentTimeMillis();
+		final Set<Cause> causes = causes(r);
+		final int stage;
+		synchronized (this)
+		{
+			_reports.addLast(r);
+			while (_reports.size() > 8)
+			{
+				_reports.pollFirst();
+			}
+			if ((r.placeId() == Integer.MIN_VALUE) || (r.placeId() != _placeId) || ((now - _stageAt) > PLACE_WINDOW_MS))
+			{
+				_placeId = r.placeId();
+				_stage = 0;
+			}
+			stage = r.placeId() == Integer.MIN_VALUE ? 1 : ++_stage; // On the road: fix only, no place to give up.
+			_stageAt = now;
+		}
+		noteDeadly(r, _bot.getName()); // Core 16.11: other bots learn from this death too.
+		final StringBuilder did = new StringBuilder();
+		fix(causes, r, did);
+		// Core 07.11 (07.11 night: Elos died 3 times in 3 minutes at the Crokian Lads, 2 100 adena of teleport each time; 2 976 deaths in
+		// 10 h): a hunting place where the bot died twice is given up at the 2nd death; a quest place keeps the 3rd chance.
+		final int giveUpAt = r.quest() ? 3 : 2;
+		if ((stage == 2) && (giveUpAt > 2))
+		{
+			retreat(r, causes, did);
+			analyse(r);
+		}
+		else if (stage >= giveUpAt)
+		{
+			retreat(r, causes, did);
+			if (stage == 2)
+			{
+				analyse(r);
+			}
+			_bot.getHunt().avoidPlace(r.placeId(), now + GIVE_UP_MS, "погиб там " + stage + " раза, даже после того, как исправил " + causesText(causes) + " и подкачался");
+			did.append(r.quest() ? "; бросаю квест и прошу помощи" : "; ухожу с этого места на час");
+			synchronized (this)
+			{
+				_stage = 0;
+			}
+		}
+		final String text = "разбор: " + r.text() + " -> причина: " + causesText(causes) + " -> " + did;
+		if (AiDebugLog.on(_bot.getName()))
+		{
+			dbg("failure #" + stage + " at " + r.place() + ": " + r.text() + " | causes " + causes + " | " + did);
+		}
+		_bot.event("analysis", text);
+	}
+
+	/** Core 16.11: the quest of a quest hunting place (AiQuest: zone id -1000 - quest id), 0 for any other place. */
+	static int questOf(int placeId)
+	{
+		return (placeId <= -1001) && (placeId > -100_000) ? -1000 - placeId : 0;
+	}
+
+	/** Core 16.11: a death at a quest's hunting place from a monster far above the bot - one more bot for {@link #DEADLY}. */
+	static void noteDeadly(Report r, String bot)
+	{
+		final int questId = questOf(r.placeId());
+		if (r.escaped() || !r.quest() || (questId <= 0) || ((r.killerLevel() - r.level()) < DEADLY_LEVELS))
+		{
+			return;
+		}
+		final long now = r.at();
+		final Deadly d = DEADLY.computeIfAbsent(questId, k -> new Deadly());
+		synchronized (d)
+		{
+			d.bots.values().removeIf(t -> (now - t) > DEADLY_WINDOW_MS);
+			d.bots.put(bot, now);
+			if (r.killerLevel() > d.killerLevel)
+			{
+				d.killerLevel = r.killerLevel();
+				d.killer = r.killer();
+			}
+			if ((d.bots.size() >= DEADLY_BOTS) && (d.until < now))
+			{
+				d.until = now + DEADLY_MS;
+				LOGGER.info("AiBot: quest " + questId + " - " + d.bots.size() + " bots " + d.bots.keySet() + " died at its hunting place from " + d.killer + " Lv " + d.killerLevel + ": closed for every bot below Lv " + (d.killerLevel - TOO_STRONG_LEVELS) + " for " + (DEADLY_MS / 3_600_000) + " h.");
+			}
+		}
+	}
+
+	/** Core 16.11: the level a bot needs for the quest's hunting place now (0 = open to all), see {@link #noteDeadly}. */
+	static int deadlyLevel(int questId)
+	{
+		final Deadly d = DEADLY.get(questId);
+		if ((d == null) || (d.until < System.currentTimeMillis()))
+		{
+			return 0;
+		}
+		return d.killerLevel - TOO_STRONG_LEVELS;
+	}
+
+	/** Core 16.11: until when the place is closed (0 = open). */
+	static long deadlyUntil(int questId)
+	{
+		final Deadly d = DEADLY.get(questId);
+		return (d == null) || (d.until < System.currentTimeMillis()) ? 0 : d.until;
+	}
+
+	/** Core 16.11: "Venomous Spider Lv 18" - the strongest killer at the closed place. */
+	static String deadlyKiller(int questId)
+	{
+		final Deadly d = DEADLY.get(questId);
+		return d == null ? "" : d.killer + " " + d.killerLevel + " ур.";
+	}
+
+	private static String causesText(Set<Cause> causes)
+	{
+		final List<String> words = new ArrayList<>();
+		for (Cause c : causes)
+		{
+			words.add(c.words);
+		}
+		return String.join(", ", words);
+	}
+
+	/** Stage 1+: fix what the facts show. */
+	private void fix(Set<Cause> causes, Report r, StringBuilder did)
+	{
+		final long now = System.currentTimeMillis();
+		final AiHunt hunt = _bot.getHunt();
+		if (causes.contains(Cause.NO_POTIONS) || causes.contains(Cause.NO_SHOTS))
+		{
+			hunt.markSupplyDeath();
+			_bot.getGoals().checkTripSoon();
+			did.append(did.length() > 0 ? ", " : "").append("срочно в город за ").append(causes.contains(Cause.NO_POTIONS) ? "банками" : "зарядами");
+		}
+		if (causes.contains(Cause.PACK))
+		{
+			hunt.pullOne(now + FIX_MS);
+			did.append(did.length() > 0 ? ", " : "").append("беру мобов по одному");
+		}
+		if (causes.contains(Cause.TOO_STRONG))
+		{
+			hunt.levelCap(now + FIX_MS);
+			did.append(did.length() > 0 ? ", " : "").append("мобов не выше своего уровня");
+		}
+		if (causes.contains(Cause.GEAR))
+		{
+			hunt.markGearDeath();
+			_bot.getGoals().checkTripSoon();
+			if (r.adena() < BROKE_ADENA)
+			{
+				hunt.retreat(now + RETREAT_MS);
+				did.append(did.length() > 0 ? ", " : "").append("денег на шмот нет - зарабатываю на мобах послабее");
+			}
+			else
+			{
+				did.append(did.length() > 0 ? ", " : "").append("иду за шмотом");
+			}
+		}
+		if (did.length() == 0)
+		{
+			did.append("пробую ещё раз осторожнее");
+		}
+	}
+
+	/**
+	 * Stage 2+: weaker monsters for a while; a quest waits for the next level or {@value #RETREAT_MS} ms. Core 07.11c: killed at the quest
+	 * place by a monster much stronger than the bot (not the quest's own one) - the quest waits until the bot is at most
+	 * {@value #TOO_STRONG_LEVELS} levels below that monster, up to {@value #OUTGROW_MS} ms (07.11: Forgotten Truth at Lv 10-12 next
+	 * to Venomous Spiders Lv 18 - 50 of 118 deaths of the run, the quest resumed after one level each time).
+	 */
+	private void retreat(Report r, Set<Cause> causes, StringBuilder did)
+	{
+		final long now = System.currentTimeMillis();
+		final long until = now + RETREAT_MS;
+		_bot.getHunt().retreat(until);
+		final int outgrow = r.killerLevel() - TOO_STRONG_LEVELS;
+		if (r.quest() && causes.contains(Cause.TOO_STRONG) && (outgrow > (r.level() + 1)))
+		{
+			_bot.getQuest().pause(now + OUTGROW_MS, outgrow);
+			did.append("; подкачаюсь на мобах послабее, квест подождёт до ").append(outgrow).append(" ур. (там бьют ").append(r.killer()).append(" ").append(r.killerLevel()).append(" ур.)");
+			return;
+		}
+		if (r.quest())
+		{
+			_bot.getQuest().pause(until, r.level() + 1);
+		}
+		did.append("; подкачаюсь и подзаработаю на мобах послабее ").append(RETREAT_MS / 60_000).append(" мин").append(r.quest() ? ", квест подождёт" : "");
+	}
+
+	/**
+	 * Stage 2: the background model reads this bot's failures (only a bot that struggles) like a bug report and picks the cause and
+	 * the fix; the fix is applied in addition to the code's, the lesson goes to the bot's memory (every chat prompt shows it).
+	 */
+	private void analyse(Report last)
+	{
+		final AiLlm llm = AiBotManager.getInstance().llm();
+		final List<String> reports = recent(5);
+		final String system = "Ты разбираешь неудачи персонажа Lineage 2 Interlude, как разработчик разбирает баг-репорт: по фактам найди главную причину смертей и одно исправление. "
+			+ "Факты — правда из игры. Причины: банки HP кончились, заряды кончились, несколько мобов сразу, моб сильнее на 2+ уровня, плохой шмот (нет оружия/брони, оружие ниже грейда), невезение. "
+			+ "Исправления (fix): buy_potions (купить банки), buy_shots (купить заряды), pull_one (брать мобов по одному), weaker_mobs (качаться на мобах послабее), farm_gear (заработать и купить шмот), ask_party (просить пати), nothing. "
+			+ "Поле lesson — урок себе на будущее одной короткой фразой от первого лица, по-русски.";
+		final String user = "Персонаж " + _bot.getName() + ", " + last.level() + " ур., HP " + last.maxHp() + ".\nНеудачи (старые сверху):\n- " + String.join("\n- ", reports) + "\nКод уже сделал: исправил очевидное и отправил качаться на мобах послабее. Что главное?";
+		final String schema = "{\"type\":\"object\",\"properties\":{\"cause\":{\"type\":\"string\",\"maxLength\":120},\"fix\":{\"type\":\"string\",\"enum\":[\"" + String.join("\",\"", FIXES) + "\"]},\"lesson\":{\"type\":\"string\",\"maxLength\":140}},\"required\":[\"cause\",\"fix\",\"lesson\"]}";
+		final boolean ok = llm.requestJson(_bot.getName(), "DEATH ANALYSIS", system, user, schema, 0.3, 160, json ->
+		{
+			if (json == null)
+			{
+				return;
+			}
+			final String cause = AiData.getString(json, "cause", "");
+			final String fix = AiData.getString(json, "fix", "nothing");
+			final String lesson = AiLlm.cleanup(AiData.getString(json, "lesson", ""));
+			applyModelFix(fix, last);
+			if ((lesson != null) && !lesson.isBlank())
+			{
+				_bot.getPersona().addLesson("опыт", lesson);
+			}
+			if (AiDebugLog.on(_bot.getName()))
+			{
+				dbg("MODEL ANALYSIS: cause \"" + cause + "\", fix " + fix + ", lesson \"" + lesson + "\"");
+			}
+			_bot.event("analysis", "подумал над смертями: " + cause + (lesson == null || lesson.isBlank() ? "" : " - " + lesson));
+		});
+		if (!ok && AiDebugLog.on(_bot.getName()))
+		{
+			dbg("model analysis not queued (background busy / model down) - the code's fixes stand");
+		}
+	}
+
+	private void applyModelFix(String fix, Report r)
+	{
+		final long now = System.currentTimeMillis();
+		final AiHunt hunt = _bot.getHunt();
+		switch (fix)
+		{
+			case "buy_potions", "buy_shots" ->
+			{
+				hunt.markSupplyDeath();
+				_bot.getGoals().checkTripSoon();
+			}
+			case "pull_one" -> hunt.pullOne(now + FIX_MS);
+			case "weaker_mobs" -> hunt.levelCap(now + FIX_MS);
+			case "farm_gear" ->
+			{
+				hunt.markGearDeath();
+				hunt.retreat(now + RETREAT_MS);
+			}
+			case "ask_party" -> _bot.getQuest().noteHelp("нужна пати: погибаю у " + r.place() + " (" + r.killer() + ")");
+			default ->
+			{
+				// nothing
+			}
+		}
+	}
+}

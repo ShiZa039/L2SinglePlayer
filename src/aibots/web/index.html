@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Карта дорог ботов — L2 Interlude</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="map.css">
+</head>
+<body>
+<div id="app">
+	<aside id="side">
+		<header class="brand">
+			<b>Карта дорог ботов</b>
+			<span id="graphInfo" class="muted"></span>
+		</header>
+		<nav class="tabs">
+			<button data-tab="layers" class="on">Слои</button>
+			<button data-tab="edits">Правки <span id="editCount" class="badge"></span></button>
+			<button data-tab="ab">A → B</button>
+			<button data-tab="find">Поиск</button>
+			<button data-tab="bots">Боты <span id="botCount" class="badge"></span></button>
+			<button data-tab="siege">Осада</button>
+			<button data-tab="help">?</button>
+		</nav>
+
+		<section id="tab-layers" class="tab on">
+			<div class="layers" id="layerList"></div>
+			<label class="row">Уровень для опасности дорог
+				<input id="dangerLevel" type="number" min="1" max="80" value="20">
+			</label>
+			<div class="legend">
+				<div><i style="background:#f2d36b"></i>дорога (агро-мобов нет или они слабее на 8+)</div>
+				<div><i style="background:#f59e0b"></i>агро-мобы около уровня (−7…+3)</div>
+				<div><i style="background:#ef4444"></i>агро-мобы сильнее на 4+</div>
+				<div><i class="dash" style="border-color:#d946ef"></i>через ловушку (бот застревал)</div>
+				<div><i style="background:#22d3ee"></i>сделана правкой</div>
+				<div><i class="dot" style="border-color:#f2d36b"></i>в одну сторону (точки)</div>
+			</div>
+			<button id="reloadAll" class="wide">Обновить всё с сервера</button>
+		</section>
+
+		<section id="tab-edits" class="tab">
+			<p class="muted">Правки лежат в <code>data\aibots\route_edits.json</code> и применяются к графу сразу. Сгенерированный граф (KB) не меняется — правку всегда можно удалить.</p>
+			<div id="editList" class="list"></div>
+		</section>
+
+		<section id="tab-ab" class="tab">
+			<p class="muted">Как бот пойдёт из A в B: пешком по графу и телепортами (на что хватит адены). Режим «A → B» на панели сверху: первый клик — A, второй — B.</p>
+			<div class="grid2">
+				<label>A <input id="abA" placeholder="x, y"></label>
+				<label>B <input id="abB" placeholder="x, y"></label>
+				<label>Уровень <input id="abLevel" type="number" value="20" min="1" max="80"></label>
+				<label>Адена <input id="abAdena" type="number" value="100000" min="0"></label>
+			</div>
+			<div class="btns"><button id="abGo" class="primary">Проложить</button><button id="abSwap">A ⇄ B</button><button id="abClear">Очистить</button></div>
+			<div id="abOut" class="out"></div>
+		</section>
+
+		<section id="tab-find" class="tab">
+			<label class="row">NPC или монстр (имя, титул или id)
+				<input id="npcQ" placeholder="Например: Gatekeeper, 30006, Grocer">
+			</label>
+			<div class="btns"><button id="npcGo" class="primary">Найти</button><button id="npcClear">Убрать с карты</button></div>
+			<label class="row">Перейти к координатам
+				<input id="gotoXY" placeholder="x, y  (например -14000, 123000)">
+			</label>
+			<div id="npcOut" class="list"></div>
+		</section>
+
+		<section id="tab-bots" class="tab">
+			<label class="chk"><input type="checkbox" id="botRoads" checked> показывать дороги ботов</label>
+			<label class="chk"><input type="checkbox" id="botFollow"> следить за выбранным ботом</label>
+			<div class="legend">
+				<div><i style="background:#60a5fa"></i>бот идёт по графу дорог</div>
+				<div><i style="background:#22d3ee"></i>по пути из поиска по геодате</div>
+				<div><i style="background:#4ade80"></i>по выученному пути</div>
+				<div><i style="background:#ef4444"></i>красные точки — где недавно застревал</div>
+			</div>
+			<div id="botList" class="list"></div>
+		</section>
+
+		<section id="tab-siege" class="tab">
+			<label class="chk"><input type="checkbox" id="siegeAll"> показать планы всех замков</label>
+			<div class="legend">
+				<div><i class="dash" style="border-color:#fde047"></i>путь штурма через ворота</div>
+				<div><i class="dot" style="border-color:#fb923c"></i>путь через стену</div>
+				<div><i style="background:#ef4444"></i>ворота целы · <i style="background:#b45309"></i>стена · <i style="background:#6b7280"></i>сломаны</div>
+				<div><i style="background:#60a5fa"></i>штаб (зона HQ) · <i style="background:#9ca3af"></i>сбор вне поля боя</div>
+				<div><i style="background:#dc2626"></i>флаг · <i style="background:#a855f7"></i>башня · <i style="background:#fbbf24"></i>артефакт</div>
+				<div>Отряды: цвет — отряд, тёмный — мёртв, толстая обводка — рес / эскорт / ждёт группу; A — атака, D — защита.</div>
+				<div><i style="background:#c084fc"></i>снайперская высота (найдена по геодате, проверена путём) · <i style="background:#94a3b8"></i>глубина зала</div>
+				<div><i style="background:#f59e0b"></i>пост вручную — черновик · <i style="background:#14b8a6"></i>расшарен ботам</div>
+				<div>«ключ: …» у ворот — КЛ / офицер владельца открывает своим: кто ждёт и почему не открывает.</div>
+			</div>
+			<details id="spBox" class="item" open>
+				<summary class="t">Посты на осаде (вручную)</summary>
+				<div class="s">Черновик действует только в тестовой осаде ГМа, расшаренный — во всех осадах замка. Пост держится, пока стоят ближайшие к нему ворота. Пост персонажа важнее группового; у атаки посты берут только стрелки и поддержка (ближний бой ломает ворота).</div>
+				<label class="row">Замок <select id="spCastle"></select></label>
+				<label class="row">Сторона <select id="spSide"><option value="def">защита</option><option value="att">атака</option></select></label>
+				<label class="row">Кто <select id="spKind"><option value="ranged">стрелки (лучники, маги, саммонеры)</option><option value="melee">ближний бой (танки, воины, даггеры, СС / БД)</option><option value="support">поддержка (хилы, баферы)</option><option value="any">любой</option></select></label>
+				<label class="row">Персонаж (пусто — пост группы) <input id="spWho" placeholder="имя бота"></label>
+				<label class="row">Мест в группе <input id="spSize" type="number" min="1" max="9" value="3"></label>
+				<label class="row">Заметка <input id="spNote" placeholder="например: стена над внешними воротами"></label>
+				<div class="btns"><button id="spClick" class="primary">Поставить кликом на карте</button></div>
+				<label class="row">…или там, где стоит персонаж (бот или gm — встаньте сами на крышу) <input id="spAt" placeholder="gm"></label>
+				<div class="btns"><button id="spHere">Поставить по персонажу</button></div>
+				<div id="spLayers"></div>
+				<div id="spList" class="list"></div>
+			</details>
+			<div id="siegeList" class="list"></div>
+		</section>
+
+		<section id="tab-help" class="tab help">
+			<h4>Как пользоваться</h4>
+			<ul>
+				<li><b>Выбор</b>: клик по дороге, узлу, телепорту, двери, боту — справа появится карточка с действиями. Клик по пустому месту — координаты и высота (z) по геодате.</li>
+				<li><b>Перерисовать дорогу</b>: выберите дорогу → «Перерисовать». Тяните точки, клик по полупрозрачной точке на середине отрезка — добавить точку, правый клик по точке — удалить. Концы привязаны к узлам.</li>
+				<li><b>Новая дорога</b>: режим «Новая дорога», кликайте точки по пути (клик рядом с узлом цепляет к узлу). Enter или «Готово» — закончить, Backspace — убрать последнюю точку, Esc — отмена. Концы дальше чем в 600 от узла станут новыми узлами.</li>
+				<li><b>Проверить</b>: каждый отрезок проверяется так же, как ядро ведёт бота: прямое движение по геодате (зелёный), обход собственным поиском пути ядра (жёлтый — обычно ступеньки и склоны, бот проходит) или никак (красный, красная точка — где бот упрётся). «Исправить по геодате» заменит красные отрезки путём поиска по геодате (как у ботов).</li>
+				<li><b>Закрыть дорогу</b>: боты перестанут по ней ходить (в обе стороны).</li>
+				<li><b>GM сюда</b>: телепортирует вашего GM-персонажа в игре в точку — посмотреть место глазами.</li>
+				<li>Колесо — масштаб, перетаскивание — сдвиг. Shift + рамка — увеличить область.</li>
+			</ul>
+			<p class="muted">Карта рисуется из геодаты сервера: цвет — высота, тени с северо-запада, тёмные клетки — стены и обрывы, синее — нет геодаты. Тайлы кешируются в <code>data\aibots\map_cache</code>.</p>
+		</section>
+	</aside>
+
+	<main id="main">
+		<div id="toolbar">
+			<div class="seg" id="modes">
+				<button data-mode="select" class="on" title="Esc">Выбор</button>
+				<button data-mode="draw" title="Кликайте точки новой дороги">Новая дорога</button>
+				<button data-mode="ab" title="Клик A, клик B">A → B</button>
+			</div>
+			<label class="gm">GM <select id="gmSel"><option value="">нет в игре</option></select></label>
+			<span id="coords" class="muted"></span>
+			<span id="status"></span>
+		</div>
+		<div id="map"></div>
+		<div id="card" class="hidden"></div>
+		<div id="draftBar" class="hidden"></div>
+		<div id="toast" class="hidden"></div>
+	</main>
+</div>
+<script src="leaflet.js"></script>
+<script src="map.js"></script>
+</body>
+</html>

@@ -1,0 +1,4505 @@
+{
+ "_meta": {
+  "generator": "kb/tools/kb_class_gear.py",
+  "tiers": [
+   {
+    "name": "<20",
+    "grade": "NONE",
+    "level": 1
+   },
+   {
+    "name": "20+",
+    "grade": "D",
+    "level": 20
+   },
+   {
+    "name": "40+",
+    "grade": "C",
+    "level": 40
+   },
+   {
+    "name": "52+",
+    "grade": "B",
+    "level": 52
+   },
+   {
+    "name": "61+",
+    "grade": "A",
+    "level": 61
+   },
+   {
+    "name": "76+",
+    "grade": "S",
+    "level": 76
+   }
+  ],
+  "professions": {
+   "2": "Gladiator",
+   "3": "Warlord",
+   "5": "Paladin",
+   "6": "Dark Avenger",
+   "8": "Treasure Hunter",
+   "9": "Hawkeye",
+   "12": "Sorcerer",
+   "13": "Necromancer",
+   "14": "Warlock",
+   "16": "Bishop",
+   "17": "Prophet",
+   "20": "Temple Knight",
+   "21": "Swordsinger",
+   "23": "Plains Walker",
+   "24": "Silver Ranger",
+   "27": "Spellsinger",
+   "28": "Elemental Summoner",
+   "30": "Elven Elder",
+   "33": "Shillien Knight",
+   "34": "Bladedancer",
+   "36": "Abyss Walker",
+   "37": "Phantom Ranger",
+   "40": "Spellhowler",
+   "41": "Phantom Summoner",
+   "43": "Shillien Elder",
+   "46": "Destroyer",
+   "48": "Tyrant",
+   "51": "Overlord",
+   "52": "Warcryer",
+   "55": "Bounty Hunter",
+   "57": "Warsmith"
+  },
+  "problems": []
+ },
+ "roles": {
+  "TANK": {
+   "weapons": [
+    "SWORD1H",
+    "BLUNT1H"
+   ],
+   "stat": "patk",
+   "armor": "HEAVY",
+   "shield": true,
+   "sets": {
+    "NONE": [
+     "Wooden Breastplate"
+    ],
+    "D": [
+     "Brigandine Tunic",
+     "Mithril Breastplate"
+    ],
+    "C": [
+     "Full Plate Armor",
+     "Composite Armor"
+    ],
+    "B": [
+     "Doom Plate Armor",
+     "Avadon Breastplate"
+    ],
+    "A": [
+     "Dark Crystal Breastplate",
+     "Tallum Plate Armor"
+    ],
+    "S": [
+     "Imperial Crusader Breastplate"
+    ]
+   }
+  },
+  "WARRIOR": {
+   "weapons": [
+    "SWORD2H",
+    "BLUNT2H",
+    "POLE"
+   ],
+   "stat": "patk",
+   "armor": "HEAVY",
+   "shield": false,
+   "sets": {
+    "NONE": [
+     "Wooden Breastplate"
+    ],
+    "D": [
+     "Brigandine Tunic",
+     "Mithril Breastplate"
+    ],
+    "C": [
+     "Full Plate Armor",
+     "Composite Armor"
+    ],
+    "B": [
+     "Blue Wolf Breastplate",
+     "Zubei's Breastplate"
+    ],
+    "A": [
+     "Majestic Plate Armor",
+     "Armor of Nightmare"
+    ],
+    "S": [
+     "Imperial Crusader Breastplate"
+    ]
+   }
+  },
+  "DUELIST": {
+   "weapons": [
+    "DUAL",
+    "SWORD2H",
+    "SWORD1H"
+   ],
+   "stat": "patk",
+   "armor": "HEAVY",
+   "shield": false,
+   "sets": {
+    "NONE": [
+     "Wooden Breastplate"
+    ],
+    "D": [
+     "Brigandine Tunic",
+     "Mithril Breastplate"
+    ],
+    "C": [
+     "Full Plate Armor",
+     "Composite Armor"
+    ],
+    "B": [
+     "Blue Wolf Breastplate",
+     "Zubei's Breastplate"
+    ],
+    "A": [
+     "Majestic Plate Armor",
+     "Armor of Nightmare"
+    ],
+    "S": [
+     "Imperial Crusader Breastplate"
+    ]
+   }
+  },
+  "POLEARM": {
+   "weapons": [
+    "POLE",
+    "SWORD2H"
+   ],
+   "stat": "patk",
+   "armor": "HEAVY",
+   "shield": false,
+   "sets": {
+    "NONE": [
+     "Wooden Breastplate"
+    ],
+    "D": [
+     "Brigandine Tunic",
+     "Mithril Breastplate"
+    ],
+    "C": [
+     "Full Plate Armor",
+     "Composite Armor"
+    ],
+    "B": [
+     "Blue Wolf Breastplate",
+     "Zubei's Breastplate"
+    ],
+    "A": [
+     "Majestic Plate Armor",
+     "Tallum Plate Armor"
+    ],
+    "S": [
+     "Imperial Crusader Breastplate"
+    ]
+   }
+  },
+  "DESTROYER": {
+   "weapons": [
+    "BLUNT2H",
+    "SWORD2H"
+   ],
+   "stat": "patk",
+   "armor": "HEAVY",
+   "shield": false,
+   "sets": {
+    "NONE": [
+     "Wooden Breastplate"
+    ],
+    "D": [
+     "Brigandine Tunic",
+     "Mithril Breastplate"
+    ],
+    "C": [
+     "Full Plate Armor",
+     "Composite Armor"
+    ],
+    "B": [
+     "Blue Wolf Breastplate",
+     "Doom Plate Armor"
+    ],
+    "A": [
+     "Majestic Plate Armor",
+     "Armor of Nightmare"
+    ],
+    "S": [
+     "Imperial Crusader Breastplate"
+    ]
+   }
+  },
+  "DAGGER": {
+   "weapons": [
+    "DAGGER"
+   ],
+   "stat": "patk",
+   "armor": "LIGHT",
+   "shield": false,
+   "sets": {
+    "NONE": [],
+    "D": [
+     "Reinforced Leather Shirt",
+     "Manticore Skin Shirt"
+    ],
+    "C": [
+     "Plated Leather",
+     "Mithril Shirt"
+    ],
+    "B": [
+     "Leather Armor of Doom",
+     "Zubei's Leather Shirt"
+    ],
+    "A": [
+     "Dark Crystal Leather Armor",
+     "Leather Armor of Nightmare"
+    ],
+    "S": [
+     "Draconic Leather Armor"
+    ]
+   }
+  },
+  "ARCHER": {
+   "weapons": [
+    "BOW"
+   ],
+   "stat": "patk",
+   "armor": "LIGHT",
+   "shield": false,
+   "sets": {
+    "NONE": [],
+    "D": [
+     "Manticore Skin Shirt",
+     "Reinforced Leather Shirt"
+    ],
+    "C": [
+     "Plated Leather",
+     "Mithril Shirt"
+    ],
+    "B": [
+     "Zubei's Leather Shirt",
+     "Leather Armor of Doom"
+    ],
+    "A": [
+     "Majestic Leather Armor",
+     "Dark Crystal Leather Armor"
+    ],
+    "S": [
+     "Draconic Leather Armor"
+    ]
+   }
+  },
+  "FIST": {
+   "weapons": [
+    "FIST"
+   ],
+   "stat": "patk",
+   "armor": "LIGHT",
+   "shield": false,
+   "sets": {
+    "NONE": [],
+    "D": [
+     "Reinforced Leather Shirt",
+     "Manticore Skin Shirt"
+    ],
+    "C": [
+     "Plated Leather",
+     "Theca Leather Armor"
+    ],
+    "B": [
+     "Leather Armor of Doom",
+     "Zubei's Leather Shirt"
+    ],
+    "A": [
+     "Dark Crystal Leather Armor",
+     "Majestic Leather Armor"
+    ],
+    "S": [
+     "Draconic Leather Armor"
+    ]
+   }
+  },
+  "DWARF_LIGHT": {
+   "weapons": [
+    "BLUNT1H",
+    "SWORD1H",
+    "DAGGER"
+   ],
+   "stat": "patk",
+   "armor": "LIGHT",
+   "shield": false,
+   "sets": {
+    "NONE": [],
+    "D": [
+     "Reinforced Leather Shirt",
+     "Manticore Skin Shirt"
+    ],
+    "C": [
+     "Plated Leather",
+     "Theca Leather Armor"
+    ],
+    "B": [
+     "Leather Armor of Doom",
+     "Zubei's Leather Shirt"
+    ],
+    "A": [
+     "Dark Crystal Leather Armor",
+     "Tallum Leather Armor"
+    ],
+    "S": [
+     "Draconic Leather Armor"
+    ]
+   }
+  },
+  "DWARF_HEAVY": {
+   "weapons": [
+    "BLUNT1H",
+    "SWORD1H"
+   ],
+   "stat": "patk",
+   "armor": "HEAVY",
+   "shield": true,
+   "sets": {
+    "NONE": [
+     "Wooden Breastplate"
+    ],
+    "D": [
+     "Brigandine Tunic",
+     "Mithril Breastplate"
+    ],
+    "C": [
+     "Full Plate Armor",
+     "Composite Armor"
+    ],
+    "B": [
+     "Doom Plate Armor",
+     "Blue Wolf Breastplate"
+    ],
+    "A": [
+     "Dark Crystal Breastplate",
+     "Majestic Plate Armor"
+    ],
+    "S": [
+     "Imperial Crusader Breastplate"
+    ]
+   }
+  },
+  "NUKER": {
+   "weapons": [
+    "MAGIC"
+   ],
+   "stat": "matk",
+   "armor": "MAGIC",
+   "shield": false,
+   "sets": {
+    "NONE": [
+     "Tunic of Devotion"
+    ],
+    "D": [
+     "Tunic of Knowledge",
+     "Mithril Tunic"
+    ],
+    "C": [
+     "Karmian Tunic",
+     "Demon's Tunic"
+    ],
+    "B": [
+     "Avadon Robe",
+     "Tunic of Zubei"
+    ],
+    "A": [
+     "Dark Crystal Robe",
+     "Robe of Nightmare"
+    ],
+    "S": [
+     "Major Arcana Robe"
+    ]
+   }
+  },
+  "SUMMONER": {
+   "weapons": [
+    "MAGIC"
+   ],
+   "stat": "matk",
+   "armor": "MAGIC",
+   "shield": false,
+   "sets": {
+    "NONE": [
+     "Tunic of Devotion"
+    ],
+    "D": [
+     "Mithril Tunic",
+     "Tunic of Knowledge"
+    ],
+    "C": [
+     "Karmian Tunic",
+     "Divine Tunic"
+    ],
+    "B": [
+     "Blue Wolf Tunic",
+     "Avadon Robe"
+    ],
+    "A": [
+     "Majestic Robe",
+     "Dark Crystal Robe"
+    ],
+    "S": [
+     "Major Arcana Robe"
+    ]
+   }
+  },
+  "HEALER": {
+   "weapons": [
+    "MAGIC"
+   ],
+   "stat": "matk",
+   "armor": "MAGIC",
+   "shield": false,
+   "sets": {
+    "NONE": [
+     "Tunic of Devotion"
+    ],
+    "D": [
+     "Mithril Tunic",
+     "Tunic of Knowledge"
+    ],
+    "C": [
+     "Divine Tunic",
+     "Karmian Tunic"
+    ],
+    "B": [
+     "Blue Wolf Tunic",
+     "Avadon Robe"
+    ],
+    "A": [
+     "Tallum Tunic",
+     "Majestic Robe"
+    ],
+    "S": [
+     "Major Arcana Robe"
+    ]
+   }
+  },
+  "BUFFER": {
+   "weapons": [
+    "MAGIC"
+   ],
+   "stat": "matk",
+   "armor": "MAGIC",
+   "shield": false,
+   "sets": {
+    "NONE": [
+     "Tunic of Devotion"
+    ],
+    "D": [
+     "Mithril Tunic",
+     "Tunic of Knowledge"
+    ],
+    "C": [
+     "Divine Tunic",
+     "Karmian Tunic"
+    ],
+    "B": [
+     "Blue Wolf Tunic",
+     "Tunic of Doom"
+    ],
+    "A": [
+     "Majestic Robe",
+     "Tallum Tunic"
+    ],
+    "S": [
+     "Major Arcana Robe"
+    ]
+   }
+  }
+ },
+ "classes": {
+  "0": "WARRIOR",
+  "1": "WARRIOR",
+  "4": "TANK",
+  "7": "DAGGER",
+  "10": "NUKER",
+  "11": "NUKER",
+  "15": "HEALER",
+  "18": "TANK",
+  "19": "TANK",
+  "22": "DAGGER",
+  "25": "NUKER",
+  "26": "NUKER",
+  "29": "HEALER",
+  "31": "DUELIST",
+  "32": "TANK",
+  "35": "DAGGER",
+  "38": "NUKER",
+  "39": "NUKER",
+  "42": "HEALER",
+  "44": "DESTROYER",
+  "45": "DESTROYER",
+  "47": "FIST",
+  "49": "BUFFER",
+  "50": "BUFFER",
+  "53": "DWARF_HEAVY",
+  "54": "DWARF_LIGHT",
+  "56": "DWARF_HEAVY",
+  "2": "DUELIST",
+  "3": "POLEARM",
+  "5": "TANK",
+  "6": "TANK",
+  "8": "DAGGER",
+  "9": "ARCHER",
+  "12": "NUKER",
+  "13": "NUKER",
+  "14": "SUMMONER",
+  "16": "HEALER",
+  "17": "BUFFER",
+  "20": "TANK",
+  "21": "TANK",
+  "23": "DAGGER",
+  "24": "ARCHER",
+  "27": "NUKER",
+  "28": "SUMMONER",
+  "30": "HEALER",
+  "33": "TANK",
+  "34": "DUELIST",
+  "36": "DAGGER",
+  "37": "ARCHER",
+  "40": "NUKER",
+  "41": "SUMMONER",
+  "43": "HEALER",
+  "46": "DESTROYER",
+  "48": "FIST",
+  "51": "BUFFER",
+  "52": "BUFFER",
+  "55": "DWARF_LIGHT",
+  "57": "DWARF_HEAVY",
+  "88": "DUELIST",
+  "89": "POLEARM",
+  "90": "TANK",
+  "91": "TANK",
+  "92": "ARCHER",
+  "93": "DAGGER",
+  "94": "NUKER",
+  "95": "NUKER",
+  "96": "SUMMONER",
+  "97": "HEALER",
+  "98": "BUFFER",
+  "99": "TANK",
+  "100": "TANK",
+  "101": "DAGGER",
+  "102": "ARCHER",
+  "103": "NUKER",
+  "104": "SUMMONER",
+  "105": "HEALER",
+  "106": "TANK",
+  "107": "DUELIST",
+  "108": "DAGGER",
+  "109": "ARCHER",
+  "110": "NUKER",
+  "111": "SUMMONER",
+  "112": "HEALER",
+  "113": "DESTROYER",
+  "114": "FIST",
+  "115": "BUFFER",
+  "116": "BUFFER",
+  "117": "DWARF_LIGHT",
+  "118": "DWARF_HEAVY"
+ },
+ "plan": {
+  "TANK": {
+   "NONE": {
+    "weapons": [
+     4219,
+     68,
+     120,
+     121,
+     2915
+    ],
+    "sets": [
+     {
+      "name": "Wooden Breastplate",
+      "parts": [
+       23,
+       2386,
+       43
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": [
+     1330,
+     1329,
+     1331
+    ]
+   },
+   "D": {
+    "weapons": [
+     2499,
+     129,
+     127,
+     130,
+     125
+    ],
+    "sets": [
+     {
+      "name": "Brigandine Tunic",
+      "parts": [
+       352,
+       2378,
+       2411
+      ]
+     },
+     {
+      "name": "Mithril Breastplate",
+      "parts": [
+       58,
+       59,
+       47
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": [
+     630,
+     2494,
+     629
+    ]
+   },
+   "C": {
+    "weapons": [
+     135,
+     132,
+     134,
+     75,
+     76
+    ],
+    "sets": [
+     {
+      "name": "Full Plate Armor",
+      "parts": [
+       356,
+       2414
+      ]
+     },
+     {
+      "name": "Composite Armor",
+      "parts": [
+       60,
+       517
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": [
+     2497,
+     103,
+     107
+    ]
+   },
+   "B": {
+    "weapons": [
+     79,
+     136,
+     137,
+     138,
+     139
+    ],
+    "sets": [
+     {
+      "name": "Doom Plate Armor",
+      "parts": [
+       2381,
+       2417,
+       5722,
+       5738
+      ]
+     },
+     {
+      "name": "Avadon Breastplate",
+      "parts": [
+       2376,
+       2379,
+       2415,
+       5714,
+       5730
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": [
+     108,
+     110,
+     636
+    ]
+   },
+   "A": {
+    "weapons": [
+     8678,
+     2500,
+     80,
+     8680,
+     164
+    ],
+    "sets": [
+     {
+      "name": "Dark Crystal Breastplate",
+      "parts": [
+       365,
+       388,
+       512,
+       5765,
+       5777
+      ]
+     },
+     {
+      "name": "Tallum Plate Armor",
+      "parts": [
+       2382,
+       547,
+       5768,
+       5780
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": [
+     2498,
+     641
+    ]
+   },
+   "S": {
+    "weapons": [
+     6364,
+     82,
+     6365,
+     165
+    ],
+    "sets": [
+     {
+      "name": "Imperial Crusader Breastplate",
+      "parts": [
+       6373,
+       6374,
+       6378,
+       6375,
+       6376
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": [
+     6377,
+     634
+    ]
+   }
+  },
+  "WARRIOR": {
+   "NONE": {
+    "weapons": [
+     7903,
+     5284,
+     3027,
+     1333,
+     981
+    ],
+    "sets": [
+     {
+      "name": "Wooden Breastplate",
+      "parts": [
+       23,
+       2386,
+       43
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     70,
+     7881,
+     124,
+     7880,
+     5285
+    ],
+    "sets": [
+     {
+      "name": "Brigandine Tunic",
+      "parts": [
+       352,
+       2378,
+       2411
+      ]
+     },
+     {
+      "name": "Mithril Breastplate",
+      "parts": [
+       58,
+       59,
+       47
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     5286,
+     7882,
+     71,
+     7897,
+     7898
+    ],
+    "sets": [
+     {
+      "name": "Full Plate Armor",
+      "parts": [
+       356,
+       2414
+      ]
+     },
+     {
+      "name": "Composite Armor",
+      "parts": [
+       60,
+       517
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     7883,
+     78,
+     7901,
+     7900,
+     97
+    ],
+    "sets": [
+     {
+      "name": "Blue Wolf Breastplate",
+      "parts": [
+       358,
+       2380,
+       2416,
+       5718,
+       5734
+      ]
+     },
+     {
+      "name": "Zubei's Breastplate",
+      "parts": [
+       357,
+       383,
+       503,
+       5710,
+       5726
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     8679,
+     81,
+     7884,
+     8681,
+     7902
+    ],
+    "sets": [
+     {
+      "name": "Majestic Plate Armor",
+      "parts": [
+       2383,
+       2419,
+       5774,
+       5786
+      ]
+     },
+     {
+      "name": "Armor of Nightmare",
+      "parts": [
+       374,
+       2418,
+       5771,
+       5783
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6372,
+     6369,
+     6370,
+     306
+    ],
+    "sets": [
+     {
+      "name": "Imperial Crusader Breastplate",
+      "parts": [
+       6373,
+       6374,
+       6378,
+       6375,
+       6376
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "DUELIST": {
+   "NONE": {
+    "weapons": [
+     1299,
+     7903,
+     5284,
+     3027,
+     1333
+    ],
+    "sets": [
+     {
+      "name": "Wooden Breastplate",
+      "parts": [
+       23,
+       2386,
+       43
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     2529,
+     2530,
+     2536,
+     2537,
+     2542
+    ],
+    "sets": [
+     {
+      "name": "Brigandine Tunic",
+      "parts": [
+       352,
+       2378,
+       2411
+      ]
+     },
+     {
+      "name": "Mithril Breastplate",
+      "parts": [
+       58,
+       59,
+       47
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     2572,
+     2573,
+     2574,
+     2575,
+     2582
+    ],
+    "sets": [
+     {
+      "name": "Full Plate Armor",
+      "parts": [
+       356,
+       2414
+      ]
+     },
+     {
+      "name": "Composite Armor",
+      "parts": [
+       60,
+       517
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     2626,
+     2611,
+     2616,
+     2620,
+     2623
+    ],
+    "sets": [
+     {
+      "name": "Blue Wolf Breastplate",
+      "parts": [
+       358,
+       2380,
+       2416,
+       5718,
+       5734
+      ]
+     },
+     {
+      "name": "Zubei's Breastplate",
+      "parts": [
+       357,
+       383,
+       503,
+       5710,
+       5726
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     8938,
+     5706,
+     5705,
+     5233,
+     5704
+    ],
+    "sets": [
+     {
+      "name": "Majestic Plate Armor",
+      "parts": [
+       2383,
+       2419,
+       5774,
+       5786
+      ]
+     },
+     {
+      "name": "Armor of Nightmare",
+      "parts": [
+       374,
+       2418,
+       5771,
+       5783
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6580,
+     6372,
+     6364,
+     82
+    ],
+    "sets": [
+     {
+      "name": "Imperial Crusader Breastplate",
+      "parts": [
+       6373,
+       6374,
+       6378,
+       6375,
+       6376
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "POLEARM": {
+   "NONE": {
+    "weapons": [
+     1303,
+     16,
+     3026,
+     15,
+     1302
+    ],
+    "sets": [
+     {
+      "name": "Wooden Breastplate",
+      "parts": [
+       23,
+       2386,
+       43
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     297,
+     294,
+     93,
+     293,
+     296
+    ],
+    "sets": [
+     {
+      "name": "Brigandine Tunic",
+      "parts": [
+       352,
+       2378,
+       2411
+      ]
+     },
+     {
+      "name": "Mithril Breastplate",
+      "parts": [
+       58,
+       59,
+       47
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     299,
+     301,
+     303,
+     95,
+     94
+    ],
+    "sets": [
+     {
+      "name": "Full Plate Armor",
+      "parts": [
+       356,
+       2414
+      ]
+     },
+     {
+      "name": "Composite Armor",
+      "parts": [
+       60,
+       517
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     97,
+     300,
+     7883,
+     78
+    ],
+    "sets": [
+     {
+      "name": "Blue Wolf Breastplate",
+      "parts": [
+       358,
+       2380,
+       2416,
+       5718,
+       5734
+      ]
+     },
+     {
+      "name": "Zubei's Breastplate",
+      "parts": [
+       357,
+       383,
+       503,
+       5710,
+       5726
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     8683,
+     305,
+     304,
+     5629,
+     5630
+    ],
+    "sets": [
+     {
+      "name": "Majestic Plate Armor",
+      "parts": [
+       2383,
+       2419,
+       5774,
+       5786
+      ]
+     },
+     {
+      "name": "Tallum Plate Armor",
+      "parts": [
+       2382,
+       547,
+       5768,
+       5780
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6370,
+     306,
+     6372
+    ],
+    "sets": [
+     {
+      "name": "Imperial Crusader Breastplate",
+      "parts": [
+       6373,
+       6374,
+       6378,
+       6375,
+       6376
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "DESTROYER": {
+   "NONE": {
+    "weapons": [
+     7903,
+     5284,
+     3027,
+     1333,
+     981
+    ],
+    "sets": [
+     {
+      "name": "Wooden Breastplate",
+      "parts": [
+       23,
+       2386,
+       43
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     7896,
+     70,
+     7881,
+     124,
+     7880
+    ],
+    "sets": [
+     {
+      "name": "Brigandine Tunic",
+      "parts": [
+       352,
+       2378,
+       2411
+      ]
+     },
+     {
+      "name": "Mithril Breastplate",
+      "parts": [
+       58,
+       59,
+       47
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     7897,
+     7898,
+     5286,
+     7882,
+     71
+    ],
+    "sets": [
+     {
+      "name": "Full Plate Armor",
+      "parts": [
+       356,
+       2414
+      ]
+     },
+     {
+      "name": "Composite Armor",
+      "parts": [
+       60,
+       517
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     7901,
+     7900,
+     7883,
+     78
+    ],
+    "sets": [
+     {
+      "name": "Blue Wolf Breastplate",
+      "parts": [
+       358,
+       2380,
+       2416,
+       5718,
+       5734
+      ]
+     },
+     {
+      "name": "Doom Plate Armor",
+      "parts": [
+       2381,
+       2417,
+       5722,
+       5738
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     8681,
+     7902,
+     7899,
+     8679,
+     81
+    ],
+    "sets": [
+     {
+      "name": "Majestic Plate Armor",
+      "parts": [
+       2383,
+       2419,
+       5774,
+       5786
+      ]
+     },
+     {
+      "name": "Armor of Nightmare",
+      "parts": [
+       374,
+       2418,
+       5771,
+       5783
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6369,
+     6372
+    ],
+    "sets": [
+     {
+      "name": "Imperial Crusader Breastplate",
+      "parts": [
+       6373,
+       6374,
+       6378,
+       6375,
+       6376
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "DAGGER": {
+   "NONE": {
+    "weapons": [
+     1305,
+     4220,
+     219,
+     1306,
+     217
+    ],
+    "sets": [],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     225,
+     224,
+     1660,
+     223,
+     222
+    ],
+    "sets": [
+     {
+      "name": "Reinforced Leather Shirt",
+      "parts": [
+       394,
+       416,
+       2422
+      ]
+     },
+     {
+      "name": "Manticore Skin Shirt",
+      "parts": [
+       395,
+       417,
+       2424
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     228,
+     231,
+     233,
+     227,
+     226
+    ],
+    "sets": [
+     {
+      "name": "Plated Leather",
+      "parts": [
+       398,
+       418,
+       2431
+      ]
+     },
+     {
+      "name": "Mithril Shirt",
+      "parts": [
+       397,
+       2387,
+       62
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     234,
+     229
+    ],
+    "sets": [
+     {
+      "name": "Leather Armor of Doom",
+      "parts": [
+       2392,
+       2417,
+       5723,
+       5739
+      ]
+     },
+     {
+      "name": "Zubei's Leather Shirt",
+      "parts": [
+       2384,
+       2388,
+       503,
+       5711,
+       5727
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     8682,
+     236,
+     235
+    ],
+    "sets": [
+     {
+      "name": "Dark Crystal Leather Armor",
+      "parts": [
+       2385,
+       2389,
+       512,
+       5766,
+       5778
+      ]
+     },
+     {
+      "name": "Leather Armor of Nightmare",
+      "parts": [
+       2394,
+       2418,
+       5772,
+       5784
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6367,
+     237
+    ],
+    "sets": [
+     {
+      "name": "Draconic Leather Armor",
+      "parts": [
+       6379,
+       6382,
+       6380,
+       6381
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "ARCHER": {
+   "NONE": {
+    "weapons": [
+     1307,
+     273,
+     272,
+     1213,
+     271
+    ],
+    "sets": [],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     280,
+     279,
+     278,
+     275,
+     276
+    ],
+    "sets": [
+     {
+      "name": "Manticore Skin Shirt",
+      "parts": [
+       395,
+       417,
+       2424
+      ]
+     },
+     {
+      "name": "Reinforced Leather Shirt",
+      "parts": [
+       394,
+       416,
+       2422
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     286,
+     283,
+     282,
+     285,
+     281
+    ],
+    "sets": [
+     {
+      "name": "Plated Leather",
+      "parts": [
+       398,
+       418,
+       2431
+      ]
+     },
+     {
+      "name": "Mithril Shirt",
+      "parts": [
+       397,
+       2387,
+       62
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     287,
+     284
+    ],
+    "sets": [
+     {
+      "name": "Zubei's Leather Shirt",
+      "parts": [
+       2384,
+       2388,
+       503,
+       5711,
+       5727
+      ]
+     },
+     {
+      "name": "Leather Armor of Doom",
+      "parts": [
+       2392,
+       2417,
+       5723,
+       5739
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     8684,
+     289,
+     288
+    ],
+    "sets": [
+     {
+      "name": "Majestic Leather Armor",
+      "parts": [
+       2395,
+       2419,
+       5775,
+       5787
+      ]
+     },
+     {
+      "name": "Dark Crystal Leather Armor",
+      "parts": [
+       2385,
+       2389,
+       512,
+       5766,
+       5778
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     7575,
+     6368,
+     290
+    ],
+    "sets": [
+     {
+      "name": "Draconic Leather Armor",
+      "parts": [
+       6379,
+       6382,
+       6380,
+       6381
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "FIST": {
+   "NONE": {
+    "weapons": [
+     257,
+     256,
+     255,
+     2371,
+     254
+    ],
+    "sets": [],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     262,
+     261,
+     260,
+     259,
+     258
+    ],
+    "sets": [
+     {
+      "name": "Reinforced Leather Shirt",
+      "parts": [
+       394,
+       416,
+       2422
+      ]
+     },
+     {
+      "name": "Manticore Skin Shirt",
+      "parts": [
+       395,
+       417,
+       2424
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     266,
+     265,
+     4233,
+     263
+    ],
+    "sets": [
+     {
+      "name": "Plated Leather",
+      "parts": [
+       398,
+       418,
+       2431
+      ]
+     },
+     {
+      "name": "Theca Leather Armor",
+      "parts": [
+       400,
+       420,
+       2436
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     268,
+     267,
+     264
+    ],
+    "sets": [
+     {
+      "name": "Leather Armor of Doom",
+      "parts": [
+       2392,
+       2417,
+       5723,
+       5739
+      ]
+     },
+     {
+      "name": "Zubei's Leather Shirt",
+      "parts": [
+       2384,
+       2388,
+       503,
+       5711,
+       5727
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     8685,
+     270,
+     269
+    ],
+    "sets": [
+     {
+      "name": "Dark Crystal Leather Armor",
+      "parts": [
+       2385,
+       2389,
+       512,
+       5766,
+       5778
+      ]
+     },
+     {
+      "name": "Majestic Leather Armor",
+      "parts": [
+       2395,
+       2419,
+       5775,
+       5787
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6371
+    ],
+    "sets": [
+     {
+      "name": "Draconic Leather Armor",
+      "parts": [
+       6379,
+       6382,
+       6380,
+       6381
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "DWARF_LIGHT": {
+   "NONE": {
+    "weapons": [
+     155,
+     4221,
+     87,
+     2501,
+     1300
+    ],
+    "sets": [],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     159,
+     158,
+     169,
+     172,
+     88
+    ],
+    "sets": [
+     {
+      "name": "Reinforced Leather Shirt",
+      "parts": [
+       394,
+       416,
+       2422
+      ]
+     },
+     {
+      "name": "Manticore Skin Shirt",
+      "parts": [
+       395,
+       417,
+       2424
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     2503,
+     162,
+     2502,
+     160,
+     161
+    ],
+    "sets": [
+     {
+      "name": "Plated Leather",
+      "parts": [
+       398,
+       418,
+       2431
+      ]
+     },
+     {
+      "name": "Theca Leather Armor",
+      "parts": [
+       400,
+       420,
+       2436
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     171,
+     175,
+     91,
+     79,
+     136
+    ],
+    "sets": [
+     {
+      "name": "Leather Armor of Doom",
+      "parts": [
+       2392,
+       2417,
+       5723,
+       5739
+      ]
+     },
+     {
+      "name": "Zubei's Leather Shirt",
+      "parts": [
+       2384,
+       2388,
+       503,
+       5711,
+       5727
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     8680,
+     164,
+     2504,
+     8763,
+     8678
+    ],
+    "sets": [
+     {
+      "name": "Dark Crystal Leather Armor",
+      "parts": [
+       2385,
+       2389,
+       512,
+       5766,
+       5778
+      ]
+     },
+     {
+      "name": "Tallum Leather Armor",
+      "parts": [
+       2393,
+       547,
+       5769,
+       5781
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6365,
+     165,
+     6364,
+     82,
+     6367
+    ],
+    "sets": [
+     {
+      "name": "Draconic Leather Armor",
+      "parts": [
+       6379,
+       6382,
+       6380,
+       6381
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "DWARF_HEAVY": {
+   "NONE": {
+    "weapons": [
+     155,
+     4221,
+     87,
+     2501,
+     1300
+    ],
+    "sets": [
+     {
+      "name": "Wooden Breastplate",
+      "parts": [
+       23,
+       2386,
+       43
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": [
+     1330,
+     1329,
+     1331
+    ]
+   },
+   "D": {
+    "weapons": [
+     159,
+     158,
+     169,
+     172,
+     88
+    ],
+    "sets": [
+     {
+      "name": "Brigandine Tunic",
+      "parts": [
+       352,
+       2378,
+       2411
+      ]
+     },
+     {
+      "name": "Mithril Breastplate",
+      "parts": [
+       58,
+       59,
+       47
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": [
+     630,
+     2494,
+     629
+    ]
+   },
+   "C": {
+    "weapons": [
+     2503,
+     162,
+     2502,
+     160,
+     161
+    ],
+    "sets": [
+     {
+      "name": "Full Plate Armor",
+      "parts": [
+       356,
+       2414
+      ]
+     },
+     {
+      "name": "Composite Armor",
+      "parts": [
+       60,
+       517
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": [
+     2497,
+     103,
+     107
+    ]
+   },
+   "B": {
+    "weapons": [
+     171,
+     175,
+     91,
+     79,
+     136
+    ],
+    "sets": [
+     {
+      "name": "Doom Plate Armor",
+      "parts": [
+       2381,
+       2417,
+       5722,
+       5738
+      ]
+     },
+     {
+      "name": "Blue Wolf Breastplate",
+      "parts": [
+       358,
+       2380,
+       2416,
+       5718,
+       5734
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": [
+     108,
+     110,
+     636
+    ]
+   },
+   "A": {
+    "weapons": [
+     8680,
+     164,
+     2504,
+     8763,
+     8678
+    ],
+    "sets": [
+     {
+      "name": "Dark Crystal Breastplate",
+      "parts": [
+       365,
+       388,
+       512,
+       5765,
+       5777
+      ]
+     },
+     {
+      "name": "Majestic Plate Armor",
+      "parts": [
+       2383,
+       2419,
+       5774,
+       5786
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": [
+     2498,
+     641
+    ]
+   },
+   "S": {
+    "weapons": [
+     6365,
+     165,
+     6364,
+     82
+    ],
+    "sets": [
+     {
+      "name": "Imperial Crusader Breastplate",
+      "parts": [
+       6373,
+       6374,
+       6378,
+       6375,
+       6376
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": [
+     6377,
+     634
+    ]
+   }
+  },
+  "NUKER": {
+   "NONE": {
+    "weapons": [
+     177,
+     100,
+     311,
+     176,
+     309
+    ],
+    "sets": [
+     {
+      "name": "Tunic of Devotion",
+      "parts": [
+       1101,
+       1104,
+       44
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     187,
+     188,
+     190,
+     189,
+     322
+    ],
+    "sets": [
+     {
+      "name": "Tunic of Knowledge",
+      "parts": [
+       436,
+       469,
+       2447
+      ]
+     },
+     {
+      "name": "Mithril Tunic",
+      "parts": [
+       437,
+       470,
+       2450
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     204,
+     205,
+     206,
+     203,
+     328
+    ],
+    "sets": [
+     {
+      "name": "Karmian Tunic",
+      "parts": [
+       439,
+       471,
+       2454
+      ]
+     },
+     {
+      "name": "Demon's Tunic",
+      "parts": [
+       441,
+       472,
+       2459
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     210,
+     336,
+     337,
+     338,
+     339
+    ],
+    "sets": [
+     {
+      "name": "Avadon Robe",
+      "parts": [
+       2406,
+       2415,
+       5716,
+       5732
+      ]
+     },
+     {
+      "name": "Tunic of Zubei",
+      "parts": [
+       2397,
+       2402,
+       503,
+       5712,
+       5728
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     213,
+     8686,
+     8687,
+     8688,
+     212
+    ],
+    "sets": [
+     {
+      "name": "Dark Crystal Robe",
+      "parts": [
+       2407,
+       512,
+       5767,
+       5779
+      ]
+     },
+     {
+      "name": "Robe of Nightmare",
+      "parts": [
+       2408,
+       2418,
+       5773,
+       5785
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6366,
+     6579,
+     346,
+     214
+    ],
+    "sets": [
+     {
+      "name": "Major Arcana Robe",
+      "parts": [
+       6383,
+       6386,
+       6384,
+       6385
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "SUMMONER": {
+   "NONE": {
+    "weapons": [
+     177,
+     100,
+     311,
+     176,
+     309
+    ],
+    "sets": [
+     {
+      "name": "Tunic of Devotion",
+      "parts": [
+       1101,
+       1104,
+       44
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     187,
+     188,
+     190,
+     189,
+     322
+    ],
+    "sets": [
+     {
+      "name": "Mithril Tunic",
+      "parts": [
+       437,
+       470,
+       2450
+      ]
+     },
+     {
+      "name": "Tunic of Knowledge",
+      "parts": [
+       436,
+       469,
+       2447
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     204,
+     205,
+     206,
+     203,
+     328
+    ],
+    "sets": [
+     {
+      "name": "Karmian Tunic",
+      "parts": [
+       439,
+       471,
+       2454
+      ]
+     },
+     {
+      "name": "Divine Tunic",
+      "parts": [
+       442,
+       473,
+       2463
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     210,
+     336,
+     337,
+     338,
+     339
+    ],
+    "sets": [
+     {
+      "name": "Blue Wolf Tunic",
+      "parts": [
+       2398,
+       2403,
+       2416,
+       5720,
+       5736
+      ]
+     },
+     {
+      "name": "Avadon Robe",
+      "parts": [
+       2406,
+       2415,
+       5716,
+       5732
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     213,
+     8686,
+     8687,
+     8688,
+     212
+    ],
+    "sets": [
+     {
+      "name": "Majestic Robe",
+      "parts": [
+       2409,
+       2419,
+       5776,
+       5788
+      ]
+     },
+     {
+      "name": "Dark Crystal Robe",
+      "parts": [
+       2407,
+       512,
+       5767,
+       5779
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6366,
+     6579,
+     346,
+     214
+    ],
+    "sets": [
+     {
+      "name": "Major Arcana Robe",
+      "parts": [
+       6383,
+       6386,
+       6384,
+       6385
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "HEALER": {
+   "NONE": {
+    "weapons": [
+     177,
+     100,
+     311,
+     176,
+     309
+    ],
+    "sets": [
+     {
+      "name": "Tunic of Devotion",
+      "parts": [
+       1101,
+       1104,
+       44
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     187,
+     188,
+     190,
+     189,
+     322
+    ],
+    "sets": [
+     {
+      "name": "Mithril Tunic",
+      "parts": [
+       437,
+       470,
+       2450
+      ]
+     },
+     {
+      "name": "Tunic of Knowledge",
+      "parts": [
+       436,
+       469,
+       2447
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     204,
+     205,
+     206,
+     203,
+     328
+    ],
+    "sets": [
+     {
+      "name": "Divine Tunic",
+      "parts": [
+       442,
+       473,
+       2463
+      ]
+     },
+     {
+      "name": "Karmian Tunic",
+      "parts": [
+       439,
+       471,
+       2454
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     210,
+     336,
+     337,
+     338,
+     339
+    ],
+    "sets": [
+     {
+      "name": "Blue Wolf Tunic",
+      "parts": [
+       2398,
+       2403,
+       2416,
+       5720,
+       5736
+      ]
+     },
+     {
+      "name": "Avadon Robe",
+      "parts": [
+       2406,
+       2415,
+       5716,
+       5732
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     213,
+     8686,
+     8687,
+     8688,
+     212
+    ],
+    "sets": [
+     {
+      "name": "Tallum Tunic",
+      "parts": [
+       2400,
+       2405,
+       547,
+       5770,
+       5782
+      ]
+     },
+     {
+      "name": "Majestic Robe",
+      "parts": [
+       2409,
+       2419,
+       5776,
+       5788
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6366,
+     6579,
+     346,
+     214
+    ],
+    "sets": [
+     {
+      "name": "Major Arcana Robe",
+      "parts": [
+       6383,
+       6386,
+       6384,
+       6385
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  },
+  "BUFFER": {
+   "NONE": {
+    "weapons": [
+     177,
+     100,
+     311,
+     176,
+     309
+    ],
+    "sets": [
+     {
+      "name": "Tunic of Devotion",
+      "parts": [
+       1101,
+       1104,
+       44
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      909,
+      908,
+      907
+     ],
+     "ear": [
+      846,
+      845,
+      114
+     ],
+     "finger": [
+      878,
+      877,
+      1508
+     ]
+    },
+    "shields": []
+   },
+   "D": {
+    "weapons": [
+     187,
+     188,
+     190,
+     189,
+     322
+    ],
+    "sets": [
+     {
+      "name": "Mithril Tunic",
+      "parts": [
+       437,
+       470,
+       2450
+      ]
+     },
+     {
+      "name": "Tunic of Knowledge",
+      "parts": [
+       436,
+       469,
+       2447
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      914,
+      913,
+      912
+     ],
+     "ear": [
+      851,
+      850,
+      849
+     ],
+     "finger": [
+      882,
+      881,
+      880
+     ]
+    },
+    "shields": []
+   },
+   "C": {
+    "weapons": [
+     204,
+     205,
+     206,
+     203,
+     328
+    ],
+    "sets": [
+     {
+      "name": "Divine Tunic",
+      "parts": [
+       442,
+       473,
+       2463
+      ]
+     },
+     {
+      "name": "Karmian Tunic",
+      "parts": [
+       439,
+       471,
+       2454
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      919,
+      119,
+      917
+     ],
+     "ear": [
+      855,
+      857,
+      854
+     ],
+     "finger": [
+      886,
+      888,
+      885
+     ]
+    },
+    "shields": []
+   },
+   "B": {
+    "weapons": [
+     210,
+     336,
+     337,
+     338,
+     339
+    ],
+    "sets": [
+     {
+      "name": "Blue Wolf Tunic",
+      "parts": [
+       2398,
+       2403,
+       2416,
+       5720,
+       5736
+      ]
+     },
+     {
+      "name": "Tunic of Doom",
+      "parts": [
+       2399,
+       2404,
+       2417,
+       5724,
+       5740
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      922,
+      923,
+      926
+     ],
+     "ear": [
+      860,
+      861,
+      864
+     ],
+     "finger": [
+      6660,
+      901,
+      891
+     ]
+    },
+    "shields": []
+   },
+   "A": {
+    "weapons": [
+     213,
+     8686,
+     8687,
+     8688,
+     212
+    ],
+    "sets": [
+     {
+      "name": "Majestic Robe",
+      "parts": [
+       2409,
+       2419,
+       5776,
+       5788
+      ]
+     },
+     {
+      "name": "Tallum Tunic",
+      "parts": [
+       2400,
+       2405,
+       547,
+       5770,
+       5782
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      8191,
+      924,
+      930
+     ],
+     "ear": [
+      6661,
+      862,
+      868
+     ],
+     "finger": [
+      6662,
+      893,
+      902
+     ]
+    },
+    "shields": []
+   },
+   "S": {
+    "weapons": [
+     6366,
+     6579,
+     346,
+     214
+    ],
+    "sets": [
+     {
+      "name": "Major Arcana Robe",
+      "parts": [
+       6383,
+       6386,
+       6384,
+       6385
+      ]
+     }
+    ],
+    "jewels": {
+     "neck": [
+      920,
+      6657
+     ],
+     "ear": [
+      858,
+      6656,
+      6659
+     ],
+     "finger": [
+      889,
+      6658
+     ]
+    },
+    "shields": []
+   }
+  }
+ },
+ "coupons": {
+  "7832": {
+   "name": "Apprentice Adventurer's Weapon Exchange Coupon",
+   "npcs": [
+    31760
+   ],
+   "lists": [
+    317606001
+   ],
+   "products": [
+    7816,
+    7817,
+    7818,
+    7819,
+    7820,
+    7821
+   ]
+  },
+  "7833": {
+   "name": "Adventurer's Weapon Exchange Coupon",
+   "npcs": [
+    31760
+   ],
+   "lists": [
+    317606003
+   ],
+   "products": [
+    7822,
+    7823,
+    7824,
+    7825,
+    7826,
+    7827,
+    7828,
+    7829,
+    7830,
+    7831
+   ]
+  },
+  "8869": {
+   "name": "Shadow Item Exchange Coupon: D Grade",
+   "npcs": [
+    30037,
+    30066,
+    30070,
+    30109,
+    30115,
+    30120,
+    30174,
+    30175,
+    30176,
+    30187,
+    30191,
+    30195,
+    30288,
+    30289,
+    30290,
+    30297,
+    30373,
+    30462,
+    30474,
+    30498,
+    30499,
+    30500,
+    30503,
+    30504,
+    30505,
+    30508,
+    30511,
+    30512,
+    30513,
+    30595,
+    30676,
+    30677,
+    30681,
+    30685,
+    30687,
+    30689,
+    30694,
+    30699,
+    30704,
+    30845,
+    30847,
+    30849,
+    30854,
+    30857,
+    30862,
+    30865,
+    30894,
+    30897,
+    30900,
+    30905,
+    30910,
+    30913,
+    31269,
+    31272,
+    31276,
+    31285,
+    31288,
+    31314,
+    31317,
+    31321,
+    31324,
+    31326,
+    31328,
+    31331,
+    31334,
+    31336,
+    31958,
+    31961,
+    31965,
+    31968,
+    31974,
+    31977,
+    31996,
+    32092,
+    32093,
+    32094,
+    32095,
+    32096,
+    32097,
+    32098
+   ],
+   "lists": [
+    306893001,
+    306893003
+   ],
+   "products": [
+    8821,
+    8822,
+    8823,
+    8824,
+    8825,
+    8826,
+    8827,
+    8828,
+    8829
+   ]
+  },
+  "8870": {
+   "name": "Shadow Item Exchange Coupon: C Grade",
+   "npcs": [
+    30037,
+    30066,
+    30070,
+    30109,
+    30115,
+    30120,
+    30174,
+    30175,
+    30176,
+    30187,
+    30191,
+    30195,
+    30288,
+    30289,
+    30290,
+    30297,
+    30373,
+    30462,
+    30474,
+    30498,
+    30499,
+    30500,
+    30503,
+    30504,
+    30505,
+    30511,
+    30512,
+    30513,
+    30595,
+    30676,
+    30677,
+    30681,
+    30685,
+    30687,
+    30689,
+    30694,
+    30699,
+    30704,
+    30845,
+    30847,
+    30849,
+    30854,
+    30857,
+    30862,
+    30865,
+    30894,
+    30897,
+    30900,
+    30905,
+    30910,
+    30913,
+    31269,
+    31272,
+    31276,
+    31285,
+    31288,
+    31314,
+    31317,
+    31321,
+    31324,
+    31326,
+    31328,
+    31331,
+    31334,
+    31336,
+    31958,
+    31961,
+    31965,
+    31968,
+    31974,
+    31977,
+    31996,
+    32092,
+    32093,
+    32094,
+    32095,
+    32096,
+    32097,
+    32098
+   ],
+   "lists": [
+    306893002,
+    306893003
+   ],
+   "products": [
+    8937,
+    8934,
+    8932,
+    8928,
+    8931,
+    8929,
+    8926,
+    8933,
+    8927,
+    8930
+   ]
+  }
+ },
+ "class_change_coupons": {
+  "1": [
+   8869,
+   15
+  ],
+  "2": [
+   8870,
+   15
+  ]
+ },
+ "coupon_givers": [
+  {
+   "npc": 31760,
+   "script": "MissQueen",
+   "event": "newbie_coupon",
+   "coupon": 7832,
+   "count": 1,
+   "tier": 0,
+   "min": 6,
+   "max": 25,
+   "var": "reward_1"
+  },
+  {
+   "npc": 31760,
+   "script": "MissQueen",
+   "event": "traveller_coupon",
+   "coupon": 7833,
+   "count": 1,
+   "tier": 1,
+   "min": 6,
+   "max": 25,
+   "var": "reward_2"
+  }
+ ]
+}

@@ -1,0 +1,2954 @@
+{
+ "_comment": "Core 19.11 (user 18-19.11 quiz): combat profiles by class - lists of skill ids by use; ARCHITECTURE 18zf. Written by kb\\tools\\gen_class_combat.py from the datapack skill trees, edit by hand: the server reads it at start and on //aibot reload. Runtime also drops a damage skill weaker than 45% (magic) / 30% (physical) of the best known one of its kind at the bot's own skill levels.",
+ "roles": {
+  "WARRIOR": {
+   "kite": false,
+   "keep": 0,
+   "priority": 4
+  },
+  "TANK": {
+   "kite": false,
+   "keep": 0,
+   "priority": 5
+  },
+  "DAGGER": {
+   "kite": false,
+   "keep": 0,
+   "priority": 2
+  },
+  "ARCHER": {
+   "kite": true,
+   "keep": 650,
+   "near": 300,
+   "priority": 2
+  },
+  "NUKER": {
+   "kite": true,
+   "keep": 650,
+   "near": 250,
+   "priority": 1
+  },
+  "SUMMONER": {
+   "kite": true,
+   "keep": 700,
+   "near": 350,
+   "priority": 1
+  },
+  "HEALER": {
+   "kite": true,
+   "keep": 700,
+   "near": 350,
+   "priority": 0
+  },
+  "BUFFER": {
+   "kite": true,
+   "keep": 650,
+   "near": 300,
+   "priority": 3
+  }
+ },
+ "classes": {
+  "0": {
+   "name": "HumanFighter",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    3
+   ],
+   "never": [
+    3
+   ]
+  },
+  "1": {
+   "name": "Warrior",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    255,
+    3
+   ],
+   "stun": [
+    100
+   ],
+   "aoe": [
+    245
+   ],
+   "never": [
+    3
+   ]
+  },
+  "2": {
+   "name": "Gladiator",
+   "role": "WARRIOR",
+   "nuke": [
+    261,
+    5,
+    190,
+    1,
+    6,
+    16,
+    56,
+    255,
+    3
+   ],
+   "stun": [
+    260,
+    100
+   ],
+   "aoe": [
+    9,
+    7,
+    245
+   ],
+   "charge": [
+    8
+   ],
+   "never": [
+    3,
+    16,
+    56,
+    255
+   ]
+  },
+  "3": {
+   "name": "Warlord",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    255,
+    3
+   ],
+   "stun": [
+    100
+   ],
+   "aoe": [
+    36,
+    48,
+    245
+   ],
+   "aoe_control": [
+    452
+   ],
+   "never": [
+    3
+   ]
+  },
+  "4": {
+   "name": "HumanKnight",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    70,
+    3
+   ],
+   "stun": [
+    92
+   ],
+   "taunt": [
+    28
+   ],
+   "never": [
+    3
+   ]
+  },
+  "5": {
+   "name": "Paladin",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    70,
+    49,
+    3
+   ],
+   "stun": [
+    92
+   ],
+   "root": [
+    403
+   ],
+   "aoe_control": [
+    404
+   ],
+   "taunt": [
+    28,
+    18,
+    400
+   ],
+   "never": [
+    3
+   ]
+  },
+  "6": {
+   "name": "DarkAvenger",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    70,
+    3
+   ],
+   "slow": [
+    127
+   ],
+   "stun": [
+    92
+   ],
+   "root": [
+    403
+   ],
+   "fear": [
+    65
+   ],
+   "taunt": [
+    28,
+    18,
+    401
+   ],
+   "never": [
+    3
+   ]
+  },
+  "7": {
+   "name": "Rogue",
+   "role": "DAGGER",
+   "nuke": [
+    16,
+    56,
+    3
+   ],
+   "stun": [
+    101
+   ],
+   "dot": [
+    96
+   ],
+   "gap": [
+    4
+   ],
+   "never": [
+    3
+   ]
+  },
+  "8": {
+   "name": "TreasureHunter",
+   "role": "DAGGER",
+   "nuke": [
+    263,
+    16,
+    56,
+    3
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    106,
+    412
+   ],
+   "dot": [
+    96
+   ],
+   "behind": [
+    30
+   ],
+   "burst": [
+    409
+   ],
+   "gap": [
+    4
+   ],
+   "never": [
+    3,
+    16,
+    56
+   ]
+  },
+  "9": {
+   "name": "Hawkeye",
+   "role": "ARCHER",
+   "nuke": [
+    19,
+    16,
+    56,
+    3
+   ],
+   "stun": [
+    101
+   ],
+   "dot": [
+    96
+   ],
+   "aoe": [
+    24
+   ],
+   "gap": [
+    4
+   ],
+   "never": [
+    3,
+    16,
+    56
+   ]
+  },
+  "10": {
+   "name": "HumanMystic",
+   "role": "NUKER",
+   "nuke": [
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "weaken": [
+    1164
+   ],
+   "dot": [
+    1168
+   ]
+  },
+  "11": {
+   "name": "HumanWizard",
+   "role": "NUKER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1220,
+    1147,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1164,
+    1083,
+    1222
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "12": {
+   "name": "Sorcerer",
+   "role": "NUKER",
+   "close": [
+    1231,
+    1172
+   ],
+   "nuke": [
+    1230,
+    1275,
+    1220,
+    1147,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1164,
+    1083,
+    1222,
+    1074
+   ],
+   "dot": [
+    1168,
+    1233
+   ],
+   "fear": [
+    1169
+   ],
+   "sleep": [
+    1069
+   ],
+   "cancel": [
+    1056
+   ],
+   "aoe": [
+    1417,
+    1171,
+    1296,
+    1181
+   ],
+   "aoe_control": [
+    1072
+   ],
+   "burst": [
+    1292,
+    1288,
+    1289
+   ],
+   "never": [
+    1147,
+    1172,
+    1177,
+    1184,
+    1220,
+    1274
+   ]
+  },
+  "13": {
+   "name": "Necromancer",
+   "role": "NUKER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1234,
+    1148,
+    1159,
+    1220,
+    1147,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1164,
+    1083,
+    1222,
+    1163,
+    1263,
+    1269
+   ],
+   "dot": [
+    1168
+   ],
+   "fear": [
+    1169
+   ],
+   "sleep": [
+    1069
+   ],
+   "silence": [
+    1064
+   ],
+   "paralyze": [
+    1170
+   ],
+   "aoe": [
+    1155,
+    1181
+   ],
+   "aoe_control": [
+    1298
+   ],
+   "fightToggles": [
+    1262
+   ],
+   "pet": "undead",
+   "never": [
+    1147,
+    1172,
+    1177,
+    1184,
+    1220,
+    1274
+   ]
+  },
+  "14": {
+   "name": "Warlock",
+   "role": "SUMMONER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1220,
+    1147,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1164,
+    1083,
+    1222,
+    1386,
+    1380
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "pet": "servitor",
+   "ownNukes": false,
+   "never": [
+    1184
+   ]
+  },
+  "15": {
+   "name": "Cleric",
+   "role": "HEALER",
+   "nuke": [
+    1031,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1164
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "16": {
+   "name": "Bishop",
+   "role": "HEALER",
+   "nuke": [
+    1028,
+    1031,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1164,
+    1396
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069,
+    1394
+   ],
+   "paralyze": [
+    1042
+   ],
+   "never": [
+    1031,
+    1147,
+    1177,
+    1184
+   ]
+  },
+  "17": {
+   "name": "Prophet",
+   "role": "BUFFER",
+   "nuke": [
+    1031,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1164
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe_control": [
+    1272
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "18": {
+   "name": "ElvenFighter",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    3
+   ],
+   "never": [
+    3
+   ]
+  },
+  "19": {
+   "name": "ElvenKnight",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "taunt": [
+    28
+   ],
+   "gap": [
+    230
+   ],
+   "never": [
+    3
+   ]
+  },
+  "20": {
+   "name": "TempleKnight",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "root": [
+    402
+   ],
+   "aoe_control": [
+    107
+   ],
+   "taunt": [
+    28,
+    18,
+    400
+   ],
+   "gap": [
+    230
+   ],
+   "never": [
+    3
+   ]
+  },
+  "21": {
+   "name": "Swordsinger",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    98,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "root": [
+    402
+   ],
+   "aoe": [
+    407
+   ],
+   "taunt": [
+    28
+   ],
+   "gap": [
+    230
+   ],
+   "buffer": true,
+   "never": [
+    3
+   ]
+  },
+  "22": {
+   "name": "ElvenScout",
+   "role": "DAGGER",
+   "nuke": [
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "stun": [
+    101
+   ],
+   "dot": [
+    96
+   ],
+   "gap": [
+    230
+   ],
+   "never": [
+    3
+   ]
+  },
+  "23": {
+   "name": "PlainsWalker",
+   "role": "DAGGER",
+   "nuke": [
+    263,
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    412
+   ],
+   "dot": [
+    96
+   ],
+   "behind": [
+    30
+   ],
+   "burst": [
+    321
+   ],
+   "gap": [
+    230
+   ],
+   "never": [
+    3,
+    16,
+    56
+   ]
+  },
+  "24": {
+   "name": "SilverRanger",
+   "role": "ARCHER",
+   "nuke": [
+    19,
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "stun": [
+    101
+   ],
+   "dot": [
+    96
+   ],
+   "aoe": [
+    24
+   ],
+   "gap": [
+    230
+   ],
+   "never": [
+    3,
+    16,
+    56
+   ]
+  },
+  "25": {
+   "name": "ElvenMystic",
+   "role": "NUKER",
+   "nuke": [
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "weaken": [
+    1164,
+    1206
+   ]
+  },
+  "26": {
+   "name": "ElvenWizard",
+   "role": "NUKER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1264,
+    1175,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "weaken": [
+    1164,
+    1206,
+    1223
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "27": {
+   "name": "Spellsinger",
+   "role": "NUKER",
+   "close": [
+    1231,
+    1172
+   ],
+   "nuke": [
+    1265,
+    1235,
+    1264,
+    1275,
+    1237,
+    1175,
+    1274,
+    1177
+   ],
+   "slow": [
+    1236,
+    1184
+   ],
+   "weaken": [
+    1164,
+    1206,
+    1223,
+    1071
+   ],
+   "dot": [
+    1183
+   ],
+   "fear": [
+    1169
+   ],
+   "sleep": [
+    1069
+   ],
+   "cancel": [
+    1056
+   ],
+   "aoe": [
+    1174,
+    1417,
+    1295,
+    1181
+   ],
+   "aoe_control": [
+    1072
+   ],
+   "burst": [
+    1293,
+    1288,
+    1290
+   ],
+   "never": [
+    1172,
+    1175,
+    1177,
+    1184,
+    1274
+   ]
+  },
+  "28": {
+   "name": "ElementalSummoner",
+   "role": "SUMMONER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1264,
+    1175,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "weaken": [
+    1164,
+    1206,
+    1223,
+    1380
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "pet": "servitor",
+   "ownNukes": false,
+   "never": [
+    1184
+   ]
+  },
+  "29": {
+   "name": "ElvenOracle",
+   "role": "HEALER",
+   "nuke": [
+    1031,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1164,
+    1206
+   ],
+   "sleep": [
+    1069
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "30": {
+   "name": "ElvenElder",
+   "role": "HEALER",
+   "nuke": [
+    1028,
+    1031,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1164,
+    1206
+   ],
+   "sleep": [
+    1069,
+    1394
+   ],
+   "never": [
+    1031,
+    1177,
+    1184
+   ]
+  },
+  "31": {
+   "name": "DarkFighter",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    70,
+    3
+   ],
+   "never": [
+    3
+   ]
+  },
+  "32": {
+   "name": "PalusKnight",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    223,
+    70,
+    3
+   ],
+   "slow": [
+    105
+   ],
+   "weaken": [
+    115
+   ],
+   "dot": [
+    129
+   ],
+   "taunt": [
+    28
+   ],
+   "never": [
+    3
+   ]
+  },
+  "33": {
+   "name": "ShillienKnight",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    223,
+    70,
+    3,
+    289
+   ],
+   "slow": [
+    105
+   ],
+   "root": [
+    402
+   ],
+   "weaken": [
+    115,
+    122
+   ],
+   "dot": [
+    129
+   ],
+   "paralyze": [
+    279
+   ],
+   "taunt": [
+    28,
+    18,
+    401
+   ],
+   "never": [
+    3
+   ]
+  },
+  "34": {
+   "name": "Bladedancer",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    223,
+    70,
+    3
+   ],
+   "slow": [
+    105
+   ],
+   "root": [
+    402
+   ],
+   "weaken": [
+    115,
+    122
+   ],
+   "dot": [
+    129
+   ],
+   "aoe": [
+    408,
+    84
+   ],
+   "taunt": [
+    28
+   ],
+   "buffer": true,
+   "never": [
+    3
+   ]
+  },
+  "35": {
+   "name": "Assassin",
+   "role": "DAGGER",
+   "nuke": [
+    16,
+    56,
+    223,
+    70,
+    3
+   ],
+   "slow": [
+    105
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    115
+   ],
+   "dot": [
+    129,
+    96
+   ],
+   "never": [
+    3,
+    223
+   ]
+  },
+  "36": {
+   "name": "AbyssWalker",
+   "role": "DAGGER",
+   "nuke": [
+    263,
+    16,
+    56,
+    223,
+    70,
+    3
+   ],
+   "slow": [
+    105
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    115,
+    122,
+    106,
+    412
+   ],
+   "dot": [
+    129,
+    96
+   ],
+   "behind": [
+    30
+   ],
+   "burst": [
+    321
+   ],
+   "never": [
+    3,
+    16,
+    56,
+    223
+   ]
+  },
+  "37": {
+   "name": "PhantomRanger",
+   "role": "ARCHER",
+   "nuke": [
+    19,
+    16,
+    56,
+    223,
+    70,
+    3
+   ],
+   "slow": [
+    105
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    115,
+    122
+   ],
+   "dot": [
+    129,
+    96
+   ],
+   "never": [
+    3,
+    16,
+    56,
+    223
+   ]
+  },
+  "38": {
+   "name": "DarkMystic",
+   "role": "NUKER",
+   "nuke": [
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "weaken": [
+    1206
+   ],
+   "dot": [
+    1168
+   ]
+  },
+  "39": {
+   "name": "DarkWizard",
+   "role": "NUKER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1266,
+    1178,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1206,
+    1224,
+    1222
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "40": {
+   "name": "Spellhowler",
+   "role": "NUKER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1267,
+    1234,
+    1239,
+    1148,
+    1159,
+    1266,
+    1178,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1206,
+    1224,
+    1222,
+    1074
+   ],
+   "dot": [
+    1168
+   ],
+   "fear": [
+    1169
+   ],
+   "sleep": [
+    1069
+   ],
+   "silence": [
+    1064
+   ],
+   "aoe": [
+    1417,
+    1176,
+    1181
+   ],
+   "burst": [
+    1294,
+    1288,
+    1291
+   ],
+   "never": [
+    1147,
+    1172,
+    1177,
+    1178,
+    1184
+   ]
+  },
+  "41": {
+   "name": "PhantomSummoner",
+   "role": "SUMMONER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1266,
+    1178,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1206,
+    1224,
+    1222,
+    1380
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "pet": "servitor",
+   "ownNukes": false,
+   "never": [
+    1184
+   ]
+  },
+  "42": {
+   "name": "ShillienOracle",
+   "role": "HEALER",
+   "nuke": [
+    1031,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1206
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "43": {
+   "name": "ShillienElder",
+   "role": "HEALER",
+   "nuke": [
+    1031,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1206
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "44": {
+   "name": "OrcFighter",
+   "role": "WARRIOR",
+   "nuke": [
+    29,
+    3
+   ],
+   "never": [
+    3
+   ]
+  },
+  "45": {
+   "name": "OrcRaider",
+   "role": "WARRIOR",
+   "nuke": [
+    29,
+    255,
+    3
+   ],
+   "stun": [
+    100
+   ],
+   "aoe": [
+    245
+   ],
+   "never": [
+    3
+   ]
+  },
+  "46": {
+   "name": "Destroyer",
+   "role": "WARRIOR",
+   "nuke": [
+    315,
+    190,
+    29,
+    255,
+    3
+   ],
+   "stun": [
+    260,
+    100
+   ],
+   "aoe": [
+    36,
+    245
+   ],
+   "never": [
+    3,
+    29,
+    255
+   ]
+  },
+  "47": {
+   "name": "OrcMonk",
+   "role": "WARRIOR",
+   "nuke": [
+    284,
+    54,
+    29,
+    3
+   ],
+   "slow": [
+    95
+   ],
+   "stun": [
+    120
+   ],
+   "charge": [
+    50
+   ],
+   "never": [
+    3,
+    29
+   ]
+  },
+  "48": {
+   "name": "Tyrant",
+   "role": "WARRIOR",
+   "nuke": [
+    284,
+    54,
+    280,
+    29,
+    3
+   ],
+   "slow": [
+    95
+   ],
+   "stun": [
+    81,
+    281,
+    120
+   ],
+   "aoe": [
+    17,
+    35
+   ],
+   "charge": [
+    50
+   ],
+   "never": [
+    3,
+    29
+   ]
+  },
+  "49": {
+   "name": "OrcMystic",
+   "role": "NUKER",
+   "nuke": [
+    1090
+   ],
+   "dot": [
+    1100,
+    1095
+   ],
+   "fear": [
+    1092
+   ],
+   "sleep": [
+    1097
+   ]
+  },
+  "50": {
+   "name": "OrcShaman",
+   "role": "BUFFER",
+   "nuke": [
+    1090
+   ],
+   "stun": [
+    100
+   ],
+   "dot": [
+    1100,
+    1095,
+    1107,
+    1102
+   ],
+   "fear": [
+    1092
+   ],
+   "sleep": [
+    1097
+   ],
+   "aoe_control": [
+    1208,
+    1099
+   ]
+  },
+  "51": {
+   "name": "Overlord",
+   "role": "BUFFER",
+   "nuke": [
+    1245,
+    1090
+   ],
+   "stun": [
+    260,
+    100
+   ],
+   "dot": [
+    1100,
+    1095,
+    1107,
+    1102
+   ],
+   "fear": [
+    1092
+   ],
+   "sleep": [
+    1097
+   ],
+   "aoe_control": [
+    1208,
+    1099
+   ],
+   "never": [
+    1090
+   ]
+  },
+  "52": {
+   "name": "Warcryer",
+   "role": "BUFFER",
+   "nuke": [
+    1245,
+    1090
+   ],
+   "stun": [
+    260,
+    100
+   ],
+   "dot": [
+    1100,
+    1095,
+    1107,
+    1102,
+    1244
+   ],
+   "fear": [
+    1092
+   ],
+   "sleep": [
+    1097
+   ],
+   "aoe_control": [
+    1208,
+    1099
+   ],
+   "never": [
+    1090
+   ]
+  },
+  "53": {
+   "name": "DwarvenFighter",
+   "role": "WARRIOR"
+  },
+  "54": {
+   "name": "Scavenger",
+   "role": "WARRIOR",
+   "stun": [
+    100
+   ],
+   "aoe": [
+    245
+   ]
+  },
+  "55": {
+   "name": "BountyHunter",
+   "role": "WARRIOR",
+   "stun": [
+    260,
+    100
+   ],
+   "aoe": [
+    36,
+    245
+   ]
+  },
+  "56": {
+   "name": "Artisan",
+   "role": "WARRIOR",
+   "stun": [
+    100
+   ],
+   "aoe": [
+    245
+   ],
+   "pet": "golem"
+  },
+  "57": {
+   "name": "Warsmith",
+   "role": "WARRIOR",
+   "stun": [
+    260,
+    100
+   ],
+   "aoe": [
+    36,
+    245
+   ],
+   "pet": "golem"
+  },
+  "88": {
+   "name": "Duelist",
+   "role": "WARRIOR",
+   "nuke": [
+    261,
+    5,
+    190,
+    1,
+    6,
+    16,
+    56,
+    255,
+    3,
+    345
+   ],
+   "stun": [
+    260,
+    100
+   ],
+   "aoe": [
+    9,
+    7,
+    245
+   ],
+   "charge": [
+    8
+   ],
+   "never": [
+    3,
+    16,
+    56,
+    255
+   ]
+  },
+  "89": {
+   "name": "Dreadnought",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    255,
+    3
+   ],
+   "stun": [
+    100
+   ],
+   "aoe": [
+    347,
+    36,
+    361,
+    48,
+    245
+   ],
+   "aoe_control": [
+    452
+   ],
+   "never": [
+    3
+   ]
+  },
+  "90": {
+   "name": "PhoenixKnight",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    70,
+    49,
+    3
+   ],
+   "stun": [
+    92
+   ],
+   "root": [
+    403
+   ],
+   "silence": [
+    353
+   ],
+   "aoe_control": [
+    404
+   ],
+   "taunt": [
+    28,
+    18,
+    400
+   ],
+   "never": [
+    3
+   ]
+  },
+  "91": {
+   "name": "HellKnight",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    70,
+    3
+   ],
+   "slow": [
+    127
+   ],
+   "stun": [
+    92
+   ],
+   "root": [
+    403
+   ],
+   "fear": [
+    65
+   ],
+   "silence": [
+    353
+   ],
+   "cancel": [
+    342
+   ],
+   "taunt": [
+    28,
+    18,
+    401
+   ],
+   "never": [
+    3
+   ]
+  },
+  "92": {
+   "name": "Sagittarius",
+   "role": "ARCHER",
+   "nuke": [
+    343,
+    19,
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    354
+   ],
+   "stun": [
+    101
+   ],
+   "dot": [
+    96
+   ],
+   "aoe": [
+    24
+   ],
+   "gap": [
+    4
+   ],
+   "never": [
+    3,
+    16,
+    56
+   ]
+  },
+  "93": {
+   "name": "Adventurer",
+   "role": "DAGGER",
+   "nuke": [
+    344,
+    263,
+    16,
+    56,
+    3
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    106,
+    412
+   ],
+   "dot": [
+    96
+   ],
+   "behind": [
+    30
+   ],
+   "bluff": [
+    358
+   ],
+   "burst": [
+    409
+   ],
+   "gap": [
+    4
+   ],
+   "never": [
+    3,
+    16,
+    56
+   ]
+  },
+  "94": {
+   "name": "Archmage",
+   "role": "NUKER",
+   "close": [
+    1231,
+    1172
+   ],
+   "nuke": [
+    1230,
+    1275,
+    1220,
+    1147,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1164,
+    1083,
+    1222,
+    1074
+   ],
+   "vortex": [
+    1339
+   ],
+   "dot": [
+    1168,
+    1233,
+    1338
+   ],
+   "fear": [
+    1169
+   ],
+   "sleep": [
+    1069
+   ],
+   "cancel": [
+    1056
+   ],
+   "aoe": [
+    1417,
+    1171,
+    1296,
+    1181
+   ],
+   "aoe_control": [
+    1072
+   ],
+   "burst": [
+    1292,
+    1288,
+    1289
+   ],
+   "never": [
+    1147,
+    1172,
+    1177,
+    1184,
+    1220,
+    1274
+   ]
+  },
+  "95": {
+   "name": "Soultaker",
+   "role": "NUKER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1234,
+    1148,
+    1159,
+    1220,
+    1147,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1164,
+    1083,
+    1222,
+    1163,
+    1263,
+    1269,
+    1337
+   ],
+   "vortex": [
+    1343
+   ],
+   "dot": [
+    1168
+   ],
+   "fear": [
+    1169
+   ],
+   "sleep": [
+    1069
+   ],
+   "silence": [
+    1064,
+    1336
+   ],
+   "paralyze": [
+    1170
+   ],
+   "aoe": [
+    1155,
+    1181
+   ],
+   "aoe_control": [
+    1298
+   ],
+   "fightToggles": [
+    1262
+   ],
+   "pet": "undead",
+   "never": [
+    1147,
+    1172,
+    1177,
+    1184,
+    1220,
+    1274
+   ]
+  },
+  "96": {
+   "name": "ArcanaLord",
+   "role": "SUMMONER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1220,
+    1147,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1164,
+    1083,
+    1222,
+    1386,
+    1380
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "pet": "servitor",
+   "ownNukes": false,
+   "never": [
+    1184
+   ]
+  },
+  "97": {
+   "name": "Cardinal",
+   "role": "HEALER",
+   "nuke": [
+    1028,
+    1031,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1164,
+    1396
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069,
+    1394
+   ],
+   "paralyze": [
+    1042
+   ],
+   "cancel": [
+    1409
+   ],
+   "never": [
+    1031,
+    1147,
+    1177,
+    1184
+   ]
+  },
+  "98": {
+   "name": "Hierophant",
+   "role": "BUFFER",
+   "nuke": [
+    1031,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1164,
+    1358,
+    1359
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe_control": [
+    1272
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "99": {
+   "name": "Eva'sTemplar",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "stun": [
+    352
+   ],
+   "root": [
+    402
+   ],
+   "aoe_control": [
+    107
+   ],
+   "taunt": [
+    28,
+    18,
+    400
+   ],
+   "gap": [
+    230
+   ],
+   "never": [
+    3
+   ]
+  },
+  "100": {
+   "name": "Swordmuse",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    98,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "root": [
+    402
+   ],
+   "aoe": [
+    407
+   ],
+   "taunt": [
+    28
+   ],
+   "gap": [
+    230
+   ],
+   "buffer": true,
+   "never": [
+    3
+   ]
+  },
+  "101": {
+   "name": "WindRider",
+   "role": "DAGGER",
+   "nuke": [
+    344,
+    263,
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    102
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    412
+   ],
+   "dot": [
+    96
+   ],
+   "behind": [
+    30
+   ],
+   "bluff": [
+    358
+   ],
+   "burst": [
+    321
+   ],
+   "gap": [
+    230
+   ],
+   "never": [
+    3,
+    16,
+    56
+   ]
+  },
+  "102": {
+   "name": "MoonlightSentinel",
+   "role": "ARCHER",
+   "nuke": [
+    343,
+    19,
+    16,
+    56,
+    3
+   ],
+   "slow": [
+    354,
+    102
+   ],
+   "stun": [
+    101
+   ],
+   "dot": [
+    96
+   ],
+   "aoe": [
+    24
+   ],
+   "burst": [
+    369
+   ],
+   "gap": [
+    230
+   ],
+   "never": [
+    3,
+    16,
+    56
+   ]
+  },
+  "103": {
+   "name": "MysticMuse",
+   "role": "NUKER",
+   "close": [
+    1231,
+    1172
+   ],
+   "nuke": [
+    1265,
+    1235,
+    1264,
+    1275,
+    1237,
+    1175,
+    1274,
+    1177
+   ],
+   "slow": [
+    1236,
+    1184
+   ],
+   "weaken": [
+    1164,
+    1206,
+    1223,
+    1071
+   ],
+   "vortex": [
+    1340,
+    1342
+   ],
+   "dot": [
+    1183,
+    1338
+   ],
+   "fear": [
+    1169
+   ],
+   "sleep": [
+    1069
+   ],
+   "cancel": [
+    1056
+   ],
+   "aoe": [
+    1174,
+    1417,
+    1295,
+    1181
+   ],
+   "aoe_control": [
+    1072
+   ],
+   "burst": [
+    1293,
+    1288,
+    1290
+   ],
+   "never": [
+    1172,
+    1175,
+    1177,
+    1184,
+    1274
+   ]
+  },
+  "104": {
+   "name": "ElementalMaster",
+   "role": "SUMMONER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1264,
+    1175,
+    1274,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "weaken": [
+    1164,
+    1206,
+    1223,
+    1380
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "pet": "servitor",
+   "ownNukes": false,
+   "never": [
+    1184
+   ]
+  },
+  "105": {
+   "name": "Eva'sSaint",
+   "role": "HEALER",
+   "nuke": [
+    1028,
+    1031,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1164,
+    1206,
+    1359
+   ],
+   "sleep": [
+    1069,
+    1394
+   ],
+   "never": [
+    1031,
+    1177,
+    1184
+   ]
+  },
+  "106": {
+   "name": "ShillienTemplar",
+   "role": "TANK",
+   "nuke": [
+    16,
+    56,
+    223,
+    70,
+    3,
+    289
+   ],
+   "slow": [
+    105
+   ],
+   "stun": [
+    352
+   ],
+   "root": [
+    402
+   ],
+   "weaken": [
+    115,
+    122
+   ],
+   "dot": [
+    129
+   ],
+   "paralyze": [
+    279
+   ],
+   "cancel": [
+    342
+   ],
+   "taunt": [
+    28,
+    18,
+    401
+   ],
+   "never": [
+    3
+   ]
+  },
+  "107": {
+   "name": "SpectralDancer",
+   "role": "WARRIOR",
+   "nuke": [
+    16,
+    56,
+    223,
+    70,
+    3
+   ],
+   "slow": [
+    105
+   ],
+   "root": [
+    402
+   ],
+   "weaken": [
+    115,
+    122
+   ],
+   "dot": [
+    129
+   ],
+   "aoe": [
+    408,
+    84
+   ],
+   "taunt": [
+    28
+   ],
+   "buffer": true,
+   "never": [
+    3
+   ]
+  },
+  "108": {
+   "name": "GhostHunter",
+   "role": "DAGGER",
+   "nuke": [
+    344,
+    263,
+    16,
+    56,
+    223,
+    70,
+    3
+   ],
+   "slow": [
+    105
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    115,
+    122,
+    106,
+    412
+   ],
+   "dot": [
+    129,
+    96
+   ],
+   "behind": [
+    30
+   ],
+   "bluff": [
+    358
+   ],
+   "burst": [
+    321
+   ],
+   "never": [
+    3,
+    16,
+    56,
+    223
+   ]
+  },
+  "109": {
+   "name": "GhostSentinel",
+   "role": "ARCHER",
+   "nuke": [
+    343,
+    19,
+    16,
+    56,
+    223,
+    70,
+    3
+   ],
+   "slow": [
+    354,
+    105
+   ],
+   "stun": [
+    101
+   ],
+   "weaken": [
+    115,
+    122
+   ],
+   "dot": [
+    129,
+    96
+   ],
+   "burst": [
+    369
+   ],
+   "never": [
+    3,
+    16,
+    56,
+    223
+   ]
+  },
+  "110": {
+   "name": "StormScreamer",
+   "role": "NUKER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1267,
+    1234,
+    1239,
+    1148,
+    1159,
+    1266,
+    1178,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1206,
+    1224,
+    1222,
+    1074
+   ],
+   "vortex": [
+    1341,
+    1343
+   ],
+   "dot": [
+    1168,
+    1338
+   ],
+   "fear": [
+    1169
+   ],
+   "sleep": [
+    1069
+   ],
+   "silence": [
+    1064
+   ],
+   "aoe": [
+    1417,
+    1176,
+    1181
+   ],
+   "burst": [
+    1294,
+    1288,
+    1291
+   ],
+   "never": [
+    1147,
+    1172,
+    1177,
+    1178,
+    1184
+   ]
+  },
+  "111": {
+   "name": "SpectralMaster",
+   "role": "SUMMONER",
+   "close": [
+    1172
+   ],
+   "nuke": [
+    1266,
+    1178,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184,
+    1160
+   ],
+   "weaken": [
+    1206,
+    1224,
+    1222,
+    1380
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "aoe": [
+    1181
+   ],
+   "pet": "servitor",
+   "ownNukes": false,
+   "never": [
+    1184
+   ]
+  },
+  "112": {
+   "name": "ShillienSaint",
+   "role": "HEALER",
+   "nuke": [
+    1031,
+    1147,
+    1177
+   ],
+   "slow": [
+    1184
+   ],
+   "root": [
+    1201
+   ],
+   "weaken": [
+    1206,
+    1358
+   ],
+   "dot": [
+    1168
+   ],
+   "sleep": [
+    1069
+   ],
+   "never": [
+    1184
+   ]
+  },
+  "113": {
+   "name": "Titan",
+   "role": "WARRIOR",
+   "nuke": [
+    315,
+    190,
+    29,
+    255,
+    3
+   ],
+   "stun": [
+    362,
+    260,
+    100
+   ],
+   "aoe": [
+    347,
+    36,
+    245
+   ],
+   "never": [
+    3,
+    29,
+    255
+   ]
+  },
+  "114": {
+   "name": "GrandKhavatari",
+   "role": "WARRIOR",
+   "nuke": [
+    284,
+    54,
+    280,
+    29,
+    3,
+    346
+   ],
+   "slow": [
+    95
+   ],
+   "stun": [
+    81,
+    281,
+    120
+   ],
+   "aoe": [
+    17,
+    35
+   ],
+   "charge": [
+    50
+   ],
+   "never": [
+    3,
+    29
+   ]
+  },
+  "115": {
+   "name": "Dominator",
+   "role": "BUFFER",
+   "nuke": [
+    1245,
+    1090
+   ],
+   "stun": [
+    260,
+    100
+   ],
+   "dot": [
+    1100,
+    1095,
+    1107,
+    1102
+   ],
+   "fear": [
+    1092
+   ],
+   "sleep": [
+    1097
+   ],
+   "aoe_control": [
+    1208,
+    1099
+   ],
+   "never": [
+    1090
+   ]
+  },
+  "116": {
+   "name": "Doomcryer",
+   "role": "BUFFER",
+   "nuke": [
+    1245,
+    1090
+   ],
+   "stun": [
+    260,
+    100
+   ],
+   "dot": [
+    1100,
+    1095,
+    1107,
+    1102,
+    1244
+   ],
+   "fear": [
+    1092
+   ],
+   "sleep": [
+    1097
+   ],
+   "aoe_control": [
+    1208,
+    1099
+   ],
+   "never": [
+    1090
+   ]
+  },
+  "117": {
+   "name": "FortuneSeeker",
+   "role": "WARRIOR",
+   "stun": [
+    362,
+    260,
+    100
+   ],
+   "aoe": [
+    347,
+    36,
+    245
+   ]
+  },
+  "118": {
+   "name": "Maestro",
+   "role": "WARRIOR",
+   "stun": [
+    362,
+    260,
+    100
+   ],
+   "aoe": [
+    347,
+    36,
+    245
+   ],
+   "pet": "golem"
+  }
+ },
+ "names": {
+  "16": "Mortal Blow",
+  "56": "Power Shot",
+  "3": "Power Strike",
+  "255": "Power Smash",
+  "100": "Stun Attack",
+  "245": "Wild Sweep",
+  "261": "Triple Sonic Slash",
+  "5": "Double Sonic Slash",
+  "190": "Fatal Strike",
+  "1": "Triple Slash",
+  "6": "Sonic Blaster",
+  "260": "Hammer Crush",
+  "9": "Sonic Buster",
+  "7": "Sonic Storm",
+  "8": "Sonic Focus",
+  "36": "Whirlwind",
+  "48": "Thunder Storm",
+  "452": "Shock Stomp",
+  "70": "Drain Health",
+  "92": "Shield Stun",
+  "28": "Aggression",
+  "49": "Holy Strike",
+  "403": "Shackle",
+  "404": "Mass Shackling",
+  "18": "Aura of Hate",
+  "400": "Tribunal",
+  "127": "Hamstring",
+  "65": "Horror",
+  "401": "Judgment",
+  "101": "Stunning Shot",
+  "96": "Bleed",
+  "4": "Dash",
+  "263": "Deadly Blow",
+  "106": "Veil",
+  "412": "Sand Bomb",
+  "30": "Backstab",
+  "409": "Critical Blow",
+  "19": "Double Shot",
+  "24": "Burst Shot",
+  "1147": "Vampiric Touch",
+  "1177": "Wind Strike",
+  "1184": "Ice Bolt",
+  "1164": "Curse: Weakness",
+  "1168": "Curse: Poison",
+  "1172": "Aura Burn",
+  "1220": "Blaze",
+  "1274": "Energy Bolt",
+  "1160": "Slow",
+  "1083": "Surrender To Fire",
+  "1222": "Curse Chaos",
+  "1069": "Sleep",
+  "1181": "Flame Strike",
+  "1231": "Aura Flare",
+  "1230": "Prominence",
+  "1275": "Aura Bolt",
+  "1074": "Surrender To Wind",
+  "1233": "Decay",
+  "1169": "Curse Fear",
+  "1056": "Cancellation",
+  "1417": "Aura Flash",
+  "1171": "Blazing Circle",
+  "1296": "Rain of Fire",
+  "1072": "Sleeping Cloud",
+  "1292": "Elemental Assault",
+  "1288": "Aura Symphony",
+  "1289": "Inferno",
+  "1234": "Vampiric Claw",
+  "1148": "Death Spike",
+  "1159": "Curse Death Link",
+  "1163": "Curse Discord",
+  "1263": "Curse Gloom",
+  "1269": "Curse Disease",
+  "1064": "Silence",
+  "1170": "Anchor",
+  "1155": "Corpse Burst",
+  "1298": "Mass Slow",
+  "1262": "Transfer Pain",
+  "1386": "Arcane Disruption",
+  "1380": "Betray",
+  "1031": "Disrupt Undead",
+  "1201": "Dryad Root",
+  "1028": "Might of Heaven",
+  "1396": "Magical Backfire",
+  "1394": "Trance",
+  "1042": "Hold Undead",
+  "1272": "Word of Fear",
+  "102": "Entangle",
+  "230": "Sprint",
+  "402": "Arrest",
+  "107": "Holy Aura",
+  "98": "Sword Symphony",
+  "407": "Psycho Symphony",
+  "321": "Blinding Blow",
+  "1206": "Wind Shackle",
+  "1264": "Solar Spark",
+  "1175": "Aqua Swirl",
+  "1223": "Surrender To Earth",
+  "1265": "Solar Flare",
+  "1235": "Hydro Blast",
+  "1237": "Ice Dagger",
+  "1236": "Frost Bolt",
+  "1071": "Surrender To Water",
+  "1183": "Freezing Shackle",
+  "1174": "Frost Wall",
+  "1295": "Aqua Splash",
+  "1293": "Elemental Symphony",
+  "1290": "Blizzard",
+  "223": "Sting",
+  "105": "Freezing Strike",
+  "115": "Power Break",
+  "129": "Poison",
+  "289": "Life Leech",
+  "122": "Hex",
+  "279": "Lightning Strike",
+  "408": "Demonic Blade Dance",
+  "84": "Poison Blade Dance",
+  "1266": "Shadow Spark",
+  "1178": "Twister",
+  "1224": "Surrender To Poison",
+  "1267": "Shadow Flare",
+  "1239": "Hurricane",
+  "1176": "Tempest",
+  "1294": "Elemental Storm",
+  "1291": "Demon Wind",
+  "29": "Iron Punch",
+  "315": "Crush of Doom",
+  "284": "Hurricane Assault",
+  "54": "Force Blaster",
+  "95": "Cripple",
+  "120": "Stunning Fist",
+  "50": "Focused Force",
+  "280": "Burning Fist",
+  "81": "Punch of Doom",
+  "281": "Soul Breaker",
+  "17": "Force Burst",
+  "35": "Force Storm",
+  "1090": "Life Drain",
+  "1100": "Chill Flame",
+  "1095": "Venom",
+  "1092": "Fear",
+  "1097": "Dreaming Spirit",
+  "1107": "Frost Flame",
+  "1102": "Aura Sink",
+  "1208": "Seal of Binding",
+  "1099": "Seal of Slow",
+  "1245": "Steal Essence",
+  "1244": "Freezing Flame",
+  "345": "Sonic Rage",
+  "347": "Earthquake",
+  "361": "Shock Blast",
+  "353": "Shield Slam",
+  "342": "Touch of Death",
+  "343": "Lethal Shot",
+  "354": "Hamstring Shot",
+  "344": "Lethal Blow",
+  "358": "Bluff",
+  "1339": "Fire Vortex",
+  "1338": "Arcane Chaos",
+  "1337": "Curse of Abyss",
+  "1343": "Dark Vortex",
+  "1336": "Curse of Doom",
+  "1409": "Cleanse",
+  "1358": "Block Shield",
+  "1359": "Block Wind Walk",
+  "352": "Shield Bash",
+  "369": "Evade Shot",
+  "1340": "Ice Vortex",
+  "1342": "Light Vortex",
+  "1341": "Wind Vortex",
+  "362": "Armor Crush",
+  "346": "Raging Force"
+ }
+}

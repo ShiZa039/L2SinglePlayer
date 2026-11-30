@@ -1,0 +1,877 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * The background "life" of the bots: biographies, memories of conversations, chronicle chapters, legends, career strategy and
+ * spontaneous talks - one low-priority LLM job at a time (life.ini). No Mobius core API here (Player getters only).
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ScheduledFuture;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.l2jmobius.commons.threads.ThreadPool;
+import org.l2jmobius.gameserver.entity.actor.Player;
+
+/**
+ * Scheduler of the background LLM work (R4, ARCHITECTURE 18). Every {@value #TICK_MS} ms, when the model is idle, at most one job
+ * is started, the most needed first:
+ * <ol>
+ * <li><b>biography</b> of a bot that has none yet (the bard writes it from the race canon, an origin seed, the calling and traits);</li>
+ * <li><b>memory</b> of a finished conversation: one first-person line about the person, affinity / trust change, and - if it was
+ * notable (an oath, a quarrel, a deal, a secret) - an event for the chronicle;</li>
+ * <li><b>chronicle chapter</b> when enough event weight gathered ({@code ChronicleWeight}) or {@code ChronicleMinutes} passed with
+ * events: the next chapter of the saga, plot threads moved, one biography line for every hero;</li>
+ * <li><b>legend</b> - a bot with more than {@value AiPersona#MAX_CHAPTERS} biography lines gets the oldest pressed into a legend;</li>
+ * <li><b>strategy</b> of a bot whose turn has come ({@code StrategyMinutes}, sooner after big events) - see {@link AiCareer};</li>
+ * <li><b>ambient talk</b> every {@code AmbientTalkMinutes}: two bots standing near each other start talking (AiBotManager).</li>
+ * </ol>
+ * Settings: {@code data\aibots\life.ini} (created on first start, re-read by //aibot reload).
+ */
+final class AiLife
+{
+	private static final Logger LOGGER = Logger.getLogger(AiLife.class.getName());
+	private static final Path CONFIG = Path.of("data", "aibots", "life.ini");
+	private static final long TICK_MS = 15_000;
+	private static final String DEFAULT_CONFIG = String.join("\r\n", //
+		"# AI bots: life settings (R4) - read on start and by //aibot reload", //
+		"# R4-fix: two models. Chat (players, bots talking) - the fast model on the GPU; background (biographies, memories, chronicle,", //
+		"# strategy) - the 8B model on the CPU in its own window (llm\\start_llm.bat starts both). Empty LifeUrl = background shares the chat model", //
+		"# (then a player's line interrupts a background generation and it runs again later).", //
+		"ChatUrl = http://127.0.0.1:8080", //
+		"LifeUrl = http://127.0.0.1:8081", //
+		"# Seconds to wait for one chat answer (whole generation) and for one background answer (8B on the CPU is slow).", //
+		"LlmTimeoutSeconds = 60", //
+		"LifeTimeoutSeconds = 1200", // Core 20.11: the 8B reads ~8 tokens/s on the CPU - a job cut at 600 s burned the CPU for nothing.
+		"# Every bot reconsiders its career strategy this often; sooner (15 min after the last one at the earliest) after a death by a player,", //
+		"# two deaths in an hour, a profession, a round level, a new clan or a new weapon grade. After a restart the first ones are spread over an hour.", //
+		"StrategyMinutes = 120", //
+		"# A chronicle chapter is written when this much event weight gathered (1 small .. 5 legend) ...", //
+		"ChronicleWeight = 8", //
+		"# ... but not sooner than this many minutes after the last chapter or attempt (twice as long - with any event at all).", //
+		"ChronicleMinutes = 30", //
+		"# Two bots standing near each other start a conversation about this often (0 = never).", //
+		"AmbientTalkMinutes = 6", //
+		"# PK: chance per hour of a bot with the PREDATOR stance and aggression 0.5 (scaled by aggression) to attack a weaker innocent.", //
+		"PkPerHour = 0.4", //
+		"# Whom predator bots may PK besides other bots: never | grudge (only players they hate) | any", //
+		"PkPlayers = any", //
+		"# Phase 2b: a bot of level 20+ meeting someone (bot or player) within talk range offers a duel / a PvP by flag about this often", //
+		"# per hour while someone fitting is near (scaled by character: sociable bots duel more, aggressive ones fight more).", //
+		"DuelPerHour = 0.5", //
+		"PvpPerHour = 0.25", //
+		"# Core 07.11b (user 07.11): Class Manager fees for the 1st (Lv 20), 2nd (Lv 40) and 3rd (Lv 76) profession. ProfessionFee* - players", //
+		"# at NPC 50101, BotProfessionFee* - the bots. Changes work after //aibot reload (no rebuild).", //
+		"ProfessionFee1 = 50000", //
+		"ProfessionFee2 = 500000", //
+		"ProfessionFee3 = 1000000000", //
+		"BotProfessionFee1 = 50000", //
+		"BotProfessionFee2 = 100000", //
+		"BotProfessionFee3 = 5000000", //
+		"# Core 14.11: the bots pay this share (%) of the Giran crafters' fee (players always pay 100%): a B weapon costs 3.9 kk and a", //
+		"# B set ~3 kk at the crafters, a bot of 55-65 earns 60-250 k an hour. 100 = the same fee as players.", //
+		"BotCraftFeePercent = 25", //
+		"# U4: the route map editor in the browser - http://127.0.0.1:<port>/ on this computer only (0 = off). Changes need a restart.", //
+		"MapPort = 8787", //
+		"# Core 07.11f: width of the GM panel (Alt+B) in pixels: 950 - the big board of setup\\13_board_window.bat (HTML area 987 px),", //
+		"# 620 - the client's own board (HTML area 633 px). The Narrow / Wide button of the panel switches it until the server restarts.", //
+		"PanelWidth = 950", //
+		"# Core 18.11c (clans): crests drawn for the bots' clans from the founding (user 18.11) (false - no crests, if the client shows them broken),", //
+		"ClanCrests = true", //
+		"# a bot clan talks in its clan chat by itself about this often (minutes, 0 = only on events),", //
+		"ClanChatMinutes = 18", //
+		"# the daily siege (one castle a day in turn, user 18.11) starts at this hour of the server's clock, 2 hours long,", //
+		"SiegeHour = 20", //
+		"# announcements to everybody: a new clan, a war, a castle taken, a new PvP leader (false - off).", //
+		"ClanAnnounce = true", //
+		"# Background jobs only when no chat is waiting (true) - keeps the answers to the player fast.", //
+		"OnlyWhenIdle = true", //
+		"# Core 28.11 (LLM quiz «вариант 2»): these background jobs run on the CHAT model (4B on the GPU, seconds) instead of the 8B (CPU, about", //
+		"# a minute each; on 27.11 it was busy 99% and 241 death analyses were skipped). The rest is safe: such a job starts only when the chat", //
+		"# model runs and awaits nothing (no player, bot talk or decision), not within ChatJobQuietSeconds after a player's line, at most", //
+		"# ChatJobsPerMinute a minute, one at a time; a player's line interrupts it. Names: DEATH ANALYSIS, MEMORY, LEGEND, CHRONICLE, BIO.", //
+		"# Empty = everything on the 8B, as before.", //
+		"ChatLaneJobs = DEATH ANALYSIS, MEMORY", //
+		"ChatJobsPerMinute = 3", //
+		"ChatJobQuietSeconds = 60");
+
+	private static volatile int _timeout = 60;
+	private static volatile int _lifeTimeout = 1200;
+	private static volatile String _chatUrl = "http://127.0.0.1:8080";
+	private static volatile String _lifeUrl = "http://127.0.0.1:8081";
+	private static volatile long _strategyMs = 120 * 60_000L;
+	private static volatile int _chronicleWeight = 8;
+	private static volatile long _chronicleMs = 30 * 60_000L;
+	private static volatile long _ambientMs = 6 * 60_000L;
+	private static volatile double _pkPerHour = 0.4;
+	private static volatile String _pkPlayers = "any";
+	private static volatile double _duelPerHour = 0.5;
+	private static volatile double _pvpPerHour = 0.25;
+	/** Core 07.11b: [player, bot] x [1st, 2nd, 3rd profession] fees of the Class Manager (life.ini). */
+	private static final int[][] PROFESSION_FEES =
+	{
+		{
+			AiBrain.PROFESSION_FEE_1,
+			AiBrain.PROFESSION_FEE_2,
+			AiBrain.PROFESSION_FEE_3
+		},
+		{
+			AiBrain.BOT_PROFESSION_FEE_1,
+			AiBrain.BOT_PROFESSION_FEE_2,
+			AiBrain.BOT_PROFESSION_FEE_3
+		}
+	};
+	private static volatile boolean _onlyWhenIdle = true;
+	/** Core 28.11: background jobs that run on the chat model (life.ini ChatLaneJobs, upper case), their limit a minute and the quiet after a player. */
+	private static volatile java.util.Set<String> _chatLaneJobs = java.util.Set.of("DEATH ANALYSIS", "MEMORY");
+	private static volatile int _chatJobsPerMinute = 3;
+	private static volatile long _chatJobQuietMs = 60_000L;
+	/** Core 18.11c: clan settings (life.ini). */
+	private static volatile boolean _clanCrests = true;
+	private static volatile long _clanChatMs = 18 * 60_000L;
+	private static volatile int _siegeHour = 20;
+	private static volatile boolean _clanAnnounce = true;
+
+	static boolean clanCrests()
+	{
+		return _clanCrests;
+	}
+
+	static long clanChatMs()
+	{
+		return _clanChatMs;
+	}
+
+	static int siegeHour()
+	{
+		return _siegeHour;
+	}
+
+	static boolean clanAnnounce()
+	{
+		return _clanAnnounce;
+	}
+	/** Core 14.11: share (%) of the Giran crafters' fee the bots pay (life.ini BotCraftFeePercent). */
+	private static volatile int _botCraftFeePercent = 25;
+
+	static int botCraftFeePercent()
+	{
+		return _botCraftFeePercent;
+	}
+	/** U4: port of the map editor (AiMap), 0 = off. */
+	private static volatile int _mapPort = 8787;
+
+	static int mapPort()
+	{
+		return _mapPort;
+	}
+
+	/** Core 07.11f: width of the GM panel on the board (AiPanel), px. */
+	private static volatile int _panelWidth = AiPanel.WIDE;
+
+	static int panelWidth()
+	{
+		return _panelWidth;
+	}
+	private static volatile ScheduledFuture<?> _task;
+	private static volatile long _lastAmbient = System.currentTimeMillis();
+	private static volatile boolean _chronicleRunning;
+	/** Core 20.11: when the last chapter was asked (answered or not) - a failed chapter waits the same gap as a written one. */
+	private static volatile long _chapterAskedAt;
+
+	private AiLife()
+	{
+	}
+
+	// ---------------------------------------------------------------- settings
+
+	/** Reads life.ini and the chronicle, starts the scheduler. Called by AiBotManager.init and //aibot reload. */
+	static synchronized void init()
+	{
+		readConfig();
+		AiChronicle.load();
+		AiDossier.load(); // Core 18.11: the library of the bots' pasts and the pieces already used.
+		if (_task == null)
+		{
+			_task = ThreadPool.scheduleAtFixedRate(AiLife::tick, TICK_MS * 2, TICK_MS);
+		}
+	}
+
+	private static void readConfig()
+	{
+		try
+		{
+			if (!Files.exists(CONFIG))
+			{
+				Files.createDirectories(CONFIG.getParent());
+				Files.writeString(CONFIG, DEFAULT_CONFIG, StandardCharsets.UTF_8);
+			}
+			appendMissing();
+			for (String raw : Files.readAllLines(CONFIG, StandardCharsets.UTF_8))
+			{
+				final String line = raw.trim();
+				final int eq = line.indexOf('=');
+				if (line.isEmpty() || line.startsWith("#") || (eq <= 0))
+				{
+					continue;
+				}
+				final String key = line.substring(0, eq).trim().toLowerCase(Locale.ROOT);
+				final String value = line.substring(eq + 1).trim();
+				switch (key)
+				{
+					case "llmtimeoutseconds" -> _timeout = Math.max(10, Math.min(600, (int) num(value, 60)));
+					case "lifetimeoutseconds" -> _lifeTimeout = Math.max(30, Math.min(1800, (int) num(value, 1200)));
+					case "chaturl" -> _chatUrl = trimUrl(value.isEmpty() ? "http://127.0.0.1:8080" : value);
+					case "lifeurl" -> _lifeUrl = trimUrl(value);
+					case "strategyminutes" -> _strategyMs = (long) (Math.max(2, num(value, 120)) * 60_000);
+					case "chronicleweight" -> _chronicleWeight = Math.max(1, (int) num(value, 8));
+					case "chronicleminutes" -> _chronicleMs = (long) (Math.max(5, num(value, 30)) * 60_000);
+					case "ambienttalkminutes" -> _ambientMs = (long) (Math.max(0, num(value, 6)) * 60_000);
+					case "pkperhour" -> _pkPerHour = Math.max(0, Math.min(10, num(value, 0.4)));
+					case "pkplayers" -> _pkPlayers = value.toLowerCase(Locale.ROOT);
+					case "duelperhour" -> _duelPerHour = Math.max(0, Math.min(20, num(value, 0.5)));
+					case "pvpperhour" -> _pvpPerHour = Math.max(0, Math.min(20, num(value, 0.25)));
+					case "professionfee1" -> PROFESSION_FEES[0][0] = fee(value, AiBrain.PROFESSION_FEE_1);
+					case "professionfee2" -> PROFESSION_FEES[0][1] = fee(value, AiBrain.PROFESSION_FEE_2);
+					case "professionfee3" -> PROFESSION_FEES[0][2] = fee(value, AiBrain.PROFESSION_FEE_3);
+					case "botprofessionfee1" -> PROFESSION_FEES[1][0] = fee(value, AiBrain.BOT_PROFESSION_FEE_1);
+					case "botprofessionfee2" -> PROFESSION_FEES[1][1] = fee(value, AiBrain.BOT_PROFESSION_FEE_2);
+					case "botprofessionfee3" -> PROFESSION_FEES[1][2] = fee(value, AiBrain.BOT_PROFESSION_FEE_3);
+					case "onlywhenidle" -> _onlyWhenIdle = !value.equalsIgnoreCase("false");
+					case "chatlanejobs" -> _chatLaneJobs = jobSet(value);
+					case "chatjobsperminute" -> _chatJobsPerMinute = Math.max(1, Math.min(20, (int) num(value, 3)));
+					case "chatjobquietseconds" -> _chatJobQuietMs = (long) (Math.max(0, Math.min(600, num(value, 60))) * 1000);
+					case "botcraftfeepercent" -> _botCraftFeePercent = Math.max(0, Math.min(100, (int) num(value, 25)));
+					case "mapport" -> _mapPort = Math.max(0, Math.min(65535, (int) num(value, 8787)));
+					case "clancrests" -> _clanCrests = !value.equalsIgnoreCase("false");
+					case "clanchatminutes" -> _clanChatMs = (long) (Math.max(0, num(value, 18)) * 60_000);
+					case "siegehour" -> _siegeHour = Math.max(0, Math.min(23, (int) num(value, 20)));
+					case "clanannounce" -> _clanAnnounce = !value.equalsIgnoreCase("false");
+					case "panelwidth" -> _panelWidth = Math.max(AiPanel.NARROW, Math.min(1880, (int) num(value, AiPanel.WIDE)));
+					default ->
+					{
+					}
+				}
+			}
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiLife: cannot read " + CONFIG.toAbsolutePath() + ": " + e.getMessage());
+		}
+		LOGGER.info("AiLife: chat model " + _chatUrl + " (timeout " + _timeout + " s), background model " + (_lifeUrl.isEmpty() ? "none (shares chat)" : _lifeUrl + " (timeout " + _lifeTimeout + " s)") + ", strategy every " + (_strategyMs / 60_000) + " min, chapter at weight " + _chronicleWeight + ", not sooner than " + (_chronicleMs / 60_000) + " min after the last one, ambient talk " + (_ambientMs / 60_000) + " min, PK " + _pkPerHour + "/h (players: " + _pkPlayers + "), duel " + _duelPerHour + "/h, PvP " + _pvpPerHour + "/h, Class Manager players " + PROFESSION_FEES[0][0] + " / " + PROFESSION_FEES[0][1] + " / " + PROFESSION_FEES[0][2] + ", bots " + PROFESSION_FEES[1][0] + " / " + PROFESSION_FEES[1][1] + " / " + PROFESSION_FEES[1][2] + " adena, bots pay " + _botCraftFeePercent + "% of the crafters' fee, on the chat model: " + (_chatLaneJobs.isEmpty() ? "none" : String.join(", ", new java.util.TreeSet<>(_chatLaneJobs)) + " (" + _chatJobsPerMinute + "/min, quiet " + (_chatJobQuietMs / 1000) + " s after a player)") + ".");
+	}
+
+	/** Core 28.11: "DEATH ANALYSIS, MEMORY" -> {DEATH ANALYSIS, MEMORY} (upper case); empty -> none. */
+	private static java.util.Set<String> jobSet(String value)
+	{
+		final java.util.Set<String> set = new java.util.HashSet<>();
+		for (String part : value.split("[,;]"))
+		{
+			final String name = part.trim().toUpperCase(Locale.ROOT);
+			if (!name.isEmpty())
+			{
+				set.add(name);
+			}
+		}
+		return java.util.Collections.unmodifiableSet(set);
+	}
+
+	/**
+	 * Core 28.11 (LLM quiz «вариант 2»): does this background job run on the chat model (life.ini ChatLaneJobs)? By the first words of its
+	 * name: "MEMORY of talk with X" is MEMORY.
+	 */
+	static boolean onChatLane(String what)
+	{
+		if (what == null)
+		{
+			return false;
+		}
+		final String w = what.toUpperCase(Locale.ROOT);
+		for (String job : _chatLaneJobs)
+		{
+			if (w.startsWith(job))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Core 28.11: chat-model background jobs a minute at most (life.ini ChatJobsPerMinute). */
+	static int chatJobsPerMinute()
+	{
+		return _chatJobsPerMinute;
+	}
+
+	/** Core 28.11: no chat-model background job this long after a player's line (life.ini ChatJobQuietSeconds). */
+	static long chatJobQuietMs()
+	{
+		return _chatJobQuietMs;
+	}
+
+	/** Phase 2b: keys added after the file was written (DuelPerHour, PvpPerHour) are appended with their comments. */
+	private static void appendMissing() throws java.io.IOException
+	{
+		final String text = Files.readString(CONFIG, StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+		final StringBuilder add = new StringBuilder();
+		final String[] lines = DEFAULT_CONFIG.split("\n");
+		for (int i = 0; i < lines.length; i++)
+		{
+			final String line = lines[i].trim();
+			final int eq = line.indexOf('=');
+			if (line.startsWith("#") || (eq <= 0))
+			{
+				continue;
+			}
+			final String key = line.substring(0, eq).trim().toLowerCase(Locale.ROOT);
+			if (java.util.regex.Pattern.compile("(?m)^\\s*" + java.util.regex.Pattern.quote(key) + "\\s*=").matcher(text).find())
+			{
+				continue;
+			}
+			int c = i;
+			while ((c > 0) && lines[c - 1].trim().startsWith("#"))
+			{
+				c--;
+			}
+			for (int j = c; j <= i; j++)
+			{
+				add.append(lines[j]).append(System.lineSeparator());
+			}
+		}
+		if (add.length() > 0)
+		{
+			Files.writeString(CONFIG, System.lineSeparator() + add, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.APPEND);
+			LOGGER.info("AiLife: added new settings to " + CONFIG.toAbsolutePath());
+		}
+	}
+
+	/**
+	 * Core 07.11b: Class Manager fee of the profession after this class tier (0 = the 1st, 1 = the 2nd, 2 = the 3rd) - life.ini.
+	 * @param bot the bots' price (BotProfessionFee*), else the players' one (ProfessionFee*)
+	 */
+	static int professionFee(int tier, boolean bot)
+	{
+		return (tier < 0) || (tier > 2) ? -1 : PROFESSION_FEES[bot ? 1 : 0][tier];
+	}
+
+	/** An adena amount of life.ini (up to the adena limit of the game). */
+	private static int fee(String value, int def)
+	{
+		return (int) Math.max(0, Math.min(Integer.MAX_VALUE, num(value, def)));
+	}
+
+	static double duelPerHour()
+	{
+		return _duelPerHour;
+	}
+
+	static double pvpPerHour()
+	{
+		return _pvpPerHour;
+	}
+
+	private static double num(String value, double def)
+	{
+		try
+		{
+			return Double.parseDouble(value.replace(',', '.'));
+		}
+		catch (NumberFormatException e)
+		{
+			return def;
+		}
+	}
+
+	static int llmTimeoutSeconds()
+	{
+		return _timeout;
+	}
+
+	static int lifeTimeoutSeconds()
+	{
+		return _lifeTimeout;
+	}
+
+	static String chatUrl()
+	{
+		return _chatUrl;
+	}
+
+	/** @return the background model's base URL, or "" (none) */
+	static String lifeUrl()
+	{
+		return _lifeUrl;
+	}
+
+	private static String trimUrl(String url)
+	{
+		String u = url.trim();
+		while (u.endsWith("/"))
+		{
+			u = u.substring(0, u.length() - 1);
+		}
+		return u;
+	}
+
+	static double pkPerHour()
+	{
+		return _pkPerHour;
+	}
+
+	/** May a predator bot PK this real player (affinity of the bot to him)? */
+	static boolean mayPk(int affinity)
+	{
+		return switch (_pkPlayers)
+		{
+			case "any" -> true;
+			case "grudge" -> affinity <= -30;
+			default -> false;
+		};
+	}
+
+	// ---------------------------------------------------------------- scheduler
+
+	private static void tick()
+	{
+		try
+		{
+			final AiBotManager manager = AiBotManager.getInstance();
+			final List<AiBot> bots = new ArrayList<>();
+			for (AiBot b : manager.getBots())
+			{
+				if (b.isSpawned() && (b.getPlayer() != null))
+				{
+					bots.add(b);
+					b.getPersona().saveIfDirty();
+				}
+			}
+			final AiLlm llm = manager.llm();
+			// Core 06.11: decisions first, on their own lane (the chat model on the GPU) - a quest the bot is stuck at, then the
+			// career strategy of the bot whose turn is the most overdue (never asked first). The stories below never hold them up.
+			if (!bots.isEmpty() && !llm.decisionBusy())
+			{
+				decide(llm, bots);
+			}
+			// Core 28.11 (LLM quiz «вариант 2»): memories of talks on the chat model (ChatLaneJobs) do not wait behind the 8B's legends.
+			// Only when the chat model is free and quiet after a player's line, under its limit a minute (AiLlm.chatJobMayStart);
+			// a decision queued just above makes it wait for the next tick.
+			final boolean memoryOnChat = onChatLane("MEMORY") && llm.chatUp();
+			if (memoryOnChat && !bots.isEmpty() && llm.chatJobMayStart())
+			{
+				for (AiBot b : bots)
+				{
+					final AiPersona.Relation r = b.getPersona().talkReady();
+					if (r != null)
+					{
+						memory(llm, b, r);
+						break;
+					}
+				}
+			}
+			if (llm.lifeBusy() || !llm.lifeMayStart(_onlyWhenIdle) || bots.isEmpty())
+			{
+				return;
+			}
+			// 1. Biographies first: a bot without a story cannot play its role.
+			for (AiBot b : bots)
+			{
+				if (b.getPersona().needsBio())
+				{
+					bio(llm, b);
+					return;
+				}
+			}
+			// 2. Memories of finished conversations (Core 28.11: on the 8B only if they are not on the chat model).
+			for (AiBot b : memoryOnChat ? List.<AiBot> of() : bots)
+			{
+				final AiPersona.Relation r = b.getPersona().talkReady();
+				if (r != null)
+				{
+					memory(llm, b, r);
+					return;
+				}
+			}
+			// 3. The next chapter of the chronicle. Core 20.11 (LLM quiz «починить и замедлить»): not sooner than ChronicleMinutes after the last
+			// chapter or attempt (on 19-20.11 every chapter timed out at 600 s and was asked again at once - the 8B burned the CPU for nothing).
+			final int weight = AiChronicle.pendingWeight();
+			final long gap = System.currentTimeMillis() - Math.max(AiChronicle.lastChapterTime(), _chapterAskedAt);
+			if (!_chronicleRunning && (weight > 0) && (gap >= _chronicleMs) && ((weight >= _chronicleWeight) || (gap >= (2 * _chronicleMs))))
+			{
+				chapter(llm, bots.get(0).getName());
+				return;
+			}
+			// 4. Legends of long biographies.
+			for (AiBot b : bots)
+			{
+				if (b.getPersona().needsLegend())
+				{
+					legend(llm, b);
+					return;
+				}
+			}
+			// 6. Two bots near each other talk.
+			if ((_ambientMs > 0) && ((System.currentTimeMillis() - _lastAmbient) > _ambientMs))
+			{
+				_lastAmbient = System.currentTimeMillis();
+				manager.ambientTalk();
+			}
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiLife: tick failed", e);
+		}
+	}
+
+	private static String schema(String... fields)
+	{
+		final StringBuilder props = new StringBuilder();
+		final StringBuilder req = new StringBuilder();
+		for (String f : fields)
+		{
+			final String[] kv = f.split(":", 2);
+			props.append(props.length() > 0 ? "," : "").append('"').append(kv[0]).append("\":").append(kv[1]);
+			req.append(req.length() > 0 ? "," : "").append('"').append(kv[0]).append('"');
+		}
+		return "{\"type\":\"object\",\"properties\":{" + props + "},\"required\":[" + req + "]}";
+	}
+
+	private static String bard()
+	{
+		return "Ты — " + AiChronicle.chronicler() + "\n" + AiChronicle.style() + "\nМир: " + AiChronicle.canonShort();
+	}
+
+	// ---------------------------------------------------------------- 1. biography
+
+	private static void bio(AiLlm llm, AiBot bot)
+	{
+		final AiPersona p = bot.getPersona();
+		final Player player = bot.getPlayer();
+		p.bioTried();
+		final String system = bard() + "\nТвой народ героя: " + AiChronicle.raceText(p.race());
+		final StringBuilder user = new StringBuilder();
+		user.append("Напиши биографию Пробуждённого.\nИмя: ").append(p.getName()).append(". Кто: ").append(p.raceWord()).append(". Сейчас: ").append(player.getPlayerClass()).append(", ").append(player.getLevel()).append(" уровень силы.\n");
+		user.append("Призвание: ").append(bot.getCareer().role().text).append(". Характер: ").append(p.traitsText()).append(". Мат: ").append(p.swearingText()).append(".\n");
+		user.append("Зерно происхождения: ").append(p.origin()).append(".\n");
+		user.append("Сага: ").append(AiChronicle.sagaPrologue()).append('\n');
+		final String heritage = p.heritageForBio();
+		if (!heritage.isEmpty())
+		{
+			// N1c: the bot heard of 1-2 heroes of the past generation (AiLegacy) - kin or a friend; the bard weaves them in.
+			user.append("Из прошлого поколения он знает по рассказам (вплети в биографию одной-двумя фразами: кем они ему приходились, что он о них слышал, что от них взял - но жил он своей жизнью):\n").append(heritage).append('\n');
+		}
+		final String chapters = String.join(" ", p.chapters());
+		if (!chapters.isEmpty())
+		{
+			user.append("Что о нём уже известно: ").append(chapters).append('\n');
+		}
+		final AiDossier dossier = p.dossier();
+		if (dossier != null)
+		{
+			// Core 18.11: the past is the dossier - the bard retells it, adds no kin, places or events of his own.
+			user.append("Его прошлое — правда (перескажи образно, НЕ добавляй новой родни, мест и событий, не меняй имён): ").append(dossier.coreText()).append('\n');
+		}
+		user.append("Ответь JSON:\n- bio: 4-6 предложений от третьего лица — откуда он, что потерял, какая мечта или боль ведёт, чего боится, кому не доверяет, какую клятву дал себе; свяжи с тайной Пробуждения (он проснулся в деревне своего народа, помня лишь имя и сон о песне над тёмной водой, но обрывки прошлого возвращаются);\n");
+		user.append("- motto: его присказка от первого лица, в его манере речи (с матом, если он матерится);\n- speech: как он говорит в чате — 1 фраза (слова-паразиты, обращения, клятвы своего бога).");
+		final boolean ok = llm.requestJson(p.getName(), "BIO", system, user.toString(), schema("bio:{\"type\":\"string\",\"maxLength\":1000}", "motto:{\"type\":\"string\",\"maxLength\":140}", "speech:{\"type\":\"string\",\"maxLength\":180}"), 0.9, 600, json ->
+		{
+			final String text = AiLlm.cleanup(AiData.getString(json, "bio", ""));
+			if ((text == null) || (text.length() < 40))
+			{
+				return;
+			}
+			p.setBio(text, AiLlm.cleanup(AiData.getString(json, "motto", "")), AiLlm.cleanup(AiData.getString(json, "speech", "")));
+			LOGGER.info("AiLife: biography of " + p.getName() + " written (" + text.length() + " chars).");
+			if (AiDebugLog.on(p.getName()))
+			{
+				AiDebugLog.log(p.getName(), "STORY", "BIO: " + text + " | motto: " + p.motto());
+			}
+			AiChronicle.note(p.getName(), p.getName() + ", " + p.raceWord() + p.g(", пробудился и вступил", ", пробудилась и вступила") + " на путь: " + bot.getCareer().role().text, 1);
+		});
+		if (ok && AiDebugLog.on(p.getName()))
+		{
+			AiDebugLog.log(p.getName(), "STORY", "asks the bard for a biography (origin «" + p.origin() + "»)");
+		}
+	}
+
+	// ---------------------------------------------------------------- 2. memory of a conversation
+
+	private static void memory(AiLlm llm, AiBot bot, AiPersona.Relation r)
+	{
+		final AiPersona p = bot.getPersona();
+		final List<String> talk = p.takeTalk(r);
+		if (talk.isEmpty())
+		{
+			return;
+		}
+		final String system = "Ты — память персонажа " + p.getName() + " (" + p.raceWord() + ", " + p.traitsText() + "). " + AiChronicle.style();
+		final StringBuilder user = new StringBuilder();
+		user.append("Разговор ").append(p.getName()).append(" с ").append(r.name).append(r.bot ? "" : " (странник из другого мира — игрок)").append(" (старые сверху):\n");
+		for (String line : talk)
+		{
+			user.append(line).append('\n');
+		}
+		user.append("Прежде: ").append(p.relationText(r.name)).append('\n');
+		user.append("Ответь JSON:\n- memory: что ").append(p.getName()).append(" запомнит об этой встрече — одна фраза от первого лица, в его манере (не пересказ всего разговора, а суть: что узнал, что почувствовал, что обещано);\n");
+		user.append("- affinity: изменение симпатии к ").append(r.name).append(" от -20 до 20;\n- trust: изменение доверия от -20 до 20;\n");
+		user.append("- notable: true, если встреча достойна летописи (клятва, ссора, угроза, сделка, тайна, начало дружбы или вражды);\n- chronicle: если notable — одна фраза для летописи в голосе барда, иначе пустая строка.");
+		final String other = r.name;
+		llm.requestJson(p.getName(), "MEMORY of talk with " + other, system, user.toString(), schema("memory:{\"type\":\"string\",\"maxLength\":200}", "affinity:{\"type\":\"integer\",\"minimum\":-20,\"maximum\":20}", "trust:{\"type\":\"integer\",\"minimum\":-20,\"maximum\":20}", "notable:{\"type\":\"boolean\"}", "chronicle:{\"type\":\"string\",\"maxLength\":240}"), 0.6, 260, json ->
+		{
+			if (json == null)
+			{
+				return;
+			}
+			final String mem = AiLlm.cleanup(AiData.getString(json, "memory", ""));
+			final int aff = Math.max(-20, Math.min(20, AiData.getInt(json, "affinity")));
+			final int trust = Math.max(-20, Math.min(20, AiData.getInt(json, "trust")));
+			p.adjust(other, aff, trust, mem);
+			if ((mem != null) && !mem.isBlank())
+			{
+				p.remember(mem, other);
+			}
+			final String line = AiLlm.cleanup(AiData.getString(json, "chronicle", ""));
+			if (AiData.getBoolean(json, "notable", false) && (line != null) && !line.isBlank())
+			{
+				AiChronicle.note(p.getName(), line, 2);
+			}
+			if (AiDebugLog.on(p.getName()))
+			{
+				AiDebugLog.log(p.getName(), "STORY", "MEMORY of " + other + ": \"" + mem + "\" affinity " + (aff >= 0 ? "+" : "") + aff + ", trust " + (trust >= 0 ? "+" : "") + trust + " -> " + p.relationText(other) + (AiData.getBoolean(json, "notable", false) ? " | CHRONICLE: " + line : ""));
+			}
+		});
+	}
+
+	// ---------------------------------------------------------------- 3. chronicle chapter
+
+	/** Core 20.11: events given to one chapter (was 20) and heroes described in its prompt - the prompt was ~11k chars, 8.5 min of reading. */
+	private static final int CHAPTER_EVENTS = 12;
+	private static final int CHAPTER_HEROES = 6;
+	/** Core 20.11: titles of this many last chapters are forbidden (on 19.11 twelve chapters in a row were «Имя, что зовёт...: I..XII»). */
+	private static final int CHAPTER_TITLES = 5;
+
+	private static void chapter(AiLlm llm, String logBot)
+	{
+		final List<AiChronicle.Event> events = AiChronicle.pending();
+		if (events.isEmpty())
+		{
+			return;
+		}
+		// Core 20.11: the heaviest events (the newest among equals), told in their order.
+		final List<AiChronicle.Event> chosen = new ArrayList<>(events);
+		chosen.sort((a, b) -> a.weight() != b.weight() ? Integer.compare(b.weight(), a.weight()) : Long.compare(b.time(), a.time()));
+		chosen.subList(Math.min(CHAPTER_EVENTS, chosen.size()), chosen.size()).clear();
+		chosen.sort((a, b) -> Long.compare(a.time(), b.time()));
+		final List<AiChronicle.Chapter> recent = AiChronicle.lastChapters(CHAPTER_TITLES);
+		final AiChronicle.Chapter last = recent.isEmpty() ? null : recent.get(recent.size() - 1);
+		// The static part first (bard, canon, the turns of the threads) - the same in every chapter, llama.cpp reuses it from its cache.
+		final String system = bard() + "\nВозможные повороты нитей саги «" + AiChronicle.sagaTitle() + "»:\n" + AiChronicle.threadSeeds() + "Нити сейчас (id «название»: что сейчас):\n" + AiChronicle.threadsText();
+		final StringBuilder user = new StringBuilder();
+		// Core 20.11: only the start of the last chapter - with the whole text the model copied it chapter after chapter.
+		user.append(last == null ? "Пролог: " + AiChronicle.sagaPrologue() : "Прошлая глава «" + last.title() + "» начиналась так: " + AiChronicle.cut(last.text(), 240)).append('\n');
+		if (!recent.isEmpty())
+		{
+			final List<String> titles = new ArrayList<>();
+			for (AiChronicle.Chapter c : recent)
+			{
+				titles.add("«" + c.title() + "»");
+			}
+			user.append("Названия последних глав (НЕ повторяй их и не продолжай их нумерацией): ").append(String.join(", ", titles)).append('\n');
+		}
+		user.append("Что случилось с тех пор (кто — что):\n");
+		final List<String> heroes = new ArrayList<>();
+		for (AiChronicle.Event e : chosen)
+		{
+			user.append("- ").append(e.who()).append(": ").append(e.text()).append('\n');
+			if (!heroes.contains(e.who()))
+			{
+				heroes.add(e.who());
+			}
+		}
+		user.append("Герои: ").append(String.join(", ", heroes)).append('\n');
+		int described = 0;
+		for (String h : heroes)
+		{
+			final AiBot b = AiBotManager.getInstance().getBot(h);
+			if ((b != null) && (described++ < CHAPTER_HEROES))
+			{
+				user.append("О ").append(h).append(": ").append(b.getPersona().raceWord()).append(", ").append(b.getPersona().storyText(140)).append('\n');
+			}
+		}
+		user.append("Напиши следующую главу о ЭТИХ событиях. Ответь JSON:\n- title: новое название главы, не похожее на прошлые;\n- text: 4-7 предложений, художественно, связывая эти события в одну историю и развивая 1-2 нити саги. Назови героев по именам, как в списке (латиницей). Смерти, победы и встречи — только из списка; фантазия — в толковании, знамениях, слухах, чувствах и загадках;\n");
+		user.append("- heroes: для героев главы — name и line (одна фраза в его личную биографию, в голосе барда);\n- threads: какие нити продвинулись — id и development (новое состояние нити, 1 фраза).");
+		final String schema = schema("title:{\"type\":\"string\",\"maxLength\":80}", "text:{\"type\":\"string\",\"maxLength\":1000}", //
+			"heroes:{\"type\":\"array\",\"maxItems\":6,\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"maxLength\":20},\"line\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"name\",\"line\"]}}", //
+			"threads:{\"type\":\"array\",\"maxItems\":2,\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"maxLength\":30},\"development\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"id\",\"development\"]}}");
+		_chronicleRunning = true;
+		_chapterAskedAt = System.currentTimeMillis();
+		final boolean ok = llm.requestJson(logBot, "CHRONICLE chapter (" + chosen.size() + " events)", system, user.toString(), schema, 0.85, 900, json ->
+		{
+			_chronicleRunning = false;
+			if (json == null)
+			{
+				return;
+			}
+			String title = AiLlm.cleanup(AiData.getString(json, "title", ""));
+			final String text = AiLlm.cleanup(AiData.getString(json, "text", ""));
+			if ((text == null) || (text.length() < 80))
+			{
+				return;
+			}
+			// Core 20.11: a chapter without the names of its heroes is the loop again («имя, что зовёт...») - not saved, the events wait.
+			final String lower = text.toLowerCase(Locale.ROOT);
+			if (heroes.stream().noneMatch(h -> lower.contains(h.toLowerCase(Locale.ROOT))) || ((last != null) && AiChronicle.cut(last.text(), 80).equals(AiChronicle.cut(text, 80))))
+			{
+				LOGGER.info("AiLife: chronicle chapter rejected - no hero of its events named or the last chapter copied: " + AiChronicle.cut(text, 160));
+				if (AiDebugLog.on(logBot))
+				{
+					AiDebugLog.log(logBot, "STORY", "CHRONICLE chapter rejected (no hero named / a copy): " + text);
+				}
+				return;
+			}
+			if ((title == null) || title.isBlank() || recent.stream().anyMatch(c -> titleBase(c.title()).equals(titleBase(AiData.getString(json, "title", "")))))
+			{
+				title = AiChronicle.sagaTitle() + ", глава " + ((last == null ? 0 : last.number()) + 1);
+			}
+			final List<String> names = new ArrayList<>();
+			for (Object h : AiData.getList(json, "heroes"))
+			{
+				final String name = AiData.getString(h, "name", "");
+				final String line = AiLlm.cleanup(AiData.getString(h, "line", ""));
+				final AiBot b = AiBotManager.getInstance().getBot(name);
+				if (heroes.stream().anyMatch(x -> x.equalsIgnoreCase(name)))
+				{
+					names.add(name);
+					if ((b != null) && (line != null) && !line.isBlank())
+					{
+						b.getPersona().addChapter(line);
+					}
+				}
+			}
+			final Map<String, String> threads = new LinkedHashMap<>();
+			for (Object t : AiData.getList(json, "threads"))
+			{
+				threads.put(AiData.getString(t, "id", ""), AiLlm.cleanup(AiData.getString(t, "development", "")));
+			}
+			final AiChronicle.Chapter c = AiChronicle.addChapter(title, text, names.isEmpty() ? heroes : names, chosen, threads);
+			for (String h : c.heroes())
+			{
+				if (AiDebugLog.on(h))
+				{
+					AiDebugLog.log(h, "STORY", "CHRONICLE chapter " + c.number() + " «" + c.title() + "»: " + c.text() + " | threads " + threads.keySet());
+				}
+			}
+		});
+		if (!ok)
+		{
+			_chronicleRunning = false;
+		}
+	}
+
+	/** Core 20.11: a title without its numbering and punctuation («Имя, что зовёт: XII» -> «имя что зовёт»), to catch a repeated one. */
+	private static String titleBase(String title)
+	{
+		if (title == null)
+		{
+			return "";
+		}
+		String t = title.toLowerCase(Locale.ROOT).replaceAll("[\\s:.,;!?«»\"'—–-]+[ivxlc0-9]+\\s*$", "");
+		t = t.replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+		return t;
+	}
+
+	// ---------------------------------------------------------------- 4. legend
+
+	private static void legend(AiLlm llm, AiBot bot)
+	{
+		final AiPersona p = bot.getPersona();
+		final List<String> old = p.oldChapters();
+		final String system = bard();
+		final String user = "Сожми в легенду (3-4 предложения, в голосе барда, без потери важных имён, клятв и врагов) былое героя " + p.getName() + " (" + p.raceWord() + ").\nПрежняя легенда: " + (p.legend().isEmpty() ? "нет" : p.legend()) + "\nСобытия: " + String.join(" ", old) + "\nОтветь JSON: legend.";
+		llm.requestJson(p.getName(), "LEGEND", system, user, schema("legend:{\"type\":\"string\",\"maxLength\":800}"), 0.6, 450, json ->
+		{
+			final String legend = AiLlm.cleanup(AiData.getString(json, "legend", ""));
+			if ((legend != null) && (legend.length() > 40))
+			{
+				p.setLegend(legend, old);
+				if (AiDebugLog.on(p.getName()))
+				{
+					AiDebugLog.log(p.getName(), "STORY", "LEGEND: " + legend);
+				}
+			}
+		});
+	}
+
+	/** Core 06.11: one decision per tick - a quest rescue analysis (AiRescue) first, else the most overdue career strategy. */
+	private static void decide(AiLlm llm, List<AiBot> bots)
+	{
+		for (AiBot b : bots)
+		{
+			if (b.getRescue().analysisDue() && b.getRescue().analyse(llm))
+			{
+				return;
+			}
+		}
+		AiBot best = null;
+		long bestAge = -1;
+		for (AiBot b : bots)
+		{
+			if (b.getCareer().strategyDue(_strategyMs))
+			{
+				final long age = b.getCareer().strategyAge();
+				if (age > bestAge)
+				{
+					bestAge = age;
+					best = b;
+				}
+			}
+		}
+		if (best != null)
+		{
+			strategy(llm, best);
+		}
+	}
+
+	// ---------------------------------------------------------------- 5. strategy
+
+	private static void strategy(AiLlm llm, AiBot bot)
+	{
+		final Player player = bot.getPlayer();
+		final AiPersona p = bot.getPersona();
+		final AiCareer career = bot.getCareer();
+		career.strategyStarted();
+		final String system = AiLlm.world() + AiLlm.persona(bot, null) + "\nСейчас ты наедине с собой обдумываешь свой путь: куда идти дальше и зачем. Решай как этот персонаж — по характеру, по своей истории и по здравому смыслу, глядя на цифры.";
+		final StringBuilder user = new StringBuilder();
+		user.append("Состояние: ").append(AiChronicle.cut(bot.stateForPrompt(), 1100)).append('\n');
+		final String guide = AiLore.guide(AiSocial.classChain(player), player.getLevel(), "");
+		if ((guide != null) && !guide.isBlank())
+		{
+			user.append("Наставление твоей школы (гайд класса): ").append(AiChronicle.cut(guide, 650)).append('\n');
+		}
+		user.append("Твои цели:\n").append(career.goalsText(player)).append('\n');
+		final String people = p.peopleText(5);
+		if (!people.isEmpty())
+		{
+			user.append("Люди в твоей жизни: ").append(people).append('\n');
+		}
+		user.append("Выбор (по каждой оси одно значение):\n").append(career.optionsText(player)).append('\n');
+		user.append("Ответь JSON: route, risk, money, profession, stance и why — 1-2 фразы от первого лица, в своём характере и манере, зачем ты так решил (о цели, а не о цифрах); mood — твоё настроение одним-двумя словами.");
+		final boolean ok = llm.requestDecision(p.getName(), "STRATEGY", system, user.toString(), career.strategySchema(), 0.7, 320, json ->
+		{
+			if (json != null)
+			{
+				career.applyStrategy(json);
+			}
+		});
+		if (ok && AiDebugLog.on(p.getName()))
+		{
+			AiDebugLog.log(p.getName(), "CAREER", "strategy asked (Lv " + player.getLevel() + ", deaths/h " + career.deathsLastHour() + ", now " + career.route() + "/" + career.risk() + "/" + career.money() + "/" + career.professionMethod() + "/" + career.stance() + ")");
+		}
+	}
+}

@@ -1,0 +1,2203 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * Social actions of bots: chat output, party membership and the economy primitives shared by bots and the town NPCs
+ * (Giran crafters, crystallization, NPC buy/sell). Second (and last) file allowed to call the Mobius core API.
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import org.l2jmobius.commons.threads.ThreadPool;
+import org.l2jmobius.commons.util.Rnd;
+import org.l2jmobius.gameserver.data.xml.ItemData;
+import org.l2jmobius.gameserver.entity.World;
+import org.l2jmobius.gameserver.entity.WorldObject;
+import org.l2jmobius.gameserver.entity.actor.Npc;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
+import org.l2jmobius.gameserver.entity.itemcontainer.Inventory;
+import org.l2jmobius.gameserver.entity.groups.Party;
+import org.l2jmobius.gameserver.entity.groups.PartyDistributionType;
+import org.l2jmobius.gameserver.entity.groups.PartyMessageType;
+import org.l2jmobius.gameserver.config.custom.OfflineTradeConfig;
+import org.l2jmobius.gameserver.data.SpawnTable;
+import org.l2jmobius.gameserver.entity.spawns.Spawn;
+import org.l2jmobius.gameserver.network.serverpackets.AskJoinParty;
+import org.l2jmobius.gameserver.entity.item.ItemTemplate;
+import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
+import org.l2jmobius.gameserver.network.enums.ChatType;
+import org.l2jmobius.gameserver.network.serverpackets.CreatureSay;
+import org.l2jmobius.gameserver.network.serverpackets.JoinParty;
+
+/**
+ * Chat and party helpers. Bots have no client, so every "answer" that a client would normally send
+ * (party accept, chat line) is performed here directly on the server objects.
+ */
+public final class AiSocial
+{
+	private static final int MAX_PARTY_MEMBERS = 9;
+	/** Core 15.11: closing a bot's store flips a core option for one call (closeStore). */
+	private static final Object STORE_LOCK = new Object();
+	/**
+	 * Core 18.11 (user 18.11: «учитывай ограничение по количеству символов в одном сообщении и дели ответ на сообщения»): the
+	 * client of a player sends at most 105 characters a line (Say2), so a longer line of a bot goes out as several messages of at
+	 * most this many characters (after transliteration - what the client shows), cut at a sentence, a comma or a space.
+	 */
+	static final int CHAT_PART = 105;
+	/** Core 18.11: at most this many messages for one line (the rest is cut). */
+	private static final int MAX_PARTS = 5;
+	/** Core 16.11: the warehouse counts as full with fewer free slots than this (new stacks of cheap parts / recipes go to the merchant then). */
+	private static final int WH_FREE_SLOTS = 10;
+	/**
+	 * The NA Interlude client has no Cyrillic glyphs, so Russian text from bots is shown transliterated (privet, kak dela).
+	 * Switch off with //aibot translit off once a client with Russian fonts is used.
+	 */
+	private static volatile boolean _translit = true;
+	private static final String[] CYR = "а б в г д е ё ж з и й к л м н о п р с т у ф х ц ч ш щ ъ ы ь э ю я".split(" ");
+	private static final String[] LAT = "a b v g d e yo zh z i y k l m n o p r s t u f h ts ch sh sch ' y ' e yu ya".split(" ");
+
+	private AiSocial()
+	{
+	}
+
+	private static boolean dbg(Player player)
+	{
+		return (player != null) && AiDebugLog.on(player.getName());
+	}
+
+	private static void dbg(Player player, String category, String message)
+	{
+		AiDebugLog.log(player.getName(), category, message);
+	}
+
+	private static String itemName(int itemId)
+	{
+		final ItemTemplate t = ItemData.getInstance().getTemplate(itemId);
+		return (t == null ? "?" : t.getName()) + "(" + itemId + ")";
+	}
+
+	/** Private message from the bot to a player (Core 17.11d: in the language of the world, now and then in the bot's manner). */
+	public static void whisper(Player bot, Player to, String text)
+	{
+		whisper(bot, to, text, true);
+	}
+
+	/** Core 17.11d: a line of the model (it speaks in character by itself) - the language of the world only. */
+	static void whisperModel(Player bot, Player to, String text)
+	{
+		whisper(bot, to, text, false);
+	}
+
+	private static void whisper(Player bot, Player to, String rawText, boolean template)
+	{
+		if ((bot == null) || (to == null) || (rawText == null) || rawText.isBlank())
+		{
+			return;
+		}
+		final String lore = AiSpeech.lore(rawText, bot.getPlayerClass().isMage());
+		final String text = template ? AiSpeech.flavor(bot, lore) : lore;
+		final List<String> parts = parts(text);
+		long delay = 0;
+		for (String part : parts)
+		{
+			final CreatureSay packet = new CreatureSay(bot, ChatType.WHISPER, bot.getName(), part);
+			if (delay == 0)
+			{
+				to.sendPacket(packet);
+			}
+			else
+			{
+				ThreadPool.schedule(() -> to.sendPacket(packet), delay);
+			}
+			delay += typingMs(part);
+		}
+		if (dbg(bot))
+		{
+			dbg(bot, "CHAT", "whisper -> " + to.getName() + ": " + text + (_translit ? "  [client sees: " + String.join(" ⏎ ", parts) + "]" : (parts.size() > 1 ? "  [" + parts.size() + " messages]" : "")));
+		}
+	}
+
+	/**
+	 * Public message from the bot.
+	 * GENERAL is heard by players around the bot (like a human "say"); SHOUT and TRADE are sent to every online player
+	 * (server has GlobalChat/TradeChat = GLOBAL, see setup\09).
+	 */
+	public static void say(Player bot, ChatType channel, String text)
+	{
+		say(bot, channel, text, true);
+	}
+
+	/** Core 17.11d: a line of the model - the language of the world only (its manner is its own). */
+	static void sayModel(Player bot, ChatType channel, String text)
+	{
+		say(bot, channel, text, false);
+	}
+
+	/**
+	 * Core 17.11d (user quiz): every line in the language of the world (AiSpeech.lore) - except the trade channel, where WTS / WTB
+	 * stay as they are; a template line now and then in the manner of the bot's people or craft (AiSpeech.flavor).
+	 */
+	private static void say(Player bot, ChatType channel, String rawText, boolean template)
+	{
+		if ((bot == null) || (rawText == null) || rawText.isBlank())
+		{
+			return;
+		}
+		String text = rawText;
+		if (channel != ChatType.TRADE)
+		{
+			text = AiSpeech.lore(text, bot.getPlayerClass().isMage());
+			if (template)
+			{
+				text = AiSpeech.flavor(bot, text);
+			}
+		}
+		final List<String> parts = parts(text);
+		if (dbg(bot))
+		{
+			dbg(bot, "CHAT", "says " + channel + " at " + AiBot.pos(bot) + ": " + text + (_translit ? "  [client sees: " + String.join(" ⏎ ", parts) + "]" : (parts.size() > 1 ? "  [" + parts.size() + " messages]" : "")));
+		}
+		long delay = 0;
+		for (String part : parts)
+		{
+			final CreatureSay packet = new CreatureSay(bot, channel, bot.getName(), part);
+			if (delay == 0)
+			{
+				broadcast(bot, channel, packet);
+			}
+			else
+			{
+				ThreadPool.schedule(() -> broadcast(bot, channel, packet), delay);
+			}
+			delay += typingMs(part);
+		}
+	}
+
+	/** Core 18.11: one message of a line to the ones who hear the channel (the old body of say). */
+	private static void broadcast(Player bot, ChatType channel, CreatureSay packet)
+	{
+		if ((channel == ChatType.SHOUT) || (channel == ChatType.TRADE))
+		{
+			for (Player player : World.getPlayers())
+			{
+				if (player != bot)
+				{
+					player.sendPacket(packet);
+				}
+			}
+		}
+		else if (channel == ChatType.PARTY)
+		{
+			final Party party = bot.getParty();
+			if (party != null)
+			{
+				party.broadcastPacket(packet);
+			}
+		}
+		else if (channel == ChatType.PARTYROOM_ALL)
+		{
+			// Core 18.11d: the command channel chat of a raid (several squads).
+			final Party party = bot.getParty();
+			if ((party != null) && party.isInCommandChannel())
+			{
+				party.getCommandChannel().broadcastPacket(packet);
+			}
+			else if (party != null)
+			{
+				party.broadcastPacket(packet);
+			}
+		}
+		else if ((channel == ChatType.CLAN) || (channel == ChatType.ALLIANCE))
+		{
+			// Core 18.11c: the clan / alliance chat of the bots.
+			final org.l2jmobius.gameserver.entity.clan.Clan clan = bot.getClan();
+			if (clan != null)
+			{
+				if ((channel == ChatType.ALLIANCE) && (clan.getAllyId() > 0))
+				{
+					for (org.l2jmobius.gameserver.entity.clan.Clan c : AiClanCore.allies(clan))
+					{
+						c.broadcastToOnlineMembers(packet);
+					}
+				}
+				else
+				{
+					clan.broadcastToOnlineMembers(packet);
+				}
+			}
+		}
+		else
+		{
+			bot.broadcastPacket(packet);
+		}
+	}
+
+	/** Core 06.11 (AiRescue): a shout heard by everybody online (GlobalChat = GLOBAL). */
+	static void shout(Player bot, String text)
+	{
+		say(bot, ChatType.SHOUT, text);
+	}
+
+	/** Core 06.11 (AiRescue): a line heard by the players around the bot. */
+	static void sayNear(Player bot, String text)
+	{
+		say(bot, ChatType.GENERAL, text);
+	}
+
+	/** Core 06.11b: a real player (not a bot) is within {@code range} - someone who would read the bot's local chat. */
+	static boolean realPlayerNear(Player bot, int range)
+	{
+		for (Player p : World.getVisibleObjectsInRange(bot, Player.class, range))
+		{
+			if ((p != bot) && p.isOnline() && !AiBotManager.getInstance().isBot(p))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Core 16.11e: the wipe - a bot that owes a live player money of a buff deal pays it straight into his bag before it leaves the world
+	 * (wherever both are; the core's own transfer of the adena item, nothing is created).
+	 * @return adena moved (0: none)
+	 */
+	static int payOut(Player from, Player to, int amount)
+	{
+		if ((from == null) || (to == null) || (amount <= 0) || (from.getAdena() < amount) || from.isProcessingTransaction() || to.isProcessingTransaction())
+		{
+			return 0;
+		}
+		final Item adena = from.getInventory().getAdenaInstance();
+		if (adena == null)
+		{
+			return 0;
+		}
+		final long before = to.getAdena();
+		final Item moved = from.transferItem(ItemProcessType.TRANSFER, adena.getObjectId(), amount, to.getInventory(), to);
+		final int got = moved == null ? 0 : (int) Math.max(0, to.getAdena() - before);
+		if (dbg(from))
+		{
+			dbg(from, "TRADE", "paid out " + got + " adena to " + to.getName() + " (asked " + amount + ", the wipe)");
+		}
+		return got;
+	}
+
+	/**
+	 * Core 06.11 (AiRescue: a bot short of the teleport fee asks; a bot near with money gives): one bot gives another adena through
+	 * a real trade window - the same TradeList a player's trade uses (start, add the adena, both confirm, the core exchanges and
+	 * checks both sides). The two stand next to each other; nothing is created.
+	 * @return adena the receiver got (0: no trade)
+	 */
+	static int giveAdena(Player donor, Player receiver, int amount)
+	{
+		if ((donor == null) || (receiver == null) || (amount <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > 150) || (donor.getAdena() < amount))
+		{
+			return 0;
+		}
+		final Item adena = donor.getInventory().getAdenaInstance();
+		if (adena == null)
+		{
+			return 0;
+		}
+		final long before = receiver.getAdena();
+		donor.startTrade(receiver);
+		final org.l2jmobius.gameserver.network.holders.TradeList mine = donor.getActiveTradeList();
+		final org.l2jmobius.gameserver.network.holders.TradeList theirs = receiver.getActiveTradeList();
+		if ((mine == null) || (theirs == null) || (mine.addItem(adena.getObjectId(), amount) == null))
+		{
+			donor.cancelActiveTrade();
+			return 0;
+		}
+		theirs.confirm();
+		mine.confirm();
+		if (donor.getActiveTradeList() != null)
+		{
+			donor.cancelActiveTrade();
+		}
+		final int got = (int) Math.max(0, receiver.getAdena() - before);
+		if (dbg(donor))
+		{
+			dbg(donor, "TRADE", "gave " + got + " adena to " + receiver.getName() + " (asked " + amount + ")");
+		}
+		if (dbg(receiver))
+		{
+			dbg(receiver, "TRADE", "got " + got + " adena from " + donor.getName());
+		}
+		return got;
+	}
+
+	/**
+	 * R4-fix U6 (hook H4): a player asks a bot to trade - the bot accepts (after a human moment) and takes gifts: when the player
+	 * confirms and the bot puts nothing in, the bot confirms too. The bot never gives anything away through this window.
+	 * @param onGift receives the gift in words ("1000 Adena, 5 Soulshot") after the exchange, or "" if the trade ended without one
+	 */
+	static void acceptGiftTrade(Player bot, Player requester, java.util.function.Consumer<String> onGift)
+	{
+		org.l2jmobius.commons.threads.ThreadPool.schedule(() ->
+		{
+			if (!bot.isOnline() || !requester.isOnline() || bot.isProcessingTransaction() || requester.isProcessingTransaction() || (bot.calculateDistance3D(requester) > 150))
+			{
+				onGift.accept("");
+				return;
+			}
+			bot.startTrade(requester);
+			final long started = System.currentTimeMillis();
+			final String[] offer = new String[]
+			{
+				""
+			};
+			final boolean[] confirmed = new boolean[1];
+			final java.util.concurrent.ScheduledFuture<?>[] task = new java.util.concurrent.ScheduledFuture<?>[1];
+			task[0] = org.l2jmobius.commons.threads.ThreadPool.scheduleAtFixedRate(() ->
+			{
+				try
+				{
+					final org.l2jmobius.gameserver.network.holders.TradeList mine = bot.getActiveTradeList();
+					if (mine == null)
+					{
+						task[0].cancel(false);
+						onGift.accept(confirmed[0] ? offer[0] : "");
+						return;
+					}
+					final org.l2jmobius.gameserver.network.holders.TradeList theirs = requester.getActiveTradeList();
+					if ((theirs != null) && !confirmed[0])
+					{
+						final java.util.List<String> items = new java.util.ArrayList<>();
+						for (org.l2jmobius.gameserver.network.holders.TradeItem ti : theirs.getItems())
+						{
+							items.add(ti.getCount() + " " + ti.getItem().getName());
+						}
+						offer[0] = String.join(", ", items);
+						if (theirs.isConfirmed() && (mine.getItemCount() == 0))
+						{
+							confirmed[0] = true;
+							mine.confirm();
+						}
+					}
+					if ((System.currentTimeMillis() - started) > 120_000)
+					{
+						bot.cancelActiveTrade();
+					}
+				}
+				catch (Exception e)
+				{
+					task[0].cancel(false);
+				}
+			}, 1000, 1000);
+		}, 1200 + org.l2jmobius.commons.util.Rnd.get(1500));
+	}
+
+	/**
+	 * Bot accepts a party invitation, doing what RequestAnswerJoinParty does for answer "1" (accept).
+	 * @return message for the requestor if the bot could not join, otherwise {@code null}
+	 */
+	/**
+	 * Core 17.11d (user quiz): a live player asks the bot heading his party to change the loot ("давай лут по очереди со спойлом",
+	 * "loot random") - Interlude has no packet for it, the party's type is set in place (the core reads it at every drop); the head
+	 * of the band answers in its manner. The player's choice is remembered for the next band too.
+	 * @return {@code true} when it was such a request (handled)
+	 */
+	static boolean lootRequest(Player human, String text)
+	{
+		final Party party = human.getParty();
+		if ((party == null) || (party.getLeader() == null) || (party.getLeader() == human) || !AiBotManager.getInstance().isBot(party.getLeader()))
+		{
+			return false;
+		}
+		final PartyDistributionType type = parseLoot(text);
+		if (type == null)
+		{
+			return false;
+		}
+		final Player leader = party.getLeader();
+		HUMAN_LOOT.put(human.getName().toLowerCase(), type);
+		if (party.getDistributionType() == type)
+		{
+			say(leader, ChatType.PARTY, "Добычу и так делим " + lootWords(type) + ".");
+			return true;
+		}
+		try
+		{
+			final java.lang.reflect.Field f = Party.class.getDeclaredField("_distributionType");
+			f.setAccessible(true);
+			f.set(party, type);
+		}
+		catch (Exception e)
+		{
+			say(leader, ChatType.PARTY, "Не выходит переделить добычу - собери отряд сам, как тебе удобнее.");
+			return true;
+		}
+		say(leader, ChatType.PARTY, "Будь по-твоему, " + human.getName() + ": отныне добычу делим " + lootWords(type) + ".");
+		if (dbg(leader))
+		{
+			dbg(leader, "PARTY", "loot of the party set to " + type + " (asked by " + human.getName() + ": " + text + ")");
+		}
+		return true;
+	}
+
+	/** Core 17.11d: the loot type asked for in words (it must name loot / drop and a way), or {@code null}. */
+	static PartyDistributionType parseLoot(String text)
+	{
+		final String t = text.toLowerCase();
+		if (!(t.contains("лут") || t.contains("дроп") || t.contains("добыч") || t.contains("loot") || t.contains("drop")))
+		{
+			return null;
+		}
+		final boolean spoil = t.contains("спойл") || t.contains("споил") || t.contains("spoil") || t.contains("разделк") || t.contains("включая");
+		if (t.contains("очеред") || t.contains("by turn") || t.contains("turn"))
+		{
+			return spoil ? PartyDistributionType.BY_TURN_INCLUDING_SPOIL : PartyDistributionType.BY_TURN;
+		}
+		if (t.contains("случайн") || t.contains("рандом") || t.contains("жреб") || t.contains("random"))
+		{
+			return spoil ? PartyDistributionType.RANDOM_INCLUDING_SPOIL : PartyDistributionType.RANDOM;
+		}
+		if (t.contains("нашёл") || t.contains("нашел") || t.contains("нашедш") || t.contains("поднял") || t.contains("себе") || t.contains("finder"))
+		{
+			return PartyDistributionType.FINDERS_KEEPERS;
+		}
+		return null;
+	}
+
+	private static String lootWords(PartyDistributionType type)
+	{
+		return switch (type)
+		{
+			case FINDERS_KEEPERS -> "по правилу «кто нашёл - того и добыча»";
+			case RANDOM -> "по жребию";
+			case RANDOM_INCLUDING_SPOIL -> "по жребию, и дары разделки тоже";
+			case BY_TURN -> "по очереди";
+			case BY_TURN_INCLUDING_SPOIL -> "по очереди, и дары разделки тоже";
+		};
+	}
+
+	/** Core 17.11 (user quiz): the loot type a live player chose for his last own party - a bot inviting him uses it. */
+	private static final Map<String, PartyDistributionType> HUMAN_LOOT = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
+	 * Core 17.11 (user quiz): the bots share drop and spoil equally - a party a bot makes is "by turn, spoil included"; a live player
+	 * decides the loot of a party with him: his own party keeps his choice, a bot inviting him uses the type of his last party.
+	 */
+	static PartyDistributionType lootFor(Player leader, Player invited)
+	{
+		if (!AiBotManager.getInstance().isBot(leader))
+		{
+			return leader.getPartyDistributionType() == null ? PartyDistributionType.FINDERS_KEEPERS : leader.getPartyDistributionType();
+		}
+		if ((invited != null) && !AiBotManager.getInstance().isBot(invited))
+		{
+			return HUMAN_LOOT.getOrDefault(invited.getName().toLowerCase(), PartyDistributionType.FINDERS_KEEPERS);
+		}
+		return PartyDistributionType.BY_TURN_INCLUDING_SPOIL;
+	}
+
+	/** Core 26.11c (user quiz 26.11): a party with one who hit the bot is out of the question this long (the drain under the limits is no hit). */
+	static final long PARTY_GRUDGE_MS = 30 * 60_000L;
+
+	/** Core 26.11c (user quiz 26.11: "if you hit a bot, it does not invite you to a party"): {@code bot} was hit by {@code other} lately. */
+	static boolean hitBy(Player bot, Player other)
+	{
+		final AiBot b = (bot == null) || (other == null) ? null : AiBotManager.getInstance().getBot(bot.getName());
+		return (b != null) && b.getPersona().attackedRecentlyBy(other.getName(), PARTY_GRUDGE_MS);
+	}
+
+	public static String acceptPartyInvite(Player bot, Player requestor)
+	{
+		if (bot.isInParty())
+		{
+			return bot.getName() + " is already in a party.";
+		}
+		if (hitBy(bot, requestor))
+		{
+			return bot.getName() + " was attacked by " + requestor.getName() + " lately - no party.";
+		}
+		if (!AiBotManager.getInstance().isBot(requestor) && (requestor.getPartyDistributionType() != null))
+		{
+			HUMAN_LOOT.put(requestor.getName().toLowerCase(), requestor.getPartyDistributionType()); // Core 17.11: his choice, remembered.
+		}
+		final Party party = requestor.getParty();
+		if (party != null)
+		{
+			if (!party.isLeader(requestor))
+			{
+				return "Only the party leader can invite.";
+			}
+			if (party.getMemberCount() >= MAX_PARTY_MEMBERS)
+			{
+				return "The party is full.";
+			}
+			requestor.sendPacket(new JoinParty(1));
+			bot.joinParty(party);
+		}
+		else
+		{
+			// RequestJoinParty sets the loot type only in createNewParty(), which is skipped for bots (hook H2) -> default it,
+			// otherwise PartySmallWindowAdd fails with NPE and the client shows no party window.
+			if ((requestor.getPartyDistributionType() == null) || AiBotManager.getInstance().isBot(requestor))
+			{
+				requestor.setPartyDistributionType(lootFor(requestor, bot)); // Core 17.11: bots - by turn, spoil included.
+			}
+			requestor.sendPacket(new JoinParty(1));
+			requestor.setParty(new Party(requestor, requestor.getPartyDistributionType()));
+			bot.joinParty(requestor.getParty());
+		}
+		return null;
+	}
+
+	/** Bot declines a party invitation (requestor sees the standard "declined" result). */
+	public static void declinePartyInvite(Player requestor)
+	{
+		requestor.sendPacket(new JoinParty(0));
+	}
+
+	/**
+	 * Core 15.11 (user: "BD and SWS must invite to a party to dance"): the bot invites a player to its party like RequestJoinParty -
+	 * the player gets the game's invitation window and his answer goes through the core (RequestAnswerJoinParty); a bot is joined at
+	 * once. The bot must be the leader of its party (or have none).
+	 * @return {@code null} if the invitation went out (or the bot joined), else the reason in words
+	 */
+	static String invite(Player bot, Player target)
+	{
+		if ((bot == null) || (target == null) || (bot == target))
+		{
+			return "некого приглашать";
+		}
+		if (target.isInParty())
+		{
+			return (bot.getParty() == target.getParty()) ? null : "уже в другой пати";
+		}
+		if (hitBy(bot, target) || hitBy(target, bot))
+		{
+			return "он меня бил - в пати не зову"; // Core 26.11c (user quiz 26.11).
+		}
+		final Party party = bot.getParty();
+		if (party != null)
+		{
+			if (!party.isLeader(bot))
+			{
+				return "я не лидер пати";
+			}
+			if (party.getMemberCount() >= MAX_PARTY_MEMBERS)
+			{
+				return "пати полная";
+			}
+		}
+		if (AiBotManager.getInstance().isBot(target))
+		{
+			return acceptPartyInvite(target, bot);
+		}
+		if (bot.isProcessingRequest() || target.isProcessingRequest())
+		{
+			return "занят другим запросом";
+		}
+		if (party != null)
+		{
+			if (party.getPendingInvitation() && !party.isInvitationRequestExpired())
+			{
+				return "уже жду ответа на приглашение";
+			}
+			bot.onTransactionRequest(target);
+			target.sendPacket(new AskJoinParty(bot.getName(), party.getDistributionType()));
+			party.setPendingInvitation(true);
+			return null;
+		}
+		final PartyDistributionType loot = lootFor(bot, target); // Core 17.11: the live player's own choice of his last party.
+		bot.setPartyDistributionType(loot);
+		target.sendPacket(new AskJoinParty(bot.getName(), loot));
+		bot.onTransactionRequest(target);
+		return null;
+	}
+
+	/** Core 15.11: the leader bot takes a member out of its party (the buyer of a sale party, after the buffs). */
+	static void expel(Player leader, Player member)
+	{
+		final Party party = leader == null ? null : leader.getParty();
+		if ((party != null) && (member != null) && party.isLeader(leader) && party.containsPlayer(member) && (leader != member))
+		{
+			party.removePartyMember(member, PartyMessageType.EXPELLED);
+		}
+	}
+
+	/** Core 15.11: town indices (AiData.getTowns) where one of these NPCs stands (its spawn within 6000 of the town's gatekeeper). */
+	static java.util.Set<Integer> townsWith(java.util.Collection<Integer> npcIds)
+	{
+		final java.util.Set<Integer> towns = new java.util.HashSet<>();
+		for (int id : npcIds)
+		{
+			final Spawn spawn = SpawnTable.getInstance().getAnySpawn(id);
+			if (spawn != null)
+			{
+				final int town = AiRoutes.nearestTown(spawn.getX(), spawn.getY());
+				if (town >= 0)
+				{
+					towns.add(town);
+				}
+			}
+		}
+		return towns;
+	}
+
+	/**
+	 * Core 15.11 (user: "the player buys shots from the bots"): a player opened a trade with the bot for an agreed sale - the bot puts
+	 * the goods in the window and confirms when the player's side holds at least the price in adena and the player confirmed; the
+	 * core exchanges both sides (the same TradeList as a player's trade). Nothing is created.
+	 * @param onDone receives the adena the bot got (0 = no exchange)
+	 */
+	static void sellTrade(Player bot, Player buyer, int itemId, int count, int price, java.util.function.IntConsumer onDone)
+	{
+		org.l2jmobius.commons.threads.ThreadPool.schedule(() ->
+		{
+			final Item goods = bot.getInventory().getItemByItemId(itemId);
+			if (!bot.isOnline() || !buyer.isOnline() || bot.isProcessingTransaction() || buyer.isProcessingTransaction() || (bot.calculateDistance3D(buyer) > 150) || (goods == null) || (goods.getCount() < count))
+			{
+				onDone.accept(0);
+				return;
+			}
+			final long before = bot.getAdena();
+			bot.startTrade(buyer);
+			final org.l2jmobius.gameserver.network.holders.TradeList mine = bot.getActiveTradeList();
+			if ((mine == null) || (mine.addItem(goods.getObjectId(), count) == null))
+			{
+				bot.cancelActiveTrade();
+				onDone.accept(0);
+				return;
+			}
+			final long started = System.currentTimeMillis();
+			final java.util.concurrent.ScheduledFuture<?>[] task = new java.util.concurrent.ScheduledFuture<?>[1];
+			task[0] = org.l2jmobius.commons.threads.ThreadPool.scheduleAtFixedRate(() ->
+			{
+				try
+				{
+					final org.l2jmobius.gameserver.network.holders.TradeList own = bot.getActiveTradeList();
+					if (own == null)
+					{
+						task[0].cancel(false);
+						onDone.accept((int) Math.max(0, bot.getAdena() - before));
+						return;
+					}
+					final org.l2jmobius.gameserver.network.holders.TradeList theirs = buyer.getActiveTradeList();
+					if ((theirs != null) && theirs.isConfirmed() && !own.isConfirmed())
+					{
+						long adena = 0;
+						for (org.l2jmobius.gameserver.network.holders.TradeItem ti : theirs.getItems())
+						{
+							if (ti.getItem().getId() == 57)
+							{
+								adena += ti.getCount();
+							}
+						}
+						if (adena >= price)
+						{
+							own.confirm();
+						}
+					}
+					if ((System.currentTimeMillis() - started) > 120_000)
+					{
+						bot.cancelActiveTrade();
+					}
+				}
+				catch (Exception e)
+				{
+					task[0].cancel(false);
+				}
+			}, 1000, 1000);
+		}, 1200 + org.l2jmobius.commons.util.Rnd.get(1500));
+	}
+
+	// ---------------------------------------------------------------- Phase 2b: duels (AiPvp)
+
+	/** Both can duel here (not in town / siege / PvP zone, not busy) and stand within the core's 250. */
+	static boolean canDuel(Player a, Player b)
+	{
+		return (a != null) && (b != null) && a.canDuel() && b.canDuel() && a.isInsideRadius2D(b, 240) && (a.getPvpFlag() == 0) && (b.getPvpFlag() == 0);
+	}
+
+	/** A bot challenges a real player: the player gets the game's duel window (his answer starts the duel in the core). */
+	static boolean askDuel(Player bot, Player target)
+	{
+		if (!canDuel(bot, target) || target.isProcessingRequest() || bot.isProcessingRequest())
+		{
+			return false;
+		}
+		bot.onTransactionRequest(target);
+		target.sendPacket(new org.l2jmobius.gameserver.network.serverpackets.ExDuelAskStart(bot.getName(), 0));
+		final org.l2jmobius.gameserver.network.serverpackets.SystemMessage msg = new org.l2jmobius.gameserver.network.serverpackets.SystemMessage(org.l2jmobius.gameserver.network.SystemMessageId.S1_HAS_CHALLENGED_YOU_TO_A_DUEL);
+		msg.addString(bot.getName());
+		target.sendPacket(msg);
+		return true;
+	}
+
+	/** Two bots agreed (or a bot accepted a player's challenge, hook H6): the core's duel with its countdown. */
+	static boolean startDuel(Player requestor, Player other)
+	{
+		if (!canDuel(requestor, other) || requestor.isInDuel() || other.isInDuel())
+		{
+			return false;
+		}
+		org.l2jmobius.gameserver.managers.DuelManager.getInstance().addDuel(requestor, other, 0);
+		return true;
+	}
+
+	/** A bot said no to a player's duel challenge (hook H6): the player sees the game's "declined" message. */
+	static void declineDuel(Player requestor, Player bot)
+	{
+		final org.l2jmobius.gameserver.network.serverpackets.SystemMessage msg = new org.l2jmobius.gameserver.network.serverpackets.SystemMessage(org.l2jmobius.gameserver.network.SystemMessageId.S1_HAS_DECLINED_YOUR_CHALLENGE_TO_A_DUEL);
+		msg.addPcName(bot);
+		requestor.sendPacket(msg);
+	}
+
+	/** The opponent of a bot in a 1-vs-1 duel, or null. */
+	static Player duelOpponent(Player bot)
+	{
+		if ((bot == null) || !bot.isInDuel())
+		{
+			return null;
+		}
+		final org.l2jmobius.gameserver.entity.actor.holders.player.Duel duel = org.l2jmobius.gameserver.managers.DuelManager.getInstance().getDuel(bot.getDuelId());
+		if ((duel == null) || duel.isPartyDuel())
+		{
+			return null;
+		}
+		return duel.getPlayerA() == bot ? duel.getPlayerB() : duel.getPlayerA();
+	}
+
+	/** Phase 2 (AiGroup): the bot leaves its party like a player (/leave). */
+	public static void leaveParty(Player bot)
+	{
+		if ((bot != null) && bot.isInParty())
+		{
+			bot.leaveParty();
+		}
+	}
+
+	/** Phase 2 (AiGroup): the lead goes to another member (the best damage dealer, the quest owner). */
+	public static void setLeader(Party party, Player leader)
+	{
+		if ((party != null) && (leader != null) && party.containsPlayer(leader) && !party.isLeader(leader) && !leader.isInDuel())
+		{
+			party.changePartyLeader(leader.getName());
+		}
+	}
+
+	/**
+	 * Phase 2 (AiGroup bargain «останусь за банки»): one bot gives another items through a real trade window, like
+	 * {@link #giveAdena}. Equipped items are never given.
+	 * @return the count the receiver got (0: no trade)
+	 */
+	static int giveItem(Player donor, Player receiver, int itemId, int count)
+	{
+		if ((donor == null) || (receiver == null) || (count <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > 150))
+		{
+			return 0;
+		}
+		final Item item = donor.getInventory().getItemByItemId(itemId);
+		if ((item == null) || item.isEquipped() || (item.getCount() < count))
+		{
+			return 0;
+		}
+		final long before = receiver.getInventory().getInventoryItemCount(itemId, -1);
+		donor.startTrade(receiver);
+		final org.l2jmobius.gameserver.network.holders.TradeList mine = donor.getActiveTradeList();
+		final org.l2jmobius.gameserver.network.holders.TradeList theirs = receiver.getActiveTradeList();
+		if ((mine == null) || (theirs == null) || (mine.addItem(item.getObjectId(), count) == null))
+		{
+			donor.cancelActiveTrade();
+			return 0;
+		}
+		theirs.confirm();
+		mine.confirm();
+		if (donor.getActiveTradeList() != null)
+		{
+			donor.cancelActiveTrade();
+		}
+		final int got = (int) Math.max(0, receiver.getInventory().getInventoryItemCount(itemId, -1) - before);
+		if (dbg(donor))
+		{
+			dbg(donor, "TRADE", "gave " + got + " x " + item.getName() + " to " + receiver.getName());
+		}
+		return got;
+	}
+
+	public static boolean isTranslit()
+	{
+		return _translit;
+	}
+	
+	public static void setTranslit(boolean value)
+	{
+		_translit = value;
+	}
+	
+	/** Russian Cyrillic -> Latin (GOST-like, chat style). Other characters are kept. */
+	static String transliterate(String text)
+	{
+		final StringBuilder sb = new StringBuilder(text.length() + 8);
+		for (int i = 0; i < text.length(); i++)
+		{
+			final char c = text.charAt(i);
+			final char lower = Character.toLowerCase(c);
+			String mapped = null;
+			for (int j = 0; j < CYR.length; j++)
+			{
+				if (CYR[j].charAt(0) == lower)
+				{
+					mapped = LAT[j];
+					break;
+				}
+			}
+			if (mapped == null)
+			{
+				sb.append(c);
+			}
+			else if (Character.isUpperCase(c) && !mapped.isEmpty())
+			{
+				sb.append(Character.toUpperCase(mapped.charAt(0))).append(mapped, 1, mapped.length());
+			}
+			else
+			{
+				sb.append(mapped);
+			}
+		}
+		return sb.toString();
+	}
+	
+	/**
+	 * Core 18.11: the line as the client shows it (transliterated, one line), cut into messages of at most {@link #CHAT_PART}
+	 * characters - at the end of a sentence if one fits, else at a comma / dash, else at a space; at most {@value #MAX_PARTS}.
+	 */
+	static List<String> parts(String text)
+	{
+		String rest = (_translit ? transliterate(text) : text).replace('\n', ' ').replace('\r', ' ').replaceAll("\\s+", " ").trim();
+		final List<String> out = new ArrayList<>();
+		while (!rest.isEmpty() && (out.size() < MAX_PARTS))
+		{
+			if (rest.length() <= CHAT_PART)
+			{
+				out.add(rest);
+				break;
+			}
+			int cut = -1;
+			for (String end : new String[]
+			{
+				". ",
+				"! ",
+				"? ",
+				"… ",
+				"; "
+			})
+			{
+				final int i = rest.lastIndexOf(end, CHAT_PART - 1);
+				if (i > (CHAT_PART / 3))
+				{
+					cut = Math.max(cut, i + 1);
+				}
+			}
+			if (cut < 0)
+			{
+				for (String soft : new String[]
+				{
+					", ",
+					" — ",
+					" - ",
+					": "
+				})
+				{
+					final int i = rest.lastIndexOf(soft, CHAT_PART - 1);
+					if (i > (CHAT_PART / 3))
+					{
+						cut = Math.max(cut, i + 1);
+					}
+				}
+			}
+			if (cut < 0)
+			{
+				final int i = rest.lastIndexOf(' ', CHAT_PART);
+				cut = i > 0 ? i : CHAT_PART;
+			}
+			out.add(rest.substring(0, cut).trim());
+			rest = rest.substring(cut).trim();
+		}
+		return out;
+	}
+
+	/** Core 18.11: the pause before the next message of a split line - as if the bot typed it (1.5 .. 4 s). */
+	private static long typingMs(String part)
+	{
+		return Math.min(4000, 1500 + (part.length() * 20L));
+	}
+
+	// ---------------------------------------------------------------- economy (same rules for players and bots)
+	
+	/** Result of a craft / crystallization: performed = materials and fee were taken; success = the product was given. */
+	public record CraftResult(boolean performed, boolean success, String message)
+	{
+	}
+	
+	/** @return what is missing for this recipe (text), or {@code null} if the player has every ingredient and the fee */
+	public static String missingForCraft(Player player, AiData.Recipe recipe)
+	{
+		final StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < recipe.ingredients().length; i++)
+		{
+			final int[] ing = recipe.ingredients()[i];
+			final int have = player.getInventory().getInventoryItemCount(ing[0], -1, false);
+			if (have < ing[1])
+			{
+				sb.append(sb.length() > 0 ? ", " : "").append(recipe.ingredientNames().get(i)).append(' ').append(ing[1] - have);
+			}
+		}
+		final int fee = craftFee(player, recipe);
+		if (player.getAdena() < fee)
+		{
+			sb.append(sb.length() > 0 ? ", " : "").append("adena ").append(fee - player.getAdena());
+		}
+		return sb.length() == 0 ? null : sb.toString();
+	}
+
+	/**
+	 * Core 14.11: the crafters' fee this character pays - players the recipe's fee, bots life.ini BotCraftFeePercent of it (the B
+	 * weapon is 3.9 kk at the crafter, a bot of 55-65 earns 60-250 k an hour).
+	 */
+	public static int craftFee(Player player, AiData.Recipe recipe)
+	{
+		if ((recipe == null) || (recipe.fee() <= 0))
+		{
+			return 0;
+		}
+		return (player != null) && AiBotManager.getInstance().isBot(player) ? botCraftFee(recipe.fee()) : recipe.fee();
+	}
+
+	/** Core 14.11: a bot's share of a crafter's fee. */
+	public static int botCraftFee(int fee)
+	{
+		return (int) ((long) fee * AiLife.botCraftFeePercent() / 100);
+	}
+	
+	/**
+	 * Craft by an NPC crafter: takes the ingredients (equipped items are never used) and the fee, then rolls the recipe's
+	 * success rate. On failure the materials are lost, like dwarven crafting.
+	 */
+	public static synchronized CraftResult craft(Player player, AiData.Recipe recipe, WorldObject npc)
+	{
+		final String missing = missingForCraft(player, recipe);
+		if (missing != null)
+		{
+			if (dbg(player))
+			{
+				dbg(player, "CRAFT", "cannot craft " + recipe.name() + " (recipe " + recipe.id() + ") at " + (npc == null ? "-" : npc.getName()) + ": missing " + missing);
+			}
+			return new CraftResult(false, false, "Not enough: " + missing + ".");
+		}
+		if (!player.getInventory().validateCapacityByItemId(recipe.product()) || !player.getInventory().validateWeight(0))
+		{
+			if (dbg(player))
+			{
+				dbg(player, "CRAFT", "cannot craft " + recipe.name() + ": inventory full / overweight");
+			}
+			return new CraftResult(false, false, "Your inventory is full.");
+		}
+		for (int[] ing : recipe.ingredients())
+		{
+			if (!player.destroyItemByItemId(ItemProcessType.CRAFT, ing[0], ing[1], npc, false))
+			{
+				return new CraftResult(false, false, "Could not take the materials.");
+			}
+		}
+		final int fee = craftFee(player, recipe);
+		if ((fee > 0) && !player.reduceAdena(ItemProcessType.FEE, fee, npc, false))
+		{
+			return new CraftResult(false, false, "Could not take the fee.");
+		}
+		final boolean ok = Rnd.get(100) < recipe.rate();
+		if (dbg(player))
+		{
+			final List<String> used = new ArrayList<>();
+			for (int i = 0; i < recipe.ingredients().length; i++)
+			{
+				used.add(recipe.ingredientNames().get(i) + " x" + recipe.ingredients()[i][1]);
+			}
+			dbg(player, "CRAFT", (ok ? "SUCCESS " : "FAILED ") + recipe.name() + " x" + recipe.count() + " (recipe " + recipe.id() + ", " + recipe.rate() + "%) at " + (npc == null ? "-" : npc.getName()) + ", used " + used + ", fee " + fee + (fee != recipe.fee() ? " (bot share of " + recipe.fee() + ")" : "") + ", adena left " + player.getAdena());
+		}
+		if (ok)
+		{
+			player.addItem(ItemProcessType.CRAFT, recipe.product(), recipe.count(), npc, true);
+			return new CraftResult(true, true, "Success: " + recipe.name() + (recipe.count() > 1 ? " x" + recipe.count() : "") + ".");
+		}
+		return new CraftResult(true, false, "The craft of " + recipe.name() + " failed (" + recipe.rate() + "% chance). The materials are lost.");
+	}
+	
+	/** Crystallization fee: 1% of the item's reference price, at least 100 adena. */
+	public static int crystallizeFee(Item item)
+	{
+		return Math.max(100, item.getTemplate().getReferencePrice() / 100);
+	}
+	
+	/** @return {@code true} if the item can be crystallized by the Supply Crafter (D grade or higher, not equipped, not a quest item) */
+	public static boolean canCrystallize(Item item)
+	{
+		if (item == null)
+		{
+			return false;
+		}
+		final ItemTemplate t = item.getTemplate();
+		return !item.isEquipped() && !item.isQuestItem() && t.isCrystallizable() && (t.getCrystalType().getLevel() > 0) && (item.getCrystalCount() > 0);
+	}
+	
+	/** Crystallization service (the dwarf skill as an NPC service): the item is destroyed, its crystals are given. */
+	public static synchronized CraftResult crystallize(Player player, int objectId, WorldObject npc)
+	{
+		final Item item = player.getInventory().getItemByObjectId(objectId);
+		if ((item == null) || !canCrystallize(item))
+		{
+			return new CraftResult(false, false, "This item cannot be crystallized.");
+		}
+		final int fee = crystallizeFee(item);
+		if (player.getAdena() < fee)
+		{
+			return new CraftResult(false, false, "You need " + fee + " adena.");
+		}
+		final int crystalId = item.getTemplate().getCrystalItemId();
+		final int crystals = item.getCrystalCount();
+		final String name = item.getTemplate().getName();
+		if (!player.destroyItem(ItemProcessType.CRAFT, item, npc, false) || !player.reduceAdena(ItemProcessType.FEE, fee, npc, false))
+		{
+			return new CraftResult(false, false, "Could not crystallize the item.");
+		}
+		player.addItem(ItemProcessType.CRAFT, crystalId, crystals, npc, true);
+		if (dbg(player))
+		{
+			dbg(player, "CRAFT", "crystallized " + name + " -> " + itemName(crystalId) + " x" + crystals + ", fee " + fee + ", adena left " + player.getAdena());
+		}
+		return new CraftResult(true, true, name + " -> " + crystals + " crystals.");
+	}
+	
+	/** Buys from an NPC merchant at the shop price (bots only; players use the normal shop window). */
+	/**
+	 * Core 14.11: a blacksmith's exchange the way multisell does it (MultiSellChoose: ingredients taken, the product given; with
+	 * maintainEnchantment the main item's enchant goes over): {@code fromItemId} (the bag's or the worn one - it is taken off first,
+	 * the highest enchant first) + {@code extra} item id -> count + {@code adena} -> {@code product} with the same enchant.
+	 * Special abilities (multisell 1005) and Sealed gloves / boots of one armor type (1002). Same rules for bots and players.
+	 * @return the new item, or {@code null} if something was missing (nothing is taken then)
+	 */
+	public static synchronized Item smithExchange(Player player, int fromItemId, Map<Integer, Integer> extra, int adena, int product, WorldObject npc, String what)
+	{
+		Item main = null;
+		for (Item it : player.getInventory().getItems())
+		{
+			if ((it.getId() == fromItemId) && ((main == null) || (it.getEnchantLevel() > main.getEnchantLevel()) || ((it.getEnchantLevel() == main.getEnchantLevel()) && it.isEquipped())))
+			{
+				main = it;
+			}
+		}
+		String missing = main == null ? itemName(fromItemId) : null;
+		for (Map.Entry<Integer, Integer> e : extra.entrySet())
+		{
+			if ((missing == null) && (player.getInventory().getInventoryItemCount(e.getKey(), -1, false) < e.getValue()))
+			{
+				missing = itemName(e.getKey()) + " x" + e.getValue();
+			}
+		}
+		if ((missing == null) && (player.getAdena() < adena))
+		{
+			missing = "adena " + adena;
+		}
+		if ((missing == null) && !player.getInventory().validateCapacityByItemId(product))
+		{
+			missing = "a free inventory slot";
+		}
+		if (missing != null)
+		{
+			if (dbg(player))
+			{
+				dbg(player, "SMITH", "CANNOT " + what + " -> " + itemName(product) + " at " + (npc == null ? "-" : npc.getName()) + ": missing " + missing);
+			}
+			return null;
+		}
+		final int enchant = main.getEnchantLevel();
+		if (main.isEquipped())
+		{
+			player.getInventory().unEquipItemInBodySlot(main.getTemplate().getBodyPart());
+		}
+		if (!player.destroyItem(ItemProcessType.CRAFT, main, npc, false))
+		{
+			return null;
+		}
+		for (Map.Entry<Integer, Integer> e : extra.entrySet())
+		{
+			player.destroyItemByItemId(ItemProcessType.CRAFT, e.getKey(), e.getValue(), npc, false);
+		}
+		if (adena > 0)
+		{
+			player.reduceAdena(ItemProcessType.FEE, adena, npc, false);
+		}
+		final Item made = player.addItem(ItemProcessType.CRAFT, product, 1, enchant, npc, true);
+		if (dbg(player))
+		{
+			dbg(player, "SMITH", what + ": " + itemName(fromItemId) + (enchant > 0 ? " +" + enchant : "") + " + " + extra.entrySet().stream().map(e -> itemName(e.getKey()) + " x" + e.getValue()).toList() + (adena > 0 ? " + " + adena + " adena" : "") + " -> " + itemName(product) + " at " + (npc == null ? "-" : npc.getName()) + ", adena left " + player.getAdena());
+		}
+		return made;
+	}
+
+	/**
+	 * Core 14.11: a sale between two characters standing together through a real trade window (the TradeList of a player's trade):
+	 * the seller puts the goods in, the buyer the adena, both confirm, the core exchanges and checks both sides.
+	 * @return {@code true} if the buyer got the goods
+	 */
+	static boolean tradeGoods(Player seller, Player buyer, Map<Integer, Integer> goods, int price)
+	{
+		if ((seller == null) || (buyer == null) || seller.isDead() || buyer.isDead() || seller.isProcessingTransaction() || buyer.isProcessingTransaction() || (seller.calculateDistance3D(buyer) > 150) || (buyer.getAdena() < price))
+		{
+			return false;
+		}
+		final Map<Integer, Integer> before = new HashMap<>();
+		for (int id : goods.keySet())
+		{
+			before.put(id, buyer.getInventory().getInventoryItemCount(id, -1, false));
+		}
+		seller.startTrade(buyer);
+		final org.l2jmobius.gameserver.network.holders.TradeList mine = seller.getActiveTradeList();
+		final org.l2jmobius.gameserver.network.holders.TradeList theirs = buyer.getActiveTradeList();
+		boolean ok = (mine != null) && (theirs != null);
+		for (Map.Entry<Integer, Integer> e : goods.entrySet())
+		{
+			int left = e.getValue();
+			for (Item it : seller.getInventory().getItems())
+			{
+				if (!ok || (left <= 0))
+				{
+					break;
+				}
+				if ((it.getId() == e.getKey()) && !it.isEquipped())
+				{
+					final int n = (int) Math.min(left, it.getCount());
+					ok = mine.addItem(it.getObjectId(), n) != null;
+					left -= n;
+				}
+			}
+			ok &= left <= 0;
+		}
+		final Item adena = buyer.getInventory().getAdenaInstance();
+		if (ok && (price > 0))
+		{
+			ok = (adena != null) && (theirs.addItem(adena.getObjectId(), price) != null);
+		}
+		if (!ok)
+		{
+			seller.cancelActiveTrade();
+			return false;
+		}
+		theirs.confirm();
+		mine.confirm();
+		if (seller.getActiveTradeList() != null)
+		{
+			seller.cancelActiveTrade();
+		}
+		boolean got = true;
+		for (Map.Entry<Integer, Integer> e : goods.entrySet())
+		{
+			got &= (buyer.getInventory().getInventoryItemCount(e.getKey(), -1, false) - before.get(e.getKey())) >= e.getValue();
+		}
+		if (dbg(seller))
+		{
+			dbg(seller, "TRADE", (got ? "sold " : "trade FAILED: ") + goods.entrySet().stream().map(e -> itemName(e.getKey()) + " x" + e.getValue()).toList() + " to " + buyer.getName() + " for " + price);
+		}
+		if (dbg(buyer))
+		{
+			dbg(buyer, "TRADE", (got ? "bought " : "trade FAILED: ") + goods.entrySet().stream().map(e -> itemName(e.getKey()) + " x" + e.getValue()).toList() + " from " + seller.getName() + " for " + price);
+		}
+		return got;
+	}
+
+	public static boolean buyFromNpc(Player player, int itemId, int count, int unitPrice, WorldObject npc)
+	{
+		final long cost = (long) unitPrice * count;
+		if ((count <= 0) || (cost > player.getAdena()) || !player.getInventory().validateCapacityByItemId(itemId))
+		{
+			if (dbg(player))
+			{
+				dbg(player, "SHOP", "CANNOT buy " + itemName(itemId) + " x" + count + " for " + cost + " at " + (npc == null ? "-" : npc.getName()) + ": " + (count <= 0 ? "count 0" : cost > player.getAdena() ? "adena " + player.getAdena() + " < " + cost : "no inventory slot"));
+			}
+			return false;
+		}
+		final ItemTemplate t = ItemData.getInstance().getTemplate(itemId);
+		if ((t == null) || !player.getInventory().validateWeight((long) t.getWeight() * count))
+		{
+			if (dbg(player))
+			{
+				dbg(player, "SHOP", "CANNOT buy " + itemName(itemId) + " x" + count + ": " + (t == null ? "unknown item" : "too heavy"));
+			}
+			return false;
+		}
+		if ((cost > 0) && !player.reduceAdena(ItemProcessType.BUY, (int) cost, npc, false))
+		{
+			return false; // Core 15.11: cost 0 - the bots' free shots of the GM shop (rule C9).
+		}
+		player.addItem(ItemProcessType.BUY, itemId, count, npc, false);
+		if (dbg(player))
+		{
+			dbg(player, "SHOP", "bought " + itemName(itemId) + " x" + count + " for " + cost + " (" + unitPrice + " each) at " + (npc == null ? "-" : npc.getName()) + ", adena left " + player.getAdena());
+		}
+		return true;
+	}
+	
+	// ---------------------------------------------------------------- Core 07.11d: exchange coupons
+
+	/**
+	 * Takes a coupon from its giver (Miss Queen) like the dialog link a player clicks: the script's own event, which checks the class
+	 * tier, the level, PK and whether it was taken before, and gives the coupon.
+	 * @return {@code true} if the coupon is in the bag now
+	 */
+	public static boolean takeCoupon(Player player, AiData.CouponGiver giver, Npc npc)
+	{
+		final org.l2jmobius.gameserver.mechanics.script.Quest script = org.l2jmobius.gameserver.managers.ScriptManager.getInstance().getScript(giver.script());
+		if ((script == null) || (npc == null) || (npc.getId() != giver.npc()))
+		{
+			return false;
+		}
+		final long before = player.getInventory().getInventoryItemCount(giver.coupon(), -1);
+		String page;
+		try
+		{
+			page = script.onEvent(giver.event(), npc, player);
+		}
+		catch (Exception e)
+		{
+			java.util.logging.Logger.getLogger(AiSocial.class.getName()).log(java.util.logging.Level.WARNING, "AiBot: " + player.getName() + " coupon event " + giver.script() + " " + giver.event() + " failed", e);
+			return false;
+		}
+		final boolean got = player.getInventory().getInventoryItemCount(giver.coupon(), -1) > before;
+		if (dbg(player))
+		{
+			dbg(player, "SHOP", "COUPON " + giver.script() + " '" + giver.event() + "' at " + npc.getName() + " -> " + (got ? "got " + itemName(giver.coupon()) : "not given (" + page + ")"));
+		}
+		return got;
+	}
+
+	/** @return {@code true} if the bot took this giver's coupon before (the script's own mark, e.g. Miss Queen "reward_1") */
+	public static boolean couponTaken(Player player, AiData.CouponGiver giver)
+	{
+		final org.l2jmobius.gameserver.mechanics.script.QuestState qs = player.getQuestState(giver.script());
+		return (qs != null) && !giver.var().isEmpty() && (qs.getInt(giver.var()) == 1);
+	}
+
+	/**
+	 * Exchanges one coupon for an item at an NPC whose multisell takes it - the same as the core's MultiSellChoose: the coupon is
+	 * destroyed (FEE), the item added (BUY). Only an exchange the datapack has (AiData.Coupon: the NPC and the product).
+	 */
+	public static boolean exchangeCoupon(Player player, int couponId, int productId, Npc npc)
+	{
+		final AiData.Coupon c = AiData.getCoupon(couponId);
+		if ((c == null) || (npc == null) || !c.npcs().contains(npc.getId()) || !c.products().contains(productId) || (player.getInventory().getInventoryItemCount(couponId, -1) < 1))
+		{
+			return false;
+		}
+		final ItemTemplate t = ItemData.getInstance().getTemplate(productId);
+		if ((t == null) || !player.getInventory().validateCapacityByItemId(productId) || !player.getInventory().validateWeight(t.getWeight()))
+		{
+			if (dbg(player))
+			{
+				dbg(player, "SHOP", "CANNOT exchange " + itemName(couponId) + " for " + itemName(productId) + ": " + (t == null ? "unknown item" : "no slot / too heavy"));
+			}
+			return false;
+		}
+		if (!player.destroyItemByItemId(ItemProcessType.FEE, couponId, 1, npc, false))
+		{
+			return false;
+		}
+		player.addItem(ItemProcessType.BUY, productId, 1, npc, false);
+		if (dbg(player))
+		{
+			dbg(player, "SHOP", "exchanged " + itemName(couponId) + " for " + itemName(productId) + " at " + npc.getName() + ", coupons left " + player.getInventory().getInventoryItemCount(couponId, -1));
+		}
+		return true;
+	}
+
+	/** Sells an item to an NPC merchant for half of its reference price (the Interlude shop rule). */
+	public static int sellToNpc(Player player, Item item, WorldObject npc)
+	{
+		if ((item == null) || item.isEquipped() || item.isQuestItem() || !item.getTemplate().isSellable() || (item.getId() == 57))
+		{
+			return 0;
+		}
+		final int price = (int) Math.min(Integer.MAX_VALUE / 2, ((long) item.getTemplate().getReferencePrice() / 2) * item.getCount());
+		final int sellCount = item.getCount();
+		if (!player.destroyItem(ItemProcessType.SELL, item, npc, false))
+		{
+			return 0;
+		}
+		if (price > 0)
+		{
+			player.addAdena(ItemProcessType.SELL, price, npc, false);
+		}
+		if (dbg(player))
+		{
+			dbg(player, "SHOP", "sold " + item.getTemplate().getName() + "(" + item.getId() + ") x" + sellCount + " for " + price + " to " + (npc == null ? "-" : npc.getName()) + ", adena now " + player.getAdena());
+		}
+		return price;
+	}
+
+	// ---------------------------------------------------------------- bot inventory helpers
+	
+	/** Paperdoll slot of each entry of {@link AiBrain#SLOTS}. */
+	private static final int[] PAPERDOLL =
+	{
+		Inventory.PAPERDOLL_RHAND,
+		Inventory.PAPERDOLL_CHEST,
+		Inventory.PAPERDOLL_LEGS,
+		Inventory.PAPERDOLL_HEAD,
+		Inventory.PAPERDOLL_GLOVES,
+		Inventory.PAPERDOLL_FEET,
+		Inventory.PAPERDOLL_LHAND,
+		Inventory.PAPERDOLL_NECK,
+		Inventory.PAPERDOLL_LEAR,
+		Inventory.PAPERDOLL_REAR,
+		Inventory.PAPERDOLL_LFINGER,
+		Inventory.PAPERDOLL_RFINGER
+	};
+	
+	/** @return the class and its parents, 3rd profession first */
+	public static List<Integer> classChain(Player player)
+	{
+		final List<Integer> chain = new ArrayList<>();
+		for (PlayerClass c = player.getPlayerClass(); c != null; c = c.getParent())
+		{
+			chain.add(c.getId());
+		}
+		return chain;
+	}
+	
+	public static AiBrain.Profile profile(Player player)
+	{
+		return AiBrain.profile(gearChain(player));
+	}
+
+	/**
+	 * Core 07.11 (user: "gear by class and profession"): before the 2nd profession the bot dresses for its calling (AiCareer target,
+	 * one of the 31 second professions) - a Human Fighter called to be a Hawkeye takes a bow, not a two-handed sword. The target
+	 * goes first only when it is a descendant of the current class (the calling cannot be reached otherwise).
+	 */
+	static List<Integer> gearChain(Player player)
+	{
+		final List<Integer> chain = classChain(player);
+		if (player.getPlayerClass().level() >= 2)
+		{
+			return chain;
+		}
+		final AiBot bot = AiBotManager.getInstance().getBot(player.getName());
+		final int target = bot == null ? -1 : bot.getCareer().targetClass();
+		final org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass tc = target < 0 ? null : org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass.getPlayerClass(target);
+		if ((tc != null) && tc.childOf(player.getPlayerClass()))
+		{
+			chain.add(0, target);
+		}
+		return chain;
+	}
+	
+	/** @return item id -> count of the items in the bag that are NOT equipped */
+	public static Map<Integer, Integer> bagCounts(Player player)
+	{
+		final Map<Integer, Integer> counts = new HashMap<>();
+		for (Item item : player.getInventory().getItems())
+		{
+			if (!item.isEquipped())
+			{
+				counts.merge(item.getId(), item.getCount(), Integer::sum);
+			}
+		}
+		return counts;
+	}
+	
+	/** @return score of the item worn in each slot of {@link AiBrain#SLOTS} (a full armor also counts for the legs) */
+	public static long[] equippedScores(Player player, AiBrain.Profile profile)
+	{
+		final long[] scores = new long[PAPERDOLL.length];
+		for (int i = 0; i < PAPERDOLL.length; i++)
+		{
+			final Item item = player.getInventory().getPaperdollItem(PAPERDOLL[i]);
+			scores[i] = item == null ? 0 : Math.max(1, AiBrain.score(AiData.getGear(item.getId()), profile, player.getLevel()));
+		}
+		final Item chest = player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_CHEST);
+		final AiData.Gear g = chest == null ? null : AiData.getGear(chest.getId());
+		if ((g != null) && g.full())
+		{
+			scores[2] = scores[1];
+		}
+		return scores;
+	}
+	
+	/**
+	 * Core 07.11d: like {@link #equippedScores}, but a worn Shadow item (it disappears after its minutes of wear) counts as the best
+	 * lasting item of its slot in the bag - for selling (the own weapon is the spare, not junk) and for planning (the bot still saves
+	 * for and buys its real weapon of the grade; user: "until I have the money for a good D weapon I run with No grade").
+	 * @param lasting out: {@code true} for the slots worn with a Shadow item (may be {@code null})
+	 */
+	public static long[] lastingScores(Player player, AiBrain.Profile profile, boolean[] lasting)
+	{
+		final long[] scores = equippedScores(player, profile);
+		for (int i = 0; i < PAPERDOLL.length; i++)
+		{
+			final Item worn = player.getInventory().getPaperdollItem(PAPERDOLL[i]);
+			final AiData.Gear g = worn == null ? null : AiData.getGear(worn.getId());
+			if ((g == null) || (g.temp() <= 0))
+			{
+				continue;
+			}
+			long best = 0;
+			for (Item item : player.getInventory().getItems())
+			{
+				final AiData.Gear b = item.isEquipped() ? null : AiData.getGear(item.getId());
+				if ((b != null) && (b.temp() <= 0) && b.slot().equals(g.slot()))
+				{
+					best = Math.max(best, AiBrain.score(b, profile, player.getLevel()));
+				}
+			}
+			scores[i] = best;
+			if (lasting != null)
+			{
+				lasting[i] = true;
+			}
+		}
+		return scores;
+	}
+
+	/** @return grade (0..5) of the equipped weapon, 0 without a weapon */
+	public static int weaponGrade(Player player)
+	{
+		final Item w = player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
+		final AiData.Gear g = w == null ? null : AiData.getGear(w.getId());
+		return g == null ? 0 : g.grade();
+	}
+	
+	public static boolean hasBow(Player player)
+	{
+		final Item w = player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
+		final AiData.Gear g = w == null ? null : AiData.getGear(w.getId());
+		return (g != null) && "BOW".equals(g.kind());
+	}
+	
+	/** Sorts the bag (unequipped items) by what the bot does with them ({@link AiBrain#use}). */
+	public static Map<AiBrain.Use, List<Item>> sortBag(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish)
+	{
+		return sortBag(player, profile, wish, null);
+	}
+
+	/**
+	 * Core 15.11g: the outgrown gear of the bag kept for the market (its lot is up, or it waits to be listed) - not the merchant's yet
+	 * ({@link AiBazaarBot#holdForMarket}).
+	 */
+	public static List<Item> marketGear(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish)
+	{
+		final List<Item> held = new ArrayList<>();
+		sortBag(player, profile, wish, held);
+		return held;
+	}
+
+	/**
+	 * Core 16.11b: the bag's gear for the market at a premium ({@code Use.TRADE} as sortBag decides it - not the spare under a Shadow weapon,
+	 * not the next grade the bot is growing into: those are KEEP there; AiBazaarBot.list asked AiBrain.use without that and could list them).
+	 */
+	public static List<Item> tradeGear(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish)
+	{
+		final List<Item> out = new ArrayList<>();
+		for (Item it : sortBag(player, profile, wish, null).get(AiBrain.Use.TRADE))
+		{
+			if (!it.isStackable() && it.isTradeable() && (AiData.getGear(it.getId()) != null))
+			{
+				out.add(it);
+			}
+		}
+		return out;
+	}
+
+	private static Map<AiBrain.Use, List<Item>> sortBag(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish, List<Item> heldOut)
+	{
+		final java.util.Set<Integer> listed = AiBazaar.listedObjects(player.getObjectId());
+		long heldWeight = 0;
+		final boolean[] shadowWorn = new boolean[PAPERDOLL.length];
+		final long[] worn = lastingScores(player, profile, shadowWorn); // Core 07.11d: under a Shadow weapon the own one is the spare.
+		final java.util.Set<Integer> spareKept = new java.util.HashSet<>();
+		final Map<AiBrain.Use, List<Item>> result = new java.util.EnumMap<>(AiBrain.Use.class);
+		for (AiBrain.Use u : AiBrain.Use.values())
+		{
+			result.put(u, new ArrayList<>());
+		}
+		final java.util.Set<Integer> petKeep = AiPet.stock(player).keySet(); // Core 15.11e: the summoner's crystals / pet shots stay in the bag.
+		final boolean whFull = player.getWarehouse().getSize() >= (player.getWareHouseLimit() - WH_FREE_SLOTS); // Core 16.11
+		final AiBag.Context bagCtx = AiBag.context(player, profile, whFull); // Core 28.11b: what of the unknown items the bot keeps.
+		final boolean roomy = AiBag.freeSlots(player) >= AiBag.ROOM_HOLD;
+		for (Item item : player.getInventory().getItems())
+		{
+			if (item.isEquipped() || (item.getId() == 57))
+			{
+				continue;
+			}
+			if (petKeep.contains(item.getId()))
+			{
+				result.get(AiBrain.Use.KEEP).add(item);
+				continue;
+			}
+			final AiData.Gear g = AiData.getGear(item.getId());
+			boolean better = false;
+			if (g != null)
+			{
+				final long sc = AiBrain.score(g, profile, player.getLevel());
+				final int slot = AiBrain.worstSlot(g.slot(), worn);
+				better = (sc > 0) && (slot >= 0) && (sc > worn[slot]);
+				if ((sc > 0) && (slot >= 0) && (sc == worn[slot]) && shadowWorn[slot] && spareKept.add(slot))
+				{
+					better = true; // The lasting item of the slot itself (one of them): the spare for when the Shadow one is gone.
+				}
+				// Still growing into it: gear of the next grade for the class is kept for later, not sold.
+				better |= (sc == 0) && (AiBrain.score(g, profile, 99) > 0) && (g.grade() == (AiBrain.gradeForLevel(player.getLevel()) + 1));
+			}
+			AiBrain.Use use = AiBrain.use(item.getId(), better, wish);
+			// Core 28.11b (user quiz 28.11: "unload the bag, keep only the useful"): an item the KB does not know and the bag supplies -
+			// life stones, enchant scrolls, spellbooks, clan eggs, old shots / arrows, dyes, keys... - AiBag decides (before: KEEP forever,
+			// the bags reached the 250 slots and no recipe, crystal or material could come in).
+			if ((use == AiBrain.Use.KEEP) && (g == null) && !wish.contains(item.getId()))
+			{
+				use = AiBag.refine(bagCtx, item, AiBrain.isBagSupply(item.getId()));
+			}
+			// Core 15.11g (user 15.11: "I don't see the bots selling the weapons, armor and jewelry they no longer use"): outgrown gear goes
+			// to the market first - kept in the bag while its lot is up (48 h) or it waits to be listed; then the merchant, as before.
+			// Core 28.11b: a piece not listed yet waits only while the bag has room (AiBag.ROOM_HOLD free slots).
+			if ((use == AiBrain.Use.SELL) && (g != null) && (roomy || listed.contains(item.getObjectId())) && AiBazaarBot.holdForMarket(player, item, listed, heldWeight))
+			{
+				use = AiBrain.Use.KEEP;
+				heldWeight += (long) item.getTemplate().getWeight() * item.getCount();
+				if (heldOut != null)
+				{
+					heldOut.add(item);
+				}
+			}
+			// Core 16.11 (user: parts / recipes / resources never to a merchant): only when the warehouse has no free slot for a new stack,
+			// the cheapest parts / recipes (below B, not top - AiBrain.cheapGood) go to the merchant instead of filling the bag.
+			if ((use == AiBrain.Use.STORE) && whFull && AiBrain.cheapGood(item.getId()) && (player.getWarehouse().getItemByItemId(item.getId()) == null))
+			{
+				use = AiBrain.Use.SELL;
+			}
+			// Core 08.11: what an NPC will not buy is not junk (08.11: Halys carried "junk 4" to the shop on every trip, sold 0) -
+			// it goes to the warehouse when the warehouse takes it, else it stays (and is reported when the bag is too heavy).
+			if ((use == AiBrain.Use.SELL) && (item.isQuestItem() || !item.isSellable()))
+			{
+				use = item.isDepositable(true) ? AiBrain.Use.STORE : AiBrain.Use.KEEP;
+			}
+			else if ((use == AiBrain.Use.STORE) && !item.isDepositable(true))
+			{
+				use = AiBrain.Use.KEEP;
+			}
+			result.get(use).add(item);
+		}
+		return result;
+	}
+
+	/** Core 08.11: the heaviest unequipped stacks of the bag, for the log of a bag too heavy to fix in town. */
+	public static String heaviest(Player player, int max)
+	{
+		final List<Item> items = new ArrayList<>();
+		for (Item item : player.getInventory().getItems())
+		{
+			if (!item.isEquipped() && (item.getId() != 57))
+			{
+				items.add(item);
+			}
+		}
+		items.sort((a, b) -> Long.compare((long) b.getTemplate().getWeight() * b.getCount(), (long) a.getTemplate().getWeight() * a.getCount()));
+		final StringBuilder sb = new StringBuilder();
+		for (int i = 0; (i < max) && (i < items.size()); i++)
+		{
+			final Item it = items.get(i);
+			sb.append(i == 0 ? "" : ", ").append(it.getTemplate().getName()).append('(').append(it.getId()).append(") x").append(it.getCount()).append(" = ").append((long) it.getTemplate().getWeight() * it.getCount()).append(it.isQuestItem() ? " quest" : "").append(it.isSellable() ? "" : " unsellable").append(it.isDepositable(true) ? "" : " no-wh");
+		}
+		return sb.append(" | load ").append(player.getCurrentLoad()).append('/').append(player.getMaxLoad()).toString();
+	}
+	
+	/** Unequipped items to sell to NPCs (or crystallize in Giran). */
+	public static List<Item> junk(Player player, AiBrain.Profile profile)
+	{
+		return sortBag(player, profile, java.util.Set.of()).get(AiBrain.Use.SELL);
+	}
+	
+	/** @return item id -> count in the private warehouse */
+	public static Map<Integer, Integer> warehouseCounts(Player player)
+	{
+		final Map<Integer, Integer> counts = new HashMap<>();
+		for (Item item : player.getWarehouse().getItems())
+		{
+			counts.merge(item.getId(), item.getCount(), Integer::sum);
+		}
+		return counts;
+	}
+	
+		/**
+	 * Core 15.11b (user 15.11: "Soul Ore and Spirit Ore 500 each"; "Spellsinger and others have important attack skills on them - a
+	 * couple of thousand"): the ore the bot's own skills burn -> the stock it keeps. An ore of a fight skill (active, instant, not on
+	 * itself: Aura Flash, Major Heal, Turn Undead, Banish Undead / Seraph, Erase...) - {@link AiBrain#COMBAT_ORE_STOCK}; of buffs only
+	 * (Greater Might / Shield, Clarity, chants, Mana Regeneration, prophecies) - {@link AiBrain#ORE_STOCK}. Instant skills the bots never
+	 * cast (Summon Cursed Bones / Summon CP Potion on itself, 40-160 a cast; Erase, Betray, Mass Surrender on enemy summons) do not count.
+	 */
+	static Map<Integer, Integer> oreStock(Player player)
+	{
+		final Map<Integer, Integer> stock = new HashMap<>();
+		for (org.l2jmobius.gameserver.mechanics.skill.Skill s : player.getAllSkills())
+		{
+			if (!AiBrain.isOre(s.getItemConsumeId()) || (s.getItemConsumeCount() <= 0) || !s.isActive() || s.isToggle())
+			{
+				continue;
+			}
+			final org.l2jmobius.gameserver.mechanics.skill.targets.TargetType t = s.getTargetType();
+			if ((t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.ENEMY_SUMMON) || (t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.AREA_SUMMON) || (!s.isContinuous() && (t != org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.ONE) && (t != org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.AURA) && (t != org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.PARTY)))
+			{
+				continue; // Item makers on itself, Erase / Betray / Mass Surrender on enemy summons: the bots never cast them.
+			}
+			final int keep = s.isContinuous() ? AiBrain.ORE_STOCK : AiBrain.COMBAT_ORE_STOCK;
+			stock.merge(s.getItemConsumeId(), keep, Math::max);
+		}
+		// Core 15.11e (user): a summoner's crystals and its pet's shots - AiPet.stock (Core 16.11: 2 000 crystals, free for bots in the GM shop).
+		AiPet.stock(player).forEach((k, v) -> stock.merge(k, v, Math::max));
+		return stock;
+	}
+
+/** Everything the planner needs, read from the live character. */
+	public static AiBrain.Snapshot snapshot(Player player, long minutesSinceMarket, java.util.Set<Integer> wish)
+	{
+		final AiBrain.Profile profile = profile(player);
+		final Map<AiBrain.Use, List<Item>> bag = sortBag(player, profile, wish);
+		final Map<Integer, Integer> wh = warehouseCounts(player);
+		int tradeables = bag.get(AiBrain.Use.TRADE).size();
+		for (Item item : player.getWarehouse().getItems())
+		{
+			if (AiBrain.use(item.getId(), false, wish) == AiBrain.Use.TRADE)
+			{
+				tradeables++;
+			}
+		}
+		final boolean full = !player.isInventoryUnder80(false) || (player.getCurrentLoad() > (player.getMaxLoad() * 0.7));
+		// Core 16.11e: the money the bot owes live players (paid for buffs it could not give) is not for its shopping.
+		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), bagCounts(player), wh, lastingScores(player, profile, null), weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), player.isSubClassActive() ? 0 : AiBrain.professionFund(player.getPlayerClass().level(), player.getLevel(), weaponGrade(player)), oreStock(player));
+	}
+	
+	// ---------------------------------------------------------------- warehouse (same rules as the client packets)
+	
+	private static final int WAREHOUSE_FEE_PER_ITEM = 30;
+	
+	/** Deposits items at a warehouse keeper (fee 30 adena per item, like SendWareHouseDepositList). @return items deposited */
+	public static int deposit(Player player, List<Item> items, Npc keeper)
+	{
+		int done = 0;
+		for (Item item : items)
+		{
+			if ((item == null) || !item.isDepositable(true) || (player.getInventory().getItemByObjectId(item.getObjectId()) == null))
+			{
+				continue;
+			}
+			final boolean newSlot = !item.isStackable() || (player.getWarehouse().getItemByItemId(item.getId()) == null);
+			final String reason = newSlot && !player.getWarehouse().validateCapacity(1) ? "warehouse full" : player.getAdena() < WAREHOUSE_FEE_PER_ITEM ? "adena " + player.getAdena() + " < fee " + WAREHOUSE_FEE_PER_ITEM : null;
+			if ((reason != null) || !player.reduceAdena(ItemProcessType.FEE, WAREHOUSE_FEE_PER_ITEM, keeper, false))
+			{
+				if (dbg(player))
+				{
+					dbg(player, "WH", "deposit STOPPED at " + item.getTemplate().getName() + "(" + item.getId() + "): " + (reason != null ? reason : "fee not paid"));
+				}
+				break;
+			}
+			final int count = item.getCount();
+			if (player.getInventory().transferItem(ItemProcessType.TRANSFER, item.getObjectId(), count, player.getWarehouse(), player, keeper) != null)
+			{
+				done++;
+				if (dbg(player))
+				{
+					dbg(player, "WH", "deposit " + item.getTemplate().getName() + "(" + item.getId() + ") x" + count + " (fee " + WAREHOUSE_FEE_PER_ITEM + ")");
+				}
+			}
+			else if (dbg(player))
+			{
+				dbg(player, "WH", "deposit FAILED " + item.getTemplate().getName() + "(" + item.getId() + ")");
+			}
+		}
+		if (dbg(player) && (done < items.size()))
+		{
+			dbg(player, "WH", "deposited " + done + "/" + items.size() + " (warehouse " + player.getWarehouse().getSize() + " stacks, adena " + player.getAdena() + ")");
+		}
+		return done;
+	}
+	
+	/**
+	 * Core 28.11b (the 28.11 run: CRAFT_BUY took 0 of the goal's parts out of the warehouse and bought no crystals - "no inventory slot"):
+	 * at a warehouse keeper, the bag's STORE / TRADE stacks go into the warehouse until {@code slots} are free (not the {@code protect}
+	 * items - the craft's own). @return the free slots after it
+	 */
+	public static int makeRoom(Player player, Npc keeper, int slots, java.util.Set<Integer> wish, java.util.Set<Integer> protect)
+	{
+		int free = AiBag.freeSlots(player);
+		if (free >= slots)
+		{
+			return free;
+		}
+		final Map<AiBrain.Use, List<Item>> bag = sortBag(player, profile(player), wish);
+		final List<Item> out = new ArrayList<>();
+		for (AiBrain.Use u : new AiBrain.Use[]
+		{
+			AiBrain.Use.TRADE,
+			AiBrain.Use.STORE
+		})
+		{
+			for (Item it : bag.get(u))
+			{
+				if (!protect.contains(it.getId()) && (out.size() < ((slots - free) + 5)))
+				{
+					out.add(it);
+				}
+			}
+		}
+		final int n = deposit(player, out, keeper);
+		free = AiBag.freeSlots(player);
+		if (dbg(player))
+		{
+			dbg(player, "WH", "ROOM: deposited " + n + " stack(s) for the craft, free slots now " + free + " (wanted " + slots + ")");
+		}
+		return free;
+	}
+
+	/**
+	 * Core 28.11b (user quiz 28.11: "a burnt weapon - put on another one from the warehouse or the bag; the same for a piece of the set"):
+	 * the warehouse's gear better than the piece worn in its slot (an empty slot after a burn, the old set under a gift) - the best one per
+	 * slot.
+	 */
+	public static List<Item> warehouseGear(Player player, AiBrain.Profile profile)
+	{
+		final long[] worn = lastingScores(player, profile, null);
+		final Map<Integer, Item> best = new HashMap<>();
+		final Map<Integer, Long> bestScore = new HashMap<>();
+		for (Item it : player.getWarehouse().getItems())
+		{
+			final AiData.Gear g = AiData.getGear(it.getId());
+			if ((g == null) || it.isStackable() || (g.temp() > 0))
+			{
+				continue;
+			}
+			final long sc = AiBrain.score(g, profile, player.getLevel());
+			final int slot = AiBrain.worstSlot(g.slot(), worn);
+			if ((sc > 0) && (slot >= 0) && (sc > worn[slot]) && (sc > bestScore.getOrDefault(slot, 0L)))
+			{
+				best.put(slot, it);
+				bestScore.put(slot, sc);
+			}
+		}
+		return new ArrayList<>(best.values());
+	}
+
+	/** Core 28.11b: a slot of the weapon or the body armor is empty (a burnt piece) - its replacement does not wait for the hourly trip. */
+	public static boolean bareSlot(Player player)
+	{
+		return (player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND) == null) || (player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_CHEST) == null);
+	}
+
+	/**
+	 * Core 28.11b: at a warehouse keeper, takes out what the bot uses now - the better gear ({@link #warehouseGear}; the trip's EQUIP step
+	 * puts it on) and the enchant scrolls a worn piece takes (AiEnchant reads them). @return what was taken, in words
+	 */
+	public static List<String> takeUseful(Player player, Npc keeper)
+	{
+		final List<String> out = new ArrayList<>();
+		for (Item it : warehouseGear(player, profile(player)))
+		{
+			if (!player.getInventory().validateCapacity(1))
+			{
+				break;
+			}
+			if (player.getWarehouse().transferItem(ItemProcessType.TRANSFER, it.getObjectId(), 1, player.getInventory(), player, keeper) != null)
+			{
+				out.add(it.getTemplate().getName() + (it.getEnchantLevel() > 0 ? " +" + it.getEnchantLevel() : ""));
+			}
+		}
+		int scrolls = 0;
+		for (Item it : new ArrayList<>(player.getWarehouse().getItems()))
+		{
+			if ((scrolls >= 6) || !AiBazaarBot.isEnchantScroll(it.getTemplate()) || !AiEnchant.usableScroll(player, it) || !player.getInventory().validateCapacity(1))
+			{
+				continue;
+			}
+			if (player.getWarehouse().transferItem(ItemProcessType.TRANSFER, it.getObjectId(), it.getCount(), player.getInventory(), player, keeper) != null)
+			{
+				scrolls++;
+				out.add(it.getTemplate().getName());
+			}
+		}
+		if (dbg(player) && !out.isEmpty())
+		{
+			dbg(player, "WH", "TAKE useful from the warehouse: " + out);
+		}
+		return out;
+	}
+
+	/**
+	 * Core 28.11b: destroys the obsolete consumables nobody takes (AiBag.trash - the beginner shots once the weapon is graded: not sellable,
+	 * not depositable). @return stacks destroyed
+	 */
+	public static int trash(Player player)
+	{
+		final AiBag.Context c = AiBag.context(player, profile(player), false);
+		int n = 0;
+		for (Item it : new ArrayList<>(player.getInventory().getItems()))
+		{
+			if (AiBag.trash(c, it) && player.destroyItem(ItemProcessType.DESTROY, it, null, false))
+			{
+				n++;
+				if (dbg(player))
+				{
+					dbg(player, "WH", "TRASH " + it.getTemplate().getName() + "(" + it.getId() + ") x" + it.getCount() + " - obsolete, no merchant or warehouse takes it");
+				}
+			}
+		}
+		return n;
+	}
+
+	/** Deposits {@code count} of one stack (the rest stays in the bag), fee as in {@link #deposit}. @return count deposited, 0 on failure */
+	public static int depositCount(Player player, Item item, int count, Npc keeper)
+	{
+		if ((item == null) || !item.isDepositable(true) || (count <= 0) || (player.getInventory().getItemByObjectId(item.getObjectId()) == null))
+		{
+			return 0;
+		}
+		final int n = Math.min(count, item.getCount());
+		final boolean newSlot = !item.isStackable() || (player.getWarehouse().getItemByItemId(item.getId()) == null);
+		if ((newSlot && !player.getWarehouse().validateCapacity(1)) || (player.getAdena() < WAREHOUSE_FEE_PER_ITEM) || !player.reduceAdena(ItemProcessType.FEE, WAREHOUSE_FEE_PER_ITEM, keeper, false))
+		{
+			if (dbg(player))
+			{
+				dbg(player, "WH", "deposit " + item.getTemplate().getName() + " x" + n + " REFUSED: " + (player.getAdena() < WAREHOUSE_FEE_PER_ITEM ? "adena " + player.getAdena() : "warehouse full"));
+			}
+			return 0;
+		}
+		final String name = item.getTemplate().getName();
+		if (player.getInventory().transferItem(ItemProcessType.TRANSFER, item.getObjectId(), n, player.getWarehouse(), player, keeper) == null)
+		{
+			return 0;
+		}
+		if (dbg(player))
+		{
+			dbg(player, "WH", "deposit " + name + "(" + item.getId() + ") x" + n + " (fee " + WAREHOUSE_FEE_PER_ITEM + ")");
+		}
+		return n;
+	}
+	
+	/** Takes up to {@code count} of an item out of the warehouse. @return how many were taken */
+	public static int withdraw(Player player, int itemId, int count, Npc keeper)
+	{
+		int taken = 0;
+		for (Item item : new ArrayList<>(player.getWarehouse().getItems()))
+		{
+			if ((item.getId() != itemId) || (taken >= count))
+			{
+				continue;
+			}
+			if (!player.getInventory().validateCapacityByItemId(itemId))
+			{
+				break;
+			}
+			final int n = Math.min(item.getCount(), count - taken);
+			if (player.getWarehouse().transferItem(ItemProcessType.TRANSFER, item.getObjectId(), n, player.getInventory(), player, keeper) != null)
+			{
+				taken += n;
+			}
+		}
+		if (dbg(player))
+		{
+			dbg(player, "WH", "withdraw " + itemName(itemId) + ": took " + taken + "/" + count);
+		}
+		return taken;
+	}
+	
+	// ---------------------------------------------------------------- private stores (bots sell to players and to each other)
+	
+	/** Opens a sell store like SetPrivateStoreListSell: sits down, title, items at {@link AiBrain#askPrice}. @return items listed */
+	public static int openSellStore(Player player, List<Item> goods, String title)
+	{
+		if (player.isInsideZone(org.l2jmobius.gameserver.entity.zone.ZoneId.NO_STORE) || !player.canOpenPrivateStore() || goods.isEmpty())
+		{
+			if (dbg(player))
+			{
+				dbg(player, "MARKET", "CANNOT open a store at " + AiBot.pos(player) + ": " + (goods.isEmpty() ? "nothing to sell" : player.isInsideZone(org.l2jmobius.gameserver.entity.zone.ZoneId.NO_STORE) ? "NO_STORE zone" : "canOpenPrivateStore() = false"));
+			}
+			return 0;
+		}
+		final org.l2jmobius.gameserver.network.holders.TradeList list = player.getSellList();
+		list.clear();
+		list.setPackaged(false);
+		int listed = 0;
+		for (Item item : goods)
+		{
+			if ((listed >= player.getPrivateSellStoreLimit()) || !item.isTradeable() || item.isEquipped())
+			{
+				continue;
+			}
+			if (list.addItem(item.getObjectId(), item.getCount(), AiBrain.askPrice(item.getId())) != null)
+			{
+				listed++;
+				if (dbg(player))
+				{
+					dbg(player, "MARKET", "  store item " + item.getTemplate().getName() + "(" + item.getId() + ") x" + item.getCount() + " at " + AiBrain.askPrice(item.getId()) + " each");
+				}
+			}
+		}
+		if (listed == 0)
+		{
+			return 0;
+		}
+		list.setTitle(title.length() > 29 ? title.substring(0, 29) : title);
+		player.sitDown();
+		player.setPrivateStoreType(org.l2jmobius.gameserver.entity.actor.enums.player.PrivateStoreType.SELL);
+		player.broadcastUserInfo();
+		player.broadcastPacket(new org.l2jmobius.gameserver.network.serverpackets.PrivateStoreMsgSell(player));
+		if (dbg(player))
+		{
+			dbg(player, "MARKET", "store OPEN at " + AiBot.pos(player) + " \"" + list.getTitle() + "\", " + listed + " item(s) of " + goods.size() + " offered (limit " + player.getPrivateSellStoreLimit() + ")");
+		}
+		return listed;
+	}
+	
+	/** Closes the store and clears the offline-trade record the core may have written for a client-less seller. */
+	public static void closeStore(Player player)
+	{
+		if (player.getPrivateStoreType() == org.l2jmobius.gameserver.entity.actor.enums.player.PrivateStoreType.NONE)
+		{
+			return;
+		}
+		if (dbg(player))
+		{
+			dbg(player, "MARKET", "store CLOSED, " + player.getSellList().getItemCount() + " item(s) unsold, adena " + player.getAdena());
+		}
+		// Core 15.11 (15.11 night: every one of the 10 bots that closed a store - Wiliel, Marion, Silvin, Ralna, Ulix, Valeth, Ralan,
+		// Orka, Darix, Serok - was frozen for the rest of the night, 0 kills): Player#setPrivateStoreType(NONE) deletes a player
+		// without a client from the world when OfflineDisconnectFinished is on (an offline trader whose store closed logs out). A
+		// bot has no client - so the store is closed with that option off for this one call.
+		synchronized (STORE_LOCK)
+		{
+			final boolean disconnect = OfflineTradeConfig.OFFLINE_DISCONNECT_FINISHED;
+			OfflineTradeConfig.OFFLINE_DISCONNECT_FINISHED = false;
+			try
+			{
+				player.setPrivateStoreType(org.l2jmobius.gameserver.entity.actor.enums.player.PrivateStoreType.NONE);
+			}
+			finally
+			{
+				OfflineTradeConfig.OFFLINE_DISCONNECT_FINISHED = disconnect;
+			}
+		}
+		player.getSellList().clear();
+		player.standUp();
+		player.broadcastUserInfo();
+		org.l2jmobius.gameserver.data.sql.OfflineTraderTable.getInstance().onTransaction(player, true, false);
+	}
+	
+	public static boolean isSelling(Player player)
+	{
+		return (player.getPrivateStoreType() == org.l2jmobius.gameserver.entity.actor.enums.player.PrivateStoreType.SELL) && (player.getSellList().getItemCount() > 0);
+	}
+	
+	/** Players (bots or humans) with a sell store near the bot that offer one of the wished items at an acceptable price. */
+	public static Player findSellerOf(Player buyer, java.util.Set<Integer> wish, int range)
+	{
+		return World.getNearestVisibleObjectInRange(buyer, Player.class, range, p -> (p != buyer) && isSelling(p) && p.getSellList().getItems().stream().anyMatch(t -> wish.contains(t.getItem().getId()) && (t.getPrice() <= AiBrain.maxBuyPrice(t.getItem().getId()))));
+	}
+	
+	/**
+	 * Buys wished items from a seller's private store (the same TradeList.privateStoreBuy a client purchase uses).
+	 * @return number of different items bought
+	 */
+	public static int buyFromStore(Player buyer, Player seller, Map<Integer, Integer> wish)
+	{
+		final java.util.Set<org.l2jmobius.gameserver.network.holders.RequestTrade> request = new java.util.HashSet<>();
+		long cost = 0;
+		for (org.l2jmobius.gameserver.network.holders.TradeItem t : seller.getSellList().getItems())
+		{
+			final int need = wish.getOrDefault(t.getItem().getId(), 0);
+			if ((need <= 0) || (t.getPrice() > AiBrain.maxBuyPrice(t.getItem().getId())))
+			{
+				continue;
+			}
+			final int n = Math.min(need, t.getCount());
+			if ((cost + ((long) n * t.getPrice())) > (buyer.getAdena() * 0.8))
+			{
+				continue; // Keep money for supplies.
+			}
+			cost += (long) n * t.getPrice();
+			request.add(new org.l2jmobius.gameserver.network.holders.RequestTrade(t.getObjectId(), n, t.getPrice()));
+		}
+		if (request.isEmpty())
+		{
+			if (dbg(buyer))
+			{
+				dbg(buyer, "MARKET", "store of " + seller.getName() + ": nothing affordable/wanted (wish " + wish + ", adena " + buyer.getAdena() + ")");
+			}
+			return 0;
+		}
+		final int result = seller.getSellList().privateStoreBuy(buyer, request);
+		if (dbg(buyer))
+		{
+			dbg(buyer, "MARKET", "buy from " + seller.getName() + "'s store: " + request.size() + " line(s) for " + cost + " adena -> result " + result + (result == 0 ? " OK" : " FAILED") + ", adena now " + buyer.getAdena());
+		}
+		if (result != 0)
+		{
+			return 0;
+		}
+		if (seller.getSellList().getItemCount() == 0)
+		{
+			closeStore(seller); // Sold out (a human seller's client closes it the same way).
+		}
+		return request.size();
+	}
+	
+	/** Core 07.11: an item a player may wear - not a pet's / NPC's item, its equip conditions (class category, level...) pass. */
+	public static boolean wearable(Player player, Item item)
+	{
+		if ((item == null) || item.getTemplate().isForNpc())
+		{
+			return false;
+		}
+		try
+		{
+			return item.getTemplate().checkCondition(player, player, false);
+		}
+		catch (Exception e)
+		{
+			return true; // A condition that cannot be checked here: the core decides when it is put on.
+		}
+	}
+
+	/** Puts on every item in the bag that is better than what is worn. @return number of items equipped */
+	public static int equipBest(Player player, AiBrain.Profile profile)
+	{
+		int equipped = 0;
+		// N1 (31.10 log: 143 000 EQUIP lines - Belvin put on the same Ring of Knowledge 15 times every 30 s, Ralard swapped Ring of
+		// Devotion and Blue Coral Ring back and forth): the core puts a ring / earring into the slot it picks, not the worst one, and
+		// may refuse an item. Each item is tried once per call; for a two-slot item the worst slot is emptied first.
+		final java.util.Set<Integer> tried = new java.util.HashSet<>();
+		// Core 07.11 (07.11 night: Serar put on Iron Canine 281 times, Kalen Wolf's Leather Armor 211 times, Orna bought Wolf's Wooden
+		// Armor): pet weapons / armor ("for_npc", a WOLF / HATCHLING / STRIDER condition) are never worn by a bot - taken off if worn.
+		for (int slot = 0; slot < Inventory.PAPERDOLL_TOTALSLOTS; slot++)
+		{
+			final Item worn = player.getInventory().getPaperdollItem(slot);
+			if ((worn != null) && worn.getTemplate().isForNpc())
+			{
+				player.getInventory().unEquipItemInSlot(slot);
+				if (dbg(player))
+				{
+					dbg(player, "EQUIP", "takes off " + worn.getTemplate().getName() + "(" + worn.getId() + ") - pet / NPC item, not for a player");
+				}
+			}
+		}
+		while (equipped < 15) // One item per round: each change (e.g. a full armor) changes what the other slots are worth.
+		{
+			final long[] worn = equippedScores(player, profile);
+			Item best = null;
+			long bestGain = 0;
+			int bestSlot = -1;
+			for (Item item : player.getInventory().getItems())
+			{
+				final AiData.Gear g = item.isEquipped() || tried.contains(item.getObjectId()) || !wearable(player, item) ? null : AiData.getGear(item.getId());
+				final long sc = AiBrain.score(g, profile, player.getLevel());
+				if (sc <= 0)
+				{
+					continue;
+				}
+				final int slot = AiBrain.worstSlot(g.slot(), worn);
+				if ((slot >= 0) && ((sc - worn[slot]) > bestGain))
+				{
+					best = item;
+					bestGain = sc - worn[slot];
+					bestSlot = slot;
+				}
+			}
+			if (best == null)
+			{
+				break;
+			}
+			tried.add(best.getObjectId());
+			if (dbg(player))
+			{
+				dbg(player, "EQUIP", "equips " + best.getTemplate().getName() + "(" + best.getId() + ") score gain " + bestGain);
+			}
+			final int pdoll = PAPERDOLL[bestSlot];
+			if (((pdoll == Inventory.PAPERDOLL_LEAR) || (pdoll == Inventory.PAPERDOLL_REAR) || (pdoll == Inventory.PAPERDOLL_LFINGER) || (pdoll == Inventory.PAPERDOLL_RFINGER)) && (player.getInventory().getPaperdollItem(pdoll) != null))
+			{
+				player.getInventory().unEquipItemInSlot(pdoll); // The new one goes into the emptied (worst) slot.
+			}
+			player.useEquippableItem(best, true);
+			if (!best.isEquipped())
+			{
+				if (dbg(player))
+				{
+					dbg(player, "EQUIP", "the core did not put on " + best.getTemplate().getName() + "(" + best.getId() + ") - skipped");
+				}
+				continue;
+			}
+			equipped++;
+		}
+		if (equipped > 0)
+		{
+			player.broadcastUserInfo();
+		}
+		return equipped;
+	}
+	
+	/**
+	 * Core 06.11b: NPCs of a clan hall (its manager, doormen, anything inside a ClanHallZone) are for the hall's clan only, behind
+	 * closed doors. 06.11: the warehouse search found "Black" (35384) and "Horner" (35400), clan hall managers in Gludio / Gludin -
+	 * 7 bots walked into the closed doors and stood there up to 85 minutes.
+	 */
+	static boolean isPrivateNpc(Npc npc)
+	{
+		return (npc instanceof org.l2jmobius.gameserver.entity.actor.instance.ClanHallManager) || (npc instanceof org.l2jmobius.gameserver.entity.actor.instance.ClanHallDoorman) || (org.l2jmobius.gameserver.managers.ZoneManager.getInstance().getZone(npc, org.l2jmobius.gameserver.entity.zone.type.ClanHallZone.class) != null);
+	}
+
+	/** NPCs within range matching the filter, nearest first, at most {@code limit} (same world scan as {@link #findNpc}). */
+	public static List<Npc> findNpcs(Player player, int range, Predicate<Npc> filter, int limit)
+	{
+		final List<Npc> found = new ArrayList<>();
+		for (WorldObject o : World.getVisibleObjects())
+		{
+			if ((o instanceof Npc npc) && (npc.getInstanceId() == player.getInstanceId()) && npc.isSpawned() && (player.calculateDistance2D(npc) <= range) && !isPrivateNpc(npc) && filter.test(npc))
+			{
+				found.add(npc);
+			}
+		}
+		found.sort((a, b) -> Double.compare(player.calculateDistance2D(a), player.calculateDistance2D(b)));
+		return found.size() > limit ? new ArrayList<>(found.subList(0, limit)) : found;
+	}
+	
+	/**
+	 * Nearest NPC within range matching the filter (merchants, GM shop, crafters, gatekeepers). The core's visible-object search
+	 * covers only the 3x3 world regions around the bot (~2000-4000 units), so a miss falls back to a scan of all world objects.
+	 */
+	public static Npc findNpc(Player player, int range, Predicate<Npc> filter)
+	{
+		final Npc near = World.getNearestVisibleObjectInRange(player, Npc.class, range, n -> !isPrivateNpc(n) && filter.test(n));
+		if (near != null)
+		{
+			return near;
+		}
+		Npc best = null;
+		double bestDistance = range;
+		for (WorldObject o : World.getVisibleObjects())
+		{
+			if ((o instanceof Npc npc) && (npc.getInstanceId() == player.getInstanceId()) && npc.isSpawned())
+			{
+				final double d = player.calculateDistance2D(npc);
+				if ((d <= bestDistance) && !isPrivateNpc(npc) && filter.test(npc))
+				{
+					bestDistance = d;
+					best = npc;
+				}
+			}
+		}
+		return best;
+	}
+}

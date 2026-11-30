@@ -1,0 +1,2942 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * Core 18.11c, stage 5 (user quiz 18.11): clan raids on raid bosses - choosing a boss by the squad's levels (the raid curse at +8),
+ * a full party (tank, Destroyers, mages, Bishops), resurrection scrolls bought before, full buffs, the fight by roles (the tank holds
+ * and takes the boss back at once, healers heal, the Destroyer below his thresholds, the boss's healers and nurses first), quick
+ * resurrections, mana potions of the Bishops, the loot into the clan warehouse, reputation.
+ * Core 18.11d (user quiz 18.11 #2): the grade gate (RB 40+ C, 52+ B, 62+ A - full set and jewels, healers one grade lower), several
+ * squads in a real command channel, help (clanless bots, allies, friends of other clans, live players) for an equal share of the drop
+ * by lot, the minor epics with all clans together (truce in the fight, the drop without protection, a brawl for it), war enemies who
+ * come to spoil a raid (healers, aggro, a theft at the end, an attack after the kill), tactics of the bosses (the datapack scripts of
+ * the minor epics, the skills of every boss). Body file: raid bosses, skills, items, parties, command channels.
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.l2jmobius.commons.threads.ThreadPool;
+import org.l2jmobius.gameserver.entity.Location;
+import org.l2jmobius.gameserver.entity.World;
+import org.l2jmobius.gameserver.entity.actor.Attackable;
+import org.l2jmobius.gameserver.entity.actor.Creature;
+import org.l2jmobius.gameserver.entity.actor.Npc;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.enums.npc.RaidBossStatus;
+import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
+import org.l2jmobius.gameserver.entity.actor.instance.GrandBoss;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
+import org.l2jmobius.gameserver.entity.actor.instance.RaidBoss;
+import org.l2jmobius.gameserver.entity.clan.Clan;
+import org.l2jmobius.gameserver.entity.groups.CommandChannel;
+import org.l2jmobius.gameserver.entity.groups.Party;
+import org.l2jmobius.gameserver.entity.item.enums.BodyPart;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
+import org.l2jmobius.gameserver.entity.itemcontainer.Inventory;
+import org.l2jmobius.gameserver.handler.IItemHandler;
+import org.l2jmobius.gameserver.handler.ItemHandler;
+import org.l2jmobius.gameserver.managers.GrandBossManager;
+import org.l2jmobius.gameserver.managers.RaidBossSpawnManager;
+import org.l2jmobius.gameserver.mechanics.effects.EffectType;
+import org.l2jmobius.gameserver.mechanics.skill.BuffInfo;
+import org.l2jmobius.gameserver.mechanics.skill.Skill;
+import org.l2jmobius.gameserver.mechanics.skill.targets.TargetType;
+import org.l2jmobius.gameserver.network.enums.ChatType;
+import org.l2jmobius.gameserver.taskmanagers.GameTimeTaskManager;
+
+/**
+ * A clan raid (ARCHITECTURE 18zc / 18zd): CALL (the chief, members answer by character; helpers asked when roles are missing) - GATHER
+ * (out of their parties, 2 resurrection scrolls, the clan hall's buffs and teleport, to the rally point) - BUFF (one party per squad,
+ * the command channel of the squads) - FIGHT (roles every tick, tactics of the boss) - LOOT (the drop picked up, 1 min) - SHARE (the
+ * lot of an equal share when helpers came) - END (reputation, merits, the loot into the clan warehouse). A wipe (60 % dead), war
+ * enemies twice as many, or 25 min - retreat.
+ */
+final class AiRaid
+{
+	static final String RAIDS = "raids:";
+	static final int RES_SCROLL = 737;
+	static final int STRATEGY_GUIDE = 8871;
+	static final int CLAN_IMPERIUM = 391;
+	static final int[] MINOR_EPICS =
+	{
+		29001,
+		29006,
+		29014,
+		29022
+	};
+	private static final int QUEEN_ANT = 29001;
+	private static final int CORE = 29006;
+	private static final int ORFEN = 29014;
+	private static final int ZAKEN = 29022;
+	/** Healers / nurses of a boss - killed first (the datapack scripts: Nurse Ant, Riba Iren, Susceptor). */
+	private static final Set<Integer> KILL_FIRST = Set.of(29003, 29018, 29011);
+	/** Orfen's nest - she flees there below 50 % HP and comes back at 95 % (ai/bosses/Orfen). */
+	private static final Location ORFEN_NEST = new Location(43728, 17220, -4342);
+	/** Clan quests 508 / 509 emulated for a bot clan: boss -> {min rep, max rep, clan level}; x5 (user 18.11). */
+	private static final Map<Integer, int[]> QUEST_BOSSES = Map.ofEntries(Map.entry(25252, new int[]
+	{
+		65,
+		100,
+		5
+	}), Map.entry(25140, new int[]
+	{
+		40,
+		75,
+		5
+	}), Map.entry(25255, new int[]
+	{
+		30,
+		65,
+		5
+	}), Map.entry(25245, new int[]
+	{
+		105,
+		140,
+		5
+	}), Map.entry(25051, new int[]
+	{
+		40,
+		75,
+		5
+	}), Map.entry(25524, new int[]
+	{
+		60,
+		95,
+		5
+	}), Map.entry(25290, new int[]
+	{
+		180,
+		215,
+		6
+	}), Map.entry(25293, new int[]
+	{
+		430,
+		465,
+		6
+	}), Map.entry(25523, new int[]
+	{
+		380,
+		415,
+		6
+	}), Map.entry(25322, new int[]
+	{
+		220,
+		255,
+		6
+	}), Map.entry(25514, new int[]
+	{
+		130,
+		165,
+		6
+	}));
+	/**
+	 * User 18.11 #2 "the minor epics and 10-15 special bosses by the guides": what the chief tells the squad before the fight. The four
+	 * minor epics by their datapack scripts (this server's real mechanics), the quest bosses by their skills (datapack npcs).
+	 */
+	private static final Map<Integer, String> TACTICS = Map.ofEntries( //
+		Map.entry(QUEEN_ANT, "Королева: няньки лечат её каждую секунду и встают через 10 с - двое ДД всё время режут нянь, остальные на Королеву; танк держит её в гнезде."), //
+		Map.entry(CORE, "Кор: каждую минуту лезут Рыцари Смерти, Призраки и Суцепторы - Суцепторов сразу, рыцарей с хилов снимаем, Кор не ходит."), //
+		Map.entry(ORFEN, "Орфен: кто бьёт её с 300-1000, того тянет и парализует - маги и лучники стоят вплотную; ниже половины она бежит в гнездо и лечится - сразу за ней; Рибу Ирен первой."), //
+		Map.entry(ZAKEN, "Закен: только днём - ночью он лечится и прыгает; на 75/50/25 % телепортируется - все к нему; кого раскидает по кораблю - бегом назад."), //
+		Map.entry(25252, "Фемида: паралич и слабость - хилы снимают паралич с танка, магия ветром издалека."), //
+		Map.entry(25140, "Гекатон: Твистер по площади - маги и хилы врозь, паралич снимать."), //
+		Map.entry(25255, "Тифон: снимает бафы - бафферы сразу перебафывают; Смертельный удар по танку - хилить заранее."), //
+		Map.entry(25245, "Глаки: яд, кровь и Аура огня - лечим яд и кровь, дальние стоят дальше."), //
+		Map.entry(25051, "Рахха: огненный удар и тьма - хилы держат дальних."), //
+		Map.entry(25524, "Огненный Гигант: огненный удар по площади - не толпиться."), //
+		Map.entry(25290, "Даймон: сон, сжигание маны, высасывает HP - Бишопам зелья раньше, бить без остановки."), //
+		Map.entry(25293, "Хестия: сон, замедление, Аура огня - будить спящих хилом, дальние врозь."), //
+		Map.entry(25523, "Чумной Голем: снимает бафы и бьёт Смертельным ударом - перебафывать, танку хил с запасом."), //
+		Map.entry(25322, "Фальстон: держит на месте и бьёт тьмой - снимать захват с танка."), //
+		Map.entry(25514, "Королева Шиид: захват - снимать захват, танк на месте."));
+	private static final int REP_MULT = 5;
+	private static final long RAID_GAP_MS = 150 * 60_000L;
+	private static final long WINDOW_MS = 6 * 3_600_000L;
+	private static final long GATHER_MS = 20 * 60_000L;
+	private static final long BUFF_MS = 150_000;
+	private static final long FIGHT_MS = 25 * 60_000L;
+	private static final long LOOT_MS = 60_000;
+	private static final long SHARE_MS = 120_000;
+	private static final long BRAWL_MS = 180_000;
+	private static final long LIVE_ANSWER_MS = 4 * 60_000L;
+	private static final long EPIC_GAP_MS = 3 * 3_600_000L;
+	private static final int MIN_PARTY = 7;
+	private static final int MAX_PARTY = 9;
+	private static final int CURSE_GAP = 8;
+	private static final int SEE_STRIKE = 3000;
+	private static final Random RND = new Random();
+
+	enum Phase
+	{
+		GATHER,
+		BUFF,
+		FIGHT,
+		LOOT,
+		SHARE
+	}
+
+	enum Role
+	{
+		TANK,
+		HEALER,
+		DESTROYER,
+		DD,
+		BUFFER
+	}
+
+	/** Why someone is in the raid (user 18.11 #2: helpers get an equal share of the drop by lot). */
+	enum Help
+	{
+		CLAN,
+		ALLY,
+		FRIEND,
+		CLANLESS,
+		LIVE
+	}
+
+	/** What war enemies do at a raid (user 18.11 #2: "every time differently"). */
+	enum Tactic
+	{
+		HEALERS("бьём их хилов и бафферов"),
+		AGGRO("сбиваем им агро владыки"),
+		STEAL("ждём конца и забираем владыку себе"),
+		AFTER("ждём, пока убьют, и бьём ослабших за дроп");
+
+		final String words;
+
+		Tactic(String words)
+		{
+			this.words = words;
+		}
+	}
+
+	static final class Squad
+	{
+		final Map<String, Role> roles = new LinkedHashMap<>();
+		String leader = "";
+	}
+
+	record Transfer(String from, String to, int objectId, String item)
+	{
+	}
+
+	static final class Raid
+	{
+		final int clanId;
+		final int bossId;
+		final String bossName;
+		final int bossLevel;
+		final int x;
+		final int y;
+		final int z;
+		final String caller;
+		final boolean playerLed;
+		final int epicId;
+		final List<Squad> squads = new ArrayList<>();
+		/** Every bot in the raid (clan and helpers) -> its role. */
+		final Map<String, Role> roles = new LinkedHashMap<>();
+		final Map<String, Help> help = new LinkedHashMap<>();
+		/** Live helpers who said "иду" (user 18.11 #2). */
+		final Set<String> live = new LinkedHashSet<>();
+		final Map<String, Map<Integer, Integer>> before = new HashMap<>();
+		final Set<String> grieved = new LinkedHashSet<>();
+		final Set<Integer> strikeRolled = new LinkedHashSet<>();
+		final List<Transfer> transfers = new ArrayList<>();
+		Phase phase = Phase.GATHER;
+		long phaseAt = System.currentTimeMillis();
+		String partyLeader = "";
+		long tankEngaged;
+		boolean ccDone;
+		boolean brawl;
+		boolean called;
+		String note = "";
+
+		Raid(int clanId, Npc boss, int x, int y, int z, String caller, boolean playerLed, int epicId)
+		{
+			this.clanId = clanId;
+			this.bossId = boss.getId();
+			this.bossName = boss.getName();
+			this.bossLevel = boss.getLevel();
+			this.x = x;
+			this.y = y;
+			this.z = z;
+			this.caller = caller;
+			this.playerLed = playerLed;
+			this.epicId = epicId;
+		}
+
+		boolean helped()
+		{
+			return !live.isEmpty() || help.values().stream().anyMatch(h -> h != Help.CLAN);
+		}
+
+		Squad squadOf(String name)
+		{
+			for (Squad q : squads)
+			{
+				if (q.roles.containsKey(name))
+				{
+					return q;
+				}
+			}
+			return squads.isEmpty() ? null : squads.get(0);
+		}
+	}
+
+	/** War enemies on their way to spoil a raid (user 18.11 #2). */
+	static final class Strike
+	{
+		final int clanId;
+		final int targetClanId;
+		final int bossId;
+		final Tactic tactic;
+		final Set<String> members = new LinkedHashSet<>();
+		final long created = System.currentTimeMillis();
+		final int sx;
+		final int sy;
+		final int sz;
+		boolean struck;
+		long aggroUntil;
+
+		Strike(int clanId, int targetClanId, int bossId, Tactic tactic, int sx, int sy, int sz)
+		{
+			this.clanId = clanId;
+			this.targetClanId = targetClanId;
+			this.bossId = bossId;
+			this.tactic = tactic;
+			this.sx = sx;
+			this.sy = sy;
+			this.sz = sz;
+		}
+	}
+
+	/** A minor epic for all clans (user 18.11 #2): the strongest calls, the others decide; truce in the fight, then a brawl for the drop. */
+	static final class Epic
+	{
+		final int bossId;
+		final String bossName;
+		final int callerClanId;
+		final long startAt;
+		final int x;
+		final int y;
+		final int z;
+		final Set<Integer> clans = new LinkedHashSet<>();
+		boolean raised;
+		boolean fighting;
+		long brawlUntil;
+		CommandChannel cc;
+
+		Epic(Npc boss, int callerClanId, long startAt, int[] point)
+		{
+			this.bossId = boss.getId();
+			this.bossName = boss.getName();
+			this.callerClanId = callerClanId;
+			this.startAt = startAt;
+			this.x = point[0];
+			this.y = point[1];
+			this.z = point[2];
+		}
+	}
+
+	/** Traits of a boss from its skills (user 18.11 #2 "by the datapack"): what the healers, buffers and casters do about it. */
+	record BossInfo(boolean cancel, boolean reflect, boolean shield, boolean drain, boolean mpDrain, boolean disable, boolean poison, boolean aoe, boolean burst)
+	{
+	}
+
+	private static final Map<Integer, Raid> RAIDS_OF = new ConcurrentHashMap<>();
+	private static final Map<String, Integer> MEMBER = new ConcurrentHashMap<>();
+	private static final Map<String, List<Integer>> LOOT = new ConcurrentHashMap<>();
+	private static final Map<String, AiErrand> PREP = new ConcurrentHashMap<>();
+	private static final Map<Integer, Strike> STRIKES = new ConcurrentHashMap<>();
+	private static final Map<String, Integer> STRIKER = new ConcurrentHashMap<>();
+	private static final Map<Integer, Epic> EPICS = new ConcurrentHashMap<>();
+	private static final Map<Integer, Long> EPIC_LAST = new ConcurrentHashMap<>();
+	private static final Map<String, Integer> LIVE_OFFERS = new ConcurrentHashMap<>();
+	private static final Map<String, Long> LIVE_ASKED = new ConcurrentHashMap<>();
+	private static final Map<Integer, BossInfo> INFO = new ConcurrentHashMap<>();
+	private static final Map<String, Long> NURSE_DUTY = new ConcurrentHashMap<>();
+	private static long _last;
+
+	private AiRaid()
+	{
+	}
+
+	static boolean isBishop(Player p)
+	{
+		return (p != null) && ((p.getPlayerClass() == PlayerClass.BISHOP) || (p.getPlayerClass() == PlayerClass.CARDINAL));
+	}
+
+	private static boolean isDestroyer(Player p)
+	{
+		return (p.getPlayerClass() == PlayerClass.DESTROYER) || (p.getPlayerClass() == PlayerClass.TITAN);
+	}
+
+	private static boolean isEpic(int npcId)
+	{
+		for (int id : MINOR_EPICS)
+		{
+			if (id == npcId)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** In a raid or in a strike on someone's raid. */
+	static boolean busy(AiBot bot)
+	{
+		final String k = bot.getName().toLowerCase();
+		return MEMBER.containsKey(k) || STRIKER.containsKey(k);
+	}
+
+	/**
+	 * Core 26.11c (user quiz 26.11 "свои"): the pause before the boss is pulled (BUFF) and the boss does not reflect damage - a Destroyer
+	 * of the raid asks to be drained under the limits now (AiLimits).
+	 */
+	static boolean limitsTime(AiBot bot)
+	{
+		final Raid r = raidOf(bot);
+		if ((r == null) || (r.phase != Phase.BUFF))
+		{
+			return false;
+		}
+		final Npc boss = boss(r.bossId);
+		return (boss != null) && !boss.isDead() && !info(boss).reflect();
+	}
+
+	private static Raid raidOf(AiBot bot)
+	{
+		final Integer id = MEMBER.get(bot.getName().toLowerCase());
+		return id == null ? null : RAIDS_OF.get(id);
+	}
+
+	private static Raid raidOfPlayer(Player p)
+	{
+		if (p == null)
+		{
+			return null;
+		}
+		final Integer id = MEMBER.get(p.getName().toLowerCase());
+		if (id != null)
+		{
+			return RAIDS_OF.get(id);
+		}
+		for (Raid r : RAIDS_OF.values())
+		{
+			if (r.live.contains(p.getName()))
+			{
+				return r;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * User 18.11 #2: no fighting between the clans of one minor epic until it dies (the truce); the brawl for the drop after it.
+	 * @return {@code true} if {@code a} must not attack {@code b} now
+	 */
+	static boolean truce(Player a, Player b)
+	{
+		final Raid ra = raidOfPlayer(a);
+		final Raid rb = raidOfPlayer(b);
+		if ((ra == null) || (rb == null) || (ra.epicId == 0) || (ra.epicId != rb.epicId))
+		{
+			return false;
+		}
+		final Epic e = EPICS.get(ra.epicId);
+		return (e != null) && (e.brawlUntil == 0);
+	}
+
+	// ---------------------------------------------------------------- the grade gate (user 18.11 #2)
+
+	private static final int[] SET_SLOTS =
+	{
+		Inventory.PAPERDOLL_RHAND,
+		Inventory.PAPERDOLL_CHEST,
+		Inventory.PAPERDOLL_LEGS,
+		Inventory.PAPERDOLL_HEAD,
+		Inventory.PAPERDOLL_GLOVES,
+		Inventory.PAPERDOLL_FEET,
+		Inventory.PAPERDOLL_NECK,
+		Inventory.PAPERDOLL_LEAR,
+		Inventory.PAPERDOLL_REAR,
+		Inventory.PAPERDOLL_LFINGER,
+		Inventory.PAPERDOLL_RFINGER
+	};
+
+	/**
+	 * The grade of the whole outfit - the lowest of the weapon, every armor piece and every jewel (user 18.11 #2: "full set + jewels").
+	 * @return 0 (no grade) .. 5 (S), -1 if a slot is empty
+	 */
+	static int outfitGrade(Player p)
+	{
+		int min = 9;
+		final Item chest = p.getInventory().getPaperdollItem(Inventory.PAPERDOLL_CHEST);
+		final boolean full = (chest != null) && (chest.getTemplate().getBodyPart() == BodyPart.FULL_ARMOR);
+		for (int slot : SET_SLOTS)
+		{
+			if ((slot == Inventory.PAPERDOLL_LEGS) && full)
+			{
+				continue;
+			}
+			final Item i = p.getInventory().getPaperdollItem(slot);
+			if (i == null)
+			{
+				return -1;
+			}
+			min = Math.min(min, i.getTemplate().getCrystalType().ordinal());
+		}
+		return min == 9 ? -1 : min;
+	}
+
+	/** RB 40+ wants C, 52+ B, 62+ A (user 18.11 #2). */
+	static int neededGrade(int bossLevel)
+	{
+		return bossLevel >= 62 ? 4 : bossLevel >= 52 ? 3 : bossLevel >= 40 ? 2 : 0;
+	}
+
+	/** The tank and the damage need the grade, healers and buffers one grade lower (user 18.11 #2). */
+	private static boolean gradeOk(Player p, Role role, int bossLevel)
+	{
+		final int need = neededGrade(bossLevel) - (((role == Role.HEALER) || (role == Role.BUFFER)) ? 1 : 0);
+		return (need <= 0) || (outfitGrade(p) >= need);
+	}
+
+	private static String gradeName(int g)
+	{
+		return switch (g)
+		{
+			case 1 -> "D";
+			case 2 -> "C";
+			case 3 -> "B";
+			case 4 -> "A";
+			case 5 -> "S";
+			default -> "без грейда";
+		};
+	}
+
+	// ---------------------------------------------------------------- bosses
+
+	/** Living raid bosses and the minor epics (Queen Ant, Core, Orfen, Zaken - level 80 by setup 10). */
+	private static List<Npc> bosses(boolean epics)
+	{
+		final List<Npc> list = new ArrayList<>();
+		for (Map.Entry<Integer, RaidBoss> e : RaidBossSpawnManager.getInstance().getBosses().entrySet())
+		{
+			final RaidBoss b = e.getValue();
+			if ((b != null) && !b.isDead() && (b.getRaidStatus() == RaidBossStatus.ALIVE))
+			{
+				list.add(b);
+			}
+		}
+		if (epics)
+		{
+			for (int id : MINOR_EPICS)
+			{
+				final GrandBoss g = GrandBossManager.getInstance().getBoss(id);
+				if ((g != null) && !g.isDead() && g.isSpawned())
+				{
+					list.add(g);
+				}
+			}
+		}
+		return list;
+	}
+
+	/** Zaken by day only (ai/bosses/Zaken: at night he regenerates and teleports after his targets). @param inMinutes the fight starts in */
+	private static boolean zakenDay(int inMinutes)
+	{
+		final int hour = (GameTimeTaskManager.getInstance().getGameHour() + (inMinutes / 10)) % 24; // A game hour is 10 real minutes.
+		return (hour >= 6) && (hour <= 18);
+	}
+
+	/** The level groups of the willing (user 18.11): every window of 8 levels down from a member's level, no window inside another. */
+	static List<List<AiBot>> levelGroups(List<AiBot> willing)
+	{
+		final List<AiBot> sorted = new ArrayList<>(willing);
+		sorted.sort(Comparator.comparingInt((AiBot b) -> b.getPlayer().getLevel()).reversed());
+		final List<List<AiBot>> groups = new ArrayList<>();
+		for (AiBot anchor : sorted)
+		{
+			final int topLevel = anchor.getPlayer().getLevel();
+			final List<AiBot> g = new ArrayList<>();
+			for (AiBot b : sorted)
+			{
+				final int l = b.getPlayer().getLevel();
+				if ((l <= topLevel) && (l >= (topLevel - CURSE_GAP)))
+				{
+					g.add(b);
+				}
+			}
+			if ((g.size() >= 3) && groups.stream().noneMatch(o -> o.containsAll(g)))
+			{
+				groups.add(g);
+			}
+		}
+		return groups;
+	}
+
+	private static int top(List<AiBot> g)
+	{
+		return g.stream().mapToInt(b -> b.getPlayer().getLevel()).max().orElse(0);
+	}
+
+	/** Candidate bosses for the squad by level (user 18.11: not above the average, the strongest within the raid curse), best first. */
+	private static List<Npc> candidates(List<Player> squad, int clanLevel)
+	{
+		int max = 0;
+		double sum = 0;
+		for (Player p : squad)
+		{
+			max = Math.max(max, p.getLevel());
+			sum += p.getLevel();
+		}
+		final double avg = sum / Math.max(1, squad.size());
+		final Map<Npc, Double> scored = new HashMap<>();
+		for (Npc b : bosses(false))
+		{
+			if ((b.getLevel() > (avg + 1)) || (b.getLevel() < (max - CURSE_GAP)) || (b.getLevel() < (avg - 7)) || targeted(b.getId()))
+			{
+				continue;
+			}
+			double score = Math.abs(b.getLevel() - (avg - 3));
+			final int[] q = QUEST_BOSSES.get(b.getId());
+			if ((q != null) && (clanLevel >= q[2]))
+			{
+				score -= 5;
+			}
+			if (b.isInCombat())
+			{
+				score += 6; // Someone is on it already.
+			}
+			scored.put(b, score);
+		}
+		final List<Npc> list = new ArrayList<>(scored.keySet());
+		list.sort(Comparator.comparingDouble(scored::get));
+		return list;
+	}
+
+	private static boolean targeted(int bossId)
+	{
+		return RAIDS_OF.values().stream().anyMatch(r -> r.bossId == bossId);
+	}
+
+	private static Role role(Player p)
+	{
+		if (AiGroup.isTank(p))
+		{
+			return Role.TANK;
+		}
+		if (AiGroup.isHealer(p))
+		{
+			return Role.HEALER;
+		}
+		if (isDestroyer(p))
+		{
+			return Role.DESTROYER;
+		}
+		if (AiGroup.isBuffer(p))
+		{
+			return Role.BUFFER;
+		}
+		return Role.DD;
+	}
+
+	private static boolean fits(Player p, Role role, int bossLevel)
+	{
+		return (p.getLevel() <= (bossLevel + CURSE_GAP)) && (p.getLevel() >= (bossLevel - 10)) && gradeOk(p, role, bossLevel);
+	}
+
+	/** A full party (user 18.11): a tank, a healer (2 Bishops better), a buffer, damage; 7-9; every member through the grade gate. */
+	private static Map<String, Role> compose(List<AiBot> pool, int bossLevel)
+	{
+		final Map<String, Role> picked = new LinkedHashMap<>();
+		final Map<Role, Integer> need = new LinkedHashMap<>();
+		need.put(Role.TANK, 1);
+		need.put(Role.HEALER, 2);
+		need.put(Role.BUFFER, 2);
+		need.put(Role.DESTROYER, 2);
+		need.put(Role.DD, 4);
+		pool.sort(Comparator.comparingInt((AiBot b) -> b.getPlayer().getLevel()).reversed());
+		for (Map.Entry<Role, Integer> n : need.entrySet())
+		{
+			for (AiBot b : pool)
+			{
+				if ((picked.size() >= MAX_PARTY) || (picked.values().stream().filter(r -> r == n.getKey()).count() >= n.getValue()))
+				{
+					break;
+				}
+				final Player p = b.getPlayer();
+				if (!picked.containsKey(b.getName()) && (role(p) == n.getKey()) && fits(p, n.getKey(), bossLevel))
+				{
+					picked.put(b.getName(), n.getKey());
+				}
+			}
+		}
+		for (AiBot b : pool)
+		{
+			final Player p = b.getPlayer();
+			final Role r = role(p) == Role.DESTROYER ? Role.DESTROYER : role(p) == Role.HEALER ? Role.HEALER : Role.DD;
+			if ((picked.size() < MAX_PARTY) && !picked.containsKey(b.getName()) && fits(p, r, bossLevel))
+			{
+				picked.put(b.getName(), r);
+			}
+		}
+		final boolean ok = picked.containsValue(Role.TANK) && picked.containsValue(Role.HEALER) && (picked.size() >= MIN_PARTY);
+		return ok ? picked : Map.of();
+	}
+
+	/** User 18.11 #2 "by the boss's strength": 1 squad, 2 above the squad's average, 3-4 on a minor epic. */
+	private static int packs(Npc boss, double avg)
+	{
+		if (isEpic(boss.getId()))
+		{
+			return 4;
+		}
+		return boss.getLevel() > avg ? 2 : 1;
+	}
+
+	private static boolean free(AiBot b)
+	{
+		final Player p = b.getPlayer();
+		return (p != null) && b.isSpawned() && !p.isDead() && !busy(b) && !AiSiege.busy(b) && !AiClanDuty.busy(b) && !b.getCombat().isFighting() && (p.getKarma() == 0);
+	}
+
+	// ---------------------------------------------------------------- tick
+
+	static void tick(long now)
+	{
+		if ((now - _last) < 30_000)
+		{
+			return;
+		}
+		_last = now;
+		for (Raid r : new ArrayList<>(RAIDS_OF.values()))
+		{
+			try
+			{
+				phaseTick(r, now);
+			}
+			catch (Exception e)
+			{
+				java.util.logging.Logger.getLogger(AiRaid.class.getName()).warning("AiRaid: phase of " + r.bossName + " failed: " + e);
+			}
+		}
+		strikeTick(now);
+		epicTick(now);
+		LIVE_OFFERS.entrySet().removeIf(e -> !RAIDS_OF.containsKey(e.getValue()));
+		LIVE_ASKED.entrySet().removeIf(e -> (now - e.getValue()) > 3_600_000L);
+		for (AiClan.State s : AiClan.states())
+		{
+			final Clan clan = s.clan();
+			if ((clan == null) || RAIDS_OF.containsKey(s.id) || !AiClan.botLed(clan) || inEpic(s.id))
+			{
+				continue;
+			}
+			final long last = s.num("raidAt", 0);
+			if ((now - last) < RAID_GAP_MS)
+			{
+				continue;
+			}
+			final long windowStart = s.num("raidWindow", 0);
+			if ((now - windowStart) > WINDOW_MS)
+			{
+				s.set("raidWindow", now);
+				s.set("raidCount", 0);
+			}
+			if (s.num("raidCount", 0) >= 2)
+			{
+				continue; // User 18.11: 1-2 raids an evening.
+			}
+			final AiBot lb = AiClan.bot(AiClanCore.leaderName(clan));
+			final double urge = lb == null ? 0.3 : 0.2 + (lb.getPersona().traits().aggression() * 0.3) + (clan.getLevel() >= 5 ? 0.2 : 0);
+			if (RND.nextDouble() > urge)
+			{
+				s.set("raidAt", now - RAID_GAP_MS + 1_800_000L); // Not now - look again in 30 min.
+				continue;
+			}
+			if (!call(s, clan, lb, null, "", null))
+			{
+				s.set("raidAt", now - RAID_GAP_MS + 1_800_000L); // No boss / no squad now - look again in 30 min.
+			}
+		}
+	}
+
+	private static boolean inEpic(int clanId)
+	{
+		return EPICS.values().stream().anyMatch(e -> e.clans.contains(clanId));
+	}
+
+	// ---------------------------------------------------------------- the call
+
+	/** Free clan members who answer the chief by character. */
+	private static List<AiBot> willing(AiClan.State s, Clan clan, Player liveCaller)
+	{
+		final List<AiBot> list = new ArrayList<>();
+		for (AiBot b : AiClan.bots(clan))
+		{
+			if (!free(b))
+			{
+				continue;
+			}
+			final AiPersona.Traits t = b.getPersona().traits();
+			final double will = 0.25 + (t.sociability() * 0.35) + (t.bravery() * 0.3) + (s.merit(b.getName()) / 300.0) + (liveCaller != null ? b.getPersona().affinity(liveCaller.getName()) / 300.0 : 0);
+			if (will >= 0.45)
+			{
+				list.add(b);
+			}
+		}
+		return list;
+	}
+
+	/**
+	 * Helpers (user 18.11 #2): allies, friends and kin of the clan's members in clans not at war with it, clanless bots - each answers by
+	 * character (the share of the drop, friendship, the ally's duty).
+	 */
+	private static Map<AiBot, Help> helpers(Clan clan, List<AiBot> clanBots)
+	{
+		final Map<AiBot, Help> map = new LinkedHashMap<>();
+		final Set<Integer> allies = new LinkedHashSet<>();
+		if (clan.getAllyId() > 0)
+		{
+			for (Clan c : AiClanCore.allies(clan))
+			{
+				if (c.getId() != clan.getId())
+				{
+					allies.add(c.getId());
+				}
+			}
+		}
+		for (AiBot b : AiBotManager.getInstance().getBots())
+		{
+			if (!free(b))
+			{
+				continue;
+			}
+			final Player p = b.getPlayer();
+			final AiPersona.Traits t = b.getPersona().traits();
+			if (p.getClanId() == clan.getId())
+			{
+				continue;
+			}
+			if (allies.contains(p.getClanId()))
+			{
+				if ((0.5 + (t.sociability() * 0.2) + (t.honor() * 0.2)) >= 0.55)
+				{
+					map.put(b, Help.ALLY);
+				}
+				continue;
+			}
+			final Clan other = p.getClan();
+			if (other == null)
+			{
+				if ((0.2 + (t.sociability() * 0.25) + (t.greed() * 0.3) + (t.bravery() * 0.2)) >= 0.5)
+				{
+					map.put(b, Help.CLANLESS);
+				}
+				continue;
+			}
+			if (AiClanCore.mutualWar(clan, other) || clan.isAtWarWith(other.getId()))
+			{
+				continue;
+			}
+			int bond = 0;
+			for (AiBot m : clanBots)
+			{
+				bond = Math.max(bond, Math.max(b.getPersona().affinity(m.getName()), AiClan.isKin(b.getPersona(), m.getName()) ? 80 : 0));
+			}
+			if ((bond >= 40) && ((0.25 + (bond / 200.0) + (t.sociability() * 0.25) + (t.greed() * 0.15)) >= 0.55))
+			{
+				map.put(b, Help.FRIEND);
+			}
+		}
+		return map;
+	}
+
+	/** The squads of a raid for this boss, helpers added only when the clan alone lacks roles. */
+	private static boolean plan(Raid r, Npc boss, List<AiBot> willing, Clan clan, boolean allowHelp)
+	{
+		double sum = 0;
+		for (AiBot b : willing)
+		{
+			sum += b.getPlayer().getLevel();
+		}
+		final int wanted = packs(boss, willing.isEmpty() ? boss.getLevel() : sum / willing.size());
+		final List<AiBot> rest = new ArrayList<>(willing);
+		while (r.squads.size() < wanted)
+		{
+			final Map<String, Role> sq = compose(rest, boss.getLevel());
+			if (sq.isEmpty())
+			{
+				break;
+			}
+			addSquad(r, sq, Map.of());
+			rest.removeIf(b -> sq.containsKey(b.getName()));
+		}
+		if (allowHelp && (r.squads.size() < Math.min(wanted, 2)))
+		{
+			final Map<AiBot, Help> helpers = helpers(clan, willing);
+			if (!helpers.isEmpty())
+			{
+				final List<AiBot> mixed = new ArrayList<>(rest);
+				mixed.addAll(helpers.keySet());
+				final Map<String, Role> sq = compose(mixed, boss.getLevel());
+				if (!sq.isEmpty())
+				{
+					final Map<String, Help> kinds = new HashMap<>();
+					for (Map.Entry<AiBot, Help> h : helpers.entrySet())
+					{
+						kinds.put(h.getKey().getName(), h.getValue());
+					}
+					addSquad(r, sq, kinds);
+				}
+			}
+		}
+		return !r.squads.isEmpty();
+	}
+
+	private static void addSquad(Raid r, Map<String, Role> sq, Map<String, Help> kinds)
+	{
+		final Squad q = new Squad();
+		q.roles.putAll(sq);
+		r.squads.add(q);
+		r.roles.putAll(sq);
+		for (String n : sq.keySet())
+		{
+			r.help.put(n, kinds.getOrDefault(n, Help.CLAN));
+		}
+	}
+
+	/** The chief calls a raid: free members, a boss, the squads (and helpers); members answer by character. */
+	private static boolean call(AiClan.State s, Clan clan, AiBot chief, Player liveCaller, String wish, Epic epic)
+	{
+		final List<AiBot> willing = willing(s, clan, liveCaller);
+		if (willing.size() < 3)
+		{
+			return false;
+		}
+		if ((epic == null) && wish.isEmpty())
+		{
+			// User 18.11: a clan with a wide spread of levels raids by level groups (spread <= 8), one group a raid, taking turns.
+			final List<List<AiBot>> groups = levelGroups(willing);
+			final int last = (int) s.num("raidGroupTop", 0);
+			groups.sort(Comparator.comparingInt((List<AiBot> g) -> Math.abs(top(g) - last) <= 2 ? 1 : 0).thenComparing(Comparator.comparingInt((List<AiBot> g) -> g.size()).reversed()));
+			for (List<AiBot> g : groups)
+			{
+				final List<Player> squad = new ArrayList<>();
+				for (AiBot b : g)
+				{
+					squad.add(b.getPlayer());
+				}
+				for (Npc boss : candidates(squad, clan.getLevel()))
+				{
+					final int[] point = rally(boss);
+					final Raid r = new Raid(clan.getId(), boss, point[0], point[1], point[2], chief == null ? (liveCaller == null ? "" : liveCaller.getName()) : chief.getName(), liveCaller != null, 0);
+					if (plan(r, boss, new ArrayList<>(g), clan, true))
+					{
+						s.set("raidGroupTop", top(g));
+						start(r, s, clan, chief, boss);
+						return true;
+					}
+				}
+			}
+			if (chief != null)
+			{
+				final List<Npc> any = new ArrayList<>();
+				for (List<AiBot> g : groups)
+				{
+					final List<Player> squad = new ArrayList<>();
+					g.forEach(b -> squad.add(b.getPlayer()));
+					any.addAll(candidates(squad, clan.getLevel()));
+				}
+				final int need = any.isEmpty() ? 0 : neededGrade(any.get(0).getLevel());
+				AiClanTalk.event(s, clan, chief, "Ты хотел собрать клан на владыку, но ни в одной группе по уровню не хватает людей нужных ролей (танк, целитель, урон) или грейда" + (need > 0 ? " (нужен полный " + gradeName(need) + " с бижутерией)" : "") + ", и помощи не нашлось. Пожалуйся клану.", "Хотел вести вас на владыку, но нет танка, хила или грейда" + (need > 0 ? " (" + gradeName(need) + ")" : "") + ". В другой раз.");
+			}
+			return false;
+		}
+		final List<Npc> options = new ArrayList<>();
+		if (epic != null)
+		{
+			final GrandBoss g = GrandBossManager.getInstance().getBoss(epic.bossId);
+			if ((g != null) && !g.isDead())
+			{
+				options.add(g);
+			}
+		}
+		else if (!wish.isEmpty())
+		{
+			for (Npc b : bosses(false))
+			{
+				if (b.getName().toLowerCase().contains(wish.toLowerCase()))
+				{
+					options.add(b);
+					break;
+				}
+			}
+		}
+		for (Npc boss : options)
+		{
+			final int[] point = epic != null ? new int[]
+			{
+				epic.x,
+				epic.y,
+				epic.z
+			} : rally(boss);
+			final Raid r = new Raid(clan.getId(), boss, point[0], point[1], point[2], chief == null ? (liveCaller == null ? "" : liveCaller.getName()) : chief.getName(), liveCaller != null, epic == null ? 0 : epic.bossId);
+			if (!plan(r, boss, new ArrayList<>(willing), clan, true))
+			{
+				continue;
+			}
+			start(r, s, clan, chief, boss);
+			return true;
+		}
+		if ((chief != null) && (epic == null))
+		{
+			final int need = options.isEmpty() ? 0 : neededGrade(options.get(0).getLevel());
+			AiClanTalk.event(s, clan, chief, "Ты хотел собрать клан на владыку, но не хватает людей нужных ролей (танк, целитель, урон) или грейда" + (need > 0 ? " (нужен полный " + gradeName(need) + " с бижутерией)" : "") + ", и помощи не нашлось. Пожалуйся клану.", "Хотел вести вас на владыку, но нет танка, хила или грейда" + (need > 0 ? " (" + gradeName(need) + ")" : "") + ". В другой раз.");
+		}
+		return false;
+	}
+
+	private static void start(Raid r, AiClan.State s, Clan clan, AiBot chief, Npc boss)
+	{
+		RAIDS_OF.put(clan.getId(), r);
+		s.set("raidAt", System.currentTimeMillis());
+		s.set("raidCount", s.num("raidCount", 0) + 1);
+		r.note = tacticNote(boss);
+		for (String n : r.roles.keySet())
+		{
+			MEMBER.put(n.toLowerCase(), clan.getId());
+			final AiBot b = AiClan.bot(n) != null ? AiClan.bot(n) : AiBotManager.getInstance().getBot(n);
+			if (b != null)
+			{
+				r.before.put(n, bag(b.getPlayer()));
+				b.setHunting(false);
+				final Help h = r.help.get(n);
+				b.event("raid", (h == Help.CLAN ? "клан идёт" : "помогаю клану " + clan.getName() + " (" + helpWord(h) + ")") + " на владыку " + boss.getName() + " (" + boss.getLevel() + "), моя роль: " + r.roles.get(n) + (r.squads.size() > 1 ? ", пачка " + (r.squads.indexOf(r.squadOf(n)) + 1) : ""));
+				if (b.getPlayer().isInParty())
+				{
+					b.getGroup().leave("зовут на рейд", false);
+				}
+			}
+		}
+		final List<String> helpers = new ArrayList<>();
+		for (Map.Entry<String, Help> e : r.help.entrySet())
+		{
+			if (e.getValue() != Help.CLAN)
+			{
+				helpers.add(e.getKey() + " (" + helpWord(e.getValue()) + ")");
+			}
+		}
+		s.log("рейд на " + boss.getName() + " (" + boss.getLevel() + "): " + r.squads.size() + " пачк" + (r.squads.size() == 1 ? "а" : "и") + ", " + r.roles.size() + " человек" + (helpers.isEmpty() ? "" : ", помогают: " + String.join(", ", helpers)) + (r.epicId > 0 ? " - эпик всеми кланами" : ""));
+		final AiBot speaker = chief != null ? chief : AiClanTalk.officerBot(s, clan);
+		if (speaker != null)
+		{
+			final String who = String.join(", ", r.roles.keySet());
+			AiClanTalk.event(s, clan, speaker, "Ты собираешь клан на владыку " + boss.getName() + " (" + boss.getLevel() + " ур.)" + (r.squads.size() > 1 ? ", " + r.squads.size() + " пачками" : "") + ". Идут: " + who + ". Скажи сбор: свитки воскрешения с собой, полные благословения. Тактика: " + r.note, "Сбор на " + boss.getName() + "! Идут: " + who + ". Свитки воскрешения с собой. " + r.note);
+			askHelpLines(r, speaker, clan, boss);
+		}
+		askLive(r, speaker, clan, boss);
+		AiChronicle.note(r.caller.isEmpty() ? clan.getName() : r.caller, "клан " + clan.getName() + " собрался на владыку " + boss.getName(), 1);
+	}
+
+	private static String helpWord(Help h)
+	{
+		return switch (h)
+		{
+			case ALLY -> "союзник";
+			case FRIEND -> "друг";
+			case CLANLESS -> "без клана";
+			case LIVE -> "живой игрок";
+			default -> "клан";
+		};
+	}
+
+	/** Lines of the helpers' call (user 18.11 #2): the shout for the clanless, the alliance chat, a whisper to friends. */
+	private static void askHelpLines(Raid r, AiBot chief, Clan clan, Npc boss)
+	{
+		final Set<Help> kinds = new LinkedHashSet<>(r.help.values());
+		final String what = boss.getName() + " (" + boss.getLevel() + ")";
+		if (kinds.contains(Help.CLANLESS))
+		{
+			AiSocial.shout(chief.getPlayer(), "Клан " + clan.getName() + " идёт на " + what + ", берём помощь без клана - доля дропа поровну, по жребию.");
+		}
+		if (kinds.contains(Help.ALLY))
+		{
+			AiSocial.say(chief.getPlayer(), ChatType.ALLIANCE, "Союзники, нужна помощь на " + what + ". Дроп делим поровну.");
+		}
+		for (Map.Entry<String, Help> e : r.help.entrySet())
+		{
+			if (e.getValue() == Help.FRIEND)
+			{
+				final AiBot f = AiBotManager.getInstance().getBot(e.getKey());
+				if (f != null)
+				{
+					AiSocial.whisper(chief.getPlayer(), f.getPlayer(), "Поможешь нам с " + what + "? Доля дропа твоя, как у всех.");
+					AiSocial.whisper(f.getPlayer(), chief.getPlayer(), AiClanTalk.pick(new String[]
+					{
+						"иду, жди",
+						"для друзей - всегда",
+						"давай, буду"
+					}));
+				}
+			}
+		}
+	}
+
+	/** User 18.11 #2: live players of a fitting level are asked too - a whisper, "иду" back within 4 minutes. */
+	private static void askLive(Raid r, AiBot chief, Clan clan, Npc boss)
+	{
+		if (chief == null)
+		{
+			return;
+		}
+		int free = 0;
+		for (Squad q : r.squads)
+		{
+			free += MAX_PARTY - q.roles.size();
+		}
+		if (free <= 0)
+		{
+			return;
+		}
+		final long now = System.currentTimeMillis();
+		int asked = 0;
+		for (Player p : World.getPlayers())
+		{
+			if ((asked >= 3) || AiBotManager.getInstance().isBot(p) || p.isGM() || (p.getLevel() > (boss.getLevel() + CURSE_GAP)) || (p.getLevel() < (boss.getLevel() - 10)) || LIVE_OFFERS.containsKey(p.getName().toLowerCase()) || ((now - LIVE_ASKED.getOrDefault(p.getName().toLowerCase(), 0L)) < 3_600_000L))
+			{
+				continue;
+			}
+			final Clan pc = p.getClan();
+			if ((pc != null) && (pc.getId() != clan.getId()) && AiClanCore.mutualWar(clan, pc))
+			{
+				continue;
+			}
+			if ((RND.nextDouble() > (0.4 + (chief.getPersona().traits().sociability() * 0.5))) && ((pc == null) || (pc.getId() != clan.getId())))
+			{
+				continue;
+			}
+			LIVE_OFFERS.put(p.getName().toLowerCase(), clan.getId());
+			LIVE_ASKED.put(p.getName().toLowerCase(), now);
+			asked++;
+			final boolean mate = (pc != null) && (pc.getId() == clan.getId());
+			AiSocial.whisper(chief.getPlayer(), p, (mate ? "Клан идёт" : "Клан " + clan.getName() + " идёт") + " на " + boss.getName() + " (" + boss.getLevel() + " ур.), есть место в пачке. Доля дропа поровну, по жребию. Напиши «иду», если с нами.");
+		}
+	}
+
+	/** A live player's whisper to the bot who asked him (AiBotManager): "иду" - he is in. @return {@code true} if handled */
+	static boolean onWhisper(AiBot bot, Player sender, String text)
+	{
+		final Integer clanId = LIVE_OFFERS.get(sender.getName().toLowerCase());
+		if (clanId == null)
+		{
+			return false;
+		}
+		final String t = text.toLowerCase().trim();
+		final boolean yes = t.matches("^(иду|иду!|го|да|давай|согласен|согласна|я с вами|с вами|ок|ok|yes|ид[уём]+.*|беру|в деле).*");
+		final boolean no = t.matches("^(нет|не могу|не пойду|no|занят|позже).*");
+		if (!yes && !no)
+		{
+			return false;
+		}
+		LIVE_OFFERS.remove(sender.getName().toLowerCase());
+		final Raid r = RAIDS_OF.get(clanId);
+		if ((r == null) || (r.phase.ordinal() > Phase.BUFF.ordinal()))
+		{
+			AiSocial.whisper(bot.getPlayer(), sender, "уже поздно - отряд ушёл");
+			return true;
+		}
+		if (no)
+		{
+			AiSocial.whisper(bot.getPlayer(), sender, "понял, в другой раз");
+			return true;
+		}
+		r.live.add(sender.getName());
+		r.help.put(sender.getName(), Help.LIVE);
+		AiSocial.whisper(bot.getPlayer(), sender, "отлично! Сбор у " + r.bossName + " - место " + r.x + ", " + r.y + ". Приглашу в пати там. Доля дропа поровну.");
+		final AiClan.State s = AiClan.state(clanId);
+		if (s != null)
+		{
+			s.log(sender.getName() + " (живой игрок) идёт с нами на " + r.bossName);
+		}
+		return true;
+	}
+
+	/** "все на рб [имя]" of a live leader / officer: the bots of his clan come with him (he leads the party). */
+	static void playerCall(AiClan.State s, Clan clan, Player caller, String wish)
+	{
+		if (RAIDS_OF.containsKey(clan.getId()))
+		{
+			AiClanCore.tell(caller, "Клан уже в рейде.");
+			return;
+		}
+		if (!call(s, clan, null, caller, wish, null))
+		{
+			AiClanCore.tell(caller, "Не собрать отряд: нужен танк, целитель и 7+ человек нужного уровня и грейда (РБ 40+ - полный C с бижутерией, 52+ - B, 62+ - A), или подходящего владыки нет.");
+		}
+	}
+
+	/** A rally point 1200 before the boss. */
+	private static int[] rally(Npc boss)
+	{
+		final double a = RND.nextDouble() * Math.PI * 2;
+		return new int[]
+		{
+			boss.getX() + (int) (Math.cos(a) * 1200),
+			boss.getY() + (int) (Math.sin(a) * 1200),
+			boss.getZ()
+		};
+	}
+
+	private static Map<Integer, Integer> bag(Player p)
+	{
+		final Map<Integer, Integer> m = new HashMap<>();
+		for (Item i : p.getInventory().getItems())
+		{
+			m.merge(i.getObjectId(), i.getCount(), Integer::sum);
+		}
+		return m;
+	}
+
+	private static Npc boss(int bossId)
+	{
+		final GrandBoss g = GrandBossManager.getInstance().getBoss(bossId);
+		if (g != null)
+		{
+			return g;
+		}
+		return RaidBossSpawnManager.getInstance().getBosses().get(bossId);
+	}
+
+	private static AiBot anyBot(String name)
+	{
+		final AiBot b = AiClan.bot(name);
+		return b != null ? b : AiBotManager.getInstance().getBot(name);
+	}
+
+	// ---------------------------------------------------------------- phases
+
+	private static void phaseTick(Raid r, long now)
+	{
+		final AiClan.State s = AiClan.state(r.clanId);
+		final Clan clan = AiClanCore.clan(r.clanId);
+		if ((s == null) || (clan == null))
+		{
+			end(r, false, "клан исчез");
+			return;
+		}
+		final Npc boss = boss(r.bossId);
+		final List<AiBot> members = members(r);
+		switch (r.phase)
+		{
+			case GATHER ->
+			{
+				if ((boss == null) || boss.isDead())
+				{
+					end(r, false, boss == null ? "владыки нет" : "владыку убили до нас");
+					return;
+				}
+				final long here = members.stream().filter(b -> b.getPlayer().calculateDistance2D(new Location(r.x, r.y, r.z)) < 700).count();
+				final Epic e = r.epicId > 0 ? EPICS.get(r.epicId) : null;
+				final boolean time = e != null ? now >= e.startAt : ((here >= Math.max(MIN_PARTY, (members.size() * 0.75))) || ((now - r.phaseAt) > GATHER_MS));
+				if (time || ((e != null) && ((now - r.phaseAt) > (GATHER_MS + 600_000))))
+				{
+					if (here < Math.min(MIN_PARTY, members.size()))
+					{
+						end(r, false, "не собрались вовремя (" + here + " из " + members.size() + ")");
+						return;
+					}
+					party(r, members);
+					r.phase = Phase.BUFF;
+					r.phaseAt = now;
+				}
+			}
+			case BUFF ->
+			{
+				if ((boss == null) || boss.isDead())
+				{
+					end(r, false, "владыку убили до нас");
+					return;
+				}
+				commandChannel(r);
+				final Epic e = r.epicId > 0 ? EPICS.get(r.epicId) : null;
+				if (((now - r.phaseAt) > BUFF_MS) && ((e == null) || (e.callerClanId == r.clanId) || e.fighting || !RAIDS_OF.containsKey(e.callerClanId)))
+				{
+					r.phase = Phase.FIGHT;
+					r.phaseAt = now;
+					if (e != null)
+					{
+						e.fighting = true;
+					}
+					final AiBot leader = anyBot(r.partyLeader);
+					if (leader != null)
+					{
+						AiSocial.say(leader.getPlayer(), r.ccDone ? ChatType.PARTYROOM_ALL : ChatType.PARTY, "Танк, тяни " + r.bossName + ". Остальные - после танка. " + r.note);
+					}
+				}
+			}
+			case FIGHT ->
+			{
+				if ((boss == null) || boss.isDead())
+				{
+					if (r.phase == Phase.FIGHT)
+					{
+						end(r, false, "владыку убил кто-то другой");
+					}
+					return;
+				}
+				final long dead = members.stream().filter(b -> b.getPlayer().isDead()).count();
+				if ((dead >= Math.ceil(members.size() * 0.6)) || ((now - r.phaseAt) > FIGHT_MS))
+				{
+					end(r, false, dead > 0 ? "отряд разбит (" + dead + " погибли)" : "не одолели за 25 минут");
+					return;
+				}
+				if (r.epicId == 0)
+				{
+					interference(r, s, boss);
+					if (defend(r, s, clan, members))
+					{
+						return;
+					}
+				}
+			}
+			case LOOT ->
+			{
+				if ((now - r.phaseAt) > (r.brawl ? BRAWL_MS : LOOT_MS))
+				{
+					share(r, clan);
+				}
+			}
+			case SHARE ->
+			{
+				r.transfers.removeIf(t -> anyBot(t.from()) == null);
+				if (r.transfers.isEmpty() || ((now - r.phaseAt) > SHARE_MS))
+				{
+					end(r, true, "владыка мёртв");
+				}
+			}
+		}
+	}
+
+	/** Every bot of the raid (clan and helpers). */
+	private static List<AiBot> members(Raid r)
+	{
+		final List<AiBot> list = new ArrayList<>();
+		for (String n : r.roles.keySet())
+		{
+			final AiBot b = anyBot(n);
+			if ((b != null) && (b.getPlayer() != null) && b.isSpawned())
+			{
+				list.add(b);
+			}
+		}
+		return list;
+	}
+
+	/** One party per squad: the caller (or the tank) heads it, the others join; live helpers into the first squad with room. */
+	private static void party(Raid r, List<AiBot> members)
+	{
+		boolean first = true;
+		for (Squad q : r.squads)
+		{
+			AiBot head = null;
+			if (first && r.playerLed)
+			{
+				q.leader = r.caller; // The live caller invites the bots himself (they accept, AiBotManager.onPartyInvite).
+				first = false;
+				if (r.partyLeader.isEmpty())
+				{
+					r.partyLeader = r.caller;
+				}
+				continue;
+			}
+			first = false;
+			final AiBot callerBot = anyBot(r.caller);
+			if ((callerBot != null) && q.roles.containsKey(callerBot.getName()))
+			{
+				head = callerBot;
+			}
+			if (head == null)
+			{
+				head = members.stream().filter(b -> q.roles.get(b.getName()) == Role.TANK).findFirst().orElse(members.stream().filter(b -> q.roles.containsKey(b.getName())).findFirst().orElse(null));
+			}
+			if (head == null)
+			{
+				continue;
+			}
+			q.leader = head.getName();
+			if (r.partyLeader.isEmpty())
+			{
+				r.partyLeader = head.getName();
+			}
+			for (AiBot b : members)
+			{
+				if ((b != head) && q.roles.containsKey(b.getName()))
+				{
+					AiSocial.invite(head.getPlayer(), b.getPlayer());
+				}
+			}
+		}
+		for (String name : r.live)
+		{
+			final Player p = World.getPlayer(name);
+			if (p == null)
+			{
+				continue;
+			}
+			for (Squad q : r.squads)
+			{
+				final AiBot head = anyBot(q.leader);
+				if ((head != null) && (q.roles.size() < MAX_PARTY) && (head.getPlayer().calculateDistance3D(p) < 1500))
+				{
+					AiSocial.invite(head.getPlayer(), p);
+					break;
+				}
+			}
+		}
+	}
+
+	/**
+	 * User 18.11 #2 "a real command channel": the squad head with Clan Imperium or a Strategy Guide (the bot shop) creates it, the other
+	 * squads' parties join; on an epic the caller's channel takes every clan's squads.
+	 */
+	private static void commandChannel(Raid r)
+	{
+		final Epic e = r.epicId > 0 ? EPICS.get(r.epicId) : null;
+		if (r.ccDone || ((r.squads.size() < 2) && (e == null)))
+		{
+			return;
+		}
+		CommandChannel cc = (e != null) && (e.callerClanId != r.clanId) ? e.cc : null;
+		if ((cc == null) && ((e == null) || (e.callerClanId == r.clanId)))
+		{
+			for (Squad q : r.squads)
+			{
+				final AiBot head = anyBot(q.leader);
+				final Player p = head == null ? null : head.getPlayer();
+				if ((p != null) && (p.getParty() != null) && (p.getParty().getLeader() == p) && !p.getParty().isInCommandChannel() && ((p.getSkillLevel(CLAN_IMPERIUM) > 0) || (p.getInventory().getItemByItemId(STRATEGY_GUIDE) != null)))
+				{
+					cc = new CommandChannel(p);
+					r.partyLeader = p.getName();
+					if (e != null)
+					{
+						e.cc = cc;
+					}
+					break;
+				}
+			}
+		}
+		if (cc == null)
+		{
+			if ((System.currentTimeMillis() - r.phaseAt) > 60_000)
+			{
+				r.ccDone = true; // No Clan Imperium and no Strategy Guide - the squads fight side by side.
+				final AiClan.State s = AiClan.state(r.clanId);
+				if (s != null)
+				{
+					s.log("без командного канала на " + r.bossName + ": ни Clan Imperium, ни Strategy Guide");
+				}
+			}
+			return;
+		}
+		boolean all = true;
+		for (Squad q : r.squads)
+		{
+			final AiBot head = anyBot(q.leader);
+			final Party party = head == null ? null : head.getPlayer().getParty();
+			if (party == null)
+			{
+				all = false;
+				continue;
+			}
+			if (!party.isInCommandChannel())
+			{
+				cc.addParty(party);
+			}
+		}
+		r.ccDone = all;
+	}
+
+	// ---------------------------------------------------------------- war enemies at a raid (user 18.11 #2)
+
+	/** Another clan on our boss (user 18.11: a reason for war). */
+	private static void interference(Raid r, AiClan.State s, Npc boss)
+	{
+		if (!(boss instanceof Attackable a))
+		{
+			return;
+		}
+		for (Creature c : a.getAggroList().keySet())
+		{
+			final Player p = c == null ? null : c.asPlayer();
+			if ((p != null) && (p.getClanId() > 0) && (p.getClanId() != r.clanId) && !r.help.containsKey(p.getName()) && ((p.getAllyId() <= 0) || (p.getAllyId() != AiClanCore.clan(r.clanId).getAllyId())) && r.grieved.add(Integer.toString(p.getClanId())))
+			{
+				AiClanWar.grievance(s, p.getClanId(), 12, "клан " + p.getClan().getName() + " полез на нашего владыку " + r.bossName);
+			}
+		}
+	}
+
+	/** War enemies near the raid (bots or live): the call for help once; twice as many - retreat (user 18.11 #2). @return ended */
+	private static boolean defend(Raid r, AiClan.State s, Clan clan, List<AiBot> members)
+	{
+		final Npc boss = boss(r.bossId);
+		if (boss == null)
+		{
+			return false;
+		}
+		int enemies = 0;
+		Player one = null;
+		for (Player o : World.getVisibleObjectsInRange(boss, Player.class, 1800))
+		{
+			final Clan oc = o.getClan();
+			if (!o.isDead() && (oc != null) && AiClanCore.mutualWar(clan, oc))
+			{
+				enemies++;
+				one = o;
+			}
+		}
+		if (one == null)
+		{
+			return false;
+		}
+		final long alive = members.stream().filter(b -> !b.getPlayer().isDead()).count();
+		if (!r.called)
+		{
+			r.called = true;
+			final AiBot chief = anyBot(r.partyLeader);
+			if (chief != null)
+			{
+				AiClanRecruit.callClan(chief, one, "варовцы мешают нам бить " + r.bossName);
+				if (clan.getAllyId() > 0)
+				{
+					AiSocial.say(chief.getPlayer(), ChatType.ALLIANCE, "Союзники, на нас у " + r.bossName + " напали " + one.getClan().getName() + "! Нужна помощь!");
+				}
+				AiClanTalk.event(s, clan, chief, "Во время боя с владыкой " + r.bossName + " на отряд напал клан " + one.getClan().getName() + " (вар). Позови своих, коротко и зло.", one.getClan().getName() + " лезут к нам на " + r.bossName + "! Кто рядом - сюда!");
+			}
+			s.log("на рейд " + r.bossName + " напали варовцы " + one.getClan().getName() + " (" + enemies + ")");
+		}
+		if (enemies >= (alive * 2))
+		{
+			end(r, false, "варовцы " + one.getClan().getName() + " задавили числом (" + enemies + " против " + alive + ")");
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Enemies of a mutual war learn of a raid (user 18.11 #2: they saw it themselves, or the town talked of the gathering) and come in
+	 * about one raid of four (more often with a cruel or warlike chief) - each time with another plan.
+	 */
+	private static void strikeTick(long now)
+	{
+		for (Strike st : new ArrayList<>(STRIKES.values()))
+		{
+			final Raid r = RAIDS_OF.get(st.targetClanId);
+			st.members.removeIf(n ->
+			{
+				final AiBot b = AiClan.bot(n);
+				return (b == null) || !b.isSpawned();
+			});
+			if ((st.members.size() < 2) || ((now - st.created) > (35 * 60_000L)) || ((r == null) && ((now - st.created) > 90_000)) || ((r != null) && (r.bossId != st.bossId)))
+			{
+				endStrike(st, r == null ? "рейд врага кончился" : "отряд разошёлся");
+			}
+		}
+		for (Raid r : RAIDS_OF.values())
+		{
+			if ((r.epicId > 0) || (r.phase.ordinal() > Phase.FIGHT.ordinal()))
+			{
+				continue;
+			}
+			final Clan clan = AiClanCore.clan(r.clanId);
+			final Npc boss = boss(r.bossId);
+			if ((clan == null) || (boss == null))
+			{
+				continue;
+			}
+			for (int enemyId : AiClanCore.wars(clan))
+			{
+				final Clan enemy = AiClanCore.clan(enemyId);
+				if ((enemy == null) || !AiClanCore.mutualWar(clan, enemy) || !AiClan.botLed(enemy) || STRIKES.containsKey(enemyId) || RAIDS_OF.containsKey(enemyId) || r.strikeRolled.contains(enemyId))
+				{
+					continue;
+				}
+				boolean seen = false;
+				for (AiBot b : AiClan.bots(enemy))
+				{
+					if (b.isSpawned() && ((b.getPlayer().calculateDistance2D(boss) < SEE_STRIKE) || (b.getPlayer().calculateDistance2D(new Location(r.x, r.y, r.z)) < SEE_STRIKE)))
+					{
+						seen = true;
+						break;
+					}
+				}
+				final boolean rumor = (r.phase == Phase.GATHER) && (RND.nextDouble() < 0.35);
+				if (!seen && !rumor)
+				{
+					if (r.phase != Phase.GATHER)
+					{
+						r.strikeRolled.add(enemyId);
+					}
+					continue;
+				}
+				r.strikeRolled.add(enemyId);
+				final AiClan.State es = AiClan.state(enemyId);
+				final double base = 0.25 * (es == null ? 1 : es.style == AiClan.Style.CRUEL || es.style == AiClan.Style.WAR ? 1.4 : es.style == AiClan.Style.KIND || es.style == AiClan.Style.HONOR ? 0.7 : 1);
+				if (RND.nextDouble() > base)
+				{
+					continue;
+				}
+				strike(r, clan, enemy, es, boss, seen);
+			}
+		}
+	}
+
+	private static void strike(Raid r, Clan victim, Clan enemy, AiClan.State es, Npc boss, boolean seen)
+	{
+		final List<AiBot> pool = new ArrayList<>();
+		for (AiBot b : AiClan.bots(enemy))
+		{
+			final Player p = b.getPlayer();
+			if (free(b) && (p.getLevel() >= (boss.getLevel() - 10)) && (p.getLevel() <= (boss.getLevel() + CURSE_GAP)))
+			{
+				pool.add(b);
+			}
+		}
+		if (pool.size() < 3)
+		{
+			return;
+		}
+		pool.sort(Comparator.comparingDouble((AiBot b) -> b.getPersona().traits().bravery() + (b.getPersona().traits().aggression() * 0.5)).reversed());
+		final int n = Math.min(pool.size(), Math.max(3, (r.roles.size() / 2) + RND.nextInt(4)));
+		final boolean cruel = (es != null) && ((es.style == AiClan.Style.CRUEL) || (es.style == AiClan.Style.WAR));
+		final double roll = RND.nextDouble();
+		final Tactic tactic = roll < (cruel ? 0.25 : 0.3) ? Tactic.HEALERS : roll < (cruel ? 0.45 : 0.5) ? Tactic.AGGRO : roll < (cruel ? 0.65 : 0.62) ? Tactic.STEAL : Tactic.AFTER;
+		final double a = RND.nextDouble() * Math.PI * 2;
+		final Strike st = new Strike(enemy.getId(), victim.getId(), r.bossId, tactic, boss.getX() + (int) (Math.cos(a) * 1500), boss.getY() + (int) (Math.sin(a) * 1500), boss.getZ());
+		for (int i = 0; i < n; i++)
+		{
+			final AiBot b = pool.get(i);
+			st.members.add(b.getName());
+			STRIKER.put(b.getName().toLowerCase(), enemy.getId());
+			b.setHunting(false);
+			AiClanDuty.end(b, "вылазка на рейд врага");
+			if (b.getPlayer().isInParty())
+			{
+				b.getGroup().leave("вылазка клана", false);
+			}
+			b.event("clan", "вылазка на рейд " + victim.getName() + " у " + r.bossName + ": " + tactic.words);
+		}
+		STRIKES.put(enemy.getId(), st);
+		if (es != null)
+		{
+			es.log("вылазка на рейд " + victim.getName() + " у " + r.bossName + " (" + n + "): " + tactic.words + (seen ? " - заметили их" : " - слухи из города"));
+			final AiBot chief = AiClan.bot(AiClanCore.leaderName(enemy)) != null ? AiClan.bot(AiClanCore.leaderName(enemy)) : AiClanTalk.officerBot(es, enemy);
+			if (chief != null)
+			{
+				AiClanTalk.event(es, enemy, chief, "Ваши враги по вару, клан " + victim.getName() + ", пошли на владыку " + r.bossName + (seen ? " - ваши их видели" : " - в городе болтают о их сборе") + ". Ты ведёшь вылазку (" + String.join(", ", st.members) + "): " + tactic.words + ". Скажи клану.", victim.getName() + " пошли на " + r.bossName + ". Идём: " + String.join(", ", st.members) + " - " + tactic.words + ".");
+			}
+		}
+	}
+
+	private static void endStrike(Strike st, String why)
+	{
+		STRIKES.remove(st.clanId);
+		for (String n : st.members)
+		{
+			STRIKER.remove(n.toLowerCase());
+			final AiBot b = AiClan.bot(n);
+			if (b != null)
+			{
+				b.event("clan", "вылазка окончена: " + why);
+			}
+		}
+	}
+
+	/** A striker's tick (user 18.11 #2 "every time differently"). @return {@code true} while the strike drives it */
+	private static boolean strikeTick(AiBot bot, Player me)
+	{
+		final Integer cid = STRIKER.get(bot.getName().toLowerCase());
+		final Strike st = cid == null ? null : STRIKES.get(cid);
+		if (st == null)
+		{
+			STRIKER.remove(bot.getName().toLowerCase());
+			return false;
+		}
+		if (me.isDead())
+		{
+			return true;
+		}
+		final Raid r = RAIDS_OF.get(st.targetClanId);
+		final Npc boss = boss(st.bossId);
+		if (bot.getCombat().isFighting())
+		{
+			return true;
+		}
+		final int t = AiClanDuty.travel(bot, me, st.sx, st.sy, st.sz, 400, "вылазка к " + (r == null ? "владыке" : r.bossName));
+		if (t < 0)
+		{
+			STRIKER.remove(bot.getName().toLowerCase());
+			return false;
+		}
+		if ((t == 0) && (me.calculateDistance2D(new Location(st.sx, st.sy, st.sz)) > 2500))
+		{
+			return true;
+		}
+		final boolean bossAlive = (boss != null) && !boss.isDead();
+		final double hp = bossAlive ? boss.getCurrentHpPercent() : 0;
+		final boolean fight = (r != null) && (r.phase == Phase.FIGHT);
+		boolean go = false;
+		switch (st.tactic)
+		{
+			case HEALERS, AGGRO -> go = fight;
+			case STEAL -> go = fight && (hp < 25);
+			case AFTER -> go = (r != null) && (r.phase.ordinal() >= Phase.LOOT.ordinal());
+		}
+		if (!go)
+		{
+			return true;
+		}
+		if (!st.struck)
+		{
+			st.struck = true;
+			st.aggroUntil = System.currentTimeMillis() + 60_000;
+			AiSocial.sayNear(me, AiClanTalk.pick(new String[]
+			{
+				"Вар есть вар! Ваш владыка - наш!",
+				"Сюрприз, " + AiClanCore.clan(st.targetClanId).getName() + "!",
+				"Бей их хилов!"
+			}));
+		}
+		// STEAL: the boss itself once the raid is broken (its damage counts only within range - those gone to town lose the drop).
+		if ((st.tactic == Tactic.STEAL) && bossAlive && ((r == null) || raidBroken(r)))
+		{
+			bot.getCombat().engage(boss, "вылазка: добивает владыку " + boss.getName() + " врагов");
+			return true;
+		}
+		if ((st.tactic == Tactic.AGGRO) && bossAlive && (System.currentTimeMillis() < st.aggroUntil))
+		{
+			bot.getCombat().engage(boss, "вылазка: сбивает агро владыки врагов");
+			return true;
+		}
+		if ((r != null) && (r.phase.ordinal() >= Phase.LOOT.ordinal()) && pickLoot(bot, me, 900))
+		{
+			return true;
+		}
+		final Player target = raidTarget(me, r, st.tactic != Tactic.AFTER);
+		if (target != null)
+		{
+			bot.getCombat().engage(target, "вылазка на рейд врага: бьёт " + target.getName());
+		}
+		return true;
+	}
+
+	private static boolean raidBroken(Raid r)
+	{
+		final List<AiBot> m = members(r);
+		final long alive = m.stream().filter(b -> !b.getPlayer().isDead() && (b.getPlayer().calculateDistance3D(boss(r.bossId)) < 1500)).count();
+		return alive < Math.max(2, m.size() * 0.3);
+	}
+
+	/** A raid member to strike: healers and buffers first. */
+	private static Player raidTarget(Player me, Raid r, boolean healersFirst)
+	{
+		if (r == null)
+		{
+			return null;
+		}
+		Player best = null;
+		double bd = Double.MAX_VALUE;
+		for (Map.Entry<String, Role> e : r.roles.entrySet())
+		{
+			final AiBot b = anyBot(e.getKey());
+			final Player p = b == null ? null : b.getPlayer();
+			if ((p == null) || p.isDead() || (p.calculateDistance3D(me) > 2000))
+			{
+				continue;
+			}
+			final double d = p.calculateDistance3D(me) - (healersFirst && ((e.getValue() == Role.HEALER) || (e.getValue() == Role.BUFFER)) ? 1500 : 0);
+			if (d < bd)
+			{
+				bd = d;
+				best = p;
+			}
+		}
+		return best;
+	}
+
+	// ---------------------------------------------------------------- the minor epics for all clans (user 18.11 #2)
+
+	/** Power of a clan for the call (members, levels, reputation). */
+	private static double epicPower(Clan clan, int bossLevel)
+	{
+		double p = 0;
+		for (AiBot b : AiClan.bots(clan))
+		{
+			final Player pl = b.getPlayer();
+			if ((pl != null) && (pl.getLevel() >= (bossLevel - 10)) && (pl.getLevel() <= (bossLevel + CURSE_GAP)))
+			{
+				p += pl.getLevel() + (outfitGrade(pl) * 5);
+			}
+		}
+		return p + (clan.getReputationScore() / 100.0);
+	}
+
+	private static void epicTick(long now)
+	{
+		for (Epic e : new ArrayList<>(EPICS.values()))
+		{
+			final Npc boss = boss(e.bossId);
+			if ((e.brawlUntil > 0) && (now > e.brawlUntil))
+			{
+				EPICS.remove(e.bossId);
+				continue;
+			}
+			if ((e.brawlUntil == 0) && ((boss == null) || boss.isDead() || ((now - e.startAt) > (90 * 60_000L))))
+			{
+				EPICS.remove(e.bossId);
+				continue;
+			}
+			if (!e.raised && (now >= (e.startAt - GATHER_MS)))
+			{
+				e.raised = true;
+				for (int cid : new ArrayList<>(e.clans))
+				{
+					final AiClan.State s = AiClan.state(cid);
+					final Clan clan = AiClanCore.clan(cid);
+					if ((s == null) || (clan == null) || RAIDS_OF.containsKey(cid))
+					{
+						e.clans.remove(cid);
+						continue;
+					}
+					if (!call(s, clan, AiClan.bot(AiClanCore.leaderName(clan)), null, "", e))
+					{
+						e.clans.remove(cid);
+						s.log("не собрали отряд на " + e.bossName + " (грейд или роли)");
+					}
+				}
+				if (e.clans.isEmpty())
+				{
+					EPICS.remove(e.bossId);
+				}
+			}
+		}
+		for (int id : MINOR_EPICS)
+		{
+			if (EPICS.containsKey(id) || ((now - EPIC_LAST.getOrDefault(id, 0L)) < EPIC_GAP_MS))
+			{
+				continue;
+			}
+			final GrandBoss g = GrandBossManager.getInstance().getBoss(id);
+			if ((g == null) || g.isDead() || !g.isSpawned() || g.isInCombat())
+			{
+				continue;
+			}
+			final int delay = 30 + RND.nextInt(31);
+			if ((id == ZAKEN) && !zakenDay(delay))
+			{
+				continue;
+			}
+			// The strongest bot clan with enough fit members calls (user 18.11 #2).
+			Clan caller = null;
+			double best = 0;
+			for (AiClan.State s : AiClan.states())
+			{
+				final Clan c = s.clan();
+				if ((c == null) || !AiClan.botLed(c) || RAIDS_OF.containsKey(c.getId()) || (fitCount(c, g.getLevel()) < MIN_PARTY))
+				{
+					continue;
+				}
+				final double p = epicPower(c, g.getLevel());
+				if (p > best)
+				{
+					best = p;
+					caller = c;
+				}
+			}
+			EPIC_LAST.put(id, now - EPIC_GAP_MS + 1_800_000L); // Look again in 30 min if nobody calls.
+			if (caller == null)
+			{
+				continue;
+			}
+			final AiBot chief = AiClan.bot(AiClanCore.leaderName(caller));
+			if ((chief == null) || (RND.nextDouble() > (0.35 + (chief.getPersona().traits().bravery() * 0.4) + (chief.getPersona().traits().aggression() * 0.2))))
+			{
+				continue;
+			}
+			EPIC_LAST.put(id, now);
+			final Epic e = new Epic(g, caller.getId(), now + (delay * 60_000L), rally(g));
+			e.clans.add(caller.getId());
+			EPICS.put(id, e);
+			final String when = new java.text.SimpleDateFormat("HH:mm").format(new java.util.Date(e.startAt));
+			AiSocial.shout(chief.getPlayer(), "Клан " + caller.getName() + " зовёт все кланы на " + g.getName() + " в " + when + "! На бою перемирие, после - кто успел, тот и взял.");
+			AiClanCore.announce("Клан " + caller.getName() + " собирает все кланы на " + g.getName() + " в " + when + ". Перемирие до смерти владыки, дальше - драка за дроп.");
+			final AiClan.State cs = AiClan.state(caller.getId());
+			if (cs != null)
+			{
+				cs.log("зовём все кланы на " + g.getName() + " в " + when);
+			}
+			answerEpic(e, caller, g);
+		}
+	}
+
+	private static int fitCount(Clan clan, int bossLevel)
+	{
+		int n = 0;
+		for (AiBot b : AiClan.bots(clan))
+		{
+			final Player p = b.getPlayer();
+			if ((p != null) && free(b) && fits(p, role(p), bossLevel))
+			{
+				n++;
+			}
+		}
+		return n;
+	}
+
+	/** Leaders of the other bot clans answer the call by character (user 18.11 #2). */
+	private static void answerEpic(Epic e, Clan caller, Npc boss)
+	{
+		for (AiClan.State s : AiClan.states())
+		{
+			final Clan c = s.clan();
+			if ((c == null) || (c.getId() == caller.getId()) || !AiClan.botLed(c) || RAIDS_OF.containsKey(c.getId()) || (fitCount(c, boss.getLevel()) < MIN_PARTY))
+			{
+				continue;
+			}
+			final AiBot lb = AiClan.bot(AiClanCore.leaderName(c));
+			if (lb == null)
+			{
+				continue;
+			}
+			final AiPersona.Traits t = lb.getPersona().traits();
+			final double want = 0.1 + (t.bravery() * 0.35) + (t.greed() * 0.35) + (t.sociability() * 0.2) + (AiClanCore.mutualWar(c, caller) ? -0.05 : 0.05) + ((RND.nextDouble() - 0.5) * 0.2);
+			final String line;
+			if (want >= 0.45)
+			{
+				e.clans.add(c.getId());
+				line = AiClanTalk.pick(new String[]
+				{
+					c.getName() + " идёт на " + boss.getName() + "!",
+					"Будем. " + c.getName() + " в деле.",
+					"Идём. Но дроп - кто успел."
+				});
+				s.log("идём на " + boss.getName() + " вместе со всеми (зовёт " + caller.getName() + ")");
+				AiClanTalk.event(s, c, lb, "Клан " + caller.getName() + " зовёт все кланы на " + boss.getName() + ", на бою перемирие, после - драка за дроп. Ты решил идти. Скажи клану сбор.", "Идём на " + boss.getName() + " со всеми. На бою - перемирие, после - хватайте дроп!");
+			}
+			else
+			{
+				line = AiClanTalk.pick(new String[]
+				{
+					c.getName() + " пас.",
+					"Без нас.",
+					"Не в этот раз."
+				});
+			}
+			if (RND.nextDouble() < 0.6)
+			{
+				AiSocial.shout(lb.getPlayer(), line);
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------- the end of a raid
+
+	private static void end(Raid r, boolean won, String why)
+	{
+		RAIDS_OF.remove(r.clanId);
+		final AiClan.State s = AiClan.state(r.clanId);
+		final Clan clan = AiClanCore.clan(r.clanId);
+		final Set<String> gaveAway = new LinkedHashSet<>();
+		for (Transfer t : r.transfers)
+		{
+			gaveAway.add(t.from() + "#" + t.objectId());
+		}
+		for (String n : r.roles.keySet())
+		{
+			MEMBER.remove(n.toLowerCase());
+			PREP.remove(n.toLowerCase());
+			NURSE_DUTY.remove(n.toLowerCase());
+			final AiBot b = anyBot(n);
+			if ((b == null) || (b.getPlayer() == null))
+			{
+				continue;
+			}
+			final boolean mine = (b.getPlayer().getClanId() == r.clanId);
+			// Loot of the raid goes to the clan warehouse (user 18.11: by need, the leader and officers decide); helpers keep their lot.
+			final Map<Integer, Integer> before = r.before.getOrDefault(n, Map.of());
+			final List<Integer> loot = new ArrayList<>();
+			for (Item i : b.getPlayer().getInventory().getItems())
+			{
+				if (mine && !before.containsKey(i.getObjectId()) && !gaveAway.contains(n + "#" + i.getObjectId()) && (i.getId() != AiClanCore.ADENA) && !i.isEquipped() && !AiBrain.isFreeShot(i.getId()) && (i.getId() != RES_SCROLL) && ((AiData.getGear(i.getId()) != null) || isEgg(i.getId()) || (i.getTemplate().getReferencePrice() >= 10_000)))
+				{
+					loot.add(i.getObjectId());
+				}
+			}
+			if (!loot.isEmpty())
+			{
+				LOOT.put(n.toLowerCase(), loot);
+			}
+			if ((s != null) && won && mine)
+			{
+				AiClan.merit(s, n, 10, "рейд на " + r.bossName);
+				s.set(RAIDS + n, s.num(RAIDS + n, 0) + 1);
+			}
+			if (won && !mine)
+			{
+				b.getPersona().adjust(AiClanCore.leaderName(clan), 8, 6, "вместе убили владыку " + r.bossName);
+			}
+			b.event("raid", (won ? "убили владыку " : "рейд на владыку ") + r.bossName + (won ? "" : " не удался: " + why));
+		}
+		for (String n : r.live)
+		{
+			LIVE_OFFERS.remove(n.toLowerCase());
+		}
+		if ((s == null) || (clan == null))
+		{
+			return;
+		}
+		s.log("рейд на " + r.bossName + ": " + (won ? "победа" : "неудача — " + why));
+		final AiBot speaker = anyBot(r.partyLeader) != null ? anyBot(r.partyLeader) : AiClanTalk.officerBot(s, clan);
+		if (speaker != null)
+		{
+			AiClanTalk.event(s, clan, speaker, won ? "Ваш отряд только что одолел владыку " + r.bossName + "! Порадуйся с кланом, добычу — в склад клана." : "Рейд на владыку " + r.bossName + " не удался: " + why + ". Скажи клану по характеру.", won ? r.bossName + " повержен! Добычу — в склад клана." : "Не вышло с " + r.bossName + ": " + why + ". Отходим.");
+		}
+		if (!won)
+		{
+			for (AiBot b : members(r))
+			{
+				if (!b.getPlayer().isDead())
+				{
+					b.teleportToTown("рейд не удался - в город");
+				}
+			}
+		}
+	}
+
+	private static boolean isEgg(int itemId)
+	{
+		for (int e : AiClanCore.EGGS)
+		{
+			if (e == itemId)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * User 18.11 #2 "the share by lot": every new item of a raid with helpers goes to a participant drawn by lot (bots and live helpers
+	 * alike); the holder gives it over - "they always give by the agreement". The winner keeps it, gives it to a clanmate who needs it
+	 * more or sells it (his own character - AiClanLife / AiBazaarBot later).
+	 */
+	private static void share(Raid r, Clan clan)
+	{
+		r.phase = Phase.SHARE;
+		r.phaseAt = System.currentTimeMillis();
+		if (!r.helped())
+		{
+			return; // The clan alone - the clan warehouse (end).
+		}
+		final List<String> people = new ArrayList<>(r.roles.keySet());
+		people.addAll(r.live);
+		final List<String> lines = new ArrayList<>();
+		for (String n : r.roles.keySet())
+		{
+			final AiBot b = anyBot(n);
+			if ((b == null) || (b.getPlayer() == null))
+			{
+				continue;
+			}
+			final Map<Integer, Integer> before = r.before.getOrDefault(n, Map.of());
+			for (Item i : b.getPlayer().getInventory().getItems())
+			{
+				if (before.containsKey(i.getObjectId()) || (i.getId() == AiClanCore.ADENA) || i.isEquipped() || AiBrain.isFreeShot(i.getId()) || (i.getId() == RES_SCROLL) || ((AiData.getGear(i.getId()) == null) && !isEgg(i.getId()) && (i.getTemplate().getReferencePrice() < 10_000)))
+				{
+					continue;
+				}
+				final String winner = people.get(RND.nextInt(people.size()));
+				lines.add(i.getName() + " - " + winner);
+				if (!winner.equalsIgnoreCase(n))
+				{
+					r.transfers.add(new Transfer(n, winner, i.getObjectId(), i.getName()));
+				}
+			}
+		}
+		final AiBot speaker = anyBot(r.partyLeader);
+		if ((speaker != null) && !lines.isEmpty())
+		{
+			final ChatType ch = r.ccDone && (r.squads.size() > 1) ? ChatType.PARTYROOM_ALL : ChatType.PARTY;
+			AiSocial.say(speaker.getPlayer(), ch, "Жребий по дропу: " + String.join(", ", lines.subList(0, Math.min(6, lines.size()))) + (lines.size() > 6 ? " и ещё " + (lines.size() - 6) : "") + ".");
+			for (String n : r.live)
+			{
+				final Player p = World.getPlayer(n);
+				if (p != null)
+				{
+					AiSocial.whisper(speaker.getPlayer(), p, "по жребию тебе: " + String.join(", ", r.transfers.stream().filter(t -> t.to().equalsIgnoreCase(n)).map(Transfer::item).toList()) + ". Стой рядом - отдадим.");
+				}
+			}
+		}
+		final AiClan.State s = AiClan.state(r.clanId);
+		if ((s != null) && !lines.isEmpty())
+		{
+			s.log("жребий по дропу " + r.bossName + ": " + String.join(", ", lines));
+		}
+	}
+
+	/** A holder of a lot that is not his walks to the winner and gives it (a trade window, AiSocial.giveItem). */
+	private static boolean shareTick(AiBot bot, Player me, Raid r)
+	{
+		for (Transfer t : new ArrayList<>(r.transfers))
+		{
+			if (!t.from().equalsIgnoreCase(bot.getName()))
+			{
+				continue;
+			}
+			final Item item = me.getInventory().getItemByObjectId(t.objectId());
+			final AiBot wb = anyBot(t.to());
+			final Player winner = wb != null ? wb.getPlayer() : World.getPlayer(t.to());
+			if ((item == null) || (winner == null))
+			{
+				r.transfers.remove(t);
+				continue;
+			}
+			if (me.calculateDistance3D(winner) > 120)
+			{
+				bot.go(winner.getX(), winner.getY(), winner.getZ(), 80, "отдать " + t.item() + " " + t.to() + " по жребию");
+				return true;
+			}
+			final int got = AiSocial.giveItem(me, winner, item.getId(), item.getCount());
+			r.transfers.remove(t);
+			if (got > 0)
+			{
+				bot.event("raid", "отдал" + bot.getPersona().g("", "а") + " " + t.item() + " " + t.to() + " по жребию");
+				if ((wb != null) && (winner.getClanId() == r.clanId))
+				{
+					LOOT.computeIfAbsent(wb.getName().toLowerCase(), k -> new ArrayList<>());
+					final Item got2 = winner.getInventory().getItemByItemId(item.getId());
+					if (got2 != null)
+					{
+						LOOT.get(wb.getName().toLowerCase()).add(got2.getObjectId());
+					}
+				}
+			}
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * A raid boss died (AiBotManager.onCreatureDeath): reputation to the killer's clan (user 18.11: any boss - level x 5, x5); the raids
+	 * on it go to the loot; a minor epic's drop loses its protection (user 18.11 #2) and the brawl begins.
+	 */
+	static void onBossDeath(Npc boss, Player killer)
+	{
+		final Raid killers = raidOfPlayer(killer);
+		// The raid's clan gets the reputation even when a helper struck last (user 18.11 #2); on an epic every clan for itself.
+		final Clan clan = (killers != null) && (killers.epicId == 0) ? AiClanCore.clan(killers.clanId) : killer == null ? null : killer.getClan();
+		final Epic epic = EPICS.get(boss.getId());
+		if (epic != null)
+		{
+			epic.brawlUntil = System.currentTimeMillis() + BRAWL_MS;
+			ThreadPool.schedule(() -> unprotect(boss), 400);
+			ThreadPool.schedule(() -> unprotect(boss), 3000);
+			AiClanCore.announce(boss.getName() + " повержен! Перемирие кончилось - дроп ничей.");
+		}
+		if (clan != null)
+		{
+			int rep = boss.getLevel() * 5 * REP_MULT;
+			final int[] q = QUEST_BOSSES.get(boss.getId());
+			final boolean botClan = AiClan.botLed(clan);
+			if ((q != null) && botClan && (clan.getLevel() >= q[2]))
+			{
+				rep += (q[0] + RND.nextInt((q[1] - q[0]) + 1)) * REP_MULT; // The leader hands in the trophy (quests 508 / 509).
+			}
+			AiClanCore.addRep(clan, rep);
+			final AiClan.State s = AiClan.ensure(clan);
+			if (s != null)
+			{
+				s.log("владыка " + boss.getName() + " (" + boss.getLevel() + ") убит — клану +" + rep + " репутации");
+			}
+			AiChronicle.note(killer.getName(), "клан " + clan.getName() + " одолел владыку " + boss.getName(), boss instanceof GrandBoss ? 4 : 2);
+		}
+		for (Raid r : new ArrayList<>(RAIDS_OF.values()))
+		{
+			if (r.bossId != boss.getId())
+			{
+				continue;
+			}
+			if ((r == killers) || (r.epicId > 0) || ((clan != null) && (clan.getId() == r.clanId)))
+			{
+				r.phase = Phase.LOOT;
+				r.phaseAt = System.currentTimeMillis();
+				r.brawl = r.epicId > 0;
+				continue;
+			}
+			final Strike st = clan == null ? null : STRIKES.get(clan.getId());
+			if ((st != null) && (st.targetClanId == r.clanId))
+			{
+				// User 18.11 #2: the war enemies stole the boss.
+				AiClanWar.grievance(AiClan.state(r.clanId), clan.getId(), 15, "клан " + clan.getName() + " украл у нас владыку " + boss.getName());
+				AiSocial.shout(killer, AiClanTalk.pick(new String[]
+				{
+					boss.getName() + " наш! Спасибо, " + AiClanCore.clan(r.clanId).getName() + ", что размяли.",
+					"Владыка " + boss.getName() + " - трофей " + clan.getName() + "!"
+				}));
+				AiChronicle.note(killer.getName(), "клан " + clan.getName() + " украл владыку " + boss.getName() + " у врагов " + AiClanCore.clan(r.clanId).getName(), 3);
+				end(r, false, "варовцы " + clan.getName() + " украли владыку");
+				continue;
+			}
+			if (clan != null)
+			{
+				AiClanWar.grievance(AiClan.state(r.clanId), clan.getId(), 8, "клан " + clan.getName() + " увёл у нас владыку " + boss.getName());
+			}
+			end(r, false, "владыку убил " + (clan == null ? "кто-то другой" : "клан " + clan.getName()));
+		}
+	}
+
+	/** The drop of a minor epic without protection (user 18.11 #2): anyone may pick it up at once. */
+	private static void unprotect(Npc boss)
+	{
+		for (Item i : World.getVisibleObjectsInRange(boss, Item.class, 2500))
+		{
+			if (i.isSpawned() && (i.getDropProtection() != null))
+			{
+				i.getDropProtection().unprotect();
+			}
+		}
+	}
+
+	/** Raid loot into the clan warehouse at the next warehouse visit (AiClanLife.doWh). */
+	static void depositLoot(AiBot bot, Player me, Npc keeper, List<String> done)
+	{
+		final List<Integer> loot = LOOT.remove(bot.getName().toLowerCase());
+		if ((loot == null) || (me.getClan() == null))
+		{
+			return;
+		}
+		for (int objectId : loot)
+		{
+			final Item i = me.getInventory().getItemByObjectId(objectId);
+			if ((i != null) && !i.isEquipped() && (AiClanCore.putItem(me, i, i.getCount(), keeper) > 0))
+			{
+				done.add("сдал" + bot.getPersona().g("", "а") + " добычу рейда в склад клана: " + i.getName());
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------- the bot in a raid
+
+	/** The raid (or a strike) drives the member: preparation, the road, the fight by role, the loot. @return {@code true} while it does */
+	static boolean botTick(AiBot bot, Player me)
+	{
+		if (STRIKER.containsKey(bot.getName().toLowerCase()))
+		{
+			return strikeTick(bot, me);
+		}
+		final Raid r = raidOf(bot);
+		if (r == null)
+		{
+			return false;
+		}
+		if (me.isDead())
+		{
+			return true; // Waits for a resurrection.
+		}
+		final Role role = r.roles.getOrDefault(bot.getName(), Role.DD);
+		switch (r.phase)
+		{
+			case GATHER ->
+			{
+				if (prep(bot, me) || AiClanHall.prepare(bot, me, r.x, r.y, r.z))
+				{
+					return true;
+				}
+				final int t = AiClanDuty.travel(bot, me, r.x, r.y, r.z, 300, "место сбора рейда на " + r.bossName);
+				if (t < 0)
+				{
+					MEMBER.remove(bot.getName().toLowerCase());
+					return false;
+				}
+				return true;
+			}
+			case BUFF ->
+			{
+				if (r.playerLed)
+				{
+					final Player caller = World.getPlayer(r.caller);
+					if ((caller != null) && (me.calculateDistance3D(caller) > 400))
+					{
+						bot.go(caller.getX(), caller.getY(), caller.getZ(), 200, "к " + caller.getName() + " на рейд");
+					}
+				}
+				if (role == Role.BUFFER)
+				{
+					rebuff(bot, me, r);
+				}
+				return true;
+			}
+			case FIGHT ->
+			{
+				fight(bot, me, r, role);
+				return true;
+			}
+			case LOOT ->
+			{
+				if (r.brawl && brawl(bot, me, r))
+				{
+					return true;
+				}
+				pickLoot(bot, me, 1200);
+				return true;
+			}
+			case SHARE ->
+			{
+				shareTick(bot, me, r);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The drop nearby this bot may take (owner, party or no protection). */
+	private static boolean pickLoot(AiBot bot, Player me, int range)
+	{
+		if (bot.getCombat().isFighting() || me.isProcessingTransaction())
+		{
+			return false;
+		}
+		final Item item = World.getFirstVisibleObjectInRange(me, Item.class, range, i -> i.isSpawned() && mayTake(me, i));
+		if (item == null)
+		{
+			return false;
+		}
+		if (me.calculateDistance2D(item) > 60)
+		{
+			me.getAI().setIntentionPickUp(item);
+		}
+		else
+		{
+			me.doPickupItem(item);
+		}
+		return true;
+	}
+
+	private static boolean mayTake(Player me, Item i)
+	{
+		if ((i.getDropProtection() == null) || !i.getDropProtection().isProtected())
+		{
+			return true;
+		}
+		final Creature owner = i.getDropProtection().getOwner();
+		return (owner == me) || ((owner != null) && (owner.getParty() != null) && (owner.getParty() == me.getParty()));
+	}
+
+	/**
+	 * The brawl for an epic's drop (user 18.11 #2): pick up what lies near; the members of another clan near the drop are fought by the
+	 * clans at war with them, by cruel and warlike clans and by the greedy.
+	 */
+	private static boolean brawl(AiBot bot, Player me, Raid r)
+	{
+		if (pickLoot(bot, me, 1000))
+		{
+			return true;
+		}
+		if (bot.getCombat().isFighting())
+		{
+			return true;
+		}
+		final AiClan.State s = AiClan.state(r.clanId);
+		final boolean hot = (s != null) && ((s.style == AiClan.Style.CRUEL) || (s.style == AiClan.Style.WAR) || (bot.getPersona().traits().greed() >= 0.6));
+		for (Player o : World.getVisibleObjectsInRange(me, Player.class, 800))
+		{
+			final Raid or = raidOfPlayer(o);
+			if (o.isDead() || (or == null) || (or == r) || (or.epicId != r.epicId) || ((o.getAllyId() > 0) && (o.getAllyId() == me.getAllyId())))
+			{
+				continue;
+			}
+			final boolean war = (me.getClan() != null) && (o.getClan() != null) && AiClanCore.mutualWar(me.getClan(), o.getClan());
+			if (war || hot)
+			{
+				bot.getCombat().engage(o, "драка за дроп " + r.bossName + ": бьёт " + o.getName());
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** While AiCombat fights: the tank takes the boss back at once, the Destroyer's Frenzy / Guts below 30 %. */
+	static void inFight(AiBot bot, Player me)
+	{
+		final Raid r = raidOf(bot);
+		if ((r == null) || (r.phase != Phase.FIGHT))
+		{
+			return;
+		}
+		final Npc boss = boss(r.bossId);
+		if ((boss == null) || boss.isDead())
+		{
+			return;
+		}
+		final Role role = r.roles.getOrDefault(bot.getName(), Role.DD);
+		if (role == Role.TANK)
+		{
+			tank(bot, me, r, boss);
+		}
+		else if (role == Role.DESTROYER)
+		{
+			destroyer(bot, me, info(boss));
+		}
+	}
+
+	/**
+	 * User 18.11: resurrection scrolls bought before the raid; Core 19.11 (user 19.11): 20-30 of them (the clan chips in for a poor one)
+	 * and the shots topped up to 10 000 - AiRevive.prep. @return {@code true} while buying
+	 */
+	private static boolean prep(AiBot bot, Player me)
+	{
+		return AiRevive.prep(bot, me, "рейдом");
+	}
+
+	private static void fight(AiBot bot, Player me, Raid r, Role role)
+	{
+		final Npc boss = boss(r.bossId);
+		if ((boss == null) || boss.isDead())
+		{
+			return;
+		}
+		final BossInfo bi = info(boss);
+		// Core 27.11f (user quiz 27.11, round 7): every class drinks a mana potion below 20 % MP at a raid boss (the Bishops earlier, heal()).
+		if (!isBishop(me) && manaLow(me))
+		{
+			drinkMana(me);
+		}
+		// Anyone free: resurrect a dead party member (a Bishop by skill, the others by scroll).
+		if (resurrect(bot, me, r, role))
+		{
+			return;
+		}
+		if ((role == Role.HEALER) || isBishop(me))
+		{
+			heal(bot, me, r, boss, bi);
+			return;
+		}
+		if ((role == Role.BUFFER) && rebuff(bot, me, r))
+		{
+			return;
+		}
+		if (role == Role.DESTROYER)
+		{
+			destroyer(bot, me, bi);
+		}
+		if (role == Role.TANK)
+		{
+			tank(bot, me, r, boss);
+			return;
+		}
+		// User 18.11 #2: war enemies at the raid - the damage dealers fight them off, the tank and the healers keep the boss.
+		if (r.epicId == 0)
+		{
+			final Player enemy = warEnemyNear(me, 900);
+			if (enemy != null)
+			{
+				if (!bot.getCombat().isFighting() || (me.getTarget() != enemy))
+				{
+					bot.getCombat().engage(enemy, "рейд: отбивается от варовца " + enemy.getName());
+				}
+				return;
+			}
+		}
+		// Damage after the tank holds it; the boss's healers / nurses first.
+		if ((r.tankEngaged == 0) || ((System.currentTimeMillis() - r.tankEngaged) < 4000))
+		{
+			if (me.calculateDistance3D(boss) > 900)
+			{
+				bot.go(boss.getX(), boss.getY(), boss.getZ(), 700, "подходит к " + r.bossName);
+			}
+			return;
+		}
+		// Orfen pulls and paralyses whoever hits her from 300-1000 (ai/bosses/Orfen) - the casters stand close.
+		if ((boss.getId() == ORFEN) && (me.calculateDistance3D(boss) > 280) && !AiGroup.isTank(me))
+		{
+			bot.go(boss.getX(), boss.getY(), boss.getZ(), 220, "к Орфен вплотную - издалека она тянет и парализует");
+			return;
+		}
+		final Creature target = firstTarget(bot, me, boss, r, role);
+		if (!bot.getCombat().isFighting() || (me.getTarget() != target))
+		{
+			bot.getCombat().engage(target, "рейд: бьёт " + target.getName());
+		}
+	}
+
+	private static Player warEnemyNear(Player me, int range)
+	{
+		final Clan mine = me.getClan();
+		if (mine == null)
+		{
+			return null;
+		}
+		Player best = null;
+		double bd = Double.MAX_VALUE;
+		for (Player o : World.getVisibleObjectsInRange(me, Player.class, range))
+		{
+			if (!o.isDead() && (o.getClan() != null) && AiClanCore.mutualWar(mine, o.getClan()) && !truce(me, o) && (me.calculateDistance3D(o) < bd))
+			{
+				bd = me.calculateDistance3D(o);
+				best = o;
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * Nurses / healers of the boss first (Queen Ant's Nurse Ants - two DDs on them all the time, Orfen's Riba Iren, Core's Susceptors),
+	 * minions on the healers next, the boss.
+	 */
+	private static Creature firstTarget(AiBot bot, Player me, Npc boss, Raid r, Role role)
+	{
+		if (boss.getId() == QUEEN_ANT)
+		{
+			final long duty = r.roles.entrySet().stream().filter(e -> (e.getValue() == Role.DD) && NURSE_DUTY.containsKey(e.getKey().toLowerCase())).count();
+			if ((role == Role.DD) && !NURSE_DUTY.containsKey(bot.getName().toLowerCase()) && (duty < 2))
+			{
+				NURSE_DUTY.put(bot.getName().toLowerCase(), System.currentTimeMillis());
+			}
+			if (!NURSE_DUTY.containsKey(bot.getName().toLowerCase()))
+			{
+				return boss; // The nurses are the duty of two.
+			}
+		}
+		for (Monster m : World.getVisibleObjectsInRange(boss, Monster.class, 1500))
+		{
+			if (!m.isDead() && KILL_FIRST.contains(m.getId()))
+			{
+				return m;
+			}
+		}
+		if (boss.getId() == CORE)
+		{
+			for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, 900))
+			{
+				final Creature t = m.getTarget() instanceof Creature c ? c : null;
+				if (!m.isDead() && (m != boss) && (t != null) && (r.roles.get(t.getName()) == Role.HEALER))
+				{
+					return m; // A Death Knight on our healer.
+				}
+			}
+		}
+		return boss;
+	}
+
+	/** The tank pulls and holds; the moment the boss turns to someone else - an aggression skill on it (user 18.11). */
+	private static void tank(AiBot bot, Player me, Raid r, Npc boss)
+	{
+		if (r.tankEngaged == 0)
+		{
+			r.tankEngaged = System.currentTimeMillis();
+		}
+		if ((boss.getId() == ORFEN) && (boss.calculateDistance2D(ORFEN_NEST) < 600) && (me.calculateDistance3D(boss) > 1500))
+		{
+			AiClanDuty.travel(bot, me, boss.getX(), boss.getY(), boss.getZ(), 200, "за Орфен в её гнездо");
+			return;
+		}
+		if (!bot.getCombat().isFighting())
+		{
+			bot.getCombat().engage(boss, "танкует владыку " + r.bossName);
+		}
+		final Creature bossTarget = boss.getTarget() instanceof Creature c ? c : null;
+		if ((bossTarget != null) && (bossTarget != me) && bossTarget.isPlayer())
+		{
+			for (Skill s : me.getAllSkills())
+			{
+				if (s.isActive() && !me.isSkillDisabled(s) && (s.hasEffectType(EffectType.AGGRESSION) || s.hasEffectType(EffectType.HATE)) && (s.getMpConsume() <= me.getCurrentMp()))
+				{
+					bot.getCombat().castBuff(me, boss, s);
+					return;
+				}
+			}
+		}
+	}
+
+	/** Frenzy / Guts / Zealot below the thresholds (user 18.11: the Destroyer works low) - not on a boss that reflects damage. */
+	private static void destroyer(AiBot bot, Player me, BossInfo bi)
+	{
+		if ((me.getCurrentHpPercent() > 30) || bi.reflect())
+		{
+			return;
+		}
+		// Core 26.11c (user quiz 26.11): Frenzy first, Guts only while Frenzy is on cooldown (one effect slot), then Zealot.
+		final Skill s = AiLimits.limitSkill(me, true);
+		if (s != null)
+		{
+			bot.getCombat().castBuff(me, me, s);
+		}
+	}
+
+	/** User 18.11 "rebuff": a buffer renews what a member lost (the boss's Cancel, a resurrection) - one buff a tick, the tank first. */
+	private static boolean rebuff(AiBot bot, Player me, Raid r)
+	{
+		if (me.isCastingNow() || (me.getCurrentMp() < (me.getMaxMp() * 0.2)))
+		{
+			return false;
+		}
+		final Squad q = r.squadOf(bot.getName());
+		if (q == null)
+		{
+			return false;
+		}
+		final List<Map.Entry<String, Role>> order = new ArrayList<>(q.roles.entrySet());
+		order.sort(Comparator.comparingInt(e -> e.getValue() == Role.TANK ? 0 : e.getValue() == Role.HEALER ? 1 : 2));
+		for (Map.Entry<String, Role> e : order)
+		{
+			final AiBot m = anyBot(e.getKey());
+			final Player p = m == null ? null : m.getPlayer();
+			if ((p == null) || p.isDead() || (p.calculateDistance3D(me) > 700))
+			{
+				continue;
+			}
+			final AiBuffs.SetPlan plan = AiBuffs.plan(me, p, true, true, false, false, false);
+			for (Skill s : plan.skills())
+			{
+				if (!me.isSkillDisabled(s) && (s.getMpConsume() <= me.getCurrentMp()) && AiBuffs.hasReagents(me, s))
+				{
+					bot.getCombat().castBuff(me, AiBuffs.castOnSelf(s) ? me : p, s);
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Healers: debuffs off the tank and the others first when the boss casts them, then the lowest member; mana potions. */
+	private static void heal(AiBot bot, Player me, Raid r, Npc boss, BossInfo bi)
+	{
+		if ((me.getCurrentMp() < (me.getMaxMp() * (bi.mpDrain() ? 0.45 : 0.3))) && isBishop(me))
+		{
+			drinkMana(me);
+		}
+		final boolean onMe = boss.getTarget() == me;
+		Player worst = onMe ? me : null;
+		double worstPct = onMe ? me.getCurrentHpPercent() : 101;
+		final List<Player> party = new ArrayList<>();
+		for (AiBot m : members(r))
+		{
+			party.add(m.getPlayer());
+		}
+		for (String n : r.live)
+		{
+			final Player p = World.getPlayer(n);
+			if (p != null)
+			{
+				party.add(p);
+			}
+		}
+		if (!onMe)
+		{
+			for (Player p : party)
+			{
+				if (p.isDead() || (p.calculateDistance3D(me) > 900))
+				{
+					continue;
+				}
+				final double pct = p.getCurrentHpPercent();
+				final Role pr = r.roles.get(p.getName());
+				final double line = (pr == Role.DESTROYER) && !bi.reflect() ? 25 : (pr == Role.TANK) && bi.burst() ? 85 : 75;
+				if ((pct < line) && (pct < worstPct))
+				{
+					worstPct = pct;
+					worst = p;
+				}
+			}
+		}
+		final int keep = bi.aoe() ? 700 : 500;
+		if (onMe && (me.calculateDistance3D(boss) < 400))
+		{
+			final double a = Math.atan2(me.getY() - boss.getY(), me.getX() - boss.getX());
+			bot.go(me.getX() + (int) (Math.cos(a) * 350), me.getY() + (int) (Math.sin(a) * 350), me.getZ(), 50, "отходит от владыки");
+		}
+		if ((worst == null) || (worstPct > 50))
+		{
+			if (cleanse(bot, me, r, party, bi))
+			{
+				return;
+			}
+		}
+		if (worst == null)
+		{
+			if (me.calculateDistance3D(boss) < keep)
+			{
+				if (bi.aoe())
+				{
+					final double a = Math.atan2(me.getY() - boss.getY(), me.getX() - boss.getX());
+					bot.go(me.getX() + (int) (Math.cos(a) * 250), me.getY() + (int) (Math.sin(a) * 250), me.getZ(), 50, "отходит от ауры владыки");
+				}
+				return;
+			}
+			if (me.calculateDistance3D(boss) > 850)
+			{
+				bot.go(boss.getX(), boss.getY(), boss.getZ(), keep + 150, "держится за отрядом");
+			}
+			return;
+		}
+		Skill best = null;
+		for (Skill s : me.getAllSkills())
+		{
+			if (s.isActive() && !me.isSkillDisabled(s) && s.hasEffectType(EffectType.HEAL) && ((s.getTargetType() == TargetType.ONE) || (s.getTargetType() == TargetType.SELF && (worst == me)) || (s.getTargetType() == TargetType.PARTY)) && (s.getMpConsume() <= me.getCurrentMp()) && ((best == null) || (s.getMpConsume() > best.getMpConsume())))
+			{
+				best = s;
+			}
+		}
+		if (best != null)
+		{
+			bot.getCombat().castBuff(me, best.getTargetType() == TargetType.SELF ? me : worst, best);
+		}
+	}
+
+	/** Purify / Cleanse / Cure on a member under the boss's sleep, hold, paralysis, stun, poison or bleed (the tank first). */
+	private static boolean cleanse(AiBot bot, Player me, Raid r, List<Player> party, BossInfo bi)
+	{
+		if (!bi.disable() && !bi.poison())
+		{
+			return false;
+		}
+		party.sort(Comparator.comparingInt(p -> r.roles.get(p.getName()) == Role.TANK ? 0 : 1));
+		for (Player p : party)
+		{
+			if (p.isDead() || (p.calculateDistance3D(me) > 800))
+			{
+				continue;
+			}
+			for (BuffInfo d : p.getEffectList().getDebuffs())
+			{
+				final String what = d.getSkill().getAbnormalType().name();
+				final boolean poison = what.contains("POISON") || what.contains("BLEED");
+				for (Skill s : me.getAllSkills())
+				{
+					final String n = s.getName();
+					if (!s.isActive() || me.isSkillDisabled(s) || (s.getMpConsume() > me.getCurrentMp()))
+					{
+						continue;
+					}
+					final boolean fits = poison ? (n.startsWith("Cure Poison") && what.contains("POISON")) || (n.startsWith("Cure Bleeding") && what.contains("BLEED")) || n.equals("Cleanse") : n.equals("Purify") || n.equals("Cleanse");
+					if (fits)
+					{
+						bot.getCombat().castBuff(me, p, s);
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	/** A dead member: a healer's Resurrection, else anyone's Scroll of Resurrection. @return {@code true} if acted */
+	private static boolean resurrect(AiBot bot, Player me, Raid r, Role role)
+	{
+		if ((role == Role.TANK) || me.isCastingNow())
+		{
+			return false;
+		}
+		final List<Player> dead = new ArrayList<>();
+		for (AiBot m : members(r))
+		{
+			dead.add(m.getPlayer());
+		}
+		for (String n : r.live)
+		{
+			final Player p = World.getPlayer(n);
+			if (p != null)
+			{
+				dead.add(p);
+			}
+		}
+		for (Player p : dead)
+		{
+			if (!p.isDead() || (p == me) || (p.calculateDistance3D(me) > 800) || p.isReviveRequested())
+			{
+				continue;
+			}
+			for (Skill s : me.getAllSkills())
+			{
+				if (s.isActive() && !me.isSkillDisabled(s) && s.hasEffectType(EffectType.RESURRECTION) && (s.getMpConsume() <= me.getCurrentMp()))
+				{
+					bot.getCombat().castBuff(me, p, s);
+					return true;
+				}
+			}
+			if (role == Role.HEALER)
+			{
+				continue; // A healer without the skill keeps healing.
+			}
+			final Item scroll = me.getInventory().getItemByItemId(RES_SCROLL);
+			if (scroll != null)
+			{
+				final IItemHandler h = ItemHandler.getInstance().getHandler(scroll.getEtcItem());
+				if (h != null)
+				{
+					me.setTarget(p);
+					h.onItemUse(me, scroll, false);
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Core 27.11f: the last mana potion of a player (object id -> time) - one per {@value #MANA_GAP_MS} ms (the potion's reuse is 0.5 s). */
+	private static final Map<Integer, Long> MANA_AT = new ConcurrentHashMap<>();
+	private static final long MANA_GAP_MS = 600;
+
+	/**
+	 * A mana potion (user 18.11: only on raids and in sieges, never on hunts). Core 27.11f (user quiz 27.11, round 7: "two mages fighting
+	 * with their fists for half an hour"): any class, also in a fight with players (AiCombat); one potion at a time, at most every
+	 * {@value #MANA_GAP_MS} ms - the callers drink while MP is below their mark ({@link #manaLow}), so the bot keeps just above it.
+	 */
+	static boolean drinkMana(Player me)
+	{
+		if ((me == null) || me.isDead())
+		{
+			return false;
+		}
+		final Item potion = me.getInventory().getItemByItemId(AiBrain.MANA_POTION);
+		if ((potion == null) || (potion.getCount() <= 0) || (potion.getEtcItem() == null))
+		{
+			return false;
+		}
+		final long now = System.currentTimeMillis();
+		final Long last = MANA_AT.get(me.getObjectId());
+		if ((last != null) && ((now - last) < MANA_GAP_MS))
+		{
+			return false;
+		}
+		final IItemHandler h = ItemHandler.getInstance().getHandler(potion.getEtcItem());
+		if (h == null)
+		{
+			return false;
+		}
+		MANA_AT.put(me.getObjectId(), now);
+		final boolean ok = h.onItemUse(me, potion, false);
+		final AiBot bot = AiBotManager.getInstance().getBot(me.getName());
+		if (ok && (bot != null) && AiDebugLog.on())
+		{
+			AiDebugLog.log(bot.getName(), "COMBAT", "mana potion (MP " + (int) me.getCurrentMp() + "/" + me.getMaxMp() + ", left " + Math.max(0, potion.getCount() - 1) + ")");
+		}
+		return ok;
+	}
+
+	/** Core 27.11f (user quiz 27.11, round 7): MP below {@value AiBrain#MANA_DRINK_PCT} % - the mark of a mana potion in PvP, sieges and raids. */
+	static boolean manaLow(Player me)
+	{
+		return (me != null) && (me.getMaxMp() > 0) && ((me.getCurrentMp() * 100) < (me.getMaxMp() * (double) AiBrain.MANA_DRINK_PCT));
+	}
+
+	// ---------------------------------------------------------------- the boss's traits (user 18.11 #2: tactics by the datapack)
+
+	/** The boss's skills read once (names of the Interlude raid skills: Cancel, Reflect, Shield, HP Drain, Sleep, Hold, Aura Burn...). */
+	static BossInfo info(Npc boss)
+	{
+		return INFO.computeIfAbsent(boss.getId(), id ->
+		{
+			boolean cancel = false;
+			boolean reflect = false;
+			boolean shield = false;
+			boolean drain = false;
+			boolean mp = false;
+			boolean disable = false;
+			boolean poison = false;
+			boolean aoe = false;
+			boolean burst = false;
+			for (Skill s : boss.getTemplate().getSkills().values())
+			{
+				final String n = s.getName() == null ? "" : s.getName();
+				cancel |= n.contains("Cancel");
+				reflect |= n.contains("Reflect");
+				shield |= n.equals("BOSS Shield");
+				drain |= n.contains("HP Drain") || n.contains("Vampiric");
+				mp |= n.contains("Decrease MP") || n.contains("Mana Burn");
+				disable |= n.equals("Sleep") || n.equals("Hold") || n.equals("Paralysis") || n.equals("Shock") || n.contains("Silence");
+				poison |= n.equals("Poison") || n.equals("Bleed");
+				aoe |= n.contains("Aura Burn") || n.contains("Twister") || n.contains("Spinning Slash");
+				burst |= n.contains("Mortal Blow") || n.contains("BOSS Strike");
+			}
+			if ((id == ORFEN) || (id == ZAKEN))
+			{
+				disable = true;
+			}
+			return new BossInfo(cancel, reflect, shield, drain, mp, disable, poison, aoe, burst);
+		});
+	}
+
+	/** The chief's words before the fight: the boss's own tactic, else what its skills ask for. */
+	private static String tacticNote(Npc boss)
+	{
+		final String fixed = TACTICS.get(boss.getId());
+		if (fixed != null)
+		{
+			return fixed;
+		}
+		final BossInfo bi = info(boss);
+		final List<String> parts = new ArrayList<>();
+		if (bi.cancel())
+		{
+			parts.add("снимает бафы - перебафываем");
+		}
+		if (bi.reflect())
+		{
+			parts.add("отражает урон - Дестрам без Френзи");
+		}
+		if (bi.shield())
+		{
+			parts.add("крепкая защита - вся надежда на магов");
+		}
+		if (bi.disable())
+		{
+			parts.add("контроль - хилы снимают");
+		}
+		if (bi.poison())
+		{
+			parts.add("яд и кровь - лечим");
+		}
+		if (bi.aoe())
+		{
+			parts.add("бьёт по площади - дальние врозь");
+		}
+		if (bi.drain() || bi.mpDrain())
+		{
+			parts.add("сосёт HP / ману - бьём без пауз, зелья раньше");
+		}
+		return parts.isEmpty() ? "Держимся за танком." : "Тактика: " + String.join(", ", parts) + ".";
+	}
+
+	/** For the board: raids now (the admin page). */
+	static List<String> raidsText()
+	{
+		final List<String> list = new ArrayList<>();
+		for (Raid r : RAIDS_OF.values())
+		{
+			final Clan c = AiClanCore.clan(r.clanId);
+			list.add((c == null ? "?" : c.getName()) + ": " + r.bossName + " (" + r.bossLevel + ") - " + r.phase + ", пачек " + r.squads.size() + ", людей " + r.roles.size() + (r.live.isEmpty() ? "" : " + живых " + r.live.size()) + (r.helped() ? ", с помощниками" : "") + (r.epicId > 0 ? ", эпик" : ""));
+		}
+		for (Strike st : STRIKES.values())
+		{
+			final Clan c = AiClanCore.clan(st.clanId);
+			final Clan t = AiClanCore.clan(st.targetClanId);
+			list.add("вылазка " + (c == null ? "?" : c.getName()) + " на рейд " + (t == null ? "?" : t.getName()) + ": " + st.tactic.words + " (" + st.members.size() + ")");
+		}
+		for (Epic e : EPICS.values())
+		{
+			list.add("эпик " + e.bossName + ": кланов " + e.clans.size() + (e.brawlUntil > 0 ? ", драка за дроп" : e.fighting ? ", бой" : ", сбор в " + new java.text.SimpleDateFormat("HH:mm").format(new java.util.Date(e.startAt))));
+		}
+		return list;
+	}
+}

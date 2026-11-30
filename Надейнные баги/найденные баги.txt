@@ -1,0 +1,20 @@
+1. 2026.11.29 16:28:23
+OS : Windows Vista 6.2 (Build: 9200)
+CPU : AuthenticAMD Unknown processor @ 2097 MHz with 2047MB RAM
+Video : NVIDIA GeForce RTX 3050 Ti Laptop GPU (1742)
+
+Can't bind to native class Fire.FractalTexture
+
+History: UClass::Bind <- (Class Fire.FractalTexture) <- ULinkerLoad::CreateExport <- (FractalTexture 15443) <- IndexToObject <- ULinkerLoad::CreateExport <- (WaterTexture 15443) <- IndexToObject <- ULinkerLoad::CreateExport <- (WetTexture 15443) <- ULinkerLoad::CreateImport <- IndexToObject <- ULinkerLoad::CreateExport <- (2SP_PRO_000 5373542) <- ULinkerLoad::CreateImport <- IndexToObject <- ULinkerLoad<<UObject <- (LinkerLoad Transient.LinkerLoad148 3062990)) <- FPropertyTag::SerializeTaggedProperty <- LoadStream <- (Count 0) <- UStruct::SerializeTaggedProperties <- (Texture[-1]) <- UObject::Serialize <- (SpriteEmitter 18_23.SpriteEmitter71) <- LoadObject <- (SpriteEmitter 18_23.SpriteEmitter71 3062990==3062990/15866463 3062797 212) <- ULinkerLoad::Preload <- PreLoadObjects <- UObject::EndLoad <- UObject::StaticLoadObject <- (Engine.Level None.MyLevel 18_23.unr) <- LoadLevel <- UGameEngine::LoadMap <- LocalMapURL <- UGameEngine::Browse <- ClientTravel <- UGameEngine::Tick <- UpdateWorld <- MainLoop
+
+
+
+2. Они не видят мобов на локации не эффективно качаются маленький радиус поиска мобов на локаци. + Плохо собирают дроп
+
+3. Не собирают дроп с пк. Не пытаюются поднять свой дроп по возвращению, не пытаются поднять дроп с ПК друга, соклана, сопартийца чтобы потом ему отдать. Лучше чтобы помогали друг другу, в зависимости от отношений и характера и помогали выпавший с ПК дроп возвращать либо владельцу либо деребанили между собой. 
+
+4. Мусорные рецепты и куски
+
+5. Слишком долго бывает дерутся за локацию или варятся где-то. Может файт на несколько часов прям затянутся что мешает продвижению. На хай уровнях 70+ когда они все уже одетые бдут в А и S грейд это норм, но пока они бомджи - плохо.
+
+6. 29 ноября в районе 16:45-16:55 отряд с дестром, тюрантои клериком и магом орком слились на коте РБ. Они пошли без бафа, не сливали дестра под лимиты, дестр пошел без бафа, маги и т.д. Дестра после лимитов не отхилили. Самое главное что файтеров не били вообще и файтеров и РБ не пытались переагрить с хила. Если файтер переагривается на хила или РБ - тот должен хилить себя и убегать по кругу так, чтобы получать меньше урона, а воины на себя переагривают и пока не переагрят. Как только биш падает - его надо чтобы кто посвободней реснул. И еще ошибка- в конце ельф реснул дестра и сразу ударил по рб пока все сопартийы кроме дестра были мертвые не надбафанные и т.д. это самоубийство всё. Надо если все упали - всех ресаем, кидаем фулл баффы, включая денсы и сонги НА КАЖДОГО и только потом танк или естртанкуют. файтеров убить в первую очередь. Также желательно набирать если РБ с файтерами в пачку Варлорда, чтобы тот пикой хуярил файтеров и агрил.

@@ -1,0 +1,739 @@
+{
+ "_meta": "R5-S: навыки бота для модели (ARCHITECTURE 18e). Индекс (категории + короткие подсказки) всегда в промпте, карточки - только подходящие к реплике (AiSkills по ключам и примерам) или по lookup skill. Пишет Claude; действие должно быть в AiGoals.Action, иначе карточка не грузится.",
+ "categories": [
+  {
+   "id": "move",
+   "title": "Движение"
+  },
+  {
+   "id": "travel",
+   "title": "Дорога и телепорты"
+  },
+  {
+   "id": "npc",
+   "title": "NPC и диалоги"
+  },
+  {
+   "id": "items",
+   "title": "Вещи"
+  },
+  {
+   "id": "trade",
+   "title": "Покупки и склад"
+  },
+  {
+   "id": "fight",
+   "title": "Бой"
+  },
+  {
+   "id": "party",
+   "title": "Группа"
+  },
+  {
+   "id": "social",
+   "title": "Эмоции"
+  },
+  {
+   "id": "learn",
+   "title": "Учёба"
+  }
+ ],
+ "actions": [
+  {
+   "name": "come",
+   "category": "move",
+   "short": "подойти к игроку и помогать",
+   "card": "come: подойти к игроку, который просит, потом помогать ему в бою. target пусто.",
+   "examples": [
+    "иди сюда",
+    "ко мне",
+    "подойди",
+    "come here",
+    "idi syuda"
+   ],
+   "keys": [
+    "syuda",
+    "ko mne",
+    "podoydi",
+    "podoidi",
+    "come"
+   ]
+  },
+  {
+   "name": "follow",
+   "category": "move",
+   "short": "идти следом, не драться",
+   "card": "follow: идти следом за игроком, не драться. Если он хочет показать дорогу - lead.",
+   "examples": [
+    "за мной",
+    "иди за мной",
+    "follow me",
+    "za mnoi"
+   ],
+   "keys": [
+    "za mnoy",
+    "za mnoi",
+    "sledom",
+    "follow"
+   ]
+  },
+  {
+   "name": "stay",
+   "category": "move",
+   "short": "стоять на месте",
+   "card": "stay: стоять на месте и ничего не делать, пока не отпустят.",
+   "examples": [
+    "стой",
+    "жди",
+    "stoi",
+    "wait"
+   ],
+   "keys": [
+    "stoy",
+    "stoi",
+    "zhdi",
+    "wait",
+    "stop"
+   ]
+  },
+  {
+   "name": "sit",
+   "category": "move",
+   "short": "сесть отдохнуть",
+   "card": "sit: сесть, восстановить HP/MP.",
+   "examples": [
+    "сядь",
+    "отдохни",
+    "sit"
+   ],
+   "keys": [
+    "syad",
+    "otdohn",
+    "sit"
+   ]
+  },
+  {
+   "name": "stand",
+   "category": "move",
+   "short": "встать",
+   "card": "stand: встать.",
+   "examples": [
+    "встань",
+    "stand up"
+   ],
+   "keys": [
+    "vstan",
+    "stand"
+   ]
+  },
+  {
+   "name": "resume",
+   "category": "move",
+   "short": "продолжить своё дело",
+   "card": "resume: продолжить своё дело (охоту, поход, квест) с того места, где остановился - когда отпускают.",
+   "examples": [
+    "иди",
+    "можешь идти",
+    "продолжай",
+    "свободен"
+   ],
+   "keys": [
+    "mozhesh idti",
+    "prodolzh",
+    "svoboden",
+    "otpuska"
+   ]
+  },
+  {
+   "name": "go_home",
+   "category": "move",
+   "short": "вернуться на своё место охоты",
+   "card": "go_home: вернуться на своё место охоты.",
+   "examples": [
+    "иди качайся",
+    "вернись на спот"
+   ],
+   "keys": [
+    "kachaysya",
+    "vernis",
+    "spot"
+   ]
+  },
+  {
+   "name": "hunt_here",
+   "category": "fight",
+   "short": "охотиться здесь",
+   "card": "hunt_here: охотиться там, где стоишь - только если прямо просят качаться здесь.",
+   "examples": [
+    "качайся тут",
+    "бей мобов здесь"
+   ],
+   "keys": [
+    "kachaysya tut",
+    "zdes",
+    "tut"
+   ]
+  },
+  {
+   "name": "go_to",
+   "category": "travel",
+   "short": "добраться до игрока / NPC / места",
+   "card": "go_to: добраться до игрока, NPC, города или места (Elven Ruins, Cruma Tower) ЛЮБЫМ путём: пешком, через телепортистов и SoE - игра сама выберет дорогу и заплатит. target = ник, имя NPC или место. Как добраться и сколько стоит - lookup route.",
+   "examples": [
+    "иди к Siff",
+    "дойди до Глудина",
+    "сходи в Elven Ruins",
+    "idi k Biotin"
+   ],
+   "keys": [
+    "idi k",
+    "doydi",
+    "doyti",
+    "dobers",
+    "shodi",
+    "go to",
+    "do "
+   ]
+  },
+  {
+   "name": "go_town",
+   "category": "travel",
+   "short": "в ближайший город",
+   "card": "go_town: дойти до ближайшего города (SoE, если далеко).",
+   "examples": [
+    "иди в город",
+    "в город"
+   ],
+   "keys": [
+    "v gorod",
+    "go town"
+   ]
+  },
+  {
+   "name": "teleport",
+   "category": "travel",
+   "short": "улететь через телепортиста",
+   "card": "teleport: улететь через телепортиста туда, куда просят (target = город или место из списка телепорта: Gludin, Dion, Elven Ruins, Cruma Tower...). Игра найдёт ближайшего телепортиста, который туда летает, доведёт к нему и заплатит; не хватит адены - скажешь сколько.",
+   "examples": [
+    "тпшнись в Глудин",
+    "улети в Дион",
+    "tp v giran"
+   ],
+   "keys": [
+    "tp v",
+    "tpsh",
+    "teleport",
+    "uleti"
+   ]
+  },
+  {
+   "name": "unstuck",
+   "category": "travel",
+   "short": "SoE / unstuck в город",
+   "card": "unstuck: в ближайший город - Scroll of Escape, а без него /unstuck. Когда просят «тп в город», «соешся».",
+   "examples": [
+    "тп в город",
+    "соешся",
+    "unstuck"
+   ],
+   "keys": [
+    "tp v gorod",
+    "soe",
+    "unstuck",
+    "anstak"
+   ]
+  },
+  {
+   "name": "lead",
+   "category": "learn",
+   "short": "игрок ведёт - запоминать путь",
+   "card": "lead: игрок хочет показать дорогу («иди за мной, покажу»): идти следом и запоминать путь, пока он не скажет, что пришли.",
+   "examples": [
+    "иди за мной, покажу",
+    "давай покажу",
+    "провожу"
+   ],
+   "keys": [
+    "pokazh",
+    "provozh",
+    "otvedu",
+    "dovedu"
+   ]
+  },
+  {
+   "name": "found",
+   "category": "learn",
+   "short": "пришли - запомнить дорогу",
+   "card": "found: игрок, который вёл, говорит «вот он / пришли»: запомнить дорогу к тому, что рядом, и продолжить своё дело.",
+   "examples": [
+    "вот он",
+    "пришли",
+    "это он"
+   ],
+   "keys": [
+    "vot on",
+    "prishli",
+    "eto on"
+   ]
+  },
+  {
+   "name": "talk_npc",
+   "category": "npc",
+   "short": "поговорить с NPC (открыть диалог)",
+   "card": "talk_npc: подойти к NPC и открыть с ним диалог, как клик игрока (target = имя NPC). Текст и кнопки диалога появятся в «Состоянии» («Открыт диалог с ...»), дальше - choose. В одном plan можно сразу [talk_npc X, choose «кнопка»].",
+   "examples": [
+    "поговори с Siff",
+    "открой диалог с Biotin",
+    "кликни на гк",
+    "otkroi dialog s Siff"
+   ],
+   "keys": [
+    "pogovor",
+    "dialog",
+    "kliknu",
+    "nazhm",
+    "nazhmi na",
+    "otkroy",
+    "otkroi",
+    "talk"
+   ]
+  },
+  {
+   "name": "choose",
+   "category": "npc",
+   "short": "нажать кнопку в диалоге",
+   "card": "choose: нажать кнопку открытого диалога NPC (target = текст кнопки или её номер из «Открыт диалог»). Телепорт, квест, магазин, обучение - всё, что предлагает NPC. Если диалога нет - сначала talk_npc.",
+   "examples": [
+    "выбери Teleport into the ruins",
+    "нажми Quest",
+    "выбери второй пункт",
+    "vyberi teleport"
+   ],
+   "keys": [
+    "vyber",
+    "nazhm",
+    "punkt",
+    "knopk",
+    "choose"
+   ]
+  },
+  {
+   "name": "equip",
+   "category": "items",
+   "short": "надеть вещь / взять оружие",
+   "card": "equip: надеть вещь из сумки или взять оружие в руки (item = название из status, можно просто «меч» / «оружие»). Что в руках сейчас - строка «В руках».",
+   "examples": [
+    "надень меч",
+    "возьми оружие",
+    "одень sword который я дал",
+    "naden broadsword"
+   ],
+   "keys": [
+    "naden",
+    "oden",
+    "odet",
+    "nadet",
+    "vozmi v ruki",
+    "voz mi oruzh",
+    "ekipir",
+    "equip",
+    "oruzh"
+   ]
+  },
+  {
+   "name": "unequip",
+   "category": "items",
+   "short": "снять вещь",
+   "card": "unequip: снять надетую вещь (item = название).",
+   "examples": [
+    "сними шлем",
+    "убери оружие"
+   ],
+   "keys": [
+    "snimi",
+    "snyat",
+    "uberi",
+    "unequip"
+   ]
+  },
+  {
+   "name": "use_item",
+   "category": "items",
+   "short": "использовать предмет",
+   "card": "use_item: использовать предмет из сумки как двойной клик: банку, свиток (SoE, Recovery), эликсир, книгу рецепта, сундук (item = название).",
+   "examples": [
+    "выпей банку",
+    "прочитай свиток",
+    "используй Scroll: Recovery",
+    "открой сундук"
+   ],
+   "keys": [
+    "vypey",
+    "vypei",
+    "prochitay",
+    "ispolz",
+    "otkroy sunduk",
+    "use"
+   ]
+  },
+  {
+   "name": "buy",
+   "category": "trade",
+   "short": "купить у NPC",
+   "card": "buy: купить у NPC-торговца: item = точное название (из kb или shop), count = сколько. Сам дойдёт до торговца.",
+   "examples": [
+    "купи 2 банки",
+    "закупи соски"
+   ],
+   "keys": [
+    "kupi",
+    "kupit",
+    "zakup",
+    "buy"
+   ]
+  },
+  {
+   "name": "restock",
+   "category": "trade",
+   "short": "закупиться для охоты",
+   "card": "restock: самому закупить всё нужное для охоты (банки, SoE, заряды) - когда просят просто «закупись».",
+   "examples": [
+    "закупись",
+    "затарься"
+   ],
+   "keys": [
+    "zakupis",
+    "zatars",
+    "restock"
+   ]
+  },
+  {
+   "name": "deposit",
+   "category": "trade",
+   "short": "положить на склад",
+   "card": "deposit: положить на склад: item = название (пусто = всё лишнее), count (0 = все).",
+   "examples": [
+    "положи на склад",
+    "сдай в вх"
+   ],
+   "keys": [
+    "sklad",
+    "vh",
+    "deposit",
+    "polozh"
+   ]
+  },
+  {
+   "name": "withdraw",
+   "category": "trade",
+   "short": "взять со склада",
+   "card": "withdraw: взять со склада: item = название, count (0 = все).",
+   "examples": [
+    "возьми со склада",
+    "забери из вх"
+   ],
+   "keys": [
+    "so sklada",
+    "zaberi",
+    "withdraw"
+   ]
+  },
+  {
+   "name": "sell_buffs",
+   "category": "trade",
+   "short": "продать свои бафы игроку",
+   "card": "sell_buffs: игрок хочет купить твои бафы («бафни», «продай бафы», «сколько за баф?»): count = цена, которую ОН назвал (0 = не назвал - игра назовёт твою), target = город встречи («встретимся в Гиране») или пусто, если он рядом. Цену и торг держит игра: в результате будет твоя цена или уступка - повтори это число. Он согласен на твою цену («ок», «давай») - снова sell_buffs, count = твоя цена из строки «Бафы:». Встреча - в течение 10 минут; не успеваешь или нет денег на телепорт - игра скажет почему и где ближе.",
+   "examples": [
+    "бафни меня",
+    "продай бафы",
+    "сколько за хасту?",
+    "давай за 2000",
+    "встретимся в Гиране, бафнешь"
+   ],
+   "keys": [
+    "bafni",
+    "bafn",
+    "prodai baf",
+    "prodash baf",
+    "kuplyu baf",
+    "skolko za baf",
+    "hast",
+    "buff me",
+    "sell buff"
+   ]
+  },
+  {
+   "name": "buy_buffs",
+   "category": "trade",
+   "short": "купить бафы у игрока",
+   "card": "buy_buffs: игрок предлагает бафнуть тебя за деньги («могу бафнуть за 2к», «продам бафы»): count = цена, которую ОН просит (0 = не назвал - игра предложит твою), target = город встречи или пусто, если он рядом. Не нужны бафы или нет денег - игра так и скажет. Торг: повторяй число из результата.",
+   "examples": [
+    "могу бафнуть за 3000",
+    "продам бафы",
+    "бафну тебя, встретимся в Дионе"
+   ],
+   "keys": [
+    "mogu bafnut",
+    "bafnu",
+    "prodam baf",
+    "prodayu baf",
+    "bafayu",
+    "buff you",
+    "buy buff"
+   ]
+  },
+  {
+   "name": "use_skill",
+   "category": "fight",
+   "short": "применить умение",
+   "card": "use_skill: применить своё умение (item = название умения, target = ник / моб / «себя»; пусто = текущая цель). Бафы, хил, атака, Spoil.",
+   "examples": [
+    "хильни меня",
+    "бафни",
+    "кинь Power Strike",
+    "заспойли его"
+   ],
+   "keys": [
+    "hil",
+    "baf",
+    "kin",
+    "primeni",
+    "skill",
+    "spoil",
+    "kast"
+   ]
+  },
+  {
+   "name": "attack",
+   "category": "fight",
+   "short": "атаковать моба / игрока",
+   "card": "attack: атаковать того, кого назвали (target = имя моба рядом или ник игрока - по игроку это Ctrl-атака, PvP).",
+   "examples": [
+    "бей его",
+    "атакуй Talon Spider",
+    "убей паука"
+   ],
+   "keys": [
+    "bey",
+    "bei",
+    "atakuy",
+    "ubey",
+    "attack"
+   ]
+  },
+  {
+   "name": "assist",
+   "category": "fight",
+   "short": "помогать игроку в бою",
+   "card": "assist: держаться рядом с игроком и бить тех, кого бьёт он или кто напал на него/на тебя.",
+   "examples": [
+    "помогай мне",
+    "ассистуй"
+   ],
+   "keys": [
+    "pomogay",
+    "assist",
+    "asist"
+   ]
+  },
+  {
+   "name": "pickup",
+   "category": "items",
+   "short": "поднять с земли",
+   "card": "pickup: поднять свой дроп с земли рядом.",
+   "examples": [
+    "подними дроп",
+    "собери лут"
+   ],
+   "keys": [
+    "podnimi",
+    "soberi",
+    "lut",
+    "drop",
+    "pickup"
+   ]
+  },
+  {
+   "name": "leave_party",
+   "category": "party",
+   "short": "выйти из группы",
+   "card": "leave_party: выйти из группы.",
+   "examples": [
+    "выйди из пати",
+    "ливни"
+   ],
+   "keys": [
+    "vyydi",
+    "livni",
+    "party",
+    "pati"
+   ]
+  },
+  {
+   "name": "quest_together",
+   "category": "party",
+   "short": "делать свой квест вместе",
+   "card": "quest_together: игрок в группе согласился помочь с твоим квестом - продолжать квест вместе.",
+   "examples": [
+    "давай помогу с квестом"
+   ],
+   "keys": [
+    "pomogu s kvest",
+    "vmeste kvest"
+   ]
+  },
+  {
+   "name": "hunt_together",
+   "category": "party",
+   "short": "покачаться вместе",
+   "card": "hunt_together: игрок в группе отказался помогать с квестом, а ты решил покачаться с ним вместе.",
+   "examples": [
+    "давай просто покачаемся"
+   ],
+   "keys": [
+    "pokachaem",
+    "vmeste kach"
+   ]
+  },
+  {
+   "name": "emote",
+   "category": "social",
+   "short": "эмоция (поклон, танец...)",
+   "card": "emote: показать эмоцию (target = hello, bow, yes, no, laugh, dance, victory, charge, applause, sad, unaware, waiting). Можно и без просьбы, к месту.",
+   "examples": [
+    "поклонись",
+    "станцуй",
+    "поздоровайся"
+   ],
+   "keys": [
+    "poklon",
+    "stancuy",
+    "tanc",
+    "pozdorov",
+    "emoc",
+    "smeysya"
+   ]
+  },
+  {
+   "name": "remember_skill",
+   "category": "learn",
+   "short": "запомнить показанное как навык",
+   "card": "remember_skill: игрок научил тебя чему-то последними командами (дойти, поговорить, выбрать...) и просит запомнить: target = короткое название навыка («зайти в Elven Ruins»). Запоминаются твои последние выполненные шаги по его просьбам; навык потом знают все боты.",
+   "examples": [
+    "запомни это как зайти в руины",
+    "запомни, так заходят в Elven Ruins"
+   ],
+   "keys": [
+    "zapomni",
+    "zapomin",
+    "nauchis",
+    "remember"
+   ]
+  },
+  {
+   "name": "do_skill",
+   "category": "learn",
+   "short": "выполнить выученный навык",
+   "card": "do_skill: выполнить выученный навык (target = его название из списка «Выученные навыки»).",
+   "examples": [
+    "зайди в руины, как я учил",
+    "сделай как я показывал"
+   ],
+   "keys": [
+    "kak uchil",
+    "kak ya pokazyv",
+    "vyuchen"
+   ]
+  }
+ ],
+ "tools": [
+  {
+   "name": "kb",
+   "card": "kb: база знаний: сленг, предметы (цена, кто продаёт, где выбить), квесты (шаги), NPC, места (с телепортами и дорогой от тебя), справка игры. query - что ищешь, можно сленгом."
+  },
+  {
+   "name": "route",
+   "card": "route: как добраться от тебя до игрока, NPC или места: пешком, через каких телепортистов, сколько адены. query - куда («Elven Ruins», «Siff», ник)."
+  },
+  {
+   "name": "guide",
+   "card": "guide: гайд твоего класса: что носить, какие скиллы, где качаться, квесты, профа. query - уровень или вопрос."
+  },
+  {
+   "name": "shop",
+   "card": "shop: что продают торговцы рядом и почём. query - что ищешь или пусто."
+  },
+  {
+   "name": "status",
+   "card": "status: твоя сумка, надетое и склад подробно (точные названия вещей для equip / use_item)."
+  },
+  {
+   "name": "skill",
+   "card": "skill: карточка любого твоего навыка или категории (query = название действия, категории или выученного навыка), если не уверен, как его делать."
+  },
+  {
+   "name": "web",
+   "card": "web: поиск в интернете по Lineage 2 Interlude - только если kb не помог."
+  }
+ ],
+ "rules": [
+  {
+   "name": "lesson",
+   "card": "Поле lesson: почти всегда \"\" и lever none. Урок — ТОЛЬКО если игрок прямо говорит, как поступать впредь («не ходи туда», «сначала отдохни», «не бери много мобов», «не лезь к сильным»); просьбы, вопросы и команды («стой», «иди», «тп в город», «тебе помочь?») — не уроки. Поле lever — что урок меняет: avoid_place (не ходить туда, где охотишься сейчас), rest_more (больше отдыхать), careful (осторожнее, мобы слабее), bolder (смелее), none.",
+   "keys": [
+    "ne hodi",
+    "ne lez",
+    "snachala",
+    "v sleduyushch",
+    "bolshe ne",
+    "nikogda",
+    "vpred",
+    "ne beri",
+    "ne nado tak",
+    "tak ne delay",
+    "otdyhay",
+    "ostorozh"
+   ]
+  },
+  {
+   "name": "quest",
+   "card": "КВЕСТЫ: о квесте говори только то, что написано в «Сейчас ты» и «Нужна помощь» (шаг, кого бить, что добыть, где). Квестовые предметы (тотемы, кристаллы, письма) — не NPC, их не «ищут», их добывают с мобов или получают у NPC.",
+   "keys": [
+    "kvest",
+    "quest",
+    "shag",
+    "etap",
+    "zadani"
+   ]
+  },
+  {
+   "name": "help",
+   "card": "ПОМОЩЬ: в «Состоянии» есть строка «Нужна помощь». Спрашивают, нужна ли помощь, или предлагают её — отвечай по этой строке КОНКРЕТНО: деньги (сколько и на что), проводить/показать дорогу (куда, к какому NPC), пати (для чего), шмот. Если там «нет» — скажи, что справляешься, и поблагодари. ",
+   "keys": [
+    "pomosh",
+    "pomoch",
+    "pomogu",
+    "pomoshch",
+    "nado chto",
+    "nuzhn",
+    "help",
+    "provest",
+    "provodit",
+    "pokazh"
+   ]
+  },
+  {
+   "name": "buffs",
+   "card": "БАФЫ: цены и торг считает игра (строка «Бафы:» в Состоянии и результат sell_buffs / buy_buffs). Не придумывай своих чисел и бафов - говори те, что дала игра. На каждое новое число игрока - снова sell_buffs / buy_buffs с его числом в count.",
+   "keys": [
+    "baf",
+    "bafy",
+    "bafn",
+    "buff",
+    "hast",
+    "acumen",
+    "akumen"
+   ]
+  }
+ ]
+}

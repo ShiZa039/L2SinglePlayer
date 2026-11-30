@@ -1,0 +1,68 @@
+# Профили классов для kb\class_guides.json (генератор kb_guides.py). Правится руками.
+# Только то, чего нет в datapack: роль, тип брони, тип оружия, короткий совет. Скиллы, шмот, зоны и квесты генератор
+# берёт из kb\*.json сам (деревья скиллов класса, предметы по грейду, зоны и квесты по уровню).
+# 3-я профа без своей строки берёт профиль 2-й (родителя).
+#
+# Формат:  ENUM | роль | броня | оружие | совет
+#   броня  - heavy / light / robe (можно несколько через /, первая - основная)
+#   оружие - SWORD, BLUNT, BIGSWORD (двуручный меч), BIGBLUNT (двуручный молот), DUAL, POLE, DAGGER, BOW, DUALFIST,
+#            MAGIC (маг. оружие), SHIELD (носит щит); через пробел, первое - основное
+
+FIGHTER | воин-новичок | light/heavy | SWORD BLUNT | до 20 ур. качается мечом, на 20 выбирает путь: Warrior, Knight или Rogue
+WARRIOR | ДД ближнего боя | heavy/light | POLE BIGSWORD | копьё бьёт по нескольким мобам, двуручник - по одному; на 40 - Warlord (копьё) или Gladiator (дуалы)
+GLADIATOR | ДД, сильнейший урон по одной цели | heavy/light | DUAL BIGSWORD | дуалы - главное оружие, Sonic-скиллы копят заряды (Sonic Focus), держи HP высоко - Frenzy/Guts на низком HP
+WARLORD | ДД по площади, копьё | heavy/light | POLE | собирает мобов в кучу и бьёт по площади (Whirlwind, Thunder Storm), агрит много - нужен запас банок
+KNIGHT | танк | heavy | SWORD BLUNT SHIELD | держит мобов на себе со щитом; на 40 - Paladin или Dark Avenger
+PALADIN | танк с лечением | heavy | SWORD BLUNT SHIELD | агрит (Aggression), лечит себя, Ultimate Defense в опасности; соло медленный, в группе ценный
+DARK_AVENGER | танк с пантерой | heavy | SWORD BLUNT SHIELD | призывает пантеру (Summon Dark Panther), Reflect Damage, держит агро; соло лучше Паладина
+ROGUE | разведчик: кинжал или лук | light | DAGGER BOW | на 40 - Treasure Hunter (кинжал) или Hawkeye (лук)
+TREASURE_HUNTER | ДД кинжалом | light | DAGGER | бьёт в спину (Backstab) и Deadly Blow, мало HP - не держит толпу; быстрый бег
+HAWKEYE | лучник | light | BOW | держи дистанцию: стреляй и отходи; стрелы того же грейда, что лук, соски тратятся быстро
+MAGE | маг-новичок | robe | MAGIC | качается Wind Strike, бережёт MP; на 20 - Wizard или Cleric
+WIZARD | маг-нюкер | robe | MAGIC | бьёт заклинаниями, MP - главный ресурс; на 40 - Sorcerer, Necromancer или Warlock
+SORCERER | нюкер огня | robe | MAGIC | сильнейший нюк людей (Prominence, Aura Flare вблизи); сон/рут на опасных мобов
+NECROMANCER | нюкер тьмы, проклятия | robe | MAGIC | проклятия (Curse) и Death Spike; призывает трупных зомби; хорош соло
+WARLOCK | саммонер (котики) | robe/light | MAGIC | бой ведёт пет: призови, бафни, лечи пета (Servitor Heal); сам бьёт мало
+CLERIC | хилер-новичок | robe | MAGIC | лечит и бафает; на 40 - Bishop (хил) или Prophet (баф)
+BISHOP | хилер группы | robe | MAGIC | основа пати: хил, рес, очищение; соло качается медленно - лучше в группе
+PROPHET | баффер людей | robe | MAGIC | сильные бафы группе (Might, Shield, Haste, Empower...), лечит слабо; соло медленный
+ELVEN_FIGHTER | эльф-воин-новичок | light/heavy | SWORD | на 20 - Elven Knight или Elven Scout
+ELVEN_KNIGHT | танк эльфов | heavy | SWORD SHIELD | на 40 - Temple Knight (танк) или Sword Singer (песни)
+TEMPLE_KNIGHT | танк | heavy | SWORD SHIELD | лучший защитник от магии, призывает кубики, держит агро
+SWORD_SINGER | песни + ДД | heavy | SWORD DUAL | песни (сонги) усиливают всю группу, сам бьёт мечом; соло средний
+ELVEN_SCOUT | разведчик эльфов | light | DAGGER BOW | на 40 - Plains Walker (кинжал) или Silver Ranger (лук)
+PLAINS_WALKER | ДД кинжалом | light | DAGGER | кинжальщик с ловушками и высоким уклонением, бьёт в спину
+SILVER_RANGER | лучник | light | BOW | лучший лучник эльфов по скорости; держи дистанцию, стрелы того же грейда
+ELVEN_MAGE | эльф-маг-новичок | robe | MAGIC | на 20 - Elven Wizard или Elven Oracle
+ELVEN_WIZARD | маг воды | robe | MAGIC | на 40 - Spellsinger (нюк) или Elemental Summoner (пет)
+SPELLSINGER | нюкер воды | robe | MAGIC | замедляет и замораживает мобов (Hydro Blast, Frost Bolt), хорошо кайтит
+ELEMENTAL_SUMMONER | саммонер | robe/light | MAGIC | бьёт пет (Unicorn), лечи и бафай его; сам почти не бьёт
+ORACLE | хилер эльфов-новичок | robe | MAGIC | на 40 - Elven Elder
+ELDER | хилер + баф маны | robe | MAGIC | хил, рес, Recharge (мана другим) - ценен в группе
+DARK_FIGHTER | тёмный эльф-воин-новичок | light/heavy | SWORD | на 20 - Palus Knight или Assassin
+PALUS_KNIGHT | танк тёмных эльфов | heavy | SWORD SHIELD | на 40 - Shillien Knight (танк) или Bladedancer (танцы)
+SHILLIEN_KNIGHT | танк | heavy | SWORD SHIELD | танк с атакующими скиллами и кубиками, станит
+BLADEDANCER | танцы + ДД | heavy | DUAL | танцы (денсы) усиливают группу, бьёт дуалами; соло средний
+ASSASSIN | разведчик тёмных эльфов | light | DAGGER BOW | на 40 - Abyss Walker (кинжал) или Phantom Ranger (лук)
+ABYSS_WALKER | ДД кинжалом | light | DAGGER | кинжальщик с ядами и прятками, бьёт в спину
+PHANTOM_RANGER | лучник | light | BOW | лучник с дебафами, держи дистанцию
+DARK_MAGE | тёмный маг-новичок | robe | MAGIC | на 20 - Dark Wizard или Shillien Oracle
+DARK_WIZARD | маг тьмы | robe | MAGIC | на 40 - Spellhowler (нюк) или Phantom Summoner (пет)
+SPELLHOWLER | нюкер ветра | robe | MAGIC | самый быстрый нюк (Hurricane), мало HP - не подпускай мобов
+PHANTOM_SUMMONER | саммонер | robe/light | MAGIC | бьёт пет (Shadow, Silhouette), лечи и бафай его
+SHILLIEN_ORACLE | хилер тёмных эльфов-новичок | robe | MAGIC | на 40 - Shillien Elder
+SHILLIEN_ELDER | хилер + баф | robe | MAGIC | хил, рес, Recharge, вампирские бафы - ценен в группе
+ORC_FIGHTER | орк-воин-новичок | light/heavy | SWORD BLUNT BIGSWORD | на 20 - Orc Raider (двуручник) или Orc Monk (кулаки)
+ORC_RAIDER | ДД с двуручником | heavy/light | BIGSWORD BIGBLUNT | на 40 - Destroyer
+DESTROYER | ДД с двуручником | heavy/light | BIGSWORD BIGBLUNT | очень много HP, Frenzy/Guts на низком HP, бьёт сильно и толпу
+ORC_MONK | монах, кулаки | light | DUALFIST | копит заряды (Force), бьёт кулаками; на 40 - Tyrant
+TYRANT | ДД кулаками | light | DUALFIST | тотемы-стойки, заряды силы, быстрые удары; лёгкая броня
+ORC_MAGE | орк-шаман-новичок | robe | MAGIC | на 20 - Orc Shaman
+ORC_SHAMAN | шаман: баф и дебаф | robe | MAGIC | на 40 - Overlord (клан-бафы, дебафы) или Warcryer (бафы группе)
+OVERLORD | баффер/дебаффер клана | robe/heavy | MAGIC | бафы клану, Seal-дебафы, корни; в группе - поддержка
+WARCRYER | баффер группы | robe | MAGIC | Chant-бафы группе (скорость атаки, бег, защита) - очень ценен
+DWARVEN_FIGHTER | гном-новичок | heavy/light | BLUNT SWORD | на 20 - Scavenger (спойл) или Artisan (крафт); у нас Spoil и Sweeper есть у всех классов
+SCAVENGER | спойлер | heavy/light | BLUNT SWORD | Spoil первым ударом, Sweeper после смерти моба; ресурсы продавать или крафтить
+BOUNTY_HUNTER | спойлер-ДД | heavy/light | BLUNT SWORD | спойлит каждого моба, бьёт молотом, станит; деньги - со спойла
+ARTISAN | крафтер | heavy | BLUNT SWORD | крафтит по рецептам, призывает голема; на 40 - Warsmith
+WARSMITH | крафтер-ДД | heavy | BLUNT BIGBLUNT | крафтит вещи до S (Create Item), голем помогает в бою; ресурсы покупает у спойлеров

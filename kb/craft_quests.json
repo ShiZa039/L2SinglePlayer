@@ -1,0 +1,504 @@
+{
+ "_meta": {
+  "generator": "kb/tools/kb_craft_quests.py",
+  "built": "2026-11-16T10:39:22Z",
+  "note": "repeatable quests paying in crafting resources: collect = quest item, need = items for one reward; mode choice = one option per turn-in (event = the dialog link), exchange = any number of options while the items last, random = one random option (chance)"
+ },
+ "quests": [
+  {
+   "id": 631,
+   "collect": 7546,
+   "need": 120,
+   "mode": "choice",
+   "options": [
+    {
+     "event": "0",
+     "item": 4039,
+     "count": 15,
+     "cost": 120
+    },
+    {
+     "event": "1",
+     "item": 4043,
+     "count": 15,
+     "cost": 120
+    },
+    {
+     "event": "2",
+     "item": 4044,
+     "count": 15,
+     "cost": 120
+    },
+    {
+     "event": "3",
+     "item": 4040,
+     "count": 10,
+     "cost": 120
+    },
+    {
+     "event": "4",
+     "item": 4042,
+     "count": 10,
+     "cost": 120
+    },
+    {
+     "event": "5",
+     "item": 4041,
+     "count": 5,
+     "cost": 120
+    }
+   ],
+   "npc": 31537
+  },
+  {
+   "id": 627,
+   "collect": 7171,
+   "need": 300,
+   "mode": "choice",
+   "options": [
+    {
+     "event": "adena",
+     "item": 0,
+     "count": 0,
+     "adena": 100000,
+     "cost": 300
+    },
+    {
+     "event": "asofe",
+     "item": 4043,
+     "count": 13,
+     "adena": 6400,
+     "cost": 300
+    },
+    {
+     "event": "thon",
+     "item": 4044,
+     "count": 13,
+     "adena": 6400,
+     "cost": 300
+    },
+    {
+     "event": "enria",
+     "item": 4042,
+     "count": 6,
+     "adena": 13600,
+     "cost": 300
+    },
+    {
+     "event": "mold",
+     "item": 4041,
+     "count": 6,
+     "adena": 17200,
+     "cost": 300
+    }
+   ],
+   "npc": 31518
+  },
+  {
+   "id": 640,
+   "collect": 8085,
+   "need": 6,
+   "mode": "exchange",
+   "options": [
+    {
+     "event": "0",
+     "cost": 12,
+     "item": 4042,
+     "count": 1
+    },
+    {
+     "event": "1",
+     "cost": 6,
+     "item": 4043,
+     "count": 1
+    },
+    {
+     "event": "2",
+     "cost": 6,
+     "item": 4044,
+     "count": 1
+    },
+    {
+     "event": "3",
+     "cost": 81,
+     "item": 1887,
+     "count": 10
+    },
+    {
+     "event": "4",
+     "cost": 33,
+     "item": 1888,
+     "count": 5
+    },
+    {
+     "event": "5",
+     "cost": 30,
+     "item": 1889,
+     "count": 10
+    },
+    {
+     "event": "6",
+     "cost": 150,
+     "item": 5550,
+     "count": 10
+    },
+    {
+     "event": "7",
+     "cost": 131,
+     "item": 1890,
+     "count": 10
+    },
+    {
+     "event": "8",
+     "cost": 123,
+     "item": 1893,
+     "count": 5
+    }
+   ],
+   "npc": 31554
+  },
+  {
+   "id": 647,
+   "collect": 8100,
+   "need": 500,
+   "mode": "random",
+   "options": [
+    {
+     "event": "32069-06.htm",
+     "item": 4963,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4964,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4965,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4966,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4967,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4968,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4969,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4970,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4971,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    },
+    {
+     "event": "32069-06.htm",
+     "item": 4972,
+     "count": 1,
+     "cost": 500,
+     "chance": 0.1
+    }
+   ],
+   "npc": 32069
+  },
+  {
+   "id": 358,
+   "collect": 5868,
+   "need": 108,
+   "mode": "random",
+   "options": [
+    {
+     "event": "",
+     "item": 6329,
+     "count": 1,
+     "cost": 108,
+     "chance": 0.125
+    },
+    {
+     "event": "",
+     "item": 6331,
+     "count": 1,
+     "cost": 108,
+     "chance": 0.125
+    },
+    {
+     "event": "",
+     "item": 6333,
+     "count": 1,
+     "cost": 108,
+     "chance": 0.125
+    },
+    {
+     "event": "",
+     "item": 6335,
+     "count": 1,
+     "cost": 108,
+     "chance": 0.125
+    },
+    {
+     "event": "",
+     "item": 6337,
+     "count": 1,
+     "cost": 108,
+     "chance": 0.125
+    },
+    {
+     "event": "",
+     "item": 6339,
+     "count": 1,
+     "cost": 108,
+     "chance": 0.125
+    },
+    {
+     "event": "",
+     "item": 5364,
+     "count": 1,
+     "cost": 108,
+     "chance": 0.125
+    },
+    {
+     "event": "",
+     "item": 5366,
+     "count": 1,
+     "cost": 108,
+     "chance": 0.125
+    }
+   ],
+   "npc": 30862
+  },
+  {
+   "id": 617,
+   "collect": 7264,
+   "need": 1000,
+   "mode": "random",
+   "options": [
+    {
+     "event": "31539-05.htm",
+     "item": 6881,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 6883,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 6885,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 6887,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 6891,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 6893,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 6895,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 6897,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 6899,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31539-05.htm",
+     "item": 7580,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    }
+   ],
+   "npc": 31539
+  },
+  {
+   "id": 619,
+   "collect": 7254,
+   "need": 1000,
+   "mode": "random",
+   "options": [
+    {
+     "event": "31538-09.htm",
+     "item": 6881,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 6883,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 6885,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 6887,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 6891,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 6893,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 6895,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 6897,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 6899,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    },
+    {
+     "event": "31538-09.htm",
+     "item": 7580,
+     "count": 1,
+     "cost": 1000,
+     "chance": 0.1
+    }
+   ],
+   "npc": 31538
+  },
+  {
+   "id": 623,
+   "collect": 7199,
+   "need": 100,
+   "mode": "random",
+   "options": [
+    {
+     "event": "31521-05.htm",
+     "item": 6849,
+     "count": 1,
+     "adena": 25000,
+     "cost": 100,
+     "chance": 0.11
+    },
+    {
+     "event": "31521-05.htm",
+     "item": 6847,
+     "count": 1,
+     "adena": 65000,
+     "cost": 100,
+     "chance": 0.12
+    },
+    {
+     "event": "31521-05.htm",
+     "item": 6851,
+     "count": 1,
+     "adena": 25000,
+     "cost": 100,
+     "chance": 0.1
+    },
+    {
+     "event": "31521-05.htm",
+     "item": 0,
+     "count": 0,
+     "adena": 73000,
+     "cost": 100,
+     "chance": 0.67
+    }
+   ],
+   "npc": 31521
+  }
+ ]
+}

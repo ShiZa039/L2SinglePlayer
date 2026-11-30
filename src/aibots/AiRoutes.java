@@ -1,0 +1,1411 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * Roads and ways (R1): the road graph kb\routes.json (generated from the server geodata by kb\tools\kb_routes.py + RouteGen),
+ * walking costs over it, gatekeeper ways, hunting zone choice, town nodes. No Mobius core API here.
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.l2jmobius.gameserver.aibots.AiData.Zone;
+
+/**
+ * How a player gets somewhere, as data:
+ * <ul>
+ * <li><b>Road graph</b>: nodes = town gatekeepers, gatekeeper teleport arrivals, hunting spots of every zone (real spawn
+ * points, towns excluded); edges = chains of hops (each &le; 2000, checked with the geodata move check), found offline by an
+ * unlimited A* over the geodata. The game's own path search stops at ~3500 units, so without the graph a bot on the Orc Town
+ * plateau never found the ramp down to the monsters below.</li>
+ * <li><b>Walking cost</b> from a point: Dijkstra over the graph from the nodes near the point ({@link Field}); a place with no
+ * road to it and farther than {@value #NEAR_WALK} is not walkable.</li>
+ * <li><b>Ways to a zone</b> ({@link #bestWay}): R5-W - the journey planner {@link AiJourney} (walking, chains of teleports of
+ * every teleporter in the world, a Scroll of Escape), the fees within the bot's adena.</li>
+ * <li><b>Zone choice</b> ({@link #chooseZone}) and the <b>travel reserve</b> ({@link #travelReserve}): the adena a bot keeps for
+ * the gatekeeper to its next hunting zone before it spends anything on supplies.</li>
+ * </ul>
+ */
+public final class AiRoutes
+{
+	/** Nodes within this distance of a point are its ways into the graph (walked with the local planner, AiMove). */
+	static final int ENTRY_RADIUS = 5000;
+	/** Points closer than this are walked straight (the core path search reaches ~3500). */
+	static final int NEAR_WALK = 3500;
+	/** Walking off-road costs this much more than the straight distance (detours around obstacles). */
+	static final double OFFROAD = 1.3;
+	/**
+	 * R4-fix2: no road node passes the slope check from here (the underground Dark Elf village at z -4400, a spot below a cliff):
+	 * the nodes within this radius are entered anyway at {@value #RELAXED_OFFROAD} per unit - AiMove's geodata pathfinding walks
+	 * the real way there (30.10: Silok, Perka, Ignus found "no hunting zone" for 40 minutes and stood in town with 0 kills).
+	 */
+	static final int RELAXED_ENTRY_RADIUS = 8000;
+	static final double RELAXED_OFFROAD = 2.5;
+	/** Adena kept after paying a gatekeeper (a few potions / shots). */
+	public static final int TRAVEL_RESERVE = AiJourney.RESERVE;
+	/** Zones whose way costs more than this are not considered. */
+	private static final int MAX_WAY = 60000;
+	private static final double DISTANCE_WEIGHT = 1.0 / 8000; // 8000 units of way ~ 1 level of mismatch.
+	/**
+	 * Core 07.11b: with free teleports between towns (user 07.11) every zone of the world is a short, cheap journey away - all bots
+	 * of one level would pick the same zone. Like players who look for a free spot: from the {@value #CROWD_FREE}th other bot on
+	 * (party mates not counted) a zone counts {@value #CROWD_LEVELS} levels of mismatch worse per bot.
+	 */
+	static final int CROWD_FREE = 2;
+	static final double CROWD_LEVELS = 0.75;
+	/** A bot this close to a spot of its zone is "in the zone" (hunts, does not travel). */
+	public static final int IN_SPOT = 1800;
+	/** Off-road legs (to the first road node, from the last one) climb at most this much per unit of distance (no cliffs). */
+	private static final double OFFROAD_SLOPE = 0.25;
+	private static final int OFFROAD_MIN_DZ = 300;
+
+	record Node(int id, String kind, int x, int y, int z, int ref, String name)
+	{
+	}
+
+	/** Directed edge: pts = hops from node {@code from} to node {@code to}; {@code id} indexes the per-edge danger. */
+	record Edge(int from, int to, int len, int[][] pts, int id)
+	{
+	}
+
+	private record Graph(Node[] nodes, List<List<Edge>> out, Map<Integer, int[]> zoneNodes, Map<Integer, int[][]> zoneSpots, int[] townNode)
+	{
+	}
+
+	private static volatile Graph _graph = new Graph(new Node[0], List.of(), Map.of(), Map.of(), new int[0]);
+	/** Dijkstra from a single node (towns, arrivals), cached until the KB is reloaded. */
+	private static final Map<Integer, double[]> NODE_FIELDS = new ConcurrentHashMap<>();
+	/**
+	 * N1: road edges that pass a trap (a pit / geodata hole a bot could not get out of, AiLearned.traps). They cost
+	 * {@value #TRAP_FACTOR} times their length plus {@value #TRAP_EXTRA}: used only when there is no other road at all.
+	 * 31.10: the Gludio lizardmen road runs over a pit at -18808,120152 - Ulion and Alex fell in and stood there 7 and 12 hours.
+	 */
+	private static final Set<Edge> TRAPPED = ConcurrentHashMap.newKeySet();
+	static final int TRAP_RADIUS = 450;
+	private static final int TRAP_DZ = 400;
+	private static final double TRAP_FACTOR = 20;
+	private static final double TRAP_EXTRA = 30_000;
+	/**
+	 * Core 07.11b (danger-aware walking, like a player who does not run through strong aggressive monsters): every stretch (hop)
+	 * of a road edge knows the level of the aggressive monsters next to it ({@link #setDanger}; the hunting spots of zones with
+	 * aggressive monsters within {@value #DANGER_RADIUS}). For a bot of level L such a stretch costs more where they are stronger
+	 * than L: up to {@value #DANGER_SAFE} levels above - nothing, up to {@value #DANGER_AVOID} - {@value #DANGER_STEP} of its
+	 * length more per level, above that {@value #DANGER_AVOID_FACTOR} times its length (walked only when there is no other road).
+	 * The journey planner then flies to the arrival that does not lead through them (Dion -> Plains of Dion or Bee Hive -> Floran,
+	 * by the bot's level). Only the stretches next to the monsters cost more, not the whole road.
+	 */
+	static final int DANGER_RADIUS = 1000;
+	static final int DANGER_SAFE = 3;
+	static final int DANGER_AVOID = 8;
+	private static final double DANGER_STEP = 0.6;
+	private static final double DANGER_AVOID_FACTOR = 8;
+	/** Levels are grouped by {@value #BAND_LEVELS} for the cached fields (a band is costed for its middle level). */
+	static final int BAND_LEVELS = 5;
+	static final int MAX_BAND = 17;
+	/** Per edge (index = Edge.id): [level, length, level, length...] of its stretches next to aggressive monsters; null = none. */
+	private static volatile int[][] _danger = new int[0][];
+	private static volatile int _dangerEdges;
+
+	private AiRoutes()
+	{
+	}
+
+	/** Called by AiData.loadKb with the parsed kb\routes.json ({@code null} if missing: straight-line ways as before R1). */
+	static void load(Object root)
+	{
+		NODE_FIELDS.clear();
+		AiJourney.clearCaches();
+		if (root == null)
+		{
+			_graph = new Graph(new Node[0], List.of(), Map.of(), Map.of(), new int[0]);
+			return;
+		}
+		final List<?> rawNodes = AiData.getList(root, "nodes");
+		final Node[] nodes = new Node[rawNodes.size()];
+		final Map<Integer, List<Integer>> zoneNodes = new HashMap<>();
+		int maxTown = -1;
+		for (Object o : rawNodes)
+		{
+			final List<?> n = (List<?>) o;
+			final Node node = new Node(num(n.get(0)), String.valueOf(n.get(1)), num(n.get(2)), num(n.get(3)), num(n.get(4)), num(n.get(5)), String.valueOf(n.get(6)));
+			nodes[node.id()] = node;
+			if (node.kind().equals("spot"))
+			{
+				zoneNodes.computeIfAbsent(node.ref(), k -> new ArrayList<>()).add(node.id());
+			}
+			else if (node.kind().equals("town"))
+			{
+				maxTown = Math.max(maxTown, node.ref());
+			}
+		}
+		final int[] townNode = new int[maxTown + 1];
+		Arrays.fill(townNode, -1);
+		for (Node node : nodes)
+		{
+			if ((node != null) && node.kind().equals("town"))
+			{
+				townNode[node.ref()] = node.id();
+			}
+		}
+		final List<List<Edge>> out = new ArrayList<>(nodes.length);
+		for (int i = 0; i < nodes.length; i++)
+		{
+			out.add(new ArrayList<>(2));
+		}
+		int edgeId = 0;
+		for (Object e : AiData.getList(root, "edges"))
+		{
+			final int a = AiData.getInt(e, "a");
+			final int b = AiData.getInt(e, "b");
+			final int len = AiData.getInt(e, "len");
+			out.get(a).add(new Edge(a, b, len, points(AiData.getList(e, "pts")), edgeId++));
+			if (!AiData.getBoolean(e, "oneway", false))
+			{
+				out.get(b).add(new Edge(b, a, len, points(AiData.getList(e, "back")), edgeId++));
+			}
+		}
+		final Map<Integer, int[][]> spots = new HashMap<>();
+		if (AiData.get(root, "zones") instanceof Map<?, ?> map)
+		{
+			for (Map.Entry<?, ?> entry : map.entrySet())
+			{
+				spots.put(Integer.parseInt(String.valueOf(entry.getKey())), points((List<?>) entry.getValue()));
+			}
+		}
+		// U4 (map editor): the user's road edits on top of the generated graph (data\aibots\route_edits.json).
+		final List<Node> nodeList = new ArrayList<>(Arrays.asList(nodes));
+		_firstEditEdge = edgeId;
+		_firstEditNode = nodes.length;
+		edgeId = applyEdits(nodeList, out, edgeId);
+		final Node[] all = nodeList.toArray(new Node[0]);
+		final Map<Integer, int[]> zn = new HashMap<>();
+		zoneNodes.forEach((k, v) -> zn.put(k, v.stream().mapToInt(Integer::intValue).toArray()));
+		_graph = new Graph(all, out, Collections.unmodifiableMap(zn), Collections.unmodifiableMap(spots), townNode);
+		_danger = new int[edgeId][]; // AiData.loadKb sets the danger after the hunting zones (setDanger).
+		TRAPPED.clear();
+		int marked = 0;
+		for (int[] t : AiLearned.traps())
+		{
+			marked += markEdges(t[0], t[1], t[2]);
+		}
+		if (marked > 0)
+		{
+			NODE_FIELDS.clear();
+			AiJourney.clearCaches();
+		}
+	}
+
+	// ---------------------------------------------------------------- U4: road edits of the map editor (AiMap)
+
+	/** The user's road edits, applied on top of kb\routes.json at every load (AiData.loadKb / reloadRoutes). */
+	static final java.nio.file.Path EDITS_FILE = java.nio.file.Path.of("data", "aibots", "route_edits.json");
+	/** A road end this close (2D) to a road node (and within {@value #SNAP_DZ} in height) joins that node; farther - a new node. */
+	static final int SNAP = 600;
+	private static final int SNAP_DZ = 400;
+	/** A generated edge matches a "block" / "reshape" edit when both its ends are this close to the edit's ends (any direction). */
+	private static final int MATCH = 300;
+
+	/**
+	 * One edit of the map editor (U4).
+	 * <ul>
+	 * <li>{@code road}: a road drawn on the map, {@code pts} [x, y, z] in walking order; its ends join the nearest road node within
+	 * {@value #SNAP} or become new nodes ("edit"); both directions unless {@code oneway} (a drop down a ledge).</li>
+	 * <li>{@code block}: the road between the nodes at {@code pts[0]} and {@code pts[1]} is closed (both directions; matched by the
+	 * ends, so the edit survives a regenerated graph).</li>
+	 * <li>{@code reshape}: the road between the nodes at the first and the last point of {@code pts} is replaced by {@code pts}.</li>
+	 * </ul>
+	 */
+	record RouteEdit(String id, String type, int[][] pts, boolean oneway, String note, String time)
+	{
+	}
+
+	private static volatile List<RouteEdit> _edits = List.of();
+	/** Edges / nodes with an id from these on were made by the edits (the map draws them in their own colour). */
+	private static volatile int _firstEditEdge = Integer.MAX_VALUE;
+	private static volatile int _firstEditNode = Integer.MAX_VALUE;
+
+	static boolean isEditEdge(Edge e)
+	{
+		return e.id() >= _firstEditEdge;
+	}
+
+	static boolean isEditNode(int id)
+	{
+		return id >= _firstEditNode;
+	}
+	/** Edit id -> what applying it did ("joined 1203 and 5021", "no road between ..."), for the map editor. */
+	private static final Map<String, String> EDIT_RESULT = new ConcurrentHashMap<>();
+
+	static List<RouteEdit> edits()
+	{
+		return _edits;
+	}
+
+	static String editResult(String id)
+	{
+		return EDIT_RESULT.getOrDefault(id, "");
+	}
+
+	/** Reads route_edits.json ({@code []} if there is none). */
+	static synchronized List<RouteEdit> readEdits()
+	{
+		final List<RouteEdit> list = new ArrayList<>();
+		try
+		{
+			if (java.nio.file.Files.exists(EDITS_FILE))
+			{
+				final Object root = AiData.parseJson(java.nio.file.Files.readString(EDITS_FILE, java.nio.charset.StandardCharsets.UTF_8));
+				for (Object e : AiData.getList(root, "edits"))
+				{
+					list.add(new RouteEdit(AiData.getString(e, "id", ""), AiData.getString(e, "type", ""), points(AiData.getList(e, "pts")), AiData.getBoolean(e, "oneway", false), AiData.getString(e, "note", ""), AiData.getString(e, "time", "")));
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			java.util.logging.Logger.getLogger(AiRoutes.class.getName()).warning("AiRoutes: cannot read " + EDITS_FILE.toAbsolutePath() + ": " + ex.getMessage());
+		}
+		_edits = Collections.unmodifiableList(list);
+		return _edits;
+	}
+
+	/** Writes the edits (the map editor saves; the next load applies them). */
+	static synchronized void writeEdits(List<RouteEdit> edits) throws java.io.IOException
+	{
+		final StringBuilder sb = new StringBuilder("{\"edits\":[\n");
+		for (int i = 0; i < edits.size(); i++)
+		{
+			final RouteEdit e = edits.get(i);
+			sb.append(i > 0 ? ",\n" : "").append("{\"id\":").append(AiLlm.jsonString(e.id())).append(",\"type\":").append(AiLlm.jsonString(e.type())).append(",\"oneway\":").append(e.oneway()).append(",\"note\":").append(AiLlm.jsonString(e.note())).append(",\"time\":").append(AiLlm.jsonString(e.time())).append(",\"pts\":[");
+			for (int k = 0; k < e.pts().length; k++)
+			{
+				final int[] p = e.pts()[k];
+				sb.append(k > 0 ? "," : "").append('[').append(p[0]).append(',').append(p[1]).append(',').append(p.length > 2 ? p[2] : 0).append(']');
+			}
+			sb.append("]}");
+		}
+		sb.append("\n]}\n");
+		java.nio.file.Files.createDirectories(EDITS_FILE.getParent());
+		final java.nio.file.Path tmp = EDITS_FILE.resolveSibling("route_edits.json.tmp");
+		java.nio.file.Files.writeString(tmp, sb.toString(), java.nio.charset.StandardCharsets.UTF_8);
+		java.nio.file.Files.move(tmp, EDITS_FILE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+		_edits = List.copyOf(edits);
+	}
+
+	/** Applies the edits of route_edits.json to the freshly loaded graph. @return the next free edge id */
+	private static int applyEdits(List<Node> nodes, List<List<Edge>> out, int edgeId)
+	{
+		EDIT_RESULT.clear();
+		int next = edgeId;
+		for (RouteEdit e : readEdits())
+		{
+			final int[][] p = e.pts();
+			if ((p.length < 2) || (p[0].length < 3) || (p[p.length - 1].length < 3))
+			{
+				EDIT_RESULT.put(e.id(), "skipped: fewer than 2 points");
+				continue;
+			}
+			switch (e.type())
+			{
+				case "block":
+				{
+					final int removed = removeEdges(nodes, out, p[0], p[p.length - 1]);
+					EDIT_RESULT.put(e.id(), removed > 0 ? "closed " + removed + " directed edge(s)" : "no road between these ends any more");
+					break;
+				}
+				case "reshape":
+				case "road":
+				{
+					String removedText = "";
+					if (e.type().equals("reshape"))
+					{
+						final int removed = removeEdges(nodes, out, p[0], p[p.length - 1]);
+						removedText = removed > 0 ? ", replaced " + removed + " directed edge(s)" : ", the old road was not found";
+					}
+					final int a = snapOrAdd(nodes, out, p[0], e.note());
+					final int b = snapOrAdd(nodes, out, p[p.length - 1], e.note());
+					if (a == b)
+					{
+						EDIT_RESULT.put(e.id(), "skipped: both ends join node " + a);
+						break;
+					}
+					final int[][] fwd = new int[p.length][];
+					final Node na = nodes.get(a);
+					final Node nb = nodes.get(b);
+					fwd[0] = new int[] { na.x(), na.y(), na.z() };
+					for (int i = 1; i < (p.length - 1); i++)
+					{
+						fwd[i] = new int[] { p[i][0], p[i][1], p[i][2] };
+					}
+					fwd[p.length - 1] = new int[] { nb.x(), nb.y(), nb.z() };
+					int len = 0;
+					for (int i = 1; i < fwd.length; i++)
+					{
+						len += (int) Math.hypot(fwd[i][0] - fwd[i - 1][0], fwd[i][1] - fwd[i - 1][1]);
+					}
+					out.get(a).add(new Edge(a, b, len, fwd, next++));
+					if (!e.oneway())
+					{
+						final int[][] back = new int[fwd.length][];
+						for (int i = 0; i < fwd.length; i++)
+						{
+							back[i] = fwd[fwd.length - 1 - i];
+						}
+						out.get(b).add(new Edge(b, a, len, back, next++));
+					}
+					EDIT_RESULT.put(e.id(), "joined node " + a + " (" + editName(na) + ") and node " + b + " (" + editName(nb) + "), length " + len + (e.oneway() ? ", one way" : "") + removedText);
+					break;
+				}
+				default:
+				{
+					EDIT_RESULT.put(e.id(), "skipped: unknown type " + e.type());
+				}
+			}
+		}
+		return next;
+	}
+
+	/** A node for the edit results: a town node is named by its town (its own name is the gatekeeper's file, "30256.xml"). */
+	private static String editName(Node n)
+	{
+		return n.kind().equals("town") ? AiKb.townName(n.ref()) + " gatekeeper" : n.name();
+	}
+
+		/** The road node within {@value #SNAP} of the point, or a new node "edit" there. @return its id */
+	private static int snapOrAdd(List<Node> nodes, List<List<Edge>> out, int[] p, String note)
+	{
+		int best = -1;
+		double bestD = SNAP;
+		for (Node n : nodes)
+		{
+			if ((n == null) || (Math.abs(n.z() - p[2]) > SNAP_DZ))
+			{
+				continue;
+			}
+			final double d = Math.hypot(n.x() - p[0], n.y() - p[1]);
+			if (d <= bestD)
+			{
+				bestD = d;
+				best = n.id();
+			}
+		}
+		if (best >= 0)
+		{
+			return best;
+		}
+		final int id = nodes.size();
+		nodes.add(new Node(id, "edit", p[0], p[1], p[2], -1, note == null || note.isEmpty() ? "edit" : note));
+		out.add(new ArrayList<>(2));
+		return id;
+	}
+
+	/** Removes the edges whose two ends are within {@value #MATCH} of {@code a} and {@code b} (either direction). @return removed */
+	private static int removeEdges(List<Node> nodes, List<List<Edge>> out, int[] a, int[] b)
+	{
+		int removed = 0;
+		for (List<Edge> list : out)
+		{
+			final int before = list.size();
+			list.removeIf(e ->
+			{
+				final Node f = nodes.get(e.from());
+				final Node t = nodes.get(e.to());
+				return (f != null) && (t != null) && ((near(f, a) && near(t, b)) || (near(f, b) && near(t, a)));
+			});
+			removed += before - list.size();
+		}
+		return removed;
+	}
+
+	private static boolean near(Node n, int[] p)
+	{
+		return (Math.hypot(n.x() - p[0], n.y() - p[1]) <= MATCH) && ((p.length < 3) || (Math.abs(n.z() - p[2]) <= SNAP_DZ));
+	}
+
+	/** Every directed edge of the graph (for the map editor: one direction per pair is drawn). */
+	static List<Edge> allEdges()
+	{
+		final List<Edge> list = new ArrayList<>();
+		for (List<Edge> l : _graph.out())
+		{
+			list.addAll(l);
+		}
+		return list;
+	}
+
+	/** @return {@code true} if the edge passes a known trap (N1) */
+	static boolean isTrapped(Edge e)
+	{
+		return TRAPPED.contains(e);
+	}
+
+	/** The [level, length, ...] stretches next to aggressive monsters of an edge (Core 07.11b), or {@code null}. */
+	static int[] dangerOf(Edge e)
+	{
+		final int[][] d = _danger;
+		return e.id() < d.length ? d[e.id()] : null;
+	}
+
+	/** Edges with a point within {@value #TRAP_RADIUS} of (x, y, z) are marked trapped. @return number of newly marked edges */
+	private static int markEdges(int x, int y, int z)
+	{
+		int marked = 0;
+		for (List<Edge> list : _graph.out())
+		{
+			for (Edge e : list)
+			{
+				for (int[] p : e.pts())
+				{
+					if ((p.length >= 3) && (Math.hypot(p[0] - x, p[1] - y) <= TRAP_RADIUS) && (Math.abs(p[2] - z) <= TRAP_DZ))
+					{
+						if (TRAPPED.add(e))
+						{
+							marked++;
+						}
+						break;
+					}
+				}
+			}
+		}
+		return marked;
+	}
+
+	/**
+	 * N1: a bot could not get out of (x, y, z) for a long time (AiBot watchdog): the road edges over it are avoided from now on
+	 * (the cached walking fields are dropped). The trap itself is saved by AiLearned.
+	 * @return number of road edges that pass the trap
+	 */
+	static int trapAdded(int x, int y, int z)
+	{
+		final int marked = markEdges(x, y, z);
+		if (marked > 0)
+		{
+			NODE_FIELDS.clear();
+			AiJourney.clearCaches();
+		}
+		return marked;
+	}
+
+	private static double edgeCost(Edge e, int band)
+	{
+		double c = TRAPPED.isEmpty() || !TRAPPED.contains(e) ? e.len() : (e.len() * TRAP_FACTOR) + TRAP_EXTRA;
+		final int[][] danger = _danger;
+		final int[] d = (band < 0) || (e.id() >= danger.length) ? null : danger[e.id()];
+		if (d != null)
+		{
+			final int level = bandLevel(band);
+			for (int i = 0; i < d.length; i += 2)
+			{
+				final int over = d[i] - level;
+				if (over > DANGER_AVOID)
+				{
+					c += d[i + 1] * (DANGER_AVOID_FACTOR - 1);
+				}
+				else if (over > DANGER_SAFE)
+				{
+					c += d[i + 1] * DANGER_STEP * (over - DANGER_SAFE);
+				}
+			}
+		}
+		return c;
+	}
+
+	/** @return the level band of a bot (-1 = no danger costs: level unknown) */
+	static int band(int level)
+	{
+		return level <= 0 ? -1 : Math.min(MAX_BAND, level / BAND_LEVELS);
+	}
+
+	/** The level a band is costed for (its middle). */
+	static int bandLevel(int band)
+	{
+		return (band * BAND_LEVELS) + (BAND_LEVELS / 2);
+	}
+
+	/**
+	 * Core 07.11b: the level of the aggressive monsters along every road edge, from the hunting zones (AiData.loadKb, after
+	 * hunting_zones.json). A stretch (hop) of an edge is as dangerous as the strongest zone with a spot within
+	 * {@value #DANGER_RADIUS} of its ends or middle. The cached walking fields are dropped.
+	 * @param zoneAggro zone id -> level of its aggressive monsters (0 / missing = none)
+	 */
+	static void setDanger(Map<Integer, Integer> zoneAggro)
+	{
+		final Graph g = _graph;
+		final int[][] danger = new int[_danger.length][];
+		final Map<Long, List<int[]>> grid = new HashMap<>(); // Cells of DANGER_RADIUS: spots [x, y, level].
+		for (Node n : g.nodes())
+		{
+			if ((n == null) || !n.kind().equals("spot"))
+			{
+				continue;
+			}
+			final int lvl = zoneAggro.getOrDefault(n.ref(), 0);
+			if (lvl > 0)
+			{
+				grid.computeIfAbsent(cell(n.x(), n.y()), k -> new ArrayList<>()).add(new int[]
+				{
+					n.x(),
+					n.y(),
+					lvl
+				});
+			}
+		}
+		int marked = 0;
+		if (!grid.isEmpty())
+		{
+			for (List<Edge> list : g.out())
+			{
+				for (Edge e : list)
+				{
+					final int[][] pts = e.pts();
+					final Map<Integer, Integer> stretches = new HashMap<>(); // level -> length
+					for (int i = 1; i < pts.length; i++)
+					{
+						final int[] a = pts[i - 1];
+						final int[] b = pts[i];
+						final int lvl = Math.max(Math.max(dangerAt(grid, a[0], a[1]), dangerAt(grid, b[0], b[1])), dangerAt(grid, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2));
+						if (lvl > 0)
+						{
+							stretches.merge(lvl, (int) Math.hypot(b[0] - a[0], b[1] - a[1]), Integer::sum);
+						}
+					}
+					if (!stretches.isEmpty() && (e.id() < danger.length))
+					{
+						final int[] d = new int[stretches.size() * 2];
+						int k = 0;
+						for (Map.Entry<Integer, Integer> st : stretches.entrySet())
+						{
+							d[k++] = st.getKey();
+							d[k++] = st.getValue();
+						}
+						danger[e.id()] = d;
+						marked++;
+					}
+				}
+			}
+		}
+		_danger = danger;
+		_dangerEdges = marked;
+		NODE_FIELDS.clear();
+		AiJourney.clearCaches();
+	}
+
+	private static long cell(int x, int y)
+	{
+		return (((long) Math.floorDiv(x, DANGER_RADIUS)) << 32) ^ (Math.floorDiv(y, DANGER_RADIUS) & 0xffffffffL);
+	}
+
+	private static int dangerAt(Map<Long, List<int[]>> grid, int x, int y)
+	{
+		int worst = 0;
+		final int cx = Math.floorDiv(x, DANGER_RADIUS);
+		final int cy = Math.floorDiv(y, DANGER_RADIUS);
+		for (int dx = -1; dx <= 1; dx++)
+		{
+			for (int dy = -1; dy <= 1; dy++)
+			{
+				final List<int[]> spots = grid.get((((long) (cx + dx)) << 32) ^ ((cy + dy) & 0xffffffffL));
+				if (spots == null)
+				{
+					continue;
+				}
+				for (int[] s : spots)
+				{
+					if ((s[2] > worst) && (Math.hypot(s[0] - x, s[1] - y) <= DANGER_RADIUS))
+					{
+						worst = s[2];
+					}
+				}
+			}
+		}
+		return worst;
+	}
+
+	/** @return the level of the aggressive monsters along the road from node a to node b (0 = none / no such edge) */
+	static int edgeDanger(int a, int b)
+	{
+		final Graph g = _graph;
+		if ((a < 0) || (a >= g.out().size()))
+		{
+			return 0;
+		}
+		final int[][] danger = _danger;
+		for (Edge e : g.out().get(a))
+		{
+			if ((e.to() == b) && (e.id() < danger.length) && (danger[e.id()] != null))
+			{
+				int worst = 0;
+				for (int i = 0; i < danger[e.id()].length; i += 2)
+				{
+					worst = Math.max(worst, danger[e.id()][i]);
+				}
+				return worst;
+			}
+		}
+		return 0;
+	}
+
+	private static int num(Object o)
+	{
+		return o instanceof Double d ? d.intValue() : 0;
+	}
+
+	private static int[][] points(List<?> list)
+	{
+		final int[][] pts = new int[list.size()][];
+		for (int i = 0; i < pts.length; i++)
+		{
+			final List<?> p = (List<?>) list.get(i);
+			pts[i] = new int[p.size()];
+			for (int k = 0; k < p.size(); k++)
+			{
+				pts[i][k] = num(p.get(k));
+			}
+		}
+		return pts;
+	}
+
+	/** Road nodes (index = id; may contain {@code null}), for AiJourney. */
+	static Node[] nodes()
+	{
+		return _graph.nodes();
+	}
+
+	/** @return number of road nodes / directed edges (log line) */
+	static String describe()
+	{
+		final Graph g = _graph;
+		int edges = 0;
+		for (List<Edge> list : g.out())
+		{
+			edges += list.size();
+		}
+		return g.nodes().length + " road nodes, " + edges + " directed road edges (" + _dangerEdges + " next to aggressive monsters), spots for " + g.zoneSpots().size() + " zones";
+	}
+
+	/** Hunting spots of a zone: [x, y, z, monsters], biggest first; empty if the routes KB is missing. */
+	static int[][] spots(int zoneId)
+	{
+		final int[][] s = _graph.zoneSpots().get(zoneId);
+		return s == null ? new int[0][] : s;
+	}
+
+	// ---------------------------------------------------------------- walking costs
+
+	/**
+	 * @return {@code true} if (x, y, z) -> (tx, ty, tz) may be walked off-road: within {@code maxDistance} and not up or down a
+	 *         cliff (29.10 log: Orc Town plateau at -100, its monsters 4600 away at -1900 - only the road down the ramp leads there)
+	 */
+	static boolean offroad(int x, int y, int z, int tx, int ty, int tz, double maxDistance)
+	{
+		final double d = Math.hypot(tx - x, ty - y);
+		return (d <= maxDistance) && (Math.abs(tz - z) <= Math.max(OFFROAD_MIN_DZ, d * OFFROAD_SLOPE));
+	}
+	
+	/** Walking costs from one point to every road node (Dijkstra), plus the point itself for short straight ways. */
+	static final class Field
+	{
+		final int x;
+		final int y;
+		final int z;
+		final double[] dist;
+		/** Level band the walking was costed for ({@link AiRoutes#band}; -1 = no danger costs). */
+		final int band;
+		private double[] _towns;
+
+		Field(int x, int y, int z, double[] dist)
+		{
+			this(x, y, z, dist, -1);
+		}
+
+		Field(int x, int y, int z, double[] dist, int band)
+		{
+			this.x = x;
+			this.y = y;
+			this.z = z;
+			this.dist = dist;
+			this.band = band;
+		}
+		
+		/** @return walking cost to the gatekeeper of town {@code t} (computed once per field) */
+		double townCost(int t)
+		{
+			if (_towns == null)
+			{
+				final List<AiData.Town> towns = AiData.getTowns();
+				final int[] townNode = _graph.townNode();
+				final double[] c = new double[towns.size()];
+				for (int i = 0; i < c.length; i++)
+				{
+					final AiData.Town town = towns.get(i);
+					c[i] = cost(town.x(), town.y(), town.z());
+					if ((i < townNode.length) && (townNode[i] >= 0) && (dist != null))
+					{
+						c[i] = Math.min(c[i], dist[townNode[i]]);
+					}
+				}
+				_towns = c;
+			}
+			return t < _towns.length ? _towns[t] : Double.MAX_VALUE;
+		}
+
+		/**
+		 * @return walking cost to (tx, ty, tz): straight when near, else over the road (exit node near the target); MAX if no way.
+		 *         Core 07.11c: a target that no road node reaches without a cliff check (an NPC on a hill, in a house, in a cave mouth) is
+		 *         left from the nodes within {@value AiRoutes#RELAXED_ENTRY_RADIUS} at {@value AiRoutes#RELAXED_OFFROAD} per unit - the same
+		 *         rule as the start of a field and AiJourney.exits (07.11 run: Klaus Blackbird in Oren, Woodrow at Giran Harbor were
+		 *         "no teleport chain at all" for the quest place, though the point plan found Gludio -> Oren; 16 quests given up).
+		 */
+		double cost(int tx, int ty, int tz)
+		{
+			final double straight = Math.hypot(tx - x, ty - y);
+			if (offroad(x, y, z, tx, ty, tz, NEAR_WALK))
+			{
+				return straight;
+			}
+			double best = Double.MAX_VALUE;
+			if (dist != null)
+			{
+				final Node[] nodes = _graph.nodes();
+				boolean exit = false;
+				for (int i = 0; i < nodes.length; i++)
+				{
+					if ((nodes[i] == null) || !offroad(nodes[i].x(), nodes[i].y(), nodes[i].z(), tx, ty, tz, ENTRY_RADIUS))
+					{
+						continue;
+					}
+					exit = true;
+					if (dist[i] < Double.MAX_VALUE)
+					{
+						best = Math.min(best, dist[i] + (Math.hypot(nodes[i].x() - tx, nodes[i].y() - ty) * OFFROAD));
+					}
+				}
+				if (!exit)
+				{
+					for (int i = 0; i < nodes.length; i++)
+					{
+						if ((nodes[i] == null) || (dist[i] == Double.MAX_VALUE))
+						{
+							continue;
+						}
+						final double d = Math.hypot(nodes[i].x() - tx, nodes[i].y() - ty);
+						if (d <= RELAXED_ENTRY_RADIUS)
+						{
+							best = Math.min(best, dist[i] + (d * RELAXED_OFFROAD));
+						}
+					}
+				}
+			}
+			return best;
+		}
+
+		/** @return walking cost to the nearest spot of the zone (its center if the zone has no spots) */
+		double zoneCost(Zone zone)
+		{
+			final int[] ids = _graph.zoneNodes().get(zone.id());
+			double best = Double.MAX_VALUE;
+			if ((ids != null) && (dist != null))
+			{
+				for (int id : ids)
+				{
+					best = Math.min(best, dist[id]);
+				}
+			}
+			for (int[] s : zone.spots())
+			{
+				if (offroad(x, y, z, s[0], s[1], s[2], NEAR_WALK))
+				{
+					best = Math.min(best, Math.hypot(s[0] - x, s[1] - y));
+				}
+			}
+			return ((ids == null) || (ids.length == 0)) ? Math.min(best, cost(zone.x(), zone.y(), zone.z())) : best;
+		}
+
+		/** @return the spot of the zone with the cheapest walk, or {@code null} if none is walkable */
+		int[] bestSpot(Zone zone)
+		{
+			int[] best = null;
+			double bestCost = Double.MAX_VALUE;
+			for (int[] s : zone.spots())
+			{
+				final double c = cost(s[0], s[1], s[2]);
+				if (c < bestCost)
+				{
+					bestCost = c;
+					best = s;
+				}
+			}
+			return best;
+		}
+	}
+
+	/** Walking field from (x, y, z) without danger costs (the level is not known): see {@link #field(int, int, int, int)}. */
+	static Field field(int x, int y, int z)
+	{
+		return bandField(x, y, z, -1);
+	}
+
+	/**
+	 * Walking field from (x, y, z) for a bot of {@code level}: the road nodes within {@value #ENTRY_RADIUS} (no cliff between) are
+	 * entered off-road; roads next to aggressive monsters much stronger than the level cost more (Core 07.11b).
+	 */
+	static Field field(int x, int y, int z, int level)
+	{
+		return bandField(x, y, z, band(level));
+	}
+
+	static Field bandField(int x, int y, int z, int band)
+	{
+		final Graph g = _graph;
+		final Node[] nodes = g.nodes();
+		if (nodes.length == 0)
+		{
+			return new Field(x, y, z, null, band);
+		}
+		final double[] dist = new double[nodes.length];
+		Arrays.fill(dist, Double.MAX_VALUE);
+		final PriorityQueue<double[]> pq = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+		for (Node n : nodes)
+		{
+			if ((n == null) || !offroad(x, y, z, n.x(), n.y(), n.z(), ENTRY_RADIUS))
+			{
+				continue;
+			}
+			{
+				dist[n.id()] = Math.hypot(n.x() - x, n.y() - y) * OFFROAD;
+				pq.add(new double[]
+				{
+					dist[n.id()],
+					n.id()
+				});
+			}
+		}
+		if (pq.isEmpty())
+		{
+			relaxedEntries(nodes, x, y, null, dist, pq);
+		}
+		dijkstra(g, dist, pq, null, band);
+		return new Field(x, y, z, dist, band);
+	}
+
+	/** R4-fix2: entry nodes without the slope check (see {@link #RELAXED_ENTRY_RADIUS}). */
+	private static void relaxedEntries(Node[] nodes, int x, int y, Set<Integer> skip, double[] dist, PriorityQueue<double[]> pq)
+	{
+		for (Node n : nodes)
+		{
+			if ((n == null) || ((skip != null) && skip.contains(n.id())))
+			{
+				continue;
+			}
+			final double d = Math.hypot(n.x() - x, n.y() - y);
+			if (d <= RELAXED_ENTRY_RADIUS)
+			{
+				dist[n.id()] = d * RELAXED_OFFROAD;
+				pq.add(new double[]
+				{
+					dist[n.id()],
+					n.id()
+				});
+			}
+		}
+	}
+
+	/** Walking field from a road node (cached per level band). */
+	static Field nodeField(int nodeId, int band)
+	{
+		final Graph g = _graph;
+		final double[] dist = NODE_FIELDS.computeIfAbsent((nodeId * (MAX_BAND + 2)) + band + 1, key ->
+		{
+			final int id = nodeId;
+			final double[] d = new double[g.nodes().length];
+			Arrays.fill(d, Double.MAX_VALUE);
+			d[id] = 0;
+			final PriorityQueue<double[]> pq = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+			pq.add(new double[]
+			{
+				0,
+				id
+			});
+			dijkstra(g, d, pq, null, band);
+			return d;
+		});
+		final Node n = g.nodes()[nodeId];
+		return new Field(n.x(), n.y(), n.z(), dist, band);
+	}
+
+	private static void dijkstra(Graph g, double[] dist, PriorityQueue<double[]> pq, Edge[] via, int band)
+	{
+		while (!pq.isEmpty())
+		{
+			final double[] cur = pq.poll();
+			final int u = (int) cur[1];
+			if (cur[0] > dist[u])
+			{
+				continue;
+			}
+			for (Edge e : g.out().get(u))
+			{
+				final double c = dist[u] + edgeCost(e, band);
+				if (c < dist[e.to()])
+				{
+					dist[e.to()] = c;
+					if (via != null)
+					{
+						via[e.to()] = e;
+					}
+					pq.add(new double[]
+					{
+						c,
+						e.to()
+					});
+				}
+			}
+		}
+	}
+
+	/** Road node nearest to (x, y) within {@code radius}, or -1. */
+	static int nodeNear(int x, int y, int radius)
+	{
+		int best = -1;
+		double bestD = radius;
+		for (Node n : _graph.nodes())
+		{
+			if (n == null)
+			{
+				continue;
+			}
+			final double d = Math.hypot(n.x() - x, n.y() - y);
+			if (d <= bestD)
+			{
+				bestD = d;
+				best = n.id();
+			}
+		}
+		return best;
+	}
+
+	// ---------------------------------------------------------------- road plan for AiMove
+
+	/**
+	 * A road from near the bot to near the goal.
+	 * @param pts points to walk in order: the entry node, then the hops of each edge (each next point is a straight walk)
+	 * @param entry name of the first node, @param exit name of the last node
+	 */
+	record Route(List<int[]> pts, double length, String entry, String exit)
+	{
+	}
+
+	/**
+	 * @param skip road nodes not to enter at (the bot could not walk to them)
+	 * @param level the bot's level: roads next to much stronger aggressive monsters are avoided when there is another (0 = no)
+	 * @return the cheapest road from (x, y) to (gx, gy), or {@code null} if there is none or walking straight is as good
+	 */
+	static Route plan(int x, int y, int z, int gx, int gy, int gz, Set<Integer> skip, int level)
+	{
+		final int band = band(level);
+		final Graph g = _graph;
+		final Node[] nodes = g.nodes();
+		if ((nodes.length == 0) || offroad(x, y, z, gx, gy, gz, NEAR_WALK))
+		{
+			return null;
+		}
+		final double[] dist = new double[nodes.length];
+		Arrays.fill(dist, Double.MAX_VALUE);
+		final Edge[] via = new Edge[nodes.length];
+		final PriorityQueue<double[]> pq = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+		for (Node n : nodes)
+		{
+			if ((n == null) || skip.contains(n.id()) || !offroad(x, y, z, n.x(), n.y(), n.z(), ENTRY_RADIUS))
+			{
+				continue;
+			}
+			final double d = Math.hypot(n.x() - x, n.y() - y);
+			{
+				dist[n.id()] = d * OFFROAD;
+				pq.add(new double[]
+				{
+					dist[n.id()],
+					n.id()
+				});
+			}
+		}
+		if (pq.isEmpty())
+		{
+			relaxedEntries(nodes, x, y, skip, dist, pq);
+		}
+		dijkstra(g, dist, pq, via, band);
+		int exit = -1;
+		double best = Double.MAX_VALUE;
+		for (Node n : nodes)
+		{
+			if ((n == null) || (dist[n.id()] == Double.MAX_VALUE))
+			{
+				continue;
+			}
+			final double d = Math.hypot(n.x() - gx, n.y() - gy);
+			if (offroad(n.x(), n.y(), n.z(), gx, gy, gz, ENTRY_RADIUS) && ((dist[n.id()] + (d * OFFROAD)) < best))
+			{
+				best = dist[n.id()] + (d * OFFROAD);
+				exit = n.id();
+			}
+		}
+		if (exit < 0)
+		{
+			return null;
+		}
+		final List<Edge> edges = new ArrayList<>();
+		int cur = exit;
+		while (via[cur] != null)
+		{
+			edges.add(0, via[cur]);
+			cur = via[cur].from();
+		}
+		if (edges.isEmpty())
+		{
+			return null; // Entry = exit: the goal is near one node, walking straight is as good.
+		}
+		final List<int[]> pts = new ArrayList<>();
+		final Node entry = nodes[cur];
+		pts.add(new int[]
+		{
+			entry.x(),
+			entry.y(),
+			entry.z()
+		});
+		for (Edge e : edges)
+		{
+			for (int i = 1; i < e.pts().length; i++)
+			{
+				pts.add(e.pts()[i]);
+			}
+		}
+		return new Route(pts, best, entry.name(), nodes[exit].name());
+	}
+
+	/** @return the id of the entry node of a planned route (the first point), or -1 */
+	static int entryNode(Route route)
+	{
+		final int[] p = route.pts().get(0);
+		return nodeNear(p[0], p[1], 1);
+	}
+
+	// ---------------------------------------------------------------- ways and zones
+
+	/** A zone fits while its typical monster level is not far below or above the bot's level. */
+	public static boolean fits(Zone zone, int level)
+	{
+		return (zone.lvlMedian() >= (level - 3)) && (zone.lvlMedian() <= (level + 2)) && (zone.lvlMin() <= (level + 3));
+	}
+
+	/**
+	 * How to get to a zone (R5-W, ARCHITECTURE 17c): the cheapest journey of {@link AiJourney} - walking, or any chain of walks,
+	 * teleports (town gatekeepers, gatekeepers outside towns, dungeon teleporters) and a Scroll of Escape, the fees within the
+	 * adena the bot may spend. Before R5-W: one teleport of a town gatekeeper within 10 000 of walking only.
+	 * @param cost equivalent walking distance (MAX if there is no way); @param plan the journey (legs empty = walk)
+	 */
+	public record Way(double cost, AiJourney.Plan plan)
+	{
+		public boolean byGatekeeper()
+		{
+			return (plan != null) && !plan.walkOnly();
+		}
+
+		/** Total fee of the journey. */
+		public int fee()
+		{
+			return plan == null ? 0 : plan.fee();
+		}
+
+		/** Where the first teleport flies ("" for walking / SoE). */
+		public String firstName()
+		{
+			final AiJourney.Leg leg = plan == null ? null : plan.first();
+			return (leg == null) || (leg.dest() == null) ? "" : leg.dest().label();
+		}
+
+		public String describe()
+		{
+			return plan == null ? "" : plan.describe();
+		}
+	}
+
+	public static Way bestWay(Field from, Zone zone, long adena)
+	{
+		return bestWay(from, zone, adena, null);
+	}
+
+	/** @param soe where the bot's Scroll of Escape would take it (AiBot.escapeArrival), {@code null} = no SoE */
+	public static Way bestWay(Field from, Zone zone, long adena, int[] soe)
+	{
+		final AiJourney.Plan plan = AiJourney.toZone(AiJourney.reach(from, AiJourney.budget(adena), soe), zone);
+		return new Way(plan.cost(), plan);
+	}
+
+	/** Same, for many zones from one start (chooseZone): the reach is computed once. */
+	static Way bestWay(AiJourney.Reach reach, Zone zone)
+	{
+		final AiJourney.Plan plan = AiJourney.toZone(reach, zone);
+		return new Way(plan.cost(), plan);
+	}
+
+	/**
+	 * @param preferred zones where the bot's wished items drop (2 levels of mismatch worth of bonus)
+	 * @param excluded zones not to choose (could not walk there, died there, empty)
+	 * @param adena the bot's adena: zones count the cheapest way there ({@link #bestWay})
+	 * @return the best zone for the level from (x, y), or {@code null} if no zone has a way
+	 */
+	public static Zone chooseZone(int level, int x, int y, int z, Set<Integer> preferred, Set<Integer> excluded, long adena)
+	{
+		return chooseZone(level, x, y, z, preferred, excluded, adena, Map.of());
+	}
+
+	/** @param crowd zone id -> other bots hunting there now (Core 07.11b, {@link #CROWD_LEVELS}) */
+	public static Zone chooseZone(int level, int x, int y, int z, Set<Integer> preferred, Set<Integer> excluded, long adena, Map<Integer, Integer> crowd)
+	{
+		return chooseZone(level, x, y, z, preferred, excluded, adena, crowd, 0);
+	}
+
+	/**
+	 * @param aggroLevels Core 17.11 (user quiz): a party without a healer - a zone full of aggressive monsters counts this many levels of
+	 *            mismatch worse (aggroShare 1.0 = all of them)
+	 */
+	public static Zone chooseZone(int level, int x, int y, int z, Set<Integer> preferred, Set<Integer> excluded, long adena, Map<Integer, Integer> crowd, double aggroLevels)
+	{
+		final Field from = field(x, y, z, level);
+		final AiJourney.Reach reach = AiJourney.reach(from, AiJourney.budget(adena), null);
+		Zone best = null;
+		double bestScore = Double.MAX_VALUE;
+		for (Zone zone : AiData.getZones())
+		{
+			if (excluded.contains(zone.id()) || (zone.lvlMin() > (level + 4)) || (AiData.dungeonOf(zone.id()) != null))
+			{
+				continue; // Avoided, or too dangerous; Core 19.11b: a Seven Signs dungeon is entered only through its guide (AiSigns).
+			}
+			// Prefer monsters slightly above the bot's level (better exp), avoid far mismatches; cheap check before the ways.
+			final double levelMismatch = Math.abs(zone.lvlMedian() - (level + 1)) + (Math.max(0, crowd.getOrDefault(zone.id(), 0) - CROWD_FREE + 1) * CROWD_LEVELS) + (zone.aggroShare() * aggroLevels);
+			if (levelMismatch >= bestScore)
+			{
+				continue;
+			}
+			final double way = bestWay(reach, zone).cost();
+			if (way > MAX_WAY)
+			{
+				continue;
+			}
+			double score = levelMismatch + (way * DISTANCE_WEIGHT) - (preferred.contains(zone.id()) ? 2 : 0);
+			if (level < 20)
+			{
+				score += zone.aggroShare() * 3; // Newbies avoid aggressive areas.
+			}
+			if (score < bestScore)
+			{
+				bestScore = score;
+				best = zone;
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * R4-fix P3: no zone fits the level (30.10 log: Jorka Lv 11 stood 18 min on an empty "fallback" spot). The nearest zone whose
+	 * monsters are below the bot's level - an easier hunt is better than none. Walking only (the bot may have no adena).
+	 * @return the zone, or {@code null} (no zone at all can be walked to)
+	 */
+	public static Zone easierZone(int level, int x, int y, int z, Set<Integer> excluded)
+	{
+		return easierZone(level, x, y, z, excluded, false);
+	}
+
+	/**
+	 * @param anyDistance N1: from a town (the last resort before an empty spot) a long walk is better than standing - no limit
+	 *            (31.10: Rusos Lv 24 in Aden with 169 adena found no zone within 180 000 and stood 10 h)
+	 */
+	public static Zone easierZone(int level, int x, int y, int z, Set<Integer> excluded, boolean anyDistance)
+	{
+		final Field from = field(x, y, z, level);
+		final AiJourney.Reach walking = AiJourney.reach(from, 0, null);
+		Zone best = null;
+		double bestCost = anyDistance ? (Double.MAX_VALUE / 4) : (MAX_WAY * 3.0);
+		for (Zone zone : AiData.getZones())
+		{
+			if (excluded.contains(zone.id()) || (zone.lvlMin() > level) || (zone.lvlMedian() > level) || (zone.spots().length == 0) || (AiData.dungeonOf(zone.id()) != null))
+			{
+				continue;
+			}
+			// Not far below the level either: grey monsters give nothing (-8 levels at most).
+			final double cost = bestWay(walking, zone).cost() + (Math.max(0, level - 8 - zone.lvlMax()) * 4000.0);
+			if (cost < bestCost)
+			{
+				bestCost = cost;
+				best = zone;
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * Adena a bot keeps for the road before it buys supplies (R1, "money for the road first"): the gatekeeper fee of the way the
+	 * bot would take with its adena from the town it shops in (nearest to (x, y)) to the best zone for its level, plus
+	 * {@value #TRAVEL_RESERVE}. 29.10 log: Jorka spent 6712 of 6715 adena on soulshots in Orc Town and then could not pay 960 for
+	 * the teleport down to its monsters.
+	 */
+	public static int travelReserve(int level, int x, int y, long adena)
+	{
+		final int t = nearestTownAnyDistance(x, y);
+		if (t < 0)
+		{
+			return TRAVEL_RESERVE;
+		}
+		final AiData.Town town = AiData.getTowns().get(t);
+		final Zone zone = chooseZone(level, town.x(), town.y(), town.z(), Set.of(), Set.of(), adena);
+		if (zone == null)
+		{
+			return TRAVEL_RESERVE;
+		}
+		final Way way = bestWay(field(town.x(), town.y(), town.z(), level), zone, adena);
+		return way.fee() + TRAVEL_RESERVE;
+	}
+
+	// ---------------------------------------------------------------- towns (kb\travel.json)
+
+	/**
+	 * Cheapest gatekeeper route between town nodes (Dijkstra over kb\travel.json).
+	 * @return hops to take in order (empty if already there), or {@code null} if unreachable
+	 */
+	public static List<AiData.Hop> route(int from, int to)
+	{
+		final List<AiData.Town> towns = AiData.getTowns();
+		if ((from < 0) || (to < 0) || (from >= towns.size()) || (to >= towns.size()))
+		{
+			return null;
+		}
+		final long[] cost = new long[towns.size()];
+		final AiData.Hop[] via = new AiData.Hop[towns.size()];
+		final int[] prev = new int[towns.size()];
+		Arrays.fill(cost, Long.MAX_VALUE);
+		cost[from] = 0;
+		final PriorityQueue<long[]> pq = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));
+		pq.add(new long[]
+		{
+			0,
+			from
+		});
+		while (!pq.isEmpty())
+		{
+			final long[] cur = pq.poll();
+			final int u = (int) cur[1];
+			if (cur[0] > cost[u])
+			{
+				continue;
+			}
+			for (AiData.Hop h : towns.get(u).hops())
+			{
+				if ((h.to() >= 0) && ((cost[u] + h.fee()) < cost[h.to()]))
+				{
+					cost[h.to()] = cost[u] + h.fee();
+					via[h.to()] = h;
+					prev[h.to()] = u;
+					pq.add(new long[]
+					{
+						cost[h.to()],
+						h.to()
+					});
+				}
+			}
+		}
+		if (cost[to] == Long.MAX_VALUE)
+		{
+			return null;
+		}
+		final List<AiData.Hop> path = new ArrayList<>();
+		for (int v = to; v != from; v = prev[v])
+		{
+			path.add(0, via[v]);
+		}
+		return path;
+	}
+
+	/** @return index of the town gatekeeper node nearest to (x, y), or -1 if none within 6000 */
+	public static int nearestTown(int x, int y)
+	{
+		final List<AiData.Town> towns = AiData.getTowns();
+		int best = -1;
+		double bestD = 6000;
+		for (int i = 0; i < towns.size(); i++)
+		{
+			final double d = Math.hypot(towns.get(i).x() - x, towns.get(i).y() - y);
+			if (d < bestD)
+			{
+				bestD = d;
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	/** @return index of the town gatekeeper node nearest to (x, y) at any distance, or -1 if no towns are known */
+	public static int nearestTownAnyDistance(int x, int y)
+	{
+		final List<AiData.Town> towns = AiData.getTowns();
+		int best = -1;
+		double bestD = Double.MAX_VALUE;
+		for (int i = 0; i < towns.size(); i++)
+		{
+			final double d = Math.hypot(towns.get(i).x() - x, towns.get(i).y() - y);
+			if (d < bestD)
+			{
+				bestD = d;
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * R4-fix3: a place name players know for (x, y), for honest words in chat («медведи Kasha Bear (Immortal Plateau)»): the
+	 * gatekeeper destination nearest to it (within 15 000), else "near &lt;town&gt;", else "".
+	 */
+	public static String areaName(int x, int y)
+	{
+		AiData.Hop best = null;
+		double bestD = 15_000;
+		for (AiData.Town town : AiData.getTowns())
+		{
+			for (AiData.Hop hop : town.hops())
+			{
+				final double d = Math.hypot(hop.x() - x, hop.y() - y);
+				if (d < bestD)
+				{
+					bestD = d;
+					best = hop;
+				}
+			}
+		}
+		if (best != null)
+		{
+			return best.name();
+		}
+		final int town = nearestTownAnyDistance(x, y);
+		return town < 0 ? "" : "недалеко от " + AiKb.townName(town);
+	}
+
+	/** Town node of Giran's gatekeeper Clarissa (crafters stand on the Giran square). */
+	public static int giranTown()
+	{
+		final List<AiData.Town> towns = AiData.getTowns();
+		for (int i = 0; i < towns.size(); i++)
+		{
+			if (towns.get(i).gk() == 30080)
+			{
+				return i;
+			}
+		}
+		return -1;
+	}
+}

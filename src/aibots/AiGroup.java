@@ -1,0 +1,1788 @@
+/*
+ * This file is part of the L2J Mobius project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.l2jmobius.commons.threads.ThreadPool;
+import org.l2jmobius.commons.util.Rnd;
+import org.l2jmobius.gameserver.data.xml.ExperienceData;
+import org.l2jmobius.gameserver.entity.WorldObject;
+import org.l2jmobius.gameserver.entity.actor.Attackable;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
+import org.l2jmobius.gameserver.entity.groups.Party;
+import org.l2jmobius.gameserver.entity.zone.ZoneId;
+import org.l2jmobius.gameserver.mechanics.skill.Skill;
+import org.l2jmobius.gameserver.network.enums.ChatType;
+
+/**
+ * Phase 2 (user 06.11): from level {@value #MIN_LEVEL} bots group up by themselves. Decision file - getters of the core and body
+ * methods of the module only (party changes go through {@link AiSocial}, travel through {@link AiErrand}).
+ * <ul>
+ * <li><b>When</b> - solo first. A bot asks for a party when solo goes badly: {@value #FAILS_TO_ASK} deaths and/or escapes within
+ * 30 minutes, or kills too slow (median of the last solo kills over {@value #SLOW_KILL_MS} ms), or now and then just because
+ * (sociability). Buffers and healers of {@value #SUPPORT_LFG_LEVEL}+ cannot hunt alone any more and always look for one.</li>
+ * <li><b>Who</b> - level band ±{@value #BAND} for fighters, ±{@value #BAND_MYSTIC} when a mage / buffer / healer is involved (a
+ * nuker hurts mobs 9 levels above him, a buffer buffs and heals from the spot); never two of the same profession; up to
+ * {@value #MAX_MEMBERS} in a party. The party XP of this server is full within 9 levels.</li>
+ * <li><b>Answer</b> - a free bot (hunting, no player's command, no trip) answers a post by character: sociability, its own
+ * troubles, relation with the asker; a quest in progress or a party just left make it less willing. A refusal is remembered for
+ * {@value #DECLINE_MS} ms - no asking in circles.</li>
+ * <li><b>Hunt</b> - the best damage dealer leads (a buffer who asked hands the lead over) and hunts with his own zone logic, the
+ * mob level window widened for the party; the others assist him (AiGoals ASSIST); buffers and healers do not melee, they heal
+ * and buff (AiCombat). Far members travel to the leader by the journey planner; a leader in town (restock, revive) is waited for
+ * {@value #WAIT_LEADER_MS} ms.</li>
+ * <li><b>Contract</b> - a bot stays 60-90 minutes, then weighs its benefit: party XP per hour against its solo XP per hour before
+ * the party, deaths in the party, its own affairs (no supplies, a quest waiting). Good -> stays 30-60 minutes more (3 hours at
+ * most); so-so -> asks for something to stay: adena (haggled, 3 rounds), supplies, buffs or help with its quest (the party goes
+ * to its quest for half an hour); bad -> leaves. Cooldowns after a party keep it from looping.</li>
+ * <li><b>Core 17.11 (user quiz)</b> - the party XP counts only the minutes the bot really hunts with the party (alive, a member
+ * within {@value #PRESENT_RANGE} fighting): running to the spot or back after a death is not "no exp". A member that gets no exp
+ * asks {@value #PAY_KILLS} x the adena of one monster of the zone for every next hour; the bots pay it in equal shares when they
+ * need him (the only healer / buffer / tank, or one of 3 damage dealers or fewer - 30%+ slower without him), else they let him go.
+ * A live player in the party is asked softly for half (paid by a trade); no payment - the bot stays 30 min more for free, then
+ * asks again and goes. Roles: a party lacking a healer / buffer / tank asks for it and gets it first; a healer or a buffer the
+ * party lacks is never turned away (room up to {@value #MAX_WITH_SUPPORT}); without a healer the leader avoids aggressive zones.
+ * A live player passing a hunting bot of his level is sometimes invited (50%, once in a while).</li>
+ * </ul>
+ */
+final class AiGroup
+{
+	static final int MIN_LEVEL = 20;
+	static final int BAND = 5;
+	static final int BAND_MYSTIC = 9;
+	static final int MAX_MEMBERS = 5;
+	static final int SUPPORT_LFG_LEVEL = 45;
+	static final long FAIL_WINDOW_MS = 1_800_000;
+	static final int FAILS_TO_ASK = 2;
+	static final long SLOW_KILL_MS = 35_000;
+	static final int KILL_SAMPLES = 6;
+	static final long POST_TTL_MS = 600_000;
+	static final long POST_GAP_MS = 1_200_000;
+	static final long AFTER_PARTY_MS = 900_000;
+	static final long DECLINE_MS = 600_000;
+	static final long CONTRACT_MIN_MS = 3_600_000;
+	static final long CONTRACT_MAX_TOTAL_MS = 10_800_000;
+	static final long WAIT_LEADER_MS = 300_000;
+	// Core 07.11: 10 min of walking to a party was more than the party lasted. Core 08.11 (run 07.11-08.11: 944 "далеко (~6-11 мин)"
+	// refusals, 69 left "too long chasing" after 4 min; a working party gave 3-5x the solo exp): 5 min to join, 7 min to arrive.
+	static final long CHASE_MAX_MS = 420_000;
+	static final int NEAR_LEADER = 2500;
+	/** Core 07.11 (user: "they are in a party but not together"; 109 left "could not reach the group"): only bots within 3 minutes join. */
+	static final int JOIN_ETA_MAX_S = 300;
+	static final long SLOW_GAP_MS = 15_000;
+	static final long QUEST_HELP_MS = 2_100_000;
+	static final long RANDOM_URGE_GAP_MS = 1_200_000;
+	/** Core 17.11 (user quiz): "no exp" - below this % of a level per hour over the minutes the bot hunted with the party. */
+	static final double NO_EXP_PCT = 0.3;
+	/** Core 17.11 (user): one more hour of a member without exp costs this many monsters' adena of the party's zone. */
+	static final int PAY_KILLS = 30;
+	/** Core 17.11 (user quiz): a live player is asked for half, softly; he pays by a trade within the wait or the bot stays free a while. */
+	static final double HUMAN_PAY_SHARE = 0.5;
+	static final long HUMAN_PAY_WAIT_MS = 5 * 60_000L;
+	static final long HUMAN_FREE_MS = 30 * 60_000L;
+	static final long PAID_HOUR_MS = 3_600_000L;
+	/** Core 17.11: a member within this range in combat - the minute is a hunting minute of the party. */
+	static final int PRESENT_RANGE = 1500;
+	/** Core 17.11 (user quiz): a healer / buffer the party lacks still gets in when the party has up to this many. */
+	static final int MAX_WITH_SUPPORT = 7;
+	/** Core 17.11 (user quiz): a live player passing a hunting bot - the chance of an invitation, the gaps per bot and per player. */
+	static final double INVITE_HUMAN_CHANCE = 0.5;
+	static final long INVITE_HUMAN_BOT_GAP_MS = 30 * 60_000L;
+	static final long INVITE_HUMAN_ANY_GAP_MS = 5 * 60_000L;
+	static final int INVITE_HUMAN_RANGE = 600;
+	private static final Map<String, Long> HUMAN_INVITED_AT = new ConcurrentHashMap<>();
+	private static final java.util.regex.Pattern ADENA_GIFT = java.util.regex.Pattern.compile("(\\d+) Adena");
+
+	// ---------------------------------------------------------------- roles (class ids of Interlude)
+
+	private static final Set<Integer> BUFFERS = Set.of(15, 17, 29, 30, 42, 43, 50, 51, 52, 98, 105, 112, 115, 116);
+	private static final Set<Integer> HEALERS = Set.of(15, 16, 29, 30, 42, 43, 97, 105, 112);
+	/** Core 17.11: the knights - Knight, Paladin, Dark Avenger, Elven / Temple Knight, Palus / Shillien Knight and their third classes. */
+	private static final Set<Integer> TANKS = Set.of(4, 5, 6, 19, 20, 32, 33, 90, 91, 99, 106);
+
+	static boolean isBuffer(Player p)
+	{
+		return BUFFERS.contains(p.getPlayerClass().getId());
+	}
+
+	static boolean isHealer(Player p)
+	{
+		return HEALERS.contains(p.getPlayerClass().getId());
+	}
+
+	static boolean isSupport(Player p)
+	{
+		return isBuffer(p) || isHealer(p);
+	}
+
+	static boolean isTank(Player p)
+	{
+		return TANKS.contains(p.getPlayerClass().getId());
+	}
+
+	/** Core 17.11: members of the role in the party (0 for no party). */
+	static int count(Party party, java.util.function.Predicate<Player> role)
+	{
+		int n = 0;
+		if (party != null)
+		{
+			for (Player m : party.getMembers())
+			{
+				if (role.test(m))
+				{
+					n++;
+				}
+			}
+		}
+		return n;
+	}
+
+	static boolean hasHealer(Party party)
+	{
+		return count(party, AiGroup::isHealer) > 0;
+	}
+
+	/** Core 17.11: a live player in the party. */
+	static Player humanIn(Party party)
+	{
+		if (party != null)
+		{
+			for (Player m : party.getMembers())
+			{
+				if (!AiBotManager.getInstance().isBot(m))
+				{
+					return m;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** Core 17.11 (user quiz): the role the party lacks most - healer, buffer, tank (null: none missing). */
+	static String missingRole(List<Player> members)
+	{
+		boolean healer = false;
+		boolean buffer = false;
+		boolean tank = false;
+		for (Player m : members)
+		{
+			healer |= isHealer(m);
+			buffer |= isBuffer(m);
+			tank |= isTank(m);
+		}
+		return !healer ? "healer" : !buffer ? "buffer" : !tank ? "tank" : null;
+	}
+
+	/** Core 17.11: does the joiner fill a role the members lack? */
+	static boolean fillsMissing(Player joiner, List<Player> members)
+	{
+		boolean healer = false;
+		boolean buffer = false;
+		boolean tank = false;
+		for (Player m : members)
+		{
+			healer |= isHealer(m);
+			buffer |= isBuffer(m);
+			tank |= isTank(m);
+		}
+		return (isHealer(joiner) && !healer) || (isBuffer(joiner) && !buffer) || (isTank(joiner) && !tank);
+	}
+
+	static boolean isMystic(Player p)
+	{
+		return p.getPlayerClass().isMage();
+	}
+
+	/** The level difference allowed between two members (pure fighters ±5, a mystic involved ±9). */
+	static int band(Player a, Player b)
+	{
+		return isMystic(a) || isMystic(b) ? BAND_MYSTIC : BAND;
+	}
+
+	/** A damage dealer leads: fighters and nukers before buffers and healers, then the level. */
+	static int leadScore(Player p)
+	{
+		return (isSupport(p) ? 0 : 100) + p.getLevel();
+	}
+
+	static String className(Player p)
+	{
+		final String n = p.getPlayerClass().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+		return n.isEmpty() ? "" : Character.toUpperCase(n.charAt(0)) + n.substring(1);
+	}
+
+	/**
+	 * Can this player join these members? Level band against each, no duplicate profession, room left.
+	 * @return null = yes, else the reason
+	 */
+	static String fit(Player joiner, List<Player> members)
+	{
+		final List<int[]> facts = new ArrayList<>();
+		for (Player m : members)
+		{
+			facts.add(new int[]
+			{
+				m.getPlayerClass().getId(),
+				m.getLevel(),
+				isMystic(m) ? 1 : 0
+			});
+		}
+		// Core 17.11 (user quiz): a healer / buffer the party lacks is never turned away for room (up to MAX_WITH_SUPPORT).
+		final boolean neededSupport = isSupport(joiner) && fillsMissing(joiner, members);
+		return fitFacts(joiner.getPlayerClass().getId(), joiner.getLevel(), isMystic(joiner), facts, neededSupport ? MAX_WITH_SUPPORT : MAX_MEMBERS);
+	}
+
+	/** {@link #fit} on plain facts: members as {class id, level, mystic 0/1} (the harness tests it). */
+	static String fitFacts(int cls, int level, boolean mystic, List<int[]> members)
+	{
+		return fitFacts(cls, level, mystic, members, MAX_MEMBERS);
+	}
+
+	static String fitFacts(int cls, int level, boolean mystic, List<int[]> members, int maxMembers)
+	{
+		if (members.size() >= maxMembers)
+		{
+			return "группа полная";
+		}
+		for (int[] m : members)
+		{
+			if (m[0] == cls)
+			{
+				return "в группе уже есть такая же профессия";
+			}
+			final int band = mystic || (m[2] == 1) ? BAND_MYSTIC : BAND;
+			if (Math.abs(m[1] - level) > band)
+			{
+				return "разница уровней " + Math.abs(m[1] - level) + " больше " + band;
+			}
+		}
+		return null;
+	}
+
+	// ---------------------------------------------------------------- the board of "looking for group"
+
+	/** A bot that looks for a party (or for more members of its party). */
+	record Post(String owner, int level, String cls, String place, long at, String why)
+	{
+	}
+
+	static final Map<String, Post> BOARD = new ConcurrentHashMap<>();
+	private static final Object LOCK = new Object();
+	private static long _lastShout;
+
+	// ---------------------------------------------------------------- per bot
+
+	private final AiBot _bot;
+	private final Deque<Long> _fails = new ArrayDeque<>();
+	private int _deaths;
+	private int _flees;
+	private final long[] _kills = new long[KILL_SAMPLES];
+	private int _killCount;
+	private int _fightMob;
+	private long _fightSince;
+	private long _lastExp = -1;
+	private long _lastExpAt;
+	private double _soloPct;
+	private double _soloMs;
+	private double _partyPct;
+	private double _partyMs;
+	private long _nextSlow;
+	private long _nextUrgeRoll = System.currentTimeMillis() + Rnd.get(300_000, 1_200_000);
+	private long _urgeUntil;
+	private long _postedAt;
+	private long _noLfgUntil;
+	private long _noJoinUntil;
+	private final Map<String, Long> _declined = new ConcurrentHashMap<>();
+	// The party.
+	private volatile boolean _managed;
+	private long _joinedAt;
+	private long _until;
+	private int _extensions;
+	private double _soloRateAtJoin = -1;
+	private final Deque<Long> _partyDeaths = new ArrayDeque<>();
+	private AiErrand _chase;
+	private long _chaseSince;
+	private long _waitSince;
+	private String _rejoin;
+	private long _rejoinUntil;
+	private long _questHelpUntil;
+	private long _buffPromiseUntil;
+	private Collect _collect;
+	/** Core 17.11: a party member fought within PRESENT_RANGE since the last XP sample. */
+	private boolean _fightSeen;
+	/** Core 17.11: the next "no exp - pay or I go" check; the live player's deal (asked sum, since, free until, how many asks). */
+	private long _nextPayCheck;
+	private int _humanAsked;
+	private long _humanAskedAt;
+	private int _humanAsks;
+	private int _humanPartyKey;
+	private long _nextHumanInvite;
+	private String _status = "";
+	private String _last = "";
+	private int _parties;
+
+	/** Something a member gets to stay: walked to the payer, taken by a trade. */
+	private record Collect(String from, int itemId, int count, long since)
+	{
+	}
+
+	AiGroup(AiBot bot)
+	{
+		_bot = bot;
+	}
+
+	private boolean dbg()
+	{
+		return AiDebugLog.on(_bot.getName());
+	}
+
+	private void dbg(String text)
+	{
+		AiDebugLog.log(_bot.getName(), "GROUP", text);
+	}
+
+	private void note(String text)
+	{
+		_last = text;
+		_bot.event("party", text);
+		if (dbg())
+		{
+			dbg(text);
+		}
+	}
+
+	// ---------------------------------------------------------------- facts: fights, kills, XP
+
+	/** Every tick: the mob the bot fights now (for the kill time) and the XP per hour, solo and in the party. */
+	void sample(Player p)
+	{
+		if (p == null)
+		{
+			return;
+		}
+		final long now = System.currentTimeMillis();
+		final WorldObject t = p.getTarget();
+		if ((t instanceof Monster m) && !m.isDead() && (AiBot.onMe(m, p) || p.isAttackingNow() || p.isCastingNow()))
+		{
+			if (m.getObjectId() != _fightMob)
+			{
+				_fightMob = m.getObjectId();
+				_fightSince = now;
+			}
+		}
+		if (p.isInParty() && !_fightSeen && fightingNear(p))
+		{
+			_fightSeen = true; // Core 17.11: this minute the party hunts here (not a run to the spot, not a corpse run).
+		}
+		if ((_lastExpAt > 0) && ((now - _lastExpAt) < 60_000))
+		{
+			return;
+		}
+		final boolean present = _fightSeen;
+		_fightSeen = false;
+		final long exp = p.getExp();
+		if ((_lastExp >= 0) && (exp >= _lastExp) && !p.isDead() && !p.isInsideZone(ZoneId.PEACE))
+		{
+			final int level = p.getLevel();
+			final long span = Math.max(1, ExperienceData.getInstance().getExpForLevel(level + 1) - ExperienceData.getInstance().getExpForLevel(level));
+			final double pct = ((exp - _lastExp) * 100.0) / span;
+			final double dt = now - _lastExpAt;
+			if (_managed || (p.isInParty() && (humanIn(p.getParty()) != null)))
+			{
+				if (present)
+				{
+					_partyPct += pct; // Core 17.11 (user): only the minutes it hunted with the party count.
+					_partyMs += dt;
+				}
+			}
+			else if (!p.isInParty())
+			{
+				_soloPct += pct;
+				_soloMs += dt;
+				if (_soloMs > 3_600_000)
+				{
+					_soloPct *= 0.5; // The last hour or so counts.
+					_soloMs *= 0.5;
+				}
+			}
+		}
+		_lastExp = exp;
+		_lastExpAt = now;
+	}
+
+	/** Core 17.11: the bot or a member within {@value #PRESENT_RANGE} of it is in combat. */
+	private static boolean fightingNear(Player p)
+	{
+		if (p.isDead())
+		{
+			return false;
+		}
+		if (p.isInCombat())
+		{
+			return true;
+		}
+		for (Player m : p.getParty().getMembers())
+		{
+			if ((m != p) && !m.isDead() && m.isInCombat() && (p.calculateDistance3D(m) <= PRESENT_RANGE))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** % of a level per hour solo (recent), or -1 when not known yet. */
+	double soloRate()
+	{
+		return _soloMs < 600_000 ? -1 : _soloPct / (_soloMs / 3_600_000.0);
+	}
+
+	/** % of a level per hour in this party, or -1 when not known yet. */
+	double partyRate()
+	{
+		return _partyMs < 600_000 ? -1 : _partyPct / (_partyMs / 3_600_000.0);
+	}
+
+	/** AiBot.onKill: the kill time of the mob it fought (solo, a mob of its level or higher). */
+	void onKill(Attackable mob)
+	{
+		final Player p = _bot.getPlayer();
+		if ((p == null) || (mob == null) || (mob.getObjectId() != _fightMob))
+		{
+			return;
+		}
+		final long took = System.currentTimeMillis() - _fightSince;
+		_fightMob = 0;
+		if (p.isInParty() || (mob.getLevel() < (p.getLevel() - 3)) || (took <= 0) || (took > 300_000))
+		{
+			return;
+		}
+		recordKill(took);
+	}
+
+	void recordKill(long took)
+	{
+		synchronized (_kills)
+		{
+			_kills[_killCount % KILL_SAMPLES] = took;
+			_killCount++;
+		}
+	}
+
+	/** Median of the last solo kills (ms), 0 = too few. */
+	long medianKill()
+	{
+		synchronized (_kills)
+		{
+			final int n = Math.min(_killCount, KILL_SAMPLES);
+			if (n < 4)
+			{
+				return 0;
+			}
+			final long[] copy = Arrays.copyOf(_kills, n);
+			Arrays.sort(copy);
+			return copy[n / 2];
+		}
+	}
+
+	/** AiHunt.onDeath: a death or an escape (flee / SoE / unstuck from monsters). */
+	void onFailure(boolean escaped)
+	{
+		final long now = System.currentTimeMillis();
+		synchronized (_fails)
+		{
+			_fails.addLast(now);
+			while (!_fails.isEmpty() && ((now - _fails.peekFirst()) > FAIL_WINDOW_MS))
+			{
+				_fails.removeFirst();
+			}
+		}
+		if (escaped)
+		{
+			_flees++;
+		}
+		else
+		{
+			_deaths++;
+		}
+		if (_managed && !escaped)
+		{
+			synchronized (_partyDeaths)
+			{
+				_partyDeaths.addLast(now);
+				while (!_partyDeaths.isEmpty() && ((now - _partyDeaths.peekFirst()) > 3_600_000))
+				{
+					_partyDeaths.removeFirst();
+				}
+			}
+		}
+	}
+
+	private int recentFails()
+	{
+		final long now = System.currentTimeMillis();
+		synchronized (_fails)
+		{
+			while (!_fails.isEmpty() && ((now - _fails.peekFirst()) > FAIL_WINDOW_MS))
+			{
+				_fails.removeFirst();
+			}
+			return _fails.size();
+		}
+	}
+
+	/** Why the bot wants a party now, or null (solo goes fine). */
+	String struggle(Player p)
+	{
+		final int fails = recentFails();
+		if (fails >= FAILS_TO_ASK)
+		{
+			return fails + " смерти/побега за полчаса";
+		}
+		final long median = medianKill();
+		if (median > SLOW_KILL_MS)
+		{
+			return "долго убиваю мобов (~" + (median / 1000) + " с на моба)";
+		}
+		if (isSupport(p) && (p.getLevel() >= SUPPORT_LFG_LEVEL))
+		{
+			return "баффер/хил - соло уже не качаюсь";
+		}
+		if (System.currentTimeMillis() < _urgeUntil)
+		{
+			return "захотелось покачаться в компании";
+		}
+		return null;
+	}
+
+	// ---------------------------------------------------------------- the party, seen by the others
+
+	/** Core 08.11: this member walks to the leader or waits for him (the N1 group watchdog does not count that time). */
+	boolean isGathering()
+	{
+		return (_chase != null) || (_waitSince != 0);
+	}
+
+	boolean isManaged()
+	{
+		return _managed;
+	}
+
+	/** The managed party's leader is this bot: AiHunt keeps its own zone logic in the party. */
+	boolean leadsHunt()
+	{
+		final Player p = _bot.getPlayer();
+		return _managed && (p != null) && p.isInParty() && p.getParty().isLeader(p);
+	}
+
+	/** A buffer / healer member of a managed party: no melee in ASSIST, heals and buffs only. */
+	boolean supportOnly()
+	{
+		final Player p = _bot.getPlayer();
+		return _managed && (p != null) && isSupport(p) && !leadsHunt();
+	}
+
+	/** Buffs the party (AiCombat): buffers / healers always; others only when they promised it to keep someone. */
+	boolean buffsParty()
+	{
+		final Player p = _bot.getPlayer();
+		return (p != null) && p.isInParty() && (!_managed || isSupport(p) || AiBuffs.isDancer(p) || (System.currentTimeMillis() < _buffPromiseUntil)); // Core 15.11: BD / SWS dance for the party.
+	}
+
+	/** In a managed party without a healer the leader may still flee (AiHunt panic). */
+	boolean mayFlee()
+	{
+		final Player p = _bot.getPlayer();
+		return _managed && (p != null) && !AiBuffs.Party0.of(p).hasHealer();
+	}
+
+	/** Mobs up to this many levels more for the party leader (more people kill harder mobs). */
+	int levelBonus()
+	{
+		final Player p = _bot.getPlayer();
+		if (!leadsHunt() || (p == null))
+		{
+			return 0;
+		}
+		final AiBuffs.Party0 party = AiBuffs.Party0.of(p);
+		return (party.size() >= 3 ? 2 : 1) + (party.hasHealer() ? 1 : 0);
+	}
+
+	/** The lowest mob level for the party leader: no 20+ party on level 17 mobs (the user). */
+	int minMobLevel(int level, int grey)
+	{
+		final Player p = _bot.getPlayer();
+		if (!leadsHunt() || (p == null))
+		{
+			return level - grey;
+		}
+		int top = level;
+		for (Player m : p.getParty().getMembers())
+		{
+			if (!isSupport(m) && !isMystic(m))
+			{
+				top = Math.max(top, m.getLevel());
+			}
+		}
+		return Math.min(level, Math.max(level - grey, top - 6));
+	}
+
+	// ---------------------------------------------------------------- tick: members follow the leader
+
+	/** @return true when the group took the tick (travel to / wait for the leader) */
+	boolean tick(Player p)
+	{
+		if (!_managed || (p == null))
+		{
+			return false;
+		}
+		if (!p.isInParty())
+		{
+			end("группа распалась", true);
+			return false;
+		}
+		final Collect c = _collect;
+		if (c != null)
+		{
+			return collectTick(p, c);
+		}
+		final Party party = p.getParty();
+		final Player leader = party.getLeader();
+		final AiGoals goals = _bot.getGoals();
+		final AiGoals.Mode mode = goals.getMode();
+		final String modePlayer = goals.getModePlayer();
+		final boolean ourAssist = (mode == AiGoals.Mode.ASSIST) && (modePlayer != null) && (party.getPlayerByName(modePlayer) != null) && AiBotManager.getInstance().isBot(party.getPlayerByName(modePlayer));
+		if (goals.hasStep() || ((mode != AiGoals.Mode.HUNT) && !ourAssist))
+		{
+			_status = "занят командой игрока";
+			return false; // A player's command goes first (ASSIST on a real player too).
+		}
+		if (leader == p)
+		{
+			_status = "лидер, " + party.getMemberCount() + " в группе";
+			if (mode == AiGoals.Mode.ASSIST)
+			{
+				goals.setMode(AiGoals.Mode.HUNT, null);
+			}
+			return false;
+		}
+		if ((leader == null) || leader.isDead())
+		{
+			return waitLeader(p, "лидер погиб - жду");
+		}
+		final double d = p.calculateDistance3D(leader);
+		if (d <= NEAR_LEADER)
+		{
+			_chase = null;
+			_waitSince = 0;
+			if ((mode != AiGoals.Mode.ASSIST) || !leader.getName().equalsIgnoreCase(String.valueOf(goals.getModePlayer())))
+			{
+				goals.setMode(AiGoals.Mode.ASSIST, leader.getName());
+			}
+			_status = (supportOnly() ? "бафаю/лечу " : "ассист ") + leader.getName();
+			return false;
+		}
+		if (leader.isInsideZone(ZoneId.PEACE) || leader.isTeleporting())
+		{
+			return waitLeader(p, "лидер в городе - жду на споте");
+		}
+		final long now = System.currentTimeMillis();
+		if (_chase == null)
+		{
+			_chase = new AiErrand(_bot, AiErrand.Kind.GO_TO, 0, 0, leader.getName());
+			_chaseSince = now;
+			_bot.setHunting(false);
+			_bot.stand();
+		}
+		_status = "иду к лидеру " + leader.getName() + " (" + (int) d + ")";
+		final AiErrand.Status s = _chase.tick();
+		if (s == AiErrand.Status.FAILED)
+		{
+			leave("не смог добраться до группы: " + _chase.result(), false);
+			return false;
+		}
+		if ((now - _chaseSince) > CHASE_MAX_MS)
+		{
+			leave("слишком долго догоняю группу", false);
+			return false;
+		}
+		if (s == AiErrand.Status.DONE)
+		{
+			_chase = null;
+		}
+		return true;
+	}
+
+	private boolean waitLeader(Player p, String why)
+	{
+		final long now = System.currentTimeMillis();
+		if (_waitSince == 0)
+		{
+			_waitSince = now;
+			_bot.setHunting(false);
+			_bot.halt();
+		}
+		_status = why;
+		if ((now - _waitSince) > WAIT_LEADER_MS)
+		{
+			leave("лидер долго не возвращается", false);
+			return false;
+		}
+		final org.l2jmobius.gameserver.entity.actor.Creature threat = _bot.isUnderAttack() ? _bot.findThreat(p) : null;
+		if (threat != null)
+		{
+			_bot.setHunting(true); // Fights back where it stands (autoplay with skills).
+			_bot.attack(threat);
+		}
+		else if (p.isAutoPlaying() && !p.isInCombat())
+		{
+			_bot.setHunting(false);
+		}
+		return true;
+	}
+
+	/** Walks to the one who pays and takes the adena / supplies through a trade. */
+	private boolean collectTick(Player p, Collect c)
+	{
+		final Player from = _bot.findPlayer(c.from());
+		if ((from == null) || ((System.currentTimeMillis() - c.since()) > 90_000))
+		{
+			_collect = null;
+			note("не забрал плату за продление у " + c.from() + " (не дошёл)");
+			return false;
+		}
+		if (p.calculateDistance3D(from) > 120)
+		{
+			_bot.go(from.getX(), from.getY(), from.getZ(), 90, "идёт за платой к " + from.getName());
+			return true;
+		}
+		final int got = c.itemId() == 57 ? AiSocial.giveAdena(from, p, c.count()) : AiSocial.giveItem(from, p, c.itemId(), c.count());
+		_collect = null;
+		note(got > 0 ? "получил от " + from.getName() + " " + got + (c.itemId() == 57 ? " адены" : " шт.") + " за продление группы" : "плата от " + from.getName() + " не прошла");
+		return false;
+	}
+
+	// ---------------------------------------------------------------- slow tick: ask, answer, contracts
+
+	/** Every {@value #SLOW_GAP_MS} ms: a managed member weighs its contract; a solo bot answers posts or posts itself. */
+	void slowTick(Player p)
+	{
+		final long now = System.currentTimeMillis();
+		if ((p == null) || (now < _nextSlow))
+		{
+			return;
+		}
+		_nextSlow = now + SLOW_GAP_MS;
+		cleanBoard(now);
+		if (_managed)
+		{
+			contract(p, now);
+			if (_managed && leadsHunt() && (humanIn(p.getParty()) == null))
+			{
+				inviteHuman(p, now);
+			}
+			return;
+		}
+		final Post own = BOARD.get(key(_bot.getName()));
+		if ((own != null) && p.isInParty())
+		{
+			BOARD.remove(key(_bot.getName())); // Joined some party (a player's?) - not looking any more.
+		}
+		final Player human = p.isInParty() ? humanIn(p.getParty()) : null;
+		if (human != null)
+		{
+			humanPartyTick(p, human, now);
+			return;
+		}
+		if ((p.getLevel() >= MIN_LEVEL) && available(p))
+		{
+			inviteHuman(p, now);
+		}
+		if (p.isInParty() || (p.getLevel() < MIN_LEVEL) || !available(p))
+		{
+			return;
+		}
+		if (now >= _nextUrgeRoll)
+		{
+			_nextUrgeRoll = now + RANDOM_URGE_GAP_MS + Rnd.get(0, 600_000);
+			if (Rnd.nextDouble() < (0.12 * AiBuffs.socialOf(_bot)))
+			{
+				_urgeUntil = now + 600_000;
+			}
+		}
+		if ((_rejoin != null) && (now < _rejoinUntil) && rejoin(p, now))
+		{
+			return;
+		}
+		final String why = struggle(p);
+		if ((now >= _noJoinUntil) && answer(p, now, why != null))
+		{
+			return;
+		}
+		if ((why != null) && (now >= _noLfgUntil) && ((now - _postedAt) >= POST_GAP_MS))
+		{
+			post(p, now, why);
+		}
+	}
+
+	/** Free to group: hunting on its own, no player's command, no trip, no deal, not escaping, not dead. */
+	private boolean available(Player p)
+	{
+		final AiGoals goals = _bot.getGoals();
+		return !p.isDead() && !p.isTeleporting() && !_bot.isEscaping() && !goals.hasStep() && (goals.getMode() == AiGoals.Mode.HUNT) && !goals.isOnTrip() && !_bot.getBuffs().isDealing() && !AiSocial.isSelling(p) && !p.isInOlympiadMode() && !_bot.getCombat().isFleeing() && !_bot.getMeet().active();
+	}
+
+	private static String key(String name)
+	{
+		return name.toLowerCase(Locale.ROOT);
+	}
+
+	private static void cleanBoard(long now)
+	{
+		BOARD.values().removeIf(post -> (now - post.at()) > POST_TTL_MS);
+	}
+
+	private String place(Player p)
+	{
+		final AiData.Zone zone = _bot.getHunt().currentZone();
+		return zone != null ? zone.name() : AiRoutes.areaName(p.getX(), p.getY());
+	}
+
+	/** Posts "looking for group" (and shouts it when a real player is online - he may join too). */
+	private void post(Player p, long now, String why)
+	{
+		_postedAt = now;
+		final Post post = new Post(_bot.getName(), p.getLevel(), className(p), place(p), now, why);
+		BOARD.put(key(_bot.getName()), post);
+		note("ищу группу (" + why + ") - " + post.place());
+		if (realPlayerOnline() && shoutSlot())
+		{
+			AiSocial.say(p, ChatType.SHOUT, pick("Lv" + p.getLevel() + " " + post.cls() + " ищу пати, " + post.place(), "+ в пати: " + post.cls() + " " + p.getLevel() + " ур, " + post.place(), "кто в пати? " + post.cls() + " " + p.getLevel() + ", " + post.place()));
+		}
+	}
+
+	private static synchronized boolean shoutSlot()
+	{
+		final long now = System.currentTimeMillis();
+		if ((now - _lastShout) < 120_000)
+		{
+			return false;
+		}
+		_lastShout = now;
+		return true;
+	}
+
+	private static boolean realPlayerOnline()
+	{
+		for (Player pl : org.l2jmobius.gameserver.entity.World.getPlayers())
+		{
+			if (pl.isOnline() && !AiBotManager.getInstance().isBot(pl))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String pick(String... options)
+	{
+		return options[Rnd.get(options.length)];
+	}
+
+	/** The members a joiner would meet: the poster and its party. */
+	private static List<Player> membersOf(Player owner)
+	{
+		if (owner.isInParty())
+		{
+			return new ArrayList<>(owner.getParty().getMembers());
+		}
+		final List<Player> list = new ArrayList<>();
+		list.add(owner);
+		return list;
+	}
+
+	/** Answers the best fitting post by character; joins the party on yes. */
+	private boolean answer(Player p, long now, boolean struggling)
+	{
+		AiBot best = null;
+		double bestD = Double.MAX_VALUE;
+		for (Post post : BOARD.values())
+		{
+			if (post.owner().equalsIgnoreCase(_bot.getName()))
+			{
+				continue;
+			}
+			final Long until = _declined.get(key(post.owner()));
+			if ((until != null) && (until > now))
+			{
+				continue;
+			}
+			final AiBot owner = AiBotManager.getInstance().getBot(post.owner());
+			final Player op = owner == null ? null : owner.getPlayer();
+			if ((op == null) || !owner.isSpawned() || op.isDead())
+			{
+				continue;
+			}
+			if (op.isInParty() && !owner.getGroup().isManaged())
+			{
+				continue; // In someone else's party (a player's) - not ours to fill.
+			}
+			final List<Player> members = membersOf(op);
+			if (fit(p, members) != null)
+			{
+				continue;
+			}
+			// Core 17.11 (user quiz): a party that lacks this bot's role (healer, buffer, tank) comes first - as if 20 000 closer.
+			final double d = p.calculateDistance2D(op) - (fillsMissing(p, members) ? 20_000 : 0);
+			if (d < bestD)
+			{
+				best = owner;
+				bestD = d;
+			}
+		}
+		if (best == null)
+		{
+			return false;
+		}
+		final Player op = best.getPlayer();
+		_declined.put(key(best.getName()), now + DECLINE_MS); // Asked once per 10 minutes, whatever the answer.
+		final double social = AiBuffs.socialOf(_bot);
+		double chance = 0.3 + (social * 0.4);
+		if (struggling)
+		{
+			chance += 0.25;
+		}
+		if (isSupport(p) && (p.getLevel() >= SUPPORT_LFG_LEVEL))
+		{
+			chance += 0.35;
+		}
+		final int affinity = _bot.getPersona().affinity(best.getName());
+		if (affinity >= 30)
+		{
+			chance += 0.15;
+		}
+		if (affinity <= -20)
+		{
+			chance -= 0.6;
+		}
+		final boolean quest = _bot.getQuest().partyRequest() != null;
+		if (quest)
+		{
+			chance -= 0.15; // Core 08.11: was 0.25 - 2 505 refusals "свои дела (квест)" in a night, almost every bot has a quest.
+		}
+		final List<Player> theirs = membersOf(op);
+		if (fillsMissing(p, theirs))
+		{
+			chance += 0.35; // Core 17.11 (user quiz): the party needs exactly this role.
+		}
+		else if (isMystic(p) && !isSupport(p) && !hasHealer(op.getParty()) && (count(op.getParty(), m -> isMystic(m) && !isSupport(m)) >= 2))
+		{
+			chance -= 0.3; // Core 17.11: a third nuker into a party with no healer - mixed parties first (17.11: three mages died at once).
+		}
+		chance = Math.max(0.05, Math.min(0.95, chance));
+		if (Rnd.nextDouble() > chance)
+		{
+			note("не пошёл в группу к " + best.getName() + (quest ? " - свои дела (квест)" : " - не захотел"));
+			return false;
+		}
+		final int eta = AiBuffs.etaSeconds(p, op.getX(), op.getY(), op.getZ(), _bot.escapeArrival());
+		if ((eta < 0) || (eta > JOIN_ETA_MAX_S))
+		{
+			note("не пошёл в группу к " + best.getName() + " - далеко (" + (eta < 0 ? "нет дороги" : "~" + ((eta + 59) / 60) + " мин") + ")");
+			return false;
+		}
+		return join(p, best, now);
+	}
+
+	/** Joins the owner's party (makes it if needed): both get a contract, the best damage dealer leads. */
+	private boolean join(Player p, AiBot owner, long now)
+	{
+		final Player op = owner.getPlayer();
+		synchronized (LOCK)
+		{
+			if ((op == null) || p.isInParty() || (fit(p, membersOf(op)) != null) || !available(p))
+			{
+				return false;
+			}
+			final Player inviter = op.isInParty() ? op.getParty().getLeader() : op; // The lead may have gone to a damage dealer.
+			if ((inviter == null) || !AiBotManager.getInstance().isBot(inviter))
+			{
+				return false;
+			}
+			final String result = AiSocial.acceptPartyInvite(p, inviter);
+			if (!p.isInParty() || (p.getParty() != op.getParty()))
+			{
+				note("не смог вступить в группу к " + owner.getName() + ": " + result);
+				return false;
+			}
+			owner.getGroup().startContract(op, now);
+			startContract(p, now);
+			if (op.getParty().getMemberCount() >= Math.min(MAX_MEMBERS, 4))
+			{
+				BOARD.remove(key(owner.getName()));
+			}
+			fixLeader(op.getParty());
+		}
+		note("вступил в группу к " + owner.getName() + " (" + className(op) + " " + op.getLevel() + ")");
+		owner.getGroup().note(_bot.getName() + " (" + className(p) + " " + p.getLevel() + ") вступил в группу");
+		_bot.getPersona().adjust(owner.getName(), 2, 1, null);
+		// 06.11 22:10 (user: Peros said "го вместе" next to me, to nobody): the answer goes to the party it joined, not to the
+		// people around (the leader is often in another town).
+		AiSocial.say(p, ChatType.PARTY, pick("привет, я к вам", "+ иду", "го вместе"));
+		return true;
+	}
+
+	/** This bot is now in a managed party: a contract of 60-90 minutes (longer for the sociable). */
+	void startContract(Player p, long now)
+	{
+		if (_managed)
+		{
+			return;
+		}
+		_managed = true;
+		_joinedAt = now;
+		_until = now + CONTRACT_MIN_MS + (long) (Rnd.get(0, 1_800_000) * AiBuffs.socialOf(_bot));
+		_extensions = 0;
+		_soloRateAtJoin = soloRate();
+		_partyPct = 0;
+		_partyMs = 0;
+		_partyDeaths.clear();
+		_rejoin = null;
+		_parties++;
+		BOARD.remove(key(_bot.getName()));
+	}
+
+	/** The best damage dealer leads (a buffer who posted hands the lead over). */
+	static void fixLeader(Party party)
+	{
+		if (party == null)
+		{
+			return;
+		}
+		Player best = party.getLeader();
+		for (Player m : party.getMembers())
+		{
+			if (!AiBotManager.getInstance().isBot(m))
+			{
+				return; // A real player in the party: he decides.
+			}
+			if (leadScore(m) > (leadScore(best) + (m == party.getLeader() ? 0 : 3)))
+			{
+				best = m;
+			}
+		}
+		if ((best != null) && (best != party.getLeader()))
+		{
+			AiSocial.setLeader(party, best);
+			final AiBot bot = AiBotManager.getInstance().getBot(best.getName());
+			if (bot != null)
+			{
+				bot.getGroup().note("стал лидером группы (лучший дамагер)");
+			}
+		}
+	}
+
+	/** Back to the party it left for supplies (a ticket of 20 minutes). */
+	private boolean rejoin(Player p, long now)
+	{
+		final AiBot leader = AiBotManager.getInstance().getBot(_rejoin);
+		final Player lp = leader == null ? null : leader.getPlayer();
+		_rejoin = null;
+		if ((lp == null) || !lp.isInParty() || !leader.getGroup().leadsHunt() || (fit(p, membersOf(lp)) != null))
+		{
+			return false;
+		}
+		final int eta = AiBuffs.etaSeconds(p, lp.getX(), lp.getY(), lp.getZ(), _bot.escapeArrival());
+		if ((eta < 0) || (eta > JOIN_ETA_MAX_S))
+		{
+			return false;
+		}
+		note("возвращаюсь в группу к " + leader.getName());
+		return join(p, leader, now);
+	}
+
+	// ---------------------------------------------------------------- contract: stay, ask, leave
+
+	/** What makes the bot leave now whatever the benefit (null = nothing). */
+	private String urgentAffairs(Player p)
+	{
+		final boolean noPotions = (p.getInventory().getItemByItemId(1060) == null) && (p.getInventory().getItemByItemId(1061) == null) && (p.getInventory().getItemByItemId(1539) == null);
+		final int shot = AiBrain.shotFor(AiSocial.profile(p), AiSocial.weaponGrade(p));
+		final boolean noShots = (shot > 0) && (p.getInventory().getItemByItemId(shot) == null);
+		if (noPotions && noShots)
+		{
+			return "кончились банки и сосы - надо в город";
+		}
+		if (p.getCurrentLoad() > (p.getMaxLoad() * 0.85))
+		{
+			return "перегруз - надо в город";
+		}
+		return null;
+	}
+
+	/** Party XP against solo XP before the party (support classes of 45+ count solo as poor). */
+	double benefit(Player p)
+	{
+		final double party = partyRate();
+		double solo = _soloRateAtJoin > 0 ? _soloRateAtJoin : soloRate();
+		if (party < 0)
+		{
+			return 1.2; // Not known yet: going well enough.
+		}
+		if (isSupport(p) && (p.getLevel() >= SUPPORT_LFG_LEVEL))
+		{
+			solo = solo > 0 ? solo * 0.4 : -1;
+		}
+		if (solo <= 0)
+		{
+			return 1.2;
+		}
+		return party / solo;
+	}
+
+	private void contract(Player p, long now)
+	{
+		final String urgent = urgentAffairs(p);
+		if (urgent != null)
+		{
+			leave(urgent, true);
+			return;
+		}
+		int deaths;
+		synchronized (_partyDeaths)
+		{
+			deaths = _partyDeaths.size();
+		}
+		if (deaths >= 3)
+		{
+			leave("в группе погиб " + deaths + " раза за час - опасно, ухожу", false);
+			return;
+		}
+		if ((now >= _nextPayCheck) && noExp())
+		{
+			final Player human = humanIn(p.getParty());
+			if (human != null)
+			{
+				askHuman(p, human, now);
+			}
+			else
+			{
+				askParty(p, now);
+			}
+			return;
+		}
+		if ((_questHelpUntil > 0) && (now > _questHelpUntil))
+		{
+			_questHelpUntil = 0;
+			_bot.getQuest().setPartyQuest(false);
+			note("помощь с квестом закончилась - качаемся дальше");
+			if (p.isInParty())
+			{
+				fixLeader(p.getParty());
+			}
+		}
+		if (now < _until)
+		{
+			wantMore(p, now, deaths);
+			return;
+		}
+		final long total = now - _joinedAt;
+		if (total >= CONTRACT_MAX_TOTAL_MS)
+		{
+			leave("уже " + (total / 3_600_000) + " ч в группе - пора по своим делам", false);
+			return;
+		}
+		double ratio = benefit(p) + ((AiBuffs.socialOf(_bot) - 0.5) * 0.3);
+		final boolean quest = _bot.getQuest().partyRequest() != null;
+		if (quest)
+		{
+			ratio -= 0.2;
+		}
+		switch (stance(ratio))
+		{
+			case 1 -> extend(now, "выгодно (" + rate() + ")");
+			case -1 -> leave("невыгодно (" + rate() + ")", false);
+			default -> bargain(p, now, ratio, quest);
+		}
+	}
+
+	/** Core 17.11: the party gives this bot no exp over at least 10 hunting minutes. */
+	private boolean noExp()
+	{
+		final double rate = partyRate();
+		return (rate >= 0) && (rate < NO_EXP_PCT);
+	}
+
+	/** Core 17.11 (user: "x30 the adena a monster of the party's zone drops, an hour"): the price of one more hour. */
+	int hourPrice(Player p)
+	{
+		AiData.Zone zone = null;
+		final Player leader = p.isInParty() ? p.getParty().getLeader() : null;
+		final AiBot lb = leader == null ? null : AiBotManager.getInstance().getBot(leader.getName());
+		if (lb != null)
+		{
+			zone = lb.getHunt().currentZone();
+		}
+		if (zone == null)
+		{
+			zone = _bot.getHunt().currentZone();
+		}
+		double perKill = zone == null ? 0 : AiData.zoneAdenaPerKill(zone.id());
+		if (perKill <= 0)
+		{
+			perKill = p.getLevel() * p.getLevel() * 4.0; // The 17.11 log: a Lv 40-59 monster gave ~12 000 adena (Lv 55: 12 100).
+		}
+		return AiBuffs.round50((int) Math.min(Integer.MAX_VALUE / 2, perKill * PAY_KILLS));
+	}
+
+	/**
+	 * Core 17.11 (user quiz "by the role and the speed"): do the others need this bot? The only healer / buffer / tank of the party,
+	 * or one of three damage dealers or fewer (without it the party kills 30%+ slower).
+	 */
+	static boolean needed(Player p, Party party)
+	{
+		if (isHealer(p) && (count(party, AiGroup::isHealer) == 1))
+		{
+			return true;
+		}
+		if (isBuffer(p) && (count(party, AiGroup::isBuffer) == 1))
+		{
+			return true;
+		}
+		if (isTank(p) && (count(party, AiGroup::isTank) == 1))
+		{
+			return true;
+		}
+		return !isSupport(p) && (count(party, m -> !isSupport(m)) <= 3);
+	}
+
+	/** Core 17.11: the bots of the party pay the hour in equal shares if they need this bot, else they let it go. */
+	private void askParty(Player p, long now)
+	{
+		final Party party = p.getParty();
+		if (party == null)
+		{
+			return; // Core 26.11b (error0 26.11 20:49-20:50, Elard every ~20 s): the party broke up between the check and the ask.
+		}
+		final int price = hourPrice(p);
+		AiSocial.say(p, ChatType.PARTY, pick("Соратники, в этих землях я не становлюсь сильнее. Останусь с отрядом ещё на час за " + price + " адены - решайте.", "Здесь моя сила не растёт. Час моего меча и магии - " + price + " адены, или я ухожу своей дорогой.", "Не прибавляю я тут в мастерстве. Заплатите " + price + " адены за час - останусь, нет - распрощаемся."));
+		final List<Player> payers = new ArrayList<>();
+		for (Player m : party.getMembers())
+		{
+			if ((m != p) && AiBotManager.getInstance().isBot(m) && !m.isDead())
+			{
+				payers.add(m);
+			}
+		}
+		if (payers.isEmpty() || !needed(p, party))
+		{
+			final Player answerer = payers.isEmpty() ? null : payers.get(0);
+			if (answerer != null)
+			{
+				ThreadPool.schedule(() -> AiSocial.say(answerer, ChatType.PARTY, pick("Справимся и без тебя. Ступай с миром.", "Наш отряд выстоит и так. Доброй дороги.", "Платить не станем - сила у нас есть. Прощай.")), 2500);
+			}
+			_nextPayCheck = now + PAID_HOUR_MS;
+			ThreadPool.schedule(() -> leave("без опыта в группе, платить за час (" + price + ") отказались - справятся без меня", false), 5000);
+			return;
+		}
+		final int share = (int) Math.ceil(price / (double) payers.size());
+		int got = 0;
+		final StringBuilder who = new StringBuilder();
+		for (Player m : payers)
+		{
+			final int paid = transfer(m, p, (int) Math.min(share, m.getAdena() / 2));
+			if (paid > 0)
+			{
+				got += paid;
+				who.append(who.length() == 0 ? "" : ", ").append(m.getName()).append(' ').append(paid);
+				final AiBot mb = AiBotManager.getInstance().getBot(m.getName());
+				if (mb != null)
+				{
+					mb.getGroup().note("скинулся " + paid + " адены, чтобы " + _bot.getName() + " остался в группе (без него не справимся)");
+				}
+			}
+		}
+		if (got < (price * 0.8))
+		{
+			_nextPayCheck = now + PAID_HOUR_MS;
+			final int sum = got;
+			ThreadPool.schedule(() -> leave("без опыта в группе, собрали только " + sum + " из " + price + " - ухожу", false), 3000);
+			return;
+		}
+		final Player first = payers.get(0);
+		ThreadPool.schedule(() -> AiSocial.say(first, ChatType.PARTY, pick("Без тебя нам не выстоять. Держи, отряд скинулся.", "Ты нужен отряду. Вот плата - оставайся.", "Мы собрали, сколько просил. Не уходи.")), 2500);
+		_nextPayCheck = now + PAID_HOUR_MS;
+		_until = Math.max(_until, now + PAID_HOUR_MS);
+		_partyPct = 0;
+		_partyMs = 0;
+		note("без опыта в группе - отряд заплатил " + got + " за час (" + who + ")");
+	}
+
+	/**
+	 * Core 17.11 (user quiz): a live player in the party - asked softly for half the hour, paid by a trade (onPaid). No payment within
+	 * {@value #HUMAN_PAY_WAIT_MS} ms - the first time the bot stays {@value #HUMAN_FREE_MS} ms for free, the next time it goes.
+	 */
+	private void askHuman(Player p, Player human, long now)
+	{
+		if (_humanAsked > 0)
+		{
+			if ((now - _humanAskedAt) < HUMAN_PAY_WAIT_MS)
+			{
+				return; // Waiting for the trade.
+			}
+			_humanAsked = 0;
+			if (_humanAsks <= 1)
+			{
+				AiSocial.whisper(p, human, pick("Ладно, побуду рядом ещё полчаса просто так - ради тебя.", "Не беда. Ещё полчаса мой клинок с тобой, без платы.", "Хорошо, полчаса ещё постою за тебя даром."));
+				_nextPayCheck = now + HUMAN_FREE_MS;
+				_partyPct = 0;
+				_partyMs = 0;
+				note("без опыта рядом с " + human.getName() + " - не заплатил, остаюсь ещё 30 мин бесплатно");
+				return;
+			}
+			AiSocial.whisper(p, human, pick("Прости, друг, мне пора искать свою дорогу. Удачи тебе.", "Мне нужно расти в силе, а здесь не выходит. Прощай и береги себя.", "Пойду своей тропой. Позови, если будет нужна помощь."));
+			_nextPayCheck = now + PAID_HOUR_MS;
+			if (_managed)
+			{
+				leave("без опыта рядом с " + human.getName() + " - дважды без платы, ухожу", false);
+			}
+			else
+			{
+				note("ушёл из группы " + human.getName() + ": без опыта, дважды без платы");
+				AiSocial.leaveParty(p);
+			}
+			return;
+		}
+		final int price = AiBuffs.round50((int) (hourPrice(p) * HUMAN_PAY_SHARE));
+		_humanAsked = price;
+		_humanAskedAt = now;
+		_humanAsks++;
+		AiSocial.whisper(p, human, pick("Друг, в этих землях я совсем не расту в силе. Если поддержишь меня " + price + " аденой (передай обменом), останусь с тобой ещё на час.", "Здесь мне не прибавляется опыта. За " + price + " адены (обменом) пробуду с тобой ещё час - а нет, так полчаса побуду и так.", "Мне тут не растёт мастерство. Поможешь " + price + " аденой через обмен - останусь на час."));
+		note("без опыта рядом с " + human.getName() + " - попросил " + price + " за час (половина цены, обменом)");
+	}
+
+	/** Core 17.11: a live player's trade - the payment for the hour (at least 80% of the asked sum). */
+	boolean onPaid(Player from, String gift)
+	{
+		if ((from == null) || (gift == null) || (_humanAsked <= 0))
+		{
+			return false;
+		}
+		final java.util.regex.Matcher m = ADENA_GIFT.matcher(gift);
+		if (!m.find() || (Integer.parseInt(m.group(1)) < (_humanAsked * 0.8)))
+		{
+			return false;
+		}
+		final Player p = _bot.getPlayer();
+		final long now = System.currentTimeMillis();
+		_humanAsked = 0;
+		_humanAsks = 0;
+		_nextPayCheck = now + PAID_HOUR_MS;
+		_partyPct = 0;
+		_partyMs = 0;
+		if (_managed)
+		{
+			_until = Math.max(_until, now + PAID_HOUR_MS);
+		}
+		if (p != null)
+		{
+			AiSocial.whisper(p, from, pick("Благодарю. Ещё час я с тобой.", "Спасибо, друг. Час мой - твой.", "Принято с благодарностью. Идём дальше вместе."));
+		}
+		note(from.getName() + " заплатил " + m.group(1) + " адены за час со мной");
+		return true;
+	}
+
+	/** Core 17.11: adena from a member to the bot, the core's own item transfer (the party stands together). */
+	private static int transfer(Player from, Player to, int amount)
+	{
+		if ((amount <= 0) || (from.getAdena() < amount) || from.isProcessingTransaction() || to.isProcessingTransaction())
+		{
+			return 0;
+		}
+		final org.l2jmobius.gameserver.entity.item.instance.Item adena = from.getInventory().getAdenaInstance();
+		if (adena == null)
+		{
+			return 0;
+		}
+		final long before = to.getAdena();
+		from.transferItem(org.l2jmobius.gameserver.entity.item.enums.ItemProcessType.TRANSFER, adena.getObjectId(), amount, to.getInventory(), to);
+		return (int) Math.max(0, to.getAdena() - before);
+	}
+
+	/**
+	 * Core 17.11: the bot in a live player's party (not a party the bots made): the XP minutes are counted from the moment it joined
+	 * and the "no exp" check asks the player softly (askHuman).
+	 */
+	private void humanPartyTick(Player p, Player human, long now)
+	{
+		final int key = System.identityHashCode(p.getParty());
+		if (key != _humanPartyKey)
+		{
+			_humanPartyKey = key;
+			_partyPct = 0;
+			_partyMs = 0;
+			_humanAsked = 0;
+			_humanAsks = 0;
+			_nextPayCheck = now;
+			return;
+		}
+		if ((now >= _nextPayCheck) && noExp())
+		{
+			askHuman(p, human, now);
+		}
+	}
+
+	/**
+	 * Core 17.11 (user quiz): a live player passes a hunting bot of his level - the bot invites him into its party in the open chat
+	 * (50%; a bot once per {@value #INVITE_HUMAN_BOT_GAP_MS} ms, the player at most once per {@value #INVITE_HUMAN_ANY_GAP_MS} ms).
+	 */
+	private void inviteHuman(Player p, long now)
+	{
+		if ((now < _nextHumanInvite) || p.isInsideZone(ZoneId.PEACE) || (p.isInParty() && (!p.getParty().isLeader(p) || (p.getParty().getMemberCount() >= MAX_WITH_SUPPORT))))
+		{
+			return;
+		}
+		for (Player h : org.l2jmobius.gameserver.entity.World.getVisibleObjectsInRange(p, Player.class, INVITE_HUMAN_RANGE, h -> !AiBotManager.getInstance().isBot(h) && !h.isDead() && !h.isInParty() && !h.isInsideZone(ZoneId.PEACE) && !AiSocial.hitBy(p, h)))
+		{
+			if (Math.abs(h.getLevel() - p.getLevel()) > band(h, p))
+			{
+				continue;
+			}
+			final Long last = HUMAN_INVITED_AT.get(key(h.getName()));
+			if ((last != null) && ((now - last) < INVITE_HUMAN_ANY_GAP_MS))
+			{
+				return;
+			}
+			_nextHumanInvite = now + INVITE_HUMAN_BOT_GAP_MS;
+			HUMAN_INVITED_AT.put(key(h.getName()), now);
+			if (Rnd.nextDouble() >= INVITE_HUMAN_CHANCE)
+			{
+				return;
+			}
+			AiSocial.say(p, ChatType.GENERAL, pick(h.getName() + ", вижу, и ты ищешь здесь добычу. Пойдём одним отрядом - вдвоём вернее.", h.getName() + ", путь твой лежит туда же, куда и мой. Присоединишься к отряду?", "Эй, " + h.getName() + "! Чем бродить поодиночке, давай охотиться вместе. Зову в отряд."));
+			final String why = AiSocial.invite(p, h);
+			note("позвал " + h.getName() + " в группу" + (why == null ? "" : " - не вышло: " + why));
+			return;
+		}
+	}
+
+	/** The leader of a small party posts for one more (a support when the party has none) - not every time. */
+	private void wantMore(Player p, long now, int deaths)
+	{
+		if (!leadsHunt() || ((now - _postedAt) < POST_GAP_MS) || BOARD.containsKey(key(_bot.getName())))
+		{
+			return;
+		}
+		final AiBuffs.Party0 party = AiBuffs.Party0.of(p);
+		final List<Player> members = membersOf(p);
+		final String missing = missingRole(members);
+		// Core 17.11 (user quiz): roles first - a healer, a buffer; a tank only when it does not go well without one (deaths).
+		final String need = "healer".equals(missing) ? "лекарь" : "buffer".equals(missing) ? "баффер" : ("tank".equals(missing) && (deaths > 0)) ? "танк" : null;
+		if ((need == null) && ((party.size() > 3) || ((deaths == 0) && (Rnd.nextDouble() > (0.5 * AiBuffs.socialOf(_bot))))))
+		{
+			_postedAt = now; // Asked itself; not again for a while.
+			return;
+		}
+		if (members.size() >= (("лекарь".equals(need) || "баффер".equals(need)) ? MAX_WITH_SUPPORT : MAX_MEMBERS))
+		{
+			_postedAt = now;
+			return;
+		}
+		post(p, now, need != null ? "в группу нужен " + need : "в группу нужен ещё человек");
+	}
+
+	/** The contract decision on the benefit: 1 = stay, 0 = ask something to stay, -1 = leave. */
+	static int stance(double ratio)
+	{
+		return ratio >= 1.1 ? 1 : ratio < 0.8 ? -1 : 0;
+	}
+
+	/** Adena asked for one more hour in the party. */
+	static int stayPrice(int level, double greed)
+	{
+		return AiBuffs.round50(level * level * 8 * (0.6 + greed));
+	}
+
+	private String rate()
+	{
+		final double party = partyRate();
+		final double solo = _soloRateAtJoin > 0 ? _soloRateAtJoin : soloRate();
+		return "в пати " + (party < 0 ? "?" : String.format(Locale.ROOT, "%.1f", party)) + "%/ч, соло " + (solo < 0 ? "?" : String.format(Locale.ROOT, "%.1f", solo)) + "%/ч";
+	}
+
+	private void extend(long now, String why)
+	{
+		final long more = 1_800_000 + Rnd.get(0, 1_800_000);
+		_until = Math.min(_joinedAt + CONTRACT_MAX_TOTAL_MS, now + more);
+		_extensions++;
+		note("остаюсь в группе ещё ~" + (more / 60_000) + " мин: " + why);
+	}
+
+	/**
+	 * So-so benefit: the bot asks for something to stay - supplies when it runs short, help with its quest when it has one, a
+	 * buff from a member who knows some, else adena (haggled). The leader pays (or the member who gains most when the bot leads).
+	 */
+	private void bargain(Player p, long now, double ratio, boolean quest)
+	{
+		final Party party = p.getParty();
+		AiBot payer = null;
+		double payerGain = -1;
+		for (Player m : party.getMembers())
+		{
+			if (m == p)
+			{
+				continue;
+			}
+			final AiBot b = AiBotManager.getInstance().getBot(m.getName());
+			if ((b == null) || !b.getGroup().isManaged())
+			{
+				continue;
+			}
+			final double gain = (party.isLeader(m) ? 10 : 0) + b.getGroup().benefit(m);
+			if (gain > payerGain)
+			{
+				payer = b;
+				payerGain = gain;
+			}
+		}
+		if (payer == null)
+		{
+			leave("некому платить за продление", false);
+			return;
+		}
+		final Player pp = payer.getPlayer();
+		final double myValue = (isSupport(p) ? 2.0 : 1.0) * (party.getMemberCount() <= 2 ? 1.5 : 1.0);
+		final double payerBenefit = payer.getGroup().benefit(pp);
+		final String who = payer.getName();
+		// 1. Supplies.
+		final int potion = p.getInventory().getInventoryItemCount(1061, -1) + p.getInventory().getInventoryItemCount(1060, -1);
+		if ((potion < 10) && (pp.getInventory().getInventoryItemCount(1061, -1) >= 40))
+		{
+			if (payerBenefit >= 0.9)
+			{
+				_collect = new Collect(who, 1061, 20, now);
+				extend(now, "за 20 банок от " + who);
+				payer.getGroup().note("дал банки " + _bot.getName() + ", чтобы остался в группе");
+				return;
+			}
+		}
+		// 2. Help with its quest: the party goes to the quest for half an hour, this bot leads.
+		if (quest && (payerBenefit >= 1.0) && !isSupport(p))
+		{
+			_questHelpUntil = now + QUEST_HELP_MS;
+			_bot.getQuest().setPartyQuest(true);
+			AiSocial.setLeader(party, p);
+			extend(now, "за помощь с квестом (" + who + " согласился, полчаса на мой квест)");
+			payer.getGroup().note("согласился помочь " + _bot.getName() + " с квестом, чтобы он остался");
+			return;
+		}
+		// 3. A buff the payer knows and does not cast for the party by itself.
+		final List<Skill> buffs = AiBuffs.sellable(pp, p, true);
+		if (!buffs.isEmpty() && !payer.getGroup().buffsParty() && (payerBenefit >= 0.9))
+		{
+			payer.getGroup()._buffPromiseUntil = _until = now + 1_800_000 + Rnd.get(0, 1_800_000);
+			_extensions++;
+			note("остаюсь в группе, если " + who + " будет бафать (" + AiBuffs.names(buffs) + ")");
+			payer.getGroup().note("обещал бафать " + _bot.getName() + ", чтобы он остался");
+			return;
+		}
+		// 4. Adena, haggled: the bot sells its time.
+		final int ask = stayPrice(p.getLevel(), AiBuffs.greedOf(_bot));
+		final int limit = (int) Math.min(AiBuffs.budget(pp) * 0.8, ask * myValue * payerBenefit * (1.2 - (AiBuffs.greedOf(payer) * 0.5)));
+		final AiBuffs.Haggle h = AiBuffs.haggleStay(ask, AiBuffs.greedOf(_bot), AiBuffs.greedOf(payer), Math.max(0, limit));
+		final StringBuilder talk = new StringBuilder();
+		for (String[] l : h.lines())
+		{
+			talk.append(talk.length() == 0 ? "" : " / ").append("S".equals(l[0]) ? _bot.getName() : who).append(": ").append(l[1]);
+		}
+		if (AiSocial.realPlayerNear(p, 1500))
+		{
+			speak(p, pp, h.lines());
+		}
+		if (h.price() > 0)
+		{
+			_collect = new Collect(who, 57, h.price(), now);
+			extend(now, "за " + h.price() + " адены от " + who + " (" + talk + ")");
+			payer.getGroup().note("доплатил " + h.price() + " адены " + _bot.getName() + ", чтобы остался в группе");
+			return;
+		}
+		leave("не договорились о продлении с " + who + " (" + talk + ")", false);
+	}
+
+	/** The haggle said aloud near a real player, line by line. */
+	private static void speak(Player asker, Player payer, List<String[]> lines)
+	{
+		long delay = 1000;
+		for (String[] l : lines)
+		{
+			final Player who = "S".equals(l[0]) ? asker : payer;
+			final String text = l[1];
+			ThreadPool.schedule(() -> AiSocial.sayNear(who, text), delay);
+			delay += Rnd.get(2500, 4500);
+		}
+	}
+
+	/** Leaves the party; {@code supplies} gives a ticket to come back after the town. */
+	void leave(String why, boolean supplies)
+	{
+		final Player p = _bot.getPlayer();
+		final String leader = (p != null) && p.isInParty() && (p.getParty().getLeader() != null) ? p.getParty().getLeader().getName() : null;
+		final Party party = (p != null) && p.isInParty() ? p.getParty() : null;
+		if (p != null)
+		{
+			if (p.isInParty())
+			{
+				AiSocial.say(p, ChatType.PARTY, pick("я пошёл, спасибо за пати", "всё, я ливаю, удачи", "мне пора, спс"));
+			}
+			if (p.isInParty())
+			{
+				AiSocial.leaveParty(p);
+			}
+		}
+		end(why, false);
+		if (supplies && (leader != null) && !leader.equalsIgnoreCase(_bot.getName()))
+		{
+			_rejoin = leader;
+			_rejoinUntil = System.currentTimeMillis() + 1_200_000;
+		}
+		if ((party != null) && (party.getMemberCount() > 1))
+		{
+			fixLeader(party);
+		}
+	}
+
+	/** The managed party is over for this bot: back to its own hunt, cooldowns against looping. */
+	private void end(String why, boolean dissolved)
+	{
+		if (!_managed)
+		{
+			return;
+		}
+		_managed = false;
+		final long now = System.currentTimeMillis();
+		_noLfgUntil = now + AFTER_PARTY_MS;
+		_noJoinUntil = now + 600_000;
+		_chase = null;
+		_waitSince = 0;
+		_collect = null;
+		_buffPromiseUntil = 0;
+		if (_questHelpUntil > 0)
+		{
+			_questHelpUntil = 0;
+			_bot.getQuest().setPartyQuest(false);
+		}
+		synchronized (_fails)
+		{
+			_fails.clear(); // A fresh start solo.
+		}
+		synchronized (_kills)
+		{
+			_killCount = 0;
+		}
+		final AiGoals goals = _bot.getGoals();
+		final String modePlayer = goals.getModePlayer();
+		if ((goals.getMode() == AiGoals.Mode.ASSIST) && !goals.hasStep() && ((modePlayer == null) || (AiBotManager.getInstance().getBot(modePlayer) != null)))
+		{
+			goals.setMode(AiGoals.Mode.HUNT, null); // Assisted the party leader (a bot), not a real player.
+		}
+		note((dissolved ? "группа распалась" : "вышел из группы: " + why) + " (" + ((now - _joinedAt) / 60_000) + " мин, " + rate() + ")");
+	}
+
+	void onDespawn()
+	{
+		BOARD.remove(key(_bot.getName()));
+		if (_managed)
+		{
+			leave("ушёл из игры", false);
+		}
+	}
+
+	// ---------------------------------------------------------------- the model, the panel
+
+	String promptLine()
+	{
+		final Player p = _bot.getPlayer();
+		if (p == null)
+		{
+			return "";
+		}
+		if (_managed && p.isInParty())
+		{
+			final long now = System.currentTimeMillis();
+			return "Группа (сам собрал/вступил): " + _status + ", в группе " + ((now - _joinedAt) / 60_000) + " мин, договорился ещё на " + Math.max(0, (_until - now) / 60_000) + " мин; " + rate() + ".";
+		}
+		final Post post = BOARD.get(key(_bot.getName()));
+		return post != null ? "Ищешь группу: " + post.why() + "." : "";
+	}
+
+	String panelLine()
+	{
+		final Player p = _bot.getPlayer();
+		final StringBuilder sb = new StringBuilder();
+		final long now = System.currentTimeMillis();
+		if (_managed)
+		{
+			sb.append(_status).append("; ").append((now - _joinedAt) / 60_000).append(" мин, контракт ещё ").append(Math.max(0, (_until - now) / 60_000)).append(" мин, продлений ").append(_extensions);
+		}
+		else
+		{
+			final String why = p == null ? null : struggle(p);
+			sb.append(why == null ? "соло ок" : "хочет пати: " + why);
+		}
+		sb.append("; ").append(rate()).append("; смертей ").append(_deaths).append(", побегов ").append(_flees).append(", медиана убийства ").append(medianKill() / 1000).append(" с; групп ").append(_parties);
+		if (!_last.isEmpty())
+		{
+			sb.append("; последнее: ").append(_last);
+		}
+		return sb.toString();
+	}
+
+	static List<String> panelBoard()
+	{
+		final List<String> list = new ArrayList<>();
+		for (Post post : BOARD.values())
+		{
+			list.add("LFG " + post.owner() + " Lv" + post.level() + " " + post.cls() + " @ " + post.place() + " - " + post.why());
+		}
+		final Set<Party> seen = new java.util.HashSet<>();
+		for (AiBot bot : AiBotManager.getInstance().getBots())
+		{
+			final Player p = bot.getPlayer();
+			if ((p == null) || !bot.getGroup().isManaged() || !p.isInParty() || !seen.add(p.getParty()))
+			{
+				continue;
+			}
+			final StringBuilder sb = new StringBuilder("Пати " + p.getParty().getLeader().getName() + ":");
+			for (Player m : p.getParty().getMembers())
+			{
+				sb.append(' ').append(m.getName()).append('(').append(m.getLevel()).append(' ').append(className(m)).append(')');
+			}
+			list.add(sb.toString());
+		}
+		return list;
+	}
+}

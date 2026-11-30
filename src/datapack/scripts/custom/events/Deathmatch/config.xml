@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<event name="Deathmatch" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../../xsd/event.xsd">
+	<!-- L2_Bot_Build: registration opens every day at 21:00 (server time), the Event Manager near every gatekeeper registers players.
+		Pattern: minutes hours day-of-month month day-of-week (* = any). -->
+	<schedule pattern="0 21 * * *" />
+</event>
