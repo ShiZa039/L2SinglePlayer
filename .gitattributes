@@ -1,0 +1,13 @@
+# Line endings: LF in the repository and in the working tree.
+* text=auto eol=lf
+
+# Windows batch files stay CRLF: cmd.exe mis-parses labels and GOTO in LF-only files.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary
+*.png binary
+*.bmp binary
+*.jpg binary
+*.gif binary
+*.ico binary
