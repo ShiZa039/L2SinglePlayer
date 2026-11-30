@@ -8,14 +8,14 @@
 
 | Путь | Файлов | Назначение |
 |---|---:|---|
-| `src/aibots/*.java` | 98 | модуль AI-ботов (пакет `org.l2jmobius.gameserver.aibots`) |
+| `src/aibots/*.java` | 99 | модуль AI-ботов (пакет `org.l2jmobius.gameserver.aibots`) |
 | `src/aibots/web/*` | 6 | веб-редактор карты дорог (страница, Leaflet) |
 | `src/datapack/**/*` | 139 | оверлей датапака: NPC, мультиселлы, телепорты, скрипты |
 | `kb/*.json` | 35 | база знаний ботов (генерируется скриптами `kb/tools`) |
 | `kb/tools/**/*` | 28 | генераторы базы знаний и метрика прогона |
 | `setup/*.ps1` | 24 | шаги установки и сборки (логика) |
 | `setup/*.bat` | 31 | запускатели шагов установки |
-| `tools/*_test/*` | 13 | харнессы: проверка механик без запуска игры |
+| `tools/*_test/*` | 14 | харнессы: проверка механик без запуска игры |
 | `tools/litany/*` | 1 | чеки слоя литании |
 | `llm/*` | 6 | запуск локальных моделей (llama.cpp) |
 | `docs/*` | 9 | документация автора: ARCHITECTURE, STATUS, спеки |
@@ -23,7 +23,7 @@
 
 ## Файлы модуля ботов
 
-Файлов: 98, строк: 96230. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
+Файлов: 99, строк: 96405. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
 
 | Файл | Строк | Назначение (из заголовка файла) |
 |---|---:|---|
@@ -34,7 +34,7 @@
 | `AiBazaarBot.java` | 1659 `!` | Core 15.11e - a bot on the Market (user 15.11: "I don't like them wasting time sitting in stores; they can trade in the chat, buying and selling now and then; several … |
 | `AiBehavior.java` | 649 | Behaviour skills (Core 06.11b, user): "New AI skill: pull mobs - hit monsters within 1000 of me, not by assist, and bring them to me one by one" - the model turns the … |
 | `AiBot.java` | 2578 `!` | This file is the bot "body": the only place (together with AiSocial) that talks to the Mobius core API. Every core call used here is listed in docs/STATUS.md -> … |
-| `AiBotManager.java` | 2565 `!` | Entry point of the bot system: registry, admin command //aibot, event listeners, restore after restart. Bot registry and control. &lt;ul> &lt;li>Started from GameServer (one … |
+| `AiBotManager.java` | 2567 `!` | Entry point of the bot system: registry, admin command //aibot, event listeners, restore after restart. Bot registry and control. &lt;ul> &lt;li>Started from GameServer (one … |
 | `AiBrain.java` | 1850 `!` | Decisions without side effects: which profession to take, gear scores, the town trip (supplies, gear, crafts). Zones and ways live in AiRoutes (R1). No Mobius core API … |
 | `AiBuffs.java` | 5812 `!` | Phase 2 (user 06.11): the buff market. Decision file - getters of the core and body methods of the module only (casts go through {@link AiCombat#castBuff}, money through … |
 | `AiCareer.java` | 677 | Calling and career of a bot: target profession, long goals with progress, and the strategy the LLM picks from real options. Reads the bot's Player state (getters only), … |
@@ -83,6 +83,7 @@
 | `AiMemory.java` | 257 | What the bot knows about itself for the chat persona: a journal of recent real events and its current state in words. Reads the bot's Player state (getters only), … |
 | `AiMove.java` | 1826 `!` | Bot navigation: walking to a point around obstacles (geodata pathfinding), progress watchdog, "stuck" reports. Part of the bot body: like AiBot and AiSocial it may call … |
 | `AiMultisell.java` | 218 | Core 19.11b (user 19.11: "the bots use the Merchant / Blacksmith of Mammon fully - unseal the gear, use everything they offer"): a multisell exchange of a bot the way a … |
+| `AiNames.java` | 168 | Core 30.11c (bug report 29.11 item 9, user quiz 30.11): names of the bots by their people and sex. Data and logic only - no core calls; whether a name is free is checked … |
 | `AiPanel.java` | 1587 `!` | In-game GM window for the bots (Core 06.11b, user): the list with teleports and places, and for each bot - inventory (wear, take off, add, delete), quests and steps, … |
 | `AiPath.java` | 923 `!` | Geodata path search without the core's length limit (Core 06.11b, user: "they must always find the way"). Part of the bot body: like AiMove it may call the Mobius core … |
 | `AiPersona.java` | 1303 `!` | Who the bot is: character traits, race, calling, a fantasy biography that grows chapter by chapter, relations with every person it met and memories. Saved to … |
@@ -107,7 +108,7 @@
 | `AiSiegePlan.java` | 1048 `!` | Core 26.11 (user quiz 26.11 "осады"): the plan of a castle for the bots - the way from the attackers' camp to the artifact and the gates on it in order (outer -> inner … |
 | `AiSiegePosts.java` | 347 | Core 27.11c (user quiz 27.11 "snipers": "the posts of single characters and of groups set by hand for every castle - for the test sieges; if they prove well chosen, … |
 | `AiSiegeSeal.java` | 519 | Core 27.11e (user 27.11 12:11 with screenshots: "they still cannot go up the small stairs to the place of the cast - they stand under the dais; kill the defenders there, … |
-| `AiSiegeSmith.java` | 251 | Core 27.11 (user quiz 27.11: "a Warsmith of 76 to every clan, now, fully geared by the guide - and set the LLM to write his biography like the others"; the test siege of … |
+| `AiSiegeSmith.java` | 256 | Core 27.11 (user quiz 27.11: "a Warsmith of 76 to every clan, now, fully geared by the guide - and set the LLM to write his biography like the others"; the test siege of … |
 | `AiSiegeWar.java` | 4422 `!` | Core 26.11 (user quiz 26.11 "осады", 4 rounds): the siege as a war of squads - parties of up to 9 with roles (tank, healer, buffer, damage) and a command channel under … |
 | `AiSigns.java` | 623 | Core 19.11b (user 19.11 quiz "Seven Signs"): the bots live the Seven Signs - every bot of level 20+ registers with a priest (the side by its character, leaning to the … |
 | `AiSignsRules.java` | 140 | Core 19.11b (user 19.11 quiz "Seven Signs"): the rules shared by the datapack NPCs (scripts/custom/SevenSignsGuides) and the bots - the 14 dungeons of the Seven Signs … |

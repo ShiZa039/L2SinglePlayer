@@ -384,7 +384,7 @@ public class AiBot
 			throw new IllegalArgumentException("Unknown class id " + classId + ".");
 		}
 
-		final boolean female = Rnd.get(2) == 1;
+		final boolean female = AiNames.sexOf(name, Rnd.get(2) == 1); // Core 30.11c: the sex drawn with the name (a woman's name - a woman).
 		final PlayerAppearance appearance = new PlayerAppearance((byte) Rnd.get(3), (byte) Rnd.get(4), (byte) Rnd.get(female ? 7 : 5), female);
 		final Player player = Player.create(template, ACCOUNT_PREFIX + name.toLowerCase(), name, appearance);
 		if (player == null)
