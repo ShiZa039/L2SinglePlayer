@@ -60,6 +60,9 @@
    Core 28.11b: `AiBag.java` (что держит сумка: лайфстоуны, свитки, спеллбуки, старые заряды, незнакомое) — логика, только геттеры Player / Item / ItemTemplate;
    `AiEnchant.java` (заточка надетого до +6 как `RequestEnchantItem`, лайфстоун в оружие у кузнеца как `RequestRefine` / `RequestRefineCancel`) — тело, ядро разрешено.
    ARCHITECTURE 18zv.
+   Core 30.11: `AiConflict.java` (стоит ли продолжать конфликт: журнал сторон, 2 смерти за 30 мин или 20 мин вражды — уступить и уйти на час, перемирие, перевес в варе;
+   свободны только 70+ с оружием A / S) — логика, ядро не вызывает: геттеры Player, `World.getPlayer`, действия через `AiHunt` (`avoidPlace`, `endRevenge`) и `AiRival`
+   (`dropRevenge`). Смерть от игрока в `AiCoach` не идёт (`AiHunt.onDeath`). ARCHITECTURE 18zw.
    Core 18.11: `AiDossier.java` (досье — прошлое бота из `kb\bio_library.json`, родня, память по кускам) ядро не вызывает — только данные персон;
    библиотеку правят в `kb\tools\bio_lib_races.py` / `bio_lib_common.py` и собирают `python kb\tools\gen_bio_library.py` (проверяет разметку).
    Core 18.11c (кланы): тело, ядро разрешено — `AiClanCore.java` (все вызовы клановой системы: создание, члены, ранги, склад клана, уровни, клан-скиллы,
@@ -167,6 +170,8 @@
 - Сервер: L2J Mobius `L2J_Mobius_CT_0_Interlude` (sparse-клон в `L2J_Mobius\`), JDK 27 и Ant 1.10.15 — переносные в `tools\`.
   Сборка: `setup\01_setup.bat`. Рабочий сервер: `server\`. Запуск: `start_server.bat`.
 - БД: MariaDB 12.0 (служба, порт 3306), база `l2jmobiusinterlude`, пользователь `l2bot` (права только на эту базу).
+  Порт 3306 занят другим сервером баз — MariaDB встаёт на 3307, и серверы падают с `auth_gssapi_client`: `setup\18_db_port.bat` (правит только порт в `URL`
+  обоих `Database.ini`; откат `18_db_port_undo.bat`), STATUS «Проверенные факты».
 - LLM: llama.cpp b11972 (`llama-server`) с CUDA, `-c 8192 -np 1 -fa on -ctk q8_0 -ctv q8_0` (`llm\start_llm.bat`). Режим размышлений выключен (`/no_think`).
   R4-fix: **две модели** — чат Qwen3-4B целиком на GPU (`:8080`, слои `llm\ngl_4b.txt`, по умолчанию 99), фон (биографии, память, хроника,
   легенды, разбор смертей) Qwen3-8B на CPU (`:8081`, `--device none`, потоки `llm\threads_8b.txt`, по умолчанию 3, `--prio -1` — «ниже среднего»;
@@ -284,6 +289,9 @@
   `ServerConfig.DATAPACK_ROOT = new File(".")`, `ThreadPool.init()`, затем ItemData, SkillData, EnchantItemGroupsData, EnchantItemData, OptionData, AugmentationData. Модуль и
   распакованный GameServer.jar с major 71 → 65 **запускаются** на JDK 21 (`--enable-preview`) — для харнессов без БД этого хватает. Предметы — `new Item(objId, itemId)` +
   `setItemLocation(INVENTORY, 0, false)`; `AiBag.Context` — напрямую (Player = null). 28.11: ALL OK, 58.
+- Проверка правил конфликта без игры (Core 30.11): харнесс `tools\conflict_test\ConflictTest.java` (пакет модуля) — `AiConflict.Track` на своих часах (2 смерти за 30 мин,
+  20 мин вражды, тишина 30 мин, перемирие 60 мин), `AiConflict.free(уровень, грейд оружия)`, `superior`, числа квиза; без БД, KB и датапака — хватает классов модуля.
+  Запуск: `javac -d <out> -cp <классы модуля>;L2J_Mobius\build\bin tools\conflict_test\ConflictTest.java`, `java -cp <out>;<то же> ...aibots.ConflictTest`. 30.11: ALL OK, 38.
 - Проверка обменов на Рынке с настоящей БД (Core 16.11d): харнесс `Core1611dTest` в пакете модуля. MariaDB как в Core 15.11e (порт 3307, `--skip-grant-tables`, база `l2test`); `git archive` по
   частичным пакам падает (нет объектов чужих хроник) — нужные поддеревья (`dist/db_installer/sql/game`, `dist/game/config`, `dist/game/data/stats`, `data/xsd`, `data/*.xml`) достаются
   `git ls-tree -r HEAD <путь>` + `git cat-file blob`; в `config/Database.ini` URL на 127.0.0.1:3307/l2test; KB — `data/aibots/kb`; запуск из `dist/game`. Персонажи — `Player.create` +

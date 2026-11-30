@@ -8,22 +8,22 @@
 
 | Путь | Файлов | Назначение |
 |---|---:|---|
-| `src/aibots/*.java` | 97 | модуль AI-ботов (пакет `org.l2jmobius.gameserver.aibots`) |
+| `src/aibots/*.java` | 98 | модуль AI-ботов (пакет `org.l2jmobius.gameserver.aibots`) |
 | `src/aibots/web/*` | 6 | веб-редактор карты дорог (страница, Leaflet) |
 | `src/datapack/**/*` | 139 | оверлей датапака: NPC, мультиселлы, телепорты, скрипты |
 | `kb/*.json` | 35 | база знаний ботов (генерируется скриптами `kb/tools`) |
 | `kb/tools/**/*` | 28 | генераторы базы знаний и метрика прогона |
-| `setup/*.ps1` | 20 | шаги установки и сборки (логика) |
-| `setup/*.bat` | 25 | запускатели шагов установки |
-| `tools/*_test/*` | 11 | харнессы: проверка механик без запуска игры |
+| `setup/*.ps1` | 24 | шаги установки и сборки (логика) |
+| `setup/*.bat` | 31 | запускатели шагов установки |
+| `tools/*_test/*` | 12 | харнессы: проверка механик без запуска игры |
 | `tools/litany/*` | 1 | чеки слоя литании |
-| `llm/*` | 5 | запуск локальных моделей (llama.cpp) |
-| `docs/*` | 7 | документация автора: ARCHITECTURE, STATUS, спеки |
+| `llm/*` | 6 | запуск локальных моделей (llama.cpp) |
+| `docs/*` | 9 | документация автора: ARCHITECTURE, STATUS, спеки |
 | `docs/litany/*` | 4 | слой литании: триаж, долги, эта карта |
 
 ## Файлы модуля ботов
 
-Файлов: 97, строк: 95575. Порог крупного файла: 800 строк (правило проекта); выше порога: 39 — помечены `!`.
+Файлов: 98, строк: 96198. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
 
 | Файл | Строк | Назначение (из заголовка файла) |
 |---|---:|---|
@@ -34,7 +34,7 @@
 | `AiBazaarBot.java` | 1659 `!` | Core 15.11e - a bot on the Market (user 15.11: "I don't like them wasting time sitting in stores; they can trade in the chat, buying and selling now and then; several … |
 | `AiBehavior.java` | 649 | Behaviour skills (Core 06.11b, user): "New AI skill: pull mobs - hit monsters within 1000 of me, not by assist, and bring them to me one by one" - the model turns the … |
 | `AiBot.java` | 2578 `!` | This file is the bot "body": the only place (together with AiSocial) that talks to the Mobius core API. Every core call used here is listed in docs/STATUS.md -> … |
-| `AiBotManager.java` | 2564 `!` | Entry point of the bot system: registry, admin command //aibot, event listeners, restore after restart. Bot registry and control. &lt;ul> &lt;li>Started from GameServer (one … |
+| `AiBotManager.java` | 2565 `!` | Entry point of the bot system: registry, admin command //aibot, event listeners, restore after restart. Bot registry and control. &lt;ul> &lt;li>Started from GameServer (one … |
 | `AiBrain.java` | 1850 `!` | Decisions without side effects: which profession to take, gear scores, the town trip (supplies, gear, crafts). Zones and ways live in AiRoutes (R1). No Mobius core API … |
 | `AiBuffs.java` | 5812 `!` | Phase 2 (user 06.11): the buff market. Decision file - getters of the core and body methods of the module only (casts go through {@link AiCombat#castBuff}, money through … |
 | `AiCareer.java` | 677 | Calling and career of a bot: target profession, long goals with progress, and the strategy the LLM picks from real options. Reads the bot's Player state (getters only), … |
@@ -42,15 +42,16 @@
 | `AiClan.java` | 1850 `!` | Core 18.11c (clans, user quizzes 18.11): the clans of the bots - their state (character, officers, merits, discontent, the treasury's goal, loans, the log), the clans … |
 | `AiClanBoard.java` | 403 | Core 18.11c (user quiz 18.11): the clan pages of the board - for players (Alt+B: top PvP, top PK, clans, castles) and the GM's "Clans" tab (treasury, goal, officers, … |
 | `AiClanCore.java` | 1078 `!` | Core 18.11c (clans): every Mobius call of the clan system in one body file - creation, members, ranks, the clan warehouse, clan levels and clan skills, titles, crests, … |
-| `AiClanDuty.java` | 201 | Core 18.11c (clans): a clan duty of one bot - go to a person (a war enemy, an offender, the victim of pressure, a clanmate who called for help) anywhere in the world and … |
+| `AiClanDuty.java` | 206 | Core 18.11c (clans): a clan duty of one bot - go to a person (a war enemy, an offender, the victim of pressure, a clanmate who called for help) anywhere in the world and … |
 | `AiClanHall.java` | 351 | Core 18.11c, stage 6 (user quiz 18.11: auction + rent): bot clans of level 2+ save for a clan hall, bid at the core's auction (the bid comes from the clan warehouse - … |
 | `AiClanLife.java` | 688 | Core 18.11c (clans, user quizzes 18.11): the clan in a bot's own day - its share into the treasury, gear for clanmates (gift or "to wear until you get your own"), loans, … |
 | `AiClanNames.java` | 244 | Core 18.11c (user quiz 18.11: "English names in the spirit of the lore"): clan names, mottos (Russian) and titles. Data only. Names of the bots' clans: an English word … |
-| `AiClanRecruit.java` | 906 `!` | Core 18.11c, stage 2 (user 17.11 / 18.11): who joins whom - a clanless bot asking a clan, a live player inviting a bot (weight + talk + a 10 % trial), recruiters … |
+| `AiClanRecruit.java` | 916 `!` | Core 18.11c, stage 2 (user 17.11 / 18.11): who joins whom - a clanless bot asking a clan, a live player inviting a bot (weight + talk + a 10 % trial), recruiters … |
 | `AiClanTalk.java` | 394 | Core 18.11c (user quiz 18.11 "a live clan chat"): the clan and alliance chat of the bots - lines on events (a new member, a goal, a skill, a vote, a war), idle talk of … |
-| `AiClanWar.java` | 1212 `!` | Core 18.11c, stages 3-4 (user quizzes 18.11): clan wars (grievances, votes, the fight on sight, help, hunters in exceptional cases, the count and boasting), peace talks … |
+| `AiClanWar.java` | 1219 `!` | Core 18.11c, stages 3-4 (user quizzes 18.11): clan wars (grievances, votes, the fight on sight, help, hunters in exceptional cases, the count and boasting), peace talks … |
 | `AiCoach.java` | 422 | R4-fix2b: the bot's own analysis of its failures (deaths and escapes) and what it changes because of them. Decisions only: no core calls (the facts come from AiHunt, the … |
 | `AiCombat.java` | 1969 `!` | Fights with players like a player: fight back, call friends, help friends, heal allies, debuffs and skills, sometimes PK, hunt red names. Calls the Mobius core (body … |
+| `AiConflict.java` | 509 | Core 30.11 (user quiz 30.11; bug report 29.11 item 5): is a conflict with other players worth going on. Decision file - getters of the core and World.getPlayer only; the … |
 | `AiCraft.java` | 1025 `!` | Core 14.11 (user 14.11: "What did I add the crafters in Giran for? Let them craft the sets their profession needs and the weapons. Add every level and colour of SA to … |
 | `AiCraftLab.java` | 1236 `!` | Core 26.11b (user quiz 26.11: "how do we debug the craft quickly - B, A, S by level, trading the surplus; a server hour and every check is ready"): the craft lab - one … |
 | `AiCrest.java` | 1004 `!` | Core 18.11c (user 18.11 "crests and mottos"): a clan crest drawn from the clan's name and nature. Core 18.11d (user quiz 18.11 #2: "draw the crests exactly in the format … |
@@ -64,7 +65,7 @@
 | `AiGearGift.java` | 310 | Core 27.11j (user 27.11 20:00 + quiz round 10, "once, every bot 61+ now"): the siege test needs the attackers strong - every bot of the server at level 61-75 gets the A … |
 | `AiGoals.java` | 1657 `!` | What the bot is doing right now: behaviour mode + a short plan of commanded steps. Uses only AiBot primitives. Behaviour of one bot. &lt;ul> &lt;li>&lt;b>Mode&lt;/b> - standing … |
 | `AiGroup.java` | 1788 `!` | Phase 2 (user 06.11): from level {@value #MIN_LEVEL} bots group up by themselves. Decision file - getters of the core and body methods of the module only (party changes … |
-| `AiHunt.java` | 2140 `!` | Bot hunting: zone by level, the way there (road / gatekeeper), hunting spots, monsters of a fitting level, autoplay. Spoil / sweep, newbie buffs and level-ups are … |
+| `AiHunt.java` | 2166 `!` | Bot hunting: zone by level, the way there (road / gatekeeper), hunting spots, monsters of a fitting level, autoplay. Spoil / sweep, newbie buffs and level-ups are … |
 | `AiIntent.java` | 277 | Core (06.11): "one goal at a time" for a bot. No core calls - only data; AiMove reports every new walking goal, the errands claim the body before they walk. &lt;ul> … |
 | `AiJourney.java` | 830 `!` | World journeys (R5-W): every teleporter of kb\teleports.json + the road graph -> chains of walks, teleports and SoE from any point A to B within the bot's adena. No … |
 | `AiKb.java` | 1073 `!` | Searchable knowledge base for the LLM tools (kb lookup, item names, who sells what). Pure data: no Mobius core calls. What the bots "know" about the game, built from the … |
@@ -94,7 +95,7 @@
 | `AiReflex.java` | 556 | Bot reflexes (R1, split from AiHunt): spoil first / sweep, newbie buffs, level-up (skills, paid profession), auto skills. Part of the bot body (core calls allowed, like … |
 | `AiRescue.java` | 664 | Core (06.11, user: "the bot must try to finish a quest, not drop it; when it is stuck the model helps"): the rescue ladder of a stuck quest. 06.11 log: 10 quests given … |
 | `AiRevive.java` | 493 | Core 19.11 (user 19.11): a dead bot waits for a resurrection, the allies resurrect it (skill or scroll), resurrection scrolls and free shots before a siege / a raid … |
-| `AiRival.java` | 771 | Core 17.11c (user quiz 17.11): fights over monsters. Decision file - getters of the core; the fight itself goes through AiCombat (engage, heals, debuffs), parties … |
+| `AiRival.java` | 836 `!` | Core 17.11c (user quiz 17.11): fights over monsters. Decision file - getters of the core; the fight itself goes through AiCombat (engage, heals, debuffs), parties … |
 | `AiRouteDebug.java` | 666 | In-game debugger of learned routes (U4a): shows the trails as ground markers for one GM and lets him re-walk a part of a route. Route debugger, {@code //aibot rdbg}. … |
 | `AiRoutes.java` | 1411 `!` | Roads and ways (R1): the road graph kb\routes.json (generated from the server geodata by kb\tools\kb_routes.py + RouteGen), walking costs over it, gatekeeper ways, … |
 | `AiShots.java` | 369 | Core 15.11 (user 15.11: "soulshots and blessed spiritshots of every grade are free for the bots in the GM shop; the player cannot buy them there - let him buy them from … |
