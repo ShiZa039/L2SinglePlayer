@@ -422,6 +422,16 @@ final class AiHunt
 		{
 			_bot.getGroup().onFailure(escaped); // Phase 2: 2 deaths / escapes in half an hour -> look for a party (PvP deaths do not count).
 		}
+		else if (!escaped)
+		{
+			// Core 30.11 (user quiz 30.11; bug report 29.11 item 5): killed by a player - not a failure of the place. No "weaker
+			// monsters", no level cap, no death analysis by the model: whether the place is left is decided by AiConflict alone.
+			if (dbg())
+			{
+				dbg("DEATH", "killed by the player " + killer + " - not a failure of the place (no coach report)");
+			}
+			return;
+		}
 		final AiData.Zone zone = currentZone();
 		final boolean inPlace = (zone != null) && !((zone == _manualZone) && _manualByPlayer) && !((zone == _questZone) && _questTravelOnly) && zone.near(player.getX(), player.getY(), AiRoutes.IN_SPOT + 1000);
 		final AiBrain.Profile profile = AiSocial.profile(player);
@@ -969,6 +979,22 @@ final class AiHunt
 		if (dbg())
 		{
 			dbg("ZONE", "REVENGE: back to " + _manualZone.name() + " for " + ((until - System.currentTimeMillis()) / 60_000) + " min");
+		}
+	}
+
+	/** Core 30.11 (user quiz 30.11): the revenge is called off before its time (AiConflict) - zones by level again. */
+	void endRevenge()
+	{
+		if (_revengeUntil > 0)
+		{
+			_revengeUntil = 0;
+			_manualZone = null;
+			_inZone = false;
+			_spot = null;
+			if (dbg())
+			{
+				dbg("ZONE", "REVENGE called off - zones by level again");
+			}
 		}
 	}
 

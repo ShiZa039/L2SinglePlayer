@@ -203,6 +203,7 @@ public class AiBotManager
 				{
 					_bots.get(victim.getName().toLowerCase()).getCombat().onKilledByPlayer(killer);
 					AiClanRecruit.onMemberKilled(_bots.get(victim.getName().toLowerCase()), killer); // Core 18.11c: grievance, revenge.
+					AiConflict.onKilled(_bots.get(victim.getName().toLowerCase()), killer); // Core 30.11: the count of the conflict - is it worth going on.
 				}
 				AiClanWar.onWarKill(killer, victim); // Core 18.11c: the war count, boasts.
 			}
