@@ -246,6 +246,14 @@
 - Mobius `build.xml` требует Java 27 (`source="27"`), Ant ≥ 1.9.10.
 - Клиентский протокол: `AllowedProtocolRevisions = 746` (`dist\game\config\Server.ini`).
 - БД: имя `l2jmobiusinterlude`; конфиги `login\config\Database.ini`, `game\config\Database.ini`; драйвер MySQL Connector/J 9.5.
+- БД не на 3306 (30.11, установка с нуля на втором ПК): порт 3306 занят другим сервером баз → установщик MariaDB 12.3.4 ставит новую на **3307**, её `mysql.exe` ходит туда сам,
+  `setup\02_database` создаёт базу и `l2bot` на 3307, а `URL` в `Database.ini` остаётся `jdbc:mysql://localhost/…` = 3306. Оба сервера падают на старте:
+  `Database: Problem initializing connection pool` ← `Unable to load authentication plugin 'auth_gssapi_client'` (чужой сервер на 3306 просит GSSAPI у любого имени, которого у него
+  нет). Проверка без пароля: вход `l2bot` с заведомо неверным паролем — на 3307 «Access denied for user 'l2bot'» (пользователь есть), на 3306 — gssapi (нет). Лечится
+  `setup\18_db_port.bat` (порт в `URL` обоих `Database.ini`, пароль не читается; откат `18_db_port_undo.bat`; лог `setup\logs\18_db_port.log`). [x] 30.11 20:45 запущен владельцем копии (`localhost` → `localhost:3307`
+  в обоих файлах); 20:46 сервер поднялся: `error0.log` пуст, `GeoEngine: Loaded 139 regions`, `AiBotManager: initialized, restored 0 bot(s)`, `Server loaded in 31 seconds`.
+- Свежая установка (30.11): `start_server.bat` из `setup\02_database` запускает только Login и Game — запускатель моделей `llm\start_llm.bat` он не вызывает (в отличие от
+  описанного в CLAUDE.md «Окружение»); модели — отдельным запуском `llm\start_llm.bat`.
 - Логин-сервер: порт 2106, `AutoCreateAccounts = True`. Gameserver ↔ login: 127.0.0.1:9014.
 - Геодата: `GeoEngine.ini` → `GeoDataPath = ./data/geodata/`, `PathFinding = 2`; файлов геодаты в сборке нет.
 - Первый старт: `server\game\log\java0.log` — `GeoEngine: Loaded 0 regions`, `Pathfinding is disabled` (нет геодаты), единственный WARNING — нет папки `data\buylists\custom` (безвредно).
@@ -604,6 +612,9 @@
 - Орк-мистик (StartingClass/OrcMystic.xml): первые атакующие заклинания (Chill Flame 1100 и др.) — с 7 ур.; до этого бьёт рукой.
 
 ## Журнал решений
+- 2026-11-30 — MariaDB не на 3306: новый шаг `setup\18_db_port` (правит только порт в `URL` обоих `Database.ini`, запускает пользователь, откат `_undo`) вместо ручной
+  правки и вместо переноса базы на 3306 — причина: при занятом 3306 установщик MariaDB берёт 3307, `02_database` этого не видит, серверы падают на старте
+  (`auth_gssapi_client`). Решение владельца копии (квиз), автору на проверку; предложение — спрашивать порт (`SELECT @@port`) прямо в `02_database`.
 - 2026-11-28 — Core 28.11b (квиз по разбору лаборатории 28.11): цель 61+ в C без B-частей — оставить «сразу A»; сумка — только полезное: спеллбуки и расходники не по
   уровню — NPC, лайфстоуны — в своё оружие (ловить полезный скилл), лишние — Рынок, незнакомое — склад, клан-яйца / Lunargent / Moonstone Shard — Рынок; заточка оружия,
   шмота и бижи до +6, сгоревшее — замена со склада / покупка / крафт / клан. Без ответа (взято по умолчанию): защиты от полной сумки — все три; лабораторию — с нуля.
