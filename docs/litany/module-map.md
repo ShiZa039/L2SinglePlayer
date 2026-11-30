@@ -15,7 +15,7 @@
 | `kb/tools/**/*` | 28 | генераторы базы знаний и метрика прогона |
 | `setup/*.ps1` | 24 | шаги установки и сборки (логика) |
 | `setup/*.bat` | 31 | запускатели шагов установки |
-| `tools/*_test/*` | 12 | харнессы: проверка механик без запуска игры |
+| `tools/*_test/*` | 13 | харнессы: проверка механик без запуска игры |
 | `tools/litany/*` | 1 | чеки слоя литании |
 | `llm/*` | 6 | запуск локальных моделей (llama.cpp) |
 | `docs/*` | 9 | документация автора: ARCHITECTURE, STATUS, спеки |
@@ -23,7 +23,7 @@
 
 ## Файлы модуля ботов
 
-Файлов: 98, строк: 96198. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
+Файлов: 98, строк: 96230. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
 
 | Файл | Строк | Назначение (из заголовка файла) |
 |---|---:|---|
@@ -40,7 +40,7 @@
 | `AiCareer.java` | 677 | Calling and career of a bot: target profession, long goals with progress, and the strategy the LLM picks from real options. Reads the bot's Player state (getters only), … |
 | `AiChronicle.java` | 613 | The world canon (kb\world_lore.json) and the endless world chronicle written by the LLM (data\aibots\chronicle.json). No Mobius core API here. One story for the whole … |
 | `AiClan.java` | 1850 `!` | Core 18.11c (clans, user quizzes 18.11): the clans of the bots - their state (character, officers, merits, discontent, the treasury's goal, loans, the log), the clans … |
-| `AiClanBoard.java` | 403 | Core 18.11c (user quiz 18.11): the clan pages of the board - for players (Alt+B: top PvP, top PK, clans, castles) and the GM's "Clans" tab (treasury, goal, officers, … |
+| `AiClanBoard.java` | 402 | Core 18.11c (user quiz 18.11): the clan pages of the board - for players (Alt+B: top PvP, top PK, clans, castles) and the GM's "Clans" tab (treasury, goal, officers, … |
 | `AiClanCore.java` | 1078 `!` | Core 18.11c (clans): every Mobius call of the clan system in one body file - creation, members, ranks, the clan warehouse, clan levels and clan skills, titles, crests, … |
 | `AiClanDuty.java` | 206 | Core 18.11c (clans): a clan duty of one bot - go to a person (a war enemy, an offender, the victim of pressure, a clanmate who called for help) anywhere in the world and … |
 | `AiClanHall.java` | 351 | Core 18.11c, stage 6 (user quiz 18.11: auction + rent): bot clans of level 2+ save for a clan hall, bid at the core's auction (the bid comes from the clan warehouse - … |
@@ -83,7 +83,7 @@
 | `AiMemory.java` | 257 | What the bot knows about itself for the chat persona: a journal of recent real events and its current state in words. Reads the bot's Player state (getters only), … |
 | `AiMove.java` | 1826 `!` | Bot navigation: walking to a point around obstacles (geodata pathfinding), progress watchdog, "stuck" reports. Part of the bot body: like AiBot and AiSocial it may call … |
 | `AiMultisell.java` | 218 | Core 19.11b (user 19.11: "the bots use the Merchant / Blacksmith of Mammon fully - unseal the gear, use everything they offer"): a multisell exchange of a bot the way a … |
-| `AiPanel.java` | 1554 `!` | In-game GM window for the bots (Core 06.11b, user): the list with teleports and places, and for each bot - inventory (wear, take off, add, delete), quests and steps, … |
+| `AiPanel.java` | 1587 `!` | In-game GM window for the bots (Core 06.11b, user): the list with teleports and places, and for each bot - inventory (wear, take off, add, delete), quests and steps, … |
 | `AiPath.java` | 923 `!` | Geodata path search without the core's length limit (Core 06.11b, user: "they must always find the way"). Part of the bot body: like AiMove it may call the Mobius core … |
 | `AiPersona.java` | 1303 `!` | Who the bot is: character traits, race, calling, a fantasy biography that grows chapter by chapter, relations with every person it met and memories. Saved to … |
 | `AiPet.java` | 767 | Core 15.11e (user 15.11: "do the bots use their summons - cats, unicorns, the necromancer his skeleton - do they use shots, buff the pet, buy buffs for it, heal it and … |
