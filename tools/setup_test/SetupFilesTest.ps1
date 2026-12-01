@@ -1,6 +1,7 @@
 # Checks two functions of the setup scripts on temporary files - without running the steps themselves:
 #   Read-L2Text        (setup\20_wizard.ps1) - reads a file another program is writing; $null when it cannot be read at all;
-#   Update-L2HostsFile (setup\03_client.ps1) - rewrites a hosts file: adds / removes the project's lines, keeps the other bytes.
+#   Update-L2HostsFile (setup\03_client.ps1) - rewrites a hosts file: adds / removes the project's lines, keeps the other bytes;
+#   Get-L2DbUrl        (setup\05_admin.ps1)  - host, port and database of the URL line of Database.ini (made-up text, no real file).
 # The functions are taken from the scripts as they are (parsed, the body turned into a script block) - the steps are not started,
 # the real hosts file is not touched. Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\SetupFilesTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -115,6 +116,20 @@ try {
   $message = ''
   try { & $editHosts (Join-Path $Work 'no_such_hosts') $names $marker $false $Work } catch { $message = "$($_.Exception.Message)" }
   Check 'no hosts file: the error names the stage read hosts' ($message -match "^hosts file, stage 'read hosts': FileNotFoundException - ")
+
+  "== Get-L2DbUrl"
+  $dbUrl = Get-Body (Join-Path $Root 'setup\05_admin.ps1') 'Get-L2DbUrl'
+  # A made-up config like the second PC's (01.12): an address without a port in a comment above the URL line on 3307.
+  $ini = "# Database URL`r`n# Example: jdbc:mariadb://localhost/l2jmobiusinterlude?useUnicode=true`r`nURL = jdbc:mariadb://localhost:3307/l2jmobiusinterlude?useUnicode=true&characterEncoding=utf-8`r`nLogin = test`r`n"
+  $old = [regex]::Match($ini, 'jdbc:(?:mysql|mariadb)://([^/:\s]+)(?::(\d+))?/([A-Za-z0-9_]+)')
+  Check 'a comment with an address above the URL line: the old match takes the comment, no port (the bug is reproduced)' ($old.Success -and (-not $old.Groups[2].Success))
+  $got = & $dbUrl $ini
+  Check 'a comment with an address above the URL line: port 3307, localhost, l2jmobiusinterlude' (($got.Port -eq 3307) -and ($got.Server -eq 'localhost') -and ($got.Database -eq 'l2jmobiusinterlude'))
+  $got = & $dbUrl "URL = jdbc:mysql://localhost/l2jmobiusinterlude?useUnicode=true`r`n"
+  Check 'no port in the URL line: 3306' (($got.Port -eq 3306) -and ($got.Server -eq 'localhost'))
+  $got = & $dbUrl "Login = test`r`nURL=jdbc:mysql://127.0.0.1:3310/l2test`nPassword = x`n"
+  Check 'no spaces, LF line ends: 127.0.0.1, 3310, l2test' (($got.Port -eq 3310) -and ($got.Server -eq '127.0.0.1') -and ($got.Database -eq 'l2test'))
+  Check 'only a comment with an address, no URL line: $null' ($null -eq (& $dbUrl "# jdbc:mariadb://localhost/l2jmobiusinterlude`r`n"))
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }

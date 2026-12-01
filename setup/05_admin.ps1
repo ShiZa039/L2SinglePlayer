@@ -13,6 +13,17 @@ $LogFile = Join-Path $PSScriptRoot 'logs\05_admin.log'
 . (Join-Path $PSScriptRoot '19_find_mariadb.ps1')
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 function Log($m) { Write-Host $m; Add-Content -Path $LogFile -Value $m -Encoding UTF8 }
+# The URL line of Database.ini (URL = jdbc:mysql://host[:port]/database...): host, port (3306 when not written), database; $null without
+# that line. Only the line itself, as steps 02, 18 and the wizard read it: 01.12 a jdbc address without a port above it (a comment)
+# sent this step to another server on 3306 while the game server used 3307 ("Access denied for user 'l2bot'").
+function Get-L2DbUrl {
+  param([string]$Text)
+  $found = [regex]::Match($Text, '(?m)^URL\s*=\s*jdbc:(?:mysql|mariadb)://([^/:\s]+)(?::(\d+))?/([A-Za-z0-9_]+)')
+  if (-not $found.Success) { return $null }
+  $portNumber = 3306
+  if ($found.Groups[2].Success) { $portNumber = [int]$found.Groups[2].Value }
+  return [pscustomobject]@{ Server = $found.Groups[1].Value; Port = $portNumber; Database = $found.Groups[3].Value }
+}
 Set-Content -Path $LogFile -Value "05_admin $(Get-Date)" -Encoding UTF8
 $tmp = @()
 try {
@@ -20,11 +31,11 @@ try {
   $t = [IO.File]::ReadAllText($Ini)
   $user = ([regex]::Match($t, '(?m)^Login\s*=\s*(.*?)\s*$')).Groups[1].Value
   $pass = ([regex]::Match($t, '(?m)^Password\s*=\s*(.*?)\s*$')).Groups[1].Value
-  $url  = [regex]::Match($t, 'jdbc:(?:mysql|mariadb)://([^/:\s]+)(?::(\d+))?/([A-Za-z0-9_]+)')
-  if (-not $url.Success) { throw "No 'jdbc:mysql://host[:port]/database' in the URL line of $Ini." }
-  $dbHost = $url.Groups[1].Value
-  $dbPort = if ($url.Groups[2].Success) { [int]$url.Groups[2].Value } else { 3306 }
-  $db     = $url.Groups[3].Value
+  $url  = Get-L2DbUrl -Text $t
+  if (-not $url) { throw "No line 'URL = jdbc:mysql://host[:port]/database' in $Ini." }
+  $dbHost = $url.Server
+  $dbPort = $url.Port
+  $db     = $url.Database
   Log "DB: $db at ${dbHost}:$dbPort, user: $user (password not shown)"
   if ($MariaDbDir) {
     $Mysql = @('mariadb.exe', 'mysql.exe') | ForEach-Object { Join-Path (Join-Path $MariaDbDir 'bin') $_ } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
