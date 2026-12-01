@@ -284,6 +284,10 @@
   `ServerConfig.DATAPACK_ROOT = new File(".")`, `ThreadPool.init()`, затем ItemData, SkillData, EnchantItemGroupsData, EnchantItemData, OptionData, AugmentationData. Модуль и
   распакованный GameServer.jar с major 71 → 65 **запускаются** на JDK 21 (`--enable-preview`) — для харнессов без БД этого хватает. Предметы — `new Item(objId, itemId)` +
   `setItemLocation(INVENTORY, 0, false)`; `AiBag.Context` — напрямую (Player = null). 28.11: ALL OK, 58.
+- Проверка ожидания окна NPC без игры (Core 01.12): харнесс `tools\signs_test\SignsWindowTest.java` (пакет модуля) — `AiSigns.windowStep` (клик → ожидание окна до 6 с →
+  второй клик → отказ) и конструкторы `AiSigns.Stop`; без БД, KB и датапака, хватает классов модуля и ядра: `javac -d <out> -cp <классы модуля>;<классы ядра>
+  tools\signs_test\SignsWindowTest.java`, `java -cp <out>;<то же> org.l2jmobius.gameserver.aibots.SignsWindowTest`. 01.12: ALL OK, 16. Окно NPC со скриптом first-talk
+  приходит боту из другого потока (`NpcClick` → `notifyEventAsync`): нажимать кнопку в тике клика нельзя — ждать `AiAct.dialogSince` (STATUS «Core 01.12»).
 - Проверка обменов на Рынке с настоящей БД (Core 16.11d): харнесс `Core1611dTest` в пакете модуля. MariaDB как в Core 15.11e (порт 3307, `--skip-grant-tables`, база `l2test`); `git archive` по
   частичным пакам падает (нет объектов чужих хроник) — нужные поддеревья (`dist/db_installer/sql/game`, `dist/game/config`, `dist/game/data/stats`, `data/xsd`, `data/*.xml`) достаются
   `git ls-tree -r HEAD <путь>` + `git cat-file blob`; в `config/Database.ini` URL на 127.0.0.1:3307/l2test; KB — `data/aibots/kb`; запуск из `dist/game`. Персонажи — `Player.create` +
