@@ -29,16 +29,33 @@ function T($key) {
 }
 
 # ---------------------------------------------------------------- what is on the disk (read-only)
+# 01.12: a file another program writes right now (the log of a step that still runs, error0.log of a running server) is read
+# with shared access - [IO.File]::ReadAllText asks for a file nobody writes and threw "being used by another process", which
+# ended in the .NET "Unhandled exception" window. $null - no such file, or it could not be read at all (held exclusively).
+function Read-L2Text {
+  param($file)
+  if (-not $file -or -not (Test-Path -LiteralPath $file)) { return $null }
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    $stream = $null
+    try {
+      $stream = New-Object IO.FileStream($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+      $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::UTF8, $true)
+      return $reader.ReadToEnd()
+    } catch { Start-Sleep -Milliseconds 150 } finally { if ($stream) { $stream.Dispose() } }
+  }
+  return $null
+}
+
 function Test-L2LogHas($logName, $marker) {
-  $file = Join-Path $Logs $logName
-  return ((Test-Path $file) -and ([IO.File]::ReadAllText($file, [Text.Encoding]::UTF8).Contains($marker)))
+  $content = Read-L2Text (Join-Path $Logs $logName)
+  return ([bool]$content -and $content.Contains($marker))
 }
 
 # The port of the URL line of the game server's database config; 0 - no config yet. Only that line is looked at.
 function Get-L2UrlPort {
   $ini = Join-Path $Root 'server\game\config\Database.ini'
   if (-not (Test-Path $ini)) { return 0 }
-  foreach ($line in [IO.File]::ReadAllLines($ini)) {
+  foreach ($line in ("$(Read-L2Text $ini)" -split "`r?`n")) {
     if ($line -match '^URL\s*=\s*jdbc:(?:mysql|mariadb)://[^/:\s]+(?::(\d+))?/') {
       if ($Matches[1]) { return [int]$Matches[1] }
       return 3306
@@ -78,18 +95,18 @@ function Get-L2State {
   $st.Hosts = $false
   $hostsFile = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
   if (Test-Path $hostsFile) {
-    foreach ($line in [IO.File]::ReadAllLines($hostsFile)) { if ($line -match '^\s*127\.0\.0\.1\s+(.*\s)?l2authd\.lineage2\.com(\s|$)') { $st.Hosts = $true } }
+    foreach ($line in ("$(Read-L2Text $hostsFile)" -split "`r?`n")) { if ($line -match '^\s*127\.0\.0\.1\s+(.*\s)?l2authd\.lineage2\.com(\s|$)') { $st.Hosts = $true } }
   }
   $st.ServerRunning = [bool](Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'GameServer\.jar|LoginServer\.jar' })
   $st.LlmAnswers = Test-L2DbPort 8080
   # The Game server's memory limit (-Xmx of java.cfg, setup\21_server_memory) and whether a late run ran out of it.
   $st.HeapGb = 0
   $javaCfg = Join-Path $Root 'server\game\java.cfg'
-  if ((Test-Path $javaCfg) -and ([IO.File]::ReadAllText($javaCfg) -match '-Xmx(\d+)[gG]')) { $st.HeapGb = [int]$Matches[1] }
+  if ("$(Read-L2Text $javaCfg)" -match '-Xmx(\d+)[gG]') { $st.HeapGb = [int]$Matches[1] }
   $st.Oom = $false
   foreach ($errName in 'error0.log', 'error1.log') {
     $errFile = Join-Path $Root "server\game\log\$errName"
-    if ((Test-Path $errFile) -and ((Get-Item $errFile).Length -lt 20MB) -and ([IO.File]::ReadAllText($errFile).Contains('OutOfMemoryError'))) { $st.Oom = $true }
+    if ((Test-Path $errFile) -and ((Get-Item $errFile).Length -lt 20MB) -and ("$(Read-L2Text $errFile)".Contains('OutOfMemoryError'))) { $st.Oom = $true }
   }
   return $st
 }
@@ -212,7 +229,8 @@ function Get-L2Steps($st) {
 function Get-L2LogView($logName) {
   $file = Join-Path $Logs $logName
   if (-not (Test-Path $file)) { return @{ File = $file; Hints = @((T 'h_nolog')); Tail = '' } }
-  $content = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8)
+  $content = Read-L2Text $file
+  if ($null -eq $content) { return @{ File = $file; Hints = @((T 'h_busy')); Tail = '' } }
   $hints = @()
   if ($content -match 'SETUP \d+\w*(?: UNDO)? FAILED: ([^\r\n]+)') { $hints += (T 'h_failed' $Matches[1]) }
   elseif ($content -match 'SETUP \d+\w*(?: UNDO)? FINISHED') { $hints += (T 'h_finished') }
@@ -260,6 +278,12 @@ Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $script:Steps = @()
 $script:Running = $null
+$script:RunningAct = $null
+# 01.12: an error inside a click or a list selection goes to the status line, not to the .NET "Unhandled exception" window.
+try {
+  [System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException)
+  [System.Windows.Forms.Application]::add_ThreadException({ param($source, $failure) if ($lblStatus) { $lblStatus.Text = (T 'ui_error' "$($failure.Exception.Message)") } })
+} catch { }
 $anchorTop = [System.Windows.Forms.AnchorStyles]::Top
 $anchorBottom = [System.Windows.Forms.AnchorStyles]::Bottom
 $anchorLeft = [System.Windows.Forms.AnchorStyles]::Left
@@ -348,6 +372,7 @@ function Show-L2Step($index) {
       $started = Start-L2Action $this.Tag
       if ($started) {
         $script:Running = $started
+        $script:RunningAct = $this.Tag
         $lblStatus.Text = (T 'running_action' $this.Tag.Label)
         $timer.Start()
       } else { Update-L2View }
@@ -389,6 +414,16 @@ function Update-L2View {
   }
   $list.EndUpdate()
   if ($script:Steps.Count -gt 0) { $list.Items[$keep].Selected = $true; Show-L2Step $keep }
+  # A step still runs: its status line in the language of the window (01.12: it stayed English after the switch to Russian).
+  if ($script:Running -and $script:RunningAct) {
+    $runLabel = $script:RunningAct.Label
+    foreach ($step in $script:Steps) {
+      foreach ($act in $step.Actions) {
+        if (($act.File -eq $script:RunningAct.File) -and ("$($act.Args)" -eq "$($script:RunningAct.Args)")) { $runLabel = $act.Label }
+      }
+    }
+    $lblStatus.Text = (T 'running_action' $runLabel)
+  }
 }
 
 function Set-L2Language($code) {
@@ -405,6 +440,7 @@ $btnLog.Add_Click({ if ($script:LogFile -and (Test-Path $script:LogFile)) { Star
 $timer.Add_Tick({
   if ($script:Running -and $script:Running.HasExited) {
     $script:Running = $null
+    $script:RunningAct = $null
     $timer.Stop()
     Update-L2View
     $lblStatus.Text = (T 'action_done')
