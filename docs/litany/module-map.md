@@ -8,14 +8,14 @@
 
 | Путь | Файлов | Назначение |
 |---|---:|---|
-| `src/aibots/*.java` | 99 | модуль AI-ботов (пакет `org.l2jmobius.gameserver.aibots`) |
+| `src/aibots/*.java` | 100 | модуль AI-ботов (пакет `org.l2jmobius.gameserver.aibots`) |
 | `src/aibots/web/*` | 6 | веб-редактор карты дорог (страница, Leaflet) |
 | `src/datapack/**/*` | 139 | оверлей датапака: NPC, мультиселлы, телепорты, скрипты |
 | `kb/*.json` | 35 | база знаний ботов (генерируется скриптами `kb/tools`) |
 | `kb/tools/**/*` | 28 | генераторы базы знаний и метрика прогона |
-| `setup/*.ps1` | 24 | шаги установки и сборки (логика) |
-| `setup/*.bat` | 31 | запускатели шагов установки |
-| `tools/*_test/*` | 16 | харнессы: проверка механик без запуска игры |
+| `setup/*.ps1` | 25 | шаги установки и сборки (логика) |
+| `setup/*.bat` | 33 | запускатели шагов установки |
+| `tools/*_test/*` | 18 | харнессы: проверка механик без запуска игры |
 | `tools/litany/*` | 2 | чеки слоя литании |
 | `llm/*` | 6 | запуск локальных моделей (llama.cpp) |
 | `docs/*` | 9 | документация автора: ARCHITECTURE, STATUS, спеки |
@@ -23,20 +23,20 @@
 
 ## Файлы модуля ботов
 
-Файлов: 99, строк: 96521. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
+Файлов: 100, строк: 97517. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
 
 | Файл | Строк | Назначение (из заголовка файла) |
 |---|---:|---|
 | `AiAct.java` | 782 | The bot's hands (R5-S): NPC dialogs as a player's click (hook H5), equip / use items / skills / attack / pickup / emotes. Body file: calls the Mobius core. R5-S … |
-| `AiBag.java` | 434 | Core 28.11b (user quiz 28.11, after the craft lab of 28.11: "spellbooks to the NPC; life stones into the own weapon, try to catch a useful skill, the extra ones to the … |
+| `AiBag.java` | 638 | Core 28.11b (user quiz 28.11, after the craft lab of 28.11: "spellbooks to the NPC; life stones into the own weapon, try to catch a useful skill, the extra ones to the … |
 | `AiBazaar.java` | 2205 `!` | Core 15.11e - the Market (user 15.11: "let's make an NPC Market where the bots put their offers to buy and to sell, and the player and the bots look at them and buy … |
 | `AiBazaarBoard.java` | 2776 `!` | Core 15.11e - the Market on the Community Board. Core 15.11g - the pages made again after the user's mockup (docs\market_mockup.html, 15.11 late evening: "look how awful … |
 | `AiBazaarBot.java` | 1659 `!` | Core 15.11e - a bot on the Market (user 15.11: "I don't like them wasting time sitting in stores; they can trade in the chat, buying and selling now and then; several … |
 | `AiBehavior.java` | 649 | Behaviour skills (Core 06.11b, user): "New AI skill: pull mobs - hit monsters within 1000 of me, not by assist, and bring them to me one by one" - the model turns the … |
-| `AiBot.java` | 2578 `!` | This file is the bot "body": the only place (together with AiSocial) that talks to the Mobius core API. Every core call used here is listed in docs/STATUS.md -> … |
+| `AiBot.java` | 2598 `!` | This file is the bot "body": the only place (together with AiSocial) that talks to the Mobius core API. Every core call used here is listed in docs/STATUS.md -> … |
 | `AiBotManager.java` | 2567 `!` | Entry point of the bot system: registry, admin command //aibot, event listeners, restore after restart. Bot registry and control. &lt;ul> &lt;li>Started from GameServer (one … |
 | `AiBrain.java` | 1850 `!` | Decisions without side effects: which profession to take, gear scores, the town trip (supplies, gear, crafts). Zones and ways live in AiRoutes (R1). No Mobius core API … |
-| `AiBuffs.java` | 5812 `!` | Phase 2 (user 06.11): the buff market. Decision file - getters of the core and body methods of the module only (casts go through {@link AiCombat#castBuff}, money through … |
+| `AiBuffs.java` | 5849 `!` | Phase 2 (user 06.11): the buff market. Decision file - getters of the core and body methods of the module only (casts go through {@link AiCombat#castBuff}, money through … |
 | `AiCareer.java` | 677 | Calling and career of a bot: target profession, long goals with progress, and the strategy the LLM picks from real options. Reads the bot's Player state (getters only), … |
 | `AiChronicle.java` | 613 | The world canon (kb\world_lore.json) and the endless world chronicle written by the LLM (data\aibots\chronicle.json). No Mobius core API here. One story for the whole … |
 | `AiClan.java` | 1850 `!` | Core 18.11c (clans, user quizzes 18.11): the clans of the bots - their state (character, officers, merits, discontent, the treasury's goal, loans, the log), the clans … |
@@ -62,10 +62,10 @@
 | `AiEnchant.java` | 552 | Core 28.11b (user quiz 28.11): "enchant the weapon up to +6 when a scroll comes; the armor and the jewels to +6 too, not more. A burnt weapon - buy one, ask for another, … |
 | `AiErrand.java` | 658 | One commanded errand with arguments (buy an item, warehouse, walk to an NPC / town / player), executed tick by tick. Uses only AiBot / AiSocial / AiBrain / AiData / AiKb … |
 | `AiFestival.java` | 585 | Core 19.11b (user 19.11 quiz: "the Festival of Darkness in this block - the bot parties gather themselves, their own level, the fee in stones, a live player may be … |
-| `AiGearGift.java` | 310 | Core 27.11j (user 27.11 20:00 + quiz round 10, "once, every bot 61+ now"): the siege test needs the attackers strong - every bot of the server at level 61-75 gets the A … |
+| `AiGearGift.java` | 335 | Core 27.11j (user 27.11 20:00 + quiz round 10, "once, every bot 61+ now"): the siege test needs the attackers strong - every bot of the server at level 61-75 gets the A … |
 | `AiGoals.java` | 1657 `!` | What the bot is doing right now: behaviour mode + a short plan of commanded steps. Uses only AiBot primitives. Behaviour of one bot. &lt;ul> &lt;li>&lt;b>Mode&lt;/b> - standing … |
 | `AiGroup.java` | 1788 `!` | Phase 2 (user 06.11): from level {@value #MIN_LEVEL} bots group up by themselves. Decision file - getters of the core and body methods of the module only (party changes … |
-| `AiHunt.java` | 2166 `!` | Bot hunting: zone by level, the way there (road / gatekeeper), hunting spots, monsters of a fitting level, autoplay. Spoil / sweep, newbie buffs and level-ups are … |
+| `AiHunt.java` | 2408 `!` | Bot hunting: zone by level, the way there (road / gatekeeper), hunting spots, monsters of a fitting level, autoplay. Spoil / sweep, newbie buffs and level-ups are … |
 | `AiIntent.java` | 277 | Core (06.11): "one goal at a time" for a bot. No core calls - only data; AiMove reports every new walking goal, the errands claim the body before they walk. &lt;ul> … |
 | `AiJourney.java` | 830 `!` | World journeys (R5-W): every teleporter of kb\teleports.json + the road graph -> chains of walks, teleports and SoE from any point A to B within the bot's adena. No … |
 | `AiKb.java` | 1073 `!` | Searchable knowledge base for the LLM tools (kb lookup, item names, who sells what). Pure data: no Mobius core calls. What the bots "know" about the game, built from the … |
@@ -75,7 +75,7 @@
 | `AiLimits.java` | 757 | Core 26.11c (user quiz 26.11 "свои": "if a Destroyer asks to be drained under the limits - that is the exception; bots drain a Destroyer who asks too, a bot or a human; … |
 | `AiLlm.java` | 1907 `!` | Talk to the local llama.cpp servers (llm\start_llm.bat): chat model on :8080, background model on :8081 (R4-fix). No Mobius core API here. Chat replies through the local … |
 | `AiLore.java` | 664 | Game knowledge beyond the datapack: slang dictionary, client encyclopedia, quest journal, skill descriptions, class guides. Pure data: no Mobius core calls. What a … |
-| `AiManor.java` | 594 | Core 19.11b (user 19.11 quiz "manor"): the castles' manor lives - a castle of a bot lord gets its seeds and its crop purchase from the lord (by character: a greedy one … |
+| `AiManor.java` | 598 | Core 19.11b (user 19.11 quiz "manor"): the castles' manor lives - a castle of a bot lord gets its seeds and its crop purchase from the lord (by character: a greedy one … |
 | `AiMap.java` | 823 `!` | U4: the route map editor - a small web server inside the game server, on this computer only (127.0.0.1, life.ini MapPort). Part of the bot body: reads the world (bots, … |
 | `AiMapTiles.java` | 325 | U4 (map editor): map tiles drawn from the server geodata - what the bots walk on. Part of the bot body: reads the GeoEngine. Tiles of the map editor (Leaflet, … |
 | `AiMarket.java` | 278 | Core 14.11 (user 14.11: "they can also buy and sell resources among themselves - like the buffs or by a separate mechanic, think what is better and do it"). The 08.11 … |
@@ -84,7 +84,7 @@
 | `AiMove.java` | 1826 `!` | Bot navigation: walking to a point around obstacles (geodata pathfinding), progress watchdog, "stuck" reports. Part of the bot body: like AiBot and AiSocial it may call … |
 | `AiMultisell.java` | 218 | Core 19.11b (user 19.11: "the bots use the Merchant / Blacksmith of Mammon fully - unseal the gear, use everything they offer"): a multisell exchange of a bot the way a … |
 | `AiNames.java` | 168 | Core 30.11c (bug report 29.11 item 9, user quiz 30.11): names of the bots by their people and sex. Data and logic only - no core calls; whether a name is free is checked … |
-| `AiPanel.java` | 1587 `!` | In-game GM window for the bots (Core 06.11b, user): the list with teleports and places, and for each bot - inventory (wear, take off, add, delete), quests and steps, … |
+| `AiPanel.java` | 1593 `!` | In-game GM window for the bots (Core 06.11b, user): the list with teleports and places, and for each bot - inventory (wear, take off, add, delete), quests and steps, … |
 | `AiPath.java` | 923 `!` | Geodata path search without the core's length limit (Core 06.11b, user: "they must always find the way"). Part of the bot body: like AiMove it may call the Mobius core … |
 | `AiPersona.java` | 1303 `!` | Who the bot is: character traits, race, calling, a fantasy biography that grows chapter by chapter, relations with every person it met and memories. Saved to … |
 | `AiPet.java` | 767 | Core 15.11e (user 15.11: "do the bots use their summons - cats, unicorns, the necromancer his skeleton - do they use shots, buff the pet, buy buffs for it, heal it and … |
@@ -93,14 +93,14 @@
 | `AiQuest.java` | 1912 `!` | Quests and professions (R3): the bot takes quests like a player, walks the NPC dialogs itself, hunts quest monsters, brings the items back, and changes its class at the … |
 | `AiQuestPlan.java` | 232 | Quest plan data (R3): kb\quest_plan.json (generated by kb\tools\kb_quest_plan.py) - quests by cond and village master class changes. Read-only data, no core calls; the … |
 | `AiRaid.java` | 2942 `!` | Core 18.11c, stage 5 (user quiz 18.11): clan raids on raid bosses - choosing a boss by the squad's levels (the raid curse at +8), a full party (tank, Destroyers, mages, … |
-| `AiReflex.java` | 556 | Bot reflexes (R1, split from AiHunt): spoil first / sweep, newbie buffs, level-up (skills, paid profession), auto skills. Part of the bot body (core calls allowed, like … |
+| `AiReflex.java` | 558 | Bot reflexes (R1, split from AiHunt): spoil first / sweep, newbie buffs, level-up (skills, paid profession), auto skills. Part of the bot body (core calls allowed, like … |
 | `AiRescue.java` | 664 | Core (06.11, user: "the bot must try to finish a quest, not drop it; when it is stuck the model helps"): the rescue ladder of a stuck quest. 06.11 log: 10 quests given … |
-| `AiRevive.java` | 493 | Core 19.11 (user 19.11): a dead bot waits for a resurrection, the allies resurrect it (skill or scroll), resurrection scrolls and free shots before a siege / a raid … |
+| `AiRevive.java` | 501 | Core 19.11 (user 19.11): a dead bot waits for a resurrection, the allies resurrect it (skill or scroll), resurrection scrolls and free shots before a siege / a raid … |
 | `AiRival.java` | 836 `!` | Core 17.11c (user quiz 17.11): fights over monsters. Decision file - getters of the core; the fight itself goes through AiCombat (engage, heals, debuffs), parties … |
 | `AiRouteDebug.java` | 666 | In-game debugger of learned routes (U4a): shows the trails as ground markers for one GM and lets him re-walk a part of a route. Route debugger, {@code //aibot rdbg}. … |
 | `AiRoutes.java` | 1411 `!` | Roads and ways (R1): the road graph kb\routes.json (generated from the server geodata by kb\tools\kb_routes.py + RouteGen), walking costs over it, gatekeeper ways, … |
 | `AiShots.java` | 369 | Core 15.11 (user 15.11: "soulshots and blessed spiritshots of every grade are free for the bots in the GM shop; the player cannot buy them there - let him buy them from … |
-| `AiSiege.java` | 1791 `!` | Core 18.11c, stage 7 (user quiz 18.11): castle sieges every day, one castle in turn (each every 9 days) at life.ini SiegeHour, 2 hours; bot clans register by vote … |
+| `AiSiege.java` | 1802 `!` | Core 18.11c, stage 7 (user quiz 18.11): castle sieges every day, one castle in turn (each every 9 days) at life.ini SiegeHour, 2 hours; bot clans register by vote … |
 | `AiSiegeClimb.java` | 191 | Core 27.11d (user 27.11 with a screenshot: "the leaders don't find the place to cast and stand under it - they don't go up the stairs; teach them to climb"): a walk by a … |
 | `AiSiegeDebug.java` | 916 `!` | Core 18.11e (user 18.11: "I want to debug a siege, both against the NPC and clan against clan - organize it"; quiz: start now, the owner by choice, the sides by choice, … |
 | `AiSiegeDefence.java` | 957 `!` | Core 27.11c (user 27.11: "the bots inside run about the hall in chaos, no snipers on the roofs; mages, archers and the long-range supports always keep the distance and … |
@@ -109,12 +109,13 @@
 | `AiSiegePosts.java` | 347 | Core 27.11c (user quiz 27.11 "snipers": "the posts of single characters and of groups set by hand for every castle - for the test sieges; if they prove well chosen, … |
 | `AiSiegeSeal.java` | 519 | Core 27.11e (user 27.11 12:11 with screenshots: "they still cannot go up the small stairs to the place of the cast - they stand under the dais; kill the defenders there, … |
 | `AiSiegeSmith.java` | 256 | Core 27.11 (user quiz 27.11: "a Warsmith of 76 to every clan, now, fully geared by the guide - and set the LLM to write his biography like the others"; the test siege of … |
-| `AiSiegeWar.java` | 4422 `!` | Core 26.11 (user quiz 26.11 "осады", 4 rounds): the siege as a war of squads - parties of up to 9 with roles (tank, healer, buffer, damage) and a command channel under … |
-| `AiSigns.java` | 725 | Core 19.11b (user 19.11 quiz "Seven Signs"): the bots live the Seven Signs - every bot of level 20+ registers with a priest (the side by its character, leaning to the … |
+| `AiSiegeWar.java` | 4423 `!` | Core 26.11 (user quiz 26.11 "осады", 4 rounds): the siege as a war of squads - parties of up to 9 with roles (tank, healer, buffer, damage) and a command channel under … |
+| `AiSigns.java` | 596 | Core 19.11b (user 19.11 quiz "Seven Signs"): the bots live the Seven Signs - every bot of level 20+ registers with a priest (the side by its character, leaning to the … |
+| `AiSignsDungeon.java` | 442 | Core 01.12b (user quiz 01.12, round 3; the architect's note, variant D2): the Seven Signs dungeon outings, out of AiSigns - the roll of a town visit, the profession set … |
 | `AiSignsRules.java` | 140 | Core 19.11b (user 19.11 quiz "Seven Signs"): the rules shared by the datapack NPCs (scripts/custom/SevenSignsGuides) and the bots - the 14 dungeons of the Seven Signs … |
 | `AiSignsTrade.java` | 568 | Core 19.11b (user 19.11 quiz): what the bots do with the Ancient Adena - in this order: 1) the sealed A armor / jewels unsealed at the Blacksmith of Mammon; 2) enchant … |
 | `AiSkills.java` | 517 | Skills as files (R5-S): kb\actions.json (index + cards for the model) and learned skills data\aibots\learned_skills.json. No Mobius core API here. R5-S (ARCHITECTURE … |
-| `AiSocial.java` | 2203 `!` | Social actions of bots: chat output, party membership and the economy primitives shared by bots and the town NPCs (Giran crafters, crystallization, NPC buy/sell). Second … |
+| `AiSocial.java` | 2237 `!` | Social actions of bots: chat output, party membership and the economy primitives shared by bots and the town NPCs (Giran crafters, crystallization, NPC buy/sell). Second … |
 | `AiSpeech.java` | 487 | Core 17.11d (user quiz 17.11): the bots speak the language of the world, not the players' slang, in the manner of their people and their craft. One place for every line … |
 | `AiTactics.java` | 768 | Core 19.11 (user 18-19.11 quiz): combat v2 - the skills of the class by use (kb\class_combat.json), no obsolete "newbie" skills, distance and kiting, gap closers, … |
 | `AiTacticsFight.java` | 863 `!` | Core 19.11 (user 18-19.11 quiz): combat v2 - the fight tick (positioning, the skill by the role, the party's focus) and the hunting tick. Body file (CLAUDE.md 2.3): core … |
@@ -124,7 +125,7 @@
 | `AiTacticsPos.java` | 297 | Core 27.11j (user 27.11 20:00 with two screenshots + quiz round 10, "max range, sight, apart"): in a group PvP fight and in a siege the archers, mages and summoners … |
 | `AiTacticsSupport.java` | 426 | Core 19.11c (user 19.11 quiz): healers and buffers in a fight by the guides - to their own and behind a fighter, the one who stood up for them healed, own heal the fast … |
 | `AiTools.java` | 359 | Information tools the LLM may call before answering (kb / shop / status / web) and the check of its plan arguments. Read-only: runs on the LLM worker thread, changes … |
-| `AiTrip.java` | 2060 `!` | Town trips of one bot (economy): shops, GM shop, gatekeepers to Giran, market, warehouse, crystallize, craft, private store. Uses only AiBot / AiSocial / AiBrain / … |
+| `AiTrip.java` | 2149 `!` | Town trips of one bot (economy): shops, GM shop, gatekeepers to Giran, market, warehouse, crystallize, craft, private store. Uses only AiBot / AiSocial / AiBrain / … |
 | `AiWeb.java` | 417 | Agent settings (data/aibots/agent.ini) and the quiet web search of the LLM tools, with a local cache. No Mobius core API here. Web search for the "web" tool: when the … |
 
 ## Где искать

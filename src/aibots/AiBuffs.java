@@ -1927,6 +1927,40 @@ final class AiBuffs
 		{
 			return;
 		}
+		shop(p, now, false);
+	}
+
+	/**
+	 * Core 01.12b (user quiz 01.12, round 3: the profession set before a Seven Signs dungeon outing): buys now what a bot near adds - the
+	 * outing's buy: any missing value, one skill is enough, songs / dances of a Swordsinger / Bladedancer, no ask in the trade chat. The
+	 * market of {@link #slowTick} is not changed.
+	 * @return {@code true} while a bot-bot deal of this bot runs (started now or before)
+	 */
+	boolean shopNow(Player p)
+	{
+		if (_deal != null)
+		{
+			return true;
+		}
+		if ((p == null) || (p.getLevel() < MIN_LEVEL) || !free(p))
+		{
+			return false;
+		}
+		final long now = System.currentTimeMillis();
+		_nextShop = now + SHOP_GAP_MS + Rnd.get(0, 30_000);
+		shop(p, now, true);
+		return _deal != null;
+	}
+
+	/** Core 01.12b: deals this bot finished as the buyer (bots and players) - AiSignsDungeon: did it buy anything before the outing. */
+	int boughtCount()
+	{
+		return _bought;
+	}
+
+	/** The seller bot near that adds most of what this bot lacks, the haggle, the deal; {@code outing} - see {@link #shopNow}. */
+	private void shop(Player p, long now, boolean outing)
+	{
 		final Party0 party = Party0.of(p);
 		if (party.hasBuffer && _bot.getGroup().isManaged())
 		{
@@ -1943,7 +1977,7 @@ final class AiBuffs
 		{
 			value += 2 * (magicPet(myPet) ? PET_MAGIC_SLOTS : PET_SLOTS).stream().filter(sl -> !hasPetSlot(myPet, sl)).count(); // Core 15.11e: the pet's buffs count too.
 		}
-		if (value < 4)
+		if (!outing && (value < 4))
 		{
 			return; // One minor buff missing - not worth a walk.
 		}
@@ -1983,8 +2017,8 @@ final class AiBuffs
 			}
 			// Core 15.11: a sale party - both alone, the same party, or the seller leads a party with room (the buyer joins it a minute).
 			final boolean partyOk = (!p.isInParty() && !s.isInParty()) || (p.isInParty() && (p.getParty() == s.getParty())) || (!p.isInParty() && s.isInParty() && s.getParty().isLeader(s) && (s.getParty().getMemberCount() < 9));
-			final List<Skill> skills = plan(s, p, partyOk, botConsents(p), false, true, false).skills(); // The whole set at once (user 15.11), renewed (15.11c).
-			if (skills.size() < 2)
+			final List<Skill> skills = plan(s, p, partyOk, botConsents(p), outing, true, false).skills(); // The whole set at once (user 15.11), renewed (15.11c); Core 01.12b: songs / dances before an outing.
+			if (skills.size() < (outing ? 1 : 2))
 			{
 				continue;
 			}
@@ -2011,7 +2045,10 @@ final class AiBuffs
 		}
 		if (best == null)
 		{
-			askPlayers(p, wanted, budget, now);
+			if (!outing)
+			{
+				askPlayers(p, wanted, budget, now);
+			}
 			return;
 		}
 		final Player s = best.getPlayer();

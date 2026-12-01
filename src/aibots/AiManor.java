@@ -468,6 +468,10 @@ final class AiManor
 				continue;
 			}
 			final int count = (int) Math.max(1, ((long) cp.getPrice() * n) / reward.getReferencePrice());
+			if (!AiBag.roomFor(me, reward.getId(), count, have == n ? 1 : 0, "manor reward for " + AiMultisell.name(cp.getId())))
+			{
+				continue; // Core 01.12c: no bag slot for the reward - the crop stays, sold at the next visit.
+			}
 			if (!cp.decreaseAmount(n) || !me.destroyItemByItemId(ItemProcessType.SELL, cp.getId(), n, npc, false))
 			{
 				continue;
@@ -512,7 +516,7 @@ final class AiManor
 			}
 			final int n = Math.min(SEEDS_BUY, sp.getAmount());
 			final long price = (long) sp.getPrice() * n;
-			if ((n <= 0) || (price > (me.getAdena() / 4)) || !me.getInventory().validateCapacityByItemId(s.getSeedId()))
+			if ((n <= 0) || (price > (me.getAdena() / 4)) || !AiBag.roomFor(me, s.getSeedId(), n, 0, "manor seeds")) // Core 01.12c
 			{
 				continue;
 			}

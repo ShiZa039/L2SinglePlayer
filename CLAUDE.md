@@ -57,7 +57,8 @@
    `ItemContainer#transferItem` под одним замком, оффлайн-сторона `OfflineBox` — строки БД, крючок H8 `loginGate`) и `AiBazaarBoard.java` (страницы Рынка на доске, `_bbsmarket`) — тело, ядро разрешено.
    `AiBazaarBot.java` (бот на Рынке, чат WTS/WTB/WTT, торг о лоте) ядро не вызывает — только `AiBazaar`, `AiSocial`, геттеры Player.
    `AiMemory.java`, `AiCareer.java`, `AiLife.java` только читают состояние Player (геттеры). Остальные файлы работают только через их методы.
-   Core 28.11b: `AiBag.java` (что держит сумка: лайфстоуны, свитки, спеллбуки, старые заряды, незнакомое) — логика, только геттеры Player / Item / ItemTemplate;
+   Core 28.11b: `AiBag.java` (что держит сумка: лайфстоуны, свитки, спеллбуки, старые заряды, незнакомое; Core 01.12c — ячейки сумки: `roomFor` / `roomToTake` перед
+   выдачей, срочная разгрузка) — логика, только геттеры Player / Item / ItemTemplate и справочник `ItemData#getTemplate` (только чтение, как в `AiBazaarBot`);
    `AiEnchant.java` (заточка надетого до +6 как `RequestEnchantItem`, лайфстоун в оружие у кузнеца как `RequestRefine` / `RequestRefineCancel`) — тело, ядро разрешено.
    ARCHITECTURE 18zv.
    Core 30.11: `AiConflict.java` (стоит ли продолжать конфликт: журнал сторон, 2 смерти за 30 мин или 20 мин вражды — уступить и уйти на час, перемирие, перевес в варе;
@@ -98,8 +99,9 @@
    `AiTacticsPlan.java` (планы классов из `kb\class_tactics.json`), `AiTacticsKite.java` (дистанция, кайт, укрытие), `AiTacticsSupport.java` (хилы,
    бафферы, нырок Овера). `kb\class_tactics.json` пишет `python kb\tools\gen_class_tactics.py kb`; правки руками — без сборки. ARCHITECTURE 18zh.
    Core 19.11b (Семь Печатей, манор): `AiSignsRules.java` — public, только логика (правила доступа в подземелья, список подземелий; им пользуется скрипт
-   датапака `src\datapack\scripts\custom\SevenSignsGuides`); тела, ядро разрешено — `AiSigns.java` (городские дела, выходы в подземелья, смена
-   периода ГМом через хук H9), `AiSignsTrade.java` (AA: Mammon, жрец, Рынок), `AiMultisell.java` (мультиселл бота как MultiSellChoose),
+   датапака `src\datapack\scripts\custom\SevenSignsGuides`); тела, ядро разрешено — `AiSigns.java` (городские дела, смена периода ГМом через хук H9),
+   `AiSignsDungeon.java` (Core 01.12b: выходы в подземелья — выбор по рабочему уровню, баф перед выходом, вход через гида, единый конец выхода `endOuting`;
+   `Player#setIn7sDungeon`), `AiSignsTrade.java` (AA: Mammon, жрец, Рынок), `AiMultisell.java` (мультиселл бота как MultiSellChoose),
    `AiFestival.java` (Фестиваль Тьмы), `AiManor.java` (манор замков, посев / сбор, Manor Manager). Гиды 50130 / 50131 и спавны Mammon — оверлей
    датапака (setup 10). ARCHITECTURE 18zg.
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
@@ -199,7 +201,8 @@
   Чат — агент с инструментами (ARCHITECTURE 16): база знаний `AiKb` из `kb\*.json`, веб-поиск `AiWeb` (DuckDuckGo из Java на ПК пользователя; из облака сайты недоступны).
   Настройки агента: `server\game\data\aibots\agent.ini`, сленг: `synonyms.txt` (создаются сервером при первом старте).
 - Клиент: оригинальный Interlude (протокол 746) в `client\`, перенаправление через `hosts` (`setup\03_client`). Окно доски Alt+B увеличивает `setup\13_board_window` (9 чисел BoardWnd в
-  `client\system\interface.xdat`, 1000 × 760, проверка смещений, откат `13_board_window_undo`; ARCHITECTURE 18p).
+  `client\system\interface.xdat`, 1000 × 760, проверка смещений, откат `13_board_window_undo`; ARCHITECTURE 18p). Вылет в Forgotten Temple (`Fire.dll` требует отсутствующий
+  `nosleep.dll`) лечит `setup\22_client_fire_dll` (убирает этот импорт, бэкап `client\backups\fire_dll`, откат `_undo`, `-Check` — только проверить; ADR-0007).
 - У Claude нет терминала на компьютере пользователя: собирать и запускать сервер может только пользователь.
 - Сборка в облаке: распаковать исходники ядра из git-паков (см. ниже), `javac --release 21 --enable-preview` против `java/` + `dist/libs/*.jar` (без `*-sources.jar` — иначе javac компилирует их и падает на HikariCP)
   (GameServer.jar собран JDK 27 — class 71, javac 21 его не читает). Логику без игры проверять харнессами (KB на реальных `kb\*.json`, имитация llama-server на :8080).
@@ -301,11 +304,21 @@
   Запуск: `javac -d <out> -cp <классы модуля>;L2J_Mobius\build\bin tools\conflict_test\ConflictTest.java`, `java -cp <out>;<то же> ...aibots.ConflictTest`. 30.11: ALL OK, 38.
 - Проверка скриптов установки без их запуска (01.12): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\SetupFilesTest.ps1` — функции `Read-L2Text`
   (`setup\20_wizard.ps1`, чтение файла, в который пишут) и `Update-L2HostsFile` (`setup\03_client.ps1`, правка hosts байтами) берутся из скриптов разбором (функция должна
-  объявлять параметры через `param()`) и гоняются на временных файлах; настоящий hosts не трогается. 01.12: ALL OK, 19.
+  объявлять параметры через `param()`) и гоняются на временных файлах; настоящий hosts не трогается. 01.12: ALL OK, 19. Вечер 01.12: + `Get-L2DbUrl`
+  (`setup\05_admin.ps1`, адрес базы только из строки `URL =`, как у шагов 02, 18 и мастера) на выдуманном тексте конфига — ALL OK, 24.
+- Проверка шага 22 без игры (01.12): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\client_fire_test\ClientFireTest.ps1 [-FireDll <client>\system\Fire.dll]` —
+  функции PE из `setup\22_client_fire_dll.ps1` разбором (параметры через `param()`), отказы, сквозной прогон шага на временной копии клиента (`-ClientDir`, `-LogFile`),
+  загрузка `Fire.dll` в 32-битном PowerShell (`SysWOW64`, `LoadLibraryEx`: оригинал — 126, после шага — загружен). Настоящий клиент только читается; пропуск 32-битной
+  проверки — код 2. 01.12: ALL OK, 47.
 - Проверка ожидания окна NPC без игры (Core 01.12): харнесс `tools\signs_test\SignsWindowTest.java` (пакет модуля) — `AiSigns.windowStep` (клик → ожидание окна до 6 с →
   второй клик → отказ) и конструкторы `AiSigns.Stop`; без БД, KB и датапака. Запуск как у `ConflictTest`: `javac -d <out> -cp <классы модуля>;L2J_Mobius\build\bin
   tools\signs_test\SignsWindowTest.java`, `java -cp <out>;<то же> ...aibots.SignsWindowTest`. 01.12: ALL OK, 16. Окно NPC со скриптом first-talk приходит боту из другого
-  потока (`NpcClick` → `notifyEventAsync`): нажимать кнопку в тике клика нельзя — ждать `AiAct.dialogSince` (STATUS «Core 01.12»).
+  потока (`NpcClick` → `notifyEventAsync`): нажимать кнопку в тике клика нельзя — ждать `AiAct.dialogSince` (STATUS «Core 01.12»). Core 01.12b — тот же харнесс проверяет и
+  `AiSignsDungeon` (`dungeonFit`, места подземелья, `outingEnd` / `endOf`, `prepStep`, путь красного имени мимо города): ALL OK, 69. Classpath: классы модуля раньше
+  `L2J_Mobius\build\bin` (иначе старые `AiHunt` / `AiBag` из сборки перекрывают новые).
+- Проверка ячеек сумки без игры (Core 01.12c): харнесс `tools\bag_test\BagRoomTest.java` (пакет модуля) — `AiBag.newSlots / roomFor / roomToTake / mustUnload / unloadNow /
+  mayHold / unloadTo` на числах (стак в сумке, новый стак, нестакаемое; 199 / 250 / 300 из 250; склад полон / нет; трата в походе); без БД, KB и датапака, запуск как у
+  `ConflictTest`. 01.12: ALL OK, 70. Ядро роняет новый стак под ноги при стаках > лимита (`Player#addItem`, `AutoLootSlotLimit = True`) — ARCHITECTURE 18zv «Core 01.12c».
 - Проверка обменов на Рынке с настоящей БД (Core 16.11d): харнесс `Core1611dTest` в пакете модуля. MariaDB как в Core 15.11e (порт 3307, `--skip-grant-tables`, база `l2test`); `git archive` по
   частичным пакам падает (нет объектов чужих хроник) — нужные поддеревья (`dist/db_installer/sql/game`, `dist/game/config`, `dist/game/data/stats`, `data/xsd`, `data/*.xml`) достаются
   `git ls-tree -r HEAD <путь>` + `git cat-file blob`; в `config/Database.ini` URL на 127.0.0.1:3307/l2test; KB — `data/aibots/kb`; запуск из `dist/game`. Персонажи — `Player.create` +

@@ -1207,6 +1207,12 @@ final class AiPanel
 			return "No item \"" + what + "\" (an id or the exact name).";
 		}
 		count = Math.max(1, Math.min(count, 1_000_000));
+		// Core 01.12c (bug report 01.12 #1): no slot for a new stack - the core would drop the item at the bot's feet (Player#addItem).
+		if (!AiBag.roomFor(bp, id, count, 0, "GM panel, " + gm.getName()))
+		{
+			log(gm, bot, "add " + id + " x" + count + " REFUSED: the bag is full (" + AiBag.stacks(bp) + "/" + bp.getInventoryLimit() + ")");
+			return "The bag is full (" + AiBag.stacks(bp) + "/" + bp.getInventoryLimit() + ") - not given.";
+		}
 		final Item it = bp.addItem(ItemProcessType.NONE, id, count, gm, false);
 		log(gm, bot, "add " + id + " x" + count + (it == null ? " FAILED" : ""));
 		return it == null ? "Could not add." : "Added " + it.getName() + " x" + count + ".";

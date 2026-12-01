@@ -1583,6 +1583,10 @@ cancel / post). В бою — только просмотр.
 не из `_karmaTried` (20 мин); цена — `Field.cost` (по графу) или прямая × 2; выбранный спот — `_manualZone` (id −1, r 1500) без 8-минутного срока (пустой — `emptyZone` → снова выбор); нет спота —
 `setSpotHere`. Выбор зоны и путь — с аденой 0; `escapeArrival` = null; `blockedZone` при карме не зовёт `AiLearned.ban`; `flee`: мобы отстали и карма — отдых на месте; WATCHDOG 2 — без SoE / unstuck;
 `AiQuest`: квест ждёт, новый не берётся. Настоящая ловушка (`escapeTrap`) — побег остаётся.
+Core 01.12b (лог 01.12: красные воскресали в городе, через 20 с шли по делам, стража `Patrol` / `Kosmos` убивала снова — вещи с кармой на площади): `AiBot.reviveAt` при карме
+и воскрешении в город — без `checkTripSoon`, `AiHunt.revivedWithKarma` → в ближайшем тике `karmaHunt`; спот, к которому прямая проходит ближе к ближайшему городу, чем бот сейчас
+(с потолком `KARMA_TOWN_CLEAR` 4000), получает штраф `KARMA_TOWN_PENALTY` и берётся, только если другого нет. Debug: `DEATH revived with karma <k> at <pos> - no town business,
+to monsters away from the guards first`. Путь дальше 9000 идёт по дорогам и может пройти через город — круги стражи в `AiMove.dangers` не добавлены (STATUS, отложено).
 
 **Приказ квеста (`kb_quest_plan.py` → `quest_plan.json`, `AiQuestPlan.Pick`).** `kill_picks`: в onKill каждое `hasQuestItems(player, npc.getId() - N)` даёт метки case перед ним (после прошлого
 `break;`) → моб → предмет = моб − N (константы скрипта). Шаг hunt, все мобы которого есть в карте, а предметы — квестовые, получает `picks` [{have, mobs [моб], spots}]. `AiQuest.huntFor` — `step.pickFor`
@@ -2042,11 +2046,28 @@ Shield, Barrier, Mental Shield). **Заряды игроку** (`AiShots.unitPri
 ядра отражением; в неделю печатей — `getCabalHighestScore`), P(Рассвет) = σ(3λ); `chooseSeal` — max(жадность, любопытство, (агрессия+смелость)/2) + шум;
 `setPlayerInfo` (то, что пишет кнопка жреца, без взноса и правила замка); 2) награда победителя — `onBypassFeedback("SevenSigns 9")`; 3) камни за сторону
 (соревнование): доля = 0,5·clamp(0,35 + 0,5·честь + 0,3·общительность − 0,6·жадность), красные первыми, в пределах `ALT_MAXIMUM_PLAYER_CONTRIB`, ≥ 30
-очков — `destroyItemByItemId` + `addPlayerStoneContrib` (как кнопка «сдать», но частями); 4) выход в подземелье (соло, раз в 40 мин бросок 1 из 3):
-зона подземелья под уровень (lvlMin ≤ ур.+3, lvlMax ≥ ур.−6, ближе к ур.+1), доступ `canEnter`, гид нужного вида в городе → кнопка гида (`AiAct.choose`
-по подписи) → `AiHunt.dungeonAt` с зоной «точка входа + споты зоны» на 40–80 мин; 5) `AiSignsTrade.pick`; 6) `AiManor.pick`.
-**Выход** (`outingTick`): дальше 15 000 от точки входа — уже вне (сумка, смерть, смена периода) → `leaveDungeon`; время / перерос (> макс.+3) / доступ
-закрыт → в тихий момент (не в бою, на боте нет мобов в 900) SoE, иначе /unstuck (`teleportToTown`).
+очков — `destroyItemByItemId` + `addPlayerStoneContrib` (как кнопка «сдать», но частями); 4) выход в подземелье — `AiSignsDungeon.pick` (соло, без кармы, раз
+в 40 мин бросок 1 из 3 или отложенный баф): зона подземелья по **рабочему уровню охоты** `AiHunt.workLevel` (Core 01.12b: lvlMin ≤ раб.+3, ур. ≤ min(lvlMax зоны, макс.
+подземелья)+3, ближе к раб.+1 — `dungeonFit`), доступ `canEnter`, гид нужного вида в городе → баф перед выходом → кнопка гида (`AiAct.choose` по подписи, стоп `window`) →
+`AiHunt.dungeonAt` с зоной «точка входа + споты зоны» на 40–80 мин; 5) `AiSignsTrade.pick`; 6) `AiManor.pick`.
+**Выход** (`AiSignsDungeon.outingTick`, Core 01.12b): дальше 15 000 от точки входа — уже вне → `endOuting(OTHER)`; время / перерос (> min(макс.)+3) / доступ закрыт /
+«пусто везде» → в тихий момент (не в бою, на боте нет мобов в 900) SoE, иначе /unstuck. Внутри (`AiHunt`): зона держится до срока; 90 с без добычи — места в 1500 от бота
+считаются пустыми, бот идёт к ближайшему оставшемуся месту только по геодате (`AiMove.go`, без дорог и `AiJourney`; BLOCKED — место провалено), все пусты → «пусто везде»;
+TOWN REPLAN, `replan`, сброс по перерасту и запасного места при выходе не срабатывают; квесты и лестница помощи ждут (`AiSigns.tick` → `AiSignsDungeon.tick` → `huntTick`,
+`true`), поход за припасами — можно. **Конец выхода — одна точка** `AiSignsDungeon.endOuting(bot, me, OutingEnd, detail)`: зона снята, `setIn7sDungeon(false)`, следующий
+бросок не раньше 40 мин, debug `SIGNS OUTING END <причина> (<деталь>): <подземелье>, N min inside`, `java0.log` `AiSigns: <бот> left <подземелье> after N min (<причина>).`;
+зовут `outingTick`, `AiBot.onDeath` (смерть) и `AiBot.teleportToTownNow` (SoE / unstuck: паника, поход, иное — `endOf(why)`). Причины `OutingEnd`: time is over, outgrew,
+closed for the side, empty everywhere, death, panic, trip for supplies, other.
+**Баф перед выходом** (Core 01.12b): `AiBuffs.shop(p, now, outing)` — тело прежнего `slowTick` (обычный рынок бот–бот не меняется); режим выхода — без порога ценности,
+≥ 1 скилл, сонги и денсы (временная пати продавца), без `askPlayers`; `shopNow`, `boughtCount`. `AiSignsDungeon.prepStep`: сделка идёт / начата → ждать; набор есть или
+что-то куплено → идти; иначе отложить (15 мин, `buffsDue` — без броска); 10 мин или ушёл из мирной зоны — решение сразу. `busy` = внутри или подготовка — `AiFestival` такого
+бота не берёт. Debug: `OUTING BUFFS before …`, `OUTING BUFFS ready: …`, `OUTING POSTPONED - no buffs: …`.
+**Core 01.12b: выходы в подземелья — свой файл.** `AiSigns` перерос лимит (816 строк), выходы вынесены в **AiSignsDungeon** (тело, ядро разрешено: `Player#setIn7sDungeon`,
+`World.getVisibleObjectsInRange`; кнопка гида — `AiAct.choose`). В нём: `pick`, `enter`, баф перед выходом, `tick` (ветка `AiSigns.tick`, пока `busy`: `outingTick`, затем
+`AiBot.huntTick`), `outingEnd` / `endOf` / `endOuting`, `OutingEnd`. Состояние выхода на бота (подземелье, время входа, верх зоны, следующий бросок, подготовка бафа) — в
+`AiSignsDungeon`, только в памяти. В `AiSigns` остались движок дел (`Job` / `Stop` / `windowStep` / `jobTick`), жрец, порядок `pick`, `describe`, смена периода. Отладка —
+прежняя категория `SIGNS` и прежние строки; строки `AiSigns: <бот> … entered / left …` в логе сервера прежние (колонка логгера — `AiSignsDungeon`). Харнесс
+`tools\signs_test\SignsWindowTest.java` проверяет чистые функции обоих файлов. Откат после сборки: шаг 09 не чистит дерево ядра — `AiSignsDungeon.java` удалить оттуда руками.
 
 **AA** (`AiSignsTrade`): мультиселлы датапака `data\multisell\{311262506, 311262507, 311132501, 500, 311262510, 311262511}.xml` разбираются при загрузке
 (для плана без NPC). `plan`: 1) распечатка того, что в сумке (перчатки / сапоги — вариант robe / light / heavy по профилю); 2) свитки заточки грейда
@@ -2726,7 +2747,7 @@ AiBotManager, AiChronicle.
 (`AutoLootSlotLimit = True` — сверх лимита ядро не даёт добавить и в стопку); 3 376 сделок Рынка «Your bag is full», 753 покупки у NPC «no inventory slot», 911 выемок
 со склада «took 0/». В сумке навсегда (`AiBrain.use` → KEEP) лежало всё, чего нет в KB, а лайфстоуны, свитки заточки и спеллбуки не стопкуются.
 
-**Сумка** (`AiBag`, логика: только геттеры Player / Item / ItemTemplate). `AiSocial.sortBag` строит `AiBag.context` (грейд и наличие оружия, лук, маг, глава клана,
+**Сумка** (`AiBag`, логика: геттеры Player / Item / ItemTemplate; Core 01.12c — ещё `ItemData#getTemplate`, как логический `AiBazaarBot`). `AiSocial.sortBag` строит `AiBag.context` (грейд и наличие оружия, лук, маг, глава клана,
 склад полон; какие экземпляры лайфстоунов оставить себе — `KEEP_STONES` 2 лучших по грейду и уровню, пока `AiEnchant.wantsStone`; какие на Рынок — `MARKET_STONES` 20
 дорогих с учётом склада; какие свитки бот читает — `AiEnchant.usableScroll`; какие на Рынок — `MARKET_SCROLLS` 20) и для KEEP-решений `AiBrain.use` по не-шмоту вне
 цели вызывает `AiBag.refine(context, item, AiBrain.isBagSupply(id))`: квестовое — KEEP; лайфстоун — KEEP / TRADE / SELL; свиток — KEEP / STORE (Рынок выставляет
@@ -2745,6 +2766,18 @@ SMITH: выемка адены не удалась — работа снимае
 (лучшая вещь слота со склада — `warehouseGear`, свитки, которые берёт надетая вещь, ≤ 6) → EQUIP. Проверка похода: `warehouseGear` не пуст → `TripPlan.withWarehouse`;
 нужда «сгорело X — на складе есть Y» при пустом слоте оружия / груди (`AiSocial.bareSlot`) или 15 мин после сгорания; срочно (без часового интервала) — сгорело / пустой
 слот и есть замена (склад или ГМ-шоп `gearNeed`). Работа аугмента (`AiEnchant.augmentJob`) идёт в список работ кузнеца (поход «к кузнецу», шаг SMITH).
+
+**Core 01.12c: вещи не падают на землю** (баг-репорт автора 01.12 №1, STATUS). Ядро `Player#addItem` кладёт новый стак / нестакаемое под ноги, если стаков больше
+лимита (`validateCapacity(0, …)` при `AutoLootSlotLimit = True`); `transferItem`, `Inventory#addItem`, `Quest.giveItems` лимит не проверяют и переполняют молча. Модуль:
+`AiBag.roomFor(p, id[, count, freed, what])` / `roomForAll` — стакаемое, уже лежащее в сумке, проходит всегда, новый стак — только при stacks + новые − freed ≤ limit, без места
+— строка `BAG no slot for <item> (<what>) - postponed, bag N/limit` и выдача откладывается; стоит перед каждой выдачей модулем (`AiSocial` craft / crystallize / smithExchange /
+buyFromNpc / exchangeCoupon, `AiManor` урожай и семена, `AiRevive` свитки / заряды / мана, `AiSiege`, `AiSiegeWar`, `AiReflex` купоны профессии, `AiGearGift`, `AiPanel` выдача
+ГМом — «The bag is full (N/limit) - not given.»). Склад → сумка (`AiSocial.withdraw`) — `AiBag.roomToTake`: новый стак — настоящая ячейка, а если не тратится в этом
+походе (`spendNow`: материалы крафта, адена) — сумка остаётся ниже 80 %. Разгрузка: `AiBag.mustUnload` — ≥ `UNLOAD_PCT` 80 % ячеек → поход срочный (`AiTrip` `bagUrgent`,
+без часового интервала; защита от петли — прежняя `FULL_RETRY_MS` 30 мин); `sortBag` по правилу `AiBag.unloadTo`: мусор — NPC, STORE — склад пока есть ячейки (дешёвое при
+полном складе — NPC), TRADE — склад или в сумке под Рынок, при ≥ 80 % шмот под лот не держится; что никто не берёт — остаётся (`BAG kept, nobody takes it …`); `deposit`
+при полном складе идёт дальше; склад до магазина, если покупкам не хватает ячеек; отложенные подарки повторяются в конце похода. Замер (категория WH): `BAG N/limit` раз
+в 10 мин, `BAG OVER LIMIT`, `BAG unloaded: N -> M stacks (sold A, stored B, market C, kept D)`. Харнесс `tools\bag_test\BagRoomTest.java`.
 
 **Заточка** (`AiEnchant`, тело; поле `AiBot._enchant`, тик в медленном блоке рядом с Рынком). Не в бою, не под атакой, не каст / телепорт / лавка / трейд, не осада / РБ;
 раз в `GAP_MS` 6 с: первый свиток сумки, у которого есть цель `target` (надетая вещь, `EnchantScroll.isValid`, заточка < `MAX_ENCHANT` 6, не Shadow / герой / временная;
