@@ -15,15 +15,15 @@
 | `kb/tools/**/*` | 28 | генераторы базы знаний и метрика прогона |
 | `setup/*.ps1` | 24 | шаги установки и сборки (логика) |
 | `setup/*.bat` | 31 | запускатели шагов установки |
-| `tools/*_test/*` | 14 | харнессы: проверка механик без запуска игры |
-| `tools/litany/*` | 1 | чеки слоя литании |
+| `tools/*_test/*` | 16 | харнессы: проверка механик без запуска игры |
+| `tools/litany/*` | 2 | чеки слоя литании |
 | `llm/*` | 6 | запуск локальных моделей (llama.cpp) |
 | `docs/*` | 9 | документация автора: ARCHITECTURE, STATUS, спеки |
-| `docs/litany/*` | 4 | слой литании: триаж, долги, эта карта |
+| `docs/litany/*` | 6 | слой литании: триаж, долги, эта карта |
 
 ## Файлы модуля ботов
 
-Файлов: 99, строк: 96405. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
+Файлов: 99, строк: 96521. Порог крупного файла: 800 строк (правило проекта); выше порога: 40 — помечены `!`.
 
 | Файл | Строк | Назначение (из заголовка файла) |
 |---|---:|---|
@@ -75,7 +75,7 @@
 | `AiLimits.java` | 757 | Core 26.11c (user quiz 26.11 "свои": "if a Destroyer asks to be drained under the limits - that is the exception; bots drain a Destroyer who asks too, a bot or a human; … |
 | `AiLlm.java` | 1907 `!` | Talk to the local llama.cpp servers (llm\start_llm.bat): chat model on :8080, background model on :8081 (R4-fix). No Mobius core API here. Chat replies through the local … |
 | `AiLore.java` | 664 | Game knowledge beyond the datapack: slang dictionary, client encyclopedia, quest journal, skill descriptions, class guides. Pure data: no Mobius core calls. What a … |
-| `AiManor.java` | 580 | Core 19.11b (user 19.11 quiz "manor"): the castles' manor lives - a castle of a bot lord gets its seeds and its crop purchase from the lord (by character: a greedy one … |
+| `AiManor.java` | 594 | Core 19.11b (user 19.11 quiz "manor"): the castles' manor lives - a castle of a bot lord gets its seeds and its crop purchase from the lord (by character: a greedy one … |
 | `AiMap.java` | 823 `!` | U4: the route map editor - a small web server inside the game server, on this computer only (127.0.0.1, life.ini MapPort). Part of the bot body: reads the world (bots, … |
 | `AiMapTiles.java` | 325 | U4 (map editor): map tiles drawn from the server geodata - what the bots walk on. Part of the bot body: reads the GeoEngine. Tiles of the map editor (Leaflet, … |
 | `AiMarket.java` | 278 | Core 14.11 (user 14.11: "they can also buy and sell resources among themselves - like the buffs or by a separate mechanic, think what is better and do it"). The 08.11 … |
@@ -110,7 +110,7 @@
 | `AiSiegeSeal.java` | 519 | Core 27.11e (user 27.11 12:11 with screenshots: "they still cannot go up the small stairs to the place of the cast - they stand under the dais; kill the defenders there, … |
 | `AiSiegeSmith.java` | 256 | Core 27.11 (user quiz 27.11: "a Warsmith of 76 to every clan, now, fully geared by the guide - and set the LLM to write his biography like the others"; the test siege of … |
 | `AiSiegeWar.java` | 4422 `!` | Core 26.11 (user quiz 26.11 "осады", 4 rounds): the siege as a war of squads - parties of up to 9 with roles (tank, healer, buffer, damage) and a command channel under … |
-| `AiSigns.java` | 623 | Core 19.11b (user 19.11 quiz "Seven Signs"): the bots live the Seven Signs - every bot of level 20+ registers with a priest (the side by its character, leaning to the … |
+| `AiSigns.java` | 725 | Core 19.11b (user 19.11 quiz "Seven Signs"): the bots live the Seven Signs - every bot of level 20+ registers with a priest (the side by its character, leaning to the … |
 | `AiSignsRules.java` | 140 | Core 19.11b (user 19.11 quiz "Seven Signs"): the rules shared by the datapack NPCs (scripts/custom/SevenSignsGuides) and the bots - the 14 dungeons of the Seven Signs … |
 | `AiSignsTrade.java` | 568 | Core 19.11b (user 19.11 quiz): what the bots do with the Ancient Adena - in this order: 1) the sealed A armor / jewels unsealed at the Blacksmith of Mammon; 2) enchant … |
 | `AiSkills.java` | 517 | Skills as files (R5-S): kb\actions.json (index + cards for the model) and learned skills data\aibots\learned_skills.json. No Mobius core API here. R5-S (ARCHITECTURE … |

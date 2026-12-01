@@ -3,6 +3,7 @@
 The purpose column is the file's own header comment, not a retelling. Do not edit the map by hand.
   python tools/litany/module_map.py           write the map
   python tools/litany/module_map.py --check   exit 1 when the map on disk differs from the code
+Any other argument: usage and exit 2, nothing is written.
 """
 import re
 import sys
@@ -108,6 +109,10 @@ def render() -> tuple[str, int]:
 
 
 def main() -> None:
+    # 2026-12-01: any argument but --check used to fall through to the write (a run with --help rewrote the map).
+    if sys.argv[1:] not in ([], ["--check"]):
+        print("usage: module_map.py [--check]")
+        sys.exit(2)
     text, count = render()
     if "--check" in sys.argv:
         on_disk = read(TARGET).replace("\r\n", "\n") if TARGET.exists() else ""

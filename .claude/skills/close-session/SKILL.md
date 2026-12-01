@@ -26,6 +26,7 @@ description: Закрывает рабочую сессию в проекте L2
 ```
 python .claude/hooks/test_guard.py
 python tools/litany/module_map.py --check
+python tools/litany/team_check.py
 python tools/html_layout_test/check_layout.py
 ```
 
