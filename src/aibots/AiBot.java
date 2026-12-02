@@ -740,6 +740,7 @@ public class AiBot
 			{
 				_career.watch(p);
 				_group.sample(p);
+				_buffs.watchEffects(p); // Core 02.12 (quiz 02.12): buffs stripped at once (a monster's Cancel), monsters' debuffs - debug only.
 				if ((++_slowTick % SLOW_TICKS) == 0)
 				{
 					useRecoveryScrolls(); // R4-fix2: scrolls bought earlier / looted.

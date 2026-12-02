@@ -43,7 +43,8 @@
    `AiMeet.java` (Core 06.11e: встреча двух ботов — идут навстречу, бой и помощь по дороге, трейд вне боя) ядро не вызывает — геттеры Player, ходьба `AiMove`, бой `AiBot.fightBack`/`AiCombat.engage`,
    трейд `AiSocial.giveAdena`. «Моб бьёт X» — только `AiBot.victimOf/onMe` (у моба ближнего боя `getTarget()` пуст, жертва — `getAI().getAttackTarget()`).
    `AiBehavior.java` (Core 06.11b: навыки ИИ — программа из действий игрока) ядро не вызывает — геттеры Player/Creature, действия через `AiAct`/`AiMove`/`AiSocial`/`AiBot`.
-   `AiGroup.java` (Фаза 2: группы ботов, доска LFG, контракт и торг) и `AiBuffs.java` (Фаза 2: рынок бафов, сделки с игроками) ядро не вызывают — геттеры Player/Party/Skill/BuffInfo;
+   `AiGroup.java` (Фаза 2: группы ботов, доска LFG, контракт и торг) и `AiBuffs.java` (Фаза 2: рынок бафов, сделки с игроками) ядро не вызывают — геттеры Player/Party/Skill/BuffInfo
+   (Core 02.12: замер эффектов `watchEffects` — только чтение `World.getVisibleObjectsInRange` и геттеры Creature, строки debug `EFFECT`);
    пати через `AiSocial` (`acceptPartyInvite`, `leaveParty`, `setLeader`, `giveAdena`, `giveItem`), касты через `AiCombat.castBuff`, дорога через `AiErrand`. Цены, торг, подбор — только код (модель — слова).
    Бафы 2 ч — `EnableModifySkillDuration`/`SkillDurationList` в Player.ini (`10_server_rules` шаг 7), XML скиллов не править; Core 15.11f — и сонги / денсы, пророчества, Victory / Magnus (125 скиллов).
    Живой игрок — баффер идёт к нему сам (`AiBuffs.freeForPlayer` / `wayTo` / `PlayerDeal.comeTo`), спот-офферов нет.

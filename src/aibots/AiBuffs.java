@@ -35,6 +35,7 @@ import java.util.regex.Pattern;
 import org.l2jmobius.commons.util.Rnd;
 import org.l2jmobius.gameserver.config.PlayerConfig;
 import org.l2jmobius.gameserver.data.xml.SkillData;
+import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.holders.creature.EffectList;
@@ -1805,6 +1806,176 @@ final class AiBuffs
 	private void dbg(String text)
 	{
 		AiDebugLog.log(_bot.getName(), "BUFFS", text);
+	}
+
+	// ---------------------------------------------------------------- effect watch (debug only)
+
+	/** Core 02.12 (quiz 02.12): buffs lost in one check at least this many at once (count) - a monster's Cancel. */
+	static final int STRIP_MIN = 2;
+	/** Seconds: a buff that had less left than this (minus the time since the last check) may have run out by itself. */
+	static final int STRIP_MIN_LEFT_S = 30;
+	/** Game units: who around the bot casts something when its buffs are stripped. */
+	static final int STRIP_NEAR_RANGE = 900;
+	/** Count: the nearest casters written in the line. */
+	static final int STRIP_NEAR_MAX = 3;
+	/** Count: names of stripped buffs written in the line, the rest is "+K more". */
+	private static final int STRIP_NAMES_MAX = 12;
+
+	/**
+	 * Core 02.12 (quiz 02.12): one effect of the bot in a snapshot.
+	 * @param abnormal the abnormal type name, "" for none
+	 * @param from the effector's name, "" when unknown
+	 */
+	record Fx(int id, String name, int level, int secondsLeft, boolean toggle, boolean negative, String abnormal, String from, boolean fromMonster)
+	{
+	}
+
+	private Map<Integer, Fx> _fx = Map.of();
+	private long _fxAt;
+
+	/**
+	 * Core 02.12 (quiz 02.12): good effects of the last snapshot that are gone now and did not run out by themselves (a toggle, or more than
+	 * {@link #STRIP_MIN_LEFT_S} seconds were left after the elapsed time) and were not replaced by a good effect of the same abnormal slot with
+	 * another id (a stronger buff of the same slot is not a Cancel). The order is the one of {@code before}.
+	 */
+	static List<Fx> stripped(Map<Integer, Fx> before, Map<Integer, Fx> now, int elapsedS)
+	{
+		final List<Fx> result = new ArrayList<>();
+		for (Fx f : before.values())
+		{
+			if (f.negative() || now.containsKey(f.id()))
+			{
+				continue;
+			}
+			if (!f.toggle() && ((f.secondsLeft() - elapsedS) <= STRIP_MIN_LEFT_S))
+			{
+				continue; // Ran out by itself.
+			}
+			boolean replaced = false;
+			if (!f.abnormal().isEmpty())
+			{
+				for (Fx n : now.values())
+				{
+					if (!n.negative() && (n.id() != f.id()) && f.abnormal().equals(n.abnormal()))
+					{
+						replaced = true;
+						break;
+					}
+				}
+			}
+			if (!replaced)
+			{
+				result.add(f);
+			}
+		}
+		return result;
+	}
+
+	/** Core 02.12 (quiz 02.12): bad effects from monsters in the new snapshot that were not in the last one (by skill id). */
+	static List<Fx> newMobDebuffs(Map<Integer, Fx> before, Map<Integer, Fx> now)
+	{
+		final List<Fx> result = new ArrayList<>();
+		for (Fx f : now.values())
+		{
+			if (f.negative() && f.fromMonster() && !before.containsKey(f.id()))
+			{
+				result.add(f);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Core 02.12 (quiz 02.12): called from the bot tick every ~3 s, only with the bot's debug on. Writes an EFFECT line when
+	 * {@link #STRIP_MIN} or more buffs are gone at once (a monster's Cancel, with the nearest casters) and a line for every new debuff from a
+	 * monster.
+	 * <p>
+	 * A debuff is told by {@code Skill#hasNegativeEffect()}, not {@code isDebuff()}: the latter is an XML flag and is often not set on NPC skills.
+	 * Snapshots are compared by skill id, not by the number of effects: auto-use gives self-buffs back within 3 s, so the count may stay the same.
+	 */
+	void watchEffects(Player me)
+	{
+		if (!dbg())
+		{
+			_fxAt = 0; // Debug off: no snapshot - when it is on again, the first one only starts the count (no false STRIPPED).
+			return;
+		}
+		try
+		{
+			if (me.isDead())
+			{
+				_fx = Map.of(); // Death removes everything - not a Cancel; after a res the snapshot starts anew.
+				_fxAt = 0;
+				return;
+			}
+			final Map<Integer, Fx> now = new LinkedHashMap<>();
+			for (BuffInfo info : me.getEffectList().getEffects())
+			{
+				final Skill s = info.getSkill();
+				if ((s == null) || s.isPassive())
+				{
+					continue;
+				}
+				final AbnormalType type = s.getAbnormalType();
+				final Creature from = info.getEffector();
+				now.put(s.getId(), new Fx(s.getId(), s.getName(), s.getLevel(), info.getTime(), s.isToggle(), s.hasNegativeEffect(), (type == null) || type.isNone() ? "" : type.toString(), from == null ? "" : from.getName(), (from != null) && from.isMonster()));
+			}
+			if (_fxAt > 0)
+			{
+				final int elapsedS = (int) ((System.currentTimeMillis() - _fxAt) / 1000);
+				final List<Fx> lost = stripped(_fx, now, elapsedS);
+				if (lost.size() >= STRIP_MIN)
+				{
+					int left = 0;
+					for (Fx f : now.values())
+					{
+						if (!f.negative())
+						{
+							left++;
+						}
+					}
+					final StringBuilder sb = new StringBuilder();
+					sb.append("STRIPPED ").append(lost.size()).append(" buff(s) at once");
+					sb.append(left == 0 ? " - ALL, nothing left" : ", " + left + " left").append(": ");
+					for (int i = 0; (i < lost.size()) && (i < STRIP_NAMES_MAX); i++)
+					{
+						sb.append(i > 0 ? ", " : "").append(lost.get(i).name());
+					}
+					if (lost.size() > STRIP_NAMES_MAX)
+					{
+						sb.append(" +").append(lost.size() - STRIP_NAMES_MAX).append(" more");
+					}
+					sb.append(" | near: ");
+					final List<Creature> near = new ArrayList<>(World.getVisibleObjectsInRange(me, Creature.class, STRIP_NEAR_RANGE, c -> (c != me) && !c.isDead() && (c.getLastSkillCast() != null)));
+					if (near.isEmpty())
+					{
+						sb.append("nobody casting");
+					}
+					else
+					{
+						near.sort((a, b) -> Double.compare(me.calculateDistance2D(a), me.calculateDistance2D(b)));
+						for (int i = 0; (i < near.size()) && (i < STRIP_NEAR_MAX); i++)
+						{
+							final Creature c = near.get(i);
+							final Skill cast = c.getLastSkillCast();
+							sb.append(i > 0 ? "; " : "").append(c.getName()).append(" Lv").append(c.getLevel()).append(" (").append(c.isMonster() ? "monster" : c.isPlayer() ? "player" : "npc").append(") last ").append(cast == null ? "?" : cast.getName() + "(" + cast.getId() + ")");
+						}
+					}
+					AiDebugLog.log(_bot.getName(), "EFFECT", sb.toString());
+				}
+				for (Fx f : newMobDebuffs(_fx, now))
+				{
+					AiDebugLog.log(_bot.getName(), "EFFECT", "DEBUFF " + f.name() + "(" + f.id() + ") Lv" + f.level() + " from " + f.from() + " for " + f.secondsLeft() + " s");
+				}
+			}
+			_fx = now;
+			_fxAt = System.currentTimeMillis();
+		}
+		catch (Exception e)
+		{
+			_fx = Map.of(); // The watch never breaks the bot tick.
+			_fxAt = 0;
+		}
 	}
 
 	/** The bot can take part in a bot-bot deal now (seller or buyer). */
