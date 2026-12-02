@@ -228,7 +228,9 @@ try {
   $null = Set-L2Rule 'game\config\Player.ini' 'MaximumSlotsForNoDwarf' '250'    # Core 17.11 (user): 250 bag slots for everyone
   $null = Set-L2Rule 'game\config\Player.ini' 'MaximumSlotsForDwarf' '250'
   $null = Set-L2Rule 'game\config\Custom\OfflineTrade.ini' 'OfflineDisconnectFinished' 'False' # Core 15.11e: a sold-out store never takes a client-less character (a bot) out of the world
-  $null = Set-L2Rule 'game\config\Player.ini' 'AltAllowAugmentTrade' 'True'     # Core 15.11e (user: augmented items on the Market, the augment shown in the lot)
+  # 02.12 (owner quiz, ADR-0014): retail like Mobius - augmented items neither drop on PK death nor trade / sell / go on the Market
+  # (one core flag for all four); was True since Core 15.11e. A user's own value is kept (Set-L2Rule, ADR-0011); a launcher setting later.
+  $null = Set-L2Rule 'game\config\Player.ini' 'AltAllowAugmentTrade' 'False' -Was 'True'
 
   # 5. Build
   Log "`n== 5. Ant build =="
