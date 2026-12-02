@@ -304,9 +304,21 @@
   20 мин вражды, тишина 30 мин, перемирие 60 мин), `AiConflict.free(уровень, грейд оружия)`, `superior`, числа квиза; без БД, KB и датапака — хватает классов модуля.
   Запуск: `javac -d <out> -cp <классы модуля>;L2J_Mobius\build\bin tools\conflict_test\ConflictTest.java`, `java -cp <out>;<то же> ...aibots.ConflictTest`. 30.11: ALL OK, 38.
 - Проверка скриптов установки без их запуска (01.12): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\SetupFilesTest.ps1` — функции `Read-L2Text`
-  (`setup\20_wizard.ps1`, чтение файла, в который пишут) и `Update-L2HostsFile` (`setup\03_client.ps1`, правка hosts байтами) берутся из скриптов разбором (функция должна
+  (`setup\00_wizard.ps1`, до 02.12 — `20_wizard`; чтение файла, в который пишут) и `Update-L2HostsFile` (`setup\03_client.ps1`, правка hosts байтами) берутся из скриптов разбором (функция должна
   объявлять параметры через `param()`) и гоняются на временных файлах; настоящий hosts не трогается. 01.12: ALL OK, 19. Вечер 01.12: + `Get-L2DbUrl`
-  (`setup\05_admin.ps1`, адрес базы только из строки `URL =`, как у шагов 02, 18 и мастера) на выдуманном тексте конфига — ALL OK, 24.
+  (`setup\05_admin.ps1`, адрес базы только из строки `URL =`, как у шагов 02, 18 и мастера) на выдуманном тексте конфига — ALL OK, 24. 02.12: + `Sync-L2BotSources`
+  (`setup\09_build_bots.ps1`, шаг 2 — зеркало папки модуля в дереве ядра: лишние `.java` удаляются, сбой копирования — остановка) на временных папках — ALL OK, 43.
+- Проверка обновления из git без его запуска (02.12, ADR-0010): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateTest.ps1` — шаг
+  `setup\23_update.ps1` + движок `23_update_tree.ps1` настоящими запусками на временных git-репо (bare «основной репо», `-RepoUrl`, `-SkipBuild`; запущенный сервер —
+  подменой `Get-CimInstance`, занятый jar — `FileShare.None`): ветка `main` / `stage` / `dev`, ZIP → git-копия, снимок и возврат, столкновения «файл ↔ папка», занятые
+  файлы, обрывы (`die` по строке лога), откат, замки 09 / 23, статическая проверка (нет `checkout` / `reset` / `-f` / `--hard`). Детерминированно: обёртка шага подменяет
+  `Start-Sleep` и `Add-Content` (действие по строке лога: `release`, `hold:`, `write:`, `die`), «как было» — хэш дерева. Нужен git. 02.12: ALL OK, 171.
+  `tools\setup_test\UpdateWizardTest.ps1` — функции мастера `setup\00_wizard.ps1` + `00_wizard_steps.ps1` (до 02.12 — один `20_wizard.ps1`) разбором, копии
+  `Invoke-L2Git` и функций замка, тексты ru = en, `.bat` блоком в скобках, ASCII шагов, совпадения имён через подключение точкой: ALL OK, 91.
+- Проверка защиты настроек пользователя без игры (02.12, ADR-0011): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\RulesKeepTest.ps1` — функции
+  `setup\10_rules_keep.ps1` на временных файлах и настоящий шаг 10 (с шагом 14) на временных проектах (образцы ini — ключи разбором AST шага): x5 оставлен, смена
+  значения проектом, первый запуск без памяти (свидетель — копия ядра), `life.ini`, `SkillDurationList`, правки оверлея / kb — копия в `user_edits`, правка ивентов
+  оставлена, откат 14, `-ResetRules`, значения `life.ini` = `AiLife.DEFAULT_CONFIG`. Цепочка 09 → 10 — настоящий 09 с подменой Ant (готовый zip с фиктивными jar). 02.12: ALL OK, 136.
 - Проверка шага 22 без игры (01.12): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\client_fire_test\ClientFireTest.ps1 [-FireDll <client>\system\Fire.dll]` —
   функции PE из `setup\22_client_fire_dll.ps1` разбором (параметры через `param()`), отказы, сквозной прогон шага на временной копии клиента (`-ClientDir`, `-LogFile`),
   загрузка `Fire.dll` в 32-битном PowerShell (`SysWOW64`, `LoadLibraryEx`: оригинал — 126, после шага — загружен). Настоящий клиент только читается; пропуск 32-битной
@@ -320,6 +332,9 @@
 - Проверка ячеек сумки без игры (Core 01.12c): харнесс `tools\bag_test\BagRoomTest.java` (пакет модуля) — `AiBag.newSlots / roomFor / roomToTake / mustUnload / unloadNow /
   mayHold / unloadTo` на числах (стак в сумке, новый стак, нестакаемое; 199 / 250 / 300 из 250; склад полон / нет; трата в походе); без БД, KB и датапака, запуск как у
   `ConflictTest`. 01.12: ALL OK, 70. Ядро роняет новый стак под ноги при стаках > лимита (`Player#addItem`, `AutoLootSlotLimit = True`) — ARCHITECTURE 18zv «Core 01.12c».
+- Проверка замера эффектов без игры (Core 02.12): харнесс `tools\effect_watch_test\EffectWatchTest.java` (пакет модуля) — чистые `AiBuffs.stripped` /
+  `newMobDebuffs` на снимках `AiBuffs.Fx` (истёк сам / снят / тоггл / замена тем же слотом / дебаф моба и игрока); без БД, KB и датапака, запуск как у `ConflictTest`.
+  02.12: ALL OK, 28.
 - Проверка обменов на Рынке с настоящей БД (Core 16.11d): харнесс `Core1611dTest` в пакете модуля. MariaDB как в Core 15.11e (порт 3307, `--skip-grant-tables`, база `l2test`); `git archive` по
   частичным пакам падает (нет объектов чужих хроник) — нужные поддеревья (`dist/db_installer/sql/game`, `dist/game/config`, `dist/game/data/stats`, `data/xsd`, `data/*.xml`) достаются
   `git ls-tree -r HEAD <путь>` + `git cat-file blob`; в `config/Database.ini` URL на 127.0.0.1:3307/l2test; KB — `data/aibots/kb`; запуск из `dist/game`. Персонажи — `Player.create` +

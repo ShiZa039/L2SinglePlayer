@@ -30,13 +30,25 @@ L2_Bot_Build/
 │   ├── STATUS.md                 прогресс, задачи, проверенные API, решения (меняется каждую сессию)
 │   └── market_mockup.html        Core 15.11f: кликабельный макет нового Рынка (Alt+B); в игре сделан по нему в Core 15.11g
 ├── setup/                        скрипты установки NN_*.bat/.ps1 (запускает пользователь) + logs/
+│   ├── 00_wizard.bat / .ps1      мастер установки (окно WinForms, ru / en; до 02.12 — 20_wizard); тексты — 00_wizard_text.json
+│   ├── 00_wizard_steps.ps1       состояние ПК и шаги мастера (подключается точкой; ADR-0004, ADR-0009)
+│   ├── 10_rules_keep.ps1         память шагов 09 / 10 (подключается точкой; ADR-0011): что проект записал в конфиги и какие файлы поставил на сервер;
+│   │                             значения и файлы, изменённые пользователем, не затираются (оверлей / kb — копия перед заменой)
+│   ├── 23_update.ps1 / .bat / _undo.bat   обновление из основного репо (main / stage / dev) и откат (ADR-0009); движок — 23_update_tree.ps1
+│   ├── 23_update_tree.ps1        движок шага 23 (подключается точкой, сам не запускается; ADR-0010): план по временному индексу git, снимок в backup\,
+│   │                             постановка дерева переносами (git рабочую папку не пишет), сверка, журнал операции
+│   ├── 23_update_restore.ps1     возврат снимка шага 23 (подключается точкой; ADR-0010 §9): по манифесту и tx.txt, по частям, указатель незаконченной операции
+│   └── logs/                     логи шагов; 23_update_before.txt (точка отката), 23_update_pending.txt (незаконченная операция),
+│                                 23_update.lock и 09_build_bots.lock (замки шагов 23 и 09)
+├── backup/                       update_<время>\ и undo_<время>\ шага 23: tx.txt, manifest.txt, files\, aside\, aibots_data\ (не в git; чистит пользователь)
 ├── tools/                        переносные JDK 27 и Ant (не в git, не трогаем руками)
 ├── L2J_Mobius/                   sparse-клон Mobius: ТОЛЬКО L2J_Mobius_CT_0_Interlude/
 │   ├── L2J_Mobius_CT_0_Interlude/
 │   │   ├── java/org/l2jmobius/gameserver/aibots/   КОПИЯ нашего модуля (кладёт setup\09 из src\aibots\, руками не править)
 │   │   └── dist/game/data/aibots/                  НАШИ ДАННЫЕ (3 json + memory/, раздел 5)
 │   └── build/                    результат сборки (zip)
-├── server/                       рабочий сервер, распакованный из zip (конфиги с паролем БД — не открывать)
+├── server/                       рабочий сервер, распакованный из zip (конфиги с паролем БД — не открывать); setup_state\rules_written.txt — память шагов
+│                                 09 / 10 (ADR-0011), backup\user_edits_<время>\ — копии изменённых пользователем файлов перед заменой
 ├── run/                          login.bat, game.bat
 ├── src/aibots/                   НАШ МОДУЛЬ — исходники (пакет org.l2jmobius.gameserver.aibots, раздел 4); правим только здесь
 ├── src/datapack/                 НАШИ ПРАВКИ DATAPACK (раздел 11): копируются поверх server\game\data шагом setup\10 (оригиналы → server\game\data_backup_l2bot)
