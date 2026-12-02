@@ -122,6 +122,7 @@ try {
   Log "`nSETUP 08 FINISHED"
 } catch {
   Log "`nSETUP 08 FAILED: $($_.Exception.Message)"
+  exit 1
 } finally {
   if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force; Log "Test server stopped." }
 }

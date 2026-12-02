@@ -344,5 +344,8 @@ try {
   Log "`nSETUP 09 FINISHED - start the server (start_server.bat); log must contain 'AiBotManager: initialized'."
 } catch {
   Log "`nSETUP 09 FAILED: $($_.Exception.Message)"
+  # 02.12 (quiz): a failed step exits with code 1 (step 23 and the .bat read it); the lock is let go first.
+  $StepLock.Dispose()
+  exit 1
 }
 $StepLock.Dispose()

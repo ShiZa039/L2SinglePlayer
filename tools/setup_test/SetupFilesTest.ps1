@@ -4,6 +4,13 @@
 #   Get-L2DbUrl        (setup\05_admin.ps1)  - host, port and database of the URL line of Database.ini (made-up text, no real file);
 #   Sync-L2BotSources  (setup\09_build_bots.ps1) - mirrors the bot sources into the Mobius tree: copies them, removes a stale .java,
 #                      keeps other files, an empty src removes nothing (temporary folders, not the real tree).
+# 02.12 (installer fixes, package I1 - an honest end of a step):
+#   parsed - every catch of setup\NN*.ps1 that writes FAILED ends with exit 1 (or sets a flag the script ends with "if ($flag) { exit 1 }");
+#            steps 14 / 15 have the four end lines (FINISHED, FAILED, UNDO FINISHED, UNDO FAILED), step 16 two; step 01 checks the Ant
+#            exit code and the build zip; every .bat that starts a numbered step says FAILED by "if errorlevel 1" (FINISHED only in its
+#            else, no ( ) and no %~dp0 in an echo inside a block);
+#   run    - copies of step 06 (no geodata_src, only .l2d, only L2OFF, one .l2j) and step 12 (a stand-in kb\tools\l2db_import.py that
+#            exits 1 / 0; skipped without Python 3) in temporary project folders: the exit code and the last end line of the log.
 # The functions are taken from the scripts as they are (parsed, the body turned into a script block) - the steps are not started,
 # the real hosts file and the Mobius tree are not touched. Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\SetupFilesTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -31,6 +38,64 @@ function Same($left, $right) {
   if ($left.Length -ne $right.Length) { return $false }
   for ($i = 0; $i -lt $left.Length; $i++) { if ($left[$i] -ne $right[$i]) { return $false } }
   return $true
+}
+# The parsed tree of a script file (a script that does not parse stops the harness).
+function Get-Tree($scriptFile) {
+  $errs = $null; $tokens = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptFile, [ref]$tokens, [ref]$errs)
+  if ($errs.Count -gt 0) { throw "$scriptFile does not parse: $($errs[0].Message)" }
+  return $ast
+}
+# A catch ends the process with code 1: its last statement is exit 1, or (steps 22, 23 dispose a lock first) it sets a flag to $true
+# and the script ends with if ($flag) { exit 1 } after it.
+function Test-ExitOne($catchNode, $tree) {
+  $last = @($catchNode.Body.Statements) | Select-Object -Last 1
+  if (($last -is [System.Management.Automation.Language.ExitStatementAst]) -and $last.Pipeline -and ($last.Pipeline.Extent.Text -eq '1')) { return $true }
+  foreach ($assign in @($catchNode.Body.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($_.Right.Extent.Text -eq '$true') })) {
+    $flagName = '$' + $assign.Left.VariablePath.UserPath
+    $tail = @($tree.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ($_.Extent.StartOffset -gt $catchNode.Extent.EndOffset) -and ($_.Clauses.Count -eq 1) -and ($_.Clauses[0].Item1.Extent.Text -eq $flagName) -and ($_.Clauses[0].Item2.Extent.Text -match '^\{\s*exit 1\s*\}$') })
+    if ($tail.Count -gt 0) { return $true }
+  }
+  return $false
+}
+# The ( ... ) block of every line of a .bat: '' outside, 'errorlevel' inside "if errorlevel 1 (", 'else-errorlevel' in its ") else (",
+# 'other' / 'else-other' in any other block. A line that opens or closes a block gets the block around it.
+function Get-BatBlocks($batRows) {
+  $stack = New-Object 'System.Collections.Generic.List[string]'
+  $kinds = New-Object 'System.Collections.Generic.List[string]'
+  foreach ($batRow in $batRows) {
+    $line = $batRow.Trim()
+    $current = if ($stack.Count -gt 0) { $stack[$stack.Count - 1] } else { '' }
+    $kinds.Add($current)
+    if ($line -match '^\)\s*else\s*\($') {
+      if ($stack.Count -gt 0) { $stack.RemoveAt($stack.Count - 1) }
+      $stack.Add('else-' + $(if ($current) { $current } else { 'other' }))
+    } elseif ($line -match '^\)') {
+      if ($stack.Count -gt 0) { $stack.RemoveAt($stack.Count - 1) }
+    } elseif (($line -notmatch '^(?i)echo[ .]') -and ($line -match '\($')) {
+      $stack.Add($(if ($line -match '^(?i)if errorlevel 1 \($') { 'errorlevel' } else { 'other' }))
+    }
+  }
+  return ,$kinds.ToArray()
+}
+# A copy of a step in <projectRoot>\setup (the step finds its project from $PSScriptRoot), with setup\logs as the .bat makes it.
+function New-StepCopy($projectRoot, $stepFileName) {
+  New-Item -ItemType Directory -Force -Path (Join-Path $projectRoot 'setup\logs') | Out-Null
+  $copyPath = Join-Path $projectRoot "setup\$stepFileName"
+  Copy-Item -LiteralPath (Join-Path $Root "setup\$stepFileName") -Destination $copyPath -Force
+  return $copyPath
+}
+# Runs a step copy the way its .bat does; the exit code, the last end line of its log (as the wizard reads it) and the log text.
+function Invoke-StepCopy($stepPath, $stepLog) {
+  $keepPref = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $stepPath 2>&1 | Out-String
+  $stepCode = $LASTEXITCODE
+  $ErrorActionPreference = $keepPref
+  $logText = if (Test-Path -LiteralPath $stepLog) { [IO.File]::ReadAllText($stepLog) } else { '' }
+  $ends = [regex]::Matches($logText, 'SETUP \d+\w*(?: UNDO)? (?:FINISHED|FAILED)[^\r\n]*')
+  $lastEnd = if ($ends.Count -gt 0) { $ends[$ends.Count - 1].Value } else { '' }
+  return @{ Code = $stepCode; End = $lastEnd; Text = $logText }
 }
 
 try {
@@ -198,6 +263,153 @@ try {
   try { & $sync $syncSrc $lockDst } catch { $message = "$($_.Exception.Message)" } finally { $held.Dispose() }
   Check 'a failed copy: the error Cannot copy AiBot.java' ($message -like 'Cannot copy AiBot.java to *')
   Check 'a failed copy: no copy line for AiBot.java in the log' (-not ($script:LogLines | Where-Object { $_ -like '  AiBot.java (*' }))
+
+  "== The end of a step: exit code 1 with FAILED (parsed)"
+  $setupDir = Join-Path $Root 'setup'
+  $stepScripts = @(Get-ChildItem -LiteralPath $setupDir -Filter '*.ps1' -File | Where-Object { $_.Name -match '^\d' } | Sort-Object Name)
+  $catchCount = 0
+  $catchBad = @()
+  foreach ($stepScript in $stepScripts) {
+    $tree = Get-Tree $stepScript.FullName
+    foreach ($catchNode in @($tree.FindAll({ param($node) $node -is [System.Management.Automation.Language.CatchClauseAst] }, $true))) {
+      if (-not $catchNode.Body.Extent.Text.Contains('FAILED')) { continue }
+      $catchCount++
+      if (-not (Test-ExitOne $catchNode $tree)) { $catchBad += "$($stepScript.Name):$($catchNode.Extent.StartLineNumber)" }
+    }
+  }
+  Check "every catch that writes FAILED ends with exit 1 ($catchCount catch blocks in $($stepScripts.Count) scripts$(if ($catchBad) { '; without: ' + ($catchBad -join ', ') }))" (($catchCount -gt 0) -and ($catchBad.Count -eq 0))
+  # The other way round (review 02.12): a catch that ends the step with code 1 writes the end line too - the code and the log agree.
+  $exitCount = 0
+  $exitBad = @()
+  foreach ($stepScript in $stepScripts) {
+    $tree = Get-Tree $stepScript.FullName
+    foreach ($catchNode in @($tree.FindAll({ param($node) $node -is [System.Management.Automation.Language.CatchClauseAst] }, $true))) {
+      if (-not (Test-ExitOne $catchNode $tree)) { continue }
+      $exitCount++
+      $bodyText = $catchNode.Body.Extent.Text
+      $okLine = $bodyText -match 'SETUP \d+\w*(?: UNDO)? FAILED'
+      # Step 23 writes "$Tag FAILED: ..." - the variable counts only when the script sets it to a 'SETUP NN ...' text.
+      if ((-not $okLine) -and ($bodyText -match '\$(\w+) FAILED')) {
+        $tagName = $Matches[1]
+        $okLine = ([IO.File]::ReadAllText($stepScript.FullName) -match ('\$' + $tagName + "\s*=.*'SETUP \d+"))
+      }
+      if (-not $okLine) { $exitBad += "$($stepScript.Name):$($catchNode.Extent.StartLineNumber)" }
+    }
+  }
+  Check "every catch that exits with code 1 writes SETUP NN FAILED ($exitCount catch blocks$(if ($exitBad) { '; without: ' + ($exitBad -join ', ') }))" (($exitCount -gt 0) -and ($exitBad.Count -eq 0))
+
+  foreach ($stepNo in '14', '15') {
+    $stepText = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $setupDir -Filter "${stepNo}_*.ps1" -File | Select-Object -First 1).FullName)
+    $missing = @("SETUP $stepNo FINISHED", "SETUP $stepNo FAILED: ", "SETUP $stepNo UNDO FINISHED", "SETUP $stepNo UNDO FAILED: " | Where-Object { -not $stepText.Contains($_) })
+    Check "step ${stepNo}: the four end lines FINISHED / FAILED / UNDO FINISHED / UNDO FAILED$(if ($missing) { '; missing: ' + ($missing -join ', ') })" ($missing.Count -eq 0)
+  }
+  $text14 = [IO.File]::ReadAllText((Join-Path $setupDir '14_craftlab_rates.ps1'))
+  Check 'step 14: the old line "Done. Start the server" is kept (RulesKeepTest reads it)' ($text14.Contains('"Done. Start the server'))
+  $text16 = [IO.File]::ReadAllText((Join-Path $setupDir '16_rates.ps1'))
+  Check 'step 16: the end lines SETUP 16 FINISHED / SETUP 16 FAILED: (no undo)' ($text16.Contains('SETUP 16 FINISHED') -and $text16.Contains('SETUP 16 FAILED: ') -and (-not $text16.Contains('SETUP 16 UNDO')))
+
+  $tree01 = Get-Tree (Join-Path $setupDir '01_setup.ps1')
+  $antCall = $tree01.Find({ param($node) ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ($node.Value -eq 'ant -f build.xml') }, $true)
+  $finished01 = $tree01.Find({ param($node) (($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -or ($node -is [System.Management.Automation.Language.ExpandableStringExpressionAst])) -and $node.Value.Contains('SETUP 01 FINISHED') }, $true)
+  $ifs01 = @($tree01.FindAll({ param($node) $node -is [System.Management.Automation.Language.IfStatementAst] }, $true) | Where-Object { $antCall -and $finished01 -and ($_.Extent.StartOffset -gt $antCall.Extent.EndOffset) -and ($_.Extent.EndOffset -lt $finished01.Extent.StartOffset) })
+  $rcCheck = @($ifs01 | Where-Object { ($_.Clauses[0].Item1.Extent.Text -eq '$rc -ne 0') -and $_.Clauses[0].Item2.Find({ param($node) $node -is [System.Management.Automation.Language.ThrowStatementAst] }, $true) })
+  $zipCheck = @($ifs01 | Where-Object { ($_.Clauses[0].Item1.Extent.Text -match 'Test-Path') -and $_.Clauses[0].Item2.Find({ param($node) $node -is [System.Management.Automation.Language.ThrowStatementAst] }, $true) })
+  $zipName = $tree01.Find({ param($node) ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ($node.Value -eq 'build\L2J_Mobius_CT_0_Interlude.zip') -and $antCall -and ($node.Extent.StartOffset -gt $antCall.Extent.EndOffset) }, $true)
+  Check 'step 01: after "ant -f build.xml" and before FINISHED - if ($rc -ne 0) { throw }' ($rcCheck.Count -eq 1)
+  Check 'step 01: after the build - build\L2J_Mobius_CT_0_Interlude.zip is there (Test-Path, else throw), as in step 09' (($zipCheck.Count -eq 1) -and [bool]$zipName)
+
+  "== The .bat files of the steps: FAILED by the exit code (parsed)"
+  $batCount = 0
+  foreach ($batFile in @(Get-ChildItem -LiteralPath $setupDir -Filter '*.bat' -File | Sort-Object Name)) {
+    $raw = [IO.File]::ReadAllText($batFile.FullName)
+    $rows = @($raw -split "`r`n")
+    $calls = @(for ($i = 0; $i -lt $rows.Count; $i++) { if ($rows[$i] -match '^\s*powershell .*-File "%~dp0((\d\d)[a-z]?_[A-Za-z0-9_]+)\.ps1"') { if ($Matches[2] -ne '00') { @{ Row = $i; Step = $Matches[1] } } } })
+    if ($calls.Count -eq 0) { continue }
+    $batCount++
+    $batName = $batFile.Name
+    Check "${batName}: ASCII only, CRLF line ends only" ((-not ([IO.File]::ReadAllBytes($batFile.FullName) | Where-Object { $_ -gt 127 } | Select-Object -First 1)) -and (($raw -replace "`r`n", '') -notmatch "[`r`n]"))
+    $blocks = Get-BatBlocks $rows
+    foreach ($call in $calls) {
+      $stepPs1 = Join-Path $setupDir "$($call.Step).ps1"
+      $logName = $null
+      $logMatch = [regex]::Match([IO.File]::ReadAllText($stepPs1), "\`$LogFile\s*=\s*Join-Path \`$PSScriptRoot 'logs\\([^']+)'")
+      if ($logMatch.Success) { $logName = $logMatch.Groups[1].Value }
+      elseif ($rows[$call.Row] -match '> "logs\\([^"]+)"') { $logName = $Matches[1] }
+      $next = $call.Row + 1
+      while (($next -lt $rows.Count) -and ($rows[$next].Trim() -eq '')) { $next++ }
+      Check "${batName}: right after $($call.Step).ps1 - if errorlevel 1 (" (($next -lt $rows.Count) -and ($rows[$next].Trim() -eq 'if errorlevel 1 ('))
+      $failRows = @(for ($i = $call.Row + 1; $i -lt $rows.Count; $i++) { if (($rows[$i] -match '^\s*echo .*FAILED') -and ($blocks[$i] -eq 'errorlevel')) { $rows[$i].Trim() } })
+      $failWhere = if ($logName) { "setup\logs\$logName" } else { 'above in this window' }
+      Check "${batName}: FAILED inside if errorlevel 1, the reason - $failWhere" (($failRows.Count -ge 1) -and (@($failRows | Where-Object { $_.Contains($failWhere) }).Count -ge 1))
+      $loose = @(for ($i = $call.Row + 1; $i -lt $rows.Count; $i++) { if (($rows[$i] -match '^\s*echo .*FINISHED') -and ($blocks[$i] -ne 'else-errorlevel')) { $i + 1 } })
+      $okRows = @(for ($i = $call.Row + 1; $i -lt $rows.Count; $i++) { if (($rows[$i] -match '^\s*echo .*FINISHED') -and ($blocks[$i] -eq 'else-errorlevel')) { $i } })
+      Check "${batName}: FINISHED only in the else of if errorlevel 1, never unconditionally$(if ($loose) { '; line ' + ($loose -join ', ') })" (($loose.Count -eq 0) -and ($okRows.Count -ge 1))
+    }
+    $parenEcho = @(for ($i = 0; $i -lt $rows.Count; $i++) { if (($blocks[$i] -ne '') -and ($rows[$i] -match '^\s*echo[ .](.*)$') -and ($Matches[1] -match '[()]|%~dp0')) { $i + 1 } })
+    Check "${batName}: no ( ) and no %~dp0 in echo inside a ( ... ) block$(if ($parenEcho) { '; line ' + ($parenEcho -join ', ') })" ($parenEcho.Count -eq 0)
+  }
+  Check "the .bat files that start a step: $batCount (00_wizard.bat and 00_check.bat start no numbered step)" ($batCount -gt 0)
+
+  "== Step 06 on a temporary project (a copy of the step)"
+  $geoRoot = Join-Path $Work 'geo'
+  $geoStep = New-StepCopy $geoRoot '06_geodata.ps1'
+  $geoSrc = Join-Path $geoRoot 'geodata_src'
+  $run = Invoke-StepCopy $geoStep (Join-Path $geoRoot 'setup\logs\06_geodata.log')
+  Check "06, no geodata_src: exit code 1, SETUP 06 FAILED (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 06 FAILED: *'))
+  [IO.File]::WriteAllBytes((Join-Path $geoSrc '20_20.l2d'), [byte[]](1, 2, 3))
+  $run = Invoke-StepCopy $geoStep (Join-Path $geoRoot 'setup\logs\06_geodata.log')
+  Check "06, only .l2d: exit code 1, SETUP 06 FAILED, the reason names 06b (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 06 FAILED: *') -and $run.End.Contains('06b_convert_l2d.bat'))
+  Remove-Item -LiteralPath (Join-Path $geoSrc '20_20.l2d') -Force
+  [IO.File]::WriteAllBytes((Join-Path $geoSrc '20_20_conv.dat'), [byte[]](1, 2, 3))
+  $run = Invoke-StepCopy $geoStep (Join-Path $geoRoot 'setup\logs\06_geodata.log')
+  Check "06, only L2OFF _conv.dat: exit code 1, SETUP 06 FAILED, no 06b advice (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 06 FAILED: *') -and (-not $run.End.Contains('06b')))
+  Check '06: the old text "a converter will be prepared" is gone' (-not $run.Text.Contains('converter will be prepared'))
+  [IO.File]::WriteAllBytes((Join-Path $geoSrc '20_20.l2j'), [byte[]](7, 8, 9))
+  $run = Invoke-StepCopy $geoStep (Join-Path $geoRoot 'setup\logs\06_geodata.log')
+  $geoDst = Join-Path $geoRoot 'server\game\data\geodata\20_20.l2j'
+  Check "06, one .l2j in the region range: exit code 0, SETUP 06 FINISHED, the file copied (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 06 FINISHED*') -and (Test-Path -LiteralPath $geoDst) -and (Same ([IO.File]::ReadAllBytes($geoDst)) ([byte[]](7, 8, 9))))
+
+  "== Step 12 on a temporary project (a copy of the step, a stand-in l2db_import.py)"
+  $pyFound = $null
+  foreach ($pyTry in @('py -3', 'python', (Join-Path $env:USERPROFILE '.venv\Scripts\python.exe'))) {
+    $pyExe = $pyTry.Split(' ')[0]
+    if ((Get-Command $pyExe -ErrorAction SilentlyContinue) -or (Test-Path $pyExe)) {
+      $pyVer = & cmd /c "$pyTry --version 2>&1"
+      if ($pyVer -match 'Python 3') { $pyFound = $pyTry; break }
+    }
+  }
+  if (-not $pyFound) {
+    "  SKIPPED (no Python 3) - step 12 is not checked on a temporary project"
+  } else {
+    $dbRoot = Join-Path $Work 'l2db'
+    $dbStep = New-StepCopy $dbRoot '12_l2db_import.ps1'
+    $dbTools = Join-Path $dbRoot 'kb\tools'
+    $dbServerKb = Join-Path $dbRoot 'server\game\data\aibots\kb'
+    New-Item -ItemType Directory -Force -Path $dbTools, $dbServerKb | Out-Null
+    foreach ($pyCase in @(@{ Code = 1; Want = 'FAILED' }, @{ Code = 0; Want = 'FINISHED' })) {
+      $stand = "import argparse, os, sys`nap = argparse.ArgumentParser()`nap.add_argument('--kb')`nap.add_argument('--delay')`nargs = ap.parse_args()`nwith open(os.path.join(args.kb, 'l2db_quests.json'), 'w') as out:`n    out.write('{""exit"": $($pyCase.Code)}')`nprint('stand-in: exit $($pyCase.Code)')`nsys.exit($($pyCase.Code))`n"
+      [IO.File]::WriteAllText((Join-Path $dbTools 'l2db_import.py'), $stand, $ascii)
+      Remove-Item -LiteralPath (Join-Path $dbServerKb 'l2db_quests.json') -Force -ErrorAction SilentlyContinue
+      $run = Invoke-StepCopy $dbStep (Join-Path $dbRoot 'setup\logs\12_l2db_import.log')
+      $copiedJson = Join-Path $dbServerKb 'l2db_quests.json'
+      $jsonOk = (Test-Path -LiteralPath $copiedJson) -and ([IO.File]::ReadAllText($copiedJson) -eq ('{"exit": ' + $pyCase.Code + '}'))
+      if ($pyCase.Code -eq 1) {
+        Check "12, the import exits 1: exit code 1, SETUP 12 FAILED ... run this step again, the json copied anyway (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 12 FAILED: *') -and $run.End.Contains('run this step again') -and $jsonOk)
+      } else {
+        Check "12, the import exits 0: exit code 0, SETUP 12 FINISHED, the json copied (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 12 FINISHED*') -and $jsonOk)
+      }
+    }
+    # Review 02.12: the import breaks before writing - the json of an earlier run stays in kb\ and must not go to the server.
+    $oldJson = Join-Path $dbRoot 'kb\l2db_quests.json'
+    [IO.File]::WriteAllText($oldJson, '{"old": 1}', $ascii)
+    (Get-Item -LiteralPath $oldJson).LastWriteTime = (Get-Date).AddHours(-1)
+    $broken = "import sys`nprint('stand-in: broke before writing')`nsys.exit(2)`n"
+    [IO.File]::WriteAllText((Join-Path $dbTools 'l2db_import.py'), $broken, $ascii)
+    Remove-Item -LiteralPath (Join-Path $dbServerKb 'l2db_quests.json') -Force -ErrorAction SilentlyContinue
+    $run = Invoke-StepCopy $dbStep (Join-Path $dbRoot 'setup\logs\12_l2db_import.log')
+    $oldCopied = Test-Path -LiteralPath (Join-Path $dbServerKb 'l2db_quests.json')
+    Check "12, the import breaks before writing: exit code 1, SETUP 12 FAILED with the code, the old json not copied (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 12 FAILED: *code 2*') -and (-not $oldCopied))
+  }
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }

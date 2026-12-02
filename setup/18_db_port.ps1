@@ -87,4 +87,5 @@ try {
   Log "`nSETUP 18 FINISHED - start the server (start_server.bat); the Game server log must not contain 'Problem initializing connection pool'."
 } catch {
   Log "`nSETUP 18 FAILED: $($_.Exception.Message)"
+  exit 1
 }

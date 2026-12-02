@@ -96,15 +96,23 @@ $C6Path = Join-Path $Repo $C6
 "Build files in ${C6Path}:"
 Get-ChildItem $C6Path -Filter 'build*.xml' | Select-Object -ExpandProperty Name
 Push-Location $C6Path
+$buildStart = (Get-Date).AddSeconds(-1)
 $out = Run 'ant -f build.xml'
 $out | Select-Object -Last 60
 "ant exit code: $rc"
 Pop-Location
 "Build output:"
 Get-ChildItem $C6Path -Recurse -Include *.zip -ErrorAction SilentlyContinue | Select-Object FullName, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize | Out-String
+# 02.12 (quiz): a failed Ant build is a failed step - the same checks as step 09 (exit code, then the build zip it deploys from).
+if ($rc -ne 0) { throw "Ant build failed ($rc)" }
+$zipPath = Join-Path $Repo 'build\L2J_Mobius_CT_0_Interlude.zip'
+if (-not (Test-Path -LiteralPath $zipPath)) { throw "Ant build gave no $zipPath" }
+# Review 02.12: step 01 does not delete an old zip first (step 09 does) - the zip must be written by this build.
+if ((Get-Item -LiteralPath $zipPath).LastWriteTime -lt $buildStart) { throw "Ant build did not write $zipPath - the one there is from an earlier build" }
 
 "`nSETUP 01 FINISHED"
 } catch {
   "`nSETUP 01 FAILED: $($_.Exception.Message)"
   $_.ScriptStackTrace
+  exit 1
 }

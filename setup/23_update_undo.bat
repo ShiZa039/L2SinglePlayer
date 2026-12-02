@@ -7,8 +7,13 @@ echo Close the Login and Game server windows first. The bots' data copy is not p
 rem The undo replaces this .bat too, and cmd reads a .bat as it goes: everything from here to the end is one block.
 (
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp023_update.ps1" -Undo
-echo.
-echo ==== FINISHED. Tell Claude "gotovo". ====
+if errorlevel 1 (
+  echo.
+  echo ==== FAILED - the reason is at the end of setup\logs\23_update.log ====
+) else (
+  echo.
+  echo ==== FINISHED. Tell Claude "gotovo". ====
+)
 pause
 exit /b
 )

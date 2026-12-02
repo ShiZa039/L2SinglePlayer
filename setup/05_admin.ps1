@@ -75,6 +75,7 @@ try {
   Log "`nSETUP 05 FINISHED - log in with '$name' and type //admin in chat."
 } catch {
   Log "`nSETUP 05 FAILED: $($_.Exception.Message)"
+  exit 1
 } finally {
   foreach ($f in $tmp) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
 }

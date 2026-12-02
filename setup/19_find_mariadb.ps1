@@ -121,5 +121,6 @@ if ($MyInvocation.InvocationName -ne '.') {
     Log "`nSETUP 19 FINISHED"
   } catch {
     Log "`nSETUP 19 FAILED: $($_.Exception.Message)"
+    exit 1
   }
 }
