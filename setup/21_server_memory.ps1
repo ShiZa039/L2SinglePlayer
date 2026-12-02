@@ -50,4 +50,5 @@ try {
   Log "`nSETUP 21 FINISHED - start the server (start_server.bat)."
 } catch {
   Log "`nSETUP 21 FAILED: $($_.Exception.Message)"
+  exit 1
 }

@@ -194,6 +194,7 @@ pause
   Log "`nSETUP 02 FINISHED"
 } catch {
   Log "`nSETUP 02 FAILED: $($_.Exception.Message)"
+  exit 1
 } finally {
   foreach ($f in $tmpFiles) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
 }

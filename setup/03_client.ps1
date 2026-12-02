@@ -92,4 +92,5 @@ try {
   Log "`nSETUP 03 FAILED: $($_.Exception.Message)"
   Log "If it says UnauthorizedAccessException or IOException while 'Running as administrator: True': an antivirus or Windows Security protects the hosts file, or another program holds it. Run the step once more; if it fails again - allow changes to the hosts file in the antivirus, or add by hand (Notepad as administrator, $Hosts) the lines:"
   foreach ($hostName in $Names) { Log "  127.0.0.1 $hostName $Marker" }
+  exit 1
 }

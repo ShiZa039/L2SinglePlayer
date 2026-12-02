@@ -76,10 +76,10 @@ try {
     }
     if ($changes.Count -gt 0) { $plan += ,@($g.File, $changes) }
   }
-  if ($plan.Count -eq 0) { Log 'Ничего не изменено.'; return }
+  if ($plan.Count -eq 0) { Log 'Ничего не изменено.'; Log "`nSETUP 16 FINISHED - nothing changed."; return }
   Write-Host ''
   foreach ($p in $plan) { foreach ($c in $p[1]) { Write-Host ("  {0}: {1} -> {2}" -f $c[1], $c[2], $c[3]) } }
-  if ((Read-Host 'Записать? (y/n)') -notmatch '^[yYдД]') { Log 'Отменено.'; return }
+  if ((Read-Host 'Записать? (y/n)') -notmatch '^[yYдД]') { Log 'Отменено.'; Log "`nSETUP 16 FINISHED - cancelled, nothing written."; return }
   New-Item -ItemType Directory -Force -Path $BakDir | Out-Null
   $t = Get-Date -Format 'yyyyMMdd_HHmmss'
   foreach ($p in $plan) {
@@ -94,5 +94,11 @@ try {
     }
   }
   Log 'Готово. Сервер и лаборатория - после перезапуска сервера; цены - //aibot reload.'
+  Log "`nSETUP 16 FINISHED - restart the server for the rates; prices: //aibot reload."
 }
-catch { Log "ERROR: $($_.Exception.Message)"; exit 1 }
+catch {
+  Log "ERROR: $($_.Exception.Message)"
+  # 02.12 (quiz): the end line the wizard reads, after the old ERROR line.
+  Log "`nSETUP 16 FAILED: $($_.Exception.Message)"
+  exit 1
+}

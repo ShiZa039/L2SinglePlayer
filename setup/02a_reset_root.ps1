@@ -109,6 +109,7 @@ FLUSH PRIVILEGES;
 } catch {
   Log "`nSETUP 02a FAILED: $($_.Exception.Message)"
   if ($proc -and -not $proc.HasExited) { $proc.Kill() }
+  exit 1
 } finally {
   foreach ($f in $tmp) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
   # 6. Always bring the normal service back
