@@ -23,10 +23,8 @@ import java.util.logging.Logger;
 
 import org.l2jmobius.commons.util.Rnd;
 import org.l2jmobius.gameserver.config.FeatureConfig;
-import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
-import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
 import org.l2jmobius.gameserver.mechanics.sevensigns.SevenSigns;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
@@ -35,7 +33,7 @@ import org.l2jmobius.gameserver.entity.zone.ZoneId;
  * A town job: one or more NPCs in a row - walk to it, talk to it (the window opens like a player's), act (the priest's own button or the
  * same core call its button makes); a road (an errand to a far town's gatekeeper) can come first. One job at a time, at most every
  * {@value #JOB_GAP_MS} ms, only in a town with priests, out of a fight, when the bot has nothing else to do in town (AiGoals, before
- * the hunt). The dungeon outing ends in {@link #outingTick}.
+ * the hunt). The dungeon outings (the roll of step 4, the buffs, the hunt inside, the end) - {@link AiSignsDungeon}.
  */
 final class AiSigns
 {
@@ -58,15 +56,9 @@ final class AiSigns
 	static final Set<Integer> DUSK_PRIESTS = Set.of(31085, 31086, 31087, 31088, 31089, 31090, 31091, 31169, 31693, 31695, 31998);
 	/** A priest / guide this close counts as "in this town". */
 	static final int TOWN_RANGE = 4000;
-	private static final long JOB_GAP_MS = 15 * 60_000L;
+	static final long JOB_GAP_MS = 15 * 60_000L;
 	private static final long JOB_TIMEOUT_MS = 5 * 60_000L;
 	private static final long ROAD_TIMEOUT_MS = 15 * 60_000L;
-	/** User 19.11: "one of their spots" - one roll a town visit, 1 in 3, at most every this long. */
-	private static final long OUTING_GAP_MS = 40 * 60_000L;
-	private static final long OUTING_MIN_MS = 40 * 60_000L;
-	private static final long OUTING_MAX_MS = 80 * 60_000L;
-	/** Farther than this from the dungeon's entrance spot - the bot is out (SoE for supplies, a death, the change of the period). */
-	private static final int OUT_OF_DUNGEON = 15_000;
 	/** Stones worth less (points) are not carried to the priest. */
 	private static final int MIN_CONTRIBUTION = 30;
 	private static final int TALK_DISTANCE = 180;
@@ -156,11 +148,8 @@ final class AiSigns
 	{
 		volatile Job job;
 		long nextJob;
-		long nextOuting;
 		int contribCycle = -1;
 		long contribAt;
-		AiSignsRules.Dungeon outing;
-		long outingEndLogged;
 	}
 
 	private static final Map<String, State> STATES = new ConcurrentHashMap<>();
@@ -266,14 +255,17 @@ final class AiSigns
 	/** @return {@code true} while a town job drives the bot */
 	static boolean tick(AiBot bot, Player me)
 	{
-		if ((me == null) || me.isDead() || me.isTeleporting() || bot.isEscaping())
+		if (me == null)
 		{
 			return false;
 		}
 		final State st = state(bot);
-		if (bot.getHunt().dungeonUntil() > 0)
+		if (AiSignsDungeon.busy(bot))
 		{
-			outingTick(bot, me, st);
+			return AiSignsDungeon.tick(bot, me); // Core 01.12b: a dungeon outing (inside, or the buffs before it).
+		}
+		if (me.isDead() || me.isTeleporting() || bot.isEscaping())
+		{
 			return false;
 		}
 		final Job job = st.job;
@@ -290,7 +282,7 @@ final class AiSigns
 		final Job next = pick(bot, me, st);
 		if (next == null)
 		{
-			return false;
+			return AiSignsDungeon.busy(bot); // Core 01.12b: buying the buffs before an outing holds the bot in town.
 		}
 		st.job = next;
 		st.nextJob = now + JOB_GAP_MS + Rnd.get(0, 300_000);
@@ -342,19 +334,11 @@ final class AiSigns
 			j.stops.add(new Stop(priestName, n -> mine.contains(n.getId()), (p, npc) -> contribute(bot, p)));
 			return j;
 		}
-		// 4. A dungeon outing (solo; 1 roll of 3 a town visit).
-		final long now = System.currentTimeMillis();
-		if ((now >= st.nextOuting) && !me.isInParty() && (me.getKarma() == 0))
+		// 4. A dungeon outing (solo; 1 roll of 3 a town visit; Core 01.12b: AiSignsDungeon, the buffs first - busy while it buys them).
+		final Job outing = AiSignsDungeon.pick(bot, me);
+		if ((outing != null) || AiSignsDungeon.busy(bot))
 		{
-			st.nextOuting = now + OUTING_GAP_MS;
-			if (Rnd.get(3) == 0)
-			{
-				final Job j = outingJob(bot, me);
-				if (j != null)
-				{
-					return j;
-				}
-			}
+			return outing;
 		}
 		// 5. Ancient Adena: Mammon, the priests' goods, the stones exchanged.
 		final Job trade = AiSignsTrade.pick(bot, me, cabal);
@@ -574,119 +558,6 @@ final class AiSigns
 		state(bot).contribAt = System.currentTimeMillis();
 		state(bot).contribCycle = ss.getCurrentCycle();
 		return "сдал за свою сторону печатные камни (синих " + give[0] + ", зелёных " + give[1] + ", красных " + give[2] + "), мой вклад " + score + "; остальное оставил себе";
-	}
-
-	// ---------------------------------------------------------------- the dungeons
-
-	/** The dungeon zone for the bot's level it may enter now and the guide of its kind in this town, as a job; {@code null} if none. */
-	private static Job outingJob(AiBot bot, Player me)
-	{
-		final int level = me.getLevel();
-		AiSignsRules.Dungeon best = null;
-		AiData.Zone bestZone = null;
-		int bestDiff = Integer.MAX_VALUE;
-		for (int zid : AiData.dungeonZones())
-		{
-			final AiData.Zone z = AiData.getZone(zid);
-			final AiSignsRules.Dungeon d = AiSignsRules.bySpawnFile(AiData.dungeonOf(zid));
-			if ((z == null) || (d == null) || (z.lvlMin() > (level + 3)) || (z.lvlMax() < (level - 6)) || !AiSignsRules.canEnter(me, d.necro()))
-			{
-				continue;
-			}
-			final int diff = Math.abs(z.lvlMedian() - (level + 1)) + Rnd.get(3);
-			if (diff < bestDiff)
-			{
-				bestDiff = diff;
-				best = d;
-				bestZone = z;
-			}
-		}
-		if (best == null)
-		{
-			return null;
-		}
-		final AiSignsRules.Dungeon d = best;
-		final AiData.Zone zone = bestZone;
-		final int guide = d.necro() ? AiSignsRules.NECRO_GUIDE : AiSignsRules.CATA_GUIDE;
-		if (AiSocial.findNpc(me, TOWN_RANGE, n -> n.getId() == guide) == null)
-		{
-			return null; // No guide in this town (a village): next town visit.
-		}
-		final Job j = new Job("в подземелье Семи Печатей: " + d.name());
-		j.stops.add(new Stop(d.necro() ? "Necropolis Guide" : "Catacomb Guide", n -> n.getId() == guide, (p, npc) -> enter(bot, p, d, zone), true));
-		return j;
-	}
-
-	/** The guide's button of the dungeon (its window is open), then the hunt of its zone inside. */
-	private static String enter(AiBot bot, Player me, AiSignsRules.Dungeon d, AiData.Zone zone)
-	{
-		final String label = d.name() + " (Lv " + d.minLevel() + "-" + d.maxLevel() + ")";
-		final String result = AiAct.choose(bot, label);
-		if (Math.hypot(me.getX() - d.x(), me.getY() - d.y()) > 1500)
-		{
-			return "не попал в " + d.name() + ": " + result;
-		}
-		final long until = System.currentTimeMillis() + OUTING_MIN_MS + Rnd.get(0, (int) (OUTING_MAX_MS - OUTING_MIN_MS));
-		// The bot is at the entrance spot inside: the zone keeps its own spots plus this one (no journey planner under the ground).
-		final int[][] spots = new int[zone.spots().length + 1][];
-		spots[0] = new int[]
-		{
-			d.x(),
-			d.y(),
-			d.z(),
-			1
-		};
-		System.arraycopy(zone.spots(), 0, spots, 1, zone.spots().length);
-		final AiData.Zone inside = new AiData.Zone(zone.id(), d.name() + " (" + zone.name() + ")", d.x(), d.y(), d.z(), zone.radius(), zone.lvlMin(), zone.lvlMax(), zone.lvlMedian(), zone.aggroShare(), zone.expPerKill(), zone.region(), spots);
-		bot.getHunt().dungeonAt(inside, until);
-		state(bot).outing = d;
-		LOGGER.info("AiSigns: " + bot.getName() + " (Lv " + me.getLevel() + ") entered " + d.name() + " for " + ((until - System.currentTimeMillis()) / 60_000) + " min.");
-		return "гид перенёс меня в " + d.name() + " - охочусь там ~" + ((until - System.currentTimeMillis()) / 60_000) + " мин";
-	}
-
-	/** Inside a dungeon: out when the time is over / the bot outgrew it - SoE, else /unstuck, in a quiet moment; already out - forgotten. */
-	private static void outingTick(AiBot bot, Player me, State st)
-	{
-		final AiSignsRules.Dungeon d = st.outing;
-		final long until = bot.getHunt().dungeonUntil();
-		if ((d == null) || (Math.hypot(me.getX() - d.x(), me.getY() - d.y()) > OUT_OF_DUNGEON))
-		{
-			bot.getHunt().leaveDungeon(); // Out already (a trip for supplies, a death, the losers sent out at the change of the period).
-			me.setIn7sDungeon(false);
-			st.outing = null;
-			if (dbg(bot))
-			{
-				dbg(bot, "OUTING over - the bot is out of " + (d == null ? "the dungeon" : d.name()) + " (" + AiBot.pos(me) + ")");
-			}
-			return;
-		}
-		final boolean over = System.currentTimeMillis() > until;
-		final boolean outgrew = me.getLevel() > (d.maxLevel() + 3);
-		final boolean closed = !AiSignsRules.canEnter(me, d.necro());
-		if (!over && !outgrew && !closed)
-		{
-			return;
-		}
-		final boolean quiet = !me.isInCombat() && !bot.isUnderAttack() && World.getVisibleObjectsInRange(me, Monster.class, 900, m -> AiBot.onMe(m, me)).isEmpty();
-		if (!quiet)
-		{
-			if (dbg(bot) && ((System.currentTimeMillis() - st.outingEndLogged) > 60_000))
-			{
-				st.outingEndLogged = System.currentTimeMillis();
-				dbg(bot, "OUTING end waits for a quiet moment (monsters on the bot)");
-			}
-			return;
-		}
-		final String why = "выхожу из " + d.name() + (outgrew ? " - перерос" : closed ? " - подземелье закрыто для моей стороны" : " - нагулялся");
-		bot.getHunt().leaveDungeon();
-		me.setIn7sDungeon(false);
-		st.outing = null;
-		bot.setHunting(false);
-		bot.event("signs", why + (bot.hasEscapeScroll() ? ", читаю Scroll of Escape" : ", /unstuck"));
-		if (!bot.useEscapeScroll("Seven Signs dungeon outing over"))
-		{
-			bot.teleportToTown("Seven Signs dungeon outing over - no Scroll of Escape, /unstuck");
-		}
 	}
 
 	/** For the GM panel and the debug: the bot's Seven Signs state in a line. */
