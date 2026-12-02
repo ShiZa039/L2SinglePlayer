@@ -62,6 +62,10 @@
 | Вес инвентаря | `Player.ini` · `AltWeightLimit` | 10000 | 1 | да | прод. |
 | Слоты инвентаря | `Player.ini` · `MaximumSlotsForNoDwarf`, `MaximumSlotsForDwarf` | 250 / 250 | 80 / 100 | да | прод. |
 | Шанс штрафа смерти | `Player.ini` · `DeathPenaltyChance` | 20 | 20 | да | прод. |
+| Вещи с лайфстоуном (аугмент) выпадают с ПК | `Player.ini` · `AltAllowAugmentTrade` — **один флаг** на дроп с ПК, выбросить, передать и продать (`Item#isDropable` / `isTradeable` / `isSellable`, `Item.java:747-832`; дроп при смерти пропускает `!isDropable()`, `Player.java:5299`) | `True` (ставит шаг 09 — Рынок) | `False` | да | **да** (запрос пользователя 02.12) |
+| Дроп с ПК: порог | `PVP.ini` · `MinimumPKRequiredToDrop` | 6 | 6 | да | прод. |
+| Дроп с ПК: шансы и предел | `Rates.ini` · `KarmaRateDrop` (что-то выпадет, %), `KarmaRateDropItem` / `KarmaRateDropEquip` / `KarmaRateDropEquipWeapon` (по вещи: сумка / надетое / оружие), `KarmaDropLimit` | 40 / 50 / 40 / 10 / 10 | `KarmaRateDrop` 40, `KarmaDropLimit` 10 (комментарии `Rates.ini`); остальные не сверены | да | прод. |
+| Неснимаемые с ПК предметы | `PVP.ini` · `ListOfNonDroppableItems` (по id предмета — все копии id, не только с ЛС) | список | тот же | да | нет |
 | Автоподбор | `Player.ini` · `AutoLoot`, `AutoLootRaids`, `AutoLootHerbs` | `False` | `False` | да | да |
 | Автоигра (команда `.play`) | `Custom\AutoPlay.ini` · `EnableAutoPlay`, `EnableAutoPotion`, `EnableAutoSkill` | `True` | `False` | да | да |
 | Бесплатный телепорт до уровня | `Player.ini` · `MaxFreeTeleportLevel` | 0 | 40 | да | прод. |
@@ -74,6 +78,11 @@
 
 Источники: `Player.ini:24, 32, 60, 78, 83, 96-97, 318, 346-347, 649, 653, 677, 760`; `Custom\AutoPlay.ini:7-39`;
 `life.ini:20-37`; `setup\10_server_rules.ps1:71-73, 144-168`; `setup\09_build_bots.ps1:137-148`. ПОДТВЕРЖДЕНО.
+Строки дропа с ПК (2026-12-02): `Player.ini:446-449`, `PVP.ini:23, 26`, `Rates.ini:174-197`. `AltAllowAugmentTrade = True` ставит
+шаг 09 (Core 15.11e — вещи с ЛС на Рынке): в `dev` через `Set-L2Rule` (`setup\09_build_bots.ps1:231`, ADR-0011 — значение, изменённое
+пользователем, сборка не трогает), в `main` через `Set-Ini` — каждая сборка 09 возвращает `True`. `False` закрывает и Рынок / трейд
+вещей с ЛС. Ключи `PVP.ini` и `Karma*` в `Rates.ini` шаги 09 / 10 / 14 / 16 не пишут. Отдельного выключателя «вещи с ЛС не падают с ПК,
+но торгуются» в ядре нет: только крючок (квиз) — предлагаемая настройка, раздел 7.10.
 
 ## 7.3. Боты
 
@@ -193,6 +202,7 @@
 | Несколько миров | приложение 2, 2.10 |
 | Отключаемые GM-шоп и Рынок | в бэклоге владельца (`docs\litany\README.md`, «Входящие», пункт 8): объём большой |
 | Доступ к серверу только с этого компьютера | `LoginserverHostname = 127.0.0.1` + проверка привязки порта игры |
+| Вещи с лайфстоуном не падают с ПК, но торгуются (запрос пользователя 02.12) | в ядре один флаг `AltAllowAugmentTrade` на дроп, передачу и продажу (7.2); раздельно — только крючок ядра в дропе при смерти (`Player.java:5299`), сначала квиз |
 
 ## 7.11. Как сейчас правятся конфиги (для backend лаунчера)
 
