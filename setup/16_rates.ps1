@@ -6,6 +6,7 @@
 #  3. PRICES - server\game\data\aibots\life.ini: Class Manager fees, the bots' share of the Giran crafters' fee (//aibot reload, no restart).
 #     Market / GM shop prices of the bots are code (B = 2x C, A / S anchors x25) - not here.
 #  Backups: server\backup\rates\. Rates.ini changes also go into the lab backup (14 undo keeps them). Restart the server for 1 and 2.
+#  02.12 (ADR-0011): steps 09 / 10 do not touch these values - a value set here stays after a build or an update (setup\10_rules_keep.ps1).
 $ErrorActionPreference = 'Stop'
 $Root    = Split-Path -Parent $PSScriptRoot
 $Ini     = Join-Path $Root 'server\game\config\Rates.ini'
@@ -41,12 +42,14 @@ $groups = @(
     @('BotProfessionFee1', 'Профа 1 - бот'), @('BotProfessionFee2', 'Профа 2 - бот'), @('BotProfessionFee3', 'Профа 3 - бот')) }
 )
 
-function Get-Val($text, $key) {
+function Get-Val {
+  param($text, $key)
   if ($key -eq 'ADENA') { $m = [regex]::Match($text, '(?m)^\s*DropAmountMultiplierByItemId\s*=.*?(?:^|[=;\s])57,([0-9.]+)') }
   else { $m = [regex]::Match($text, '(?m)^\s*' + [regex]::Escape($key) + '\s*=\s*([^\r\n]*)') }
   if ($m.Success) { return $m.Groups[1].Value.Trim() } else { return $null }
 }
-function Set-Val($text, $key, $val) {
+function Set-Val {
+  param($text, $key, $val)
   if ($key -eq 'ADENA') { return [regex]::Replace($text, '(?m)^(\s*DropAmountMultiplierByItemId\s*=(?:.*?[=;\s])?)57,[0-9.]+', ('${1}57,' + $val)) }
   return [regex]::Replace($text, '(?m)^(\s*' + [regex]::Escape($key) + '\s*=\s*)[^\r\n]*', ('${1}' + $val))
 }
