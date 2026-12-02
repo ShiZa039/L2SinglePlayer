@@ -1,9 +1,11 @@
 # Checks two functions of the setup scripts on temporary files - without running the steps themselves:
-#   Read-L2Text        (setup\20_wizard.ps1) - reads a file another program is writing; $null when it cannot be read at all;
+#   Read-L2Text        (setup\00_wizard.ps1) - reads a file another program is writing; $null when it cannot be read at all;
 #   Update-L2HostsFile (setup\03_client.ps1) - rewrites a hosts file: adds / removes the project's lines, keeps the other bytes;
-#   Get-L2DbUrl        (setup\05_admin.ps1)  - host, port and database of the URL line of Database.ini (made-up text, no real file).
+#   Get-L2DbUrl        (setup\05_admin.ps1)  - host, port and database of the URL line of Database.ini (made-up text, no real file);
+#   Sync-L2BotSources  (setup\09_build_bots.ps1) - mirrors the bot sources into the Mobius tree: copies them, removes a stale .java,
+#                      keeps other files, an empty src removes nothing (temporary folders, not the real tree).
 # The functions are taken from the scripts as they are (parsed, the body turned into a script block) - the steps are not started,
-# the real hosts file is not touched. Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\SetupFilesTest.ps1
+# the real hosts file and the Mobius tree are not touched. Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\SetupFilesTest.ps1
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Work = Join-Path $env:TEMP ("l2setuptest_" + [guid]::NewGuid().ToString('N'))
@@ -32,7 +34,7 @@ function Same($left, $right) {
 }
 
 try {
-  $readText = Get-Body (Join-Path $Root 'setup\20_wizard.ps1') 'Read-L2Text'
+  $readText = Get-Body (Join-Path $Root 'setup\00_wizard.ps1') 'Read-L2Text'
   $editHosts = Get-Body (Join-Path $Root 'setup\03_client.ps1') 'Update-L2HostsFile'
   $ascii = [Text.Encoding]::ASCII
   $marker = '# L2_Bot_Build local server'
@@ -130,6 +132,72 @@ try {
   $got = & $dbUrl "Login = test`r`nURL=jdbc:mysql://127.0.0.1:3310/l2test`nPassword = x`n"
   Check 'no spaces, LF line ends: 127.0.0.1, 3310, l2test' (($got.Port -eq 3310) -and ($got.Server -eq '127.0.0.1') -and ($got.Database -eq 'l2test'))
   Check 'only a comment with an address, no URL line: $null' ($null -eq (& $dbUrl "# jdbc:mariadb://localhost/l2jmobiusinterlude`r`n"))
+
+  "== Sync-L2BotSources"
+  $sync = Get-Body (Join-Path $Root 'setup\09_build_bots.ps1') 'Sync-L2BotSources'
+  $utf8 = New-Object Text.UTF8Encoding($false)
+  $syncSrc = Join-Path $Work 'sync_src'
+  $syncDst = Join-Path $Work 'sync_dst'
+  New-Item -ItemType Directory -Force -Path $syncSrc, $syncDst | Out-Null
+  # The second PC (02.12): the tree keeps AiConflict.java and AiNames.java of an older install, src\aibots no longer has them.
+  [IO.File]::WriteAllText((Join-Path $syncSrc 'AiBot.java'), 'class AiBot { int v = 2; }', $utf8)
+  [IO.File]::WriteAllText((Join-Path $syncSrc 'AiNew.java'), 'class AiNew { }', $utf8)
+  [IO.File]::WriteAllText((Join-Path $syncSrc 'AiFoo.java'), 'class AiFoo { int v = 2; }', $utf8)
+  [IO.File]::WriteAllText((Join-Path $syncDst 'AiBot.java'), 'class AiBot { int v = 1; }', $utf8)
+  [IO.File]::WriteAllText((Join-Path $syncDst 'AiConflict.java'), 'class AiConflict { }', $utf8)
+  [IO.File]::WriteAllText((Join-Path $syncDst 'AiNames.java'), 'class AiNames { }', $utf8)
+  [IO.File]::WriteAllText((Join-Path $syncDst 'aifoo.java'), 'class AiFoo { int v = 1; }', $utf8)
+  [IO.File]::WriteAllText((Join-Path $syncDst 'notes.txt'), 'keep me', $utf8)
+  $script:LogLines = @()
+  & $sync $syncSrc $syncDst
+  Check 'stale files of an older install: AiConflict.java and AiNames.java are removed' ((-not (Test-Path -LiteralPath (Join-Path $syncDst 'AiConflict.java'))) -and (-not (Test-Path -LiteralPath (Join-Path $syncDst 'AiNames.java'))))
+  Check 'stale files: the log says removed stale AiConflict.java' ([bool]($script:LogLines | Where-Object { $_ -eq '  removed stale AiConflict.java' }))
+  Check 'stale files: the log says removed stale AiNames.java' ([bool]($script:LogLines | Where-Object { $_ -eq '  removed stale AiNames.java' }))
+  Check 'a file in both: the tree gets the content of src' ([IO.File]::ReadAllText((Join-Path $syncDst 'AiBot.java')) -eq 'class AiBot { int v = 2; }')
+  Check 'a new file of src: it appears in the tree' ([IO.File]::ReadAllText((Join-Path $syncDst 'AiNew.java')) -eq 'class AiNew { }')
+  Check 'a file that is not .java (notes.txt) is kept' ([IO.File]::ReadAllText((Join-Path $syncDst 'notes.txt')) -eq 'keep me')
+  $fooLeft = @(Get-ChildItem -LiteralPath $syncDst -File | Where-Object { $_.Name -ieq 'AiFoo.java' })
+  Check 'case: aifoo.java in the tree is replaced by AiFoo.java (one file, the exact name of src, its content)' (($fooLeft.Count -eq 1) -and ($fooLeft[0].Name -ceq 'AiFoo.java') -and ([IO.File]::ReadAllText($fooLeft[0].FullName) -eq 'class AiFoo { int v = 2; }'))
+  Check 'case: the log says removed stale aifoo.java' ([bool]($script:LogLines | Where-Object { $_ -ceq '  removed stale aifoo.java' }))
+  $bytes = (Get-Item -LiteralPath (Join-Path $syncSrc 'AiBot.java')).Length
+  Check 'the copy line of the log keeps its format "  <name> (<N> bytes)"' ([bool]($script:LogLines | Where-Object { $_ -eq "  AiBot.java ($bytes bytes)" }))
+  Check 'every source has a copy line' ((@($script:LogLines | Where-Object { $_ -match '^  Ai[A-Za-z]+\.java \(\d+ bytes\)$' })).Count -eq 3)
+  Check 'the tree has exactly the three sources and notes.txt' ((@(Get-ChildItem -LiteralPath $syncDst -File)).Count -eq 4)
+
+  # An empty src\aibots: an exception, and nothing is removed from the tree.
+  $emptySrc = Join-Path $Work 'sync_empty_src'
+  New-Item -ItemType Directory -Force -Path $emptySrc | Out-Null
+  [IO.File]::WriteAllText((Join-Path $emptySrc 'readme.txt'), 'not a source', $utf8)
+  $before = @(Get-ChildItem -LiteralPath $syncDst -File | ForEach-Object { $_.Name } | Sort-Object)
+  $script:LogLines = @()
+  $message = ''
+  try { & $sync $emptySrc $syncDst } catch { $message = "$($_.Exception.Message)" }
+  Check 'empty src: the error No sources in src\aibots' ($message -eq 'No sources in src\aibots')
+  $afterNames = @(Get-ChildItem -LiteralPath $syncDst -File | ForEach-Object { $_.Name } | Sort-Object)
+  Check 'empty src: nothing in the tree is removed' (($before -join '|') -eq ($afterNames -join '|'))
+  Check 'empty src: no removed stale line in the log' (-not ($script:LogLines | Where-Object { $_ -match 'removed stale' }))
+  $message = ''
+  try { & $sync (Join-Path $Work 'sync_no_src') $syncDst } catch { $message = "$($_.Exception.Message)" }
+  Check 'missing src folder: the error No sources in src\aibots, the tree untouched' (($message -eq 'No sources in src\aibots') -and ((@(Get-ChildItem -LiteralPath $syncDst -File | ForEach-Object { $_.Name } | Sort-Object) -join '|') -eq ($before -join '|')))
+
+  # The tree folder does not exist yet: it is created and filled.
+  $newDst = Join-Path $Work 'sync_new\java\aibots'
+  $script:LogLines = @()
+  & $sync $syncSrc $newDst
+  $newNames = @(Get-ChildItem -LiteralPath $newDst -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object)
+  Check 'a missing tree folder: created with the three sources' (($newNames -join '|') -eq 'AiBot.java|AiFoo.java|AiNew.java')
+  Check 'a missing tree folder: no removed stale line' (-not ($script:LogLines | Where-Object { $_ -match 'removed stale' }))
+
+  # A copy that fails (the tree file is held exclusively): the step stops, and the log has no copy line for that file.
+  $lockDst = Join-Path $Work 'sync_lock'
+  New-Item -ItemType Directory -Force -Path $lockDst | Out-Null
+  [IO.File]::WriteAllText((Join-Path $lockDst 'AiBot.java'), 'class AiBot { int v = 1; }', $utf8)
+  $held = New-Object IO.FileStream((Join-Path $lockDst 'AiBot.java'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  $script:LogLines = @()
+  $message = ''
+  try { & $sync $syncSrc $lockDst } catch { $message = "$($_.Exception.Message)" } finally { $held.Dispose() }
+  Check 'a failed copy: the error Cannot copy AiBot.java' ($message -like 'Cannot copy AiBot.java to *')
+  Check 'a failed copy: no copy line for AiBot.java in the log' (-not ($script:LogLines | Where-Object { $_ -like '  AiBot.java (*' }))
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }
