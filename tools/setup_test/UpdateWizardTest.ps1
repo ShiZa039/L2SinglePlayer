@@ -8,7 +8,11 @@
 #    character by character (line ends aside); every function of the wizard declares its parameters with param() (finding 16);
 #  - the texts: "ru" and "en" have the same keys, every key the wizard asks for is there, the undo hints never advise to commit;
 #  - the .bat files (00_wizard, 23_update, 23_update_undo): ASCII, CRLF, the powershell call inside the last ( ... ) block that ends with
-#    exit /b; no setup\20_wizard.* is left and no setup file calls it.
+#    exit /b; no setup\20_wizard.* is left and no setup file calls it;
+#  - 03.12: the record of a build (setup\09_build_record.ps1) on a temporary project - same / changed / none / bad, the hash only when the
+#    time differs and once (the memo), a held file; step 4 and step 7 of the wizard on made-up states; the real wizard -SmokeTest in its
+#    own powershell (every button visible at two sizes) and a spoiled copy of it in a temporary setup\. Spoiled copies of the key
+#    checks (the hash, step 4 "done", the height of the strip) must fail.
 # The hints of the log view on the real logs of step 23: tools\setup_test\UpdateTest.ps1.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateWizardTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -66,6 +70,8 @@ function Get-NameClashes {
   }
   return @($clashes | Sort-Object -Unique)
 }
+# A spoiled copy of a function body (the text of its { ... }): the check it serves must fail on it.
+function New-SpoiledBlock { param($bodyText, $old, $new) $spoiled = $bodyText.Replace($old, $new); return [scriptblock]::Create($spoiled.Substring(1, $spoiled.Length - 2)) }
 function Get-FunctionText { param($scriptFile, $functionName) return ((Get-FunctionAst $scriptFile $functionName).Extent.Text -replace "`r`n", "`n") }
 
 $Setup = Join-Path $Root 'setup'
@@ -74,10 +80,12 @@ $Steps = Join-Path $Setup '00_wizard_steps.ps1'
 $Step23 = Join-Path $Setup '23_update.ps1'
 $Engine = Join-Path $Setup '23_update_tree.ps1'
 $Step09 = Join-Path $Setup '09_build_bots.ps1'
+$RecordScript = Join-Path $Setup '09_build_record.ps1'
+$FirePeScript = Join-Path $Setup '22_client_fire_pe.ps1'
 $TextFile = Join-Path $Setup '00_wizard_text.json'
 $Utf8 = New-Object Text.UTF8Encoding($false)
 foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2UpdateState', 'Read-L2UpdateBefore', 'Get-L2ShortSha', 'Test-L2LogEnd',
-  'Enter-L2StepLock', 'Test-L2StepLock', 'Get-L2HeldLocks', 'Test-L2ClickBlocked', 'Get-L2WizardName', 'New-L2Action', 'New-L2Step', 'Get-L2Steps', 'Test-L2PendingRestored') {
+  'Enter-L2StepLock', 'Test-L2StepLock', 'Get-L2HeldLocks', 'Test-L2ClickBlocked', 'Get-L2WizardName', 'New-L2Action', 'New-L2Step', 'Get-L2Steps', 'Test-L2PendingRestored', 'Get-L2NewerLog') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
 }
 function Invoke-TestGit {
@@ -110,7 +118,7 @@ try {
   $wizardUrl = [regex]::Match($wizardText, "(?m)^\`$UpdateRepo = '([^']+)'").Groups[1].Value
   $stepUrl = [regex]::Match([IO.File]::ReadAllText($Step23), "\[string\]\`$RepoUrl = '([^']+)'").Groups[1].Value
   Check 'the wizard asks the same main repository as the default of step 23' (($wizardUrl -ne '') -and ($wizardUrl -eq $stepUrl))
-  foreach ($file in $Wizard, $Steps) {
+  foreach ($file in $Wizard, $Steps, $RecordScript, $FirePeScript) {
     $errs = $null; $tokens = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs)
     $name = Split-Path -Leaf $file
@@ -121,6 +129,9 @@ try {
   $stepsAst = [System.Management.Automation.Language.Parser]::ParseFile($Steps, [ref]$null, [ref]$null)
   $loose = @($stepsAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   Check 'round 6: 00_wizard_steps.ps1 has only functions (no top-level code); 00_wizard.ps1 dot-sources it' (($loose.Count -eq 0) -and ([IO.File]::ReadAllText($Wizard) -match "(?m)^\. \(Join-Path \`$Setup '00_wizard_steps\.ps1'\)"))
+  $recordAst = [System.Management.Automation.Language.Parser]::ParseFile($RecordScript, [ref]$null, [ref]$null)
+  $recordLoose = @($recordAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
+  Check '03.12: 09_build_record.ps1 has only functions; 00_wizard.ps1 and 09_build_bots.ps1 dot-source it' (($recordLoose.Count -eq 0) -and (-not $recordAst.ParamBlock) -and ([IO.File]::ReadAllText($Wizard) -match "(?m)^\. \(Join-Path \`$Setup '09_build_record\.ps1'\)") -and ([IO.File]::ReadAllText($Step09) -match "(?m)^  \. \`$recordScript"))
   foreach ($file in $Wizard, $Steps) { Check "round 6: $(Split-Path -Leaf $file) is well under 800 lines" (@([IO.File]::ReadAllLines($file)).Count -lt 700) }
 
   "== the state of step 8 on temporary repositories (finding 13)"
@@ -260,8 +271,241 @@ try {
   Write-TestFile $pointerDir 'backup/update_1/tx.txt' "format=1`r`nop=update`r`nrestored=files`r`n"
   Check 'Test-L2PendingRestored: reads tx.txt of the backup the pointer names (restored=files)' ((-not $restoredBefore) -and (Test-L2PendingRestored $pointerDir $pointerFile) -and (-not (Test-L2PendingRestored $pointerDir (Join-Path $Work 'none.txt'))))
 
+  "== the record of a build (setup\09_build_record.ps1) on a temporary project (03.12, the owner's finding 1)"
+  foreach ($fn in 'Get-L2BuildInputs', 'Get-L2BuildHash', 'New-L2BuildRecord', 'Save-L2BuildRecord', 'Read-L2BuildRecord', 'Compare-L2BuildRecord') { Set-Item "function:$fn" (Get-Body $RecordScript $fn) }
+  $bp = Join-Path $Work 'buildproj'
+  $bpRecord = Join-Path $bp 'server\setup_state\bots_built.txt'
+  foreach ($rel in 'src/aibots/AiA.java', 'src/aibots/web/index.html', 'src/datapack/multisell/100.xml', 'kb/a.json', 'setup/09_build_bots.ps1', 'setup/09_build_record.ps1', 'setup/10_server_rules.ps1', 'setup/10_rules_keep.ps1', 'docs/notes.md') { Write-TestFile $bp $rel "content of $rel" }
+  Write-TestFile $bp 'src/aibots/AiA.java' 'class AiA { }'
+  # A fresh record of the project as it is now (the build of step 09).
+  function Save-TestRecord { $snap = New-L2BuildRecord $bp; Save-L2BuildRecord $bpRecord $snap.Text; return $snap }
+  function Set-TestTime { param($rel, [DateTime]$when) [IO.File]::SetLastWriteTimeUtc((Join-Path $bp $rel), $when) }
+  $snap = Save-TestRecord
+  $recordBytes = [IO.File]::ReadAllBytes($bpRecord)
+  $recordText = [Text.Encoding]::UTF8.GetString($recordBytes)
+  $recordRows = @($recordText.Substring(0, $recordText.Length - 2).Split([string[]]@("`r`n"), [StringSplitOptions]::None))
+  $recordPaths = @($recordRows | Select-Object -Skip 1 | ForEach-Object { $_.Split([char]9)[1] })
+  $sortedPaths = [string[]]@($recordPaths)
+  [Array]::Sort($sortedPaths, [StringComparer]::Ordinal)
+  Check "the record: 8 inputs (src\ all folders, kb\*.json, the four steps; not docs\), count $($snap.Count)" (($snap.Count -eq 8) -and ($recordPaths.Count -eq 8) -and (-not ($recordPaths | Where-Object { $_ -like 'docs*' })) -and ($recordPaths -contains 'src\aibots\web\index.html') -and ($recordPaths -contains 'setup\09_build_record.ps1'))
+  Check 'the record: "format<TAB>1" first, CRLF, no BOM, sorted ordinal, file<TAB>path<TAB>length<TAB>ticks<TAB>SHA-256 upper hex' (($recordRows[0] -ceq "format`t1") -and ($recordBytes[0] -ne 0xEF) -and ($recordText.EndsWith("`r`n")) -and (($recordText -replace "`r`n", '') -notmatch "[`r`n]") -and ((@($recordPaths) -join '|') -ceq ($sortedPaths -join '|')) -and (-not ($recordRows | Select-Object -Skip 1 | Where-Object { $_ -cnotmatch "^file`t[^`t]+`t\d+`t\d+`t[0-9A-F]{64}$" })))
+  $javaFile = Join-Path $bp 'src\aibots\AiA.java'
+  $javaRow = @($recordRows | Where-Object { $_.StartsWith("file`tsrc\aibots\AiA.java`t") })
+  Check 'the record: the row of a file has its length, its time (ticks UTC) and its SHA-256' (($javaRow.Count -eq 1) -and ($javaRow[0] -ceq "file`tsrc\aibots\AiA.java`t$((Get-Item -LiteralPath $javaFile).Length)`t$((Get-Item -LiteralPath $javaFile).LastWriteTimeUtc.Ticks)`t$((Get-FileHash -LiteralPath $javaFile -Algorithm SHA256).Hash)"))
+  $memo = @{}
+  $verdict = Compare-L2BuildRecord $bp $bpRecord $memo
+  Check 'right after the build: same, nothing changed, nothing hashed' (($verdict.State -eq 'same') -and (@($verdict.Changed).Count -eq 0) -and ($memo.Count -eq 0))
+  # A new ZIP where only docs changed: every file gets the time of the commit, the content of the inputs is the same.
+  $commitTime = [DateTime]::new(2026, 12, 3, 2, 3, 0, [DateTimeKind]::Utc)
+  foreach ($rel in $recordPaths) { Set-TestTime $rel $commitTime }
+  Write-TestFile $bp 'docs/notes.md' 'new docs'
+  $verdict = Compare-L2BuildRecord $bp $bpRecord $memo
+  Check 'a new ZIP with changes only in docs (other times, the same content): same, each input hashed once (memo 8)' (($verdict.State -eq 'same') -and ($memo.Count -eq 8))
+  # The memo: the second check does not read the files - a file held by another program is still "same".
+  $held = New-Object IO.FileStream($javaFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+  try {
+    $again = Compare-L2BuildRecord $bp $bpRecord $memo
+    $noMemo = $null; $threw = $false
+    try { $noMemo = Compare-L2BuildRecord $bp $bpRecord @{} } catch { $threw = $true }
+  } finally { $held.Dispose() }
+  Check 'the memo: the second check hashes nothing (the held file is not read: same, memo still 8)' (($again.State -eq 'same') -and ($memo.Count -eq 8))
+  Check 'a file that cannot be read (FileShare.None) and is not in the memo: changed, no exception' ((-not $threw) -and ($noMemo.State -eq 'changed') -and ((@($noMemo.Changed) -join '|') -eq 'src\aibots\AiA.java'))
+  # The owner's case: the build is newer than the commit, the file has another content of the same length and an OLDER time.
+  $null = Save-TestRecord
+  Write-TestFile $bp 'src/aibots/AiA.java' 'class AiB { }'
+  Set-TestTime 'src\aibots\AiA.java' $commitTime.AddDays(-30)
+  $verdict = Compare-L2BuildRecord $bp $bpRecord @{}
+  Check 'the owner''s case: an older time, the same length, another content - changed (that file)' (($verdict.State -eq 'changed') -and ((@($verdict.Changed) -join '|') -eq 'src\aibots\AiA.java'))
+  # Spoiled copies: by the time only (the old check) / without the hash - each must fail its check.
+  $compareText = (Get-FunctionAst $RecordScript 'Compare-L2BuildRecord').Body.Extent.Text
+  $hashLine = 'if ($fileSha -ne $row[2]) { $diff.Add($inputRel) }'
+  $timeLine = 'if ($ticks -eq $row[1]) { continue }'
+  Check 'spoil: the parts of Compare-L2BuildRecord the spoiled copies change are there' ($compareText.Contains($hashLine) -and $compareText.Contains($timeLine))
+  Set-Item function:Compare-SpoiledNoHash (New-SpoiledBlock $compareText $hashLine '')
+  Set-Item function:Compare-SpoiledByTime (New-SpoiledBlock $compareText $timeLine 'if ($ticks -ne $row[1]) { $diff.Add($inputRel) }; continue')
+  Check 'spoil caught: without the hash the owner''s case is taken as same' ((Compare-SpoiledNoHash $bp $bpRecord @{}).State -eq 'same')
+  Write-TestFile $bp 'src/aibots/AiA.java' 'class AiA { }'
+  Set-TestTime 'src\aibots\AiA.java' $commitTime.AddDays(1)
+  Check 'the same content back (another time): same again' ((Compare-L2BuildRecord $bp $bpRecord @{}).State -eq 'same')
+  Check 'spoil caught: by the time only, a new ZIP with the same content asks for a rebuild' ((Compare-SpoiledByTime $bp $bpRecord @{}).State -eq 'changed')
+  Write-TestFile $bp 'src/aibots/AiA.java' 'class AiA { int x; }'
+  Check 'another length: changed' ((@((Compare-L2BuildRecord $bp $bpRecord @{}).Changed) -join '|') -eq 'src\aibots\AiA.java')
+  $null = Save-TestRecord
+  Write-TestFile $bp 'src/datapack/new.xml' '<new />'
+  Remove-Item -LiteralPath (Join-Path $bp 'src\aibots\web\index.html') -Force
+  $verdict = Compare-L2BuildRecord $bp $bpRecord @{}
+  Check 'a file added and a file gone under src\: changed, both, sorted ordinal' (($verdict.State -eq 'changed') -and ((@($verdict.Changed) -join '|') -ceq 'src\aibots\web\index.html|src\datapack\new.xml'))
+  $null = Save-TestRecord
+  Write-TestFile $bp 'kb/sub/y.json' '{}'
+  Write-TestFile $bp 'kb/x.txt' 'text'
+  Check 'kb\sub\y.json and kb\x.txt are not inputs: same' ((Compare-L2BuildRecord $bp $bpRecord @{}).State -eq 'same')
+  Write-TestFile $bp 'kb/x.json' '{}'
+  $verdict = Compare-L2BuildRecord $bp $bpRecord @{}
+  Check 'kb\x.json added: changed (kb\x.json)' (($verdict.State -eq 'changed') -and ((@($verdict.Changed) -join '|') -eq 'kb\x.json'))
+  $null = Save-TestRecord
+  Write-TestFile $bp 'setup/10_server_rules.ps1' 'the project changed step 10'
+  $verdict = Compare-L2BuildRecord $bp $bpRecord @{}
+  Check 'setup\10_server_rules.ps1 changed: changed' (($verdict.State -eq 'changed') -and ((@($verdict.Changed) -join '|') -eq 'setup\10_server_rules.ps1'))
+  $null = Save-TestRecord
+  Check 'the record of the inputs as they are: same' ((Compare-L2BuildRecord $bp $bpRecord @{}).State -eq 'same')
+  $goodText = [IO.File]::ReadAllText($bpRecord)
+  $verdict = Compare-L2BuildRecord $bp (Join-Path $bp 'server\setup_state\none.txt') @{}
+  Check 'no record: none' (($verdict.State -eq 'none') -and (@($verdict.Changed).Count -eq 0))
+  $badCases = [ordered]@{
+    'another format' = $goodText.Replace("format`t1", "format`t2")
+    'its last line is cut' = $goodText.Substring(0, $goodText.Length - 2)
+    'line 2 is not a record' = $goodText.Replace("file`tkb\a.json`t", "file`tkb\a.json`tx")
+    'line 3 repeats a file' = ("format`t1`r`n" + (@($goodText.Split([string[]]@("`r`n"), [StringSplitOptions]::None))[1]) + "`r`n" + (@($goodText.Split([string[]]@("`r`n"), [StringSplitOptions]::None))[1]) + "`r`n")
+  }
+  foreach ($why in $badCases.Keys) {
+    [IO.File]::WriteAllText($bpRecord, $badCases[$why], $Utf8)
+    $verdict = $null; $threw = $false
+    try { $verdict = Compare-L2BuildRecord $bp $bpRecord @{} } catch { $threw = $true }
+    Check "a broken record ($why): bad, the reason, no exception" ((-not $threw) -and ($verdict.State -eq 'bad') -and ($verdict.Why -eq $why))
+  }
+  [IO.File]::WriteAllText($bpRecord, $goodText, $Utf8)
+  $held = New-Object IO.FileStream($bpRecord, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+  try { $verdict = $null; $threw = $false; try { $verdict = Compare-L2BuildRecord $bp $bpRecord @{} } catch { $threw = $true } } finally { $held.Dispose() }
+  Check 'a record held by another program: bad (it cannot be read), no exception' ((-not $threw) -and ($verdict.State -eq 'bad') -and ($verdict.Why -like 'it cannot be read*'))
+  Save-L2BuildRecord $bpRecord "format`t1`r`n"
+  Check 'Save-L2BuildRecord replaces a record that is there (temporary file, then replace; no .tmp left)' (([IO.File]::ReadAllText($bpRecord) -ceq "format`t1`r`n") -and (-not (Test-Path -LiteralPath ($bpRecord + '.tmp'))))
+
+  "== step 4 and step 7 of the wizard against the record (Get-L2Steps on made-up states; T answers with the key and its arguments)"
+  function T { param($key) if ($args.Count -gt 0) { return "$key|$($args -join '|')" } return $key }
+  function Get-TestState {
+    param($build)
+    $made = @{ Zip = $true; Server = $true; BotsLogOk = $true; Kb = $true; DbLogOk = $true; ServerRunning = $false; Db = @(); Git = $false; Client = $true; LlmBin = $true; LlmAnswers = $false }
+    if ($build) { $made.Build = $build }
+    return $made
+  }
+  function Get-TestStep { param($made, $stepId, $stepsFn = 'Get-L2Steps') return @(& $stepsFn $made | Where-Object { $_.Id -eq $stepId })[0] }
+  $five = @('kb\a.json', 'setup\10_server_rules.ps1', 'src\aibots\AiA.java', 'src\aibots\AiB.java', 'src\datapack\new.xml')
+  $step4 = Get-TestStep (Get-TestState @{ State = 'same'; Changed = @(); Why = '' }) 'bots'
+  Check 'step 4, the record same: done (bots_done), no button' (($step4.Status -eq 'done') -and (@($step4.Lines) -contains 'bots_done') -and ($step4.Actions.Count -eq 0))
+  $step4 = Get-TestStep (Get-TestState @{ State = 'none'; Changed = @(); Why = '' }) 'bots'
+  Check 'step 4, no record (an older step 09): ready, bots_norecord, the build button' (($step4.Status -eq 'ready') -and (@($step4.Lines) -contains 'bots_norecord') -and (@($step4.Actions | Where-Object { $_.Label -eq 'a_bots' }).Count -eq 1))
+  $changedState = Get-TestState @{ State = 'changed'; Changed = $five; Why = '' }
+  $step4 = Get-TestStep $changedState 'bots'
+  Check 'step 4, files changed: ready, bots_changed with the count and three paths + ", ...", the build button' (($step4.Status -eq 'ready') -and (@($step4.Lines) -contains 'bots_changed|5|kb\a.json, setup\10_server_rules.ps1, src\aibots\AiA.java, ...') -and (@($step4.Actions | Where-Object { $_.Label -eq 'a_bots' }).Count -eq 1))
+  $step4 = Get-TestStep (Get-TestState @{ State = 'changed'; Changed = @('kb\a.json', 'src\x.java'); Why = '' }) 'bots'
+  Check 'step 4, two files changed: both paths, no ", ..."' (@($step4.Lines) -contains 'bots_changed|2|kb\a.json, src\x.java')
+  $step4 = Get-TestStep (Get-TestState @{ State = 'bad'; Changed = @(); Why = 'another format' }) 'bots'
+  Check 'step 4, a broken record: ready, bots_badrecord with the reason' (($step4.Status -eq 'ready') -and (@($step4.Lines) -contains 'bots_badrecord|another format'))
+  $noBuild = $null; $threw = $false
+  try { $noBuild = Get-TestStep (Get-TestState $null) 'bots' } catch { $threw = $true }
+  Check 'step 4, a state without Build: no error, not done' ((-not $threw) -and $noBuild -and ($noBuild.Status -ne 'done'))
+  $runState = Get-TestState @{ State = 'changed'; Changed = $five; Why = '' }
+  $runState.ServerRunning = $true
+  $step4 = Get-TestStep $runState 'bots'
+  Check 'step 4, files changed while the server runs: blocked, server_running, no button' (($step4.Status -eq 'blocked') -and (@($step4.Lines) -contains 'server_running') -and ($step4.Actions.Count -eq 0))
+  $step7 = Get-TestStep (Get-TestState @{ State = 'same'; Changed = @(); Why = '' }) 'play'
+  Check 'step 7, the record same: no play_stale' (($step7.Status -eq 'info') -and (-not (@($step7.Lines) -contains 'play_stale')))
+  $step7 = Get-TestStep $changedState 'play'
+  $hintAt = [array]::IndexOf([object[]]@($step7.Lines), 'play_hint')
+  Check 'step 7, an out-of-date build: play_stale right after play_hint, the status info, the server button stays' (($step7.Status -eq 'info') -and ($hintAt -ge 0) -and (@($step7.Lines)[$hintAt + 1] -eq 'play_stale') -and (@($step7.Actions | Where-Object { $_.Label -eq 'a_server' }).Count -eq 1))
+  $step7 = Get-TestStep (Get-TestState $null) 'play'
+  Check 'step 7, a state without Build: play_stale, no error' (@($step7.Lines) -contains 'play_stale')
+  # Spoiled copy: step 4 "done" without the record - the "files changed" state must then fail its check.
+  $stepsText = (Get-FunctionAst $Steps 'Get-L2Steps').Body.Extent.Text
+  $doneLine = 'elseif ($st.BotsLogOk -and $st.Kb -and $buildSame)'
+  Check 'spoil: the line of "done" of step 4 is there' $stepsText.Contains($doneLine)
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $doneLine 'elseif ($st.BotsLogOk -and $st.Kb)')
+  Check 'spoil caught: step 4 done without looking at the record - files changed show as done' ((Get-TestStep $changedState 'bots' 'Get-SpoiledSteps').Status -eq 'done')
+
+  "== step 6 of the wizard and Fire.dll (03.12, the owner's quiz; Get-L2Steps on made-up states)"
+  function Get-FireTestState {
+    param($fireSeen, [bool]$hostsOk, [bool]$gameOn)
+    $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+    $made.Hosts = $hostsOk
+    $made.GameRunning = $gameOn
+    if ($fireSeen) { $made.Fire = $fireSeen }
+    return $made
+  }
+  $needFire = @{ State = 'need'; Why = '' }
+  $patchedFire = @{ State = 'patched'; Why = '' }
+  $needHosts = Get-FireTestState $needFire $true $false
+  $step6 = Get-TestStep $needHosts 'client'
+  $fireActs = @($step6.Actions | Where-Object { $_.Label -eq 'a_fire' })
+  Check 'step 6, Fire.dll needs step 22, hosts done: fix, client_done + client_fire_need, the a_fire button (22_client_fire_dll.bat, run)' (($step6.Status -eq 'fix') -and (@($step6.Lines) -contains 'client_done') -and (@($step6.Lines) -contains 'client_fire_need') -and ($fireActs.Count -eq 1) -and ("$($fireActs[0].File)" -like '*\setup\22_client_fire_dll.bat') -and ($fireActs[0].Kind -eq 'run') -and ($step6.Actions.Count -eq 1))
+  $step6 = Get-TestStep (Get-FireTestState $needFire $false $false) 'client'
+  Check 'step 6, needs step 22, no hosts yet: ready, both lines, both buttons (a_client, a_fire)' (($step6.Status -eq 'ready') -and (@($step6.Lines) -contains 'client_ready') -and (@($step6.Lines) -contains 'client_fire_need') -and ((@($step6.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_client,a_fire'))
+  $step6 = Get-TestStep (Get-FireTestState $needFire $true $true) 'client'
+  Check 'step 6, needs step 22, the game runs: still fix, client_fire_game, no a_fire' (($step6.Status -eq 'fix') -and (@($step6.Lines) -contains 'client_fire_game') -and (-not ($step6.Actions | Where-Object { $_.Label -eq 'a_fire' })))
+  $step6 = Get-TestStep (Get-FireTestState $patchedFire $true $false) 'client'
+  $undoFire = @($step6.Actions | Where-Object { $_.Label -eq 'a_fire_undo' })
+  Check 'step 6, patched by step 22: done, client_fire_patched, a_fire_undo (22_client_fire_dll_undo.bat, confirm, q_fire_undo)' (($step6.Status -eq 'done') -and (@($step6.Lines) -contains 'client_fire_patched') -and ($undoFire.Count -eq 1) -and ("$($undoFire[0].File)" -like '*\setup\22_client_fire_dll_undo.bat') -and ($undoFire[0].Kind -eq 'confirm') -and ($undoFire[0].Question -eq 'q_fire_undo'))
+  $step6 = Get-TestStep (Get-FireTestState $patchedFire $false $false) 'client'
+  Check 'step 6, patched, no hosts: ready (the state of Fire.dll does not change it), a_client and a_fire_undo' (($step6.Status -eq 'ready') -and ((@($step6.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_client,a_fire_undo'))
+  $step6 = Get-TestStep (Get-FireTestState $patchedFire $true $true) 'client'
+  Check 'step 6, patched, the game runs: no undo button, client_fire_game, done' (($step6.Status -eq 'done') -and (@($step6.Lines) -contains 'client_fire_game') -and ($step6.Actions.Count -eq 0))
+  $step6 = Get-TestStep (Get-FireTestState @{ State = 'nosleep'; Why = '' } $true $false) 'client'
+  Check 'step 6, nosleep.dll there: client_fire_nosleep, done, no button' (($step6.Status -eq 'done') -and (@($step6.Lines) -contains 'client_fire_nosleep') -and ($step6.Actions.Count -eq 0))
+  $step6 = Get-TestStep (Get-FireTestState @{ State = 'clean'; Why = '' } $true $false) 'client'
+  Check 'step 6, no import, no backup: client_fire_ok, done, no button' (($step6.Status -eq 'done') -and (@($step6.Lines) -contains 'client_fire_ok') -and ($step6.Actions.Count -eq 0))
+  $step6 = Get-TestStep (Get-FireTestState @{ State = 'bad'; Why = 'not a PE file (no MZ header)' } $true $false) 'client'
+  Check 'step 6, Fire.dll not a PE: client_fire_bad with the reason, done, no button' (($step6.Status -eq 'done') -and (@($step6.Lines) -contains 'client_fire_bad|not a PE file (no MZ header)') -and ($step6.Actions.Count -eq 0))
+  $step6 = Get-TestStep (Get-FireTestState @{ State = 'nofile'; Why = 'no Fire.dll' } $false $false) 'client'
+  Check 'step 6, no Fire.dll: client_fire_bad with the reason, ready (hosts), a_client only' (($step6.Status -eq 'ready') -and (@($step6.Lines) -contains 'client_fire_bad|no Fire.dll') -and ((@($step6.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_client'))
+  $noFire = $null; $threw = $false
+  try { $noFire = Get-TestStep (Get-FireTestState $null $true $false) 'client' } catch { $threw = $true }
+  Check 'step 6, a state without Fire: no error, done, no client_fire line' ((-not $threw) -and ($noFire.Status -eq 'done') -and (-not (@($noFire.Lines) | Where-Object { $_ -like 'client_fire*' })))
+  $noClient = Get-FireTestState $needFire $true $false
+  $noClient.Client = $false
+  $step6 = Get-TestStep $noClient 'client'
+  Check 'step 6, no client: blocked, client_none, no Fire.dll line or button' (($step6.Status -eq 'blocked') -and (@($step6.Lines) -contains 'client_none') -and (-not (@($step6.Lines) | Where-Object { $_ -like 'client_fire*' })) -and (-not ($step6.Actions | Where-Object { $_.Label -like 'a_fire*' })))
+  # The memo of the window (Get-L2FireView): the PE is parsed again only when Fire.dll, nosleep.dll or the backup change.
+  foreach ($fn in 'Get-L2PeOffset', 'Get-L2PeImports', 'Get-L2FireState') { Set-Item "function:$fn" (Get-Body $FirePeScript $fn) }
+  Set-Item function:Get-L2FireView (Get-Body $Steps 'Get-L2FireView')
+  $memoClient = Join-Path $Work 'fireclient'
+  Write-TestFile $memoClient 'system/Fire.dll' 'not a PE at all'
+  $script:FireMemo = @{}
+  $firstView = Get-L2FireView $memoClient
+  $heldDll = New-Object IO.FileStream((Join-Path $memoClient 'system\Fire.dll'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+  try {
+    $heldView = $null; $threw = $false
+    try { $heldView = Get-L2FireView $memoClient } catch { $threw = $true }
+  } finally { $heldDll.Dispose() }
+  Check "Get-L2FireView: not a PE - bad ($($firstView.Why)); held by a program - bad ($($heldView.Why)), no exception; a bad read is not kept in the memo" (($firstView.State -eq 'bad') -and ($firstView.Why -match '^not a PE file') -and (-not $threw) -and ($heldView.State -eq 'bad') -and ($heldView.Why -ne $firstView.Why) -and ($script:FireMemo.Count -eq 0))
+  # The memo with a stand-in Get-L2FireState (it counts its calls): a good state is kept for the same files, a bad one is not - a Fire.dll
+  # held for a moment reads well at the next refresh (review 03.12); nosleep.dll appearing changes the key.
+  $script:FireCalls = 0
+  $script:FireAnswer = @{ State = 'need'; Why = '' }
+  Set-Item function:Get-L2FireState { param($ClientDir) $script:FireCalls++; return $script:FireAnswer }
+  $script:FireAnswer = @{ State = 'bad'; Why = 'held for a moment' }
+  $momentView = Get-L2FireView $memoClient
+  $script:FireAnswer = @{ State = 'need'; Why = '' }
+  $laterView = Get-L2FireView $memoClient
+  $againView = Get-L2FireView $memoClient
+  Check 'Get-L2FireView: a bad read, then the same files read well - need at the next refresh, then from the memo (2 parses for 3 views)' (($momentView.State -eq 'bad') -and ($laterView.State -eq 'need') -and ($againView.State -eq 'need') -and ($script:FireCalls -eq 2) -and ($script:FireMemo.Count -eq 1))
+  Write-TestFile $memoClient 'system/nosleep.dll' ''
+  $script:FireAnswer = @{ State = 'nosleep'; Why = '' }
+  $freshView = Get-L2FireView $memoClient
+  Check 'Get-L2FireView: nosleep.dll appears - parsed again (another key)' (($freshView.State -eq 'nosleep') -and ($script:FireCalls -eq 3) -and ($script:FireMemo.Count -eq 2))
+  Set-Item function:Get-L2FireState (Get-Body $FirePeScript 'Get-L2FireState')
+  # The log of step 6: the newer of 03_client.log and 22_client_fire_dll.log in $Logs (the temporary logs folder of this harness).
+  foreach ($logName in '03_client.log', '22_client_fire_dll.log') { Remove-Item -LiteralPath (Join-Path $Logs $logName) -Force -ErrorAction SilentlyContinue }
+  $noLogs = (Get-TestStep $needHosts 'client').Log
+  [IO.File]::WriteAllText((Join-Path $Logs '22_client_fire_dll.log'), "22 only`r`n", $Utf8)
+  $only22 = (Get-TestStep $needHosts 'client').Log
+  [IO.File]::WriteAllText((Join-Path $Logs '03_client.log'), "03`r`n", $Utf8)
+  [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs '03_client.log'), [DateTime]::UtcNow.AddMinutes(-10))
+  [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs '22_client_fire_dll.log'), [DateTime]::UtcNow.AddMinutes(-5))
+  $newer22 = (Get-TestStep $needHosts 'client').Log
+  [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs '03_client.log'), [DateTime]::UtcNow)
+  $newer03 = (Get-TestStep $needHosts 'client').Log
+  Check "step 6 log: no logs - 03_client.log; only 22 - 22; 22 newer - 22; 03 newer - 03 ($noLogs, $only22, $newer22, $newer03)" (($noLogs -eq '03_client.log') -and ($only22 -eq '22_client_fire_dll.log') -and ($newer22 -eq '22_client_fire_dll.log') -and ($newer03 -eq '03_client.log'))
+  # Spoiled copy: "need" does not make the step "fix" - the first check of this section must then fail.
+  $fixLine = 'if ($st.Hosts) { $status = ''fix'' }'
+  Check 'spoil: the "fix" line of step 6 is there' $stepsText.Contains($fixLine)
+  Set-Item function:Get-SpoiledFireSteps (New-SpoiledBlock $stepsText $fixLine '')
+  Check 'spoil caught: without the "fix" line, Fire.dll in need with hosts done shows as done' ((Get-TestStep $needHosts 'client' 'Get-SpoiledFireSteps').Status -eq 'done')
+  $gameLine = 'if ($st.GameRunning) { $lines += (T ''client_fire_game'') }'
+  Check 'spoil: the game lines of step 6 are there (2)' (([regex]::Matches($stepsText, [regex]::Escape($gameLine))).Count -eq 2)
+  Set-Item function:Get-SpoiledGameSteps (New-SpoiledBlock $stepsText ($gameLine + "`r`n      else {") 'if ($false) { } else {')
+  Check 'spoil caught: the a_fire button while the game runs' (@((Get-TestStep (Get-FireTestState $needFire $true $true) 'client' 'Get-SpoiledGameSteps').Actions | Where-Object { $_.Label -eq 'a_fire' }).Count -eq 1)
+
   "== names of variables: no two spellings of one name across the files dot-sourced together (section 9)"
-  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
+  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
     Check "$($group -join ' + '): no script-scope name with another case anywhere, no two spellings inside one function$(if ($clashes) { ': ' + ($clashes -join '; ') })" ($clashes.Count -eq 0)
   }
@@ -279,6 +523,8 @@ try {
   foreach ($code in 'done', 'ready', 'blocked', 'fix', 'info') { [void]$asked.Add("st_$code") }
   $missing = @($asked | Where-Object { ($ruKeys -cnotcontains $_) -or ($enKeys -cnotcontains $_) })
   Check "every key the wizard asks for ($($asked.Count)) is in ru and en$(if ($missing) { ': missing ' + ($missing -join ', ') })" ($missing.Count -eq 0)
+  Check '03.12: the keys of the build record are asked for (bots_norecord, bots_badrecord, bots_changed, play_stale), bots_stale is gone from ru and en' ((-not (@('bots_norecord', 'bots_badrecord', 'bots_changed', 'play_stale') | Where-Object { -not $asked.Contains($_) })) -and ($ruKeys -cnotcontains 'bots_stale') -and ($enKeys -cnotcontains 'bots_stale') -and (-not $asked.Contains('bots_stale')))
+  Check '03.12: bots_badrecord takes the reason ({0}), bots_changed the count and the files ({0}, {1}) in both languages' ((@('ru', 'en') | Where-Object { ("$($texts.$_.bots_badrecord)" -match '\{0\}') -and ("$($texts.$_.bots_changed)" -match '\{0\}') -and ("$($texts.$_.bots_changed)" -match '\{1\}') }).Count -eq 2)
   Check 'the new keys are asked for: wizard_moved, wait_lock_23 / 09, upd_broken, upd_pending, h_upd_held_undo, h_upd_putback' (-not (@('wizard_moved', 'wait_lock_23', 'wait_lock_09', 'upd_broken', 'upd_pending', 'q_upd_pending', 'a_upd_pending', 'upd_broken_pending', 'h_upd_cannot_move', 'h_upd_git_broken', 'h_upd_zip_nogit', 'h_upd_worktree', 'h_upd_link', 'h_upd_held_undo', 'h_upd_putback', 'h_upd_rollback_only', 'upd_running', 'upd_broken_pending_files', 'h_upd_tx_broken', 'upd_pending_git', 'h_upd_git_set') | Where-Object { -not $asked.Contains($_) }))
   Check 'wizard_moved names setup\{0} in both languages' (("$($texts.ru.wizard_moved)" -match 'setup\\\{0\}') -and ("$($texts.en.wizard_moved)" -match 'setup\\\{0\}'))
   $commitWord = [string][char]0x043A + [char]0x043E + [char]0x043C + [char]0x043C + [char]0x0438 + [char]0x0442
@@ -294,7 +540,7 @@ try {
   foreach ($old in '20_wizard.bat', '20_wizard.ps1', '20_wizard_text.json') { Check "setup\$old is gone" (-not (Test-Path -LiteralPath (Join-Path $Setup $old))) }
   $callers = @(Get-ChildItem -LiteralPath $Setup -File | Where-Object { $_.Extension -in '.bat', '.ps1', '.json' } | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '20_wizard(\.bat|\.ps1|_text)' } | ForEach-Object { $_.Name })
   Check "no file of setup\ calls the old 20_wizard$(if ($callers) { ': ' + ($callers -join ', ') })" ($callers.Count -eq 0)
-  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
+  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $Setup $name))
     Check "$name is ASCII only" (-not ($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1))
   }
@@ -312,6 +558,35 @@ try {
   }
   Check '00_wizard.bat starts 00_wizard.ps1; 23_update.bat passes the arguments; 23_update_undo.bat passes -Undo' (([IO.File]::ReadAllText((Join-Path $Setup '00_wizard.bat')) -match '"%~dp000_wizard\.ps1" %\*') -and ([IO.File]::ReadAllText((Join-Path $Setup '23_update.bat')) -match '23_update\.ps1" %\*') -and ([IO.File]::ReadAllText((Join-Path $Setup '23_update_undo.bat')) -match '23_update\.ps1" -Undo'))
   Check 'the wizard reads its texts from 00_wizard_text.json' ($wizardText -match "Join-Path \`$Setup '00_wizard_text\.json'")
+
+  "== the window: setup\00_wizard.ps1 -SmokeTest in its own powershell (03.12, the owner's finding 2: every button visible, two sizes, no network)"
+  function Invoke-Smoke {
+    param($wizardFile)
+    $keepPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $said = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $wizardFile -SmokeTest 2>&1 | Out-String
+    $exitCode = $LASTEXITCODE
+    $ErrorActionPreference = $keepPref
+    return @{ Out = $said; Code = $exitCode }
+  }
+  $smoke = Invoke-Smoke $Wizard
+  $smokeLine = (("$($smoke.Out)" -split "`r?`n") | Where-Object { $_ -match '^SMOKE TEST' } | Select-Object -Last 1)
+  "        $smokeLine"
+  Check 'the smoke test of the real wizard: SMOKE TEST OK (8 steps, ru + en, the buttons checked), exit code 0' (($smoke.Code -eq 0) -and ($smokeLine -match '^SMOKE TEST OK: 8 steps, languages ru \+ en, [1-9]\d* buttons checked at two sizes of the window$'))
+  Check 'the smoke test does not ask the main repository: RemoteAt is set before the first Update-L2View' ($wizardText -match "if \(\`$SmokeTest\) \{ \`$script:RemoteAt = Get-Date \}\r?\n  Update-L2View")
+  # Spoiled copy: the strip of buttons keeps its old fixed height - the smoke test must name the cut buttons and exit 1.
+  $smokeSetup = Join-Path $Work 'smoke\setup'
+  New-Item -ItemType Directory -Force -Path $smokeSetup | Out-Null
+  foreach ($name in '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
+  $rowsLine = '$panel.Height = [math]::Max(42, $wanted.Height)'
+  $wizardBody = [IO.File]::ReadAllText($Wizard)
+  Check 'spoil: the height line of Set-L2ButtonRows is there' $wizardBody.Contains($rowsLine)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody.Replace($rowsLine, '$panel.Height = 42'), $Utf8)
+  $spoiledSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  # The worst set of step 8 ends with the longer of the undo and the put-back labels (never both in the window).
+  $undoLabel = "$($texts.en.a_upd_undo)"
+  if ("$($texts.en.a_upd_pending)".Length -gt $undoLabel.Length) { $undoLabel = "$($texts.en.a_upd_pending)" }
+  Check "spoil caught: a fixed strip of 42 px - SMOKE TEST FAILED: hidden button '$undoLabel' (en, <size>) and ru lines, exit code 1" (($spoiledSmoke.Code -eq 1) -and ("$($spoiledSmoke.Out)" -match ("(?m)^SMOKE TEST FAILED: hidden button '" + [regex]::Escape($undoLabel) + "' \(en, \d+x\d+\)")) -and ("$($spoiledSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: hidden button '[^']+' \(ru, \d+x\d+\)") -and (-not ("$($spoiledSmoke.Out)" -match 'SMOKE TEST OK')))
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }

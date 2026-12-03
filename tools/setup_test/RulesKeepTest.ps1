@@ -9,6 +9,8 @@
 #  The scenarios 1-17 of ADR-0011 "Proverka" are marked "S<n>", the findings of the review (ADR-0011 section 9) "review <n>".
 #  The chain 09 -> 10: the real step 09 in a test project, Ant replaced by a fake tools\apache-ant-test\bin\ant.bat that puts a prepared
 #  build zip (two dummy jars) in place; GameServer.java has hook H1 already, the other hook files are missing (09 logs "file not found").
+#  03.12: the record of the build (setup\09_build_record.ps1) - written by a finished 09 (same right after it, changed after an edit of
+#  src\aibots), none after a 09 that failed; its removal stands before the sources are copied, its save right before SETUP 09 FINISHED.
 #  The real server folder, the Mobius tree and the real step logs are not touched.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\RulesKeepTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -16,6 +18,7 @@ $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $SetupDir = Join-Path $Root 'setup'
 $KeepFile = Join-Path $SetupDir '10_rules_keep.ps1'
 $Step09 = Join-Path $SetupDir '09_build_bots.ps1'
+$RecordFile = Join-Path $SetupDir '09_build_record.ps1'
 $Step10 = Join-Path $SetupDir '10_server_rules.ps1'
 $Step14 = Join-Path $SetupDir '14_craftlab_rates.ps1'
 $Step16 = Join-Path $SetupDir '16_rates.ps1'
@@ -69,6 +72,7 @@ function Get-TreeHash {
 }
 
 . $KeepFile
+. $RecordFile
 Set-Item function:Set-Val (Get-Body $Step16 'Set-Val')
 
 # ---------------------------------------------------------------- the keys the steps set (parsed), AiLife's defaults
@@ -154,7 +158,7 @@ function New-RulesProject {
   param($name, [string]$lifeBody = '*', [string]$durationBlock = $StockDurations, [switch]$With09)
   $proj = Join-Path $Work $name
   $stepFiles = @($Step10, $KeepFile, $Step14)
-  if ($With09) { $stepFiles += $Step09 }
+  if ($With09) { $stepFiles += @($Step09, $RecordFile) }
   foreach ($stepFile in $stepFiles) { Write-TestFile (Join-Path $proj "setup\$([IO.Path]::GetFileName($stepFile))") ([IO.File]::ReadAllText($stepFile)) }
   [void][IO.Directory]::CreateDirectory((Join-Path $proj 'setup\logs'))
   $cfgNames = @($Rules10 + $Rules09 | Where-Object { $_.Rel -like 'game\config\*' } | ForEach-Object { $_.Rel } | Sort-Object -Unique) + 'game\config\Custom\PremiumSystem.ini'
@@ -254,6 +258,26 @@ function Get-NameClash {
     }
   }
   return @($spell.Keys | Where-Object { $spell[$_].Count -gt 1 } | ForEach-Object { ($spell[$_] | Sort-Object) -join '/' })
+}
+
+# 03.12: in the text of step 09 the old build record is removed (Remove-Item $buildRecord) after the inputs are taken and before the
+# call of Sync-L2BotSources; Save-L2BuildRecord is the last command before the Log of SETUP 09 FINISHED (only Log lines between).
+function Test-BuildRecordOrder {
+  param($stepText)
+  $errs = $null; $tokens = $null
+  $tree = [System.Management.Automation.Language.Parser]::ParseInput($stepText, [ref]$tokens, [ref]$errs)
+  if ($errs.Count -gt 0) { return $false }
+  $calls = @($tree.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | Sort-Object { $_.Extent.StartOffset })
+  $snapAt = @($calls | Where-Object { $_.GetCommandName() -eq 'New-L2BuildRecord' } | ForEach-Object { $_.Extent.StartOffset })
+  $removeAt = @($calls | Where-Object { ($_.GetCommandName() -eq 'Remove-Item') -and ($_.Extent.Text -match '\$buildRecord\b') } | ForEach-Object { $_.Extent.StartOffset })
+  $syncAt = @($calls | Where-Object { ($_.GetCommandName() -eq 'Sync-L2BotSources') -and ($_.Parent -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) } | ForEach-Object { $_.Extent.StartOffset })
+  $saveAt = @($calls | Where-Object { $_.GetCommandName() -eq 'Save-L2BuildRecord' } | ForEach-Object { $_.Extent.StartOffset })
+  $finishAt = @($calls | Where-Object { ($_.GetCommandName() -eq 'Log') -and ($_.Extent.Text -match 'SETUP 09 FINISHED') } | ForEach-Object { $_.Extent.StartOffset })
+  if (($snapAt.Count -ne 1) -or ($removeAt.Count -ne 1) -or ($syncAt.Count -ne 1) -or ($saveAt.Count -ne 1) -or ($finishAt.Count -ne 1)) { return $false }
+  if (-not (($snapAt[0] -lt $removeAt[0]) -and ($removeAt[0] -lt $syncAt[0]) -and ($saveAt[0] -lt $finishAt[0]))) { return $false }
+  $between = @($calls | Where-Object { ($_.Extent.StartOffset -gt $saveAt[0]) -and ($_.Extent.StartOffset -lt $finishAt[0]) -and ($_.GetCommandName() -ne 'Log') })
+  $after = @($calls | Where-Object { ($_.Extent.StartOffset -gt $syncAt[0]) -and ($_.Extent.StartOffset -lt $saveAt[0]) })
+  return (($between.Count -eq 0) -and ($after.Count -gt 0))
 }
 
 try {
@@ -670,14 +694,27 @@ try {
   $p4 = New-RulesProject 'p4' -With09
   $log9 = Invoke-Step $p4 '09_build_bots'
   $mem4 = Get-Memory $p4
+  $built4 = Join-Path $p4 'server\setup_state\bots_built.txt'
+  $inputs4 = @(Get-ChildItem -LiteralPath (Join-Path $p4 'src') -Recurse -File).Count + @(Get-ChildItem -LiteralPath (Join-Path $p4 'kb') -Filter *.json -File).Count + @('09_build_bots.ps1', '09_build_record.ps1', '10_server_rules.ps1', '10_rules_keep.ps1' | Where-Object { Test-Path -LiteralPath (Join-Path $p4 "setup\$_") }).Count
+  $verdict4 = Compare-L2BuildRecord $p4 $built4 @{}
+  Check "03.12: a finished 09 writes the build record ($inputs4 inputs; its log line), the project against it: same" ((Test-Path -LiteralPath $built4 -PathType Leaf) -and ($log9 -match "(?m)^  build record: $inputs4 files -> server\\setup_state\\bots_built\.txt\r?$") -and ($verdict4.State -eq 'same'))
+  Write-TestFile (Join-Path $p4 'src\aibots\AiTest.java') 'class AiTest { int changed; }'
+  $verdict4 = Compare-L2BuildRecord $p4 $built4 @{}
+  Check '03.12: src\aibots\AiTest.java edited after the build: changed (that file)' (($verdict4.State -eq 'changed') -and ((@($verdict4.Changed) -join '|') -eq 'src\aibots\AiTest.java'))
   Check 'chain: SETUP 09 FINISHED, the jars of the build zip deployed, step 10 ran inside (its FINISHED in the 09 log)' (((Get-LastLine $log9) -match '^SETUP 09 FINISHED') -and ((Read-TestFile (Join-Path $p4 'server\libs\GameServer.jar')) -ceq 'jar libs/GameServer.jar') -and ($log9 -match '(?m)^SETUP 10 FINISHED'))
   Check 'chain: the rows of step 09 survive the save of step 10 (AutoPlay.ini key, the map page, kb) next to the rows of step 10' (($mem4 -match "(?m)^ini`tgame\\config\\custom\\autoplay\.ini`tEnableAutoPlay`tTrue`r$") -and ($mem4 -match "(?m)^file`tgame\\data\\aibots\\map\\index\.html`t") -and ($mem4 -match "(?m)^file`tgame\\data\\aibots\\kb\\a\.json`t") -and ($mem4 -match "(?m)^ini`tgame\\config\\rates\.ini`tRateXp`t25`r$"))
   $held10 = New-Object IO.FileStream((Join-Path $p4 'setup\logs\10_server_rules.log'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
   try { $log9 = Invoke-Step $p4 '09_build_bots' } finally { $held10.Dispose() }
   Check 'section 10: the log of step 10 cannot be written anew (its old FINISHED stays) - SETUP 09 FAILED: step 10 failed, "not written by this run"' (((Get-LastLine $log9) -match '^SETUP 09 FAILED: step 10 failed - see 10_server_rules\.log$') -and ($log9 -match 'logs\\10_server_rules\.log was not written by this run \(step 10 exit code 1\)') -and ((Read-TestFile (Join-Path $p4 'setup\logs\10_server_rules.log')) -match '(?m)^SETUP 10 FINISHED'))
+  Check '03.12: a 09 that failed (after the sources) leaves no build record - the wizard asks for a rebuild' ((-not (Test-Path -LiteralPath $built4)) -and ((Compare-L2BuildRecord $p4 $built4 @{}).State -eq 'none'))
   Remove-Item -LiteralPath (Join-Path $p4 'server\game\data\stats\players\skillTrees\StartingClass\Class8.xml') -Force
   $log9 = Invoke-Step $p4 '09_build_bots'
   Check 'review 2: step 10 failed inside 09 - SETUP 09 FAILED: step 10 failed - see 10_server_rules.log' (((Get-LastLine $log9) -match '^SETUP 09 FAILED: step 10 failed - see 10_server_rules\.log$') -and ($log9 -match '(?m)^SETUP 10 FAILED: expected 9 starting class skill trees'))
+  Check '03.12: the second failed 09 - still no build record' (-not (Test-Path -LiteralPath $built4))
+  $p5 = New-RulesProject 'p5' -With09
+  Remove-Item -LiteralPath (Join-Path $p5 'setup\09_build_record.ps1') -Force
+  $log9 = Invoke-Step $p5 '09_build_bots'
+  Check '03.12: setup\09_build_record.ps1 missing - SETUP 09 FAILED before any change (no sources copied, no jars)' (((Get-LastLine $log9) -match '^SETUP 09 FAILED: setup\\09_build_record\.ps1 not found') -and (-not (Test-Path -LiteralPath (Join-Path $p5 'L2J_Mobius\L2J_Mobius_CT_0_Interlude\java\org\l2jmobius\gameserver\aibots'))) -and (-not (Test-Path -LiteralPath (Join-Path $p5 'server\libs\GameServer.jar'))))
 
   # ================================================================ S17 static
   "== S17 static checks"
@@ -701,6 +738,16 @@ try {
   Check '10: the log is written anew inside try (one Set-Content), then exit 1 when it cannot be' (($setLog10.Count -eq 1) -and ($insideTry.Count -eq 1) -and ($setLog10[0].Extent.Text -match '-LiteralPath \$LogFile .*-ErrorAction Stop'))
   $text10 = [IO.File]::ReadAllText($Step10)
   Check '10: steps 4 / 5 / 6 / 11 call Protect-L2Edit with an edit block (4 calls), no edit without it' (([regex]::Matches($text10, 'Protect-L2Edit \$\S+ [^\r\n]* \$edit(C1|Event|Soe|Epics)').Count -eq 4) -and (@((Get-Ast $Step10).FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Protect-L2Edit') }, $true)).Count -eq 4))
+  Check '03.12: 09 - the old build record removed before the sources are copied, the new one saved right before SETUP 09 FINISHED' (Test-BuildRecordOrder $text09)
+  $removeLine = "try { Remove-Item -LiteralPath `$buildRecord -Force -ErrorAction Stop }"
+  $syncLine = "  Sync-L2BotSources (Join-Path `$Root 'src\aibots')"
+  $saveLine = "  try { Save-L2BuildRecord `$buildRecord `$buildSnapshot.Text }"
+  $finishLine = "  Log ""``nSETUP 09 FINISHED"
+  Check '03.12 spoil: the lines the spoiled copies move are in 09' ($text09.Contains($removeLine) -and $text09.Contains('  # 3. Hooks') -and $text09.Contains('  # 9. Core 18.11e') -and $text09.Contains($syncLine) -and $text09.Contains($saveLine) -and $text09.Contains($finishLine))
+  $lateRemove = $text09.Replace('  # 3. Hooks', "  Remove-Item -LiteralPath `$buildRecord -Force -ErrorAction Stop`r`n  # 3. Hooks").Replace($removeLine, 'try { $null = 1 }')
+  $lateSave = $text09.Replace($saveLine, '  try { $null = 1 }').Replace('  # 9. Core 18.11e', "  Save-L2BuildRecord `$buildRecord `$buildSnapshot.Text`r`n  # 9. Core 18.11e")
+  Check '03.12 spoil caught: the removal after the copy of the sources - the order check fails' (-not (Test-BuildRecordOrder $lateRemove))
+  Check '03.12 spoil caught: the save before another command (not right before SETUP 09 FINISHED) - the order check fails' (-not (Test-BuildRecordOrder $lateSave))
   Check '09: the record saved once, before step 8' (([regex]::Matches($text09, '(?m)^\s*Save-L2Keep\s*$').Count -eq 1) -and ($text09.IndexOf('Save-L2Keep') -lt $text09.IndexOf('# 8. Server rules')))
   Check '10: every config key with -Must, life.ini with -ServerOnly' ((-not ($Rules10 | Where-Object { ($_.Rel -like 'game\config\*') -and ($_.Flags -notcontains 'Must') })) -and (-not ($Rules10 | Where-Object { ($_.Rel -like '*life.ini') -and ($_.Flags -notcontains 'ServerOnly') })))
   $keepTree = Get-Ast $KeepFile
@@ -710,21 +757,21 @@ try {
   $adrFns = @('Open-L2Keep', 'Save-L2Keep', 'Get-L2IniValue', 'Set-L2IniValue', 'Set-L2Rule', 'Get-L2FileMark', 'Save-L2UserEdit', 'Install-L2File', 'Protect-L2Edit', 'Set-L2Mark', 'Write-L2KeepSummary')
   $noFns = @($adrFns | Where-Object { $fnName = $_; -not ($keepFns | Where-Object { $_.Name -eq $fnName }) })
   Check "10_rules_keep.ps1: the 11 functions of ADR-0011 are there ($($noFns -join ', '))" ($noFns.Count -eq 0)
-  $parseFiles = @($Step09, $Step10, $KeepFile, $Step14, $Step16, $PSCommandPath)
+  $parseFiles = @($Step09, $Step10, $KeepFile, $RecordFile, $Step14, $Step16, $PSCommandPath)
   $parseBad = @($parseFiles | Where-Object { $errs = $null; $tokens = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($_, [ref]$tokens, [ref]$errs); $errs.Count -gt 0 })
   Check "parse without errors: 09, 10, 10_rules_keep, 14, 16, this harness ($($parseBad.Count) bad)" ($parseBad.Count -eq 0)
-  $asciiFiles = @($Step09, $Step10, $KeepFile, (Join-Path $SetupDir '10_server_rules.bat'), $PSCommandPath)
+  $asciiFiles = @($Step09, $Step10, $KeepFile, $RecordFile, (Join-Path $SetupDir '10_server_rules.bat'), $PSCommandPath)
   $nonAscii = @($asciiFiles | Where-Object { [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($_)) -match '[^\x00-\x7F]' })
-  Check "ASCII only: 09, 10, 10_rules_keep, 10_server_rules.bat, this harness ($($nonAscii.Count) not)" ($nonAscii.Count -eq 0)
+  Check "ASCII only: 09, 10, 10_rules_keep, 09_build_record, 10_server_rules.bat, this harness ($($nonAscii.Count) not)" ($nonAscii.Count -eq 0)
   $text16 = [IO.File]::ReadAllText($Step16)
   Check '16: the head line "steps 09 / 10 do not touch these values", Get-Val / Set-Val with param()' (($text16 -match 'steps 09 / 10 do not touch these values') -and ($text16 -match 'function Get-Val \{\r?\n  param\(') -and ($text16 -match 'function Set-Val \{\r?\n  param\('))
   Check '10_server_rules.bat passes its arguments (%*)' (([IO.File]::ReadAllText((Join-Path $SetupDir '10_server_rules.bat'))) -match '10_server_rules\.ps1" %\*')
   $lifeRules = @($Rules10 | Where-Object { $_.Rel -eq 'game\data\aibots\life.ini' })
   $lifeWrong = @($lifeRules | Where-Object { ($null -eq $_.Value) -or ($LifeDefaults[$_.Key] -cne $_.Value) })
   Check "S17: the $($lifeRules.Count) life.ini values of step 10 = AiLife.DEFAULT_CONFIG ($(($lifeWrong | ForEach-Object { $_.Key }) -join ', '))" (($lifeRules.Count -eq 7) -and ($lifeWrong.Count -eq 0))
-  foreach ($pair in @(@($Step09, $KeepFile), @($Step10, $KeepFile), @($PSCommandPath, $KeepFile))) {
+  foreach ($pair in @(@($Step09, $KeepFile), @($Step10, $KeepFile), @($PSCommandPath, $KeepFile), @($Step09, $RecordFile), @($PSCommandPath, $RecordFile))) {
     $clash = @(Get-NameClash $pair)
-    Check "variable names differ in more than case: $([IO.Path]::GetFileName($pair[0])) + 10_rules_keep.ps1 ($($clash -join ', '))" ($clash.Count -eq 0)
+    Check "variable names differ in more than case: $([IO.Path]::GetFileName($pair[0])) + $([IO.Path]::GetFileName($pair[1])) ($($clash -join ', '))" ($clash.Count -eq 0)
   }
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue

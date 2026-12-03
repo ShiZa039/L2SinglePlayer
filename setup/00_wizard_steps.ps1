@@ -1,9 +1,12 @@
 # The setup wizard, part 2 (ADR-0010 section 8, round 6): what is on the PC and the steps - dot-sourced by setup\00_wizard.ps1 (the
 # window and its buttons). Only functions here, no top-level code; they use the variables of the wizard: $Setup, $Root, $Logs,
-# $UpdateRepo, $UpdateBranches, $AllText, $script:Lang, $script:RemoteHeads / RemoteAt, and its Read-L2Text.
+# $UpdateRepo, $UpdateBranches, $AllText, $script:Lang, $script:RemoteHeads / RemoteAt, $script:HashMemo, $script:FireMemo, and its
+# Read-L2Text.
 #  T                    a text of setup\00_wizard_text.json in the language of the window
-#  Get-L2State          read-only checks: files of the project, MariaDB (step 19), hosts, the URL port, java, the chat model, git
+#  Get-L2State          read-only checks: files of the project, MariaDB (step 19), hosts, the URL port, java, the chat model, git,
+#                       the project against the record of the last build (Compare-L2BuildRecord, setup\09_build_record.ps1, 03.12)
 #  Get-L2Steps          the eight steps: state, lines, buttons
+#  Get-L2FireView / Get-L2NewerLog   03.12: Fire.dll of the client for step 6 (memo), the newer of two logs
 #  Get-L2LogView        the end of a step's log and its hints in plain words
 #  Enter-L2StepLock / Test-L2StepLock / Get-L2HeldLocks   the locks of steps 23 and 09 (copies of setup\23_update.ps1)
 #  Invoke-L2Git         git with its output captured (a copy of setup\23_update_tree.ps1)
@@ -225,6 +228,40 @@ function Get-L2ShortSha {
   return $Sha.Substring(0, [math]::Min(7, $Sha.Length))
 }
 
+# 03.12 (owner's quiz): the state of client\system\Fire.dll (Get-L2FireState of setup\22_client_fire_pe.ps1). The PE is parsed again
+# only when Fire.dll (length, time), nosleep.dll (there or not) or the backup client\backups\fire_dll\Fire.dll (length, time) change -
+# $script:FireMemo of the window. Read-only; never throws.
+function Get-L2FireView {
+  param($ClientDir)
+  try {
+    $stamps = @()
+    foreach ($part in 'system\Fire.dll', 'system\nosleep.dll', 'backups\fire_dll\Fire.dll') {
+      $partPath = Join-Path $ClientDir $part
+      if (Test-Path -LiteralPath $partPath -PathType Leaf) { $partItem = Get-Item -LiteralPath $partPath; $stamps += "$($partItem.Length)/$($partItem.LastWriteTimeUtc.Ticks)" }
+      else { $stamps += 'none' }
+    }
+    # nosleep.dll counts only as there or not.
+    if ($stamps[1] -ne 'none') { $stamps[1] = 'there' }
+    $memoKey = "$([IO.Path]::GetFullPath($ClientDir))|$($stamps -join '|')"
+    if (($script:FireMemo -is [hashtable]) -and $script:FireMemo.ContainsKey($memoKey)) { return $script:FireMemo[$memoKey] }
+    $seen = Get-L2FireState -ClientDir $ClientDir
+    # A bad read is not kept (review 03.12): a Fire.dll held for a moment (an antivirus) reads well at the next refresh.
+    if (($script:FireMemo -is [hashtable]) -and ($seen.State -ne 'bad')) { $script:FireMemo[$memoKey] = $seen }
+    return $seen
+  } catch { return @{ State = 'bad'; Why = "$($_.Exception.Message)" } }
+}
+
+# The name of the newer (LastWriteTime) of two logs of setup\logs; the first one when neither is there.
+function Get-L2NewerLog {
+  param($FirstName, $SecondName)
+  $firstFile = Join-Path $Logs $FirstName
+  $secondFile = Join-Path $Logs $SecondName
+  if (-not (Test-Path -LiteralPath $secondFile -PathType Leaf)) { return $FirstName }
+  if (-not (Test-Path -LiteralPath $firstFile -PathType Leaf)) { return $SecondName }
+  if ((Get-Item -LiteralPath $secondFile).LastWriteTimeUtc -gt (Get-Item -LiteralPath $firstFile).LastWriteTimeUtc) { return $SecondName }
+  return $FirstName
+}
+
 function Get-L2State {
   param()
   $st = @{}
@@ -244,16 +281,20 @@ function Get-L2State {
   $src = Join-Path $Root 'geodata_src'
   $st.SrcL2d = @(Get-ChildItem -LiteralPath $src -Filter *.l2d -File -ErrorAction SilentlyContinue).Count
   $st.SrcL2j = @(Get-ChildItem -LiteralPath $src -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.l2j', '.zip' }).Count
-  $jar = Join-Path $Root 'server\libs\GameServer.jar'
   $st.BotsLogOk = Test-L2LogEnd '09_build_bots.log' 'SETUP 09 FINISHED'
   $st.Kb = Test-Path -LiteralPath (Join-Path $Root 'server\game\data\aibots\kb')
-  $newest = Get-ChildItem -LiteralPath (Join-Path $Root 'src\aibots') -Filter *.java -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-  $st.Stale = [bool]($newest -and (Test-Path -LiteralPath $jar) -and ($newest.LastWriteTime -gt (Get-Item -LiteralPath $jar).LastWriteTime))
+  # 03.12: the project against the record of the last build (setup\09_build_record.ps1) - by content, not by the time of the files
+  # (a ZIP gives them the time of the commit); a file is hashed only when its time differs, once (the memo of the window).
+  $st.Build = Compare-L2BuildRecord $Root (Join-Path $Root 'server\setup_state\bots_built.txt') $script:HashMemo
   $st.LlmBin = Test-Path -LiteralPath (Join-Path $Root 'llm\bin\llama-server.exe')
   $model4 = Join-Path $Root 'llm\models\Qwen3-4B-Q4_K_M.gguf'
   $st.Model4 = [bool]((Test-Path -LiteralPath $model4) -and ((Get-Item -LiteralPath $model4).Length -gt 2000000000))
   $st.Model8 = Test-Path -LiteralPath (Join-Path $Root 'llm\models\Qwen3-8B-Q4_K_M.gguf')
   $st.Client = Test-Path -LiteralPath (Join-Path $Root 'client\system\l2.exe')
+  # 03.12: Fire.dll of the client (step 22) and whether its game runs (then step 22 refuses - no button).
+  $st.Fire = Get-L2FireView (Join-Path $Root 'client')
+  $st.GameRunning = $false
+  try { $st.GameRunning = [bool](Test-L2GameRunning -ClientDir (Join-Path $Root 'client')) } catch { }
   $st.Hosts = $false
   $hostsFile = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
   if (Test-Path -LiteralPath $hostsFile) {
@@ -358,10 +399,21 @@ function Get-L2Steps {
 
   # 4. Bots
   $lines = @(); $acts = @()
+  # 03.12: done only when the project is as the record of the build says; no record (a build of an older step 09), a record that
+  # cannot be used, changed files - a line and the build button (a state without Build counts as not the same).
+  $build = $st.Build
+  $buildSame = [bool]($build -and ($build.State -eq 'same'))
   if (-not ($st.Zip -and $st.Server)) { $status = 'blocked'; $lines += (T 'bots_need') }
-  elseif ($st.BotsLogOk -and $st.Kb -and -not $st.Stale) { $status = 'done'; $lines += (T 'bots_done') }
+  elseif ($st.BotsLogOk -and $st.Kb -and $buildSame) { $status = 'done'; $lines += (T 'bots_done') }
   else {
-    if ($st.Stale) { $lines += (T 'bots_stale') }
+    if ($build -and ($build.State -eq 'bad')) { $lines += (T 'bots_badrecord' $build.Why) }
+    elseif ($build -and ($build.State -eq 'none') -and $st.BotsLogOk) { $lines += (T 'bots_norecord') }
+    elseif ($build -and ($build.State -eq 'changed')) {
+      $changedFiles = @($build.Changed)
+      $shownFiles = (@($changedFiles | Select-Object -First 3) -join ', ')
+      if ($changedFiles.Count -gt 3) { $shownFiles += ', ...' }
+      $lines += (T 'bots_changed' $changedFiles.Count $shownFiles)
+    }
     $lines += (T 'bots_ready')
     if ($st.ServerRunning) { $status = 'blocked'; $lines += (T 'server_running') }
     else { $status = 'ready'; $acts += (New-L2Action (T 'a_bots') (Join-Path $Setup '09_build_bots.bat') '' 'run') }
@@ -381,15 +433,37 @@ function Get-L2Steps {
   # 6. Client
   $lines = @(); $acts = @()
   if (-not $st.Client) { $status = 'blocked'; $lines += (T 'client_none'); $acts += (New-L2Action (T 'a_client_folder') (Join-Path $Root 'client') '' 'folder') }
-  elseif ($st.Hosts) { $status = 'done'; $lines += (T 'client_done') }
-  else { $status = 'ready'; $lines += (T 'client_ready'); $acts += (New-L2Action (T 'a_client') (Join-Path $Setup '03_client.bat') '' 'run') }
-  $steps += (New-L2Step 'client' $status $lines $acts '03_client.log')
+  else {
+    if ($st.Hosts) { $status = 'done'; $lines += (T 'client_done') }
+    else { $status = 'ready'; $lines += (T 'client_ready'); $acts += (New-L2Action (T 'a_client') (Join-Path $Setup '03_client.bat') '' 'run') }
+    # 03.12 (owner's quiz): Fire.dll (step 22) - "need" makes a done step "fix"; the button only while the game is closed.
+    $fire = $st.Fire
+    $fireState = if ($fire) { "$($fire.State)" } else { '' }
+    if ($fireState -eq 'need') {
+      if ($st.Hosts) { $status = 'fix' }
+      $lines += (T 'client_fire_need')
+      if ($st.GameRunning) { $lines += (T 'client_fire_game') }
+      else { $acts += (New-L2Action (T 'a_fire') (Join-Path $Setup '22_client_fire_dll.bat') '' 'run') }
+    }
+    elseif ($fireState -eq 'patched') {
+      $lines += (T 'client_fire_patched')
+      if ($st.GameRunning) { $lines += (T 'client_fire_game') }
+      else { $acts += (New-L2Action (T 'a_fire_undo') (Join-Path $Setup '22_client_fire_dll_undo.bat') '' 'confirm' (T 'q_fire_undo')) }
+    }
+    elseif ($fireState -eq 'nosleep') { $lines += (T 'client_fire_nosleep') }
+    elseif ($fireState -eq 'clean') { $lines += (T 'client_fire_ok') }
+    elseif ($fireState -in 'nofile', 'bad') { $lines += (T 'client_fire_bad' "$($fire.Why)") }
+  }
+  # 03.12: the log of the step is the newer of 03_client.log and 22_client_fire_dll.log (after the Fire.dll button - the log of step 22).
+  $steps += (New-L2Step 'client' $status $lines $acts (Get-L2NewerLog '03_client.log' '22_client_fire_dll.log'))
 
   # 7. Launch
   $lines = @(); $acts = @()
   if (-not ($st.Server -and $st.DbLogOk -and $st.BotsLogOk)) { $status = 'blocked'; $lines += (T 'play_need') }
   else {
     $status = 'info'; $lines += (T 'play_hint')
+    # 03.12: an out-of-date build only warns - the status and the server button stay (the owner's quiz).
+    if ($st.BotsLogOk -and (-not $buildSame)) { $lines += (T 'play_stale') }
     $lines += $(if ($st.LlmAnswers) { T 'play_llm_on' } else { T 'play_llm_off' })
     $lines += $(if ($st.ServerRunning) { T 'play_server_on' } else { T 'play_server_off' })
     if ($st.LlmBin -and -not $st.LlmAnswers) { $acts += (New-L2Action (T 'a_models') (Join-Path $Root 'llm\start_llm.bat') '' 'run') }
