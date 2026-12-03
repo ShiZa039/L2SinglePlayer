@@ -14,7 +14,8 @@
 #     rewritten (force push) is followed, the log says how many old commits left it;
 #  3. the downloaded branch must have setup/23_update.ps1 - otherwise switching to it would remove the update itself: stop;
 #  4. an install from git: local changes in tracked files -> stop (the list goes to the log) - except the files the setup steps write
-#     themselves (kb\l2db_quests.json of step 12, llm\VERSION.txt / start_llm.bat of step 08): they go to the backup and are replaced.
+#     themselves (kb\l2db_quests.json of step 12, llm\VERSION.txt / start_llm.bat of step 08): they go to the backup and are replaced;
+#     and except a file that is already the version of the branch, or differs from git only in line endings (CRLF / LF, text files).
 #     The local branch <branch> has commits that no remote has -> stop. An install from a ZIP: the branch must have a .gitignore;
 #     every file the version has not and its .gitignore does not name (and every untracked file under src) leaves for the backup -
 #     more than -ExtraMaxFiles files or -ExtraMaxMb MB of them is a stop;
@@ -155,10 +156,17 @@ function Split-L2Changes {
   return $parts
 }
 
-# Local changes of tracked files (except the files of the setup steps) stop the run before any change.
+# Local changes of tracked files (except the files of the setup steps) stop the run before any change. Owner's quiz 03.12: a file
+# that is already the version the run goes to ($TargetSha, named $TargetLabel in the log) or differs from git only in line endings
+# is not a change (Get-L2RealChanges); the log names those files. $TargetSha '' - no commit to go to (the undo of a ZIP install).
 function Assert-L2NoLocalChanges {
-  param($RepoDir, $StepMap, $Advice)
-  $changes = Split-L2Changes (Get-L2LocalChanges $RepoDir) $StepMap
+  param($RepoDir, $StepMap, $Advice, $HeadSha, $TargetSha, $TargetLabel)
+  $sorted = Get-L2RealChanges $RepoDir (Get-L2LocalChanges $RepoDir) $HeadSha $TargetSha
+  if ($sorted.Same.Count -gt 0) {
+    $what = if ($TargetSha) { "already match $TargetLabel, differ only in line endings, or are gone and not in $TargetLabel" } else { 'differ only in line endings' }
+    Write-L2PathList "`n$($sorted.Same.Count) file(s) $what - not counted as changes:" $sorted.Same '  '
+  }
+  $changes = Split-L2Changes $sorted.Real $StepMap
   if ($changes.Other.Count -eq 0) { return }
   Log "`nLocal changes in tracked files:"
   foreach ($entry in $changes.Other) { Log "  $($entry.Code) $($entry.Path)" }
@@ -279,7 +287,7 @@ function Update-L2Project {
     }
     $policy = 'git'
     if ($old.Sha) {
-      Assert-L2NoLocalChanges $RootDir $StepMap 'Commit them, or put the files back as they were, and run again.'
+      Assert-L2NoLocalChanges $RootDir $StepMap 'Commit them, or put the files back as they were, and run again.' $old.Sha $tip "branch $BranchName"
       if (Test-L2OwnCommits $RootDir $BranchName $got.OldTip) {
         throw "Local branch $BranchName has commits of its own that the main repository has not. Keep them on another branch, or remove the branch, and run again."
       }
@@ -384,7 +392,7 @@ function Undo-L2Update {
     $tx = Read-L2KeyFile (Join-Path $updateDir 'tx.txt')
     if ((-not $tx) -or ($tx.target_sha -ne $before.after)) { throw "The backup $updateRel is not the one of the update in the record. Nothing was changed." }
     if ($now.Sha -ne $before.after) { throw "The folder is at $(Get-L2Short $now.Sha), not at the version of the update ($(Get-L2Short $before.after)) - the ZIP install cannot be put back. Nothing was changed." }
-    Assert-L2NoLocalChanges $RootDir $StepMap $undoAdvice
+    Assert-L2NoLocalChanges $RootDir $StepMap $undoAdvice $now.Sha '' ''
     # A link on a path of the snapshot stops the undo before the pointer: nothing outside the project is touched.
     Assert-L2NoLinks $RootDir @(Read-L2Manifest (Join-Path $updateDir 'manifest.txt') | ForEach-Object { $_.Path })
     Write-L2KeyFile $PendingFile @("backup=$updateRel", 'op=zipundo')
@@ -411,7 +419,7 @@ function Undo-L2Update {
       Log "The folder is at $($before.branch) $(Get-L2Short $before.commit) already (an earlier undo got this far) - the files are not touched, only step 09 runs again."
       return
     }
-    Assert-L2NoLocalChanges $RootDir $StepMap $undoAdvice
+    Assert-L2NoLocalChanges $RootDir $StepMap $undoAdvice $now.Sha $before.commit "the version of the undo ($($before.branch) $(Get-L2Short $before.commit))"
     $nowLabel = "$(if ($now.Branch) { $now.Branch } else { 'detached' }) $(Get-L2Short $now.Sha)"
     $spec = @{ TargetSha = $before.commit; TargetRef = $targetRef; Policy = 'git'; Op = 'undo'; Same = $false; StepMap = $StepMap; MadeGit = $false
       RecordLines = $null; CopyData = $false; MaxFiles = $Limits.Files; MaxMb = $Limits.Mb; Title = "$nowLabel -> $($before.branch) $(Get-L2Short $before.commit)" }

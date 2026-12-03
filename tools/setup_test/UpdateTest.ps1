@@ -6,7 +6,10 @@
 #    log (Add-Content): release, hold:<path>, write:<path>|<text>, die ([Environment]::Exit(99)) - no test waits for time;
 #  - "as it was" = a hash of every file of the folder but .git, backup\ and setup\logs\;
 #  - the scenarios of the reviews (ADR-0010 sections 3-10): update, undo, stops, files in the way, ZIP installs, held files, runs killed
-#    at every stage, links, renames by case, tx.txt, the locks, Cyrillic names, worktrees, a static check of the step's git commands.
+#    at every stage, links, renames by case, tx.txt, the locks, Cyrillic names, worktrees, a static check of the step's git commands;
+#  - owner's quiz 03.12: a file already of the target or different only in line endings is not a local change (an old git copy with
+#    a CRLF ZIP of the target over it, CRLF only, undo, a real edit beside them, missing files, a binary file); each scenario also runs
+#    a spoiled copy of the engine (setup\23_spoil.ps1, untracked in the temporary folder) that the check must catch.
 # The wizard, its texts and the .bat files: tools\setup_test\UpdateWizardTest.ps1.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -68,7 +71,7 @@ function Get-TreeHash {
 $Wrapper = Join-Path $Work 'run23.ps1'
 [IO.File]::WriteAllText($Wrapper, @'
 param([string]$StepFile, [string]$RepoUrl = '', [string]$Branch = '', [switch]$Undo, [switch]$ServerUp, [switch]$Build, [string]$Rules = '',
-  [switch]$AutoCrlf, [int]$ExtraMax = 0, [switch]$Plain)
+  [switch]$AutoCrlf, [switch]$NoAutoCrlf, [int]$ExtraMax = 0, [switch]$Plain)
 $global:FakeServer = [bool]$ServerUp
 $global:Proj = Split-Path -Parent (Split-Path -Parent $StepFile)
 $global:Holds = @()
@@ -80,6 +83,7 @@ if ($Rules -and (Test-Path -LiteralPath $Rules)) {
   }
 }
 if ($AutoCrlf) { $env:GIT_CONFIG_COUNT = '1'; $env:GIT_CONFIG_KEY_0 = 'core.autocrlf'; $env:GIT_CONFIG_VALUE_0 = 'true' }
+if ($NoAutoCrlf) { $env:GIT_CONFIG_COUNT = '1'; $env:GIT_CONFIG_KEY_0 = 'core.autocrlf'; $env:GIT_CONFIG_VALUE_0 = 'false' }
 function global:Get-CimInstance { if ($global:FakeServer) { [pscustomobject]@{ ProcessId = 4242; CommandLine = 'java -jar ../libs/GameServer.jar' } } }
 function global:Start-Sleep { }
 function global:Add-Content {
@@ -137,6 +141,25 @@ function New-Project {
   Invoke-TestGit $null @('clone', '-q', $from, $proj) | Out-Null; Invoke-TestGit $proj @('checkout', '-q', '-B', 'main', $sha) | Out-Null; return $proj
 }
 function New-ZipProject { param($name) $proj = Join-Path $Work $name; Expand-Archive -LiteralPath $ZipFile -DestinationPath $proj; return $proj }
+# A git copy with core.autocrlf=false in its own config: the files on the disk are the blobs byte for byte, whatever this PC says.
+function New-ProjectLf {
+  param($name, $sha, $from = $Bare)
+  $proj = Join-Path $Work $name
+  Invoke-TestGit $null @('clone', '-q', '-c', 'core.autocrlf=false', $from, $proj) | Out-Null; Invoke-TestGit $proj @('checkout', '-q', '-B', 'main', $sha) | Out-Null; return $proj
+}
+# A spoiled copy of the step beside the real one, untracked: setup\23_spoil.ps1 with its engine setup\23_spoil_tree.ps1 (the engine
+# text with $old replaced by $new). $null when $old (or the engine line of the step) is not there - the spoil did not apply.
+function New-SpoiledStep {
+  param($proj, $old, $new)
+  $engineText = [IO.File]::ReadAllText($Engine)
+  $stepText = [IO.File]::ReadAllText($Step23)
+  $anchor = "Join-Path `$PSScriptRoot '23_update_tree.ps1'"
+  if ((-not $engineText.Contains($old)) -or (-not $stepText.Contains($anchor))) { return $null }
+  [IO.File]::WriteAllText((Join-Path $proj 'setup\23_spoil_tree.ps1'), $engineText.Replace($old, $new), $Utf8)
+  $spoiledStep = Join-Path $proj 'setup\23_spoil.ps1'
+  [IO.File]::WriteAllText($spoiledStep, $stepText.Replace($anchor, "Join-Path `$PSScriptRoot '23_spoil_tree.ps1'"), $Utf8)
+  return $spoiledStep
+}
 function Lock-TestRead { param($path) return (New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)) }
 function Lock-TestFile { param($path) [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path)); return (New-Object IO.FileStream($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)) }
 function Get-Backup {
@@ -692,6 +715,243 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   $log = Invoke-Step23 $z7 @('-Undo')
   Check '.git gone without the mark undone=: UNDO FAILED ... the undo was not done ... the record is kept' (((Get-LastLine $log) -match '^SETUP 23 UNDO FAILED: \.git is missing, but the undo was not done - the files of the version before the update are in backup\\update_\S+\\files, the record is kept') -and ((Get-Before $z7).commit -eq 'none'))
   $hintLogs.h_upd_zip_nogit = $log
+
+  "== owner's quiz 03.12: a file already of the target or different only in line endings is not a local change"
+  # Each scenario also runs a spoiled copy of the engine (setup\23_spoil.ps1, untracked) - the check must tell it from the real one.
+  $spNoFilter = @('if ($same) { $sorted.Same += $path } else { $sorted.Real += $entry }', '$sorted.Real += $entry')
+  $spNoTarget = @('foreach ($blobs in $headBlobs, $targetBlobs) {', 'foreach ($blobs in @(, $headBlobs)) {')
+  $spNoEol = @('foreach ($variant in $lf, $lf.Replace("`n", "`r`n")) {', 'foreach ($variant in @()) {')
+  $spNoBinary = @('if ([Array]::IndexOf($bytes, [byte]0, 0, [math]::Min(8000, $bytes.Length)) -ge 0) { return $ids }', '')
+  $spGoneAlways = @('$same = ($null -ne $targetPaths) -and (-not $targetPaths.Contains($path)) -and', '$same = $true -and')
+  $spGoneNever = @('$same = ($null -ne $targetPaths) -and (-not $targetPaths.Contains($path)) -and', '$same = $false -and')
+  Set-Item function:Get-L2BlobId (Get-Body $Engine 'Get-L2BlobId')
+  $blobProbe = Join-Path $Work 'blob probe.txt'
+  [IO.File]::WriteAllBytes($blobProbe, [byte[]](0x61, 0x0D, 0x0A, 0x00, 0xFF))
+  Check 'Get-L2BlobId = git hash-object (bytes with CR, LF, NUL, 0xFF); the empty blob' (((Get-L2BlobId ([IO.File]::ReadAllBytes($blobProbe))) -eq (Invoke-TestGit $null @('hash-object', '--no-filters', $blobProbe))) -and ((Get-L2BlobId ([byte[]]@())) -eq 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'))
+  # The ZIP of v2 with CRLF line ends: the files the target changed are its blobs with other line ends, the ones it did not change
+  # differ from git only in line ends - the case of 03.12 (a ZIP unpacked over a git copy, git says " M" for 215 files).
+  $ZipV2 = Join-Path $Work 'v2crlf.zip'
+  Invoke-TestGit $seed @('-c', 'core.autocrlf=true', 'archive', '--format=zip', '-o', $ZipV2, $v2) | Out-Null
+  $w1 = New-ProjectLf 'w1' $v1
+  Expand-Archive -LiteralPath $ZipV2 -DestinationPath $w1 -Force
+  Write-TestFile $w1 'README.txt' 'v2'
+  Remove-Item -LiteralPath (Join-Path $w1 'old.txt')
+  Write-TestFile $w1 'server/game/data/aibots/memory/bot.json' '{}'
+  $w1Changes = @((Invoke-TestGit $w1 @('status', '--porcelain', '--untracked-files=no')) -split "`r?`n" | Where-Object { $_ })
+  Check '03.12 case: git sees the target files and the CRLF files as changes (README, AiBot.java CRLF, setup files, old.txt gone)' (($w1Changes.Count -ge 8) -and ($w1Changes -match '^ ?M README\.txt$') -and ($w1Changes -match '^ ?M src/aibots/AiBot\.java$') -and ($w1Changes -match '^ ?D old\.txt$') -and ([IO.File]::ReadAllText((Join-Path $w1 'src\aibots\AiBot.java')).Contains("`r`n")))
+  foreach ($spoil in @(@('no filter', $spNoFilter), @('no comparison with the target', $spNoTarget))) {
+    $spoiledStep = New-SpoiledStep $w1 $spoil[1][0] $spoil[1][1]
+    $hash0 = Get-TreeHash $w1
+    $log = Invoke-Step23 $w1 @('-Branch', 'main') -StepFile "$spoiledStep"
+    Check "03.12 spoil caught ($($spoil[0])): the old copy with the target written over it stops on Local changes, the tree as it was" ($spoiledStep -and ((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files') -and ((Get-TreeHash $w1) -eq $hash0) -and ((Get-Head $w1) -eq $v1))
+  }
+  $hash0 = Get-TreeHash $w1
+  $log = Invoke-Step23 $w1 @('-Branch', 'main')
+  $bk = Get-Backup $w1
+  Check '03.12: an old git copy with the files of the target written over it - FINISHED, HEAD v2 on main, clean' (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Head $w1) -eq $v2) -and ((Get-Branch $w1) -eq 'main') -and (Test-Clean $w1))
+  Check '03.12: the log names the files not counted as changes (README.txt, AiBot.java, old.txt)' (($log -match '(?m)^\d+ file\(s\) already match branch main, differ only in line endings, or are gone and not in branch main - not counted as changes:') -and ($log -match '(?m)^  README\.txt') -and ($log -match '(?m)^  src/aibots/AiBot\.java') -and ($log -match '(?m)^  old\.txt'))
+  Check '03.12: the files already of the target (README.txt, the Cyrillic file) are not moved to the backup; the data copy as usual; finding 11' ((-not ($log -match 'moved \(\w+\): README\.txt')) -and (-not ($log -match "moved \(\w+\): $([regex]::Escape($CyrDoc))")) -and (-not (Test-TestFile $bk.FullName 'files\README.txt')) -and (Test-TestFile $bk.FullName 'aibots_data\memory\bot.json') -and (Test-Manifest $bk.FullName $log))
+  Check '03.12: a CRLF file (git sees it changed) is replaced by the version - moved (replace), the blob in place byte for byte' (($log -match 'moved \(replace\): src/aibots/AiBot\.java') -and ([IO.File]::ReadAllText((Join-Path $w1 'src\aibots\AiBot.java')) -ceq "class AiBot {`n  int v = 1;`n}`n"))
+
+  "== 03.12: line endings only (core.autocrlf=false), update and undo"
+  $w2 = New-ProjectLf 'w2' $v1
+  Write-TestFile $w2 'src/aibots/AiBot.java' "class AiBot {`r`n  int v = 1;`r`n}`r`n"
+  Write-TestFile $w2 '.gitignore' ($seedV1['.gitignore'] -replace "`n", "`r`n")
+  $spoiledStep = New-SpoiledStep $w2 $spNoEol[0] $spNoEol[1]
+  $hash0 = Get-TreeHash $w2
+  $log = Invoke-Step23 $w2 @('-Branch', 'main') -StepFile "$spoiledStep"
+  Check '03.12 spoil caught (no line endings): CRLF files stop on Local changes (2, ...), the tree as it was' ($spoiledStep -and ((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files \(2,') -and ((Get-TreeHash $w2) -eq $hash0))
+  $log = Invoke-Step23 $w2 @('-Branch', 'main')
+  Check '03.12: CRLF only (AiBot.java the target did not change, .gitignore it did) - FINISHED, HEAD v2, clean, both named in the log' (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Head $w2) -eq $v2) -and (Test-Clean $w2) -and ($log -match '(?m)^2 file\(s\) already match branch main, differ only in line endings, or are gone and not in branch main - not counted') -and ($log -match '(?m)^  src/aibots/AiBot\.java') -and ($log -match '(?m)^  \.gitignore') -and ((Read-TestFile $w2 '.gitignore') -eq $seedV2['.gitignore'].Trim()))
+  Write-TestFile $w2 'src/aibots/AiBot.java' "class AiBot {`r`n  int v = 1;`r`n}`r`n"
+  $hash0 = Get-TreeHash $w2
+  $log = Invoke-Step23 $w2 @('-Undo') -StepFile "$spoiledStep"
+  Check '03.12 spoil caught (no line endings): the undo with a CRLF file stops on Local changes, HEAD v2, the tree as it was' (((Get-LastLine $log) -match '^SETUP 23 UNDO FAILED: Local changes in tracked files \(1,') -and ((Get-Head $w2) -eq $v2) -and ((Get-TreeHash $w2) -eq $hash0))
+  $log = Invoke-Step23 $w2 @('-Undo')
+  Check '03.12: the undo with a CRLF file - UNDO FINISHED, HEAD v1 on main, clean, the file named "already match the version of the undo"' (((Get-LastLine $log) -match '^SETUP 23 UNDO FINISHED') -and ((Get-Head $w2) -eq $v1) -and (Test-Clean $w2) -and ($log -match "(?m)^1 file\(s\) already match the version of the undo \(main $($v1.Substring(0, 7))\), differ only in line endings") -and ($log -match '(?m)^  src/aibots/AiBot\.java'))
+
+  "== 03.12: a real edit beside files already of the target; missing files"
+  $w3 = New-ProjectLf 'w3' $v1
+  Expand-Archive -LiteralPath $ZipV2 -DestinationPath $w3 -Force
+  Write-TestFile $w3 'src/aibots/AiBot.java' 'my real edit'
+  $spoiledStep = New-SpoiledStep $w3 $spNoFilter[0] $spNoFilter[1]
+  $hash0 = Get-TreeHash $w3
+  $log = Invoke-Step23 $w3 @('-Branch', 'main')
+  Check '03.12: a real edit beside the target files - FAILED: Local changes in tracked files (1, ...), only it listed' (((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files \(1, the list is above\)') -and ($log -match '(?m)^\s+M src/aibots/AiBot\.java') -and (-not ($log -match '(?m)^\s+M README\.txt')) -and ($log -match '(?m)^  README\.txt'))
+  Check '03.12: the real edit - nothing changed (tree hash, HEAD v1, no backup, no record)' (((Get-TreeHash $w3) -eq $hash0) -and ((Get-Head $w3) -eq $v1) -and (-not (Test-Path -LiteralPath (Join-Path $w3 'backup'))) -and (-not (Get-Before $w3)) -and ((Read-TestFile $w3 'src/aibots/AiBot.java') -eq 'my real edit'))
+  $log = Invoke-Step23 $w3 @('-Branch', 'main') -StepFile "$spoiledStep"
+  Check '03.12 spoil caught (no filter): the list is not only the real edit' ($spoiledStep -and ((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files') -and (-not ((Get-LastLine $log) -match '\(1, the list is above\)')))
+  $w4 = New-ProjectLf 'w4' $v1
+  Remove-Item -LiteralPath (Join-Path $w4 'old.txt')
+  $spoiledStep = New-SpoiledStep $w4 $spGoneNever[0] $spGoneNever[1]
+  $hash0 = Get-TreeHash $w4
+  $log = Invoke-Step23 $w4 @('-Branch', 'main') -StepFile "$spoiledStep"
+  Check '03.12 spoil caught (a missing file always a change): old.txt gone stops the run, the tree as it was' ($spoiledStep -and ((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files \(1,') -and ((Get-TreeHash $w4) -eq $hash0))
+  $log = Invoke-Step23 $w4 @('-Branch', 'main')
+  Check '03.12: a missing file the target has not (old.txt) - not a change, FINISHED, HEAD v2, clean' (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Head $w4) -eq $v2) -and (Test-Clean $w4) -and ($log -match '(?m)^  old\.txt'))
+  $w5 = New-ProjectLf 'w5' $v1
+  Remove-Item -LiteralPath (Join-Path $w5 'README.txt')
+  $hash0 = Get-TreeHash $w5
+  $log = Invoke-Step23 $w5 @('-Branch', 'main')
+  Check '03.12: a missing file the target has (README.txt) - FAILED: Local changes (1, ...), " D README.txt", nothing changed' (((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files \(1, the list is above\)') -and ($log -match '(?m)^\s+D README\.txt') -and ((Get-TreeHash $w5) -eq $hash0) -and ((Get-Head $w5) -eq $v1) -and (-not (Test-Path -LiteralPath (Join-Path $w5 'backup'))))
+  $spoiledStep = New-SpoiledStep $w5 $spGoneAlways[0] $spGoneAlways[1]
+  $log = Invoke-Step23 $w5 @('-Branch', 'main') -StepFile "$spoiledStep"
+  Check '03.12 spoil caught (a missing file never a change): README.txt gone does not stop the run' ($spoiledStep -and ((Get-LastLine $log) -match '^SETUP 23 FINISHED'))
+
+  "== 03.12: a binary file (NUL in it) that differs only by a CR byte is a change"
+  Invoke-TestGit $seed @('checkout', '-q', '-b', 'binary', $v1) | Out-Null
+  $binLf = [byte[]](0x00, 0x41, 0x0A, 0x42, 0x0A)
+  [IO.File]::WriteAllBytes((Join-Path $seed 'data.bin'), $binLf)
+  $vb1 = Save-TestCommit $seed 'v1 with a binary file'
+  Write-TestFile $seed 'README.txt' 'vb2'
+  $vb2 = Save-TestCommit $seed 'vb2'
+  $BareBin = Join-Path $Work 'binary.git'
+  Invoke-TestGit $null @('clone', '-q', '--bare', $Bare, $BareBin) | Out-Null
+  Invoke-TestGit $seed @('push', '-q', '--force', $BareBin, "${vb2}:refs/heads/main") | Out-Null
+  $w6 = New-ProjectLf 'w6' $vb1 $BareBin
+  [IO.File]::WriteAllBytes((Join-Path $w6 'data.bin'), [byte[]](0x00, 0x41, 0x0D, 0x0A, 0x42, 0x0D, 0x0A))
+  $hash0 = Get-TreeHash $w6
+  $log = Invoke-Step23 $w6 @('-Branch', 'main') $BareBin
+  Check '03.12: a binary file with CR bytes added - FAILED: Local changes (1, ...), " M data.bin", nothing changed' (((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files \(1, the list is above\)') -and ($log -match '(?m)^\s+M data\.bin') -and ((Get-TreeHash $w6) -eq $hash0) -and ((Get-Head $w6) -eq $vb1))
+  $spoiledStep = New-SpoiledStep $w6 $spNoBinary[0] $spNoBinary[1]
+  $log = Invoke-Step23 $w6 @('-Branch', 'main') $BareBin -StepFile "$spoiledStep"
+  Check '03.12 spoil caught (line endings of a binary file normalised): the run does not stop' ($spoiledStep -and ((Get-LastLine $log) -match '^SETUP 23 FINISHED'))
+
+  "== 03.12 review: the guards of Get-L2RealChanges - a staged change, a mode change (real runs), a link on the path (a direct call)"
+  $spNoStaged = @('if (($entry.Code[0] -eq '' '') -and ', 'if (')
+  $spNoMode = @('(-not $modeChanged.Contains($path)) -and ', '')
+  foreach ($stagedCase in @(@('w7', 'README.txt', 'v1', 'HEAD'), @('w8', 'src/aibots/AiBot.java', "class AiBot {`r`n  int v = 1;`r`n}`r`n", 'HEAD with CRLF'))) {
+    $proj = New-ProjectLf $stagedCase[0] $v1
+    Write-TestFile $proj $stagedCase[1] 'a staged edit'
+    Invoke-TestGit $proj @('add', '--', $stagedCase[1]) | Out-Null
+    Write-TestFile $proj $stagedCase[1] $stagedCase[2]
+    $hash0 = Get-TreeHash $proj
+    $log = Invoke-Step23 $proj @('-Branch', 'main')
+    Check "03.12 review: a staged change, the file on the disk = $($stagedCase[3]) - FAILED: Local changes (1, ...), MM listed, the tree, HEAD and the staged change as they were" (((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files \(1, the list is above\)') -and ($log -match "(?m)^\s+MM $([regex]::Escape($stagedCase[1]))") -and ((Get-TreeHash $proj) -eq $hash0) -and ((Get-Head $proj) -eq $v1) -and ((Invoke-TestGit $proj @('diff', '--cached', '--name-only')) -eq $stagedCase[1]))
+    $spoiledStep = New-SpoiledStep $proj $spNoStaged[0] $spNoStaged[1]
+    $log = Invoke-Step23 $proj @('-Branch', 'main') -StepFile "$spoiledStep"
+    Check "03.12 review spoil caught (no staged guard, disk = $($stagedCase[3])): the run does not stop on Local changes" ($spoiledStep -and (Get-LastLine $log) -and (-not ((Get-LastLine $log) -match 'FAILED: Local changes')))
+  }
+  # core.filemode=true on Windows: git takes the worktree file for 100644, the blob is 100755 - " M" by the mode alone, the bytes of HEAD.
+  Invoke-TestGit $seed @('checkout', '-q', '-b', 'modes', $v1) | Out-Null
+  Write-TestFile $seed 'tool.sh' "echo`n"
+  Invoke-TestGit $seed @('add', '--chmod=+x', 'tool.sh') | Out-Null
+  $vm1 = Save-TestCommit $seed 'v1 with an executable file'
+  Write-TestFile $seed 'README.txt' 'vm2'
+  $vm2 = Save-TestCommit $seed 'vm2'
+  $BareMode = Join-Path $Work 'modes.git'
+  Invoke-TestGit $null @('clone', '-q', '--bare', $Bare, $BareMode) | Out-Null
+  Invoke-TestGit $seed @('push', '-q', '--force', $BareMode, "${vm2}:refs/heads/main") | Out-Null
+  $w10 = New-ProjectLf 'w10' $vm1 $BareMode
+  Invoke-TestGit $w10 @('config', 'core.filemode', 'true') | Out-Null
+  $hash0 = Get-TreeHash $w10
+  $log = Invoke-Step23 $w10 @('-Branch', 'main') $BareMode
+  Check '03.12 review: a mode change only (100755 in git, core.filemode=true) - FAILED: Local changes (1, ...), " M tool.sh", nothing changed' (((Get-LastLine $log) -match '^SETUP 23 FAILED: Local changes in tracked files \(1, the list is above\)') -and ($log -match '(?m)^\s+M tool\.sh') -and ((Get-TreeHash $w10) -eq $hash0) -and ((Get-Head $w10) -eq $vm1))
+  $spoiledStep = New-SpoiledStep $w10 $spNoMode[0] $spNoMode[1]
+  $log = Invoke-Step23 $w10 @('-Branch', 'main') $BareMode -StepFile "$spoiledStep"
+  Check '03.12 review spoil caught (no mode guard): the run does not stop on Local changes' ($spoiledStep -and (Get-LastLine $log) -and (-not ((Get-LastLine $log) -match 'FAILED: Local changes')))
+  # Direct calls (no run): the functions of the engine, and a spoiled copy of one of them in place of the real one.
+  foreach ($fn in 'Get-L2FirstLine', 'Get-L2Full', 'Get-L2LinkOnPath', 'Get-L2TreeBlobs', 'Get-L2ContentIds', 'Get-L2RealChanges') { Set-Item "function:$fn" (Get-Body $Engine $fn) }
+  function Use-Spoiled {
+    param($functionName, $old, $new, $action)
+    $text = [IO.File]::ReadAllText($Engine)
+    if (-not $text.Contains($old)) { return '(the spoil did not apply)' }
+    $spoiledFile = Join-Path $Work 'spoiled_engine.ps1'
+    [IO.File]::WriteAllText($spoiledFile, $text.Replace($old, $new), $Utf8)
+    Set-Item "function:$functionName" (Get-Body $spoiledFile $functionName)
+    try { return (& $action) } finally { Set-Item "function:$functionName" (Get-Body $Engine $functionName) }
+  }
+  $dr = Join-Path $Work 'direct'
+  Invoke-TestGit $null @('init', '-q', $dr) | Out-Null
+  Invoke-TestGit $dr @('config', 'core.autocrlf', 'false') | Out-Null
+  Write-TestFile $dr 'lnk/a.txt' "x`ny`n"
+  Write-TestFile $dr 'b.txt' "b1`nb2`n"
+  $drHead = Save-TestCommit $dr 'direct'
+  $noIndex = @{ GIT_INDEX_FILE = (Join-Path $dr '.git\no_such_index') }
+  $outside3 = Join-Path $Work 'outside3'
+  Write-TestFile $outside3 'a.txt' "x`r`ny`r`n"
+  Remove-Item -LiteralPath (Join-Path $dr 'lnk') -Recurse -Force
+  New-Item -ItemType Junction -Path (Join-Path $dr 'lnk') -Target $outside3 | Out-Null
+  $linkEntry = @(@{ Code = ' M'; Path = 'lnk/a.txt' })
+  $sorted = Get-L2RealChanges $dr $linkEntry $drHead $drHead $noIndex
+  Check '03.12 review (direct call): " M" behind a junction, the bytes = HEAD with CRLF - a change (no diff-files records: an empty index)' ((@($sorted.Real).Count -eq 1) -and (@($sorted.Same).Count -eq 0))
+  $sorted = Use-Spoiled 'Get-L2RealChanges' ' -and (-not (Get-L2LinkOnPath $RepoDir $path))' '' { Get-L2RealChanges $dr $linkEntry $drHead $drHead $noIndex }
+  Check '03.12 review spoil caught (no link guard, direct call): the file behind the junction counted Same' (($sorted -is [hashtable]) -and (@($sorted.Same) -contains 'lnk/a.txt'))
+  [IO.Directory]::Delete((Join-Path $dr 'lnk'), $false)
+
+  "== 03.12 review: the check after the switch (HeadSha = TargetSha) - an eternal M, a file that is not the version"
+  # A blob committed with CRLF, then .gitattributes "*.txt text": git always takes the checked-out file for modified (it would
+  # normalise CRLF to LF on add). Before 03.12 the check after the switch rolled such an update back.
+  Invoke-TestGit $seed @('checkout', '-q', '-b', 'eternal', $v1) | Out-Null
+  [IO.File]::WriteAllBytes((Join-Path $seed 'eternal.txt'), $Utf8.GetBytes("one`r`ntwo`r`n"))
+  Invoke-TestGit $seed @('-c', 'core.autocrlf=false', 'add', 'eternal.txt') | Out-Null
+  Invoke-TestGit $seed @('-c', 'user.name=L2 Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 'a CRLF blob') | Out-Null
+  Write-TestFile $seed '.gitattributes' "*.txt text`n"
+  Invoke-TestGit $seed @('-c', 'core.autocrlf=false', 'add', '.gitattributes') | Out-Null
+  Invoke-TestGit $seed @('-c', 'user.name=L2 Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 'text attribute') | Out-Null
+  $ve1 = Get-Head $seed
+  Write-TestFile $seed 'README.txt' 've2'
+  Invoke-TestGit $seed @('-c', 'core.autocrlf=false', 'add', 'README.txt') | Out-Null
+  Invoke-TestGit $seed @('-c', 'user.name=L2 Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 've2') | Out-Null
+  $ve2 = Get-Head $seed
+  $BareEternal = Join-Path $Work 'eternal.git'
+  Invoke-TestGit $null @('clone', '-q', '--bare', $Bare, $BareEternal) | Out-Null
+  Invoke-TestGit $seed @('push', '-q', '--force', $BareEternal, "${ve2}:refs/heads/main") | Out-Null
+  $spNoAfterCheck = @('$sorted = Get-L2RealChanges $RootDir $differ $Spec.TargetSha $Spec.TargetSha $indexEnv', '$sorted = @{ Real = $differ; Same = @() }')
+  $spNoAfterMeta = @('$sorted = Get-L2RealChanges $RootDir $left $Spec.TargetSha $Spec.TargetSha', '$sorted = @{ Real = $left; Same = @() }')
+  $spOldHead = @('$sorted = Get-L2RealChanges $RootDir $differ $Spec.TargetSha $Spec.TargetSha $indexEnv', '$sorted = Get-L2RealChanges $RootDir $differ ((Invoke-L2Git $RootDir @(''rev-parse'', ''HEAD'')).Out.Trim()) $Spec.TargetSha $indexEnv')
+  $spAllSame = @('if ($same) { $sorted.Same += $path } else { $sorted.Real += $entry }', '$sorted.Same += $path')
+  foreach ($spoil in @(@('w11', 'no relaxation in the check', $spNoAfterCheck, 'The folder does not match the version after the switch: M eternal\.txt'), @('w12', 'no relaxation in git status', $spNoAfterMeta, 'git status is not clean after the switch: +M eternal\.txt'))) {
+    $proj = New-ProjectLf $spoil[0] $ve1 $BareEternal
+    $spoiledStep = New-SpoiledStep $proj $spoil[2][0] $spoil[2][1]
+    $hash0 = Get-TreeHash $proj
+    $log = Invoke-Step23 $proj @('-Branch', 'main') $BareEternal -StepFile "$spoiledStep"
+    Check "03.12 review spoil caught ($($spoil[1])): the eternal M rolls the update back" ($spoiledStep -and ((Get-LastLine $log) -match "^SETUP 23 FAILED: $($spoil[3]).*The project files are back as they were") -and ((Get-Head $proj) -eq $ve1) -and ((Get-TreeHash $proj) -eq $hash0))
+  }
+  $w11 = Join-Path $Work 'w11'
+  $log = Invoke-Step23 $w11 @('-Branch', 'main') $BareEternal
+  Check '03.12 review: the eternal M (a CRLF blob, "*.txt text") - FINISHED, HEAD ve2 on main, README ve2' (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Head $w11) -eq $ve2) -and ((Get-Branch $w11) -eq 'main') -and ((Read-TestFile $w11 'README.txt') -eq 've2'))
+  Check '03.12 review: the eternal M - the log says why: in the check and in git status after the switch, eternal.txt named each time' (($log -match '(?m)^  1 file\(s\) match the version \(or differ from it only in line endings\) - left as they are:\r?\n    eternal\.txt') -and ($log -match '(?m)^  git status: 1 file\(s\) match the version \(or differ from it only in line endings\) - left as they are:\r?\n    eternal\.txt'))
+  # A file that is not the version after the switch (written at "== Check ==") is still an error.
+  $w13 = New-ProjectLf 'w13' $v1
+  $hash0 = Get-TreeHash $w13
+  $log = Invoke-Step23 $w13 @('-Branch', 'main') -Rules @("== Check ==`t1`twrite:README.txt|v1")
+  Check '03.12 review: README of the old version written at "== Check ==" - FAILED: The folder does not match the version after the switch: M README.txt, back as they were' (((Get-LastLine $log) -match '^SETUP 23 FAILED: The folder does not match the version after the switch: M README\.txt.*The project files are back as they were') -and ((Get-Head $w13) -eq $v1) -and ((Get-TreeHash $w13) -eq $hash0))
+  $spoiledStep = New-SpoiledStep $w13 $spOldHead[0] $spOldHead[1]
+  $log = Invoke-Step23 $w13 @('-Branch', 'main') -Rules @("== Check ==`t1`twrite:README.txt|v1") -StepFile "$spoiledStep"
+  Check '03.12 review spoil caught (the check compares with the old HEAD too): not "The folder does not match ... M README.txt"' ($spoiledStep -and (Get-LastLine $log) -and (-not ((Get-LastLine $log) -match 'The folder does not match the version after the switch: M README\.txt')))
+  $spoiledStep = New-SpoiledStep $w13 $spAllSame[0] $spAllSame[1]
+  $log = Invoke-Step23 $w13 @('-Branch', 'main') -Rules @("== Check ==`t1`twrite:README.txt|other text") -StepFile "$spoiledStep"
+  Check '03.12 review spoil caught (every file counted Same): a README that is neither version passes the check' ($spoiledStep -and ((Get-LastLine $log) -match '^SETUP 23 FINISHED'))
+  # Direct calls with HeadSha = TargetSha (the rule of the check after the switch).
+  Write-TestFile $dr 'b.txt' "b1`r`nb2`r`n"
+  $sorted = Get-L2RealChanges $dr @(@{ Code = ' M'; Path = 'b.txt' }) $drHead $drHead
+  Check '03.12 review (direct, HeadSha = TargetSha): line endings only vs the target - Same' (@($sorted.Same) -contains 'b.txt')
+  Write-TestFile $dr 'b.txt' 'b3'
+  $sorted = Get-L2RealChanges $dr @(@{ Code = ' M'; Path = 'b.txt' }) $drHead $drHead
+  Check '03.12 review (direct, HeadSha = TargetSha): other content - Real' ((@($sorted.Real).Count -eq 1) -and (@($sorted.Same).Count -eq 0))
+  Remove-Item -LiteralPath (Join-Path $dr 'b.txt')
+  $sorted = Get-L2RealChanges $dr @(@{ Code = ' D'; Path = 'b.txt' }) $drHead $drHead
+  Check '03.12 review (direct, HeadSha = TargetSha): " D" of a path the target has - Real' ((@($sorted.Real).Count -eq 1) -and (@($sorted.Same).Count -eq 0))
+
+  "== 03.12 review: big files are not normalised; the undo of a ZIP install with a CRLF file"
+  $bigFile = Join-Path $Work 'big crlf.txt'
+  [IO.File]::WriteAllBytes($bigFile, $Utf8.GetBytes("line one`r`nline two`r`n"))
+  $gitId = Invoke-TestGit $null @('hash-object', '--no-filters', $bigFile)
+  $idsSmall = @(Get-L2ContentIds $bigFile)
+  $idsBig = @(Get-L2ContentIds $bigFile 8)
+  Check '03.12 review: a file over the limit (8 bytes here, 256 MB in the step) - one id, its bytes as they are hashed as a stream = git hash-object; under the limit - the LF variant too' (($idsBig.Count -eq 1) -and ($idsBig[0] -eq $gitId) -and ($idsSmall.Count -eq 2) -and ($idsSmall[0] -eq $gitId))
+  $idsSpoiled = Use-Spoiled 'Get-L2ContentIds' 'if ($length -gt $MaxBytes) {' 'if ($false) {' { @(Get-L2ContentIds $bigFile 8) }
+  Check '03.12 review spoil caught (the limit ignored): more than one id over the limit' (@($idsSpoiled).Count -gt 1)
+  $z10 = New-ZipProject 'z10'
+  $log = Invoke-Step23 $z10 @('-Branch', 'main', '-NoAutoCrlf')
+  $bk = Get-Backup $z10
+  Write-TestFile $z10 '.gitignore' ($seedV2['.gitignore'] -replace "`n", "`r`n")
+  $spoiledStep = New-SpoiledStep $z10 $spNoEol[0] $spNoEol[1]
+  $log = Invoke-Step23 $z10 @('-Undo', '-NoAutoCrlf') -StepFile "$spoiledStep"
+  Check '03.12 review spoil caught (no line endings): the undo of a ZIP install with a CRLF .gitignore stops on Local changes' ($spoiledStep -and ((Get-LastLine $log) -match '^SETUP 23 UNDO FAILED: Local changes in tracked files \(1,') -and (Test-Path -LiteralPath (Join-Path $z10 '.git')))
+  $log = Invoke-Step23 $z10 @('-Undo', '-NoAutoCrlf')
+  Check '03.12 review: the undo of a ZIP install with a CRLF .gitignore - UNDO FINISHED, the file named, no .git, the CRLF file in aside\, .gitignore of v1 back' (((Get-LastLine $log) -match '^SETUP 23 UNDO FINISHED') -and ($log -match '(?m)^1 file\(s\) differ only in line endings - not counted as changes:\r?\n  \.gitignore') -and (-not (Test-Path -LiteralPath (Join-Path $z10 '.git'))) -and ([IO.File]::ReadAllText((Join-Path $bk.FullName 'aside\.gitignore')) -ceq ($seedV2['.gitignore'] -replace "`n", "`r`n")) -and ((Read-TestFile $z10 '.gitignore') -eq $seedV1['.gitignore'].Trim()))
 
   "== finding 12: the locks"
   $l12 = New-Project 'l12' $v1
