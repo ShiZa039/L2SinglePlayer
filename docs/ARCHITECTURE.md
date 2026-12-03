@@ -48,7 +48,9 @@ L2_Bot_Build/
 │   │   └── dist/game/data/aibots/                  НАШИ ДАННЫЕ (3 json + memory/, раздел 5)
 │   └── build/                    результат сборки (zip)
 ├── server/                       рабочий сервер, распакованный из zip (конфиги с паролем БД — не открывать); setup_state\rules_written.txt — память шагов
-│                                 09 / 10 (ADR-0011), backup\user_edits_<время>\ — копии изменённых пользователем файлов перед заменой
+│                                 09 / 10 (ADR-0011), backup\user_edits_<время>\ — копии изменённых пользователем файлов перед заменой;
+│                                 setup_state\db_schema_incomplete.txt — метка шага 02 «схема не долита» (ставится в начале заливки,
+│                                 снимается после полной; есть — следующий запуск перезаливает с подтверждением; ADR-0015)
 ├── run/                          login.bat, game.bat
 ├── src/aibots/                   НАШ МОДУЛЬ — исходники (пакет org.l2jmobius.gameserver.aibots, раздел 4); правим только здесь
 ├── src/datapack/                 НАШИ ПРАВКИ DATAPACK (раздел 11): копируются поверх server\game\data шагом setup\10 (оригиналы → server\game\data_backup_l2bot)
