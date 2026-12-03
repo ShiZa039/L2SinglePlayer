@@ -113,7 +113,7 @@ function Start-L2Action {
 if ($Check) {
   try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
   foreach ($step in (Get-L2Steps (Get-L2State))) {
-    "`n[$(T "st_$($step.Status)")] $($step.Title)"
+    "`n[$(Get-L2StateWord $step)] $($step.Title)"
     foreach ($line in $step.Lines) { "    $line" }
     if ($step.Actions.Count -gt 0) { '    > ' + (($step.Actions | ForEach-Object { $_.Label }) -join ' | ') }
     foreach ($hint in (Get-L2LogView $step.Log).Hints) { "    log: $hint" }
@@ -140,7 +140,9 @@ $anchorRight = [System.Windows.Forms.AnchorStyles]::Right
 
 $form = New-Object System.Windows.Forms.Form
 $form.ClientSize = New-Object System.Drawing.Size(1040, 660)
-$form.MinimumSize = New-Object System.Drawing.Size(860, 560)
+# 03.12: 600 high (was 560) - the Russian step 8 with "Update: ... - current" takes four rows of buttons at the smallest width, and
+# the log under them keeps its 30 px.
+$form.MinimumSize = New-Object System.Drawing.Size(860, 600)
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
 
@@ -162,13 +164,16 @@ $list = New-Object System.Windows.Forms.ListView
 $list.SetBounds(12, 52, 344, 596)
 $list.Anchor = $anchorTop -bor $anchorBottom -bor $anchorLeft
 $list.View = 'Details'; $list.FullRowSelect = $true; $list.HideSelection = $false; $list.MultiSelect = $false; $list.HeaderStyle = 'Nonclickable'
-[void]$list.Columns.Add('', 170)
-[void]$list.Columns.Add('', 168)
+# 03.12: the state column shows the branch of step 8 ("stage . Needs you" in Russian is 185 px) - the step column gives it room.
+[void]$list.Columns.Add('', 140)
+[void]$list.Columns.Add('', 198)
 
 $lblTitle = New-Object System.Windows.Forms.Label
 $lblTitle.SetBounds(368, 52, 660, 28)
 $lblTitle.Font = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
 $lblTitle.Anchor = $anchorTop -bor $anchorLeft -bor $anchorRight
+# 03.12: a long name of a working branch is cut with an ellipsis, not in the middle of a word.
+$lblTitle.AutoEllipsis = $true
 
 $txtInfo = New-Object System.Windows.Forms.TextBox
 $txtInfo.SetBounds(368, 84, 660, 196)
@@ -262,12 +267,70 @@ function Get-L2HiddenButtons {
   return $found
 }
 
+# -SmokeTest (03.12): made-up steps 8 with the fixed words of every state - all five statuses x the shapes of the state (up to date,
+# newer by 999, newer, no answer, ZIP) with the code of the longest branch name of the main repository (stage). The state of this PC
+# (a working branch, a commit) is not measured - it may be cut by an ellipsis, and the check must not depend on the PC.
+function Get-L2FakeUpdSteps {
+  param()
+  $fakeHeads = @{ main = 'a'; stage = 'b'; dev = 'c' }
+  $fakeSha = 'a' * 40
+  $fakeSteps = @()
+  foreach ($status in 'done', 'ready', 'info', 'blocked', 'fix') {
+    foreach ($fakeUpd in @(@{ Branch = 'stage'; Sha = $fakeSha; Heads = $fakeHeads; Latest = $true }, @{ Branch = 'stage'; Sha = $fakeSha; Heads = $fakeHeads; Newer = $true; Count = 999 },
+      @{ Branch = 'stage'; Sha = $fakeSha; Heads = $fakeHeads; Newer = $true; Count = -1 }, @{ Branch = 'stage'; Sha = $fakeSha; Heads = $null }, @{ Zip = $true; Heads = $fakeHeads })) {
+      $fakeSteps += (New-L2Step 'update' $status @() @() '' (Get-L2UpdStateText $fakeUpd $status))
+    }
+  }
+  return $fakeSteps
+}
+
+# -SmokeTest (03.12): the texts of the list fit their columns - the titles of every step of this PC, the status words of the steps
+# without a state text and the state texts of the made-up steps 8 (Get-L2FakeUpdSteps).
+function Get-L2CutTexts {
+  param()
+  $found = @()
+  $shownSize = "$($form.Width)x$($form.Height)"
+  $pairs = @()
+  for ($i = 0; $i -lt $list.Items.Count; $i++) {
+    $pairs += , @($list.Items[$i].Text, 0)
+    if (-not $script:StepList[$i].StateText) { $pairs += , @($list.Items[$i].SubItems[1].Text, 1) }
+  }
+  foreach ($fakeStep in (Get-L2FakeUpdSteps)) { $pairs += , @((Get-L2StateWord $fakeStep), 1) }
+  foreach ($pair in $pairs) {
+    $wide = [System.Windows.Forms.TextRenderer]::MeasureText("$($pair[0])", $list.Font).Width
+    # 8 px: the list's own padding around the text of a cell.
+    if (($wide + 8) -gt $list.Columns[$pair[1]].Width) { $found += "cut list text '$($pair[0])' ($wide px, column $($pair[1]) $($list.Columns[$pair[1]].Width) px; $script:Lang, $shownSize)" }
+  }
+  return $found
+}
+
+# -SmokeTest (03.12): the title on the right fits its label at this size of the window - every step of this PC without a state text
+# and the made-up steps 8 (Get-L2FakeUpdSteps).
+function Get-L2CutHeadings {
+  param()
+  $found = @()
+  $shownSize = "$($form.Width)x$($form.Height)"
+  $headSteps = @($script:StepList | Where-Object { -not $_.StateText }) + @(Get-L2FakeUpdSteps)
+  foreach ($headStep in $headSteps) {
+    $heading = Get-L2StepHeading $headStep
+    $wide = [System.Windows.Forms.TextRenderer]::MeasureText($heading, $lblTitle.Font).Width
+    if ($wide -gt $lblTitle.ClientSize.Width) { $found += "cut title '$heading' ($wide px, the title $($lblTitle.ClientSize.Width) px; $script:Lang, $shownSize)" }
+  }
+  return $found
+}
+
 # -SmokeTest: the longest sets of buttons whatever the PC has - step 8: the three "Switch" and the undo or the put-back of a stopped
 # run (never both - the longer label of the two in this language); step 7: every button of it; 03.12: step 6 - hosts and Fire.dll.
 function Get-L2WorstButtons {
   param()
   $updateSet = @()
-  foreach ($branchName in $UpdateBranches) { $updateSet += (New-L2Action (T 'a_upd_switch' "$(T "br_$branchName") ($branchName)") $Setup '' 'confirm' '') }
+  foreach ($branchName in $UpdateBranches) {
+    # 03.12: the button of the current branch says "Update: ... - current" - the longer of the two labels for each branch.
+    $branchLabel = T 'a_upd_switch' "$(T "br_$branchName") ($branchName)"
+    $currentLabel = T 'a_upd_update' "$(T "br_$branchName") ($branchName)"
+    if ($currentLabel.Length -gt $branchLabel.Length) { $branchLabel = $currentLabel }
+    $updateSet += (New-L2Action $branchLabel $Setup '' 'confirm' '')
+  }
   $undoLabel = T 'a_upd_undo'
   $putBackLabel = T 'a_upd_pending'
   if ($putBackLabel.Length -gt $undoLabel.Length) { $undoLabel = $putBackLabel }
@@ -286,7 +349,7 @@ function Show-L2Step {
   param($index)
   if (($index -lt 0) -or ($index -ge $script:StepList.Count)) { return }
   $step = $script:StepList[$index]
-  $lblTitle.Text = "$($step.Title) - $(T "st_$($step.Status)")"
+  $lblTitle.Text = (Get-L2StepHeading $step)
   $txtInfo.Text = ($step.Lines -join "`r`n`r`n")
   Set-L2Buttons $step.Actions
   $view = Get-L2LogView $step.Log
@@ -305,7 +368,11 @@ function Update-L2View {
   $list.Columns[0].Text = (T 'col_step')
   $list.Columns[1].Text = (T 'col_state')
   $keep = if ($list.SelectedIndices.Count -gt 0) { $list.SelectedIndices[0] } else { -1 }
-  $script:StepList = @(Get-L2Steps (Get-L2State))
+  $pcState = Get-L2State
+  $script:StepList = @(Get-L2Steps $pcState)
+  # 03.12 (owner's quiz): the title says where the project is - the branch and its commit, a ZIP install or a commit.
+  $titleTail = Get-L2TitleTail $pcState.Upd
+  if ($titleTail) { $form.Text = "$(T 'title') $([char]0x00B7) $titleTail" }
   if ($keep -lt 0) {
     $keep = 0
     for ($i = 0; $i -lt $script:StepList.Count; $i++) { if ($script:StepList[$i].Status -ne 'done') { $keep = $i; break } }
@@ -314,7 +381,7 @@ function Update-L2View {
   $list.Items.Clear()
   foreach ($step in $script:StepList) {
     $item = New-Object System.Windows.Forms.ListViewItem($step.Title)
-    [void]$item.SubItems.Add((T "st_$($step.Status)"))
+    [void]$item.SubItems.Add((Get-L2StateWord $step))
     $item.ForeColor = switch ($step.Status) {
       'done' { [System.Drawing.Color]::FromArgb(0, 120, 40) }
       'ready' { [System.Drawing.Color]::FromArgb(0, 90, 160) }
@@ -387,6 +454,8 @@ try {
           $smokeButtons += $panel.Controls.Count
           $smokeHidden += @(Get-L2HiddenButtons)
         }
+        $smokeHidden += @(Get-L2CutTexts)
+        $smokeHidden += @(Get-L2CutHeadings)
         foreach ($worst in (Get-L2WorstButtons)) {
           Set-L2Buttons $worst.Acts
           $smokeButtons += $panel.Controls.Count
