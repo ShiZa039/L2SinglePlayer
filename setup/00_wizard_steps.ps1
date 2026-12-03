@@ -11,6 +11,7 @@
 #  Get-L2LogView        the end of a step's log and its hints in plain words
 #  Enter-L2StepLock / Test-L2StepLock / Get-L2HeldLocks   the locks of steps 23 and 09 (copies of setup\23_update.ps1)
 #  Invoke-L2Git         git with its output captured (a copy of setup\23_update_tree.ps1)
+# 03.12: the bots' world of step 8 (tips against HEAD, copies, the switch to an older branch, the return) - setup\00_wizard_world.ps1.
 
 function T {
   param($key)
@@ -161,10 +162,10 @@ function Get-L2RemoteHeads {
 # Where the project folder is and how it stands against the tips of the main repository ($Heads of Get-L2RemoteHeads, $null - unknown).
 # Zip - no commit (no .git, or a .git without a commit); Broken - git cannot read the .git (what git said; not a ZIP install - step 23
 # stops on it); Latest / Newer - only for a folder on main / stage / dev; Count - new commits when the tip is already downloaded (-1 -
-# not known without a download); NoUpdater - downloaded tips without setup/23_update.ps1.
+# not known without a download); NoUpdater / Age / Behind - Add-L2TipFacts (00_wizard_world.ps1).
 function Get-L2UpdateState {
   param($RootDir, $Heads)
-  $upd = @{ Zip = $false; Broken = ''; Sha = ''; Branch = ''; Owner = $false; Heads = $Heads; Latest = $false; Newer = $false; Count = -1; NoUpdater = @(); Failed = '' }
+  $upd = @{ Zip = $false; Broken = ''; Sha = ''; Branch = ''; Owner = $false; Heads = $Heads; Latest = $false; Newer = $false; Count = -1; NoUpdater = @(); Failed = ''; Age = @{}; Behind = @{} }
   if (-not (Test-Path -LiteralPath (Join-Path $RootDir '.git'))) { $upd.Zip = $true; return $upd }
   try {
     $probe = Invoke-L2Git $RootDir @('rev-parse', '--git-dir')
@@ -179,12 +180,7 @@ function Get-L2UpdateState {
     $name = Invoke-L2Git $RootDir @('symbolic-ref', '-q', '--short', 'HEAD')
     if ($name.Code -eq 0) { $upd.Branch = $name.Out.Trim() }
     if ($Heads) {
-      foreach ($branchName in 'main', 'stage', 'dev') {
-        $tip = $Heads[$branchName]
-        if (-not $tip) { continue }
-        if ((Invoke-L2Git $RootDir @('cat-file', '-e', "$tip^{commit}")).Code -ne 0) { continue }
-        if ((Invoke-L2Git $RootDir @('cat-file', '-e', "${tip}:setup/23_update.ps1")).Code -ne 0) { $upd.NoUpdater += $branchName }
-      }
+      Add-L2TipFacts $RootDir $upd $Heads
       $tip = if ($upd.Branch -cin 'main', 'stage', 'dev') { $Heads[$upd.Branch] } else { '' }
       if ($tip) {
         if ($tip -eq $upd.Sha) { $upd.Latest = $true }
@@ -327,11 +323,16 @@ function Get-L2State {
     }
     $st.Upd = Get-L2UpdateState $Root $script:RemoteHeads
   }
+  # 03.12 (owner's quiz): the copies of the bots' world for step 8 (Get-L2WorldState of setup\00_wizard_world.ps1).
+  $worldSeen = Get-L2WorldState $Root
+  $st.WorldCopies = $worldSeen.Copies
+  $st.LeaveCopies = $worldSeen.Leave
   return $st
 }
 
 # ---------------------------------------------------------------- the steps
-# Kind: run (start the file), folder (open in Explorer), confirm (ask $question Yes / No first, then run).
+# Kind: run (start the file), folder (open in Explorer), confirm (ask $question Yes / No first, then run); 03.12: world (a switch to
+# an older branch - the window of New-L2SwitchDialog), restore (the return of the bots' data - New-L2RestoreDialog).
 function New-L2Action {
   param($label, $file, $arguments, $kind, $question)
   return @{ Label = $label; File = $file; Args = $arguments; Kind = $kind; Question = $question }
@@ -553,14 +554,17 @@ function Get-L2Steps {
       elseif ($upd.Newer -and ($upd.Count -gt 0)) { $lines += (T 'upd_newer_n' $upd.Count) }
       elseif ($upd.Newer) { $lines += (T 'upd_newer') }
       $tips = @()
+      $oldBranches = @()
       foreach ($branchName in $UpdateBranches) {
         $tip = $upd.Heads[$branchName]
         if (-not $tip) { $tips += (T 'upd_tip_none' (T "br_$branchName") $branchName); continue }
         $tipText = T 'upd_tip' (T "br_$branchName") $branchName (Get-L2ShortSha $tip)
-        if ($upd.NoUpdater -contains $branchName) { $tipText += (T 'upd_tip_old') }
+        if ($upd.NoUpdater -contains $branchName) { $tipText += (T 'upd_tip_old'); $oldBranches += "$(T "br_$branchName") ($branchName)" }
         $tips += $tipText
       }
       $lines += (T 'upd_tips' ($tips -join '; '))
+      # 03.12 (owner's quiz): such a branch gets no button below - the line says why, next to the branches (review: not under the fold).
+      if ($oldBranches.Count -gt 0) { $lines += (T 'upd_no_switch' ($oldBranches -join ', ')) }
     }
     $lines += (T 'upd_hint')
     $before = $st.UpdBefore
@@ -587,10 +591,14 @@ function Get-L2Steps {
     else {
       $status = if ($upd.Latest) { 'done' } elseif ($upd.Newer) { 'ready' } else { 'info' }
       $updateBat = Join-Path $Setup '23_update.bat'
+      # 03.12 (owner's quiz): a branch whose downloaded tip has no setup/23_update.ps1 gets no button (step 23 would refuse it) -
+      # the line upd_no_switch names such branches instead. Before the first download nothing is known: the button stays.
       foreach ($branchName in $UpdateBranches) {
         $toLabel = "$(T "br_$branchName") ($branchName)"
+        if ($upd.NoUpdater -contains $branchName) { continue }
         if ((-not $upd.Zip) -and ($upd.Branch -ceq $branchName)) { $acts += (New-L2Action (T 'a_upd_update' $toLabel) $updateBat "-Branch $branchName" 'run') }
-        else { $acts += (New-L2Action (T 'a_upd_switch' $toLabel) $updateBat "-Branch $branchName" 'confirm' (T 'q_upd_switch' $nowLabel $toLabel)) }
+        # 03.12 (owner's quiz): an older branch (or one not known, with a copy made when leaving it) asks about the bots' world too.
+        else { $acts += (Get-L2SwitchAction $branchName $toLabel $nowLabel $updateBat $upd $(if ($st.LeaveCopies) { $st.LeaveCopies[$branchName] })) }
       }
       if ($pending) {
         # A run stopped in the middle: the undo button only puts its files back (one press - one action), the question says so.
@@ -599,6 +607,8 @@ function Get-L2Steps {
         $wasLabel = if ($before.branch -eq 'none') { T 'upd_from_zip' } else { "$($before.branch) $(Get-L2ShortSha $before.commit)" }
         $acts += (New-L2Action (T 'a_upd_undo') $undoBat '' 'confirm' (T 'q_upd_undo' $wasLabel "$($before.backup)\aibots_data"))
       }
+      # 03.12 (owner's quiz): the bots' data back from a whole copy (23_update.bat -RestoreWorld) - not while step 23 runs.
+      $acts += @(Get-L2RestoreActs $st $updateBat)
     }
   }
   $steps += (New-L2Step 'update' $status $lines $acts '23_update.log' (Get-L2UpdStateText $st.Upd $status))
@@ -648,7 +658,8 @@ function Get-L2LogView {
     'has no \.gitignore' = 'h_upd_noignore'; 'Delete setup\\logs\\23_update_pending\.txt' ='h_upd_pending_lost'; 'has no manifest\.txt' = 'h_upd_oldbackup'
     '23_update_before\.txt could not be removed' = 'h_upd_record_held'; 'FAILED: cannot move ' = 'h_upd_cannot_move'
     'git metadata cannot be restored' = 'h_upd_git_broken'; '\.git is missing, but the undo was not done' = 'h_upd_zip_nogit'
-    'is open in another folder of this git' = 'h_upd_worktree'; 'A link \(a junction or a symbolic link\) is on the way' = 'h_upd_link' }
+    'is open in another folder of this git' = 'h_upd_worktree'; 'A link \(a junction or a symbolic link\) is on the way' = 'h_upd_link'
+    "returning the bots' data (from [^\r\n]+? )?stopped( in the middle)?:" = 'h_world_stopped' }
   foreach ($pattern in $stepHints.Keys) { if ($content -match $pattern) { $hints += (T $stepHints[$pattern]) } }
   return @{ File = $file; Hints = $hints; Tail = $tail }
 }

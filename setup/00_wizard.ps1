@@ -31,6 +31,9 @@ $script:HashMemo = @{}
 # 03.12: the state of client\system\Fire.dll by the length / time of Fire.dll, nosleep.dll there or not, the length / time of its backup -
 # Get-L2FireView parses the PE again only when one of them changes.
 $script:FireMemo = @{}
+# 03.12: whether a downloaded tip of a branch is ahead of HEAD or not ("<head>|<tip>" -> Age, Behind; Get-L2UpdateState) - two commits
+# never change their relation, git is asked once per pair.
+$script:AgeMemo = @{}
 # A step may replace this very file (step 23): the window then says so.
 $WizardFile = $MyInvocation.MyCommand.Path
 $WizardStamp = if ($WizardFile -and (Test-Path -LiteralPath $WizardFile)) { (Get-Item -LiteralPath $WizardFile).LastWriteTimeUtc } else { $null }
@@ -70,6 +73,10 @@ function Read-L2Text {
 . (Join-Path $Setup '09_build_record.ps1')
 # 03.12: the PE functions of step 22 (Get-L2FireState, Test-L2GameRunning - step 6 "Client").
 . (Join-Path $Setup '22_client_fire_pe.ps1')
+# 03.12 (owner's quiz): the copies of the bots' world (setup\23_world.ps1 - Get-L2WorldCopies, Get-L2LeaveCopy) and the windows of
+# the switch to an older branch and of the return of the bots' data (setup\00_wizard_world.ps1).
+. (Join-Path $Setup '23_world.ps1')
+. (Join-Path $Setup '00_wizard_world.ps1')
 
 # 02.12: a step of setup\ started from the window is still running - another action must wait for it (two steps at once could
 # build over an update, or update under a build). Opening a folder never waits; a server started from here (start_server.bat,
@@ -100,12 +107,22 @@ function Start-L2Action {
     return $null
   }
   if (-not (Test-Path -LiteralPath $act.File)) { return $null }
+  $launchArgs = $act.Args
   if ($act.Kind -eq 'confirm') {
     $answer = [System.Windows.Forms.MessageBox]::Show($act.Question, (T 'title'), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
     if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return $null }
   }
+  # 03.12 (owner's quiz): a switch to an older branch asks about the bots' world; the return of the bots' data asks for the copy.
+  elseif ($act.Kind -eq 'world') {
+    $launchArgs = Show-L2WorldDialog (New-L2SwitchDialog $act) 'Read-L2SwitchDialog'
+    if (-not $launchArgs) { return $null }
+  }
+  elseif ($act.Kind -eq 'restore') {
+    $launchArgs = Show-L2WorldDialog (New-L2RestoreDialog $act) 'Read-L2RestoreDialog'
+    if (-not $launchArgs) { return $null }
+  }
   $launch = @{ FilePath = $act.File; WorkingDirectory = (Split-Path -Parent $act.File); PassThru = $true }
-  if ($act.Args) { $launch.ArgumentList = $act.Args }
+  if ($launchArgs) { $launch.ArgumentList = $launchArgs }
   return (Start-Process @launch)
 }
 
@@ -141,7 +158,8 @@ $anchorRight = [System.Windows.Forms.AnchorStyles]::Right
 $form = New-Object System.Windows.Forms.Form
 $form.ClientSize = New-Object System.Drawing.Size(1040, 660)
 # 03.12: 600 high (was 560) - the Russian step 8 with "Update: ... - current" takes four rows of buttons at the smallest width, and
-# the log under them keeps its 30 px.
+# the log under them keeps its 30 px. Review 03.12: still 600 with the fifth button "Return the bots' data from a copy" (five rows in
+# Russian) - the text of the step gives up height then (Set-L2ButtonRows; it scrolls), a 1366 x 768 screen at 125 % has room for it.
 $form.MinimumSize = New-Object System.Drawing.Size(860, 600)
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
@@ -211,11 +229,15 @@ $timer.Interval = 2000
 
 # 03.12 (owner's finding: the Russian step 8 had no "Switch: Experimental (dev)" - the second row of buttons was cut off): the strip
 # of buttons is as high as its rows at the width it has now (after the buttons change and when the window is resized); the log title
-# and the log go below it, the log gets shorter.
+# and the log go below it, the log gets shorter. Review 03.12: when the log would get less than 30 px, the text of the step above the
+# strip gives up height first (down to 80 px - it has a scroll bar).
 function Set-L2ButtonRows {
   param()
   $wanted = $panel.GetPreferredSize((New-Object System.Drawing.Size($panel.Width, 0)))
   $panel.Height = [math]::Max(42, $wanted.Height)
+  $infoRoom = $btnLog.Top - 8 - 30 - 2 - $lblLog.Height - 6 - $panel.Height - 6 - $txtInfo.Top
+  $txtInfo.Height = [math]::Max(80, [math]::Min(196, $infoRoom))
+  $panel.Top = $txtInfo.Bottom + 6
   $panel.PerformLayout()
   $lblLog.Top = $panel.Bottom + 6
   $txtLog.Top = $lblLog.Bottom + 2
@@ -319,8 +341,9 @@ function Get-L2CutHeadings {
   return $found
 }
 
-# -SmokeTest: the longest sets of buttons whatever the PC has - step 8: the three "Switch" and the undo or the put-back of a stopped
-# run (never both - the longer label of the two in this language); step 7: every button of it; 03.12: step 6 - hosts and Fire.dll.
+# -SmokeTest: the longest sets of buttons whatever the PC has - step 8: the three "Switch", the undo or the put-back of a stopped
+# run (never both - the longer label of the two in this language) and the return of the bots' data; step 7: every button of it;
+# 03.12: step 6 - hosts and Fire.dll.
 function Get-L2WorstButtons {
   param()
   $updateSet = @()
@@ -335,6 +358,8 @@ function Get-L2WorstButtons {
   $putBackLabel = T 'a_upd_pending'
   if ($putBackLabel.Length -gt $undoLabel.Length) { $undoLabel = $putBackLabel }
   $updateSet += (New-L2Action $undoLabel $Setup '' 'confirm' '')
+  # 03.12: and the return of the bots' data (a whole copy under backup\).
+  $updateSet += (New-L2Action (T 'a_world_restore') $Setup '' 'restore' '')
   $playSet = @((New-L2Action (T 'a_models') $Setup '' 'run'), (New-L2Action (T 'a_server') $Setup '' 'run'), (New-L2Action (T 'a_game') $Setup '' 'run'), (New-L2Action (T 'a_gm') $Setup '' 'run'))
   foreach ($gbSize in 8, 12, 16) { $playSet += (New-L2Action (T 'a_mem' $gbSize) $Setup '' 'run') }
   # 03.12: step 6 - hosts and the longer of the two Fire.dll buttons.
@@ -435,6 +460,8 @@ $timer.Add_Tick({
 $failed = $null
 $smokeHidden = @()
 $smokeButtons = 0
+$smokeWindows = 0
+$smokeParts = 0
 try {
   # 03.12: the smoke test does not ask the main repository (git ls-remote) - the window is checked, not the network.
   if ($SmokeTest) { $script:RemoteAt = Get-Date }
@@ -462,6 +489,19 @@ try {
           $smokeHidden += @(Get-L2HiddenButtons)
         }
       }
+      # 03.12: the windows of the bots' world (00_wizard_world.ps1) with the longest texts, at their first and their smallest size.
+      foreach ($worldWindow in (Get-L2WorstDialogs)) {
+        try {
+          $windowBox = $worldWindow.Dialog.Form
+          foreach ($windowSize in $windowBox.Size, $windowBox.MinimumSize) {
+            $windowBox.Size = $windowSize
+            Set-L2DialogLayout $worldWindow.Dialog
+            $smokeWindows++
+            $smokeParts += $worldWindow.Dialog.Stack.Count + 2
+            $smokeHidden += @(Get-L2DialogProblems $worldWindow.Dialog $worldWindow.Name)
+          }
+        } finally { $worldWindow.Dialog.Form.Dispose() }
+      }
     }
     $form.Size = $firstSize
     Update-L2View
@@ -477,7 +517,7 @@ $form.Dispose()
 if ($SmokeTest) {
   if ($failed) { "SMOKE TEST FAILED: $($failed.Exception.Message) at line $($failed.InvocationInfo.ScriptLineNumber)"; exit 1 }
   if ($smokeHidden.Count -gt 0) { foreach ($hiddenLine in $smokeHidden) { "SMOKE TEST FAILED: $hiddenLine" }; exit 1 }
-  "SMOKE TEST OK: $($script:StepList.Count) steps, languages ru + en, $smokeButtons buttons checked at two sizes of the window"
+  "SMOKE TEST OK: $($script:StepList.Count) steps, languages ru + en, $smokeButtons buttons checked at two sizes of the window, $smokeWindows world windows ($smokeParts parts)"
 } elseif ($failed) {
   [void][System.Windows.Forms.MessageBox]::Show("$($failed.Exception.Message)`n`nline $($failed.InvocationInfo.ScriptLineNumber)", 'L2SinglePlayer')
 }

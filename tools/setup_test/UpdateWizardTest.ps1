@@ -13,6 +13,10 @@
 #    time differs and once (the memo), a held file; step 4 and step 7 of the wizard on made-up states; the real wizard -SmokeTest in its
 #    own powershell (every button visible at two sizes) and a spoiled copy of it in a temporary setup\. Spoiled copies of the key
 #    checks (the hash, step 4 "done", the height of the strip) must fail.
+#  - 03.12 (the bots' world, setup\00_wizard_world.ps1 + setup\23_world.ps1): Age of a branch on temporary repositories (forward / older
+#    with the count / not known, the memo); the switch button - forward, older, not known, with and without the copy of leaving the
+#    branch (kind and arguments); the return button only with a whole copy and a step that is not blocked / to fix / running; the
+#    arguments -RestoreWorld <copy> [-Ledger]; both windows built without showing them; the smoke test checks both windows at two sizes.
 # The hints of the log view on the real logs of step 23: tools\setup_test\UpdateTest.ps1.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateWizardTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -36,7 +40,7 @@ function Get-FunctionAst {
   return $fn
 }
 # A function of the wizard: the window (00_wizard.ps1) or the steps (00_wizard_steps.ps1) - round 6 split them.
-function Find-WizardFile { param($functionName) foreach ($file in $Wizard, $Steps) { $errs = $null; $tokens = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs); if ($ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $functionName) }, $true) | Select-Object -First 1) { return $file } }; throw "No function $functionName in the wizard" }
+function Find-WizardFile { param($functionName) foreach ($file in $Wizard, $Steps, $WorldUi) { $errs = $null; $tokens = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs); if ($ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $functionName) }, $true) | Select-Object -First 1) { return $file } }; throw "No function $functionName in the wizard" }
 function Get-Body { param($scriptFile, $functionName) return (Get-FunctionAst $scriptFile $functionName).Body.GetScriptBlock() }
 # PowerShell names are case-blind: $pendingFile IS $PendingFile. Files dot-sourced together share the script scope, so a script-scope
 # name ($x outside any function, or $script:x) must have one spelling in all of them; inside one function, one spelling per name.
@@ -77,6 +81,8 @@ function Get-FunctionText { param($scriptFile, $functionName) return ((Get-Funct
 $Setup = Join-Path $Root 'setup'
 $Wizard = Join-Path $Setup '00_wizard.ps1'
 $Steps = Join-Path $Setup '00_wizard_steps.ps1'
+$WorldUi = Join-Path $Setup '00_wizard_world.ps1'
+$WorldScript = Join-Path $Setup '23_world.ps1'
 $Step23 = Join-Path $Setup '23_update.ps1'
 $Engine = Join-Path $Setup '23_update_tree.ps1'
 $Step09 = Join-Path $Setup '09_build_bots.ps1'
@@ -86,7 +92,10 @@ $TextFile = Join-Path $Setup '00_wizard_text.json'
 $Utf8 = New-Object Text.UTF8Encoding($false)
 foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2UpdateState', 'Read-L2UpdateBefore', 'Get-L2ShortSha', 'Test-L2LogEnd',
   'Enter-L2StepLock', 'Test-L2StepLock', 'Get-L2HeldLocks', 'Test-L2ClickBlocked', 'Get-L2WizardName', 'New-L2Action', 'New-L2Step', 'Get-L2Steps', 'Test-L2PendingRestored', 'Get-L2NewerLog',
-  'Get-L2StateWord', 'Get-L2StepHeading', 'Get-L2UpdStateText', 'Get-L2TitleTail') {
+  'Get-L2StateWord', 'Get-L2StepHeading', 'Get-L2UpdStateText', 'Get-L2TitleTail', 'Get-L2CopyVersion', 'Get-L2CopyWhen', 'Get-L2CopyText', 'Get-L2SwitchAction',
+  'New-L2RestoreAction', 'Get-L2CopyArg', 'Get-L2SwitchArgs', 'Get-L2RestoreArgs', 'New-L2Dialog', 'Add-L2DialogPart', 'New-L2WrapLabel', 'New-L2Choice', 'Get-L2PartHeight',
+  'Set-L2DialogLayout', 'New-L2SwitchDialog', 'Read-L2SwitchDialog', 'New-L2RestoreDialog', 'Read-L2RestoreDialog', 'Add-L2TipFacts', 'Get-L2BranchAge', 'Test-L2CopyName',
+  'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
 }
 function Invoke-TestGit {
@@ -115,11 +124,11 @@ try {
     $text23 = Get-FunctionText $Step23 $fn
     Check "${fn}: 23_update.ps1, 09_build_bots.ps1 and 00_wizard_steps.ps1 have the same text" (($text23 -ceq (Get-FunctionText $Step09 $fn)) -and ($text23 -ceq (Get-FunctionText $Steps $fn)))
   }
-  $wizardText = [IO.File]::ReadAllText($Wizard) + [IO.File]::ReadAllText($Steps)
+  $wizardText = [IO.File]::ReadAllText($Wizard) + [IO.File]::ReadAllText($Steps) + [IO.File]::ReadAllText($WorldUi)
   $wizardUrl = [regex]::Match($wizardText, "(?m)^\`$UpdateRepo = '([^']+)'").Groups[1].Value
   $stepUrl = [regex]::Match([IO.File]::ReadAllText($Step23), "\[string\]\`$RepoUrl = '([^']+)'").Groups[1].Value
   Check 'the wizard asks the same main repository as the default of step 23' (($wizardUrl -ne '') -and ($wizardUrl -eq $stepUrl))
-  foreach ($file in $Wizard, $Steps, $RecordScript, $FirePeScript) {
+  foreach ($file in $Wizard, $Steps, $WorldUi, $RecordScript, $FirePeScript) {
     $errs = $null; $tokens = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs)
     $name = Split-Path -Leaf $file
@@ -133,7 +142,11 @@ try {
   $recordAst = [System.Management.Automation.Language.Parser]::ParseFile($RecordScript, [ref]$null, [ref]$null)
   $recordLoose = @($recordAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   Check '03.12: 09_build_record.ps1 has only functions; 00_wizard.ps1 and 09_build_bots.ps1 dot-source it' (($recordLoose.Count -eq 0) -and (-not $recordAst.ParamBlock) -and ([IO.File]::ReadAllText($Wizard) -match "(?m)^\. \(Join-Path \`$Setup '09_build_record\.ps1'\)") -and ([IO.File]::ReadAllText($Step09) -match "(?m)^  \. \`$recordScript"))
-  foreach ($file in $Wizard, $Steps) { Check "round 6: $(Split-Path -Leaf $file) is well under 800 lines" (@([IO.File]::ReadAllLines($file)).Count -lt 700) }
+  foreach ($file in $Wizard, $Steps, $WorldUi) { Check "round 6: $(Split-Path -Leaf $file) is well under 800 lines" (@([IO.File]::ReadAllLines($file)).Count -lt 700) }
+  $worldUiAst = [System.Management.Automation.Language.Parser]::ParseFile($WorldUi, [ref]$null, [ref]$null)
+  $worldUiLoose = @($worldUiAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
+  $wizardSource = [IO.File]::ReadAllText($Wizard)
+  Check '03.12: 00_wizard_world.ps1 has only functions; 00_wizard.ps1 dot-sources 23_world.ps1 and then 00_wizard_world.ps1 (after 00_wizard_steps.ps1)' (($worldUiLoose.Count -eq 0) -and (-not $worldUiAst.ParamBlock) -and ($wizardSource -match "(?m)^\. \(Join-Path \`$Setup '23_world\.ps1'\)\r?\n\. \(Join-Path \`$Setup '00_wizard_world\.ps1'\)") -and ($wizardSource.IndexOf("'00_wizard_steps.ps1')") -lt $wizardSource.IndexOf("'00_wizard_world.ps1')")))
 
   "== the state of step 8 on temporary repositories (finding 13)"
   $seed = Join-Path $Work 'seed'
@@ -546,6 +559,35 @@ try {
   Check "step 8, on dev: the dev button is a_upd_update (run), main and stage a_upd_switch ($($labels -join '; '))" (($labels -contains 'a_upd_update|br_dev (dev)') -and ($labels -contains 'a_upd_switch|br_main (main)') -and ($labels -contains 'a_upd_switch|br_stage (stage)') -and (@($step8.Actions | Where-Object { $_.Label -eq 'a_upd_update|br_dev (dev)' })[0].Kind -eq 'run'))
   Check "the title on the right: '<step> - upd_title_now <state text>' ($(Get-L2StepHeading $step8))" ((Get-L2StepHeading $step8) -ceq 's_update - upd_title_now|upd_state|dev|upd_state_latest')
   Check 'the title on the right of a step without a state text: the status word' ((Get-L2StepHeading ([pscustomobject]@{ Title = 's_bots'; Status = 'ready'; StateText = '' })) -ceq 's_bots - st_ready')
+  # 03.12 (owner's quiz): a branch whose downloaded tip has no updater gets no button - one line names it (upd_no_switch).
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true; NoUpdater = @('main') })
+  $labels = @($step8.Actions | ForEach-Object { $_.Label })
+  $noSwitch = @($step8.Lines | Where-Object { "$_" -like 'upd_no_switch|*' })
+  Check "step 8 on dev, main without the updater: buttons only for stage (switch) and dev (update) ($($labels -join '; ')), one line upd_no_switch naming br_main (main) ($($noSwitch -join '; '))" ((($labels -join ';') -ceq 'a_upd_switch|br_stage (stage);a_upd_update|br_dev (dev)') -and ($noSwitch.Count -eq 1) -and ($noSwitch[0] -ceq 'upd_no_switch|br_main (main)'))
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true; NoUpdater = @('main', 'stage') })
+  $labels = @($step8.Actions | ForEach-Object { $_.Label })
+  $noSwitch = @($step8.Lines | Where-Object { "$_" -like 'upd_no_switch|*' })
+  Check "step 8 on dev, main and stage without the updater: only the dev button ($($labels -join '; ')), one line with both labels ($($noSwitch -join '; '))" ((($labels -join ';') -ceq 'a_upd_update|br_dev (dev)') -and ($noSwitch.Count -eq 1) -and ($noSwitch[0] -ceq 'upd_no_switch|br_main (main), br_stage (stage)'))
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Zip = $true; Branch = ''; Sha = '' })
+  $labels = @($step8.Actions | ForEach-Object { $_.Label })
+  Check "step 8 from a ZIP, nothing downloaded yet (NoUpdater empty): three switch buttons, no upd_no_switch line ($($labels -join '; '))" ((($labels -join ';') -ceq 'a_upd_switch|br_main (main);a_upd_switch|br_stage (stage);a_upd_switch|br_dev (dev)') -and (-not @($step8.Lines | Where-Object { "$_" -like 'upd_no_switch*' })))
+  # Review 03.12: the line stands right after the line of the branches (the text box is 196 px high - the end of the step is under the fold).
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true; NoUpdater = @('main') })
+  $lineList = @($step8.Lines | ForEach-Object { "$_" })
+  $tipsAt = [array]::FindIndex([string[]]$lineList, [Predicate[string]]{ param($l) $l -like 'upd_tips|*' })
+  Check "step 8: upd_no_switch right after upd_tips (upd_tips at $tipsAt of $($lineList.Count))" (($tipsAt -ge 0) -and (($tipsAt + 1) -lt $lineList.Count) -and ($lineList[$tipsAt + 1] -ceq 'upd_no_switch|br_main (main)'))
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true; NoUpdater = @('main') }) $true
+  Check "step 8, the server runs: no buttons, the upd_no_switch line still says why main has none ($(@($step8.Actions).Count) buttons)" ((@($step8.Actions).Count -eq 0) -and (@($step8.Lines | Where-Object { "$_" -ceq 'upd_no_switch|br_main (main)' }).Count -eq 1))
+  # Spoiled copy: NoUpdater ignored in the loop of the buttons - the main button comes back.
+  $noUpdaterLine = "        if (`$upd.NoUpdater -contains `$branchName) { continue }`r`n"
+  $loopBody = (Get-FunctionAst $Steps 'Get-L2Steps').Body.Extent.Text
+  Check 'spoil: the NoUpdater line of the loop of the buttons is there' $loopBody.Contains($noUpdaterLine)
+  Set-Item function:Get-SpoiledNoUpdaterSteps (New-SpoiledBlock $loopBody $noUpdaterLine '')
+  $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+  $made.Git = $true
+  $made.Upd = New-TestUpd @{ Latest = $true; NoUpdater = @('main') }
+  $spoiledLabels = @((Get-TestStep $made 'update' 'Get-SpoiledNoUpdaterSteps').Actions | ForEach-Object { $_.Label })
+  Check "spoil caught: NoUpdater ignored - the main button comes back ($($spoiledLabels -join '; '))" ($spoiledLabels -contains 'a_upd_switch|br_main (main)')
   $titleCases = [ordered]@{
     'a branch of the main repository' = @((New-TestUpd @{ Latest = $true }), 'title_branch|dev|abc1234')
     'a working branch' = @((New-TestUpd @{ Branch = 'feature/launcher' }), 'title_branch|feature/launcher|abc1234')
@@ -594,8 +636,323 @@ try {
   $step8 = Get-UpdTestStep (New-TestUpd @{ Newer = $true; Count = 3 })
   Check "the title on the right, step 8 ready: with upd_title_now ($(Get-L2StepHeading $step8))" ((Get-L2StepHeading $step8) -ceq 's_update - upd_title_now|upd_state|dev|upd_state_newer_n|3')
 
+  "== the bots' world in step 8: an older branch, the copy made when leaving it, the return of the bots' data (03.12, the owner's quiz)"
+  # Age on the temporary repositories: on stage (its tip is ahead of main) main is older by 1 commit; on main v2 stage is forward; a tip
+  # not downloaded and a ZIP install - not known (no entry).
+  Invoke-TestGit $proj @('checkout', '-q', '-B', 'stage', $stageSha) | Out-Null
+  $upd = Get-L2UpdateState $proj $heads
+  Check "Age on stage: main older, 1 commit of stage not in it ($($upd.Age['main']), $($upd.Behind['main'])); none for stage itself and for dev (no updater)" (($upd.Age['main'] -eq 'older') -and ($upd.Behind['main'] -eq 1) -and (-not $upd.Age.ContainsKey('stage')) -and (-not $upd.Age.ContainsKey('dev')))
+  $ageBody = (Get-FunctionAst $WorldUi 'Get-L2BranchAge').Body.Extent.Text
+  $ancestorCall = "@('merge-base', '--is-ancestor', `$HeadSha, `$Tip)"
+  Check 'spoil: the is-ancestor call of Get-L2BranchAge is there' $ageBody.Contains($ancestorCall)
+  Set-Item function:Get-L2BranchAge (New-SpoiledBlock $ageBody $ancestorCall "@('merge-base', '--is-ancestor', `$Tip, `$HeadSha)")
+  $spoiledAge = (Get-L2UpdateState $proj $heads).Age['main']
+  Set-Item function:Get-L2BranchAge (Get-Body $WorldUi 'Get-L2BranchAge')
+  Check "spoil caught: the arguments of is-ancestor swapped - main shows as forward on stage ($spoiledAge)" ($spoiledAge -eq 'forward')
+  # Review 03.12: git gets the SHA itself (not HEAD - the memo is by SHA); an answer without the count is not kept (asked again).
+  $script:GitSeen = @()
+  $script:CountCode = 128
+  Set-Item function:Invoke-L2Git { param($Dir, [string[]]$GitArgs, [int]$TimeoutMs = 0, [hashtable]$ExtraEnv = $null) $script:GitSeen += ($GitArgs -join ' '); if ($GitArgs[0] -eq 'merge-base') { return @{ Code = 1; Out = ''; Err = '' } }; return @{ Code = $script:CountCode; Out = '4'; Err = '' } }
+  $script:AgeMemo = @{}
+  $firstAge = Get-L2BranchAge $proj ('5' * 40) ('6' * 40)
+  $noCountKept = $script:AgeMemo.Count
+  $script:CountCode = 0
+  $secondAge = Get-L2BranchAge $proj ('5' * 40) ('6' * 40)
+  $thirdAge = Get-L2BranchAge $proj ('5' * 40) ('6' * 40)
+  $gitSeen = @($script:GitSeen)
+  $script:AgeMemo = $null
+  Set-Item function:Invoke-L2Git (Get-Body $Steps 'Invoke-L2Git')
+  Check "Get-L2BranchAge: git gets the SHA ($($gitSeen[0])); rev-list failed - older, Behind -1, not kept; next look asks again (4), then the memo (git calls $($gitSeen.Count))" (($gitSeen[0] -ceq "merge-base --is-ancestor $('5' * 40) $('6' * 40)") -and ($gitSeen[1] -ceq "rev-list --count $('6' * 40)..$('5' * 40)") -and (-not ($gitSeen -match '\bHEAD\b')) -and ($firstAge.Age -eq 'older') -and ($firstAge.Behind -eq -1) -and ($noCountKept -eq 0) -and ($secondAge.Behind -eq 4) -and ($thirdAge.Behind -eq 4) -and ($gitSeen.Count -eq 4))
+  $keepLine = '$settled = ($seenAge.Age -eq ''forward'') -or (($seenAge.Age -eq ''older'') -and ($seenAge.Behind -ge 0))'
+  Check 'spoil: the "settled" line of Get-L2BranchAge is there' $ageBody.Contains($keepLine)
+  Set-Item function:Get-SpoiledKeep (New-SpoiledBlock $ageBody $keepLine '$settled = [bool]$seenAge.Age')
+  Set-Item function:Invoke-L2Git { param($Dir, [string[]]$GitArgs, [int]$TimeoutMs = 0, [hashtable]$ExtraEnv = $null) if ($GitArgs[0] -eq 'merge-base') { return @{ Code = 1; Out = ''; Err = '' } }; return @{ Code = 128; Out = ''; Err = '' } }
+  $script:AgeMemo = @{}
+  $null = Get-SpoiledKeep $proj ('5' * 40) ('6' * 40)
+  $spoiledKept = $script:AgeMemo.Count
+  $script:AgeMemo = $null
+  Set-Item function:Invoke-L2Git (Get-Body $Steps 'Invoke-L2Git')
+  Check "spoil caught: an answer without the count kept in the memo ($spoiledKept)" ($spoiledKept -eq 1)
+  Invoke-TestGit $proj @('checkout', '-q', '-B', 'main', $v2) | Out-Null
+  $upd = Get-L2UpdateState $proj $heads
+  Check "Age on main v2: stage forward ($($upd.Age['stage'])), none for main itself" (($upd.Age['stage'] -eq 'forward') -and (-not $upd.Age.ContainsKey('main')))
+  $upd = Get-L2UpdateState $proj @{ main = $v2; stage = ('a' * 40); dev = '' }
+  Check 'Age: a tip not downloaded - no entry (not known)' (-not $upd.Age.ContainsKey('stage'))
+  Check 'Age: a ZIP install (a .git without a commit) - no entry' (@((Get-L2UpdateState $zipDir $heads).Age.Keys).Count -eq 0)
+  # The memo of the window: a pair it knows is not asked again (a made-up answer comes back).
+  $script:AgeMemo = @{}
+  $null = Get-L2UpdateState $proj $heads
+  $ageKey = "$v2|$stageSha"
+  $keptAge = $script:AgeMemo.ContainsKey($ageKey)
+  $script:AgeMemo[$ageKey] = @{ Age = 'older'; Behind = 7 }
+  $upd = Get-L2UpdateState $proj $heads
+  $script:AgeMemo = $null
+  Check "the memo of Age: kept after the first look ($keptAge), the second answer comes from it (older, 7)" ($keptAge -and ($upd.Age['stage'] -eq 'older') -and ($upd.Behind['stage'] -eq 7))
+
+  # The copies of setup\23_world.ps1 (the real functions) on a temporary backup\: two whole copies with a time, one without (not known),
+  # one not whole; the copy made when leaving dev.
+  . $WorldScript
+  $cr = Join-Path $Work 'copies'
+  Write-TestFile $cr 'backup/update_20261201_100000/aibots_data/chronicle.json' 'a'
+  Write-TestFile $cr 'backup/update_20261201_100000/tx.txt' "format=1`r`nop=update`r`ntime=2026-12-01 10:00:00`r`nhead_ref=refs/heads/dev`r`nhead_sha=$('1' * 40)`r`ntarget_ref=refs/heads/main`r`ntarget_sha=$('2' * 40)`r`nstate=done`r`n"
+  Write-TestFile $cr 'backup/world_20261202_100000/aibots_data/chronicle.json' 'b'
+  Write-TestFile $cr 'backup/world_20261202_100000/world.txt' "format=1`r`nop=world`r`ntime=2026-12-02 10:00:00`r`nfrom=backup\update_20261201_100000`r`nhead_sha=none`r`ncopied=yes`r`nstate=done`r`n"
+  Write-TestFile $cr 'backup/update_20261130_100000/aibots_data/chronicle.json' 'c'
+  Write-TestFile $cr 'backup/update_20261130_100000/tx.txt' "op=update`r`n"
+  Write-TestFile $cr 'backup/world_20261203_100000/aibots_data/chronicle.json' 'd'
+  Write-TestFile $cr 'backup/world_20261203_100000/world.txt' "time=2026-12-03 10:00:00`r`ncopied=no`r`nstate=started`r`n"
+  $allCopies = @(Get-L2WorldCopies $cr)
+  $realCopies = @($allCopies | Where-Object { $_.Whole })
+  $leaveDev = Get-L2LeaveCopy $cr 'dev'
+  Check "23_world.ps1: 3 whole copies of 4 ($($realCopies.Count) of $($allCopies.Count)), the copy of leaving dev is the update from dev, none of leaving main" (($allCopies.Count -eq 4) -and ($realCopies.Count -eq 3) -and $leaveDev -and ($leaveDev.Rel -eq 'backup\update_20261201_100000') -and ($null -eq (Get-L2LeaveCopy $cr 'main')))
+  $copyTexts = @($realCopies | ForEach-Object { Get-L2CopyText $_ })
+  Check "the lines of the list: an update - from / to, the world - from which copy, no time - not known ($($copyTexts -join '; '))" (($copyTexts -contains 'rw_item_update|2026-12-01 10:00|dev 1111111|main 2222222') -and ($copyTexts -contains 'rw_item_world|2026-12-02 10:00|backup\update_20261201_100000') -and (@($copyTexts | Where-Object { $_ -like 'rw_item_unknown|*|backup\update_20261130_100000' }).Count -eq 1))
+  Check 'the version of a copy: a ZIP install (none / none), a detached HEAD (none / SHA)' (((Get-L2CopyVersion 'none' 'none') -eq 'upd_from_zip') -and ((Get-L2CopyVersion 'none' ('3' * 40)) -eq '3333333'))
+
+  # Step 8 on made-up states (on dev; T answers with the key and its arguments).
+  function Get-WorldTestStep {
+    param($updState, $leaveCopies, $worldCopies, [hashtable]$extra = @{})
+    $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+    $made.Git = $true
+    $made.Upd = $updState
+    $made.LeaveCopies = $leaveCopies
+    $made.WorldCopies = $worldCopies
+    foreach ($key in $extra.Keys) { $made[$key] = $extra[$key] }
+    return (Get-TestStep $made 'update')
+  }
+  function Get-BranchAct { param($step, $branchName) return @($step.Actions | Where-Object { "$($_.Args)" -ceq "-Branch $branchName" })[0] }
+  $ageUpd = New-TestUpd @{ Latest = $true; Age = @{ main = 'forward'; stage = 'older' }; Behind = @{ main = -1; stage = 3 } }
+  $step8 = Get-WorldTestStep $ageUpd @{} @()
+  $mainAct = Get-BranchAct $step8 'main'
+  $stageAct = Get-BranchAct $step8 'stage'
+  Check "forward (main): the plain question as before (confirm, $($mainAct.Question))" (($mainAct.Kind -eq 'confirm') -and ($mainAct.Question -ceq 'q_upd_switch|br_dev (dev)|br_main (main)'))
+  Check "older (stage), no copy: the window (world), the warning with 3 commits ($($stageAct.Question)), no copy offered, the arguments -Branch stage either way" (($stageAct.Kind -eq 'world') -and ($stageAct.Question -ceq 'q_world_older|br_dev (dev)|br_stage (stage)|3') -and (-not $stageAct.CopyRel) -and ($stageAct.KeepText -ceq 'world_keep') -and ((Get-L2SwitchArgs $stageAct $true) -ceq '-Branch stage') -and ((Get-L2SwitchArgs $stageAct $false) -ceq '-Branch stage'))
+  $step8 = Get-WorldTestStep $ageUpd @{ main = $leaveDev; stage = $leaveDev; dev = $null } @()
+  $mainAct = Get-BranchAct $step8 'main'
+  $copyAct = Get-BranchAct $step8 'stage'
+  Check "older with the copy of leaving it: the window offers it ($($copyAct.CopyText)); keep - -Branch stage, the copy - -WorldCopy ""backup\update_20261201_100000"" (in quotes)" (($copyAct.Kind -eq 'world') -and ($copyAct.CopyRel -ceq 'backup\update_20261201_100000') -and ($copyAct.CopyText -ceq 'world_copy|2026-12-01 10:00|dev 1111111') -and ((Get-L2SwitchArgs $copyAct $false) -ceq '-Branch stage') -and ((Get-L2SwitchArgs $copyAct $true) -ceq '-Branch stage -WorldCopy "backup\update_20261201_100000"'))
+  Check 'forward with a copy of leaving it: still the plain question (confirm)' ($mainAct.Kind -eq 'confirm')
+  $unknownUpd = New-TestUpd @{ Latest = $true }
+  $step8 = Get-WorldTestStep $unknownUpd @{ main = $leaveDev } @()
+  $maybeAct = Get-BranchAct $step8 'main'
+  $plainAct = Get-BranchAct $step8 'stage'
+  Check "not known with a copy (main): the window with the general warning ($($maybeAct.Question)), the copy offered; not known without a copy (stage): the plain question" (($maybeAct.Kind -eq 'world') -and ($maybeAct.Question -ceq 'q_world_maybe|br_dev (dev)|br_main (main)') -and ($maybeAct.CopyRel -ceq 'backup\update_20261201_100000') -and ($plainAct.Kind -eq 'confirm') -and ($plainAct.Question -ceq 'q_upd_switch|br_dev (dev)|br_stage (stage)'))
+  $someAct = Get-BranchAct (Get-WorldTestStep (New-TestUpd @{ Latest = $true; Age = @{ stage = 'older' }; Behind = @{ stage = -1 } }) @{} @()) 'stage'
+  Check "older, the count not known: q_world_older_some ($($someAct.Question))" ($someAct.Question -ceq 'q_world_older_some|br_dev (dev)|br_stage (stage)')
+  $switchBody = (Get-FunctionAst $WorldUi 'Get-L2SwitchAction').Body.Extent.Text
+  $choiceLine = "if ((`$age -eq 'forward') -or ((`$age -ne 'older') -and (-not `$LeaveCopy))) {"
+  Check 'spoil: the choice line of Get-L2SwitchAction is there' $switchBody.Contains($choiceLine)
+  Set-Item function:Get-SpoiledSwitch (New-SpoiledBlock $switchBody $choiceLine "if (`$age -ne 'older') {")
+  Check 'spoil caught: without the copy of leaving, a branch not known asks the plain question' ((Get-SpoiledSwitch 'main' 'br_main (main)' 'br_dev (dev)' 'x.bat' $unknownUpd $leaveDev).Kind -eq 'confirm')
+  $argsBody = (Get-FunctionAst $WorldUi 'Get-L2SwitchArgs').Body.Extent.Text
+  $useLine = 'if ($UseCopy -and $Act.CopyRel)'
+  Check 'spoil: the choice of Get-L2SwitchArgs is there' $argsBody.Contains($useLine)
+  Set-Item function:Get-SpoiledSwitchArgs (New-SpoiledBlock $argsBody $useLine 'if ($Act.CopyRel)')
+  Check 'spoil caught: "keep the world" sends -WorldCopy when the choice is ignored' ((Get-SpoiledSwitchArgs $copyAct $false) -match '-WorldCopy')
+
+  # 03.12 (owner's quiz): a switch to a less stable branch (main 0, stage 1, dev 2; the current branch not known - a ZIP install, a
+  # working branch, a detached HEAD) - the warning q_upd_unstable in every kind of the question: confirm (q_upd_switch), the window
+  # (q_world_older / q_world_older_some / q_world_maybe). Never to main, not dev -> stage. T answers with the key and its arguments.
+  $unstableCases = [ordered]@{
+    'main -> stage' = @('stage', @{ Branch = 'main' }, $true)
+    'main -> dev' = @('dev', @{ Branch = 'main' }, $true)
+    'stage -> dev' = @('dev', @{ Branch = 'stage' }, $true)
+    'ZIP -> dev' = @('dev', @{ Zip = $true; Branch = ''; Sha = '' }, $true)
+    'ZIP -> stage' = @('stage', @{ Zip = $true; Branch = ''; Sha = '' }, $true)
+    'a working branch -> stage' = @('stage', @{ Branch = 'feature/launcher' }, $true)
+    'a detached HEAD -> dev' = @('dev', @{ Branch = '' }, $true)
+    'dev -> stage' = @('stage', @{ Branch = 'dev' }, $false)
+    'stage -> main' = @('main', @{ Branch = 'stage' }, $false)
+    'dev -> main' = @('main', @{ Branch = 'dev' }, $false)
+    'ZIP -> main' = @('main', @{ Zip = $true; Branch = ''; Sha = '' }, $false)
+    'a working branch -> main' = @('main', @{ Branch = 'feature/launcher' }, $false)
+  }
+  # Every kind of the question for one case: the kind of the button, the question without the warning, the question got.
+  function Get-UnstableKinds {
+    param($toBranch, [hashtable]$nowFacts, $switchFn = 'Get-L2SwitchAction')
+    $toText = "br_$toBranch ($toBranch)"
+    $kinds = [ordered]@{
+      'confirm, forward' = @{ Upd = @{ Age = @{ $toBranch = 'forward' } }; Copy = $leaveDev; Kind = 'confirm'; Plain = "q_upd_switch|NOW|$toText" }
+      'confirm, not known, no copy' = @{ Upd = @{}; Copy = $null; Kind = 'confirm'; Plain = "q_upd_switch|NOW|$toText" }
+      'world, older (3)' = @{ Upd = @{ Age = @{ $toBranch = 'older' }; Behind = @{ $toBranch = 3 } }; Copy = $null; Kind = 'world'; Plain = "q_world_older|NOW|$toText|3" }
+      'world, older (count not known), a copy' = @{ Upd = @{ Age = @{ $toBranch = 'older' }; Behind = @{ $toBranch = -1 } }; Copy = $leaveDev; Kind = 'world'; Plain = "q_world_older_some|NOW|$toText" }
+      'world, not known, a copy' = @{ Upd = @{}; Copy = $leaveDev; Kind = 'world'; Plain = "q_world_maybe|NOW|$toText" }
+    }
+    $seenKinds = @()
+    foreach ($kindName in $kinds.Keys) {
+      $kind = $kinds[$kindName]
+      $kindUpd = New-TestUpd ($nowFacts + $kind.Upd)
+      $kindAct = & $switchFn $toBranch $toText 'NOW' 'x.bat' $kindUpd $kind.Copy
+      $seenKinds += @{ Name = $kindName; Kind = $kind.Kind; Got = $kindAct.Kind; Plain = $kind.Plain; Question = "$($kindAct.Question)"; Note = "q_upd_unstable|$toText" }
+    }
+    return $seenKinds
+  }
+  foreach ($caseName in $unstableCases.Keys) {
+    $case = $unstableCases[$caseName]
+    $badKinds = @()
+    foreach ($seenKind in (Get-UnstableKinds $case[0] $case[1])) {
+      $wantQuestion = if ($case[2]) { "$($seenKind.Plain)`n`n$($seenKind.Note)" } else { $seenKind.Plain }
+      if (($seenKind.Got -ne $seenKind.Kind) -or ($seenKind.Question -cne $wantQuestion)) { $badKinds += "$($seenKind.Name): $($seenKind.Got) '$($seenKind.Question)'" }
+    }
+    Check "a switch $caseName : the warning in $(if ($case[2]) { 'every' } else { 'no' }) kind of the question (confirm forward / not known, world older / older not known with a copy / not known with a copy)$(if ($badKinds) { ': ' + ($badKinds -join '; ') })" ($badKinds.Count -eq 0)
+  }
+  $wiredAct = Get-BranchAct (Get-WorldTestStep (New-TestUpd @{ Latest = $true; Branch = 'main' }) @{} @()) 'stage'
+  $wiredDev = Get-BranchAct (Get-WorldTestStep (New-TestUpd @{ Latest = $true; Age = @{ stage = 'older' }; Behind = @{ stage = 3 } }) @{} @()) 'stage'
+  Check "step 8 on main: the button to stage asks with the warning ($("$($wiredAct.Question)" -replace "`n", '\n')); on dev the button to stage (older) - without it" (($wiredAct.Question -ceq "q_upd_switch|br_main (main)|br_stage (stage)`n`nq_upd_unstable|br_stage (stage)") -and ($wiredDev.Question -ceq 'q_world_older|br_dev (dev)|br_stage (stage)|3'))
+  # Spoiled copies of Test-L2LessStable: each rule of the quiz has a case that sees it lost.
+  $stableBody = (Get-FunctionAst $WorldUi 'Test-L2LessStable').Body.Extent.Text
+  $targetLine = "if (`$BranchName -cnotin 'stage', 'dev') { return `$false }"
+  $unknownLine = "if (`$nowBranch -cnotin 'main', 'stage', 'dev') { return `$true }"
+  $rankLine = 'return ($stableRank[$nowBranch] -lt $stableRank[$BranchName])'
+  Check 'spoil: the lines of Test-L2LessStable are there (only stage / dev, not known - yes, the rank)' ($stableBody.Contains($targetLine) -and $stableBody.Contains($unknownLine) -and $stableBody.Contains($rankLine))
+  $stableSpoils = [ordered]@{
+    'to main too' = @($targetLine, '', 'ZIP -> main')
+    'a branch not known - no warning' = @($unknownLine, "if (`$nowBranch -cnotin 'main', 'stage', 'dev') { return `$false }", 'a detached HEAD -> dev')
+    'any known branch other than the target' = @($rankLine, 'return ($nowBranch -cne $BranchName)', 'dev -> stage')
+    'the rank turned round' = @($rankLine, 'return ($stableRank[$nowBranch] -gt $stableRank[$BranchName])', 'main -> stage')
+  }
+  foreach ($spoilName in $stableSpoils.Keys) {
+    $spoil = $stableSpoils[$spoilName]
+    $case = $unstableCases[$spoil[2]]
+    Set-Item function:Test-L2LessStable (New-SpoiledBlock $stableBody $spoil[0] $spoil[1])
+    $spoiledNotes = @(Get-UnstableKinds $case[0] $case[1] | Where-Object { $_.Question.Contains($_.Note) }).Count
+    Set-Item function:Test-L2LessStable (Get-Body $WorldUi 'Test-L2LessStable')
+    Check "spoil caught ($spoilName): the case $($spoil[2]) gets the warning $(if ($case[2]) { 'nowhere' } else { 'anyway' }) ($spoiledNotes of 5 questions)" ($spoiledNotes -eq $(if ($case[2]) { 0 } else { 5 }))
+  }
+
+  # The button of the return: there with a whole copy, not while step 23 runs, not when the step is blocked or to fix.
+  $restoreActs = @((Get-WorldTestStep $unknownUpd @{} $realCopies).Actions | Where-Object { $_.Kind -eq 'restore' })
+  Check "the return button: one (a_world_restore, 23_update.bat, the 3 copies), the last button" (($restoreActs.Count -eq 1) -and ($restoreActs[0].Label -ceq 'a_world_restore') -and ("$($restoreActs[0].File)" -like '*\setup\23_update.bat') -and (@($restoreActs[0].Copies).Count -eq 3) -and (@((Get-WorldTestStep $unknownUpd @{} $realCopies).Actions)[-1].Kind -eq 'restore'))
+  $notWhole = @($allCopies | Where-Object { -not $_.Whole })
+  $noButton = [ordered]@{
+    'no copy' = (Get-WorldTestStep $unknownUpd @{} @())
+    'a state without WorldCopies' = (Get-WorldTestStep $unknownUpd $null $null)
+    'only a copy that is not whole' = (Get-WorldTestStep $unknownUpd @{} $notWhole)
+    'the server runs (blocked)' = (Get-WorldTestStep $unknownUpd @{} $realCopies @{ ServerRunning = $true })
+    'step 23 runs' = (Get-WorldTestStep $unknownUpd @{} $realCopies @{ UpdRunning = $true })
+    'a broken .git (blocked)' = (Get-WorldTestStep (New-TestUpd @{ Broken = 'fatal'; Branch = ''; Sha = '' }) @{} $realCopies)
+    'a stopped run with a broken .git (fix)' = (Get-WorldTestStep (New-TestUpd @{ Broken = 'fatal'; Branch = ''; Sha = '' }) @{} $realCopies @{ UpdPending = $true; UpdRestored = $false })
+  }
+  foreach ($caseName in $noButton.Keys) { Check "no return button: $caseName" (-not @($noButton[$caseName].Actions | Where-Object { $_.Kind -eq 'restore' })) }
+  $restoreActsBody = (Get-FunctionAst $WorldUi 'Get-L2RestoreActs').Body.Extent.Text
+  $runLine = 'if ((-not $St.UpdRunning) -and ($wholeCopies.Count -gt 0))'
+  $wholeLine = 'Where-Object { $_ -and $_.Whole -and (Test-L2CopyName $_.Rel) }'
+  Check 'spoil: the guard and the filter of the return button (Get-L2RestoreActs) are there' ($restoreActsBody.Contains($runLine) -and $restoreActsBody.Contains($wholeLine))
+  $runState = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+  $runState.Git = $true; $runState.Upd = $unknownUpd; $runState.WorldCopies = $realCopies; $runState.UpdRunning = $true
+  $cutState = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+  $cutState.Git = $true; $cutState.Upd = $unknownUpd; $cutState.WorldCopies = $notWhole
+  Set-Item function:Get-L2RestoreActs (New-SpoiledBlock $restoreActsBody $runLine 'if ($wholeCopies.Count -gt 0)')
+  $spoiledRun = @((Get-TestStep $runState 'update').Actions | Where-Object { $_.Kind -eq 'restore' }).Count
+  Set-Item function:Get-L2RestoreActs (New-SpoiledBlock $restoreActsBody $wholeLine 'Where-Object { $_ }')
+  $spoiledWhole = @((Get-TestStep $cutState 'update').Actions | Where-Object { $_.Kind -eq 'restore' }).Count
+  Set-Item function:Get-L2RestoreActs (Get-Body $WorldUi 'Get-L2RestoreActs')
+  Check "spoil caught: without the guard the return button is there while step 23 runs ($spoiledRun); without the filter - for a copy that is not whole ($spoiledWhole)" (($spoiledRun -eq 1) -and ($spoiledWhole -eq 1))
+  # Review 03.12: a copy whose name has % or " is not offered (cmd expands % even in quotes, " ends them).
+  $percentCopy = [pscustomobject]@{ Rel = 'backup\update_50%x'; Kind = 'update'; Time = '2026-12-04 10:00:00'; FromRef = 'refs/heads/dev'; FromSha = ('1' * 40); ToRef = 'refs/heads/main'; ToSha = ('2' * 40); Done = $true; Known = $true; Whole = $true }
+  $quoteCopy = [pscustomobject]@{ Rel = 'backup\update_a"b'; Kind = 'update'; Time = '2026-12-04 10:00:00'; FromRef = 'refs/heads/dev'; FromSha = ('1' * 40); ToRef = 'refs/heads/main'; ToSha = ('2' * 40); Done = $true; Known = $true; Whole = $true }
+  $badOnly = @((Get-WorldTestStep $unknownUpd @{} @($percentCopy, $quoteCopy)).Actions | Where-Object { $_.Kind -eq 'restore' })
+  $mixedActs = @((Get-WorldTestStep $unknownUpd @{} (@($percentCopy) + $realCopies)).Actions | Where-Object { $_.Kind -eq 'restore' })
+  $percentLeave = Get-BranchAct (Get-WorldTestStep $unknownUpd @{ main = $percentCopy } @()) 'main'
+  Check "a copy with % or "" in its name: no return button for only such copies; not in the list beside others ($(@($mixedActs[0].Copies).Count) of 4); a copy of leaving with % is not offered (the plain question)" (($badOnly.Count -eq 0) -and ($mixedActs.Count -eq 1) -and (@($mixedActs[0].Copies).Count -eq 3) -and (-not (@($mixedActs[0].Copies) | Where-Object { $_.Rel -match '%' })) -and ($percentLeave.Kind -eq 'confirm') -and (-not (Test-L2CopyName 'backup\update_a"b')) -and (Test-L2CopyName 'backup\update_a)&b'))
+  # Get-L2WorldState on a temporary backup\ (the real 23_world.ps1): a copy named with ( ) & is listed, one with % is not.
+  $nameRoot = Join-Path $Work 'names'
+  foreach ($folder in 'update_20261204_100000 (a)&b', 'update_20261204_110000%x') {
+    Write-TestFile $nameRoot "backup/$folder/aibots_data/chronicle.json" 'n'
+    Write-TestFile $nameRoot "backup/$folder/tx.txt" "time=2026-12-04 10:00:00`r`nhead_ref=refs/heads/dev`r`ntarget_ref=refs/heads/main`r`nstate=done`r`n"
+  }
+  $nameState = Get-L2WorldState $nameRoot
+  $nameRels = @($nameState.Copies | ForEach-Object { $_.Rel })
+  Check "Get-L2WorldState: the copy with ( ) & listed, the one with % not ($($nameRels -join '; ')); its argument in quotes; the copy of leaving dev is it - the newer one with % does not hide it" (($nameRels.Count -eq 1) -and ($nameRels[0] -ceq 'backup\update_20261204_100000 (a)&b') -and ((Get-L2RestoreArgs $nameRels[0] $false) -ceq '-RestoreWorld "backup\update_20261204_100000 (a)&b"') -and ($nameState.Leave['dev'].Rel -ceq 'backup\update_20261204_100000 (a)&b'))
+  Check 'the arguments of the return: -RestoreWorld "<copy>" (always in quotes - a name with ) and & stays one argument), with the box -Ledger' (((Get-L2RestoreArgs 'backup\update_1' $false) -ceq '-RestoreWorld "backup\update_1"') -and ((Get-L2RestoreArgs 'backup\update_1' $true) -ceq '-RestoreWorld "backup\update_1" -Ledger') -and ((Get-L2RestoreArgs 'backup\update_a)&b' $false) -ceq '-RestoreWorld "backup\update_a)&b"'))
+  $restoreArgsBody = (Get-FunctionAst $WorldUi 'Get-L2RestoreArgs').Body.Extent.Text
+  $ledgerLine = "if (`$WithLedger) { `$made += ' -Ledger' }"
+  Check 'spoil: the -Ledger line of Get-L2RestoreArgs is there' $restoreArgsBody.Contains($ledgerLine)
+  Set-Item function:Get-SpoiledRestoreArgs (New-SpoiledBlock $restoreArgsBody $ledgerLine '')
+  Check 'spoil caught: the box of the ledger lost' ((Get-SpoiledRestoreArgs 'backup\update_1' $true) -ceq '-RestoreWorld "backup\update_1"')
+
+  # The windows, built but not shown: what is chosen gives the arguments.
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -AssemblyName System.Drawing
+  $restoreAct = New-L2RestoreAction (Join-Path $Setup '23_update.bat') $realCopies
+  $restoreBox = New-L2RestoreDialog $restoreAct
+  try {
+    $noPick = Read-L2RestoreDialog $restoreBox
+    $okBefore = $restoreBox.Ok.Enabled
+    $restoreBox.List.SelectedIndex = 1
+    $okAfter = $restoreBox.Ok.Enabled
+    $plainPick = Read-L2RestoreDialog $restoreBox
+    $ledgerFirst = $restoreBox.Ledger.Checked
+    $restoreBox.Ledger.Checked = $true
+    $ledgerPick = Read-L2RestoreDialog $restoreBox
+    $listed = @($restoreBox.List.Items | ForEach-Object { "$_" })
+  } finally { $restoreBox.Form.Dispose() }
+  $pickRel = $realCopies[1].Rel
+  Check "the return window: the copies listed newest first as Get-L2CopyText, nothing chosen - no arguments and the button off; copy 2 - -RestoreWorld `"$pickRel`"; the box (off at first) - -Ledger" (($null -eq $noPick) -and (-not $okBefore) -and $okAfter -and ($plainPick -ceq "-RestoreWorld `"$pickRel`"") -and (-not $ledgerFirst) -and ($ledgerPick -ceq "-RestoreWorld `"$pickRel`" -Ledger") -and (($listed -join '|') -ceq ((@($realCopies | ForEach-Object { Get-L2CopyText $_ })) -join '|')))
+  $readBody = (Get-FunctionAst $WorldUi 'Read-L2RestoreDialog').Body.Extent.Text
+  $pickLine = 'if ($at -lt 0) { return $null }'
+  Check 'spoil: the empty-choice line of Read-L2RestoreDialog is there' $readBody.Contains($pickLine)
+  Set-Item function:Read-SpoiledRestore (New-SpoiledBlock $readBody $pickLine '')
+  $emptyBox = New-L2RestoreDialog $restoreAct
+  try { $spoiledPick = Read-SpoiledRestore $emptyBox } finally { $emptyBox.Form.Dispose() }
+  Check "spoil caught: nothing chosen still gives arguments ($spoiledPick)" ($null -ne $spoiledPick)
+  $switchBox = New-L2SwitchDialog $copyAct
+  try {
+    $keepFirst = $switchBox.Keep.Checked
+    $keepArgs = Read-L2SwitchDialog $switchBox
+    $switchBox.Copy.Checked = $true
+    $copyArgs = Read-L2SwitchDialog $switchBox
+    $keepAfter = $switchBox.Keep.Checked
+  } finally { $switchBox.Form.Dispose() }
+  Check "the switch window with a copy: keep the world (the default) - $keepArgs; the copy - $copyArgs, keep unchecked" ($keepFirst -and ($keepArgs -ceq '-Branch stage') -and ($copyArgs -ceq '-Branch stage -WorldCopy "backup\update_20261201_100000"') -and (-not $keepAfter))
+  $bareBox = New-L2SwitchDialog $stageAct
+  try { $bareArgs = Read-L2SwitchDialog $bareBox; $bareTexts = @($bareBox.Stack | ForEach-Object { "$($_.Part.Text)" }); $bareCopy = $bareBox.Copy } finally { $bareBox.Form.Dispose() }
+  Check "the switch window without a copy: only keep the world, the line world_nocopy, -Branch stage ($($bareTexts -join ' / '))" (($null -eq $bareCopy) -and ($bareArgs -ceq '-Branch stage') -and ($bareTexts -contains 'world_nocopy') -and ($bareTexts -contains 'world_keep') -and (-not ($bareTexts -like 'world_copy*')))
+  # Review 03.12: a 1366 x 768 screen at 125 % leaves about 575 px of height - both windows start at most 520 high (client) and shrink to 480.
+  $sizeBoxes = @((New-L2SwitchDialog $copyAct), (New-L2RestoreDialog $restoreAct))
+  $sizeText = @($sizeBoxes | ForEach-Object { "$($_.Form.ClientSize.Width)x$($_.Form.ClientSize.Height), min $($_.Form.MinimumSize.Width)x$($_.Form.MinimumSize.Height)" })
+  $sizeBad = @($sizeBoxes | Where-Object { ($_.Form.ClientSize.Height -gt 520) -or ($_.Form.MinimumSize.Height -gt 480) -or ($_.Form.ClientSize.Width -gt 760) }).Count
+  foreach ($sizeBox in $sizeBoxes) { $sizeBox.Form.Dispose() }
+  Check "the windows of the world fit a low screen: at first at most 520 high, the smallest at most 480 ($($sizeText -join '; '))" ($sizeBad -eq 0)
+  Check 'the window of the wizard: world and restore open their windows, the arguments of the choice go to the step' ($wizardText.Contains("Show-L2WorldDialog (New-L2SwitchDialog `$act) 'Read-L2SwitchDialog'") -and $wizardText.Contains("Show-L2WorldDialog (New-L2RestoreDialog `$act) 'Read-L2RestoreDialog'") -and $wizardText.Contains('if ($launchArgs) { $launch.ArgumentList = $launchArgs }'))
+  # Review 03.12: the hint h_world_stopped only for a return that stopped in the middle (a backup of the world was made), not for a refusal.
+  $worldLogs = [ordered]@{
+    'a switch, the return stopped (a backup made)' = @("SETUP 23 FAILED: the update is done and built, but returning the bots' data stopped: x is held (the world from before it is in backup\world_1\aibots_data) - run setup\23_update.bat -RestoreWorld ""backup\update_1"" (the server stopped) to finish it.", $true)
+    '-RestoreWorld stopped in the middle' = @("SETUP 23 FAILED: returning the bots' data from backup\update_1 stopped in the middle: x is held. The world from before it is in backup\world_1\aibots_data; run the same command again to finish it (or -RestoreWorld ""backup\world_1"" to go back).", $true)
+    '-RestoreWorld from a copy with a space, ( ) and & stopped in the middle' = @("SETUP 23 FAILED: returning the bots' data from backup\update_20261204_100000 (a)&b stopped in the middle: x is held. The world from before it is in backup\world_1\aibots_data; run the same command again to finish it (or -RestoreWorld ""backup\world_1"" -Ledger to go back).", $true)
+    'a switch, the return refused before any change' = @("SETUP 23 FAILED: the update is done, but the bots' data was not returned: server\game\data\aibots\memory\linked is a link (a junction or a symbolic link) - the world cannot be copied safely. Make it a plain folder or file and run again. The bots' data was not changed.", $false)
+    'a return that went through (its title line names the copy)' = @("`r`n== Returning the bots' data from backup\update_20261204_100000 (a)&b (the memory of the bots, the chronicle and the legacy) ==`r`n  < memory\a.json`r`nSETUP 23 FAILED: x is held.", $false)
+  }
+  foreach ($caseName in $worldLogs.Keys) {
+    [IO.File]::WriteAllText((Join-Path $Logs '23_update.log'), "23_update`r`n  stopped: x`r`n`r`n$($worldLogs[$caseName][0])`r`n", $Utf8)
+    $logHints = @((Get-L2LogView '23_update.log').Hints)
+    Check "the log view, $caseName : h_world_stopped $(if ($worldLogs[$caseName][1]) { 'there' } else { 'not there' }) ($($logHints -join '; '))" ((($logHints -contains 'h_world_stopped') -eq $worldLogs[$caseName][1]) -and (@($logHints | Where-Object { "$_" -like 'h_failed|*' }).Count -eq 1))
+  }
+  # Spoiled copies of the pattern: the old \S+ misses a copy named with a space; a pattern without the colon after "stopped" also
+  # takes the title line of a return that went through ... "stopped" written in the name of its copy.
+  $viewBody = (Get-FunctionAst $Steps 'Get-L2LogView').Body.Extent.Text
+  $stopPattern = """returning the bots' data (from [^\r\n]+? )?stopped( in the middle)?:"" = 'h_world_stopped'"
+  Check 'spoil: the pattern of h_world_stopped is there' $viewBody.Contains($stopPattern)
+  $spaceLog = "SETUP 23 FAILED: returning the bots' data from backup\update_20261204_100000 (a)&b stopped in the middle: x is held."
+  $titleLog = "== Returning the bots' data from backup\update_1 stopped now (the memory of the bots) ==`r`nSETUP 23 FAILED: x is held."
+  $stopSpoils = [ordered]@{
+    'the old \S+ - a copy with a space' = @("""returning the bots' data (from \S+ )?stopped"" = 'h_world_stopped'", $spaceLog, $false)
+    'no colon - the title of a return whose copy has stopped in its name' = @("""returning the bots' data (from [^\r\n]+? )?stopped"" = 'h_world_stopped'", $titleLog, $true)
+  }
+  $titleHints = @()
+  foreach ($spoilName in $stopSpoils.Keys) {
+    $spoil = $stopSpoils[$spoilName]
+    [IO.File]::WriteAllText((Join-Path $Logs '23_update.log'), "23_update`r`n$($spoil[1])`r`n", $Utf8)
+    $titleHints += [bool](@((Get-L2LogView '23_update.log').Hints) -contains 'h_world_stopped')
+    Set-Item function:Get-L2LogView (New-SpoiledBlock $viewBody $stopPattern $spoil[0])
+    $spoiledHint = @((Get-L2LogView '23_update.log').Hints) -contains 'h_world_stopped'
+    Set-Item function:Get-L2LogView (Get-Body $Steps 'Get-L2LogView')
+    Check "spoil caught ($spoilName): h_world_stopped $(if ($spoil[2]) { 'there' } else { 'not there' })" ($spoiledHint -eq $spoil[2])
+  }
+  Check "the real pattern on the same logs: the copy with a space - the hint; the title of a return - none ($($titleHints -join ', '))" (($titleHints[0] -eq $true) -and ($titleHints[1] -eq $false))
+
   "== names of variables: no two spellings of one name across the files dot-sourced together (section 9)"
-  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
+  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
     Check "$($group -join ' + '): no script-scope name with another case anywhere, no two spellings inside one function$(if ($clashes) { ': ' + ($clashes -join '; ') })" ($clashes.Count -eq 0)
   }
@@ -630,7 +987,7 @@ try {
   foreach ($old in '20_wizard.bat', '20_wizard.ps1', '20_wizard_text.json') { Check "setup\$old is gone" (-not (Test-Path -LiteralPath (Join-Path $Setup $old))) }
   $callers = @(Get-ChildItem -LiteralPath $Setup -File | Where-Object { $_.Extension -in '.bat', '.ps1', '.json' } | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '20_wizard(\.bat|\.ps1|_text)' } | ForEach-Object { $_.Name })
   Check "no file of setup\ calls the old 20_wizard$(if ($callers) { ': ' + ($callers -join ', ') })" ($callers.Count -eq 0)
-  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
+  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $Setup $name))
     Check "$name is ASCII only" (-not ($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1))
   }
@@ -662,12 +1019,12 @@ try {
   $smoke = Invoke-Smoke $Wizard
   $smokeLine = (("$($smoke.Out)" -split "`r?`n") | Where-Object { $_ -match '^SMOKE TEST' } | Select-Object -Last 1)
   "        $smokeLine"
-  Check 'the smoke test of the real wizard: SMOKE TEST OK (8 steps, ru + en, the buttons checked), exit code 0' (($smoke.Code -eq 0) -and ($smokeLine -match '^SMOKE TEST OK: 8 steps, languages ru \+ en, [1-9]\d* buttons checked at two sizes of the window$'))
+  Check 'the smoke test of the real wizard: SMOKE TEST OK (8 steps, ru + en, the buttons checked, 20 world windows: 5 x 2 sizes x 2 languages - 03.12: + the switch to dev with the warning), exit code 0' (($smoke.Code -eq 0) -and ($smokeLine -match '^SMOKE TEST OK: 8 steps, languages ru \+ en, [1-9]\d* buttons checked at two sizes of the window, 20 world windows \([1-9]\d* parts\)$'))
   Check 'the smoke test does not ask the main repository: RemoteAt is set before the first Update-L2View' ($wizardText -match "if \(\`$SmokeTest\) \{ \`$script:RemoteAt = Get-Date \}\r?\n  Update-L2View")
   # Spoiled copy: the strip of buttons keeps its old fixed height - the smoke test must name the cut buttons and exit 1.
   $smokeSetup = Join-Path $Work 'smoke\setup'
   New-Item -ItemType Directory -Force -Path $smokeSetup | Out-Null
-  foreach ($name in '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
+  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
   $rowsLine = '$panel.Height = [math]::Max(42, $wanted.Height)'
   $wizardBody = [IO.File]::ReadAllText($Wizard)
   Check 'spoil: the height line of Set-L2ButtonRows is there' $wizardBody.Contains($rowsLine)
@@ -692,22 +1049,72 @@ try {
       $undoText = T 'a_upd_undo'
       $pendingText = T 'a_upd_pending'
       $wantLabels += $(if ($pendingText.Length -gt $undoText.Length) { $pendingText } else { $undoText })
+      $wantLabels += (T 'a_world_restore')
       @{ Got = $updateLabels; Want = $wantLabels }
     }
-    Check "the worst set of step 8 ($code): '$($worstLabels.Got -join "' | '")'" ((($worstLabels.Got -join '|') -ceq ($worstLabels.Want -join '|')) -and ($worstLabels.Got.Count -eq 4))
+    Check "the worst set of step 8 ($code): '$($worstLabels.Got -join "' | '")'" ((($worstLabels.Got -join '|') -ceq ($worstLabels.Want -join '|')) -and ($worstLabels.Got.Count -eq 5))
   }
+  # 03.12 (owner's quiz): the warning of a less stable branch with the real texts - its own paragraph right after the first line of every
+  # kind of the question (main -> dev), the label of the target in it; the worst window of the smoke test is the switch to dev with it.
+  $noteBody = (Get-FunctionAst $WorldUi 'Add-L2UnstableNote').Body.Extent.Text
+  $insertLine = 'return "$($Question.Substring(0, $firstEnd))`n`n$note$($Question.Substring($firstEnd))"'
+  Check 'spoil: the line of Add-L2UnstableNote that puts the warning after the first line is there' $noteBody.Contains($insertLine)
+  foreach ($spoiledNote in $false, $true) {
+    if ($spoiledNote) { Set-Item function:Add-L2UnstableNote (New-SpoiledBlock $noteBody $insertLine 'return "$Question`n`n$note"') }
+    foreach ($code in 'ru', 'en') {
+      $placed = & {
+        New-Item -Path function:local:T -Value $realT | Out-Null
+        $AllText = $texts
+        $script:Lang = $code
+        $toText = "$(T 'br_dev') (dev)"
+        $nowText = "$(T 'br_main') (main)"
+        $note = T 'q_upd_unstable' $toText
+        $mainUpd = @{ Branch = 'main' }
+        $olderUpd = @{ Branch = 'main'; Age = @{ dev = 'older' }; Behind = @{ dev = 3 } }
+        $someUpd = @{ Branch = 'main'; Age = @{ dev = 'older' }; Behind = @{ dev = -1 } }
+        $pairs = @(
+          @((Get-L2SwitchAction 'dev' $toText $nowText 'x.bat' (New-TestUpd $mainUpd) $null), (T 'q_upd_switch' $nowText $toText)),
+          @((Get-L2SwitchAction 'dev' $toText $nowText 'x.bat' (New-TestUpd $olderUpd) $null), (T 'q_world_older' $nowText $toText 3)),
+          @((Get-L2SwitchAction 'dev' $toText $nowText 'x.bat' (New-TestUpd $someUpd) $leaveDev), (T 'q_world_older_some' $nowText $toText)),
+          @((Get-L2SwitchAction 'dev' $toText $nowText 'x.bat' (New-TestUpd $mainUpd) $leaveDev), (T 'q_world_maybe' $nowText $toText)))
+        $misplaced = @()
+        foreach ($pair in $pairs) {
+          $firstLine = "$($pair[1])".Split("`n")[0]
+          $wantText = "$firstLine`n`n$note$("$($pair[1])".Substring($firstLine.Length))"
+          if ("$($pair[0].Question)" -cne $wantText) { $misplaced += "$($pair[0].Kind): $firstLine" }
+        }
+        $worstNote = ''
+        if (-not $spoiledNote) {
+          $notePattern = [regex]::Escape("$($texts.$code.q_upd_unstable)").Replace('\{0}', '.+')
+          foreach ($worstWindow in @(Get-L2WorstDialogs)) {
+            if ($worstWindow.Name -like 'switch to dev*') { $worstNote = @("$($worstWindow.Dialog.Act.Question)".Split("`n"))[2] -match "^$notePattern$" }
+            $worstWindow.Dialog.Form.Dispose()
+          }
+        }
+        @{ Bad = $misplaced; Count = $pairs.Count; NoteOk = (($note.Contains($toText)) -and (-not $note.Contains('{'))); Worst = $worstNote }
+      }
+      if ($spoiledNote) { Check "spoil caught ($code): the warning at the end of the question - misplaced in $($placed.Bad.Count) of $($placed.Count)" ($placed.Bad.Count -eq $placed.Count) }
+      else { Check "the warning ($code): its own paragraph after the first line in $($placed.Count) kinds of the question (main -> dev), the label in it; the worst switch window of the smoke test has it as its 3rd line$(if ($placed.Bad) { ': ' + ($placed.Bad -join '; ') })" (($placed.Bad.Count -eq 0) -and $placed.NoteOk -and ($placed.Worst -eq $true)) }
+    }
+  }
+  Set-Item function:Add-L2UnstableNote (Get-Body $WorldUi 'Add-L2UnstableNote')
   # Spoiled copy: the old columns 170 / 168 - "stage . Needs you" in Russian does not fit, the smoke test must say so.
   $columnLines = "[void]`$list.Columns.Add('', 140)`r`n[void]`$list.Columns.Add('', 198)"
   Check 'spoil: the column widths 140 / 198 are there' $wizardBody.Contains($columnLines)
   [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody.Replace($columnLines, "[void]`$list.Columns.Add('', 170)`r`n[void]`$list.Columns.Add('', 168)"), $Utf8)
   $narrowSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
   Check 'spoil caught: the old state column (168 px) - SMOKE TEST FAILED: cut list text ... column 1 168 px; ru ..., exit code 1' (($narrowSmoke.Code -eq 1) -and ("$($narrowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut list text '.+' \(\d+ px, column 1 168 px; ru, \d+x\d+\)") -and (-not ("$($narrowSmoke.Out)" -match 'SMOKE TEST OK')))
-  # Spoiled copy: the old smallest window 860 x 560 - the worst set of step 8 in Russian (4 rows) reaches the log.
+  # Spoiled copies: the smallest window 860 x 600 (review 03.12: a 1366 x 768 screen at 125 %) holds the five buttons of step 8 in
+  # Russian only because the text of the step gives up height - without that line, or with a still smaller window, the strip reaches the log.
   $minLine = '$form.MinimumSize = New-Object System.Drawing.Size(860, 600)'
-  Check 'spoil: the smallest window 860 x 600 is there' $wizardBody.Contains($minLine)
-  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody.Replace($minLine, '$form.MinimumSize = New-Object System.Drawing.Size(860, 560)'), $Utf8)
+  $infoLine = '$txtInfo.Height = [math]::Max(80, [math]::Min(196, $infoRoom))'
+  Check 'spoil: the smallest window 860 x 600 and the line that shrinks the text of the step are there' ($wizardBody.Contains($minLine) -and $wizardBody.Contains($infoLine))
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody.Replace($infoLine, ''), $Utf8)
   $lowSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
-  Check 'spoil caught: the smallest window 860 x 560 - SMOKE TEST FAILED: ... (ru, 860x560), exit code 1' (($lowSmoke.Code -eq 1) -and ("$($lowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: (the buttons reach the log|hidden button '[^']+') \(ru, 860x560\)") -and (-not ("$($lowSmoke.Out)" -match 'SMOKE TEST OK')))
+  Check 'spoil caught: the text of the step never shrinks - SMOKE TEST FAILED: ... (ru, 860x600), exit code 1' (($lowSmoke.Code -eq 1) -and ("$($lowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: (the buttons reach the log|hidden button '[^']+') \(ru, 860x600\)") -and (-not ("$($lowSmoke.Out)" -match 'SMOKE TEST OK')))
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody.Replace($minLine, '$form.MinimumSize = New-Object System.Drawing.Size(860, 480)'), $Utf8)
+  $lowerSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Check 'spoil caught: the smallest window 860 x 480 - SMOKE TEST FAILED: ... (ru, 860x480), exit code 1' (($lowerSmoke.Code -eq 1) -and ("$($lowerSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: (the buttons reach the log|hidden button '[^']+') \(ru, 860x480\)") -and (-not ("$($lowerSmoke.Out)" -match 'SMOKE TEST OK')))
   # Spoiled copy: the title on the right always with "now" - a blocked "stage . Needs you" in Russian is cut at the smallest window.
   $stepsBody = [IO.File]::ReadAllText($Steps)
   $headLine = "  if (`$step.StateText -and (`$step.Status -in 'blocked', 'fix')) { return ""`$(`$step.Title) - `$(`$step.StateText)"" }`r`n"
@@ -717,6 +1124,23 @@ try {
   $nowSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
   Copy-Item -LiteralPath $Steps -Destination $smokeSetup -Force
   Check 'spoil caught: the title on the right always with upd_title_now - SMOKE TEST FAILED: cut title ... (ru, 860x600), exit code 1' (($nowSmoke.Code -eq 1) -and ("$($nowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut title '.+' \(\d+ px, the title \d+ px; ru, 860x600\)") -and (-not ("$($nowSmoke.Out)" -match 'SMOKE TEST OK')))
+  # Spoiled copy (03.12): the return window may shrink to 660 x 300 - its parts do not fit over the buttons at the smallest size.
+  $worldUiBody = [IO.File]::ReadAllText($WorldUi)
+  $restoreSizeLine = "New-L2Dialog (T 'b_restore') 720 500 660 480"
+  Check 'spoil: the sizes of the return window are there' $worldUiBody.Contains($restoreSizeLine)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard_world.ps1'), $worldUiBody.Replace($restoreSizeLine, "New-L2Dialog (T 'b_restore') 720 500 660 300"), $Utf8)
+  $windowSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Copy-Item -LiteralPath $WorldUi -Destination $smokeSetup -Force
+  Check 'spoil caught: the return window at 660 x 300 - SMOKE TEST FAILED: cut window part ... in ''return'' (en and ru, 660x300), exit code 1' (($windowSmoke.Code -eq 1) -and ("$($windowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut window part '.*' in 'return' \(.*; en, 660x300\)") -and ("$($windowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut window part '.*' in 'return' \(.*; ru, 660x300\)") -and (-not ("$($windowSmoke.Out)" -match 'SMOKE TEST OK')))
+  # Spoiled copy (03.12): the question of a switch never scrolls (not the part that takes the room left) - with the warning of a less
+  # stable branch the switch window does not fit at its smallest size (620 x 440) in both languages; its sizes stay as they are.
+  $switchSizeLine = "New-L2Dialog (T 'b_go') 680 460 620 440"
+  $scrollLine = '$dialog.Fill = $questionText'
+  Check 'spoil: the sizes of the switch window and the scrolling question are there' ($worldUiBody.Contains($switchSizeLine) -and $worldUiBody.Contains($scrollLine))
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard_world.ps1'), $worldUiBody.Replace($scrollLine, '$dialog.Fill = $null'), $Utf8)
+  $scrollSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Copy-Item -LiteralPath $WorldUi -Destination $smokeSetup -Force
+  Check 'spoil caught: the question does not scroll - SMOKE TEST FAILED: cut window part ... in ''switch to dev ... the warning'' (en and ru, 620x440), exit code 1' (($scrollSmoke.Code -eq 1) -and ("$($scrollSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut window part '.*' in 'switch to dev[^']*the warning' \(.*; en, 620x440\)") -and ("$($scrollSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut window part '.*' in 'switch to dev[^']*the warning' \(.*; ru, 620x440\)") -and (-not ("$($scrollSmoke.Out)" -match 'SMOKE TEST OK')))
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }
