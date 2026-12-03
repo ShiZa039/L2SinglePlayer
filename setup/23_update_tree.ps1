@@ -8,7 +8,7 @@
 # idempotent function); a killed run is put back by the next run. A file a program holds is found on its own move, while nothing has
 # been done to it yet; only such a file (a sharing violation) is tried again - any other failure stops at once with its own reason.
 # This file: plan, switch, check. setup\23_update_restore.ps1: putting a snapshot back, tx.txt, the manifest, the pointer.
-# Git commands of the step: rev-parse, symbolic-ref, update-ref, cat-file, ls-files, diff-files, diff, read-tree (into an index,
+# Git commands of the step: rev-parse, symbolic-ref, update-ref, cat-file, ls-files, ls-tree, diff-files, diff, read-tree (into an index,
 # never into the folder), update-index, checkout-index (only with --prefix), status, worktree (list).
 # Links (junctions, symbolic links) are never entered: a link on the way of a move stops the run before any change (ADR-0010 section 8).
 # Lines of the log written BEFORE the action they name (the harness acts on them):
@@ -230,6 +230,130 @@ function Get-L2LocalChanges {
   $status = Invoke-L2Git $RepoDir @('status', '--porcelain', '-z', '--untracked-files=no', '--no-renames')
   if ($status.Code -ne 0) { throw "git status failed: $(Get-L2FirstLine $status.Err)" }
   return @(Split-L2Zero $status.Out | Where-Object { $_.Length -gt 3 } | ForEach-Object { @{ Code = $_.Substring(0, 2); Path = $_.Substring(3) } })
+}
+
+# Every file of a commit: path -> @{ Mode; Sha } (git ls-tree -r -z; links and submodules keep their own modes). No commit - empty.
+function Get-L2TreeBlobs {
+  param($RepoDir, $Commit)
+  $blobs = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+  if (-not $Commit) { return , $blobs }
+  $list = Invoke-L2Git $RepoDir @('ls-tree', '-r', '-z', '--full-tree', $Commit)
+  if ($list.Code -ne 0) { throw "git ls-tree failed: $(Get-L2FirstLine $list.Err)" }
+  foreach ($row in (Split-L2Zero $list.Out)) {
+    $tab = $row.IndexOf([char]9)
+    if ($tab -lt 0) { continue }
+    $meta = @($row.Substring(0, $tab) -split ' ')
+    if ($meta.Count -ge 3) { $blobs[$row.Substring($tab + 1)] = @{ Mode = $meta[0]; Sha = $meta[2] } }
+  }
+  return , $blobs
+}
+
+# The git blob id of bytes: SHA-1 of "blob <length>" + NUL + the bytes.
+function Get-L2BlobId {
+  param([byte[]]$Bytes)
+  $head = [Text.Encoding]::ASCII.GetBytes("blob $($Bytes.Length)")
+  $hasher = [Security.Cryptography.SHA1]::Create()
+  try {
+    [void]$hasher.TransformBlock($head, 0, $head.Length, $null, 0)
+    [void]$hasher.TransformBlock([byte[]]@(0), 0, 1, $null, 0)
+    [void]$hasher.TransformFinalBlock($Bytes, 0, $Bytes.Length)
+    return ([BitConverter]::ToString($hasher.Hash) -replace '-', '').ToLowerInvariant()
+  } finally { $hasher.Dispose() }
+}
+
+# The blob ids a file on the disk stands for: its bytes as they are and - only for a text file (no NUL in the first 8000 bytes: the
+# binary test of git diff) - with every CRLF turned into LF and with every line ending turned into CRLF. Read with every kind of
+# sharing. A file longer than $MaxBytes (bytes; 256 MB - the variants take about 8 times its size in memory) is not normalised: only
+# the id of its bytes as they are, hashed as a stream - a big file that differs only in line endings stays a change.
+function Get-L2ContentIds {
+  param($FilePath, [long]$MaxBytes = 268435456)
+  $stream = [IO.File]::Open($FilePath, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  try {
+    $length = $stream.Length
+    if ($length -gt $MaxBytes) {
+      $head = [Text.Encoding]::ASCII.GetBytes("blob $length")
+      $hasher = [Security.Cryptography.SHA1]::Create()
+      try {
+        [void]$hasher.TransformBlock($head, 0, $head.Length, $null, 0)
+        [void]$hasher.TransformBlock([byte[]]@(0), 0, 1, $null, 0)
+        $buffer = New-Object byte[] 1048576
+        while (($count = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) { [void]$hasher.TransformBlock($buffer, 0, $count, $null, 0) }
+        [void]$hasher.TransformFinalBlock((New-Object byte[] 0), 0, 0)
+        return @(([BitConverter]::ToString($hasher.Hash) -replace '-', '').ToLowerInvariant())
+      } finally { $hasher.Dispose() }
+    }
+    $bytes = New-Object byte[] $length
+    $done = 0
+    while ($done -lt $length) {
+      $count = $stream.Read($bytes, $done, $length - $done)
+      if ($count -le 0) { break }
+      $done += $count
+    }
+    if ($done -lt $length) { [Array]::Resize([ref]$bytes, [int]$done) }
+  } finally { $stream.Dispose() }
+  $ids = @(Get-L2BlobId $bytes)
+  if ([Array]::IndexOf($bytes, [byte]0, 0, [math]::Min(8000, $bytes.Length)) -ge 0) { return $ids }
+  # ISO-8859-1 maps every byte to one char and back: the line endings change, no other byte does.
+  $latin = [Text.Encoding]::GetEncoding(28591)
+  $text = $latin.GetString($bytes)
+  $lf = $text.Replace("`r`n", "`n")
+  foreach ($variant in $lf, $lf.Replace("`n", "`r`n")) {
+    if ($variant -cne $text) { $ids += Get-L2BlobId ($latin.GetBytes($variant)) }
+  }
+  return $ids
+}
+
+# The log of the files a check leaves out: the title, then every path (none left out of the list).
+function Write-L2PathList {
+  param($Title, $Paths, $Indent)
+  Log $Title
+  foreach ($path in @($Paths)) { Log "$Indent$path" }
+}
+
+# Owner's quiz 03.12: which local changes are real. An entry of Get-L2LocalChanges (or of diff-files) is NOT a change when the file
+# on the disk is the blob of $HeadSha or of $TargetSha as it is or with other line endings (text files only), or when a missing file
+# is a path $TargetSha has not ('' - no target: only the line endings against HEAD count). Always changes: a staged entry (the index
+# differs from HEAD), a type or mode change (git diff-files --raw, $IndexEnv - the index it compares with), a link on the path,
+# a folder where a file was, a submodule or a link in the commit. Returns @{ Real = the entries that are changes; Same = paths }.
+function Get-L2RealChanges {
+  param($RepoDir, $Entries, $HeadSha, $TargetSha, [hashtable]$IndexEnv = $null)
+  $sorted = @{ Real = @(); Same = @() }
+  $list = @($Entries | Where-Object { $_ })
+  if ($list.Count -eq 0) { return $sorted }
+  $raw = Invoke-L2Git $RepoDir @('diff-files', '--raw', '-z') -ExtraEnv $IndexEnv
+  if ($raw.Code -ne 0) { throw "git diff-files failed: $(Get-L2FirstLine $raw.Err)" }
+  $modeChanged = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  $records = @(Split-L2Zero $raw.Out)
+  for ($i = 0; $i + 1 -lt $records.Count; $i += 2) {
+    $meta = @($records[$i].TrimStart(':') -split ' ')
+    if (($meta.Count -ge 2) -and ($meta[1] -ne '000000') -and ($meta[0] -ne $meta[1])) { [void]$modeChanged.Add($records[$i + 1]) }
+  }
+  $headBlobs = Get-L2TreeBlobs $RepoDir $HeadSha
+  $targetBlobs = $null
+  $targetPaths = $null
+  if ($TargetSha) {
+    $targetBlobs = if ($TargetSha -eq $HeadSha) { $headBlobs } else { Get-L2TreeBlobs $RepoDir $TargetSha }
+    $targetPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($path in $targetBlobs.Keys) { [void]$targetPaths.Add($path) }
+  }
+  foreach ($entry in $list) {
+    $path = $entry.Path
+    $full = Get-L2Full $RepoDir $path
+    $same = $false
+    if (($entry.Code[0] -eq ' ') -and (-not $modeChanged.Contains($path)) -and (-not (Get-L2LinkOnPath $RepoDir $path))) {
+      if ($entry.Code[1] -eq 'D') {
+        $same = ($null -ne $targetPaths) -and (-not $targetPaths.Contains($path)) -and (-not [IO.File]::Exists($full)) -and (-not [IO.Directory]::Exists($full))
+      } elseif (($entry.Code[1] -eq 'M') -and [IO.File]::Exists($full)) {
+        $known = @()
+        foreach ($blobs in $headBlobs, $targetBlobs) {
+          if (($null -ne $blobs) -and $blobs.ContainsKey($path) -and ($blobs[$path].Mode -in '100644', '100755')) { $known += $blobs[$path].Sha }
+        }
+        if ($known.Count -gt 0) { $same = [bool](@(Get-L2ContentIds $full) | Where-Object { $known -contains $_ }) }
+      }
+    }
+    if ($same) { $sorted.Same += $path } else { $sorted.Real += $entry }
+  }
+  return $sorted
 }
 
 # Part 1 of the plan (before any change), against the target in the temporary index $IndexFile. Items @{ Path; Reason }:
@@ -455,7 +579,12 @@ function Get-L2TreeErrors {
   $diff = Invoke-L2Git $RootDir @('diff-files', '--name-status', '-z') -ExtraEnv $indexEnv
   if ($diff.Code -ne 0) { return @("git diff-files: $(Get-L2FirstLine $diff.Err)") }
   $pairs = @(Split-L2Zero $diff.Out)
-  for ($i = 0; $i + 1 -lt $pairs.Count; $i += 2) { if ($Plan.Skip -notcontains $pairs[$i + 1]) { $wrong += "$($pairs[$i]) $($pairs[$i + 1])" } }
+  $differ = @()
+  for ($i = 0; $i + 1 -lt $pairs.Count; $i += 2) { if ($Plan.Skip -notcontains $pairs[$i + 1]) { $differ += @{ Code = " $($pairs[$i])"; Path = $pairs[$i + 1] } } }
+  # The same rule as before the switch: a file that is the version's blob with other line endings is the version.
+  $sorted = Get-L2RealChanges $RootDir $differ $Spec.TargetSha $Spec.TargetSha $indexEnv
+  if ($sorted.Same.Count -gt 0) { Write-L2PathList "  $($sorted.Same.Count) file(s) match the version (or differ from it only in line endings) - left as they are:" $sorted.Same '    ' }
+  foreach ($entry in $sorted.Real) { $wrong += "$($entry.Code.Trim()) $($entry.Path)" }
   $extras = Get-L2Extras $RootDir $IndexFile $Spec.Policy
   foreach ($path in $extras.Files) { $wrong += "leftover $path" }
   foreach ($item in ($Plan.Remove + $Plan.Blocker)) {
@@ -478,7 +607,10 @@ function Set-L2GitMeta {
     $res = Invoke-L2Git $RootDir @('update-ref', '--no-deref', '-m', 'l2sp update', 'HEAD', $Spec.TargetSha)
   }
   if ($res.Code -ne 0) { throw "git could not point HEAD at the new version: $(Get-L2FirstLine $res.Err)" }
-  $dirty = @(Get-L2LocalChanges $RootDir | Where-Object { $Plan.Skip -notcontains $_.Path } | ForEach-Object { "$($_.Code) $($_.Path)" })
+  $left = @(Get-L2LocalChanges $RootDir | Where-Object { $Plan.Skip -notcontains $_.Path })
+  $sorted = Get-L2RealChanges $RootDir $left $Spec.TargetSha $Spec.TargetSha
+  if ($sorted.Same.Count -gt 0) { Write-L2PathList "  git status: $($sorted.Same.Count) file(s) match the version (or differ from it only in line endings) - left as they are:" $sorted.Same '    ' }
+  $dirty = @($sorted.Real | ForEach-Object { "$($_.Code) $($_.Path)" })
   if ($dirty.Count -gt 0) { throw "git status is not clean after the switch: $($dirty -join ', ')" }
   $head = Invoke-L2Git $RootDir @('rev-parse', '--verify', '-q', 'HEAD^{commit}')
   if (($head.Code -ne 0) -or ($head.Out.Trim() -ne $Spec.TargetSha)) { throw "HEAD is not the new version after the switch" }
