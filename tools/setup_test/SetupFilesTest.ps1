@@ -4,6 +4,16 @@
 #   Get-L2DbUrl        (setup\05_admin.ps1)  - host, port and database of the URL line of Database.ini (made-up text, no real file);
 #   Sync-L2BotSources  (setup\09_build_bots.ps1) - mirrors the bot sources into the Mobius tree: copies them, removes a stale .java,
 #                      keeps other files, an empty src removes nothing (temporary folders, not the real tree).
+# 03.12 (step 02 guards, quiz K3 / K4 / K5 and -Reimport; review round 2 and the mark "schema incomplete"): Get-L2TableState,
+#   Read-L2Count, Get-L2ReimportDecision, Select-L2ServerProcess, Get-L2DroppedTables, Format-L2FailList, Test-L2DbIni, Save-L2SchemaMark
+#   of setup\02_database.ps1 on made-up data and temporary files (no database, no real Database.ini); the order of the step parsed
+#   (the server check with -ErrorAction Stop before the first Read-Host, the ini check and the state before CREATE USER, Database.ini
+#   after the password change and before the import, throw on failed / no files / no tables with the mark left, the mark removed on
+#   success and taken by the gate, no import for an unknown state, no secret in Log / throw / Write-Host, every .cnf in $tmpFiles),
+#   each order check also run on a spoiled copy of the text in memory - it must say no. Round 4: the wiring of the decisions and the
+#   counts, Database.ini writable for real (a writer handle, a deny-write ACL; the good file unchanged), the root password file never
+#   on disk during a later Read-Host and gone right after the SQL of step 5, a failed login removes its file, both schema parts
+#   checked in step 4 (the foreach of the step run on temporary folders), the way out of the mark, more secret variables and writers.
 # 02.12 (installer fixes, package I1 - an honest end of a step):
 #   parsed - every catch of setup\NN*.ps1 that writes FAILED ends with exit 1 (or sets a flag the script ends with "if ($flag) { exit 1 }");
 #            steps 14 / 15 have the four end lines (FINISHED, FAILED, UNDO FINISHED, UNDO FAILED), step 16 two; step 01 checks the Ant
@@ -96,6 +106,433 @@ function Invoke-StepCopy($stepPath, $stepLog) {
   $ends = [regex]::Matches($logText, 'SETUP \d+\w*(?: UNDO)? (?:FINISHED|FAILED)[^\r\n]*')
   $lastEnd = if ($ends.Count -gt 0) { $ends[$ends.Count - 1].Value } else { '' }
   return @{ Code = $stepCode; End = $lastEnd; Text = $logText }
+}
+
+# ---- 03.12: step 02 guards (K3 / K4 / K5, -Reimport) - order checks on the parsed text of the step, each takes a parsed tree
+# ($null - the text does not parse - is a failed check). The harness also runs them on spoiled copies of the text in memory.
+function Get-TextTree($scriptText) {
+  $errs = $null; $tokens = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseInput($scriptText, [ref]$tokens, [ref]$errs)
+  if ($errs.Count -gt 0) { return $null }
+  return $ast
+}
+function Find-FirstNode($ast02, $predicate) {
+  return (@($ast02.FindAll($predicate, $true)) | Sort-Object { $_.Extent.StartOffset } | Select-Object -First 1)
+}
+function Find-CommandNodes($ast02, $commandName) {
+  return @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq $commandName) }, $true))
+}
+function Find-StringNode($ast02, $pattern) {
+  return (Find-FirstNode $ast02 { param($node) (($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -or ($node -is [System.Management.Automation.Language.ExpandableStringExpressionAst])) -and ($node.Value -cmatch $pattern) })
+}
+# The outer import loop: foreach whose body runs Invoke-Sql $botCnf $f.FullName $DbName.
+function Find-ImportLoop($ast02) {
+  return (Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.ForEachStatementAst]) -and $node.Body.Extent.Text.Contains('Invoke-Sql $botCnf $f.FullName $DbName') })
+}
+# K4: Get-CimInstance into Select-L2ServerProcess, then throw "Server is running", inside the try, before the first Read-Host.
+function Test-Db02ServerFirst($ast02) {
+  if (-not $ast02) { return $false }
+  # The try of the script itself (top level), not a try inside a function above it.
+  $tryNode = @($ast02.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] }) | Select-Object -First 1
+  $cim =Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Get-CimInstance') }
+  $pick = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Extent.Text -match '^\$running = @\(Select-L2ServerProcess \$javaList\)') }
+  $refusal = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.ThrowStatementAst]) -and $node.Extent.Text.Contains('Server is running') }
+  $reads = @(Find-CommandNodes $ast02 'Read-Host' | ForEach-Object { $_.Extent.StartOffset } | Sort-Object)
+  if (-not ($tryNode -and $cim -and $pick -and $refusal -and ($reads.Count -gt 0))) { return $false }
+  $inTry = ($refusal.Extent.StartOffset -gt $tryNode.Body.Extent.StartOffset) -and ($refusal.Extent.EndOffset -lt $tryNode.Body.Extent.EndOffset)
+  return ($inTry -and ($cim.Extent.EndOffset -lt $pick.Extent.StartOffset) -and ($pick.Extent.EndOffset -lt $refusal.Extent.StartOffset) -and ($refusal.Extent.EndOffset -lt $reads[0]))
+}
+# Review 03.12: Get-CimInstance with -ErrorAction Stop inside a try whose catch throws (a list not read is a refusal).
+function Test-Db02CimStop($ast02) {
+  if (-not $ast02) { return $false }
+  $cims = @(Find-CommandNodes $ast02 'Get-CimInstance')
+  if ($cims.Count -eq 0) { return $false }
+  foreach ($cim in $cims) {
+    $parts = @($cim.CommandElements | ForEach-Object { $_.Extent.Text })
+    $at = [array]::IndexOf($parts, '-ErrorAction')
+    if (($at -lt 0) -or ($at + 1 -ge $parts.Count) -or ($parts[$at + 1] -ne 'Stop')) { return $false }
+    $guarded = $false
+    for ($up = $cim.Parent; $up; $up = $up.Parent) {
+      if (($up -is [System.Management.Automation.Language.TryStatementAst]) -and ($cim.Extent.StartOffset -lt $up.Body.Extent.EndOffset)) {
+        foreach ($catchNode in $up.CatchClauses) { if ($catchNode.Body.Find({ param($inner) $inner -is [System.Management.Automation.Language.ThrowStatementAst] }, $true)) { $guarded = $true } }
+        break
+      }
+    }
+    if (-not $guarded) { return $false }
+  }
+  return $true
+}
+# Review 03.12: both Database.ini are checked (Test-L2DbIni, if ($iniProblem) { throw }) before the first Read-Host and CREATE USER.
+function Test-Db02IniCheck($ast02) {
+  if (-not $ast02) { return $false }
+  $create = Find-StringNode $ast02 'CREATE USER'
+  $reads = @(Find-CommandNodes $ast02 'Read-Host' | ForEach-Object { $_.Extent.StartOffset } | Sort-Object)
+  $loop = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.ForEachStatementAst]) -and $node.Body.Extent.Text.Contains('Test-L2DbIni $ini') }
+  if (-not ($create -and $loop -and ($reads.Count -gt 0))) { return $false }
+  $both = $loop.Condition.Extent.Text.Contains("'login\config\Database.ini'") -and $loop.Condition.Extent.Text.Contains("'game\config\Database.ini'")
+  $stop = $loop.Body.Find({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq '$iniProblem') -and $node.Clauses[0].Item2.Find({ param($inner) $inner -is [System.Management.Automation.Language.ThrowStatementAst] }, $true) }, $true)
+  return ($both -and [bool]$stop -and ($loop.Extent.EndOffset -lt $reads[0]) -and ($loop.Extent.EndOffset -lt $create.Extent.StartOffset))
+}
+# K3: Get-L2TableState and if (unknown) { throw } before the first CREATE USER; before that throw Invoke-Sql runs only the probe,
+# the port and the table count; both "-Reimport refused" throws are before CREATE USER too.
+function Test-Db02StateFirst($ast02) {
+  if (-not $ast02) { return $false }
+  $create = Find-StringNode $ast02 'CREATE USER'
+  $stateCall = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Get-L2TableState') }
+  $unknownIf = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq "`$dbState.State -eq 'unknown'") -and $node.Clauses[0].Item2.Find({ param($inner) $inner -is [System.Management.Automation.Language.ThrowStatementAst] }, $true) }
+  $refused = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.ThrowStatementAst]) -and $node.Extent.Text.Contains(' refused - nothing was changed') }, $true))
+  if (-not ($create -and $stateCall -and $unknownIf) -or ($refused.Count -lt 2)) { return $false }
+  $early = @(Find-CommandNodes $ast02 'Invoke-Sql' | Where-Object { $_.Extent.StartOffset -lt $unknownIf.Extent.StartOffset })
+  $earlyBad = @($early | Where-Object { ($_.CommandElements.Count -lt 3) -or (@('$probe', '$portSql', '$tables') -notcontains $_.CommandElements[2].Extent.Text) })
+  $firstDdl = Find-StringNode $ast02 '\b(CREATE|ALTER|DROP|GRANT)\s+(DATABASE|USER|TABLE|ALL)\b'
+  return (($stateCall.Extent.EndOffset -lt $create.Extent.StartOffset) -and ($unknownIf.Extent.EndOffset -lt $create.Extent.StartOffset) -and
+          ($earlyBad.Count -eq 0) -and ($firstDdl.Extent.StartOffset -gt $unknownIf.Extent.EndOffset) -and
+          (@($refused | Where-Object { $_.Extent.EndOffset -gt $create.Extent.StartOffset }).Count -eq 0))
+}
+# K5 order: both Database.ini are written after the password change (the SQL with CREATE USER / ALTER USER) and before the import loop.
+function Test-Db02IniFirst($ast02) {
+  if (-not $ast02) { return $false }
+  $write = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) -and $node.Extent.Text.StartsWith('[IO.File]::WriteAllText($ini') }
+  $userSql = Find-StringNode $ast02 'ALTER USER'
+  $create = Find-StringNode $ast02 'CREATE USER'
+  $loop = Find-ImportLoop $ast02
+  if (-not ($write -and $userSql -and $create -and $loop)) { return $false }
+  return (($write.Extent.StartOffset -gt $userSql.Extent.EndOffset) -and ($write.Extent.StartOffset -gt $create.Extent.EndOffset) -and ($write.Extent.EndOffset -lt $loop.Extent.StartOffset))
+}
+# The then-block of the if ($importSchema) that holds the import loop - the import branch (step 4 has an if ($importSchema) too).
+function Find-ImportBranch($ast02) {
+  $gateIf = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq '$importSchema') -and $node.Clauses[0].Item2.Extent.Text.Contains('Invoke-Sql $botCnf $f.FullName') }
+  if (-not $gateIf) { return $null }
+  return $gateIf.Clauses[0].Item2
+}
+function Test-UnderCatch($node) {
+  for ($up = $node.Parent; $up; $up = $up.Parent) { if ($up -is [System.Management.Automation.Language.CatchClauseAst]) { return $true } }
+  return $false
+}
+# The statement of a block (StatementBlockAst / NamedBlockAst) that holds a node, and its index there: @{ Block; At } or $null.
+function Get-OwnStatement($node) {
+  for ($stmt = $node; $stmt -and $stmt.Parent; $stmt = $stmt.Parent) {
+    $holder = $stmt.Parent
+    if ((($holder -is [System.Management.Automation.Language.StatementBlockAst]) -or ($holder -is [System.Management.Automation.Language.NamedBlockAst])) -and $holder.Statements) {
+      $list = @($holder.Statements)
+      $at = [array]::IndexOf($list, $stmt)
+      if ($at -ge 0) { return @{ Block = $list; At = $at } }
+    }
+  }
+  return $null
+}
+# The mark of the start of the import: an if right in the import branch whose condition is -not (Save-L2SchemaMark ...) and whose
+# then-block throws.
+function Get-StartMarkIf($branch) {
+  foreach ($stmt in @($branch.Statements)) {
+    if (-not ($stmt -is [System.Management.Automation.Language.IfStatementAst])) { continue }
+    $cond = $stmt.Clauses[0].Item1
+    $saveInCond = $cond.Find({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Save-L2SchemaMark') }, $true)
+    $throwInBody = $stmt.Clauses[0].Item2.Find({ param($node) $node -is [System.Management.Automation.Language.ThrowStatementAst] }, $true)
+    if ($saveInCond -and $throwInBody -and $cond.Extent.Text.StartsWith('-not')) { return $stmt }
+  }
+  return $null
+}
+# Owner's quiz 03.12 (round 3): the mark is written as soon as the import starts - Get-StartMarkIf in the import branch before the first
+# Invoke-Sql of the import loop; its throw says the schema was not imported, nothing dropped.
+function Test-Db02MarkStart($ast02) {
+  if (-not $ast02) { return $false }
+  $branch = Find-ImportBranch $ast02
+  $loop = Find-ImportLoop $ast02
+  if (-not ($branch -and $loop)) { return $false }
+  $startIf = Get-StartMarkIf $branch
+  if (-not $startIf) { return $false }
+  $firstSql = Find-FirstNode $loop { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Invoke-Sql') }
+  $throwText = $startIf.Clauses[0].Item2.Find({ param($node) $node -is [System.Management.Automation.Language.ThrowStatementAst] }, $true).Extent.Text
+  return ([bool]$firstSql -and ($startIf.Extent.EndOffset -lt $firstSql.Extent.StartOffset) -and ($throwText -match 'not imported, nothing dropped'))
+}
+# Owner's quiz 03.12: every throw of the import branch (but the one of the start mark and the one in the catch of the mark removal)
+# comes right after Save-L2SchemaMark $SchemaMark ... in its block (at least three: no files, failed files, no tables);
+# Save-L2SchemaMark is called only in the branch, and each call but the start mark is followed right away by a throw; the mark is
+# removed (Remove-Item -LiteralPath $SchemaMark - once in the step) in the branch after the last of those throws.
+function Test-Db02MarkPaths($ast02) {
+  if (-not $ast02) { return $false }
+  $branch = Find-ImportBranch $ast02
+  if (-not $branch) { return $false }
+  $startIf = Get-StartMarkIf $branch
+  $inStart = { param($node) $startIf -and ($node.Extent.StartOffset -ge $startIf.Extent.StartOffset) -and ($node.Extent.EndOffset -le $startIf.Extent.EndOffset) }
+  $throws = @($branch.FindAll({ param($node) $node -is [System.Management.Automation.Language.ThrowStatementAst] }, $true) | Where-Object { (-not (Test-UnderCatch $_)) -and (-not (& $inStart $_)) })
+  if ($throws.Count -lt 2) { return $false }
+  foreach ($throwNode in $throws) {
+    $own = Get-OwnStatement $throwNode
+    if ((-not $own) -or ($own.At -lt 1)) { return $false }
+    if ($own.Block[$own.At - 1].Extent.Text -notmatch '^(\$null = )?Save-L2SchemaMark \$SchemaMark ') { return $false }
+  }
+  $saves = @(Find-CommandNodes $ast02 'Save-L2SchemaMark')
+  if (@($saves | Where-Object { ($_.Extent.StartOffset -lt $branch.Extent.StartOffset) -or ($_.Extent.EndOffset -gt $branch.Extent.EndOffset) }).Count -gt 0) { return $false }
+  # ... and each Save-L2SchemaMark but the start mark is followed right away by a throw (a mark on a path that goes on would stay after a success).
+  foreach ($save in $saves) {
+    if (& $inStart $save) { continue }
+    $own = Get-OwnStatement $save
+    if ((-not $own) -or ($own.At + 1 -ge $own.Block.Count) -or (-not ($own.Block[$own.At + 1] -is [System.Management.Automation.Language.ThrowStatementAst]))) { return $false }
+  }
+  $removes = @(Find-CommandNodes $ast02 'Remove-Item' | Where-Object { $_.Extent.Text.Contains('$SchemaMark') })
+  if ($removes.Count -ne 1) { return $false }
+  $lastThrow = ($throws | ForEach-Object { $_.Extent.EndOffset } | Sort-Object | Select-Object -Last 1)
+  return (($removes[0].Extent.StartOffset -gt $lastThrow) -and ($removes[0].Extent.EndOffset -lt $branch.Extent.EndOffset))
+}
+# Owner's quiz 03.12 (round 3): who asked for the re-import is named - $reimportSource is '-Reimport' with the key, else a text about
+# the mark (evaluated); the refusals and the lines "on a database with characters" / "no characters" of the confirmation block use it,
+# none says "-Reimport refused" as a fixed text.
+function Test-Db02SourceNamed($ast02) {
+  if (-not $ast02) { return $false }
+  $sources = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$reimportSource') }, $true))
+  if ($sources.Count -ne 1) { return $false }
+  $source = [ScriptBlock]::Create('param($Reimport) ' + $sources[0].Right.Extent.Text)
+  $withKey = "$(& $source $true)"
+  $byMark = "$(& $source $false)"
+  if (($withKey -ne '-Reimport') -or ($byMark -notmatch 'mark') -or $byMark.Contains('-Reimport')) { return $false }
+  $confirmIf = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq "(`$dbState.State -eq 'installed') -and `$wantReimport") }
+  if (-not $confirmIf) { return $false }
+  $body = $confirmIf.Clauses[0].Item2
+  $named = { param($node) [bool]$node.Find({ param($inner) ($inner -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($inner.VariablePath.UserPath -eq 'reimportSource') }, $true) }
+  $refusals = @($body.FindAll({ param($node) ($node -is [System.Management.Automation.Language.ThrowStatementAst]) -and $node.Extent.Text.Contains('refused') }, $true))
+  $lines = @($body.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Log') -and (($node.Extent.Text -match 'on a database with characters') -or ($node.Extent.Text -match 'no characters in the database')) }, $true))
+  if (($refusals.Count -lt 2) -or ($lines.Count -lt 2)) { return $false }
+  foreach ($said in @($refusals + $lines)) {
+    if ((-not (& $named $said)) -or $said.Extent.Text.Contains('-Reimport refused')) { return $false }
+  }
+  return $true
+}
+# Owner's quiz 03.12: $schemaMarked = Test-Path -LiteralPath $SchemaMark; $wantReimport = -Reimport or the mark (evaluated); the
+# confirmation block (both Get-L2ReimportDecision calls) runs under ($dbState.State -eq 'installed') -and $wantReimport.
+function Test-Db02MarkGate($ast02) {
+  if (-not $ast02) { return $false }
+  $markRead = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$schemaMarked') }, $true))
+  if (($markRead.Count -ne 1) -or ($markRead[0].Right.Extent.Text -ne 'Test-Path -LiteralPath $SchemaMark')) { return $false }
+  $wants = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$wantReimport') }, $true))
+  if ($wants.Count -ne 1) { return $false }
+  $want = [ScriptBlock]::Create('param($Reimport, $schemaMarked) ' + $wants[0].Right.Extent.Text)
+  foreach ($case in @(@($false, $false, $false), @($true, $false, $true), @($false, $true, $true), @($true, $true, $true))) {
+    if ([bool](& $want $case[0] $case[1]) -ne $case[2]) { return $false }
+  }
+  $decisions = @(Find-CommandNodes $ast02 'Get-L2ReimportDecision')
+  if ($decisions.Count -lt 2) { return $false }
+  $confirmIf = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq "(`$dbState.State -eq 'installed') -and `$wantReimport") }
+  if (-not $confirmIf) { return $false }
+  $body = $confirmIf.Clauses[0].Item2.Extent
+  return (@($decisions | Where-Object { ($_.Extent.StartOffset -lt $body.StartOffset) -or ($_.Extent.EndOffset -gt $body.EndOffset) }).Count -eq 0)
+}
+# Review 03.12: after the import loop the table count as l2bot: $afterOut = Invoke-Sql $botCnf $tables, then
+# if ($afterState.State -ne 'installed') { throw }.
+function Test-Db02AfterChecks($ast02) {
+  if (-not $ast02) { return $false }
+  $loop = Find-ImportLoop $ast02
+  $branch = Find-ImportBranch $ast02
+  if (-not ($loop -and $branch)) { return $false }
+  $noTables = $branch.Find({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq "`$afterState.State -ne 'installed'") -and $node.Clauses[0].Item2.Find({ param($inner) $inner -is [System.Management.Automation.Language.ThrowStatementAst] }, $true) -and ($node.Extent.StartOffset -gt $loop.Extent.EndOffset) }, $true)
+  $count = $branch.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Extent.Text -eq '$afterOut = Invoke-Sql $botCnf $tables') -and ($node.Extent.StartOffset -gt $loop.Extent.EndOffset) }, $true)
+  return ([bool]$noTables -and [bool]$count -and ($count.Extent.EndOffset -lt $noTables.Extent.StartOffset))
+}
+# Review 03.12 (round 4): no Log / Write-Host / Write-Output / Add-Content / throw carries a secret variable ($botPass, $plain,
+# $typed, $sec, $rootSec, $t - the text of Database.ini with the l2bot password).
+function Test-Db02NoSecrets($ast02) {
+  if (-not $ast02) { return $false }
+  $speakers = @($ast02.FindAll({ param($node) (($node -is [System.Management.Automation.Language.CommandAst]) -and (@('Log', 'Write-Host', 'Write-Output', 'Add-Content') -contains $node.GetCommandName())) -or ($node -is [System.Management.Automation.Language.ThrowStatementAst]) }, $true))
+  if ($speakers.Count -eq 0) { return $false }
+  foreach ($speaker in $speakers) {
+    $secretVars = @($speaker.FindAll({ param($node) ($node -is [System.Management.Automation.Language.VariableExpressionAst]) -and (@('botPass', 'plain', 'typed', 'sec', 'rootSec', 't') -contains $node.VariablePath.UserPath) }, $true))
+    if ($secretVars.Count -gt 0) { return $false }
+  }
+  return $true
+}
+# The statement right before / after a node in its block ($null when there is none).
+function Get-NextStatement($node, $step) {
+  $own = Get-OwnStatement $node
+  if (-not $own) { return $null }
+  $at = $own.At + $step
+  if (($at -lt 0) -or ($at -ge $own.Block.Count)) { return $null }
+  return $own.Block[$at]
+}
+function Test-IfThrow($stmt, $condText) {
+  return (($stmt -is [System.Management.Automation.Language.IfStatementAst]) -and ($stmt.Clauses[0].Item1.Extent.Text -eq $condText) -and [bool]$stmt.Clauses[0].Item2.Find({ param($inner) $inner -is [System.Management.Automation.Language.ThrowStatementAst] }, $true))
+}
+# Review 03.12 (round 4, A): the wiring of the decisions - the first Get-L2ReimportDecision with $null, right after it
+# if ($decision -eq 'refuse') { throw }; the second with "$typed" from the Read-Host right above it, right after it
+# if ($decision -ne 'go') { throw }; both get $players, $dbCounts['bots'], $dbCounts['accounts']; $dbCounts[$countKey] = $countRead.Count;
+# $players = [math]::Max(0, total - bots) of $dbCounts; K4 - if ($running.Count -gt 0) { throw }.
+function Test-Db02Wiring($ast02) {
+  if (-not $ast02) { return $false }
+  $decisions = @(Find-CommandNodes $ast02 'Get-L2ReimportDecision' | Sort-Object { $_.Extent.StartOffset })
+  if ($decisions.Count -ne 2) { return $false }
+  foreach ($call in $decisions) {
+    $parts = @($call.CommandElements | ForEach-Object { $_.Extent.Text })
+    if (($parts.Count -ne 5) -or ($parts[1] -ne '$players') -or ($parts[2] -ne "`$dbCounts['bots']") -or ($parts[3] -ne "`$dbCounts['accounts']")) { return $false }
+  }
+  if (@($decisions[0].CommandElements)[4].Extent.Text -ne '$null') { return $false }
+  if (-not (Test-IfThrow (Get-NextStatement $decisions[0] 1) "`$decision -eq 'refuse'")) { return $false }
+  if (@($decisions[1].CommandElements)[4].Extent.Text -ne '"$typed"') { return $false }
+  $asked = Get-NextStatement $decisions[1] -1
+  if ((-not $asked) -or ($asked.Extent.Text -notmatch '^\$typed = Read-Host ')) { return $false }
+  if (-not (Test-IfThrow (Get-NextStatement $decisions[1] 1) "`$decision -ne 'go'")) { return $false }
+  $countSet = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Extent.Text -eq '$dbCounts[$countKey] = $countRead.Count') }
+  $playerSet = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$players') -and ($node.Right.Extent.Text -eq "[math]::Max(0, `$dbCounts['total'] - `$dbCounts['bots'])") }
+  $serverIf = Find-FirstNode $ast02 { param($node) Test-IfThrow $node '$running.Count -gt 0' }
+  return ([bool]$countSet -and [bool]$playerSet -and [bool]$serverIf -and ($countSet.Extent.EndOffset -lt $decisions[0].Extent.StartOffset) -and ($playerSet.Extent.EndOffset -lt $decisions[0].Extent.StartOffset))
+}
+# Review 03.12 (round 4, D): in step 4 - after $importSchema, before CREATE USER - $schemaFiles[$part] for login and game, a part with
+# 0 files throws; the import loop takes $schemaFiles[$part]. Also run: the foreach of the step on temporary folders
+# ($script:PartsRoot\one_empty: login empty - throws; \both: one file in each - no throw, two lists).
+function Test-Db02PartsFirst($ast02) {
+  if (-not $ast02) { return $false }
+  $create = Find-StringNode $ast02 'CREATE USER'
+  $gate = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$importSchema') }
+  $partsLoop = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.ForEachStatementAst]) -and $node.Body.Extent.Text.Contains('$schemaFiles[$part] = @(Get-ChildItem') }
+  $importLoop = Find-ImportLoop $ast02
+  if (-not ($create -and $gate -and $partsLoop -and $importLoop)) { return $false }
+  if (-not (($partsLoop.Extent.StartOffset -gt $gate.Extent.EndOffset) -and ($partsLoop.Extent.EndOffset -lt $create.Extent.StartOffset))) { return $false }
+  if (-not ($partsLoop.Condition.Extent.Text.Contains("'login'") -and $partsLoop.Condition.Extent.Text.Contains("'game'"))) { return $false }
+  $inner = $importLoop.Find({ param($node) ($node -is [System.Management.Automation.Language.ForEachStatementAst]) -and ($node.Condition.Extent.Text -eq '$schemaFiles[$part]') }, $true)
+  if (-not $inner) { return $false }
+  $run = [ScriptBlock]::Create('param($sqlRoot, $Build) $schemaFiles = @{}; ' + $partsLoop.Extent.Text + '; return $schemaFiles')
+  $emptyThrew = $false
+  try { $null = & $run (Join-Path $script:PartsRoot 'one_empty') 'zip' } catch { $emptyThrew = "$($_.Exception.Message)".Contains('nothing was changed') -and "$($_.Exception.Message)".Contains('login') }
+  $fullThrew = $false; $lists = $null
+  try { $lists = & $run (Join-Path $script:PartsRoot 'both') 'zip' } catch { $fullThrew = $true }
+  return ($emptyThrew -and (-not $fullThrew) -and $lists -and ($lists['login'].Count -eq 1) -and ($lists['game'].Count -eq 1))
+}
+# Review 03.12 (round 4, C): the root password file. After the login loop no Read-Host runs while the file of root is on disk (the last
+# New-Cnf 'root' / Remove-Item -LiteralPath $rootCnf before each later Read-Host is a Remove-Item); the second file is made from $rootSec.
+function Test-Db02RootAsk($ast02) {
+  if (-not $ast02) { return $false }
+  $loginLoop = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.ForStatementAst]) -and $node.Body.Extent.Text.Contains("New-Cnf 'root'") }
+  if (-not $loginLoop) { return $false }
+  $after = $loginLoop.Extent.EndOffset
+  $events = @()
+  foreach ($made in @(Find-CommandNodes $ast02 'New-Cnf' | Where-Object { ($_.Extent.StartOffset -gt $after) -and (@($_.CommandElements)[1].Extent.Text -eq "'root'") })) { $events += @{ At = $made.Extent.StartOffset; Kind = 'made' } }
+  foreach ($gone in @(Find-CommandNodes $ast02 'Remove-Item' | Where-Object { ($_.Extent.StartOffset -gt $after) -and $_.Extent.Text.Contains('-LiteralPath $rootCnf') })) { $events += @{ At = $gone.Extent.StartOffset; Kind = 'gone' } }
+  $asks = @(Find-CommandNodes $ast02 'Read-Host' | Where-Object { $_.Extent.StartOffset -gt $after })
+  if ($asks.Count -eq 0) { return $false }
+  foreach ($ask in $asks) {
+    $before = @($events | Where-Object { $_.At -lt $ask.Extent.StartOffset } | Sort-Object { $_.At })
+    if (($before.Count -eq 0) -or ($before[$before.Count - 1].Kind -ne 'gone')) { return $false }
+  }
+  $remade = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$plain') -and ($node.Extent.StartOffset -gt $after) -and $node.Right.Extent.Text.Contains('($rootSec)') }
+  return [bool]$remade
+}
+# Review 03.12 (round 4, C): the root file is removed right after the SQL of step 5 ($out = Invoke-Sql $rootCnf $setup) and before
+# if ($setupRc -ne 0); no Invoke-Sql / New-Cnf 'root' after it; Database.ini written after it.
+function Test-Db02RootGone($ast02) {
+  if (-not $ast02) { return $false }
+  $setupSql = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Extent.Text -eq '$out = Invoke-Sql $rootCnf $setup') }
+  $rcIf = Find-FirstNode $ast02 { param($node) Test-IfThrow $node '$setupRc -ne 0' }
+  $write = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) -and $node.Extent.Text.StartsWith('[IO.File]::WriteAllText($ini') }
+  if (-not ($setupSql -and $rcIf -and $write)) { return $false }
+  $gone = @(Find-CommandNodes $ast02 'Remove-Item' | Where-Object { $_.Extent.Text.Contains('-LiteralPath $rootCnf') -and ($_.Extent.StartOffset -gt $setupSql.Extent.EndOffset) -and ($_.Extent.EndOffset -lt $rcIf.Extent.StartOffset) })
+  if ($gone.Count -ne 1) { return $false }
+  $lateUse = @(Find-CommandNodes $ast02 'Invoke-Sql' | Where-Object { ($_.Extent.StartOffset -gt $gone[0].Extent.EndOffset) -and $_.Extent.Text.Contains('$rootCnf') })
+  $lateMade = @(Find-CommandNodes $ast02 'New-Cnf' | Where-Object { ($_.Extent.StartOffset -gt $gone[0].Extent.EndOffset) -and (@($_.CommandElements)[1].Extent.Text -eq "'root'") })
+  return (($lateUse.Count -eq 0) -and ($lateMade.Count -eq 0) -and ($write.Extent.StartOffset -gt $gone[0].Extent.EndOffset))
+}
+# Review 03.12 (round 4, C): a failed login attempt removes its own file - the else of if ($rc -eq 0) in the login loop has
+# Remove-Item -LiteralPath $cnf.
+function Test-Db02RootFailed($ast02) {
+  if (-not $ast02) { return $false }
+  $loginLoop = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.ForStatementAst]) -and $node.Body.Extent.Text.Contains("New-Cnf 'root'") }
+  if (-not $loginLoop) { return $false }
+  $probeIf = $loginLoop.Body.Find({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq '$rc -eq 0') }, $true)
+  if ((-not $probeIf) -or (-not $probeIf.ElseClause)) { return $false }
+  return [bool]$probeIf.ElseClause.Find({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Remove-Item') -and $node.Extent.Text.Contains('-LiteralPath $cnf') }, $true)
+}
+# Review 03.12 (round 4, E / F): "no characters" names the accounts; the found-mark line and the refusals by the mark say how to leave
+# the mark by hand ($markHint: '' with -Reimport, the advice with the path otherwise - evaluated).
+function Test-Db02MarkExit($ast02) {
+  if (-not $ast02) { return $false }
+  $noChars = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Log') -and $node.Extent.Text.Contains('no characters in the database') }
+  if ((-not $noChars) -or (-not $noChars.Extent.Text.Contains("(accounts `$(`$dbCounts['accounts']))"))) { return $false }
+  $found = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Log') -and $node.Extent.Text.Contains('Found the mark') }
+  if ((-not $found) -or (-not $found.Extent.Text.Contains('delete the mark by hand: $SchemaMark'))) { return $false }
+  $hints = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$markHint') }, $true))
+  if ($hints.Count -ne 1) { return $false }
+  $hint = [ScriptBlock]::Create('param($Reimport, $SchemaMark) ' + $hints[0].Right.Extent.Text)
+  if (("$(& $hint $true 'X:\m.txt')" -ne '') -or (-not "$(& $hint $false 'X:\m.txt')".Contains('delete the mark by hand: X:\m.txt'))) { return $false }
+  $refusals = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.ThrowStatementAst]) -and $node.Extent.Text.Contains(' refused - nothing was changed') }, $true))
+  if ($refusals.Count -lt 2) { return $false }
+  return (@($refusals | Where-Object { -not $_.Extent.Text.Contains('$markHint') }).Count -eq 0)
+}
+# Review 03.12: the result of every New-Cnf call goes into $tmpFiles in the same statement or the next one of its block.
+function Test-Db02CnfCleanup($ast02) {
+  if (-not $ast02) { return $false }
+  $calls = @(Find-CommandNodes $ast02 'New-Cnf')
+  if ($calls.Count -eq 0) { return $false }
+  foreach ($call in $calls) {
+    $assign = $call.Parent
+    while ($assign -and -not ($assign -is [System.Management.Automation.Language.AssignmentStatementAst])) { $assign = $assign.Parent }
+    if (-not $assign) { return $false }
+    if ($assign.Left.Extent.Text -eq '$tmpFiles') { continue }
+    $block = @($assign.Parent.Statements)
+    $at = [array]::IndexOf($block, $assign)
+    if (($at -lt 0) -or ($at + 1 -ge $block.Count)) { return $false }
+    if ($block[$at + 1].Extent.Text -ne ('$tmpFiles += ' + $assign.Left.Extent.Text)) { return $false }
+  }
+  return $true
+}
+# K5: after the import loop and before SETUP 02 FINISHED - if ($fail -gt 0) { throw ... -Reimport }.
+function Test-Db02FailThrow($ast02) {
+  if (-not $ast02) { return $false }
+  $loop = Find-ImportLoop $ast02
+  $finished = Find-StringNode $ast02 'SETUP 02 FINISHED'
+  if (-not ($loop -and $finished)) { return $false }
+  $failIf = Find-FirstNode $ast02 { param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq '$fail -gt 0') -and ($node.Extent.StartOffset -gt $loop.Extent.EndOffset) -and ($node.Extent.EndOffset -lt $finished.Extent.StartOffset) }
+  if (-not $failIf) { return $false }
+  $failThrow = $failIf.Clauses[0].Item2.Find({ param($inner) $inner -is [System.Management.Automation.Language.ThrowStatementAst] }, $true)
+  return ([bool]$failThrow -and $failThrow.Extent.Text.Contains('02_database.bat -Reimport') -and $failThrow.Extent.Text.Contains('Format-L2FailList'))
+}
+# K3: every import loop is in the then-block of if ($importSchema); $importSchema (one assignment) is true only for empty, or
+# installed with -Reimport - evaluated on the four states, unknown never imports.
+function Test-Db02ImportGate($ast02) {
+  if (-not $ast02) { return $false }
+  $loops = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.ForEachStatementAst]) -and $node.Body.Extent.Text.Contains('$f.FullName') -and $node.Body.Extent.Text.Contains('Invoke-Sql') }, $true))
+  if ($loops.Count -eq 0) { return $false }
+  foreach ($loop in $loops) {
+    $gated = $false
+    for ($up = $loop.Parent; $up; $up = $up.Parent) {
+      if ($up -is [System.Management.Automation.Language.IfStatementAst]) {
+        foreach ($clause in $up.Clauses) {
+          if (($clause.Item1.Extent.Text -eq '$importSchema') -and ($loop.Extent.StartOffset -ge $clause.Item2.Extent.StartOffset) -and ($loop.Extent.EndOffset -le $clause.Item2.Extent.EndOffset)) { $gated = $true }
+        }
+      }
+    }
+    if (-not $gated) { return $false }
+  }
+  $assigns = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$importSchema') }, $true))
+  if ($assigns.Count -ne 1) { return $false }
+  $gate = [ScriptBlock]::Create('param($dbState, $wantReimport) ' + $assigns[0].Right.Extent.Text)
+  $want = @(@('unknown', $false, $false), @('unknown', $true, $false), @('empty', $false, $true), @('empty', $true, $true), @('installed', $false, $false), @('installed', $true, $true))
+  foreach ($case in $want) {
+    if ([bool](& $gate @{ State = $case[0]; Count = $null } $case[1]) -ne $case[2]) { return $false }
+  }
+  return $true
+}
+# Rule of the project (CLAUDE.md 6.5): no two variable names of a script differ only by case.
+function Test-NoCaseTwins($ast02) {
+  if (-not $ast02) { return $false }
+  $spellings = @{}
+  foreach ($var in @($ast02.FindAll({ param($node) $node -is [System.Management.Automation.Language.VariableExpressionAst] }, $true))) {
+    $varName = $var.VariablePath.UserPath
+    $key = $varName.ToLowerInvariant()
+    if (-not $spellings.ContainsKey($key)) { $spellings[$key] = @() }
+    if ($spellings[$key] -cnotcontains $varName) { $spellings[$key] += $varName }
+  }
+  return (@($spellings.Values | Where-Object { @($_).Count -gt 1 }).Count -eq 0)
+}
+# A copy of a text with the first $old replaced by $new; $null when $old is not there (the spoil did not apply).
+function Edit-Spoil($source, $old, $new) {
+  $at = $source.IndexOf($old)
+  if ($at -lt 0) { return $null }
+  return $source.Substring(0, $at) + $new + $source.Substring($at + $old.Length)
+}
+# A spoiled copy is caught: it applied, still parses, and the check says no.
+function Test-Caught($spoiled, $checkName) {
+  if (-not $spoiled) { return $false }
+  $spoiledTree = Get-TextTree $spoiled
+  if (-not $spoiledTree) { return $false }
+  return (-not (& $checkName $spoiledTree))
 }
 
 try {
@@ -263,6 +700,286 @@ try {
   try { & $sync $syncSrc $lockDst } catch { $message = "$($_.Exception.Message)" } finally { $held.Dispose() }
   Check 'a failed copy: the error Cannot copy AiBot.java' ($message -like 'Cannot copy AiBot.java to *')
   Check 'a failed copy: no copy line for AiBot.java in the log' (-not ($script:LogLines | Where-Object { $_ -like '  AiBot.java (*' }))
+
+  "== Step 02: guards K3 / K4 / K5 and -Reimport (functions parsed, made-up data, no database)"
+  $step02 = Join-Path $Root 'setup\02_database.ps1'
+  $tableState = Get-Body $step02 'Get-L2TableState'
+  $readCount = Get-Body $step02 'Read-L2Count'
+  $reimportDecision = Get-Body $step02 'Get-L2ReimportDecision'
+  $serverPick = Get-Body $step02 'Select-L2ServerProcess'
+  $droppedTables = Get-Body $step02 'Get-L2DroppedTables'
+  $failList = Get-Body $step02 'Format-L2FailList'
+
+  # Get-L2TableState: the answer of mysql in batch mode is the header COUNT(*) and the number.
+  $got = & $tableState @('COUNT(*)', '0') 0
+  Check 'table state: 0 tables, exit 0 - empty, 0' (($got.State -eq 'empty') -and ($got.Count -eq 0))
+  $got = & $tableState @('COUNT(*)', '5') 0
+  Check 'table state: 5 tables, exit 0 - installed, 5' (($got.State -eq 'installed') -and ($got.Count -eq 5))
+  $got = & $tableState @('COUNT(*)', "  12`t ", '') 0
+  Check 'table state: a number with spaces and an empty last line - installed, 12' (($got.State -eq 'installed') -and ($got.Count -eq 12))
+  $got = & $tableState @() 0
+  Check 'table state: no output, exit 0 - unknown (the old code took it for 0)' (($got.State -eq 'unknown') -and ($null -eq $got.Count) -and ($got.Error -eq 'no output'))
+  $got = & $tableState $null 0
+  Check 'table state: $null output - unknown' ($got.State -eq 'unknown')
+  $got = & $tableState @("ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: YES)") 1
+  Check 'table state: an error text, exit 1 - unknown, the error is kept short' (($got.State -eq 'unknown') -and $got.Error.Contains('Access denied') -and ($got.Error.Length -le 200))
+  $got = & $tableState @('COUNT(*)', '5') 1
+  Check 'table state: a number but exit code 1 - unknown' ($got.State -eq 'unknown')
+  $got = & $tableState @('COUNT(*)', 'ERROR 2013 (HY000): Lost connection') 0
+  Check 'table state: exit 0 but the last line is not a number - unknown' (($got.State -eq 'unknown') -and $got.Error.StartsWith('not a number'))
+  $got = & $tableState @('COUNT(*)', '5') $null
+  Check 'table state: no exit code - unknown' ($got.State -eq 'unknown')
+  $got = & $tableState @(('ERROR ' + ('x' * 500))) 1
+  Check 'table state: a long error - cut to 200 characters' (($got.State -eq 'unknown') -and ($got.Error.Length -eq 200))
+
+  # Read-L2Count: a number; a missing table (1146) is 0; any other error - not read.
+  $got = & $readCount @('COUNT(*)', '7') 0
+  Check 'count: 7, exit 0 - read, 7' ($got.Ok -and ($got.Count -eq 7))
+  $got = & $readCount @('COUNT(*)', ' 0 ') 0
+  Check 'count: 0 with spaces - read, 0' ($got.Ok -and ($got.Count -eq 0))
+  $got = & $readCount @("ERROR 1146 (42S02) at line 1: Table 'l2jmobiusinterlude.accounts' doesn't exist") 1
+  Check 'count: error 1146 (the table does not exist) - read, 0' ($got.Ok -and ($got.Count -eq 0))
+  $got = & $readCount @("ERROR (42S02) at line 1: Table 'x.characters' doesn't exist") 1
+  Check "count: ""doesn't exist"" without the number - read, 0" ($got.Ok -and ($got.Count -eq 0))
+  $got = & $readCount @('ERROR 2013 (HY000): Lost connection to server during query') 1
+  Check 'count: another error - not read, no number' ((-not $got.Ok) -and ($null -eq $got.Count) -and $got.Error.Contains('Lost connection'))
+  $got = & $readCount @() 0
+  Check 'count: no output, exit 0 - not read' (-not $got.Ok)
+  $got = & $readCount @("Table 'x' doesn't exist") 0
+  Check "count: ""doesn't exist"" with exit 0 and no number - not read" (-not $got.Ok)
+  $got = & $readCount @('COUNT(*)', '7') 1
+  Check 'count: a number with exit code 1 - not read' (-not $got.Ok)
+
+  # Get-L2ReimportDecision: players, bots, accounts, the typed word ($null - not asked yet).
+  Check 'reimport: 0 players, 0 bots - go without a question' ((& $reimportDecision 0 0 3 $null) -eq 'go')
+  Check 'reimport: 0 players, 0 bots, 0 accounts - go' ((& $reimportDecision 0 0 0 $null) -eq 'go')
+  Check 'reimport: 2 players - ask' ((& $reimportDecision 2 0 1 $null) -eq 'ask')
+  Check 'reimport: only bots (0 players, 5 bots) - ask' ((& $reimportDecision 0 5 5 $null) -eq 'ask')
+  Check 'reimport: characters + REIMPORT - go' ((& $reimportDecision 2 5 6 'REIMPORT') -eq 'go')
+  Check 'reimport: characters + " REIMPORT " (Trim) - go' ((& $reimportDecision 2 5 6 ' REIMPORT ') -eq 'go')
+  Check 'reimport: characters + reimport (lower case) - refuse' ((& $reimportDecision 2 5 6 'reimport') -eq 'refuse')
+  Check 'reimport: characters + empty input - refuse' ((& $reimportDecision 2 5 6 '') -eq 'refuse')
+  Check 'reimport: characters + yes - refuse' ((& $reimportDecision 2 5 6 'yes') -eq 'refuse')
+  Check 'reimport: characters + REIMPORT2 - refuse' ((& $reimportDecision 2 5 6 'REIMPORT2') -eq 'refuse')
+  Check 'reimport: players not read - refuse, even with REIMPORT' (((& $reimportDecision $null 5 6 $null) -eq 'refuse') -and ((& $reimportDecision $null 5 6 'REIMPORT') -eq 'refuse'))
+  Check 'reimport: bots not read - refuse' ((& $reimportDecision 2 $null 6 'REIMPORT') -eq 'refuse')
+  Check 'reimport: accounts not read, no characters - refuse (no number, no import)' ((& $reimportDecision 0 0 $null $null) -eq 'refuse')
+
+  # Select-L2ServerProcess: made-up processes with CommandLine (as Get-CimInstance Win32_Process gives them).
+  $procs = @(
+    [pscustomobject]@{ ProcessId = 11; CommandLine = '"D:\L2\tools\jdk-27\bin\java.exe" -Xmx4g -jar ..\libs\GameServer.jar' },
+    [pscustomobject]@{ ProcessId = 12; CommandLine = 'java.exe -jar ..\libs\LoginServer.jar' },
+    [pscustomobject]@{ ProcessId = 13; CommandLine = 'java.exe -jar ide.jar' },
+    [pscustomobject]@{ ProcessId = 14; CommandLine = $null },
+    [pscustomobject]@{ ProcessId = 15; CommandLine = 'java.exe -jar GameServerXjar' })
+  $picked = @(& $serverPick $procs)
+  Check 'server processes: GameServer.jar and LoginServer.jar are picked, other java and an empty CommandLine are not' ((($picked | ForEach-Object { $_.ProcessId }) -join ',') -eq '11,12')
+  Check 'server processes: none given - none picked' ((@(& $serverPick $null)).Count -eq 0)
+  Check 'server processes: one Game server - one picked' ((@(& $serverPick @($procs[0]))).Count -eq 1)
+  $text09 = [IO.File]::ReadAllText((Join-Path $Root 'setup\09_build_bots.ps1'))
+  $text02 = [IO.File]::ReadAllText($step02)
+  Check 'server processes: the same pattern as step 09 (GameServer\.jar|LoginServer\.jar, java.exe by Get-CimInstance)' ($text09.Contains("-match 'GameServer\.jar|LoginServer\.jar'") -and $text02.Contains("-match 'GameServer\.jar|LoginServer\.jar'") -and $text02.Contains("Get-CimInstance Win32_Process -Filter `"Name='java.exe'`""))
+
+  # Get-L2DroppedTables: temporary sql\login and sql\game with the forms of the real files.
+  $sqlTest = Join-Path $Work 'sql02'
+  New-Item -ItemType Directory -Force -Path (Join-Path $sqlTest 'login'), (Join-Path $sqlTest 'game') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $sqlTest 'login\accounts.sql'), "DROP TABLE IF EXISTS ``accounts``;`r`nCREATE TABLE IF NOT EXISTS ``accounts`` (login VARCHAR(45));`r`n", $ascii)
+  [IO.File]::WriteAllText((Join-Path $sqlTest 'game\character_offline_play.sql'), "DROP TABLE IF EXISTS character_offline_play;`nCREATE TABLE character_offline_play (x INT);`n", $ascii)
+  [IO.File]::WriteAllText((Join-Path $sqlTest 'game\herb_droplist_groups.sql'), (("-- line`r`n" * 16) + "DROP TABLE IF EXISTS ``herb_droplist_groups``;`r`n"), $ascii)
+  [IO.File]::WriteAllText((Join-Path $sqlTest 'game\characters.sql'), "CREATE TABLE IF NOT EXISTS ``characters`` (account_name VARCHAR(45));`r`n-- DROP TABLE characters is not run`r`n", $ascii)
+  [IO.File]::WriteAllText((Join-Path $sqlTest 'game\notes.txt'), "DROP TABLE IF EXISTS ``notes``;`r`n", $ascii)
+  $dropList = @(& $droppedTables $sqlTest)
+  Check "dropped tables: accounts, character_offline_play, herb_droplist_groups (line 17); not characters, not a comment, not a .txt (got: $($dropList -join ', '))" (($dropList -join ',') -eq 'accounts,character_offline_play,herb_droplist_groups')
+  Check 'dropped tables: no sql folder - an empty list' ((@(& $droppedTables (Join-Path $Work 'no_sql'))).Count -eq 0)
+
+  # Format-L2FailList: at most 10 names, then "and N more".
+  Check 'fail list: 3 names - all three' ((& $failList @('login\a.sql', 'game\b.sql', 'game\c.sql')) -eq 'login\a.sql, game\b.sql, game\c.sql')
+  $tenNames = @(1..10 | ForEach-Object { "game\f$_.sql" })
+  Check 'fail list: 10 names - all ten, no "more"' ((& $failList $tenNames) -eq ($tenNames -join ', '))
+  $twelveNames = @(1..12 | ForEach-Object { "game\f$_.sql" })
+  Check 'fail list: 12 names - the first 10 and "and 2 more"' ((& $failList $twelveNames) -eq ((@($twelveNames[0..9]) -join ', ') + ' and 2 more'))
+  Check 'fail list: one name' ((& $failList @('game\x.sql')) -eq 'game\x.sql')
+
+  # Test-L2DbIni (review 03.12): made-up ini files in a temporary folder - never the real Database.ini.
+  $iniCheck = Get-Body $step02 'Test-L2DbIni'
+  $iniDir = Join-Path $Work 'ini02'
+  New-Item -ItemType Directory -Force -Path $iniDir | Out-Null
+  $secretWord = 'S3cretValue42'
+  $goodIni = "# Database`r`nURL = jdbc:mariadb://localhost:3307/l2jmobiusinterlude?useUnicode=true`r`nLogin = l2bot`r`nPassword = $secretWord`r`n"
+  $iniGood = Join-Path $iniDir 'good.ini'
+  [IO.File]::WriteAllText($iniGood, $goodIni, $ascii)
+  $iniResults = @()
+  $got = & $iniCheck $iniGood; $iniResults += $got
+  Check 'ini check: Login, Password, URL there, writable - no problem' ($got -eq '')
+  $got = & $iniCheck (Join-Path $iniDir 'none.ini'); $iniResults += $got
+  Check 'ini check: no file - "is missing"' ("$got".EndsWith('none.ini is missing'))
+  $iniRo = Join-Path $iniDir 'readonly.ini'
+  [IO.File]::WriteAllText($iniRo, $goodIni, $ascii)
+  (Get-Item -LiteralPath $iniRo).IsReadOnly = $true
+  $got = & $iniCheck $iniRo; $iniResults += $got
+  (Get-Item -LiteralPath $iniRo).IsReadOnly = $false
+  Check 'ini check: read-only - "is read-only"' ("$got".EndsWith('readonly.ini is read-only'))
+  $iniNoPass = Join-Path $iniDir 'nopass.ini'
+  [IO.File]::WriteAllText($iniNoPass, "URL = jdbc:mysql://localhost/l2jmobiusinterlude`r`nLogin = l2bot`r`n# Password = $secretWord`r`npassword = $secretWord`r`nPassword2 = $secretWord`r`n", $ascii)
+  $got = & $iniCheck $iniNoPass; $iniResults += $got
+  Check "ini check: Password only commented / lower case / Password2 - no line 'Password =' (got: $got)" ("$got".EndsWith("nopass.ini has no line 'Password ='"))
+  $iniNoTwo = Join-Path $iniDir 'notwo.ini'
+  [IO.File]::WriteAllText($iniNoTwo, "Password = $secretWord`r`n", $ascii)
+  $got = & $iniCheck $iniNoTwo; $iniResults += $got
+  Check "ini check: no Login and no URL - both named (got: $got)" ("$got".EndsWith("notwo.ini has no line 'Login =', 'URL ='"))
+  $iniHeld = Join-Path $iniDir 'held.ini'
+  [IO.File]::WriteAllText($iniHeld, $goodIni, $ascii)
+  $iniLock = New-Object IO.FileStream($iniHeld, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  try { $got = & $iniCheck $iniHeld; $iniResults += $got } finally { $iniLock.Dispose() }
+  Check "ini check: held exclusively - cannot be read, the kind of error only (got: $got)" ("$got" -match 'held\.ini cannot be read \(IOException\)$')
+  # Round 4 (B): writable for real - another handle holding it for writing, a deny-write ACL; the check itself changes nothing.
+  $iniWriter = Join-Path $iniDir 'writer.ini'
+  [IO.File]::WriteAllText($iniWriter, $goodIni, $ascii)
+  $writerLock = New-Object IO.FileStream($iniWriter, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+  try { $got = & $iniCheck $iniWriter; $iniResults += $got } finally { $writerLock.Dispose() }
+  Check "ini check: held by another program for writing (FileShare.Read) - cannot be written, the kind of error only (got: $got)" ("$got" -match 'writer\.ini cannot be written \(IOException\)$')
+  $iniAcl = Join-Path $iniDir 'acl.ini'
+  [IO.File]::WriteAllText($iniAcl, $goodIni, $ascii)
+  $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+  $denyWrite = New-Object System.Security.AccessControl.FileSystemAccessRule($me, [System.Security.AccessControl.FileSystemRights]::WriteData, [System.Security.AccessControl.AccessControlType]::Deny)
+  $aclSet = $false
+  try { $acl = Get-Acl -LiteralPath $iniAcl; $acl.AddAccessRule($denyWrite); Set-Acl -LiteralPath $iniAcl -AclObject $acl; $aclSet = $true } catch { "  SKIPPED ini check with a deny-write ACL: the ACL could not be set without admin rights ($($_.Exception.GetType().Name))" }
+  if ($aclSet) {
+    $got = & $iniCheck $iniAcl; $iniResults += $got
+    try { $acl = Get-Acl -LiteralPath $iniAcl; [void]$acl.RemoveAccessRule($denyWrite); Set-Acl -LiteralPath $iniAcl -AclObject $acl } catch { "  note: the deny-write rule of $iniAcl could not be removed - the temporary folder may stay" }
+    Check "ini check: a deny-write ACL (NTFS rights) - cannot be written, the kind of error only (got: $got)" ("$got" -match 'acl\.ini cannot be written \(UnauthorizedAccessException\)$')
+  }
+  $hashBefore = (Get-FileHash -LiteralPath $iniGood -Algorithm SHA256).Hash
+  (Get-Item -LiteralPath $iniGood).LastWriteTimeUtc = [datetime]::new(2020, 1, 2, 3, 4, 5, [DateTimeKind]::Utc)
+  $timeBefore = (Get-Item -LiteralPath $iniGood).LastWriteTimeUtc
+  $got = & $iniCheck $iniGood
+  Check 'ini check: a good file after the check - no problem, the same hash and the same last write time' (($got -eq '') -and ((Get-FileHash -LiteralPath $iniGood -Algorithm SHA256).Hash -eq $hashBefore) -and ((Get-Item -LiteralPath $iniGood).LastWriteTimeUtc -eq $timeBefore))
+  Check 'ini check: no answer carries the content of the file (the password word)' (-not ($iniResults | Where-Object { "$_".Contains($secretWord) -or "$_".Contains('l2bot') -or "$_".Contains('jdbc') }))
+
+  # Save-L2SchemaMark (owner's quiz 03.12): the mark in a folder that does not exist yet; a mark that cannot be written - WARNING, no exception.
+  $markSave = Get-Body $step02 'Save-L2SchemaMark'
+  $markPath = Join-Path $Work 'mark02\server\setup_state\db_schema_incomplete.txt'
+  $script:LogLines = @()
+  $markSaved = & $markSave $markPath 3 '3 of 10 SQL files failed'
+  Check 'mark: written - returns $true (one value, a boolean)' (($markSaved -is [bool]) -and ($markSaved -eq $true))
+  $markRows = if (Test-Path -LiteralPath $markPath) { @([IO.File]::ReadAllText($markPath) -split "`r`n") } else { @() }
+  Check "mark: written into a new setup_state folder - name line, date, failed files 3, reason (got: $($markRows -join ' | '))" (($markRows.Count -ge 4) -and ($markRows[0] -eq 'db_schema_incomplete') -and ($markRows[1] -match "^date`t\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$") -and ($markRows[2] -eq "failed_files`t3") -and ($markRows[3] -eq "reason`t3 of 10 SQL files failed"))
+  Check 'mark: the log says Mark left' ([bool]($script:LogLines | Where-Object { $_ -like "Mark left: $markPath*" }))
+  $markBlocker = Join-Path $Work 'mark02\a_file.txt'
+  [IO.File]::WriteAllText($markBlocker, 'x', $ascii)
+  $script:LogLines = @()
+  $message = ''
+  $markSaved = $null
+  try { $markSaved = & $markSave (Join-Path $markBlocker 'setup_state\db_schema_incomplete.txt') 1 'x' } catch { $message = "$($_.Exception.Message)" }
+  Check 'mark: cannot be written (its folder is a file) - no exception, a WARNING line' (($message -eq '') -and [bool]($script:LogLines | Where-Object { $_ -like 'WARNING: the mark *could not be written*' }))
+  Check 'mark: cannot be written - returns $false (one value, a boolean)' (($markSaved -is [bool]) -and ($markSaved -eq $false))
+
+  # The order of the step (parsed) - and each order check catches a spoiled copy of the text.
+  $tree02 = Get-TextTree $text02
+  Check 'step 02 parses' ([bool]$tree02)
+  Check 'step 02: ASCII only' (-not ([IO.File]::ReadAllBytes($step02) | Where-Object { $_ -gt 127 } | Select-Object -First 1))
+  $heads = @([regex]::Matches($text02, 'Log "`n== (\d+)\. ') | ForEach-Object { $_.Groups[1].Value })
+  Check "step 02: step headers of the log are 1..8 in order (got $($heads -join ','))" (($heads -join ',') -eq '1,2,3,4,5,6,7,8')
+  Check 'step 02: the end lines SETUP 02 FINISHED / SETUP 02 FAILED: (the wizard reads FINISHED)' ($text02.Contains('Log "`nSETUP 02 FINISHED"') -and $text02.Contains('SETUP 02 FAILED: '))
+  Check 'step 02: the old guess "else { 0 }" of the table count is gone' ((-not $text02.Contains('$hadTables')) -and (-not $text02.Contains('else { 0 }')))
+  Check 'K4: the server check is in the try, before the first Read-Host' (Test-Db02ServerFirst $tree02)
+  Check 'K4 caught: the refusal turned into a log line' (Test-Caught (Edit-Spoil $text02 'throw "Server is running' 'Log "Server is running') 'Test-Db02ServerFirst')
+  Check 'K4 caught: a Read-Host before the server check' (Test-Caught ([regex]::new('(?m)^try \{').Replace($text02, "try {`r`n  `$early = Read-Host 'x'", 1)) 'Test-Db02ServerFirst')
+  Check 'K3: the state is read and unknown throws before CREATE USER; only probe / port / count run before; -Reimport refusals before CREATE USER' (Test-Db02StateFirst $tree02)
+  Check 'K3 caught: unknown only logged' (Test-Caught (Edit-Spoil $text02 "if (`$dbState.State -eq 'unknown') { throw" "if (`$dbState.State -eq 'unknown') { Log") 'Test-Db02StateFirst')
+  Check 'K3 caught: the user SQL run before the state is read' (Test-Caught (Edit-Spoil $text02 '  $stateOut = Invoke-Sql $rootCnf $tables' ("  `$out = Invoke-Sql `$rootCnf `$setup`r`n" + '  $stateOut = Invoke-Sql $rootCnf $tables')) 'Test-Db02StateFirst')
+  Check 'K3 caught: a -Reimport refusal turned into a log line' (Test-Caught (Edit-Spoil $text02 'throw "$reimportSource refused - nothing was changed (' 'Log "$reimportSource refused - nothing was changed (') 'Test-Db02StateFirst')
+  Check 'K3: the import runs only under if ($importSchema), true only for empty or installed + $wantReimport' (Test-Db02ImportGate $tree02)
+  Check 'K3 caught: $importSchema true for unknown' (Test-Caught (Edit-Spoil $text02 "`$importSchema = (`$dbState.State -eq 'empty')" "`$importSchema = (`$dbState.State -ne 'installed')") 'Test-Db02ImportGate')
+  Check 'K3 caught: the import under if ($true)' (Test-Caught (Edit-Spoil $text02 "  if (`$importSchema) {`r`n    # 03.12 (owner's quiz): the mark goes down" "  if (`$true) {`r`n    # 03.12 (owner's quiz): the mark goes down") 'Test-Db02ImportGate')
+  # Swaps of whole sections "  # ---------- N." .. "  # ---------- N+1.".
+  $at5 = $text02.IndexOf('  # ---------- 5.'); $at6 = $text02.IndexOf('  # ---------- 6.'); $at7 = $text02.IndexOf('  # ---------- 7.'); $at8 = $text02.IndexOf('  # ---------- 8.')
+  $swapped = if (($at6 -ge 0) -and ($at7 -gt $at6) -and ($at8 -gt $at7)) { $text02.Substring(0, $at6) + $text02.Substring($at7, $at8 - $at7) + $text02.Substring($at6, $at7 - $at6) + $text02.Substring($at8) } else { $null }
+  $iniEarly = if (($at5 -ge 0) -and ($at6 -gt $at5) -and ($at7 -gt $at6)) { $text02.Substring(0, $at5) + $text02.Substring($at6, $at7 - $at6) + $text02.Substring($at5, $at6 - $at5) + $text02.Substring($at7) } else { $null }
+  Check 'K5 order: both Database.ini are written after CREATE USER / ALTER USER and before the import loop' (Test-Db02IniFirst $tree02)
+  Check 'K5 order caught: the Database.ini section moved after the import' (Test-Caught $swapped 'Test-Db02IniFirst')
+  Check 'K5 order caught: the Database.ini section moved before the password change' (Test-Caught $iniEarly 'Test-Db02IniFirst')
+  Check 'K5: after the import loop - if ($fail -gt 0) { throw ... names ... 02_database.bat -Reimport }' (Test-Db02FailThrow $tree02)
+  Check 'K5 caught: the failed import only logged' (Test-Caught (Edit-Spoil $text02 'throw "$fail of' 'Log "$fail of') 'Test-Db02FailThrow')
+  $failBlock = [regex]::Match($text02, '(?ms)^    if \(\$fail -gt 0\) \{.*?^    \}\r?\n')
+  $failMoved = if ($failBlock.Success) { Edit-Spoil ($text02.Remove($failBlock.Index, $failBlock.Length)) "    foreach (`$part in 'login','game') {" ($failBlock.Value + "    foreach (`$part in 'login','game') {") } else { $null }
+  Check 'K5 caught: the fail check moved before the import loop' (Test-Caught $failMoved 'Test-Db02FailThrow')
+  Check 'step 02: no two variable names differ only by case' (Test-NoCaseTwins $tree02)
+  Check 'case twins caught: $Rc next to $rc' (Test-Caught ($text02 + "`r`n`$Rc = 1`r`n") 'Test-NoCaseTwins')
+
+  # Review 03.12 and the mark "schema incomplete" (owner's quiz 03.12).
+  Check 'K4: Get-CimInstance -ErrorAction Stop inside a try whose catch throws' (Test-Db02CimStop $tree02)
+  Check 'K4 caught: the CIM call without -ErrorAction Stop' (Test-Caught (Edit-Spoil $text02 "-Filter `"Name='java.exe'`" -ErrorAction Stop" "-Filter `"Name='java.exe'`" -ErrorAction SilentlyContinue") 'Test-Db02CimStop')
+  Check 'K4 caught: the catch of the CIM call only logs' (Test-Caught (Edit-Spoil $text02 'catch { throw "Could not read the list of processes' 'catch { Log "Could not read the list of processes') 'Test-Db02CimStop')
+  Check 'ini: both Database.ini checked (Test-L2DbIni, throw) before the first Read-Host and CREATE USER' (Test-Db02IniCheck $tree02)
+  Check 'ini caught: a bad ini only logged' (Test-Caught (Edit-Spoil $text02 'if ($iniProblem) { throw' 'if ($iniProblem) { Log') 'Test-Db02IniCheck')
+  Check 'ini caught: only the game ini checked' (Test-Caught (Edit-Spoil $text02 "foreach (`$ini in (Join-Path `$Server 'login\config\Database.ini'), (Join-Path `$Server 'game\config\Database.ini')) {`r`n    `$iniProblem" "foreach (`$ini in (Join-Path `$Server 'game\config\Database.ini')) {`r`n    `$iniProblem") 'Test-Db02IniCheck')
+  Check 'mark: each throw of the import branch right after Save-L2SchemaMark (no files, failed files, no tables); removed once, after them' (Test-Db02MarkPaths $tree02)
+  Check 'mark caught: no mark before the failed-files throw' (Test-Caught ([regex]::new("(?m)^[ \t]*\`$null = Save-L2SchemaMark \`$SchemaMark \`$fail [^\r\n]*\r?\n").Replace($text02, '', 1)) 'Test-Db02MarkPaths')
+  Check 'mark caught: the mark not removed on success' (Test-Caught (Edit-Spoil $text02 'Remove-Item -LiteralPath $SchemaMark' 'Remove-Item -LiteralPath $LogFile') 'Test-Db02MarkPaths')
+  Check 'mark caught: the mark left on success too' (Test-Caught (Edit-Spoil $text02 '    Log "Tables in ${DbName}: $($afterState.Count)"' ("    Save-L2SchemaMark `$SchemaMark 0 'x'`r`n" + '    Log "Tables in ${DbName}: $($afterState.Count)"')) 'Test-Db02MarkPaths')
+  # Round 3 (owner's quiz 03.12): the mark goes down as soon as the import starts; the re-import names who asked for it.
+  Check 'mark start: -not (Save-L2SchemaMark) -> throw, in the import branch before the first Invoke-Sql of the import loop' (Test-Db02MarkStart $tree02)
+  $startLine = [regex]::Match($text02, '(?m)^    if \(-not \(Save-L2SchemaMark [^\r\n]*\r?\n')
+  $okLine = [regex]::Match($text02, '(?m)^    Log "Imported OK: \$ok, failed: \$fail"\r?\n')
+  $startMoved = $null
+  if ($startLine.Success -and $okLine.Success -and ($startLine.Index -lt $okLine.Index)) {
+    $startMoved = $text02.Substring(0, $startLine.Index) + $text02.Substring($startLine.Index + $startLine.Length, $okLine.Index + $okLine.Length - $startLine.Index - $startLine.Length) + $startLine.Value + $text02.Substring($okLine.Index + $okLine.Length)
+  }
+  Check 'mark start caught: the start mark moved after the import loop' (Test-Caught $startMoved 'Test-Db02MarkStart')
+  Check 'mark start caught: a start mark that cannot be written only logged' (Test-Caught (Edit-Spoil $text02 "'import started')) { throw `"Could not write the mark" "'import started')) { Log `"Could not write the mark") 'Test-Db02MarkStart')
+  Check 'mark paths: a start mark followed by Log (not inside if -not ... throw) is a Save without a throw - caught' (Test-Caught (Edit-Spoil $text02 "    if (-not (Save-L2SchemaMark `$SchemaMark 0 'import started')) {" "    `$null = Save-L2SchemaMark `$SchemaMark 0 'import started'`r`n    Log 'x'`r`n    if (`$false) {") 'Test-Db02MarkPaths')
+  Check 're-import source: $reimportSource is -Reimport or the mark; the refusals and the lines of the confirmation block name it' (Test-Db02SourceNamed $tree02)
+  Check 're-import source caught: a refusal says "-Reimport refused" as a fixed text' (Test-Caught (Edit-Spoil $text02 'throw "$reimportSource refused - nothing was changed (' 'throw "-Reimport refused - nothing was changed (') 'Test-Db02SourceNamed')
+  Check 're-import source caught: the "no characters" line without the source' (Test-Caught (Edit-Spoil $text02 'Log "${reimportSource}: no characters' 'Log "-Reimport: no characters') 'Test-Db02SourceNamed')
+  Check 're-import source caught: the source always -Reimport' (Test-Caught (Edit-Spoil $text02 "else { 'Re-import by the mark of an incomplete import' }" "else { '-Reimport' }") 'Test-Db02SourceNamed')
+  Check 'mark: read by Test-Path; $wantReimport = -Reimport or the mark; the confirmation runs under installed -and $wantReimport' (Test-Db02MarkGate $tree02)
+  Check 'mark caught: $wantReimport without the mark' (Test-Caught (Edit-Spoil $text02 '$wantReimport = $Reimport -or $schemaMarked' '$wantReimport = [bool]$Reimport') 'Test-Db02MarkGate')
+  Check 'mark caught: the confirmation only for -Reimport (the mark imports without it)' (Test-Caught (Edit-Spoil $text02 "if ((`$dbState.State -eq 'installed') -and `$wantReimport) {" "if ((`$dbState.State -eq 'installed') -and `$Reimport) {") 'Test-Db02MarkGate')
+  Check 'import: the tables counted as l2bot after the import - throw when not installed' (Test-Db02AfterChecks $tree02)
+  Check 'import caught: the table check after the import removed' (Test-Caught (Edit-Spoil $text02 "if (`$afterState.State -ne 'installed') {" "if (`$afterState.State -eq 'none') {") 'Test-Db02AfterChecks')
+  Check 'secrets: no Log / Write-Host / throw carries $botPass, $plain, $typed, $sec' (Test-Db02NoSecrets $tree02)
+  Check 'secrets caught: Log with $botPass' (Test-Caught ($text02 + "`r`nLog `"pass `$botPass`"`r`n") 'Test-Db02NoSecrets')
+  Check 'secrets caught: throw with $typed' (Test-Caught (Edit-Spoil $text02 '(the word REIMPORT was not typed).' '(typed: $typed).') 'Test-Db02NoSecrets')
+  Check 'secrets caught: Write-Host $plain' (Test-Caught ($text02 + "`r`nWrite-Host `$plain`r`n") 'Test-Db02NoSecrets')
+  Check 'secrets caught: Log $sec' (Test-Caught ($text02 + "`r`nLog `$sec`r`n") 'Test-Db02NoSecrets')
+  Check 'secrets caught: Log "Updated $ini $t" (the ini text with the l2bot password)' (Test-Caught (Edit-Spoil $text02 'Log "Updated $ini (password not shown; database port $DbPort)"' 'Log "Updated $ini $t"') 'Test-Db02NoSecrets')
+  Check 'secrets caught: Write-Output $rootSec' (Test-Caught ($text02 + "`r`nWrite-Output `$rootSec`r`n") 'Test-Db02NoSecrets')
+  Check 'secrets caught: Add-Content with $botPass' (Test-Caught ($text02 + "`r`nAdd-Content -Path `$LogFile -Value `$botPass`r`n") 'Test-Db02NoSecrets')
+
+  # Round 4 (acceptance review 03.12).
+  Check 'A: decisions wired - $null then refuse -> throw; "$typed" from the Read-Host above, then -ne go -> throw; counts, players, K4 -gt 0' (Test-Db02Wiring $tree02)
+  Check 'A caught: "$typed" replaced by REIMPORT' (Test-Caught (Edit-Spoil $text02 "`$dbCounts['accounts'] `"`$typed`"" "`$dbCounts['accounts'] 'REIMPORT'") 'Test-Db02Wiring')
+  Check 'A caught: $dbCounts[$countKey] = 0' (Test-Caught (Edit-Spoil $text02 '$dbCounts[$countKey] = $countRead.Count' '$dbCounts[$countKey] = 0') 'Test-Db02Wiring')
+  Check "A caught: -ne 'go' turned into -eq 'refuse'" (Test-Caught (Edit-Spoil $text02 "if (`$decision -ne 'go') { throw" "if (`$decision -eq 'refuse') { throw") 'Test-Db02Wiring')
+  Check 'A caught: the refuse check after the first decision removed' (Test-Caught ([regex]::new("(?m)^[ \t]*if \(\`$decision -eq 'refuse'\) \{ throw [^\r\n]*\r?\n").Replace($text02, '', 1)) 'Test-Db02Wiring')
+  Check 'A caught: K4 $running.Count -gt 99' (Test-Caught (Edit-Spoil $text02 'if ($running.Count -gt 0) { throw' 'if ($running.Count -gt 99) { throw') 'Test-Db02Wiring')
+  Check 'A caught: $players without the bots taken off' (Test-Caught (Edit-Spoil $text02 "[math]::Max(0, `$dbCounts['total'] - `$dbCounts['bots'])" "[math]::Max(0, `$dbCounts['total'])") 'Test-Db02Wiring')
+  $script:PartsRoot = Join-Path $Work 'parts02'
+  New-Item -ItemType Directory -Force -Path (Join-Path $script:PartsRoot 'one_empty\login'), (Join-Path $script:PartsRoot 'one_empty\game'), (Join-Path $script:PartsRoot 'both\login'), (Join-Path $script:PartsRoot 'both\game') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $script:PartsRoot 'one_empty\game\a.sql'), 'SELECT 1;', $ascii)
+  [IO.File]::WriteAllText((Join-Path $script:PartsRoot 'one_empty\login\notes.txt'), 'not sql', $ascii)
+  [IO.File]::WriteAllText((Join-Path $script:PartsRoot 'both\login\accounts.sql'), 'SELECT 1;', $ascii)
+  [IO.File]::WriteAllText((Join-Path $script:PartsRoot 'both\game\characters.sql'), 'SELECT 1;', $ascii)
+  Check 'D: file lists of login and game taken in step 4 (after $importSchema, before CREATE USER), a part with 0 files throws (run on temporary folders), the loop imports the lists' (Test-Db02PartsFirst $tree02)
+  Check 'D caught: an empty part only logged - the step goes on to the import' (Test-Caught (Edit-Spoil $text02 'if ($schemaFiles[$part].Count -eq 0) { throw' 'if ($schemaFiles[$part].Count -eq 0) { Log') 'Test-Db02PartsFirst')
+  Check 'D caught: an empty part never noticed (-lt 0)' (Test-Caught (Edit-Spoil $text02 'if ($schemaFiles[$part].Count -eq 0) {' 'if ($schemaFiles[$part].Count -lt 0) {') 'Test-Db02PartsFirst')
+  Check 'D caught: the loop takes the folder again instead of the lists' (Test-Caught (Edit-Spoil $text02 'foreach ($f in $schemaFiles[$part]) {' 'foreach ($f in (Get-ChildItem (Join-Path $sqlRoot $part) -Filter *.sql)) {') 'Test-Db02PartsFirst')
+  Check 'C: no Read-Host after the root login while the root file is on disk; the second file made from $rootSec' (Test-Db02RootAsk $tree02)
+  Check 'C caught: the root file kept during the REIMPORT question' (Test-Caught ([regex]::new("(?m)^[ \t]*Remove-Item -LiteralPath \`$rootCnf -Force -ErrorAction Stop\r?\n[ \t]*\`$typed = Read-Host").Replace($text02, '      $typed = Read-Host', 1)) 'Test-Db02RootAsk')
+  Check 'C caught: the second file made from $sec instead of $rootSec' (Test-Caught (Edit-Spoil $text02 'SecureStringToBSTR($rootSec))' 'SecureStringToBSTR($sec))') 'Test-Db02RootAsk')
+  Check 'C: the root file removed right after the SQL of step 5, before if ($setupRc -ne 0), before Database.ini; no root SQL after it' (Test-Db02RootGone $tree02)
+  Check 'C caught: the root file removed only after the rc check (a failed SQL keeps it)' (Test-Caught (Edit-Spoil $text02 ("  Remove-Item -LiteralPath `$rootCnf -Force -ErrorAction Stop`r`n  if (`$setupRc -ne 0) { throw `"Creating DB/user failed: `$(`$out -join ' ')`" }") ("  if (`$setupRc -ne 0) { throw `"Creating DB/user failed: `$(`$out -join ' ')`" }`r`n  Remove-Item -LiteralPath `$rootCnf -Force -ErrorAction Stop")) 'Test-Db02RootGone')
+  Check 'C caught: a root SQL after the removal' (Test-Caught (Edit-Spoil $text02 '  $botCnf = New-Cnf $DbUser $botPass; $tmpFiles += $botCnf' ("  `$null = Invoke-Sql `$rootCnf `$tables`r`n" + '  $botCnf = New-Cnf $DbUser $botPass; $tmpFiles += $botCnf')) 'Test-Db02RootGone')
+  Check 'C: a failed login attempt removes its own file (else of if ($rc -eq 0))' (Test-Db02RootFailed $tree02)
+  Check 'C caught: the failed attempt keeps its file' (Test-Caught (Edit-Spoil $text02 'else { Remove-Item -LiteralPath $cnf -Force -ErrorAction Stop; Log "Root login failed' 'else { Log "Root login failed') 'Test-Db02RootFailed')
+  Check 'E / F: "no characters" names the accounts; the found-mark line and the refusals by the mark say how to delete the mark by hand' (Test-Db02MarkExit $tree02)
+  Check 'E caught: "no characters" without the accounts' (Test-Caught (Edit-Spoil $text02 " (accounts `$(`$dbCounts['accounts']))" '') 'Test-Db02MarkExit')
+  Check 'F caught: a refusal without $markHint' (Test-Caught (Edit-Spoil $text02 '(the word REIMPORT was not typed).$markHint"' '(the word REIMPORT was not typed)."') 'Test-Db02MarkExit')
+  Check 'F caught: the found-mark line without the way out' (Test-Caught (Edit-Spoil $text02 ' If the database is complete (restored from a copy, for example), delete the mark by hand: $SchemaMark" }' '" }') 'Test-Db02MarkExit')
+  Check '.cnf files: every New-Cnf result goes into $tmpFiles in the same or the next statement' (Test-Db02CnfCleanup $tree02)
+  Check '.cnf caught: the l2bot .cnf not put into $tmpFiles' (Test-Caught (Edit-Spoil $text02 '$botCnf = New-Cnf $DbUser $botPass; $tmpFiles += $botCnf' '$botCnf = New-Cnf $DbUser $botPass') 'Test-Db02CnfCleanup')
+  Check '.cnf caught: the root .cnf put into $tmpFiles a statement too late' (Test-Caught (Edit-Spoil $text02 "`$cnf = New-Cnf 'root' `$plain; `$tmpFiles += `$cnf" "`$cnf = New-Cnf 'root' `$plain; `$plain = `$null; `$tmpFiles += `$cnf") 'Test-Db02CnfCleanup')
 
   "== The end of a step: exit code 1 with FAILED (parsed)"
   $setupDir = Join-Path $Root 'setup'
