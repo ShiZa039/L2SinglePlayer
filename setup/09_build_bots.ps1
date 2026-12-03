@@ -18,7 +18,8 @@
 #     a file the user changed is saved to server\backup\user_edits_<time> before it is replaced;
 #  8. runs setup\10_server_rules.ps1 (rates, auto-learn, town NPCs, events). DB is not touched; SETUP 10 FAILED fails this step too;
 #  9. Core 18.11e: checks the client's Alt+B window (client\system\interface.xdat) - the client's own 646 x 530 again -> setup 13 puts
-#     the wide one back (the GM panel is drawn for life.ini PanelWidth = 950).
+#     the wide one back (the GM panel is drawn for life.ini PanelWidth = 950);
+#  10. 03.12: writes the record of the build server\setup_state\bots_built.txt (setup\09_build_record.ps1; removed at the start).
 $ErrorActionPreference = 'Continue'
 $Root    = Split-Path -Parent $PSScriptRoot
 $Repo    = Join-Path $Root 'L2J_Mobius'
@@ -96,6 +97,19 @@ try {
   # 30.11 (install from scratch on a second PC): without server\ step 6 below created server\libs and server\game\data\aibots, and
   # setup\02_database then found "server\game" and did not unpack the real server. Nothing is touched before the server is there.
   if (-not (Test-Path (Join-Path $Server 'game\config'))) { throw "server\ is not unpacked yet - run setup\02_database.bat first (it unpacks the server and creates the database), then this step." }
+  # 03.12 (owner's finding: a ZIP gives the files the time of the commit, the wizard took an old build for a fresh one): the record of
+  # the build (setup\09_build_record.ps1). The inputs are taken now, before anything is built; the old record goes before any change -
+  # a build that stops half-way leaves none. The record is written at the very end.
+  $recordScript = Join-Path $PSScriptRoot '09_build_record.ps1'
+  if (-not (Test-Path -LiteralPath $recordScript -PathType Leaf)) { throw "setup\09_build_record.ps1 not found - the setup folder is incomplete; update the project again (setup\23_update.bat) or take the whole folder." }
+  . $recordScript
+  $buildRecord = Join-Path $Server 'setup_state\bots_built.txt'
+  $buildSnapshot = New-L2BuildRecord $Root
+  if (Test-Path -LiteralPath $buildRecord -PathType Leaf) {
+    try { Remove-Item -LiteralPath $buildRecord -Force -ErrorAction Stop }
+    catch { throw "Cannot remove the old build record server\setup_state\bots_built.txt - $($_.Exception.Message)" }
+  }
+  if (Test-Path -LiteralPath $buildRecord) { throw "The old build record server\setup_state\bots_built.txt is still there - remove it by hand, then run again." }
 
   # 2. Sources
   Log "`n== 2. Copy bot sources =="
@@ -342,6 +356,12 @@ try {
   } else {
     Log "  no $xdat - skipped"
   }
+
+  # 10. 03.12: the record of this build - the inputs as they were at its start (a file changed during the build shows as changed).
+  Log "`n== 10. Build record =="
+  try { Save-L2BuildRecord $buildRecord $buildSnapshot.Text }
+  catch { throw "Cannot write the build record server\setup_state\bots_built.txt - $($_.Exception.Message)" }
+  Log "  build record: $($buildSnapshot.Count) files -> server\setup_state\bots_built.txt"
 
   Log "`nSETUP 09 FINISHED - start the server (start_server.bat); log must contain 'AiBotManager: initialized'."
 } catch {

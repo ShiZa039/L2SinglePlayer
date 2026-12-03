@@ -1,5 +1,7 @@
 # Checks step 22 (setup\22_client_fire_dll.ps1) without touching the real client:
-#   - the PE functions of the step (taken from the script by parsing, the step itself is not started) on the bytes of Fire.dll;
+#   - the PE functions (03.12: in setup\22_client_fire_pe.ps1, shared with the wizard; taken from it by parsing) on the bytes of Fire.dll;
+#   - 03.12: Get-L2FireState on temporary client copies in every state (need / nosleep / patched / clean / nofile / bad) and the -Check
+#     line of the real step on the same copy; Test-L2GameRunning; the step without 22_client_fire_pe.ps1 stops and changes nothing;
 #   - refusals on made-up files (not a PE, the VA of the nosleep.dll slot inside .text, a bound import table);
 #   - the whole step on a temporary copy of the client (-ClientDir, -LogFile in the temporary folder - setup\logs is not written);
 #   - loading in a 32-bit process: the original Fire.dll does not load (126), the patched copy loads.
@@ -13,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $FireDll) { $FireDll = Join-Path $Root 'client\system\Fire.dll' }
 $Step = Join-Path $Root 'setup\22_client_fire_dll.ps1'
+$PeFile = Join-Path $Root 'setup\22_client_fire_pe.ps1'
 $DllName = 'nosleep.dll'
 $script:Checks = 0
 $script:Failed = 0
@@ -63,13 +66,14 @@ function Get-LogStamp($path) {
 
 if (-not (Test-Path -LiteralPath $FireDll)) { "NOT EVALUATED: no Fire.dll ($FireDll)"; exit 2 }
 
-# The functions of the step script, defined here from its text (each must declare its parameters with param()).
+# The PE functions, defined here from the text of the shared file (each must declare its parameters with param()).
+$PeNames = @('Get-L2PeOffset', 'Get-L2PeImports', 'Remove-L2PeImport', 'Test-L2PeImportOnlyChange', 'Save-L2PatchedFile', 'Get-L2Sha256', 'Get-L2FireState', 'Test-L2GameRunning')
 $parseErrors = $null; $tokens = $null
-$ast = [System.Management.Automation.Language.Parser]::ParseFile($Step, [ref]$tokens, [ref]$parseErrors)
-if ($parseErrors.Count -gt 0) { "FAILED: $Step does not parse: $($parseErrors[0].Message)"; exit 1 }
-foreach ($name in @('Get-L2PeOffset', 'Get-L2PeImports', 'Remove-L2PeImport', 'Test-L2PeImportOnlyChange', 'Save-L2PatchedFile', 'Get-L2Sha256')) {
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($PeFile, [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count -gt 0) { "FAILED: $PeFile does not parse: $($parseErrors[0].Message)"; exit 1 }
+foreach ($name in $PeNames) {
   $fn = $ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $name) }, $true) | Select-Object -First 1
-  if (-not $fn) { "FAILED: no function $name in $Step"; exit 1 }
+  if (-not $fn) { "FAILED: no function $name in $PeFile"; exit 1 }
   . ([scriptblock]::Create($fn.Extent.Text))
 }
 
@@ -243,6 +247,80 @@ try {
   Check 'no Fire.dll: refused' (($out -match 'SETUP 22 FAILED: No ') -and ($LASTEXITCODE -eq 1))
   $stampsAfter = @($realLogs | ForEach-Object { Get-LogStamp $_ })
   Check "setup\logs of the project not written ($($realLogs -join '; '))" (($stampsBefore -join '|') -eq ($stampsAfter -join '|'))
+
+  "== The shared file setup\22_client_fire_pe.ps1 (03.12)"
+  $peTree = [System.Management.Automation.Language.Parser]::ParseFile($PeFile, [ref]$null, [ref]$null)
+  $peFns = @($peTree.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
+  $peLoose = @($peTree.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+  Check "the shared file: only functions ($($peFns.Count)), each with param(), no param block of its own" (($peLoose.Count -eq 0) -and (-not $peTree.ParamBlock) -and (-not ($peFns | Where-Object { (-not $_.Body.ParamBlock) -or $_.Parameters })))
+  $peBytes = [IO.File]::ReadAllBytes($PeFile)
+  Check 'the shared file: ASCII only, CRLF line ends only' ((-not ($peBytes | Where-Object { $_ -gt 127 } | Select-Object -First 1)) -and ((([Text.Encoding]::ASCII.GetString($peBytes)) -replace "`r`n", '') -notmatch "[`r`n]"))
+  $stepTree = [System.Management.Automation.Language.Parser]::ParseFile($Step, [ref]$null, [ref]$null)
+  $stepOwn = @($stepTree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($PeNames -contains $node.Name) }, $true) | ForEach-Object { $_.Name })
+  $stepText = [IO.File]::ReadAllText($Step)
+  Check "step 22 has none of the shared functions of its own ($($stepOwn -join ', ')), checks the file and dot-sources it inside try" (($stepOwn.Count -eq 0) -and ($stepText -match "if \(-not \(Test-Path -LiteralPath \`$peScript -PathType Leaf\)\) \{ throw ") -and ($stepText -match "(?m)^  \. \`$peScript\r?$") -and ($stepText.IndexOf('. $peScript') -gt $stepText.IndexOf("`ntry {")))
+  # Dot-sourced together: PowerShell names are case-blind ($backupPath IS $BackupPath) - one spelling per name in both files.
+  $spellings = @{}
+  foreach ($tree in $stepTree, $peTree) {
+    foreach ($var in $tree.FindAll({ param($node) $node -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+      $varName = $var.VariablePath.UserPath -replace '^(script|global|local|private):', ''
+      if ($varName.Contains(':')) { continue }
+      $lowName = $varName.ToLowerInvariant()
+      if (-not $spellings.ContainsKey($lowName)) { $spellings[$lowName] = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal) }
+      [void]$spellings[$lowName].Add($varName)
+    }
+  }
+  $twoSpelled = @($spellings.Keys | Where-Object { $spellings[$_].Count -gt 1 } | ForEach-Object { ($spellings[$_] | Sort-Object) -join '/' })
+  Check "variable names of step 22 + the shared file differ in more than case ($($twoSpelled -join ', '))" ($twoSpelled.Count -eq 0)
+  Check 'Test-L2GameRunning: no game of a temporary client runs' (-not (Test-L2GameRunning -ClientDir $copy))
+  $checkLine = @{ need = 'NEEDS STEP 22'; nosleep = 'OK nosleep present'; patched = 'OK patched by step 22'; clean = 'OK no nosleep import' }
+  function New-StateClient($dirName, $fireBytes, $backupBytes, [switch]$NoSleepToo) {
+    $dir = Join-Path $Work $dirName
+    New-Item -ItemType Directory -Force -Path (Join-Path $dir 'system') | Out-Null
+    if ($null -ne $fireBytes) { [IO.File]::WriteAllBytes((Join-Path $dir 'system\Fire.dll'), $fireBytes) }
+    if ($null -ne $backupBytes) { New-Item -ItemType Directory -Force -Path (Join-Path $dir 'backups\fire_dll') | Out-Null; [IO.File]::WriteAllBytes((Join-Path $dir 'backups\fire_dll\Fire.dll'), $backupBytes) }
+    if ($NoSleepToo) { [IO.File]::WriteAllBytes((Join-Path $dir 'system\nosleep.dll'), (New-Object byte[] 0)) }
+    return $dir
+  }
+  $junkFire = New-Object byte[] 4096
+  (New-Object Random 7).NextBytes($junkFire)
+  $stateCases = @(
+    @{ Name = 'need'; Dir = (New-StateClient 'st_need' $orig $null) },
+    @{ Name = 'nosleep'; Dir = (New-StateClient 'st_nosleep' $orig $null -NoSleepToo) },
+    @{ Name = 'patched'; Dir = (New-StateClient 'st_patched' $patched $orig) },
+    @{ Name = 'clean'; Dir = (New-StateClient 'st_clean' $patched $null) }
+  )
+  foreach ($case in $stateCases) {
+    $shaBefore = Get-FileSha (Join-Path $case.Dir 'system\Fire.dll')
+    $seen = Get-L2FireState -ClientDir $case.Dir
+    $out = Invoke-Step $case.Dir @('-Check')
+    $want = $checkLine[$case.Name]
+    Check "Get-L2FireState $($case.Name) (Why '$($seen.Why)'); the real -Check on the same copy: $want, the file untouched" (($seen.State -eq $case.Name) -and (-not $seen.Why) -and ($out -match ('(?m)^' + [regex]::Escape($want) + '\r?$')) -and ($out -match ('SETUP 22 FINISHED \(check\): ' + [regex]::Escape($want))) -and ((Get-FileSha (Join-Path $case.Dir 'system\Fire.dll')) -eq $shaBefore))
+  }
+  $badBackupDir = New-StateClient 'st_clean_badbackup' $patched $junkFire
+  $seen = Get-L2FireState -ClientDir $badBackupDir
+  $out = Invoke-Step $badBackupDir @('-Check')
+  Check "a backup that is not a PE: clean, Why says so ($($seen.Why)); -Check: the same log line, OK no nosleep import" (($seen.State -eq 'clean') -and ($seen.Why -match '^The backup .* is not readable: not a PE file') -and ($out -match 'The backup .* is not readable: not a PE file') -and ($out -match '(?m)^OK no nosleep import\r?$'))
+  $noFileDir = New-StateClient 'st_nofile' $null $null
+  $seen = Get-L2FireState -ClientDir $noFileDir
+  $out = Invoke-Step $noFileDir @('-Check')
+  Check "no Fire.dll: nofile ($($seen.Why)); -Check refuses as before (SETUP 22 FAILED: No ..., exit 1)" (($seen.State -eq 'nofile') -and ($seen.Why -match 'Fire\.dll') -and ($out -match 'SETUP 22 FAILED: No ') -and ($LASTEXITCODE -eq 1))
+  $badDir = New-StateClient 'st_bad' $junkFire $null
+  $seen = Get-L2FireState -ClientDir $badDir
+  $out = Invoke-Step $badDir @('-Check')
+  Check "Fire.dll not a PE: bad ($($seen.Why)); -Check refuses as before (SETUP 22 FAILED: not a PE file, exit 1)" (($seen.State -eq 'bad') -and ($seen.Why -match '^not a PE file') -and ($out -match 'SETUP 22 FAILED: not a PE file') -and ($LASTEXITCODE -eq 1))
+  $heldFire = New-Object IO.FileStream((Join-Path $stateCases[0].Dir 'system\Fire.dll'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+  try { $seen = $null; $threw = $false; try { $seen = Get-L2FireState -ClientDir $stateCases[0].Dir } catch { $threw = $true } } finally { $heldFire.Dispose() }
+  Check "Fire.dll held by another program (FileShare.None): bad, no exception ($($seen.Why))" ((-not $threw) -and ($seen.State -eq 'bad') -and $seen.Why)
+  $loneSetup = Join-Path $Work 'lone_setup'
+  New-Item -ItemType Directory -Force -Path $loneSetup | Out-Null
+  Copy-Item -LiteralPath $Step -Destination $loneSetup
+  $loneFire = Join-Path $stateCases[0].Dir 'system\Fire.dll'
+  $loneSha = Get-FileSha $loneFire
+  $loneOut = ((& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $loneSetup '22_client_fire_dll.ps1') -ClientDir $stateCases[0].Dir -LogFile $logPath) | Out-String)
+  Check "step 22 without 22_client_fire_pe.ps1: SETUP 22 FAILED (file not found), exit 1, Fire.dll unchanged, no backup" (($loneOut -match 'SETUP 22 FAILED: setup\\22_client_fire_pe\.ps1 not found') -and ($LASTEXITCODE -eq 1) -and ((Get-FileSha $loneFire) -eq $loneSha) -and (-not (Test-Path -LiteralPath (Join-Path $stateCases[0].Dir 'backups'))))
+  $stampsAfter = @($realLogs | ForEach-Object { Get-LogStamp $_ })
+  Check "setup\logs of the project still not written after the state checks" (($stampsBefore -join '|') -eq ($stampsAfter -join '|'))
 
   "== Loading in a 32-bit process"
   $ps32 = 'C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe'

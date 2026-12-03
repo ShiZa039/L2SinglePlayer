@@ -7,7 +7,8 @@
 # URL line of the game server's database config (never the password), running java / the chat model's port.
 #  00_wizard.bat            the window (Russian or English - the button in the corner; remembered in logs\00_wizard_lang.txt)
 #  00_wizard.ps1 -Check     no window: the same steps and states as text (for a report or a quick look)
-#  00_wizard.ps1 -SmokeTest the window is built, every step and both languages are shown once, then it closes by itself
+#  00_wizard.ps1 -SmokeTest the window is built, every step and both languages are shown once, then it closes by itself (03.12: at the
+#                           first and the smallest size of the window every button must be wholly visible; no git ls-remote)
 # 02.12: step 8 "Update" - the branch and commit of the project, whether the main repository has newer (git ls-remote, at most once in
 # 10 minutes, the Check button asks again), buttons for its three branches (setup\23_update.bat -Branch ...) and the undo (23_update_undo.bat).
 # While step 23 or step 09 runs (setup\logs\23_update.lock / 09_build_bots.lock held - from this window or not), every button but
@@ -24,6 +25,12 @@ $UpdateRepo = 'https://github.com/ViacheslavNechyporenko/L2SinglePlayer.git'
 $UpdateBranches = @('main', 'stage', 'dev')
 $script:RemoteHeads = $null
 $script:RemoteAt = $null
+# 03.12: the hashes of the inputs of a build already computed ("<full path>|<length>|<ticks>" -> sha) - Compare-L2BuildRecord at every
+# refresh of the window hashes a file only once per state of it.
+$script:HashMemo = @{}
+# 03.12: the state of client\system\Fire.dll by the length / time of Fire.dll, nosleep.dll there or not, the length / time of its backup -
+# Get-L2FireView parses the PE again only when one of them changes.
+$script:FireMemo = @{}
 # A step may replace this very file (step 23): the window then says so.
 $WizardFile = $MyInvocation.MyCommand.Path
 $WizardStamp = if ($WizardFile -and (Test-Path -LiteralPath $WizardFile)) { (Get-Item -LiteralPath $WizardFile).LastWriteTimeUtc } else { $null }
@@ -59,6 +66,10 @@ function Read-L2Text {
 
 # ---------------------------------------------------------------- the state of the PC and the steps (setup\00_wizard_steps.ps1)
 . (Join-Path $Setup '00_wizard_steps.ps1')
+# 03.12: the record of the last build of step 09 (Compare-L2BuildRecord - step 4 "Bot module").
+. (Join-Path $Setup '09_build_record.ps1')
+# 03.12: the PE functions of step 22 (Get-L2FireState, Test-L2GameRunning - step 6 "Client").
+. (Join-Path $Setup '22_client_fire_pe.ps1')
 
 # 02.12: a step of setup\ started from the window is still running - another action must wait for it (two steps at once could
 # build over an update, or update under a build). Opening a folder never waits; a server started from here (start_server.bat,
@@ -193,14 +204,23 @@ $form.Controls.AddRange(@($lblSub, $btnRefresh, $btnRu, $btnEn, $list, $lblTitle
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 2000
 
-function Show-L2Step {
-  param($index)
-  if (($index -lt 0) -or ($index -ge $script:StepList.Count)) { return }
-  $step = $script:StepList[$index]
-  $lblTitle.Text = "$($step.Title) - $(T "st_$($step.Status)")"
-  $txtInfo.Text = ($step.Lines -join "`r`n`r`n")
+# 03.12 (owner's finding: the Russian step 8 had no "Switch: Experimental (dev)" - the second row of buttons was cut off): the strip
+# of buttons is as high as its rows at the width it has now (after the buttons change and when the window is resized); the log title
+# and the log go below it, the log gets shorter.
+function Set-L2ButtonRows {
+  param()
+  $wanted = $panel.GetPreferredSize((New-Object System.Drawing.Size($panel.Width, 0)))
+  $panel.Height = [math]::Max(42, $wanted.Height)
+  $panel.PerformLayout()
+  $lblLog.Top = $panel.Bottom + 6
+  $txtLog.Top = $lblLog.Bottom + 2
+  $txtLog.Height = [math]::Max(30, $btnLog.Top - 8 - $txtLog.Top)
+}
+
+function Set-L2Buttons {
+  param($actions)
   $panel.Controls.Clear()
-  foreach ($act in $step.Actions) {
+  foreach ($act in $actions) {
     $button = New-Object System.Windows.Forms.Button
     $button.Text = $act.Label
     $button.AutoSize = $true
@@ -226,6 +246,49 @@ function Show-L2Step {
     })
     $panel.Controls.Add($button)
   }
+  Set-L2ButtonRows
+}
+
+# -SmokeTest: every button lies wholly inside the strip, the strip does not reach the log title, the log not the bottom row.
+function Get-L2HiddenButtons {
+  param()
+  $found = @()
+  $shownSize = "$($form.Width)x$($form.Height)"
+  foreach ($button in $panel.Controls) {
+    $inside = ($button.Left -ge 0) -and ($button.Top -ge 0) -and ($button.Right -le $panel.ClientSize.Width) -and ($button.Bottom -le $panel.ClientSize.Height)
+    if (-not $inside) { $found += "hidden button '$($button.Text)' ($script:Lang, $shownSize)" }
+  }
+  if (($panel.Bottom -gt $lblLog.Top) -or ($lblLog.Bottom -gt $txtLog.Top) -or ($txtLog.Bottom -gt $btnLog.Top)) { $found += "the buttons reach the log ($script:Lang, $shownSize)" }
+  return $found
+}
+
+# -SmokeTest: the longest sets of buttons whatever the PC has - step 8: the three "Switch" and the undo or the put-back of a stopped
+# run (never both - the longer label of the two in this language); step 7: every button of it; 03.12: step 6 - hosts and Fire.dll.
+function Get-L2WorstButtons {
+  param()
+  $updateSet = @()
+  foreach ($branchName in $UpdateBranches) { $updateSet += (New-L2Action (T 'a_upd_switch' "$(T "br_$branchName") ($branchName)") $Setup '' 'confirm' '') }
+  $undoLabel = T 'a_upd_undo'
+  $putBackLabel = T 'a_upd_pending'
+  if ($putBackLabel.Length -gt $undoLabel.Length) { $undoLabel = $putBackLabel }
+  $updateSet += (New-L2Action $undoLabel $Setup '' 'confirm' '')
+  $playSet = @((New-L2Action (T 'a_models') $Setup '' 'run'), (New-L2Action (T 'a_server') $Setup '' 'run'), (New-L2Action (T 'a_game') $Setup '' 'run'), (New-L2Action (T 'a_gm') $Setup '' 'run'))
+  foreach ($gbSize in 8, 12, 16) { $playSet += (New-L2Action (T 'a_mem' $gbSize) $Setup '' 'run') }
+  # 03.12: step 6 - hosts and the longer of the two Fire.dll buttons.
+  $fireLabel = T 'a_fire'
+  $fireUndoLabel = T 'a_fire_undo'
+  if ($fireUndoLabel.Length -gt $fireLabel.Length) { $fireLabel = $fireUndoLabel }
+  $clientSet = @((New-L2Action (T 'a_client') $Setup '' 'run'), (New-L2Action $fireLabel $Setup '' 'run'))
+  return @(@{ Name = 'update'; Acts = $updateSet }, @{ Name = 'play'; Acts = $playSet }, @{ Name = 'client'; Acts = $clientSet })
+}
+
+function Show-L2Step {
+  param($index)
+  if (($index -lt 0) -or ($index -ge $script:StepList.Count)) { return }
+  $step = $script:StepList[$index]
+  $lblTitle.Text = "$($step.Title) - $(T "st_$($step.Status)")"
+  $txtInfo.Text = ($step.Lines -join "`r`n`r`n")
+  Set-L2Buttons $step.Actions
   $view = Get-L2LogView $step.Log
   $script:LogFile = $view.File
   $txtLog.Text = (($view.Hints -join "`r`n") + "`r`n`r`n" + $view.Tail)
@@ -282,6 +345,8 @@ function Set-L2Language {
 }
 
 $list.Add_SelectedIndexChanged({ if ($list.SelectedIndices.Count -gt 0) { Show-L2Step $list.SelectedIndices[0] } })
+# The anchors have moved the controls already when Resize comes: the rows of the strip at its new width.
+$form.Add_Resize({ Set-L2ButtonRows })
 $btnRefresh.Add_Click({ $lblStatus.Text = ''; $script:RemoteAt = $null; Update-L2View })
 $btnRu.Add_Click({ Set-L2Language 'ru' })
 $btnEn.Add_Click({ Set-L2Language 'en' })
@@ -301,27 +366,49 @@ $timer.Add_Tick({
 })
 
 $failed = $null
+$smokeHidden = @()
+$smokeButtons = 0
 try {
+  # 03.12: the smoke test does not ask the main repository (git ls-remote) - the window is checked, not the network.
+  if ($SmokeTest) { $script:RemoteAt = Get-Date }
   Update-L2View
   if ($SmokeTest) {
     # Every step and both languages once - a mistake in a text key or a control shows up here, not at the user's first click.
+    # 03.12: at the first size of the window and at its smallest, every button of every step and the longest sets of buttons
+    # (Get-L2WorstButtons) must be wholly visible.
+    $firstSize = $form.Size
     foreach ($code in 'en', 'ru') {
       $script:Lang = $code
-      Update-L2View
-      for ($i = 0; $i -lt $script:StepList.Count; $i++) { $list.Items[$i].Selected = $true; Show-L2Step $i }
+      foreach ($formSize in $firstSize, $form.MinimumSize) {
+        $form.Size = $formSize
+        Update-L2View
+        for ($i = 0; $i -lt $script:StepList.Count; $i++) {
+          $list.Items[$i].Selected = $true; Show-L2Step $i
+          $smokeButtons += $panel.Controls.Count
+          $smokeHidden += @(Get-L2HiddenButtons)
+        }
+        foreach ($worst in (Get-L2WorstButtons)) {
+          Set-L2Buttons $worst.Acts
+          $smokeButtons += $panel.Controls.Count
+          $smokeHidden += @(Get-L2HiddenButtons)
+        }
+      }
     }
+    $form.Size = $firstSize
+    Update-L2View
     $closer = New-Object System.Windows.Forms.Timer
     $closer.Interval = 1500
     $closer.Add_Tick({ $closer.Stop(); $form.Close() })
     $closer.Start()
   }
-  [void]$form.ShowDialog()
+  if (-not ($SmokeTest -and ($smokeHidden.Count -gt 0))) { [void]$form.ShowDialog() }
 } catch { $failed = $_ }
 $timer.Dispose()
 $form.Dispose()
 if ($SmokeTest) {
   if ($failed) { "SMOKE TEST FAILED: $($failed.Exception.Message) at line $($failed.InvocationInfo.ScriptLineNumber)"; exit 1 }
-  "SMOKE TEST OK: $($script:StepList.Count) steps, languages ru + en"
+  if ($smokeHidden.Count -gt 0) { foreach ($hiddenLine in $smokeHidden) { "SMOKE TEST FAILED: $hiddenLine" }; exit 1 }
+  "SMOKE TEST OK: $($script:StepList.Count) steps, languages ru + en, $smokeButtons buttons checked at two sizes of the window"
 } elseif ($failed) {
   [void][System.Windows.Forms.MessageBox]::Show("$($failed.Exception.Message)`n`nline $($failed.InvocationInfo.ScriptLineNumber)", 'L2SinglePlayer')
 }

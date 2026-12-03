@@ -323,14 +323,18 @@
   `Start-Sleep` и `Add-Content` (действие по строке лога: `release`, `hold:`, `write:`, `die`), «как было» — хэш дерева. Нужен git. 02.12: ALL OK, 171.
   `tools\setup_test\UpdateWizardTest.ps1` — функции мастера `setup\00_wizard.ps1` + `00_wizard_steps.ps1` (до 02.12 — один `20_wizard.ps1`) разбором, копии
   `Invoke-L2Git` и функций замка, тексты ru = en, `.bat` блоком в скобках, ASCII шагов, совпадения имён через подключение точкой: ALL OK, 91.
+  03.12 (ADR-0016, ADR-0017): + запись сборки `setup\09_build_record.ps1` на временных проектах (случай ZIP: время старше, другое содержимое), шаги 4 / 6 / 7
+  на поддельных состояниях, состояние `Fire.dll` с мемо, запуск `00_wizard.ps1 -SmokeTest` (каждая кнопка видна на двух размерах окна; порча — полоса 42 px) — ALL OK, 162.
 - Проверка защиты настроек пользователя без игры (02.12, ADR-0011): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\RulesKeepTest.ps1` — функции
   `setup\10_rules_keep.ps1` на временных файлах и настоящий шаг 10 (с шагом 14) на временных проектах (образцы ini — ключи разбором AST шага): x5 оставлен, смена
   значения проектом, первый запуск без памяти (свидетель — копия ядра), `life.ini`, `SkillDurationList`, правки оверлея / kb — копия в `user_edits`, правка ивентов
-  оставлена, откат 14, `-ResetRules`, значения `life.ini` = `AiLife.DEFAULT_CONFIG`. Цепочка 09 → 10 — настоящий 09 с подменой Ant (готовый zip с фиктивными jar). 02.12: ALL OK, 136.
+  оставлена, откат 14, `-ResetRules`, значения `life.ini` = `AiLife.DEFAULT_CONFIG`. Цепочка 09 → 10 — настоящий 09 с подменой Ant (готовый zip с фиктивными jar). 02.12: ALL OK, 136. 03.12: + запись сборки
+  `server\setup_state\bots_built.txt` после удачного 09, нет её после неудачного, порядок «удалить — записать» разбором AST — ALL OK, 147.
 - Проверка шага 22 без игры (01.12): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\client_fire_test\ClientFireTest.ps1 [-FireDll <client>\system\Fire.dll]` —
-  функции PE из `setup\22_client_fire_dll.ps1` разбором (параметры через `param()`), отказы, сквозной прогон шага на временной копии клиента (`-ClientDir`, `-LogFile`),
-  загрузка `Fire.dll` в 32-битном PowerShell (`SysWOW64`, `LoadLibraryEx`: оригинал — 126, после шага — загружен). Настоящий клиент только читается; пропуск 32-битной
-  проверки — код 2. 01.12: ALL OK, 47.
+  функции PE разбором (параметры через `param()`; с 03.12 — из общего `setup\22_client_fire_pe.ps1`, его подключают шаг 22 и мастер), отказы, сквозной прогон шага на
+  временной копии клиента (`-ClientDir`, `-LogFile`), загрузка `Fire.dll` в 32-битном PowerShell (`SysWOW64`, `LoadLibraryEx`: оригинал — 126, после шага — загружен).
+  Настоящий клиент только читается; пропуск 32-битной проверки — код 2. 01.12: ALL OK, 47. 03.12 (ADR-0017): + `Get-L2FireState` во всех состояниях = `-Check` настоящего
+  шага, шаг без общего файла — ALL OK, 62.
 - Проверка ожидания окна NPC без игры (Core 01.12): харнесс `tools\signs_test\SignsWindowTest.java` (пакет модуля) — `AiSigns.windowStep` (клик → ожидание окна до 6 с →
   второй клик → отказ) и конструкторы `AiSigns.Stop`; без БД, KB и датапака. Запуск как у `ConflictTest`: `javac -d <out> -cp <классы модуля>;L2J_Mobius\build\bin
   tools\signs_test\SignsWindowTest.java`, `java -cp <out>;<то же> ...aibots.SignsWindowTest`. 01.12: ALL OK, 16. Окно NPC со скриптом first-talk приходит боту из другого
