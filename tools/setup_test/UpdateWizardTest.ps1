@@ -85,7 +85,8 @@ $FirePeScript = Join-Path $Setup '22_client_fire_pe.ps1'
 $TextFile = Join-Path $Setup '00_wizard_text.json'
 $Utf8 = New-Object Text.UTF8Encoding($false)
 foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2UpdateState', 'Read-L2UpdateBefore', 'Get-L2ShortSha', 'Test-L2LogEnd',
-  'Enter-L2StepLock', 'Test-L2StepLock', 'Get-L2HeldLocks', 'Test-L2ClickBlocked', 'Get-L2WizardName', 'New-L2Action', 'New-L2Step', 'Get-L2Steps', 'Test-L2PendingRestored', 'Get-L2NewerLog') {
+  'Enter-L2StepLock', 'Test-L2StepLock', 'Get-L2HeldLocks', 'Test-L2ClickBlocked', 'Get-L2WizardName', 'New-L2Action', 'New-L2Step', 'Get-L2Steps', 'Test-L2PendingRestored', 'Get-L2NewerLog',
+  'Get-L2StateWord', 'Get-L2StepHeading', 'Get-L2UpdStateText', 'Get-L2TitleTail') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
 }
 function Invoke-TestGit {
@@ -504,6 +505,95 @@ try {
   Set-Item function:Get-SpoiledGameSteps (New-SpoiledBlock $stepsText ($gameLine + "`r`n      else {") 'if ($false) { } else {')
   Check 'spoil caught: the a_fire button while the game runs' (@((Get-TestStep (Get-FireTestState $needFire $true $true) 'client' 'Get-SpoiledGameSteps').Actions | Where-Object { $_.Label -eq 'a_fire' }).Count -eq 1)
 
+  "== step 8: the branch in the list, the titles, the button of the current branch (03.12, the owner's quiz; made-up states)"
+  $UpdateBranches = @('main', 'stage', 'dev')
+  $tipHeads = @{ main = ('1' * 40); stage = ('2' * 40); dev = ('3' * 40) }
+  $shaNow = 'abc1234' + ('0' * 33)
+  function Get-UpdTestStep {
+    param($updState, [bool]$serverOn = $false)
+    $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+    $made.Git = $true
+    $made.ServerRunning = $serverOn
+    $made.Upd = $updState
+    return (Get-TestStep $made 'update')
+  }
+  function New-TestUpd { param([hashtable]$extra) $made = @{ Zip = $false; Broken = ''; Owner = $false; Sha = $shaNow; Branch = 'dev'; Heads = $tipHeads; Latest = $false; Newer = $false; Count = -1; NoUpdater = @(); Failed = '' }; foreach ($key in $extra.Keys) { $made[$key] = $extra[$key] }; return $made }
+  $stateCases = [ordered]@{
+    'up to date (Latest)' = @((New-TestUpd @{ Latest = $true }), 'upd_state|dev|upd_state_latest', 'done')
+    'newer by 3 (Newer, Count 3)' = @((New-TestUpd @{ Newer = $true; Count = 3 }), 'upd_state|dev|upd_state_newer_n|3', 'ready')
+    'newer, the count unknown' = @((New-TestUpd @{ Newer = $true; Count = -1 }), 'upd_state|dev|upd_state_newer', 'ready')
+    'the main repository did not answer (no Heads)' = @((New-TestUpd @{ Heads = $null }), 'dev', 'info')
+    'a ZIP install' = @((New-TestUpd @{ Zip = $true; Branch = ''; Sha = '' }), 'upd_state_zip', 'info')
+    'a working branch' = @((New-TestUpd @{ Branch = 'feature/launcher' }), 'feature/launcher', 'info')
+    'detached HEAD' = @((New-TestUpd @{ Branch = '' }), 'upd_state_detached|abc1234', 'info')
+  }
+  foreach ($caseName in $stateCases.Keys) {
+    $case = $stateCases[$caseName]
+    $step8 = Get-UpdTestStep $case[0]
+    Check "step 8, $caseName - the list shows '$($case[1])' (got '$(Get-L2StateWord $step8)'), the status stays $($case[2])" (($step8.StateText -ceq $case[1]) -and ((Get-L2StateWord $step8) -ceq $case[1]) -and ($step8.Status -eq $case[2]))
+  }
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true }) $true
+  Check "step 8, blocked (the server runs): the branch and the status word ('$($step8.StateText)')" (($step8.Status -eq 'blocked') -and ($step8.StateText -ceq 'upd_state|dev|st_blocked'))
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Broken = 'fatal: not a git repository'; Branch = ''; Sha = '' })
+  Check "step 8, a broken .git: no state text, the list shows the status word ($(Get-L2StateWord $step8))" ((-not $step8.StateText) -and ((Get-L2StateWord $step8) -eq 'st_blocked'))
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Owner = $true; Branch = ''; Sha = '' })
+  Check 'step 8, another owner of the folder: no state text' (-not $step8.StateText)
+  $noGit = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+  $step8 = Get-TestStep $noGit 'update'
+  Check 'step 8, no git: no state text, the status word' ((-not $step8.StateText) -and ((Get-L2StateWord $step8) -eq 'st_blocked'))
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true })
+  $labels = @($step8.Actions | ForEach-Object { $_.Label })
+  Check "step 8, on dev: the dev button is a_upd_update (run), main and stage a_upd_switch ($($labels -join '; '))" (($labels -contains 'a_upd_update|br_dev (dev)') -and ($labels -contains 'a_upd_switch|br_main (main)') -and ($labels -contains 'a_upd_switch|br_stage (stage)') -and (@($step8.Actions | Where-Object { $_.Label -eq 'a_upd_update|br_dev (dev)' })[0].Kind -eq 'run'))
+  Check "the title on the right: '<step> - upd_title_now <state text>' ($(Get-L2StepHeading $step8))" ((Get-L2StepHeading $step8) -ceq 's_update - upd_title_now|upd_state|dev|upd_state_latest')
+  Check 'the title on the right of a step without a state text: the status word' ((Get-L2StepHeading ([pscustomobject]@{ Title = 's_bots'; Status = 'ready'; StateText = '' })) -ceq 's_bots - st_ready')
+  $titleCases = [ordered]@{
+    'a branch of the main repository' = @((New-TestUpd @{ Latest = $true }), 'title_branch|dev|abc1234')
+    'a working branch' = @((New-TestUpd @{ Branch = 'feature/launcher' }), 'title_branch|feature/launcher|abc1234')
+    'a ZIP install' = @((New-TestUpd @{ Zip = $true; Branch = ''; Sha = '' }), 'title_zip')
+    'detached HEAD' = @((New-TestUpd @{ Branch = '' }), 'title_detached|abc1234')
+    'a broken .git' = @((New-TestUpd @{ Broken = 'fatal'; Branch = ''; Sha = '' }), '')
+    'another owner' = @((New-TestUpd @{ Owner = $true; Branch = ''; Sha = '' }), '')
+    'no git (no Upd)' = @($null, '')
+  }
+  foreach ($caseName in $titleCases.Keys) {
+    $tail = Get-L2TitleTail $titleCases[$caseName][0]
+    Check "the window title, $caseName : '$tail'" ($tail -ceq $titleCases[$caseName][1])
+  }
+  Check 'the window: the title adds the tail after a middle dot, the list and the -Check line use Get-L2StateWord, the right title Get-L2StepHeading' (($wizardText -match "\`$titleTail = Get-L2TitleTail \`$pcState\.Upd\r?\n  if \(\`$titleTail\) \{ \`$form\.Text = ""\`$\(T 'title'\) \`$\(\[char\]0x00B7\) \`$titleTail"" \}") -and ($wizardText.Contains('[void]$item.SubItems.Add((Get-L2StateWord $step))')) -and ($wizardText.Contains('"`n[$(Get-L2StateWord $step)] $($step.Title)"')) -and ($wizardText.Contains('$lblTitle.Text = (Get-L2StepHeading $step)')) -and (-not ($wizardText -match 'T "st_\$\(\$step\.Status\)"\)\] ')))
+  # Spoiled copy: the state text ignored - the list shows the status word again.
+  $wordText = (Get-FunctionAst $Steps 'Get-L2StateWord').Body.Extent.Text
+  $wordLine = 'if ($step.StateText) { return $step.StateText }'
+  Check 'spoil: the state-text line of Get-L2StateWord is there' $wordText.Contains($wordLine)
+  Set-Item function:Get-SpoiledStateWord (New-SpoiledBlock $wordText $wordLine '')
+  Check 'spoil caught: without the state text the list of step 8 shows the status word (st_done)' ((Get-SpoiledStateWord (Get-UpdTestStep (New-TestUpd @{ Latest = $true }))) -eq 'st_done')
+  # The guards of the freshness: only a branch of the main repository, only when the main repository answered.
+  $guardCases = [ordered]@{
+    'a working branch, Latest' = @((New-TestUpd @{ Branch = 'feature/x'; Latest = $true }), 'feature/x')
+    'a working branch, Newer by 3' = @((New-TestUpd @{ Branch = 'feature/x'; Newer = $true; Count = 3 }), 'feature/x')
+    'dev, no Heads, Latest' = @((New-TestUpd @{ Heads = $null; Latest = $true }), 'dev')
+  }
+  foreach ($caseName in $guardCases.Keys) {
+    $guardText = Get-L2UpdStateText $guardCases[$caseName][0] 'done'
+    Check "the state text, $caseName : only the label, no freshness ('$guardText')" ($guardText -ceq $guardCases[$caseName][1])
+  }
+  $updTextBody = (Get-FunctionAst $Steps 'Get-L2UpdStateText').Body.Extent.Text
+  $guardLine = 'if (($upd.Branch -cin $UpdateBranches) -and $upd.Heads) {'
+  Check 'spoil: the guard line of Get-L2UpdStateText is there' $updTextBody.Contains($guardLine)
+  Set-Item function:Get-SpoiledNoBranchGuard (New-SpoiledBlock $updTextBody $guardLine 'if ($upd.Heads) {')
+  Set-Item function:Get-SpoiledNoHeadsGuard (New-SpoiledBlock $updTextBody $guardLine 'if ($upd.Branch -cin $UpdateBranches) {')
+  $spoiledWork = Get-SpoiledNoBranchGuard $guardCases['a working branch, Latest'][0] 'done'
+  $spoiledWorkNewer = Get-SpoiledNoBranchGuard $guardCases['a working branch, Newer by 3'][0] 'done'
+  Check "spoil caught: without the -cin guard a working branch gets a freshness ('$spoiledWork', '$spoiledWorkNewer')" (($spoiledWork -ceq 'upd_state|feature/x|upd_state_latest') -and ($spoiledWorkNewer -ceq 'upd_state|feature/x|upd_state_newer_n|3'))
+  $spoiledNoHeads = Get-SpoiledNoHeadsGuard $guardCases['dev, no Heads, Latest'][0] 'done'
+  Check "spoil caught: without the Heads guard dev gets a freshness the main repository did not confirm ('$spoiledNoHeads')" ($spoiledNoHeads -ceq 'upd_state|dev|upd_state_latest')
+  # The title on the right of a blocked step or one to fix: the state text carries the status word - no "now".
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true }) $true
+  Check "the title on the right, step 8 blocked: '<step> - <state text>' without upd_title_now ($(Get-L2StepHeading $step8))" ((Get-L2StepHeading $step8) -ceq 's_update - upd_state|dev|st_blocked')
+  $fixStep = New-L2Step 'update' 'fix' @() @() '' (Get-L2UpdStateText (New-TestUpd @{ Latest = $true }) 'fix')
+  Check "the title on the right, step 8 to fix: without upd_title_now ($(Get-L2StepHeading $fixStep))" ((Get-L2StepHeading $fixStep) -ceq 's_update - upd_state|dev|st_fix')
+  $step8 = Get-UpdTestStep (New-TestUpd @{ Newer = $true; Count = 3 })
+  Check "the title on the right, step 8 ready: with upd_title_now ($(Get-L2StepHeading $step8))" ((Get-L2StepHeading $step8) -ceq 's_update - upd_title_now|upd_state|dev|upd_state_newer_n|3')
+
   "== names of variables: no two spellings of one name across the files dot-sourced together (section 9)"
   foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
@@ -587,6 +677,46 @@ try {
   $undoLabel = "$($texts.en.a_upd_undo)"
   if ("$($texts.en.a_upd_pending)".Length -gt $undoLabel.Length) { $undoLabel = "$($texts.en.a_upd_pending)" }
   Check "spoil caught: a fixed strip of 42 px - SMOKE TEST FAILED: hidden button '$undoLabel' (en, <size>) and ru lines, exit code 1" (($spoiledSmoke.Code -eq 1) -and ("$($spoiledSmoke.Out)" -match ("(?m)^SMOKE TEST FAILED: hidden button '" + [regex]::Escape($undoLabel) + "' \(en, \d+x\d+\)")) -and ("$($spoiledSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: hidden button '[^']+' \(ru, \d+x\d+\)") -and (-not ("$($spoiledSmoke.Out)" -match 'SMOKE TEST OK')))
+  # 03.12: the worst set of step 8 - Get-L2WorstButtons of the wizard with the real texts (T of the wizard, both languages): per branch
+  # "Update ... - current" (longer than "Switch" in ru and en), then the longer of the undo / the put-back.
+  Set-Item function:Get-L2WorstButtons (Get-Body $Wizard 'Get-L2WorstButtons')
+  $realT = Get-Body $Steps 'T'
+  foreach ($code in 'ru', 'en') {
+    $worstLabels = & {
+      New-Item -Path function:local:T -Value $realT | Out-Null
+      $AllText = $texts
+      $script:Lang = $code
+      $updateLabels = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'update' })[0].Acts | ForEach-Object { $_.Label })
+      $wantLabels = @()
+      foreach ($branchName in $UpdateBranches) { $wantLabels += (T 'a_upd_update' "$(T "br_$branchName") ($branchName)") }
+      $undoText = T 'a_upd_undo'
+      $pendingText = T 'a_upd_pending'
+      $wantLabels += $(if ($pendingText.Length -gt $undoText.Length) { $pendingText } else { $undoText })
+      @{ Got = $updateLabels; Want = $wantLabels }
+    }
+    Check "the worst set of step 8 ($code): '$($worstLabels.Got -join "' | '")'" ((($worstLabels.Got -join '|') -ceq ($worstLabels.Want -join '|')) -and ($worstLabels.Got.Count -eq 4))
+  }
+  # Spoiled copy: the old columns 170 / 168 - "stage . Needs you" in Russian does not fit, the smoke test must say so.
+  $columnLines = "[void]`$list.Columns.Add('', 140)`r`n[void]`$list.Columns.Add('', 198)"
+  Check 'spoil: the column widths 140 / 198 are there' $wizardBody.Contains($columnLines)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody.Replace($columnLines, "[void]`$list.Columns.Add('', 170)`r`n[void]`$list.Columns.Add('', 168)"), $Utf8)
+  $narrowSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Check 'spoil caught: the old state column (168 px) - SMOKE TEST FAILED: cut list text ... column 1 168 px; ru ..., exit code 1' (($narrowSmoke.Code -eq 1) -and ("$($narrowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut list text '.+' \(\d+ px, column 1 168 px; ru, \d+x\d+\)") -and (-not ("$($narrowSmoke.Out)" -match 'SMOKE TEST OK')))
+  # Spoiled copy: the old smallest window 860 x 560 - the worst set of step 8 in Russian (4 rows) reaches the log.
+  $minLine = '$form.MinimumSize = New-Object System.Drawing.Size(860, 600)'
+  Check 'spoil: the smallest window 860 x 600 is there' $wizardBody.Contains($minLine)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody.Replace($minLine, '$form.MinimumSize = New-Object System.Drawing.Size(860, 560)'), $Utf8)
+  $lowSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Check 'spoil caught: the smallest window 860 x 560 - SMOKE TEST FAILED: ... (ru, 860x560), exit code 1' (($lowSmoke.Code -eq 1) -and ("$($lowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: (the buttons reach the log|hidden button '[^']+') \(ru, 860x560\)") -and (-not ("$($lowSmoke.Out)" -match 'SMOKE TEST OK')))
+  # Spoiled copy: the title on the right always with "now" - a blocked "stage . Needs you" in Russian is cut at the smallest window.
+  $stepsBody = [IO.File]::ReadAllText($Steps)
+  $headLine = "  if (`$step.StateText -and (`$step.Status -in 'blocked', 'fix')) { return ""`$(`$step.Title) - `$(`$step.StateText)"" }`r`n"
+  Check 'spoil: the blocked / fix line of Get-L2StepHeading is there' $stepsBody.Contains($headLine)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody, $Utf8)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard_steps.ps1'), $stepsBody.Replace($headLine, ''), $Utf8)
+  $nowSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Copy-Item -LiteralPath $Steps -Destination $smokeSetup -Force
+  Check 'spoil caught: the title on the right always with upd_title_now - SMOKE TEST FAILED: cut title ... (ru, 860x600), exit code 1' (($nowSmoke.Code -eq 1) -and ("$($nowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut title '.+' \(\d+ px, the title \d+ px; ru, 860x600\)") -and (-not ("$($nowSmoke.Out)" -match 'SMOKE TEST OK')))
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue
 }

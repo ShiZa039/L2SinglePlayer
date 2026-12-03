@@ -6,6 +6,7 @@
 #  Get-L2State          read-only checks: files of the project, MariaDB (step 19), hosts, the URL port, java, the chat model, git,
 #                       the project against the record of the last build (Compare-L2BuildRecord, setup\09_build_record.ps1, 03.12)
 #  Get-L2Steps          the eight steps: state, lines, buttons
+#  Get-L2StateWord / Get-L2StepHeading / Get-L2UpdStateText / Get-L2TitleTail   03.12: the branch in the list, the titles, -Check
 #  Get-L2FireView / Get-L2NewerLog   03.12: Fire.dll of the client for step 6 (memo), the newer of two logs
 #  Get-L2LogView        the end of a step's log and its hints in plain words
 #  Enter-L2StepLock / Test-L2StepLock / Get-L2HeldLocks   the locks of steps 23 and 09 (copies of setup\23_update.ps1)
@@ -335,9 +336,59 @@ function New-L2Action {
   param($label, $file, $arguments, $kind, $question)
   return @{ Label = $label; File = $file; Args = $arguments; Kind = $kind; Question = $question }
 }
+# 03.12: $stateText (optional) - what the list, -Check and the title on the right show instead of the status word (step 8: the branch).
 function New-L2Step {
-  param($id, $status, $lines, $actions, $logName)
-  return [pscustomobject]@{ Id = $id; Title = (T "s_$id"); Status = $status; Lines = @($lines); Actions = @($actions); Log = $logName }
+  param($id, $status, $lines, $actions, $logName, $stateText = '')
+  return [pscustomobject]@{ Id = $id; Title = (T "s_$id"); Status = $status; Lines = @($lines); Actions = @($actions); Log = $logName; StateText = "$stateText" }
+}
+
+# The state column of the list and of -Check: the state text of the step, else the status word.
+function Get-L2StateWord {
+  param($step)
+  if ($step.StateText) { return $step.StateText }
+  return (T "st_$($step.Status)")
+}
+
+# The title on the right: "<step> - now <state text>" (step 8), else "<step> - <status word>". A blocked step or one to fix: its
+# state text carries the status word already - no "now" (the heading fits the smallest window, 03.12).
+function Get-L2StepHeading {
+  param($step)
+  if ($step.StateText -and ($step.Status -in 'blocked', 'fix')) { return "$($step.Title) - $($step.StateText)" }
+  if ($step.StateText) { return "$($step.Title) - $(T 'upd_title_now' $step.StateText)" }
+  return "$($step.Title) - $(T "st_$($step.Status)")"
+}
+
+# 03.12 (owner's quiz): the short state of step 8 - the branch code / name and how fresh it is: "dev . up to date", "dev . newer: 3",
+# "dev . newer out", "dev" (the main repository did not answer), "from ZIP", "feature/x", "commit abc1234"; a blocked / fix step adds
+# its status word instead of the freshness. '' - nothing known about the branch (no git, a broken .git, another owner): the status word.
+function Get-L2UpdStateText {
+  param($upd, $status)
+  if ((-not $upd) -or $upd.Broken -or $upd.Owner) { return '' }
+  $fresh = ''
+  if ($upd.Zip) { $label = T 'upd_state_zip' }
+  elseif ($upd.Branch) {
+    $label = $upd.Branch
+    if (($upd.Branch -cin $UpdateBranches) -and $upd.Heads) {
+      if ($upd.Latest) { $fresh = T 'upd_state_latest' }
+      elseif ($upd.Newer -and ($upd.Count -gt 0)) { $fresh = T 'upd_state_newer_n' $upd.Count }
+      elseif ($upd.Newer) { $fresh = T 'upd_state_newer' }
+    }
+  }
+  elseif ($upd.Sha) { $label = T 'upd_state_detached' (Get-L2ShortSha $upd.Sha) }
+  else { return '' }
+  if ($status -in 'blocked', 'fix') { $fresh = T "st_$status" }
+  if ($fresh) { return (T 'upd_state' $label $fresh) }
+  return $label
+}
+
+# 03.12: what the window title adds - "branch dev . 132a23f", "install from a ZIP", "commit abc1234"; '' - no git or nothing known.
+function Get-L2TitleTail {
+  param($upd)
+  if ((-not $upd) -or $upd.Broken -or $upd.Owner) { return '' }
+  if ($upd.Zip) { return (T 'title_zip') }
+  if ($upd.Branch -and $upd.Sha) { return (T 'title_branch' $upd.Branch (Get-L2ShortSha $upd.Sha)) }
+  if ($upd.Sha) { return (T 'title_detached' (Get-L2ShortSha $upd.Sha)) }
+  return ''
 }
 
 function Get-L2Steps {
@@ -550,7 +601,7 @@ function Get-L2Steps {
       }
     }
   }
-  $steps += (New-L2Step 'update' $status $lines $acts '23_update.log')
+  $steps += (New-L2Step 'update' $status $lines $acts '23_update.log' (Get-L2UpdStateText $st.Upd $status))
   return $steps
 }
 
