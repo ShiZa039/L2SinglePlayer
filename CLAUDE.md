@@ -72,6 +72,9 @@
    `CursedWeapon` — геттеры, `World`, `Item`, `Player#doPickupItem`); `AiFeud.java` (бой за место раундами: начало по смерти в поле, раунды, ничья, конец, кто уходит) и
    `AiFeudMuster.java` (павший собирает пати и сокланов, бафы, путь назад) — логика, ядро не вызывают: геттеры, `World.getPlayer`, методы ботов (`AiClanDuty.travel`,
    `AiBuffs.shopForFight`, `AiRival.fightWhenFree`, `AiConflict.giveWay / truce`). ARCHITECTURE 18zz.
+   Core 04.12b: крючки H16 (`CursedWeapon#activate`: вспышка левел-апа `SocialAction.LEVEL_UP` вместо 17 — эффект подъёма меча ронял клиент без него) и H17
+   (`AutoPlayTaskManager`, новая цель автоплея: `AiBotManager.autoPlayTarget` → `AiHunt.autoPlayTarget` — у бота сначала мобы, бьющие его, его пета и пати).
+   Выбор цели ботом — `AiHunt.pressing / pressTarget` (тело); выбор цели автоплея ядра без H17 не менять. ARCHITECTURE 7, 18zz «Core 04.12b».
    Core 30.11c: `AiNames.java` (имена ботов по народу и полу: слоги, срединный слог вместо цифр, пол вместе с именем) — данные и логика, ядро не вызывает; свободно ли имя,
    проверяет `AiBotManager.randomName(baseClassId)`. Харнесс `tools\names_test\NamesTest.java` (хватает классов модуля; 30.11: ALL OK, 77).
    Core 18.11: `AiDossier.java` (досье — прошлое бота из `kb\bio_library.json`, родня, память по кускам) ядро не вызывает — только данные персон;
@@ -315,6 +318,11 @@
   `AiChronicle.feud / FEUD_REFUSAL / FEUD_RULE`, `AiQuest.PROF_QUEST_BEFORE`, `AiHunt.PROF_LATE_LEVELS`, `AiBrain.professionFund`. 03.12: ALL OK, 20.
 - Проверка правил 04.12 без игры: харнесс `tools\feud_test\FeudTest.java` (пакет модуля) — раунды и конец вражды (`AiFeud`), сбор своих (`AiFeudMuster`), проклятое
   оружие (`AiCursed`), стража и сброс кармы (`AiKarma`), возврат и место смерти (`AiPkDrop`), бег и «добить или бежать» (`AiHunt`). Классы модуля и ядра в classpath. 04.12: ALL OK, 86.
+- Проверка «сначала бьющие» без игры (Core 04.12b): харнесс `tools\press_test\PressTest.java` (пакет модуля) — `AiHunt.choosePress` (лидер, одиночка, член пати, ряды),
+  `AiHunt.pressStuck`, числа квиза; запуск как у `FeudTest`. 04.12: ALL OK, 22. Крючки ядра проверять так: застейджить `L2J_Mobius\.git\objects\pack\*`, достать
+  исходник коммита a4c31517, наложить регэксп шага 09 (в Python `${1}` → `\g<1>`) и собрать файл вместе с модулем против GameServer.jar (71 → 65).
+- Клиент без игры (04.12b): `client\system\engine.dll` — экспорты (`pefile`) и код (`capstone`, x86-32) для разбора вылетов по «History» клиента; пакеты `*.u`
+  (`Lineage2Ver111`) — XOR 0xAC после 28 байт заголовка, имена классов видны строками.
 - Проверка правил PvP, красных и дропа с ПК без игры (Core 03.12): харнесс `tools\pvp_karma_test\PvpKarmaTest.java` (пакет модуля) — `AiCombat.losing / white`,
   `AiKarma.washLevel / washZone / spare`, `AiPkDrop.returns / expired`, числа квиза 03.12. Классы модуля и ядра в classpath (как `ConflictTest`). 03.12: ALL OK, 43.
 - Проверка правил конфликта без игры (Core 30.11): харнесс `tools\conflict_test\ConflictTest.java` (пакет модуля) — `AiConflict.Track` на своих часах (2 смерти за 30 мин,
