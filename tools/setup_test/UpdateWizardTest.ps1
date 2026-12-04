@@ -17,6 +17,11 @@
 #    with the count / not known, the memo); the switch button - forward, older, not known, with and without the copy of leaving the
 #    branch (kind and arguments); the return button only with a whole copy and a step that is not blocked / to fix / running; the
 #    arguments -RestoreWorld <copy> [-Ledger]; both windows built without showing them; the smoke test checks both windows at two sizes.
+#  - 04.12 (owner's quiz: close and open the wizard again): the print of the wizard's files (Get-L2WizardPrint) on a temporary copy -
+#    the same files, line ends only, each file changed / deleted / held; its list = the files 00_wizard.ps1 loads (parsed); taken once,
+#    before the loading and the first view; Test-L2WizardStale; Get-L2Steps of a stale window (no buttons, wizard_stale first); the
+#    smoke test shows the stale view in both languages at two sizes (the short status line fits its label); the click of a step
+#    button asks Test-L2WizardStale before it starts anything (parsed). Spoiled copies of each must fail.
 # The hints of the log view on the real logs of step 23: tools\setup_test\UpdateTest.ps1.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateWizardTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -95,7 +100,8 @@ foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2Updat
   'Get-L2StateWord', 'Get-L2StepHeading', 'Get-L2UpdStateText', 'Get-L2TitleTail', 'Get-L2CopyVersion', 'Get-L2CopyWhen', 'Get-L2CopyText', 'Get-L2SwitchAction',
   'New-L2RestoreAction', 'Get-L2CopyArg', 'Get-L2SwitchArgs', 'Get-L2RestoreArgs', 'New-L2Dialog', 'Add-L2DialogPart', 'New-L2WrapLabel', 'New-L2Choice', 'Get-L2PartHeight',
   'Set-L2DialogLayout', 'New-L2SwitchDialog', 'Read-L2SwitchDialog', 'New-L2RestoreDialog', 'Read-L2RestoreDialog', 'Add-L2TipFacts', 'Get-L2BranchAge', 'Test-L2CopyName',
-  'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs') {
+  'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs',
+  'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
 }
 function Invoke-TestGit {
@@ -246,7 +252,8 @@ try {
   Check 'the wizard name: 00_wizard.bat when setup\ has none' ((Get-L2WizardName $fakeSetup) -eq '00_wizard.bat')
   Write-TestFile $fakeSetup '00_wizard.bat' '@echo off'
   Check 'the wizard name: the .bat of the wizard that is there' ((Get-L2WizardName $fakeSetup) -eq '00_wizard.bat')
-  Check 'the window names the moved wizard (wizard_moved) when its own file is gone' ($wizardText -match "\(-not \(Test-Path -LiteralPath \`$WizardFile\)\)\) \{ \`$lblStatus\.Text = \(T 'wizard_moved' \(Get-L2WizardName \`$Setup\)\) \}")
+  # 04.12 (owner's quiz): wizard_stale names the wizard there now - also the case of a moved wizard (its own file gone: another print).
+  Check 'after a run the status line says the short wizard_stale_status (Get-L2StaleStatus) when the files of the window changed' ($wizardText -match "if \(\`$script:WizardStale\) \{ \`$lblStatus\.Text = \(Get-L2StaleStatus\) \}")
 
   "== step 8 of the wizard with a stopped run (Get-L2Steps on a made-up state; T answers with the key)"
   function T { param($key) return $key }
@@ -425,6 +432,336 @@ try {
   Check 'spoil: the line of "done" of step 4 is there' $stepsText.Contains($doneLine)
   Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $doneLine 'elseif ($st.BotsLogOk -and $st.Kb)')
   Check 'spoil caught: step 4 done without looking at the record - files changed show as done' ((Get-TestStep $changedState 'bots' 'Get-SpoiledSteps').Status -eq 'done')
+
+  "== 04.12 (owner's quiz): the files of the wizard changed on disk - no buttons, close and open the wizard again"
+  # The files the wizard loads at its start, by parsing 00_wizard.ps1: dot-sourced or read whole (ReadAll*) with Join-Path $Setup
+  # '<name>' outside the functions, and the wizard itself - a new file of the wizard must not drop out of the print silently.
+  function Get-WizardLoads {
+    param($wizardSource)
+    $tree = [System.Management.Automation.Language.Parser]::ParseInput($wizardSource, [ref]$null, [ref]$null)
+    $loads = @('00_wizard.ps1')
+    foreach ($joinCall in $tree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Join-Path') }, $true)) {
+      $parts = $joinCall.CommandElements
+      if (($parts.Count -ne 3) -or ($parts[1].Extent.Text -ne '$Setup') -or (-not ($parts[2] -is [System.Management.Automation.Language.StringConstantExpressionAst]))) { continue }
+      $loaded = $false
+      $up = $joinCall.Parent
+      while ($up) {
+        if ($up -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $loaded = $false; break }
+        if (($up -is [System.Management.Automation.Language.CommandAst]) -and ($up.InvocationOperator -eq 'Dot')) { $loaded = $true }
+        if (($up -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) -and ("$($up.Member.Extent.Text)" -match '^ReadAll')) { $loaded = $true }
+        $up = $up.Parent
+      }
+      if ($loaded) { $loads += $parts[2].Value }
+    }
+    return @($loads | Sort-Object -Unique)
+  }
+  function Get-PrintNames { param($print) return @(("$print" -split ';') | ForEach-Object { ($_ -split '=', 2)[0] } | Sort-Object -Unique) }
+  # The print is taken at the top level of 00_wizard.ps1 before the first dot-sourced file and before the first Update-L2View; once
+  # more only by a top-level if on an unreadable file, after the last dot-sourced file and before the first view; no other assignment
+  # of $script:WizardPrint in the wizard's files (a print taken again at a refresh never sees a change).
+  function Test-PrintOnce {
+    param($wizardSource, [string[]]$otherSources)
+    $tree = [System.Management.Automation.Language.Parser]::ParseInput($wizardSource, [ref]$null, [ref]$null)
+    $assigns = @($tree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$script:WizardPrint') }, $true))
+    $elsewhere = @($otherSources | Where-Object { $_ -match '\$script:WizardPrint\s*=[^=]' })
+    if (($assigns.Count -ne 2) -or ($elsewhere.Count -gt 0)) { return $false }
+    $top = @($tree.EndBlock.Statements)
+    $assign = $assigns[0]
+    $again = $assigns[1]
+    if (-not ($top | Where-Object { [object]::ReferenceEquals($_, $assign) })) { return $false }
+    if (($assign.Right.Extent.Text -notmatch 'Get-L2WizardPrint \$Setup') -or ($again.Right.Extent.Text -ne 'Get-L2WizardPrint $Setup')) { return $false }
+    $retake = $again.Parent.Parent
+    if ((-not ($retake -is [System.Management.Automation.Language.IfStatementAst])) -or (-not ($top | Where-Object { [object]::ReferenceEquals($_, $retake) }))) { return $false }
+    if (($retake.Clauses.Count -ne 1) -or $retake.ElseClause -or (@($retake.Clauses[0].Item2.Statements).Count -ne 1)) { return $false }
+    # The condition on made-up prints: true only with an unreadable file.
+    $condition = [scriptblock]::Create($retake.Clauses[0].Item1.Extent.Text)
+    $keepPrint = $script:WizardPrint
+    $answers = foreach ($sample in 'a.ps1=none;b.ps1=unreadable', 'a.ps1=unreadable;b.ps1=AB12', 'a.ps1=AB12;b.ps1=none', 'a.ps1=AB12;b.ps1=CD34') { $script:WizardPrint = $sample; [bool](& $condition) }
+    $script:WizardPrint = $keepPrint
+    if ((@($answers) -join ',') -ne 'True,True,False,False') { return $false }
+    $dotted = @($top | Where-Object { ($_ -is [System.Management.Automation.Language.PipelineAst]) -and ($_.PipelineElements[0] -is [System.Management.Automation.Language.CommandAst]) -and ($_.PipelineElements[0].InvocationOperator -eq 'Dot') } | ForEach-Object { $_.Extent.StartOffset })
+    $viewed = @($tree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Update-L2View') }, $true) | ForEach-Object { $_.Extent.StartOffset })
+    if (($dotted.Count -eq 0) -or ($viewed.Count -eq 0)) { return $false }
+    $firstDot = ($dotted | Measure-Object -Minimum).Minimum
+    $lastDot = ($dotted | Measure-Object -Maximum).Maximum
+    $viewAt = ($viewed | Measure-Object -Minimum).Minimum
+    return (($assign.Extent.StartOffset -lt $firstDot) -and ($assign.Extent.StartOffset -lt $viewAt) -and ($retake.Extent.StartOffset -gt $lastDot) -and ($retake.Extent.StartOffset -lt $viewAt))
+  }
+  function Set-TestLineEnds {
+    param($file, [bool]$crlf)
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $flatText = $latin1.GetString([IO.File]::ReadAllBytes($file)).Replace("`r`n", "`n")
+    if ($crlf) { $flatText = $flatText.Replace("`n", "`r`n") }
+    [IO.File]::WriteAllBytes($file, $latin1.GetBytes($flatText))
+  }
+  $wizardSource = [IO.File]::ReadAllText($Wizard)
+  $realPrint = Get-L2WizardPrint $Setup
+  $printNames = Get-PrintNames $realPrint
+  $wizardLoads = Get-WizardLoads $wizardSource
+  Check "the print names exactly the files 00_wizard.ps1 loads at its start ($($wizardLoads -join ', '))" ((($printNames -join '|') -ceq ($wizardLoads -join '|')) -and ($wizardLoads.Count -ge 8))
+  $worldLoad = ". (Join-Path `$Setup '00_wizard_world.ps1')"
+  Check 'spoil: the line that dot-sources 00_wizard_world.ps1 is there' $wizardSource.Contains($worldLoad)
+  $moreLoads = Get-WizardLoads ($wizardSource.Replace($worldLoad, "$worldLoad`r`n. (Join-Path `$Setup '00_wizard_more.ps1')"))
+  Check 'spoil caught: a new file dot-sourced by the wizard and not in the print - the lists differ' ((($printNames -join '|') -cne ($moreLoads -join '|')) -and ($moreLoads -contains '00_wizard_more.ps1'))
+  $printBody = (Get-FunctionAst $Wizard 'Get-L2WizardPrint').Body.Extent.Text
+  $listTail = "'00_wizard_world.ps1', '00_wizard.ps1')"
+  Check 'spoil: the end of the list of the print is there' $printBody.Contains($listTail)
+  Set-Item function:Get-SpoiledPrint (New-SpoiledBlock $printBody $listTail "'00_wizard.ps1')")
+  Check 'spoil caught: a print without 00_wizard_world.ps1 - the lists differ' (((Get-PrintNames (Get-SpoiledPrint $Setup)) -join '|') -cne ($wizardLoads -join '|'))
+  # 04.12 (review): no load the list above cannot see - the files of the print other than 00_wizard.ps1 load no other file (no
+  # dot-source, no & of a .ps1, no Import-Module, no ReadAll* / Get-Content of $Setup / $PSScriptRoot / a .ps1 or .json, no "$Setup\x.ps1"),
+  # and 00_wizard.ps1 outside its functions loads only with . (Join-Path $Setup '<name>') / [IO.File]::ReadAll*((Join-Path $Setup '<name>')).
+  function Find-HiddenLoads {
+    param($sourceText, [bool]$isWizard)
+    $tree = [System.Management.Automation.Language.Parser]::ParseInput($sourceText, [ref]$null, [ref]$null)
+    $found = @()
+    $joinForm = '^\(Join-Path \$Setup ''[^'']+''\)$'
+    foreach ($node in $tree.FindAll({ param($any) $true }, $true)) {
+      $owner = $node.Parent
+      while ($owner -and (-not ($owner -is [System.Management.Automation.Language.FunctionDefinitionAst]))) { $owner = $owner.Parent }
+      if ($isWizard -and $owner) { continue }
+      $where = "line $($node.Extent.StartLineNumber)"
+      if ($node -is [System.Management.Automation.Language.CommandAst]) {
+        $head = "$($node.CommandElements[0].Extent.Text)"
+        if ($node.InvocationOperator -eq 'Dot') {
+          if ((-not $isWizard) -or ($head -notmatch $joinForm)) { $found += "dot-source $head ($where)" }
+        }
+        elseif (($node.InvocationOperator -eq 'Ampersand') -and ($head -match '\.ps1|\$PSScriptRoot|\$Setup\b')) { $found += "& $head ($where)" }
+        elseif ($node.GetCommandName() -eq 'Import-Module') { $found += "Import-Module ($where)" }
+        elseif (($node.GetCommandName() -eq 'Get-Content') -and ($node.Extent.Text -match '\.ps1|\.json|\$PSScriptRoot|\$Setup\b')) { $found += "Get-Content ($where)" }
+      }
+      elseif (($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) -and ("$($node.Member.Extent.Text)" -match '^ReadAll')) {
+        $what = (@($node.Arguments) | Select-Object -First 1 | ForEach-Object { $_.Extent.Text })
+        if ("$what" -match '\.ps1|\.json|\$PSScriptRoot|\$Setup\b') {
+          if ((-not $isWizard) -or ("$what" -notmatch $joinForm)) { $found += "ReadAll $what ($where)" }
+        }
+      }
+      elseif (($node -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and ($node.Value -match '\$(\{)?(Setup|PSScriptRoot)\b') -and ($node.Value -match '\.(ps1|json)')) { $found += "path string $($node.Extent.Text) ($where)" }
+      elseif ($isWizard -and ($node -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($node.VariablePath.UserPath -eq 'PSScriptRoot') -and ($node.Parent.Extent.Text -ne '$Setup = $PSScriptRoot') -and ($node.Parent.Parent.Extent.Text -ne '$Setup = $PSScriptRoot')) { $found += "`$PSScriptRoot ($where)" }
+    }
+    return @($found)
+  }
+  $hidden = @()
+  foreach ($name in $printNames) {
+    if ($name -notmatch '\.ps1$') { continue }
+    $hidden += @(Find-HiddenLoads ([IO.File]::ReadAllText((Join-Path $Setup $name))) ($name -eq '00_wizard.ps1') | ForEach-Object { "${name}: $_" })
+  }
+  Check "the files of the print load no other file; 00_wizard.ps1 outside functions only by . / ReadAll* (Join-Path `$Setup '<name>')$(if ($hidden) { ': ' + ($hidden -join '; ') })" ($hidden.Count -eq 0)
+  $worldUiText = [IO.File]::ReadAllText($WorldUi)
+  $nestedWorld = $worldUiText + "`r`n. (Join-Path `$PSScriptRoot '00_wizard_more.ps1')`r`n"
+  Check 'spoil caught: a copy of 00_wizard_world.ps1 that dot-sources another file' (@(Find-HiddenLoads $nestedWorld $false).Count -gt 0)
+  $nestedSteps = (([IO.File]::ReadAllText($Steps)) -replace '\r?\n', "`r`n").Replace("function T {`r`n  param(`$key)`r`n", "function T {`r`n  param(`$key)`r`n  . `"`$Setup\00_wizard_more.ps1`"`r`n")
+  Check 'spoil caught: a copy of 00_wizard_steps.ps1 that dot-sources "$Setup\x.ps1" inside a function' ((@(Find-HiddenLoads $nestedSteps $false).Count -gt 0) -and ($nestedSteps.Contains('00_wizard_more.ps1')))
+  $otherWizard = $wizardSource.Replace($worldLoad, "$worldLoad`r`n. `"`$Setup\00_wizard_more.ps1`"")
+  Check 'spoil caught: 00_wizard.ps1 that dot-sources "$Setup\x.ps1" (a form the list above does not see)' ((@(Find-HiddenLoads $otherWizard $true).Count -gt 0) -and ((Get-WizardLoads $otherWizard) -join '|') -ceq ($wizardLoads -join '|'))
+  $rootWizard = $wizardSource.Replace($worldLoad, "$worldLoad`r`n`$moreText = [IO.File]::ReadAllText((Join-Path `$PSScriptRoot 'more.json'))")
+  Check 'spoil caught: 00_wizard.ps1 that reads a file by $PSScriptRoot' (@(Find-HiddenLoads $rootWizard $true).Count -gt 0)
+  $printDir = Join-Path $Work 'printsetup'
+  New-Item -ItemType Directory -Force -Path $printDir | Out-Null
+  foreach ($name in $printNames) { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $printDir }
+  $startPrint = Get-L2WizardPrint $printDir
+  Check "the print of the same files is equal (setup\ twice, its copy); every file read ($($printNames.Count))" (($startPrint -ceq $realPrint) -and ((Get-L2WizardPrint $Setup) -ceq $realPrint) -and (-not ($realPrint -match '=(none|unreadable)(;|$)')))
+  # The line ends only (ADR-0020 / ADR-0024: a ZIP install becoming a git copy): LF everywhere, then CRLF everywhere - no change.
+  foreach ($name in $printNames) { Set-TestLineEnds (Join-Path $printDir $name) $false }
+  $lfPrint = Get-L2WizardPrint $printDir
+  $lfBytes = @($printNames | Where-Object { [IO.File]::ReadAllBytes((Join-Path $printDir $_)) -contains 13 }).Count
+  Set-Item function:Get-SpoiledPrint (New-SpoiledBlock $printBody '.Replace("`r`n", "`n")' '')
+  $lfSpoiled = Get-SpoiledPrint $printDir
+  foreach ($name in $printNames) { Set-TestLineEnds (Join-Path $printDir $name) $true }
+  $crlfPrint = Get-L2WizardPrint $printDir
+  Check 'only the line ends changed (CRLF -> LF -> CRLF, every file): the print is equal' (($lfBytes -eq 0) -and ($lfPrint -ceq $startPrint) -and ($crlfPrint -ceq $startPrint))
+  Check 'spoil: the CRLF -> LF line of the print is there' $printBody.Contains('.Replace("`r`n", "`n")')
+  Check 'spoil caught: a print without CRLF -> LF - the files with LF give another print' ($lfSpoiled -cne (Get-SpoiledPrint $printDir))
+  # Every file of the list: one letter changed (the same length) - another print; put back - equal again.
+  $hashCall = "[BitConverter]::ToString(`$hasher.ComputeHash(`$flat)).Replace('-', '')"
+  Check 'spoil: the hash line of the print is there' $printBody.Contains($hashCall)
+  Set-Item function:Get-SpoiledPrint (New-SpoiledBlock $printBody $hashCall '"$($flat.Length)"')
+  $lengthOnly = @()
+  foreach ($name in $printNames) {
+    $partPath = Join-Path $printDir $name
+    $original = [IO.File]::ReadAllBytes($partPath)
+    $changed = [byte[]]$original.Clone()
+    $at = 0
+    while (($at -lt $changed.Length) -and (-not ((($changed[$at] -ge 65) -and ($changed[$at] -le 90)) -or (($changed[$at] -ge 97) -and ($changed[$at] -le 122))))) { $at++ }
+    $changed[$at] = $(if ($changed[$at] -eq 97) { 98 } else { 97 })
+    $spoiledBefore = Get-SpoiledPrint $printDir
+    [IO.File]::WriteAllBytes($partPath, $changed)
+    $changedPrint = Get-L2WizardPrint $printDir
+    $lengthOnly += [bool]((Get-SpoiledPrint $printDir) -ceq $spoiledBefore)
+    [IO.File]::WriteAllBytes($partPath, $original)
+    Check "$name changed (one letter, the same length): the print differs; put back: equal" (($changedPrint -cne $startPrint) -and ((Get-L2WizardPrint $printDir) -ceq $startPrint))
+  }
+  Check "spoil caught: a print of the lengths only misses a change of the same length ($(@($lengthOnly | Where-Object { $_ }).Count) of $($lengthOnly.Count) files)" ((@($lengthOnly | Where-Object { $_ }).Count -eq $lengthOnly.Count) -and ($lengthOnly.Count -gt 0))
+  # Every file of the list deleted: another print with its 'none'; an empty file is not a missing one.
+  $outside = Join-Path $Work 'printaside'
+  New-Item -ItemType Directory -Force -Path $outside | Out-Null
+  $goneOk = @()
+  foreach ($name in $printNames) {
+    Move-Item -LiteralPath (Join-Path $printDir $name) -Destination $outside
+    $gonePrint = Get-L2WizardPrint $printDir
+    Move-Item -LiteralPath (Join-Path $outside $name) -Destination $printDir
+    if (($gonePrint -cne $startPrint) -and ($gonePrint -match "(^|;)$([regex]::Escape($name))=none(;|$)")) { $goneOk += $name }
+  }
+  Check "a deleted file (each of $($printNames.Count)): the print differs, the file is 'none'; all back: equal" (($goneOk.Count -eq $printNames.Count) -and ((Get-L2WizardPrint $printDir) -ceq $startPrint))
+  $emptyName = '23_world.ps1'
+  $emptyPath = Join-Path $printDir $emptyName
+  $emptyKeep = [IO.File]::ReadAllBytes($emptyPath)
+  [IO.File]::WriteAllBytes($emptyPath, [byte[]]@())
+  $emptyPrint = Get-L2WizardPrint $printDir
+  Set-Item function:Get-SpoiledPrint (New-SpoiledBlock $printBody "`$mark = 'none'" "`$mark = 'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'")
+  $emptySpoiled = Get-SpoiledPrint $printDir
+  Move-Item -LiteralPath $emptyPath -Destination $outside
+  $missingPrint = Get-L2WizardPrint $printDir
+  $missingSpoiled = Get-SpoiledPrint $printDir
+  [IO.File]::WriteAllBytes($emptyPath, $emptyKeep)
+  Remove-Item -LiteralPath (Join-Path $outside $emptyName)
+  Check 'an empty file and a missing one give two prints' ($emptyPrint -cne $missingPrint)
+  Check "spoil caught: 'none' as the hash of an empty file - an empty and a missing file give one print" ($emptySpoiled -ceq $missingSpoiled)
+  # A file held by a program: shared writing - still read (the same print); held exclusively - 'unreadable', another print.
+  $heldPath = Join-Path $printDir '00_wizard_steps.ps1'
+  $sharedHold = New-Object IO.FileStream($heldPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
+  try { $sharedPrint = Get-L2WizardPrint $printDir } finally { $sharedHold.Dispose() }
+  $wholeHold = New-Object IO.FileStream($heldPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  try { $heldPrint = Get-L2WizardPrint $printDir } finally { $wholeHold.Dispose() }
+  Check "a file another program writes is read (the same print); one held exclusively - 'unreadable', another print" (($sharedPrint -ceq $startPrint) -and ($heldPrint -cne $startPrint) -and ($heldPrint -match '(^|;)00_wizard_steps\.ps1=unreadable(;|$)') -and ((Get-L2WizardPrint $printDir) -ceq $startPrint))
+  # Taken once, before the files are loaded and before the first view.
+  $stepsSource = [IO.File]::ReadAllText($Steps)
+  $worldUiSource = [IO.File]::ReadAllText($WorldUi)
+  Check '00_wizard.ps1 takes the print at the top level before the first dot-sourced file and the first Update-L2View, once more only on an unreadable file after the loading; no other file sets it' (Test-PrintOnce $wizardSource @($stepsSource, $worldUiSource))
+  $viewStart = '  $pcState = Get-L2State'
+  Check 'spoil: the first line of Update-L2View is there' $wizardSource.Contains($viewStart)
+  Check 'spoil caught: the print taken again at every Update-L2View' (-not (Test-PrintOnce $wizardSource.Replace($viewStart, "  `$script:WizardPrint = Get-L2WizardPrint `$Setup`r`n$viewStart") @($stepsSource, $worldUiSource)))
+  $printLine = ([regex]::Match($wizardSource, '(?m)^\$script:WizardPrint = [^\r\n]+')).Value
+  $firstView = '  if ($SmokeTest) { $script:RemoteAt = Get-Date }'
+  Check 'spoil: the line of the print and the first view are there' (($printLine -ne '') -and $wizardSource.Contains($firstView))
+  $lateSource = $wizardSource.Replace($printLine, '').Replace($firstView, "$firstView`r`n$printLine")
+  Check 'spoil caught: the print taken after the files are loaded, at the first view' (-not (Test-PrintOnce $lateSource @($stepsSource, $worldUiSource)))
+  Check 'spoil caught: the steps file sets the print too' (-not (Test-PrintOnce $wizardSource @(($stepsSource + "`r`n`$script:WizardPrint = ''"), $worldUiSource)))
+  # 04.12 (review): an unreadable file at the start - the print once more after the loading, only then.
+  $retakeLine = "if (`$script:WizardPrint -match '=unreadable(;|`$)') { `$script:WizardPrint = Get-L2WizardPrint `$Setup }"
+  Check 'spoil: the line that takes the print again on an unreadable file is there' $wizardSource.Contains($retakeLine)
+  Check 'spoil caught: no second print on an unreadable file (the window stale for good)' (-not (Test-PrintOnce $wizardSource.Replace($retakeLine, '') @($stepsSource, $worldUiSource)))
+  Check 'spoil caught: the print taken again always, not only on an unreadable file' (-not (Test-PrintOnce $wizardSource.Replace($retakeLine, '$script:WizardPrint = Get-L2WizardPrint $Setup') @($stepsSource, $worldUiSource)))
+  Check 'spoil caught: the second print on any print, not on an unreadable file' (-not (Test-PrintOnce $wizardSource.Replace($retakeLine, 'if ($script:WizardPrint) { $script:WizardPrint = Get-L2WizardPrint $Setup }') @($stepsSource, $worldUiSource)))
+  Check 'spoil caught: the second print before the files are loaded' (-not (Test-PrintOnce $wizardSource.Replace($retakeLine, '').Replace($printLine, "$printLine`r`n$retakeLine") @($stepsSource, $worldUiSource)))
+  Check 'Get-L2State says WizardStale by Test-L2WizardStale; Update-L2View keeps it for the status line' (($stepsSource -match '\$st\.WizardStale = \[bool\]\(Test-L2WizardStale\)') -and ($wizardSource -match '\$script:WizardStale = \[bool\]\$pcState\.WizardStale'))
+  # Test-L2WizardStale: no print (-Check, before the start) - not stale; the print of now - not stale; another - stale; the smoke test
+  # never compares, only its own flag.
+  $script:WizardPrint = ''
+  $noPrint = Test-L2WizardStale
+  $script:WizardPrint = $realPrint
+  $samePrint = Test-L2WizardStale
+  $script:WizardPrint = $startPrint.Replace('00_wizard.ps1=', '00_wizard.ps1=0')
+  $otherPrint = Test-L2WizardStale
+  $SmokeTest = $true
+  $script:ForceStale = $false
+  $smokeOther = Test-L2WizardStale
+  $script:ForceStale = $true
+  $smokeForced = Test-L2WizardStale
+  $staleBody = (Get-FunctionAst $Wizard 'Test-L2WizardStale').Body.Extent.Text
+  $smokeGuard = 'if ($SmokeTest) { return [bool]$script:ForceStale }'
+  Check 'spoil: the smoke line of Test-L2WizardStale is there' $staleBody.Contains($smokeGuard)
+  Set-Item function:Test-SpoiledStale (New-SpoiledBlock $staleBody $smokeGuard '')
+  $script:ForceStale = $false
+  $smokeSpoiled = Test-SpoiledStale
+  Remove-Variable -Name SmokeTest
+  $script:ForceStale = $false
+  $script:WizardPrint = $null
+  Check 'Test-L2WizardStale: no print - no; the print of now - no; another print - yes; -SmokeTest - only its flag' ((-not $noPrint) -and (-not $samePrint) -and $otherPrint -and (-not $smokeOther) -and $smokeForced)
+  Check 'spoil caught: the smoke test compares the files - a stale view in the smoke test without its flag' $smokeSpoiled
+  # The click of a step button (Set-L2Buttons): its first statement asks Test-L2WizardStale; when stale - the view again, the short
+  # status line, return; nothing in that branch starts anything, no else; Start-L2Action comes only after it.
+  function Test-ClickGuard {
+    param($wizardSource)
+    $tree = [System.Management.Automation.Language.Parser]::ParseInput($wizardSource, [ref]$null, [ref]$null)
+    $buttonsFn = @($tree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Set-L2Buttons') }, $true))
+    if ($buttonsFn.Count -ne 1) { return $false }
+    $clicks = @($buttonsFn[0].FindAll({ param($node) ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) -and ($node.Member.Extent.Text -eq 'Add_Click') }, $true))
+    if (($clicks.Count -ne 1) -or (@($clicks[0].Arguments).Count -ne 1) -or (-not ($clicks[0].Arguments[0] -is [System.Management.Automation.Language.ScriptBlockExpressionAst]))) { return $false }
+    $clickBlock = $clicks[0].Arguments[0].ScriptBlock
+    $first = @($clickBlock.EndBlock.Statements)[0]
+    if ((-not ($first -is [System.Management.Automation.Language.IfStatementAst])) -or ($first.Clauses.Count -ne 1) -or $first.ElseClause) { return $false }
+    if ($first.Clauses[0].Item1.Extent.Text -ne 'Test-L2WizardStale') { return $false }
+    $branch = @($first.Clauses[0].Item2.Statements)
+    if (($branch.Count -lt 3) -or (-not ($branch[$branch.Count - 1] -is [System.Management.Automation.Language.ReturnStatementAst])) -or $branch[$branch.Count - 1].Pipeline) { return $false }
+    if (-not ($branch | Where-Object { $_.Extent.Text -eq 'Update-L2View' })) { return $false }
+    if (-not ($branch | Where-Object { $_.Extent.Text -eq '$lblStatus.Text = (Get-L2StaleStatus)' })) { return $false }
+    $starts = { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -in 'Start-L2Action', 'Start-Process') }
+    if (@($first.Clauses[0].Item2.FindAll($starts, $true)).Count -gt 0) { return $false }
+    $later = @($clickBlock.FindAll($starts, $true) | Where-Object { $_.Extent.StartOffset -gt $first.Extent.EndOffset })
+    return ($later.Count -gt 0)
+  }
+  Check 'a click of a step button: Test-L2WizardStale first; stale - Update-L2View, the short status (Get-L2StaleStatus), return; Start-L2Action only after it' (Test-ClickGuard $wizardSource)
+  $guardLine = 'if (Test-L2WizardStale) { Update-L2View; $lblStatus.Text = (Get-L2StaleStatus); return }'
+  Check 'spoil: the guard line of the click is there' $wizardSource.Contains($guardLine)
+  Check 'spoil caught: the click without the guard' (-not (Test-ClickGuard $wizardSource.Replace($guardLine, '')))
+  Check 'spoil caught: the guard without return (the step would start anyway)' (-not (Test-ClickGuard $wizardSource.Replace($guardLine, 'if (Test-L2WizardStale) { Update-L2View; $lblStatus.Text = (Get-L2StaleStatus) }')))
+  Check 'spoil caught: the guard that starts the action itself' (-not (Test-ClickGuard $wizardSource.Replace($guardLine, 'if (Test-L2WizardStale) { Update-L2View; $lblStatus.Text = (Get-L2StaleStatus); [void](Start-L2Action $this.Tag); return }')))
+  Check "spoil caught: the guard with the long wizard_stale in the status line" (-not (Test-ClickGuard $wizardSource.Replace($guardLine, "if (Test-L2WizardStale) { Update-L2View; `$lblStatus.Text = (T 'wizard_stale' (Get-L2WizardName `$Setup)); return }")))
+  # 04.12 (review): Start-L2Action asks again right before the start - after every question (the Yes / No box, the windows of the
+  # bots' world), before the Start-Process of the step; stale - the view again, the short status line, nothing started.
+  function Test-StartGuard {
+    param($wizardSource)
+    $tree = [System.Management.Automation.Language.Parser]::ParseInput($wizardSource, [ref]$null, [ref]$null)
+    $startFn = @($tree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Start-L2Action') }, $true))
+    if ($startFn.Count -ne 1) { return $false }
+    $guards = @(@($startFn[0].Body.EndBlock.Statements) | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ($_.Clauses[0].Item1.Extent.Text -eq 'Test-L2WizardStale') })
+    if ($guards.Count -ne 1) { return $false }
+    $guard = $guards[0]
+    if (($guard.Clauses.Count -ne 1) -or $guard.ElseClause) { return $false }
+    $branch = @($guard.Clauses[0].Item2.Statements)
+    if (($branch.Count -lt 3) -or (-not ($branch[$branch.Count - 1] -is [System.Management.Automation.Language.ReturnStatementAst]))) { return $false }
+    $returned = $branch[$branch.Count - 1].Pipeline
+    if ($returned -and ($returned.Extent.Text -ne '$null')) { return $false }
+    if (-not ($branch | Where-Object { $_.Extent.Text -eq 'Update-L2View' })) { return $false }
+    if (-not ($branch | Where-Object { $_.Extent.Text -eq '$lblStatus.Text = (Get-L2StaleStatus)' })) { return $false }
+    $starts = { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -in 'Start-L2Action', 'Start-Process') }
+    if (@($guard.Clauses[0].Item2.FindAll($starts, $true)).Count -gt 0) { return $false }
+    $asks = @($startFn[0].FindAll({ param($node) (($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Show-L2WorldDialog')) -or (($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) -and ($node.Member.Extent.Text -eq 'Show')) }, $true))
+    if (($asks.Count -lt 3) -or ($asks | Where-Object { $_.Extent.StartOffset -gt $guard.Extent.StartOffset })) { return $false }
+    $lastStart = @($startFn[0].FindAll($starts, $true) | Sort-Object { $_.Extent.StartOffset } | Select-Object -Last 1)
+    return (($lastStart.Count -eq 1) -and ($lastStart[0].Extent.StartOffset -gt $guard.Extent.EndOffset))
+  }
+  Check 'Start-L2Action asks Test-L2WizardStale after every question and before the start: stale - Update-L2View, the short status, return $null' (Test-StartGuard $wizardSource)
+  $startGuardLine = '  if (Test-L2WizardStale) { Update-L2View; $lblStatus.Text = (Get-L2StaleStatus); return $null }'
+  $launchLine = '  $launch = @{'
+  Check 'spoil: the second guard line and the launch line of Start-L2Action are there' ($wizardSource.Contains($startGuardLine) -and $wizardSource.Contains($launchLine))
+  Check 'spoil caught: Start-L2Action without the second guard (an answer to the question starts the old step)' (-not (Test-StartGuard $wizardSource.Replace($startGuardLine, '')))
+  $earlyGuard = ($wizardSource -replace '\r?\n', "`r`n").Replace($startGuardLine, '').Replace("function Start-L2Action {`r`n  param(`$act)`r`n", "function Start-L2Action {`r`n  param(`$act)`r`n$startGuardLine`r`n")
+  Check 'spoil caught: the second guard before the questions, not after them' ((-not (Test-StartGuard $earlyGuard)) -and $earlyGuard.Contains("param(`$act)`r`n$startGuardLine"))
+  # Get-L2Steps on made-up states: steps 4, 7 and 8 with buttons; stale - no button anywhere, wizard_stale with the name first.
+  $staleState = Get-TestState @{ State = 'changed'; Changed = $five; Why = '' }
+  $staleState.Git = $true
+  $staleState.Upd = @{ Zip = $false; Broken = ''; Sha = $v2; Branch = 'main'; Heads = $heads; Latest = $true; Newer = $false; Count = 0; NoUpdater = @() }
+  $freshSteps = @(Get-L2Steps $staleState)
+  $staleState.WizardStale = $false
+  $falseSteps = @(Get-L2Steps $staleState)
+  $staleState.WizardStale = $true
+  $staleSteps = @(Get-L2Steps $staleState)
+  $staleWant = "wizard_stale|$(Get-L2WizardName $Setup)"
+  $freshActs = ($freshSteps | ForEach-Object { $_.Actions.Count } | Measure-Object -Sum).Sum
+  $falseActs = ($falseSteps | ForEach-Object { $_.Actions.Count } | Measure-Object -Sum).Sum
+  $withButtons = @($freshSteps | Where-Object { $_.Actions.Count -gt 0 } | ForEach-Object { $_.Id })
+  Check "WizardStale absent or false: the buttons as before ($freshActs in $($withButtons -join ', ')), no wizard_stale line" (($freshActs -gt 0) -and ($falseActs -eq $freshActs) -and ($withButtons -contains 'update') -and ($withButtons -contains 'bots') -and (-not ($falseSteps | Where-Object { @($_.Lines) -match '^wizard_stale' })))
+  function Test-StaleSteps {
+    param($fresh, $stale, $want)
+    if (($fresh.Count -eq 0) -or ($fresh.Count -ne $stale.Count)) { return $false }
+    for ($i = 0; $i -lt $fresh.Count; $i++) {
+      $was = $fresh[$i]; $now = $stale[$i]
+      if (($now.Actions.Count -ne 0) -or ($now.Status -ne $was.Status) -or ($now.Id -ne $was.Id) -or ("$($now.StateText)" -ne "$($was.StateText)")) { return $false }
+      if ((@($now.Lines)[0] -ne $want) -or (((@($now.Lines) | Select-Object -Skip 1) -join "`n") -cne (@($was.Lines) -join "`n"))) { return $false }
+    }
+    return $true
+  }
+  Check "WizardStale: none of the $($staleSteps.Count) steps has a button; the first line of each is $staleWant; the rest and the states as before" (Test-StaleSteps $freshSteps $staleSteps $staleWant)
+  $stepsBodyText = (Get-FunctionAst $Steps 'Get-L2Steps').Body.Extent.Text
+  $clearActs = '$step.Actions = @(); '
+  $staleFirst = '@($staleLine) + @($step.Lines)'
+  Check 'spoil: the lines of the stale view in Get-L2Steps are there' ($stepsBodyText.Contains($clearActs) -and $stepsBodyText.Contains($staleFirst))
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsBodyText $clearActs '')
+  Check 'spoil caught: the stale view keeps the buttons' (-not (Test-StaleSteps $freshSteps @(Get-SpoiledSteps $staleState) $staleWant))
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsBodyText $staleFirst '@($step.Lines) + @($staleLine)')
+  Check 'spoil caught: wizard_stale as the last line, not the first' (-not (Test-StaleSteps $freshSteps @(Get-SpoiledSteps $staleState) $staleWant))
 
   "== step 6 of the wizard and Fire.dll (03.12, the owner's quiz; Get-L2Steps on made-up states)"
   function Get-FireTestState {
@@ -972,8 +1309,42 @@ try {
   Check "every key the wizard asks for ($($asked.Count)) is in ru and en$(if ($missing) { ': missing ' + ($missing -join ', ') })" ($missing.Count -eq 0)
   Check '03.12: the keys of the build record are asked for (bots_norecord, bots_badrecord, bots_changed, play_stale), bots_stale is gone from ru and en' ((-not (@('bots_norecord', 'bots_badrecord', 'bots_changed', 'play_stale') | Where-Object { -not $asked.Contains($_) })) -and ($ruKeys -cnotcontains 'bots_stale') -and ($enKeys -cnotcontains 'bots_stale') -and (-not $asked.Contains('bots_stale')))
   Check '03.12: bots_badrecord takes the reason ({0}), bots_changed the count and the files ({0}, {1}) in both languages' ((@('ru', 'en') | Where-Object { ("$($texts.$_.bots_badrecord)" -match '\{0\}') -and ("$($texts.$_.bots_changed)" -match '\{0\}') -and ("$($texts.$_.bots_changed)" -match '\{1\}') }).Count -eq 2)
-  Check 'the new keys are asked for: wizard_moved, wait_lock_23 / 09, upd_broken, upd_pending, h_upd_held_undo, h_upd_putback' (-not (@('wizard_moved', 'wait_lock_23', 'wait_lock_09', 'upd_broken', 'upd_pending', 'q_upd_pending', 'a_upd_pending', 'upd_broken_pending', 'h_upd_cannot_move', 'h_upd_git_broken', 'h_upd_zip_nogit', 'h_upd_worktree', 'h_upd_link', 'h_upd_held_undo', 'h_upd_putback', 'h_upd_rollback_only', 'upd_running', 'upd_broken_pending_files', 'h_upd_tx_broken', 'upd_pending_git', 'h_upd_git_set') | Where-Object { -not $asked.Contains($_) }))
-  Check 'wizard_moved names setup\{0} in both languages' (("$($texts.ru.wizard_moved)" -match 'setup\\\{0\}') -and ("$($texts.en.wizard_moved)" -match 'setup\\\{0\}'))
+  Check 'the new keys are asked for: wizard_stale, wizard_stale_status, wait_lock_23 / 09, upd_broken, upd_pending, h_upd_held_undo, h_upd_putback' (-not (@('wizard_stale', 'wizard_stale_status', 'wait_lock_23', 'wait_lock_09', 'upd_broken', 'upd_pending', 'q_upd_pending', 'a_upd_pending', 'upd_broken_pending', 'h_upd_cannot_move', 'h_upd_git_broken', 'h_upd_zip_nogit', 'h_upd_worktree', 'h_upd_link', 'h_upd_held_undo', 'h_upd_putback', 'h_upd_rollback_only', 'upd_running', 'upd_broken_pending_files', 'h_upd_tx_broken', 'upd_pending_git', 'h_upd_git_set') | Where-Object { -not $asked.Contains($_) }))
+  # 04.12 (owner's quiz): wizard_stale names setup\{0} in both languages; wizard_updated and wizard_moved are gone - no file of setup\ asks for them.
+  function Test-StaleText { param($set) return ((@('ru', 'en') | Where-Object { "$($set.$_.wizard_stale)" -match 'setup\\\{0\}' }).Count -eq 2) }
+  Check 'wizard_stale names setup\{0} in both languages' (Test-StaleText $texts)
+  $rawTexts = [IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8)
+  $enStaleEnd = 'open the wizard again: setup\\{0}.'
+  Check 'spoil: the end of the English wizard_stale is there' $rawTexts.Contains($enStaleEnd)
+  Check 'spoil caught: the English wizard_stale without setup\{0}' (-not (Test-StaleText (ConvertFrom-Json $rawTexts.Replace($enStaleEnd, 'open the wizard again.'))))
+  # 04.12 (review): when the new wizard does not open (a run stopped with the files mixed) - the way out without the hidden buttons:
+  # setup\23_update_undo.bat (it is in setup\ and in main / stage / dev), named in both languages; the English says the step buttons.
+  function Test-StaleUndo { param($set) return (((@('ru', 'en') | Where-Object { "$($set.$_.wizard_stale)".Contains('setup\23_update_undo.bat') }).Count -eq 2) -and ("$($set.en.wizard_stale)".Contains('the step buttons are hidden'))) }
+  Check 'wizard_stale names setup\23_update_undo.bat in both languages (the file is there), the English - the step buttons are hidden' ((Test-StaleUndo $texts) -and (Test-Path -LiteralPath (Join-Path $Setup '23_update_undo.bat')))
+  $enUndoPart = 'If the wizard does not open, run setup\\23_update_undo.bat'
+  Check 'spoil: the undo sentence of the English wizard_stale is there' $rawTexts.Contains($enUndoPart)
+  Check 'spoil caught: the English wizard_stale without the undo' (-not (Test-StaleUndo (ConvertFrom-Json $rawTexts.Replace($enUndoPart, 'If the wizard does not open, ask for help'))))
+  # The status line of a stale window: Get-L2StaleStatus with the real T is wizard_stale_status of that language, one sentence without
+  # arguments (its width: the smoke test).
+  $statusTexts = foreach ($code in 'ru', 'en') {
+    & {
+      New-Item -Path function:local:T -Value (Get-Body $Steps 'T') | Out-Null
+      $AllText = $texts
+      $script:Lang = $code
+      [pscustomobject]@{ Code = $code; Got = (Get-L2StaleStatus); Want = "$($texts.$code.wizard_stale_status)" }
+    }
+  }
+  $statusGood = @($statusTexts | Where-Object { ($_.Want -ne '') -and ($_.Got -ceq $_.Want) -and (-not $_.Got.Contains('{')) -and ($_.Got.Length -lt "$($texts.($_.Code).wizard_stale)".Length) })
+  Check "Get-L2StaleStatus: wizard_stale_status in ru and en, no {0}, shorter than wizard_stale ($(($statusTexts | ForEach-Object { $_.Got.Length }) -join ' / ') letters)" ($statusGood.Count -eq 2)
+  function Find-OldWizardKeys {
+    param($dir)
+    return @(Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Extension -in '.bat', '.ps1', '.json' } | Where-Object { [IO.File]::ReadAllText($_.FullName) -match 'wizard_(updated|moved)' } | ForEach-Object { $_.Name })
+  }
+  $oldKeyFiles = Find-OldWizardKeys $Setup
+  Check "wizard_updated and wizard_moved: not in ru / en, no file of setup\ names them$(if ($oldKeyFiles) { ': ' + ($oldKeyFiles -join ', ') })" (($oldKeyFiles.Count -eq 0) -and (-not (@($ruKeys + $enKeys) | Where-Object { $_ -in 'wizard_updated', 'wizard_moved' })))
+  $oldKeyDir = Join-Path $Work 'oldkeys'
+  Write-TestFile $oldKeyDir 'x_wizard.ps1' "`$lblStatus.Text = (T 'wizard_updated')"
+  Check 'spoil caught: a setup file that still asks for wizard_updated is named' ((Find-OldWizardKeys $oldKeyDir) -contains 'x_wizard.ps1')
   $commitWord = [string][char]0x043A + [char]0x043E + [char]0x043C + [char]0x043C + [char]0x0438 + [char]0x0442
   $undoKeys = @('h_upd_held_undo', 'h_upd_local_undo', 'h_upd_09_undo', 'h_upd_rollback_only', 'h_upd_putback', 'q_upd_pending')
   $advises = @($undoKeys | Where-Object { ("$($texts.en.$_)" -match '(?i)commit') -or ("$($texts.ru.$_)" -match "(?i)commit|$commitWord") })
@@ -1019,7 +1390,7 @@ try {
   $smoke = Invoke-Smoke $Wizard
   $smokeLine = (("$($smoke.Out)" -split "`r?`n") | Where-Object { $_ -match '^SMOKE TEST' } | Select-Object -Last 1)
   "        $smokeLine"
-  Check 'the smoke test of the real wizard: SMOKE TEST OK (8 steps, ru + en, the buttons checked, 20 world windows: 5 x 2 sizes x 2 languages - 03.12: + the switch to dev with the warning), exit code 0' (($smoke.Code -eq 0) -and ($smokeLine -match '^SMOKE TEST OK: 8 steps, languages ru \+ en, [1-9]\d* buttons checked at two sizes of the window, 20 world windows \([1-9]\d* parts\)$'))
+  Check 'the smoke test of the real wizard: SMOKE TEST OK (8 steps, ru + en, the buttons checked, 20 world windows: 5 x 2 sizes x 2 languages - 03.12: + the switch to dev with the warning; 04.12: 32 stale steps = 8 x 2 sizes x 2 languages), exit code 0' (($smoke.Code -eq 0) -and ($smokeLine -match '^SMOKE TEST OK: 8 steps, languages ru \+ en, [1-9]\d* buttons checked at two sizes of the window, 20 world windows \([1-9]\d* parts\), 32 stale steps without buttons$'))
   Check 'the smoke test does not ask the main repository: RemoteAt is set before the first Update-L2View' ($wizardText -match "if \(\`$SmokeTest\) \{ \`$script:RemoteAt = Get-Date \}\r?\n  Update-L2View")
   # Spoiled copy: the strip of buttons keeps its old fixed height - the smoke test must name the cut buttons and exit 1.
   $smokeSetup = Join-Path $Work 'smoke\setup'
@@ -1124,6 +1495,28 @@ try {
   $nowSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
   Copy-Item -LiteralPath $Steps -Destination $smokeSetup -Force
   Check 'spoil caught: the title on the right always with upd_title_now - SMOKE TEST FAILED: cut title ... (ru, 860x600), exit code 1' (($nowSmoke.Code -eq 1) -and ("$($nowSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut title '.+' \(\d+ px, the title \d+ px; ru, 860x600\)") -and (-not ("$($nowSmoke.Out)" -match 'SMOKE TEST OK')))
+  # Spoiled copy (04.12, owner's quiz): the stale view keeps the buttons of the steps - the smoke test must name them in both languages.
+  $keepActs = '$step.Actions = @(); '
+  Check 'spoil: the line that hides the buttons of a stale view is there' $stepsBody.Contains($keepActs)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard_steps.ps1'), $stepsBody.Replace($keepActs, ''), $Utf8)
+  $staleSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Copy-Item -LiteralPath $Steps -Destination $smokeSetup -Force
+  Check 'spoil caught: a stale view with buttons - SMOKE TEST FAILED: a button in the stale view of ... (en and ru, two sizes), exit code 1' (($staleSmoke.Code -eq 1) -and ("$($staleSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: a button in the stale view of '.+' \(en, \d+x\d+\)") -and ("$($staleSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: a button in the stale view of '.+' \(ru, \d+x\d+\)") -and (-not ("$($staleSmoke.Out)" -match 'SMOKE TEST OK')))
+  # Spoiled copy (04.12): the whole wizard_stale in the status line - it does not fit the label in either language.
+  $shortStatus = "  return (T 'wizard_stale_status')"
+  Check 'spoil: the short status line of Get-L2StaleStatus is there' $wizardBody.Contains($shortStatus)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody.Replace($shortStatus, "  return (T 'wizard_stale' (Get-L2WizardName `$Setup))"), $Utf8)
+  $longSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard.ps1'), $wizardBody, $Utf8)
+  Check 'spoil caught: the long wizard_stale in the status line - SMOKE TEST FAILED: cut stale status ... (en and ru, 860x600), exit code 1' (($longSmoke.Code -eq 1) -and ("$($longSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut stale status '.+' \(\d+ px, the status line \d+ px; en, 860x600\)") -and ("$($longSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut stale status '.+' \(\d+ px, the status line \d+ px; ru, 860x600\)") -and (-not ("$($longSmoke.Out)" -match 'SMOKE TEST OK')))
+  # Spoiled copy (04.12, review): an English wizard_stale far longer than the text of the step - the smoke test must say it is cut.
+  $smokeTexts = [IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8)
+  $staleTail = 'open the wizard again: setup\\{0}.'
+  Check 'spoil: the end of the English wizard_stale is there (smoke)' $smokeTexts.Contains($staleTail)
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard_text.json'), $smokeTexts.Replace($staleTail, ((@($staleTail) * 120) -join ' ')), $Utf8)
+  $tallSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Copy-Item -LiteralPath $TextFile -Destination $smokeSetup -Force
+  Check 'spoil caught: wizard_stale longer than the text of the step - SMOKE TEST FAILED: cut stale line (... en, <size>), exit code 1' (($tallSmoke.Code -eq 1) -and ("$($tallSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut stale line \(\d+ px, the text of the step \d+ px; en, \d+x\d+\)") -and (-not ("$($tallSmoke.Out)" -match 'SMOKE TEST OK')))
   # Spoiled copy (03.12): the return window may shrink to 660 x 300 - its parts do not fit over the buttons at the smallest size.
   $worldUiBody = [IO.File]::ReadAllText($WorldUi)
   $restoreSizeLine = "New-L2Dialog (T 'b_restore') 720 500 660 480"

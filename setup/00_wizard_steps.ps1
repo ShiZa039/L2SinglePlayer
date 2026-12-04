@@ -1,7 +1,7 @@
 # The setup wizard, part 2 (ADR-0010 section 8, round 6): what is on the PC and the steps - dot-sourced by setup\00_wizard.ps1 (the
 # window and its buttons). Only functions here, no top-level code; they use the variables of the wizard: $Setup, $Root, $Logs,
 # $UpdateRepo, $UpdateBranches, $AllText, $script:Lang, $script:RemoteHeads / RemoteAt, $script:HashMemo, $script:FireMemo, and its
-# Read-L2Text.
+# Read-L2Text (04.12: and Test-L2WizardStale, Get-L2WizardName - the files of the window changed on disk).
 #  T                    a text of setup\00_wizard_text.json in the language of the window
 #  Get-L2State          read-only checks: files of the project, MariaDB (step 19), hosts, the URL port, java, the chat model, git,
 #                       the project against the record of the last build (Compare-L2BuildRecord, setup\09_build_record.ps1, 03.12)
@@ -327,6 +327,8 @@ function Get-L2State {
   $worldSeen = Get-L2WorldState $Root
   $st.WorldCopies = $worldSeen.Copies
   $st.LeaveCopies = $worldSeen.Leave
+  # 04.12 (owner's quiz): the files of this window changed on disk since its start (Test-L2WizardStale of setup\00_wizard.ps1).
+  $st.WizardStale = [bool](Test-L2WizardStale)
   return $st
 }
 
@@ -612,6 +614,12 @@ function Get-L2Steps {
     }
   }
   $steps += (New-L2Step 'update' $status $lines $acts '23_update.log' (Get-L2UpdStateText $st.Upd $status))
+  # 04.12 (owner's quiz): the files of this window changed on disk - its old code starts no step (step 23 of another version may not
+  # know the arguments of its buttons): no button anywhere, the first line names the wizard to open again; the states stay.
+  if ($st.WizardStale) {
+    $staleLine = T 'wizard_stale' (Get-L2WizardName $Setup)
+    foreach ($step in $steps) { $step.Actions = @(); $step.Lines = @($staleLine) + @($step.Lines) }
+  }
   return $steps
 }
 
