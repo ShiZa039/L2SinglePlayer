@@ -210,9 +210,9 @@ final class AiPull
 		final long now = System.currentTimeMillis();
 		if (st == null)
 		{
-			if (!fit(me) || !World.getVisibleObjectsInRange(me, Monster.class, 700, m -> AiBot.onMe(m, me)).isEmpty())
+			if (!fit(me) || bot.getHunt().pressed(me))
 			{
-				return false; // Tired, or a monster is on it already (the party's own fight logic).
+				return false; // Tired, or a monster is on it or a party mate already (the party's own fight logic; Core 04.12b).
 			}
 			final boolean careful = careful(me, sitters);
 			Monster best = null;

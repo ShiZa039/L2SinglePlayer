@@ -787,41 +787,301 @@ final class AiHunt
 	}
 
 	/**
-	 * R4-fix2: a monster that attacks the bot (or runs after it, within {@value #CHASE_RANGE}) is fought first (30.10: bots let a
-	 * monster hit them while the autoplay took another one, or walked off to a quest monster - then 2-3 monsters killed them;
-	 * on the road a monster that aggroed while the bot ran past was ignored and the bot collected a train). The attacker with the
-	 * least HP is taken.
-	 * @return {@code true} if the target was changed to an attacker
+	 * R4-fix2: a monster that attacks the bot (or runs after it) is fought first (30.10: bots let a monster hit them while the autoplay
+	 * took another one, or walked off to a quest monster - then 2-3 monsters killed them; on the road a monster that aggroed while the bot
+	 * ran past was ignored and the bot collected a train). Core 28.11: a monster on its pet too. Core 04.12b (user 04.12: "bots hold a
+	 * pack on them and walk on to hit the next one - finish everyone who hits them, party mates included"; quiz 04.12b): every monster that
+	 * presses the bot ({@link #pressing}: on it, its pet, a party mate near, a mate's pet) - the choice {@link #pressTarget}.
+	 * @return {@code true} if the target was changed to one of them
 	 */
 	boolean focusAttacker(Player player)
 	{
-		if ((player.getTarget() instanceof Monster current) && AiBot.onMe(current, player))
-		{
-			petsAt(player, current); // Core 28.11: the pet fights it too.
-			return false; // Already fighting one that fights back.
-		}
-		Monster best = null;
-		final Creature pet = player.getSummon(); // Core 28.11 (user): a monster that hits the pet is killed too.
-		for (Monster m : World.getVisibleObjectsInRange(player, Monster.class, CHASE_RANGE, m -> AiBot.onMe(m, player) || ((pet != null) && !pet.isDead() && (AiBot.victimOf(m) == pet))))
-		{
-			if ((best == null) || ((m.getCurrentHp() / Math.max(1, m.getMaxHp())) < (best.getCurrentHp() / Math.max(1, best.getMaxHp()))))
-			{
-				best = m;
-			}
-		}
-		if (best == null)
+		return focusPress(player, pressing(player));
+	}
+
+	/** Core 04.12b: {@link #focusAttacker} on a list already made. */
+	private boolean focusPress(Player player, List<Monster> press)
+	{
+		if (press.isEmpty())
 		{
 			return false;
 		}
 		final WorldObject was = player.getTarget();
+		final Monster best = pressTarget(player, press, was);
+		if (best == null)
+		{
+			return false;
+		}
+		if (was == best)
+		{
+			petsAt(player, best); // Core 28.11: the pet fights it too.
+			return false; // Already fighting one of them.
+		}
 		player.setTarget(best);
 		petsAt(player, best); // Core 28.11
 		_bot.getMove().reset(); // Stop running on: turn round and fight it here, before more monsters join.
 		if (dbg())
 		{
-			dbg("COMBAT", "fights the attacker first: " + AiBot.describeObject(player, best) + " (was " + (was == null ? "none" : AiBot.describeObject(player, was)) + ")");
+			dbg("COMBAT", "fights the attacker first: " + AiBot.describeObject(player, best) + " on " + AiBot.victimName(best) + " (was " + (was == null ? "none" : AiBot.describeObject(player, was)) + "; " + press.size() + " on me / the party)");
 		}
 		return true;
+	}
+
+	// ---------------------------------------------------------------- Core 04.12b: the monsters on us first
+
+	/** Core 04.12b: a monster within this of the bot that fights it, its pet, a party mate or a mate's pet presses the bot. */
+	static final int PRESS_RANGE = 1500;
+	/** Core 04.12b: a party mate (or his pet) within this of the bot counts - the monsters on him press the bot too. */
+	static final int PRESS_MATE_RANGE = 1500;
+	/** Core 04.12b (user quiz 04.12b): the same pressing target this long with its HP not lower than when it was taken - out of reach ... */
+	static final long PRESS_STUCK_MS = 30_000;
+	/** ... so it is not counted this long (an archer on a rock, a monster behind a wall; the bot fights the others, then hunts on). */
+	static final long PRESS_IGNORE_MS = 120_000;
+	/** Core 04.12b: whom a pressing monster fights - the order of a party member's own choice. */
+	static final int TIER_ME = 0;
+	static final int TIER_MY_PET = 1;
+	static final int TIER_SUPPORT = 2;
+	static final int TIER_MATE = 3;
+	static final int TIER_MATE_PET = 4;
+
+	/** Core 04.12b: the monsters ignored as out of reach (object id -> until), the target kept and how it went. */
+	private final Map<Integer, Long> _pressIgnore = new ConcurrentHashMap<>();
+	private volatile int _pressFocusId;
+	private volatile long _pressFocusSince;
+	private volatile double _pressFocusHp;
+	private volatile long _pressLogged;
+
+	/** Core 04.12b: one pressing monster as the choice sees it (pure, harness): object id, HP share 0..1, tier, distance to the bot. */
+	record Press(int id, double hp, int tier, double dist)
+	{
+	}
+
+	/**
+	 * Core 04.12b (user quiz 04.12b, pure): which pressing monster the bot fights. A party member: the leader's target when it is one of
+	 * them (the party hits one together), else the one it fights already, else by tier (on itself, its pet, a healer / mage, the others,
+	 * their pets) and the lowest HP share. The leader and a solo bot: the one it fights already, else the lowest HP share. Ties - the nearest.
+	 * @return the object id, or -1 if {@code press} is empty
+	 */
+	static int choosePress(List<Press> press, int keepId, int leaderTargetId, boolean member)
+	{
+		if (press.isEmpty())
+		{
+			return -1;
+		}
+		if (member && (leaderTargetId > 0))
+		{
+			for (Press p : press)
+			{
+				if (p.id() == leaderTargetId)
+				{
+					return leaderTargetId;
+				}
+			}
+		}
+		if (keepId > 0)
+		{
+			for (Press p : press)
+			{
+				if (p.id() == keepId)
+				{
+					return keepId;
+				}
+			}
+		}
+		Press best = null;
+		for (Press p : press)
+		{
+			if ((best == null) || pressBefore(p, best, member))
+			{
+				best = p;
+			}
+		}
+		return best.id();
+	}
+
+	/** Core 04.12b (pure): {@code a} goes before {@code b} - a member by tier first; then the lower HP share; then the nearer. */
+	private static boolean pressBefore(Press a, Press b, boolean member)
+	{
+		if (member && (a.tier() != b.tier()))
+		{
+			return a.tier() < b.tier();
+		}
+		if (Math.abs(a.hp() - b.hp()) > 0.001)
+		{
+			return a.hp() < b.hp();
+		}
+		return a.dist() < b.dist();
+	}
+
+	/** Core 04.12b (pure): no progress - the same target kept {@value #PRESS_STUCK_MS} ms and its HP not lower than when it was taken. */
+	static boolean pressStuck(long since, long now, double hpAtStart, double hpNow)
+	{
+		return (since > 0) && ((now - since) >= PRESS_STUCK_MS) && (hpNow >= hpAtStart);
+	}
+
+	/**
+	 * Core 04.12b: whom {@code victim} is for {@code me}: {@link #TIER_ME} .. {@link #TIER_MATE_PET}, or -1 - not its side, a mate farther
+	 * than {@value #PRESS_MATE_RANGE}, or {@code ownOnly} (a healer / buffer of a bot party - user quiz 04.12b: it hits only what hits it).
+	 */
+	static int pressTier(Player me, Creature victim, boolean ownOnly)
+	{
+		if ((me == null) || (victim == null) || victim.isDead())
+		{
+			return -1;
+		}
+		if (victim == me)
+		{
+			return TIER_ME;
+		}
+		final org.l2jmobius.gameserver.entity.actor.Summon own = me.getSummon();
+		if ((own != null) && (victim == own))
+		{
+			return TIER_MY_PET;
+		}
+		if (ownOnly || !me.isInParty())
+		{
+			return -1;
+		}
+		final org.l2jmobius.gameserver.entity.groups.Party party = me.getParty();
+		if (victim instanceof Player p)
+		{
+			if (!party.containsPlayer(p) || (me.calculateDistance2D(p) > PRESS_MATE_RANGE))
+			{
+				return -1;
+			}
+			return AiGroup.isSupport(p) || AiGroup.isMystic(p) ? TIER_SUPPORT : TIER_MATE;
+		}
+		if ((victim instanceof org.l2jmobius.gameserver.entity.actor.Summon s) && (s.getOwner() != null) && party.containsPlayer(s.getOwner()) && (me.calculateDistance2D(s) <= PRESS_MATE_RANGE))
+		{
+			return TIER_MATE_PET;
+		}
+		return -1;
+	}
+
+	/**
+	 * Core 04.12b (user 04.12, quiz 04.12b): the live monsters within {@value #PRESS_RANGE} that fight the bot, its pet, a party mate near
+	 * it or a mate's pet - while any is left the bot takes no new monster and walks to none. Not counted: raid bosses and their minions (the
+	 * raid logic), monsters in a peace zone, the ones it may not attack, the ones ignored as out of reach. A healer / buffer of a bot party -
+	 * only those on itself and its pet.
+	 */
+	List<Monster> pressing(Player me)
+	{
+		final List<Monster> list = new ArrayList<>();
+		if ((me == null) || me.isDead())
+		{
+			return list;
+		}
+		final boolean ownOnly = _bot.getGroup().supportOnly();
+		final long now = System.currentTimeMillis();
+		if (!_pressIgnore.isEmpty())
+		{
+			_pressIgnore.values().removeIf(until -> until < now);
+		}
+		for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, PRESS_RANGE))
+		{
+			if (m.isAlikeDead() || m.isRaid() || m.isRaidMinion() || !m.isTargetable() || m.isInsideZone(ZoneId.PEACE) || _pressIgnore.containsKey(m.getObjectId()) || (pressTier(me, AiBot.victimOf(m), ownOnly) < 0) || !m.isAutoAttackable(me))
+			{
+				continue;
+			}
+			list.add(m);
+		}
+		return list;
+	}
+
+	/** Core 04.12b: a monster presses the bot or its party ({@link #pressing}). */
+	boolean pressed(Player me)
+	{
+		return !pressing(me).isEmpty();
+	}
+
+	/**
+	 * Core 04.12b: the pressing monster the bot fights now ({@link #choosePress}; the leader - its party's leader). A target kept
+	 * {@value #PRESS_STUCK_MS} ms that lost no HP is out of reach: not counted for {@value #PRESS_IGNORE_MS} ms, the next one is taken.
+	 * @param keep what the bot fights now (kept if it is one of them)
+	 * @return the monster, or {@code null} if none presses
+	 */
+	Monster pressTarget(Player me, List<Monster> press, WorldObject keep)
+	{
+		final Player leader = me.isInParty() ? me.getParty().getLeader() : null;
+		final boolean member = (leader != null) && (leader != me);
+		final WorldObject leaderTarget = member ? leader.getTarget() : null;
+		final boolean ownOnly = _bot.getGroup().supportOnly();
+		final long now = System.currentTimeMillis();
+		final List<Monster> left = new ArrayList<>(press);
+		while (!left.isEmpty())
+		{
+			final List<Press> view = new ArrayList<>(left.size());
+			for (Monster m : left)
+			{
+				view.add(new Press(m.getObjectId(), m.getCurrentHp() / Math.max(1, m.getMaxHp()), Math.max(0, pressTier(me, AiBot.victimOf(m), ownOnly)), me.calculateDistance2D(m)));
+			}
+			final int id = choosePress(view, keep == null ? -1 : keep.getObjectId(), leaderTarget == null ? -1 : leaderTarget.getObjectId(), member);
+			Monster pick = null;
+			for (Monster m : left)
+			{
+				if (m.getObjectId() == id)
+				{
+					pick = m;
+					break;
+				}
+			}
+			if (pick == null)
+			{
+				return null;
+			}
+			if (pick.getObjectId() != _pressFocusId)
+			{
+				_pressFocusId = pick.getObjectId();
+				_pressFocusSince = now;
+				_pressFocusHp = pick.getCurrentHp();
+				return pick;
+			}
+			if (!pressStuck(_pressFocusSince, now, _pressFocusHp, pick.getCurrentHp()))
+			{
+				return pick;
+			}
+			_pressIgnore.put(pick.getObjectId(), now + PRESS_IGNORE_MS);
+			_pressFocusId = 0;
+			_pressFocusSince = 0;
+			if (dbg())
+			{
+				dbg("COMBAT", "PRESS: " + AiBot.describeObject(me, pick) + " on " + AiBot.victimName(pick) + " lost no HP in " + (PRESS_STUCK_MS / 1000) + " s (out of reach?) - not counted for " + (PRESS_IGNORE_MS / 60_000) + " min");
+			}
+			left.remove(pick);
+		}
+		return null;
+	}
+
+	/**
+	 * Core 04.12b, core hook H17 (AutoPlayTaskManager, the autoplay's new target - every 700 ms the core takes the nearest monster, a party
+	 * member the leader's target; the bot's own tick is every 3 s, so after a kill the core walked to the next monster with the pack still
+	 * on the bot - user 04.12): while monsters press the bot or its party, one of them ({@link #pressTarget}). A player picked (PvP) and
+	 * the holder of a cursed weapon keep the core's choice.
+	 * @return the target the autoplay takes
+	 */
+	Creature autoPlayTarget(Player me, Creature picked)
+	{
+		if ((me == null) || me.isDead() || me.isCursedWeaponEquipped() || ((picked != null) && !picked.isMonster()))
+		{
+			return picked;
+		}
+		final List<Monster> press = pressing(me);
+		if (press.isEmpty())
+		{
+			return picked;
+		}
+		final Monster best = pressTarget(me, press, me.getTarget());
+		if ((best == null) || (best == picked))
+		{
+			return picked;
+		}
+		final long now = System.currentTimeMillis();
+		if (dbg() && ((now - _pressLogged) > 5000))
+		{
+			_pressLogged = now;
+			dbg("COMBAT", "PRESS: the autoplay picked " + (picked == null ? "none" : AiBot.describeObject(me, picked)) + " - takes " + AiBot.describeObject(me, best) + " on " + AiBot.victimName(best) + " (" + press.size() + " on me / the party)");
+		}
+		return best;
 	}
 
 	/** Core 04.12: the pets watched for attackers this close to the bot. */
@@ -1129,6 +1389,7 @@ final class AiHunt
 					dbg("HUNT", "in a party: autoplay assists the leader " + AiBot.describeObject(player, player.getParty().getLeader()));
 				}
 				setHunting(true);
+				focusAttacker(player); // Core 04.12b: the monsters on it and its mates first (the leader's target if it is one of them).
 				_idleTicks = 0;
 				return;
 			}
@@ -1303,7 +1564,7 @@ final class AiHunt
 			return false; // At a spot: the hunt.
 		}
 		_inZone = false;
-		if (_bot.isUnderAttack())
+		if (_bot.isUnderAttack() || pressed(player)) // Core 04.12b: a monster on a party mate too.
 		{
 			setHunting(true); // Fight back, like on the way to a zone.
 			focusAttacker(player);
@@ -1627,7 +1888,7 @@ final class AiHunt
 			dbg("ZONE", "left zone #" + zone.id() + " " + zone.name() + " at " + AiBot.pos(player));
 		}
 		_inZone = false;
-		if (_bot.isUnderAttack())
+		if (_bot.isUnderAttack() || pressed(player)) // Core 04.12b: a monster on a party mate too.
 		{
 			if (dbg() && !player.isAutoPlaying())
 			{
@@ -2130,7 +2391,7 @@ final class AiHunt
 			karmaHunt(player, why); // Core 16.11: became a red name on the way to town.
 			return;
 		}
-		if (_bot.isUnderAttack())
+		if (_bot.isUnderAttack() || pressed(player)) // Core 04.12b: a monster on a party mate too.
 		{
 			setHunting(true);
 			focusAttacker(player);
@@ -2319,10 +2580,20 @@ final class AiHunt
 		final int level = player.getLevel();
 		final WorldObject target = player.getTarget();
 		final Set<Integer> questMobs = zone == _questZone ? _questMobs : Set.of();
-		if (focusAttacker(player) || (attackers(player) >= 2))
+		final List<Monster> press = pressing(player);
+		if (!press.isEmpty())
 		{
+			// R4-fix P3 / R4-fix2: the monsters on the bot first, no new target. Core 04.12b (user 04.12, quiz 04.12b): on its pet and its
+			// party mates too - no new monster, no walk to one, no wander, until every one of them is dead (or out of reach, pressTarget).
+			focusPress(player, press);
 			_idleTicks = 0;
-			return; // R4-fix P3 / R4-fix2: the monsters on the bot first, no new target.
+			final long now = System.currentTimeMillis();
+			if (dbg() && ((now - _pressLogged) > 10_000))
+			{
+				_pressLogged = now;
+				dbg("HUNT", "PRESS: " + press.size() + " monster(s) on me / the party - no new target until they are dead (fights " + AiBot.describeObject(player, player.getTarget()) + ")");
+			}
+			return;
 		}
 		if ((target instanceof Monster m) && !m.isAlikeDead() && !engaged(player, m) && (m.getLevel() < (level - GREY_LEVELS)) && !questMobs.contains(m.getId()))
 		{
@@ -2562,7 +2833,7 @@ final class AiHunt
 				_resting = false; // Core 18.11e (user quiz): only waiting for a member and fit - pulls to the camp instead of sitting.
 				return true;
 			}
-			if (rested || _bot.isUnderAttack())
+			if (rested || _bot.isUnderAttack() || pressed(player)) // Core 04.12b: a monster on a party mate - up and fight.
 			{
 				_resting = false;
 				_bot.stand();
@@ -2604,9 +2875,9 @@ final class AiHunt
 		{
 			return false;
 		}
-		if (player.isInCombat() || _bot.isUnderAttack() || player.isInsideZone(ZoneId.SIEGE))
+		if (player.isInCombat() || _bot.isUnderAttack() || player.isInsideZone(ZoneId.SIEGE) || pressed(player))
 		{
-			return false;
+			return false; // Core 04.12b: not while a monster is on a party mate (the leader sat to wait for the one being beaten).
 		}
 		final boolean tired;
 		final String why;
@@ -2688,12 +2959,6 @@ final class AiHunt
 			}
 		}
 		return null;
-	}
-
-	/** Monsters attacking the bot right now. */
-	private static int attackers(Player player)
-	{
-		return World.getVisibleObjectsInRange(player, Monster.class, 700, m -> AiBot.onMe(m, player)).size();
 	}
 
 	/**

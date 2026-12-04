@@ -624,6 +624,28 @@ public class AiBotManager
 		return AiCraftLab.questItemBonus(player);
 	}
 
+	/**
+	 * Core 04.12b, core hook H17 (AutoPlayTaskManager, the autoplay's new target): a bot takes a monster that fights it, its pet or a party
+	 * mate first (AiHunt.autoPlayTarget; user 04.12, quiz 04.12b); everyone else keeps the core's choice.
+	 */
+	public static Creature autoPlayTarget(Player player, Creature picked)
+	{
+		final AiBot bot = (player == null) ? null : getInstance().getBot(player.getName());
+		if ((bot == null) || (bot.getPlayer() != player))
+		{
+			return picked;
+		}
+		try
+		{
+			return bot.getHunt().autoPlayTarget(player, picked);
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: the autoplay target of " + player.getName() + " failed", e);
+			return picked;
+		}
+	}
+
 	public boolean isBot(Player player)
 	{
 		if (player == null)

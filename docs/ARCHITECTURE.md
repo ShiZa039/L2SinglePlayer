@@ -221,6 +221,8 @@ L2_Bot_Build/
 | H10 | `gameserver/entity/clan/ClanMember.java` | `isOnline()`: `!_player.isInOfflineMode()` | `(!_player.isInOfflineMode() \|\| AiBotManager.getInstance().isBot(_player))` — бот без клиента — член клана «в сети»: флаги осады (`updatePlayerSiegeStateFlags`), атакующие в зоне, скиллы осады главе на смене уровня, клан-скиллы, объявления. Привязка бота к строке клана при спавне — `AiBot.linkClan` (`ClanMember#setPlayer`, как `EnterWorld`) | Core 26.11 |
 | H11 | `gameserver/taskmanagers/ItemManaTaskManager.java` | `if ((player == null) \|\| player.isInOfflineMode())` | `&& !AiBotManager.getInstance().isBot(player)` — мана Shadow-оружия бота тратится как у игрока (квиз 26.11) | Core 26.11 |
 | H12a–c | `gameserver/mechanics/script/Quest.java` | `giveItems`: `count * RatesConfig.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER`; `giveItemRandomly`: `minAmount` / `maxAmount * …` | `* AiBotManager.questItemBonus(player)` — квестовые предметы ×20 только ботам лаборатории крафта (`AiCraftLab`), остальным ×1 (квиз 26.11) | Core 26.11b |
+| H16 | `gameserver/entity/actor/holders/player/CursedWeapon.java` | `activate`: `ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), 17)), 300);` | `17` → `SocialAction.LEVEL_UP` (15) — вспышка левел-апа вместо эффекта подъёма меча (`e_u540_levelup` / `it_zariche_levelup`), на котором упал клиент пользователя; из модуля ничего не вызывает (квиз 04.12b, 18zz «Core 04.12b») | Core 04.12b |
+| H17 | `gameserver/taskmanagers/AutoPlayTaskManager.java` | `AutoPlay#run`, «Find target», перед `// New target was assigned.` | `creature = AiBotManager.autoPlayTarget(player, creature);` → `AiHunt.autoPlayTarget`: новая цель автоплея бота — моб, бьющий его, его пета, сопартийца или его пета (`pressing` / `pressTarget`); не бот, выбранный игрок, держатель меча — выбор ядра (квиз 04.12b) | Core 04.12b |
 
 Все крючки вставляет `setup\09_build_bots` (идемпотентно, метки `// AIBOTS-HOOK Hn`).
 
@@ -3091,3 +3093,32 @@ placeChecked`, `AiHunt.killFirst / newFleePoint`. 04.12: ALL OK, 86. `PvpKarmaTe
 AiCombat (`white`, `petAttackedBy`, `support`, `onDamage`), AiBot (`AiCursed.tick`, `AiFeudMuster.tick`, `karmaClock`, очистка перед SoE, `findThreat`), AiHunt (`guardTick`,
 `runFrom`, `killFirst`, `clearChasers`, `defendPets`, `watchPetAttackers`), AiKarma, AiMove (`setRedTownOk`), AiPkDrop (место смерти, долг до итога встречи, проклятое),
 AiMeet (`end` → `onReturnEnd`), AiPet, AiQuest (`choose`, `proofPick`), `tools\pvp_karma_test\PvpKarmaTest.java`.
+
+### Core 04.12b: вспышка вместо эффекта меча (H16); сначала добить всех, кто бьёт бота, пета и группу (H17, 2026-12-04, квиз 04.12b)
+
+Повод: вылет клиента пользователя проекта при подъёме Akamanah ботом рядом (`APawn::SpawnNTransientEffect` ← `SocialActionPac`) и «боты держат на себе пачку мобов
+и идут бить следующего» (владелец 04.12). Ответы — STATUS «Журнал решений» 04.12 (Core 04.12b).
+
+**Вылет** (крючок H16, из модуля ничего). `CursedWeapon#activate` шлёт `SocialAction 17`; клиент Interlude (`engine.dll`: `OnSocialAction` 17 → эффект 20005) грузит
+эффект подъёма по оружию пешки — `LineageEffect.it_zariche_levelup` (8190) или `LineageEffect.e_u540_levelup` (8689); клиент без него падает. H16 шлёт 15 (левел-ап,
+есть у всех). Аура держателя (`FNCursedWeaponEffect` по уровню меча в CharInfo / UserInfo) не тронута.
+
+**Бьющие** (`AiHunt`, тело). `pressing(me)`: `Monster` в `PRESS_RANGE` 1 500, жив, не `isRaid` / `isRaidMinion`, `isTargetable`, не в мирной зоне, `isAutoAttackable(me)`, не в
+`_pressIgnore`, и `pressTier(me, victimOf(m), ownOnly) ≥ 0`: `TIER_ME` 0 — бот, `TIER_MY_PET` 1 — его пет, `TIER_SUPPORT` 2 — хил / баффер / маг пати, `TIER_MATE` 3 — другой
+член пати, `TIER_MATE_PET` 4 — пет члена пати; член и его пет — в `PRESS_MATE_RANGE` 1 500 от бота; `ownOnly` (`AiGroup.supportOnly` — хил / баффер управляемой пати
+ботов) — только 0 и 1. `pressTarget(me, press, keep)`: вид `Press(id, доля HP, ряд, дистанция)` → `choosePress(press, keepId, leaderTargetId, member)` (чистая): член пати —
+цель лидера пати, если она из бьющих; затем `keep`, если из бьющих; затем `pressBefore` (член — по ряду, потом меньше доля HP; лидер / одиночка — меньше доля HP;
+поровну — ближе). Слежение: `_pressFocusId / Since / Hp`; `pressStuck(since, now, hpStart, hpNow)` — та же цель `PRESS_STUCK_MS` 30 с и HP не ниже, чем при выборе —
+в `_pressIgnore` на `PRESS_IGNORE_MS` 2 мин, выбор заново без неё.
+- Автоплей ядра — H17 → `AiBotManager.autoPlayTarget(player, creature)` (static; не бот — `creature`; исключение — `creature`) → `AiHunt.autoPlayTarget(me, picked)`:
+  мёртв, держатель меча, `picked` не моб — `picked`; бьющих нет — `picked`; иначе `pressTarget(me, press, me.getTarget())`. Зовётся в потоке автоплея (700 мс), только когда
+  у бота нет годной цели или цель бьёт другого (`creature.getTarget()` не он и не пусто).
+- Тик: `focusAttacker(player)` = `focusPress(player, pressing(player))` — цель не та — `setTarget`, пет на неё (`petsAt`), `getMove().reset()`; `hunt` — бьющие есть →
+  `focusPress` и выход (ни `findTarget`, ни `engage`, ни брожения, ни смены слабой / квестовой цели); член пати в HUNT (`tick`, ветка «assists the leader») —
+  `focusAttacker`; `AiBot.findThreat` (ASSIST) — после `peelTarget` и `petThreat`: `pressTarget`, потом цель лидера; `rest` — не садится, сидящий встаёт при `pressed`;
+  `travel`, `townReplan`, `dungeonWalk` — `isUnderAttack() || pressed`; `AiPull.tick` — пулл не начинается при `bot.getHunt().pressed(me)`. `attackers()` убран.
+- Лог (debug COMBAT / HUNT): «PRESS: the autoplay picked X - takes Y on <имя> (N on me / the party)» (не чаще 5 с), «PRESS: N monster(s) on me / the party - no new target …»
+  (не чаще 10 с), «fights the attacker first: X on <имя> (was …; N on me / the party)», «PRESS: X on <имя> lost no HP in 30 s (out of reach?) - not counted for 2 min».
+- Харнесс `tools\press_test\PressTest.java` (пакет модуля; без игры, БД и KB): числа квиза, `choosePress`, `pressStuck`. 04.12: ALL OK, 22.
+- Файлы: AiHunt (`pressing`, `pressTier`, `pressTarget`, `choosePress`, `pressStuck`, `autoPlayTarget`, `focusAttacker`, `hunt`, `rest`, `travel`, `townReplan`, `dungeonWalk`,
+  `tick`), AiBot (`findThreat`), AiBotManager (`autoPlayTarget`), AiPull (`tick`), `setup\09_build_bots.ps1` (H16, H17), `tools\press_test\PressTest.java` (новый).
