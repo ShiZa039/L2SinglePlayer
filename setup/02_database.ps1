@@ -1,16 +1,18 @@
 # Step 02: unpack the built server, create DB + dedicated DB user, import schema, write launchers.
-# - MariaDB root password is typed by the user into THIS window, used once, never written anywhere.
+# - MariaDB root password (when root has one) is typed by the user into THIS window and held as a SecureString; it is written only
+#   into temporary option files in %TEMP% that the step deletes, never into Database.ini, the log or the console; while the step
+#   waits for an answer to a question, no such file is on disk.
 # - Password for the 'l2bot' DB user is generated locally and written ONLY into server\*\config\Database.ini.
 # - Nothing secret is printed to the console or the log.
 # - 30.11: MariaDB is found by setup\19_find_mariadb (services, registry, Program Files) - any version, any folder; several on
 #   the PC - the list is shown and the user picks (Enter = the recommended one). By hand: 02_database.bat -MariaDbDir "C:\...\MariaDB".
 #   The port the chosen server listens on (3307 when 3306 was taken at its install) goes into the URL of both Database.ini.
 #   A second run on an installed server does NOT import the schema again: 15 of its files start with DROP TABLE (accounts,
-#   gameservers, item_variables...) - 30.11 a re-run wiped the accounts. It refreshes the l2bot password, the port and the
-#   launchers only. To import the schema anew on purpose: 02_database.bat -Reimport.
+#   gameservers, item_variables...) - 30.11 a re-run wiped the accounts. It refreshes the port and the launchers only (as root
+#   also the l2bot password, see 04.12 below). To import the schema anew on purpose: 02_database.bat -Reimport.
 # - 03.12 (owner's quiz; launcher plan 7.1 K3 / K4 / K5):
-#   K4 - while the Login or Game server runs the step stops before it asks anything (it changes the l2bot password the running
-#        server uses); the check is the one of step 09 (java.exe with GameServer.jar / LoginServer.jar); a process list that
+#   K4 - while the Login or Game server runs the step stops before it asks anything (on the root way it changes the l2bot password
+#        the running server uses; on both ways it rewrites both Database.ini); the check is the one of step 09 (java.exe with GameServer.jar / LoginServer.jar); a process list that
 #        cannot be read stops the step too.
 #   Before the password changes both Database.ini must exist, be writable and have the lines Login =, Password =, URL = - else
 #   the step stops with nothing changed (the error names the file and the missing line, never the content).
@@ -31,7 +33,37 @@
 #   files drop, and goes on only when REIMPORT is typed (anything else - refused, nothing changed). No characters - no question;
 #   numbers not read - refused.
 #   The temporary file with the root password is removed as soon as it is not needed: a failed login attempt at once, the good one
-#   before the REIMPORT question (made again from the typed password after the answer) and right after the SQL of step 5.
+#   before the REIMPORT question and before the question about the root password (made again from the typed password after each
+#   answer) and right after the SQL of step 5.
+# - 04.12 (owner's quiz, ADR-0026): the root password of MariaDB.
+#   root is tried WITHOUT a password first, nothing is asked; only when that fails the step asks for it (3 attempts, hidden). The
+#   log line of that try never looks like a failed root login (the wizard says "wrong password" by "Root login failed" /
+#   "Could not log in as root"): error 1045 / "Access denied ... (using password: NO)" - "root has a password"; anything else (no
+#   answer from the server...) - its last line, and the password is asked all the same.
+#   A typed root password: the step offers to remove it right after the password, before anything is changed (owner's quiz 04.12:
+#   at the end of step 4, after its last "nothing was changed" check, before step 5) - only when MariaDB holds no other databases
+#   (any but information_schema, mysql, performance_schema, sys and the game's own; test only with tables), the list read as root
+#   in step 4; a list not read - no offer, a log line with the reason. The answer is kept and logged at once; a window closed at
+#   the question changes nothing (no FINISHED in the log). The file with the root password is not on disk during the question
+#   (removed before it, made again from the typed password after it). Y is kept; the password is removed after the work with the
+#   database (after step 7 - the import and everything that changes the database or Database.ini -, before the launchers of step 8):
+#   ALTER USER IF EXISTS root@localhost / 127.0.0.1 / ::1 IDENTIFIED BY '' (root@'%' and other users are not touched) with a file
+#   made again from the typed password and removed right after the SQL (a removal that fails - a WARNING with the path: delete it
+#   by hand). Then root is tried without a password again - that try, not the exit code of the ALTER, says whether root logs in
+#   without one now (no answer to that try - a WARNING: not known). Anything that goes wrong in the removal block is a WARNING
+#   line - the step does not fail there, the password may stay. A step that fails before the removal reached its SQL (Y typed)
+#   says in its log, before SETUP 02 FAILED, that the root password was not removed - the next run asks again on the root way.
+#   Probe of 04.12 (MariaDB 12.3.4, mariadb-install-db as the MSI runs it): root@localhost, root@127.0.0.1, root@::1 and
+#   root@<computer name> (root@'%' too with remote root access), plugin mysql_native_password, no password without --password.
+#   The ALTER above clears the first three - root logs in from this PC over TCP as root@localhost; root@<computer name> and
+#   root@'%' keep their password. ALTER USER IF EXISTS on a missing account ends with exit code 0 (a note 1396 only) - so the
+#   code proves nothing. The client says "WARNING: option --ssl-verify-server-cert is disabled, because of an insecure
+#   passwordless login." as its FIRST line on every login without a password (the answer follows, its last line the value) -
+#   so the list of databases is read only with a typed password (its header must be the first line).
+#   A re-run on an installed database goes as l2bot, without root: both Database.ini hold the same Login (l2bot) and Password, no
+#   -Reimport, no mark, l2bot logs in and counts more than 0 tables. Then the port is read as l2bot, step 5 (CREATE / ALTER USER)
+#   is skipped - the l2bot password stays as it is -, step 6 changes only the port in the URL, nothing is imported, the launchers
+#   are written as always. Anything else - the root way above.
 param([string]$MariaDbDir = '', [switch]$Reimport)
 $ErrorActionPreference = 'Continue'
 $Root    = Split-Path -Parent $PSScriptRoot
@@ -76,7 +108,10 @@ function Get-L2TableState {
     $num = [int]$last
     return @{ State = $(if ($num -gt 0) { 'installed' } else { 'empty' }); Count = $num; Error = '' }
   }
-  $why = if (($null -eq $exitCode) -or ($exitCode -ne 0)) { "exit code $exitCode" + $(if ($rows.Count -gt 0) { ': ' + $rows[0] } else { ', no output' }) }
+  # 04.12: a login without a password starts with the client WARNING - the error is the first other line (the WARNING when alone).
+  $errRows = @($rows | Where-Object { -not $_.StartsWith('WARNING: option --ssl-verify-server-cert is disabled') })
+  $errLine = if ($errRows.Count -gt 0) { $errRows[0] } elseif ($rows.Count -gt 0) { $rows[0] } else { '' }
+  $why = if (($null -eq $exitCode) -or ($exitCode -ne 0)) { "exit code $exitCode" + $(if ($rows.Count -gt 0) { ': ' + $errLine } else { ', no output' }) }
          elseif ($rows.Count -eq 0) { 'no output' } else { "not a number: $last" }
   if ($why.Length -gt 200) { $why = $why.Substring(0, 200) }
   return @{ State = 'unknown'; Count = $null; Error = $why }
@@ -90,7 +125,9 @@ function Read-L2Count {
   if (($null -ne $exitCode) -and ($exitCode -eq 0) -and ($last -match '^\d{1,9}$')) { return @{ Ok = $true; Count = [int]$last; Error = '' } }
   $text = $rows -join ' '
   if (($null -ne $exitCode) -and ($exitCode -ne 0) -and ($text -match "\b1146\b|doesn't exist")) { return @{ Ok = $true; Count = 0; Error = '' } }
-  $why = if ($rows.Count -gt 0) { $rows[0] } else { 'no output' }
+  # 04.12: the client WARNING of a login without a password is not the error - the first other line is (the WARNING when alone).
+  $errRows = @($rows | Where-Object { -not $_.StartsWith('WARNING: option --ssl-verify-server-cert is disabled') })
+  $why = if ($errRows.Count -gt 0) { $errRows[0] } elseif ($rows.Count -gt 0) { $rows[0] } else { 'no output' }
   if ($why.Length -gt 200) { $why = $why.Substring(0, 200) }
   return @{ Ok = $false; Count = $null; Error = "exit code ${exitCode}: $why" }
 }
@@ -172,11 +209,110 @@ function Save-L2SchemaMark {
     return $false
   }
 }
+# 04.12 (owner's quiz): Login and Password of a Database.ini - @{ Login; Password }, $null for a value not read. Prints nothing.
+# A value is read only when its line (case as step 6 replaces it) is there exactly once and the value after '=' is not empty, has
+# no spaces at its end and no backslash (the server may read such a value otherwise) - anything else is $null.
+function Read-L2DbLogin {
+  param($iniPath)
+  $found = @{ Login = $null; Password = $null }
+  try {
+    $iniRead = [IO.File]::Open($iniPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try { $iniText = (New-Object IO.StreamReader($iniRead)).ReadToEnd() } finally { $iniRead.Dispose() }
+  } catch { return $found }
+  foreach ($iniKey in 'Login', 'Password') {
+    $keyHits = [regex]::Matches($iniText, "(?m)^$iniKey[ \t]*=([^\r\n]*)")
+    if ($keyHits.Count -ne 1) { continue }
+    $keyValue = $keyHits[0].Groups[1].Value.TrimStart(' ', "`t")
+    if (($keyValue.Length -eq 0) -or ($keyValue -ne $keyValue.TrimEnd()) -or $keyValue.Contains('\')) { continue }
+    $found[$iniKey] = $keyValue
+  }
+  return $found
+}
+# 04.12 (owner's quiz): the way of this run - 'l2bot' only when ALL hold: both Database.ini give Login and Password, the same in
+# both files (case counts), Login is the step's user, no -Reimport, no mark, the l2bot login worked ($true) and the table count
+# as l2bot is 'installed'. Anything else - 'root'.
+function Get-L2DbMode {
+  param($loginIni, $gameIni, $stepUser, $reimportAsked, $marked, $botLoginOk, $botTables)
+  if ($reimportAsked -or $marked) { return 'root' }
+  if ((-not $loginIni) -or (-not $gameIni)) { return 'root' }
+  if ((-not $loginIni.Login) -or (-not $loginIni.Password) -or (-not $gameIni.Login) -or (-not $gameIni.Password)) { return 'root' }
+  if (($loginIni.Login -cne $gameIni.Login) -or ($loginIni.Password -cne $gameIni.Password)) { return 'root' }
+  if ($loginIni.Login -ne $stepUser) { return 'root' }
+  if ($botLoginOk -ne $true) { return 'root' }
+  if ($botTables -ne 'installed') { return 'root' }
+  return 'l2bot'
+}
+# 04.12 (owner's quiz): the databases of MariaDB that are not the game's - from the answer to the list query of step 4 (a header
+# db_name / table_count, then one line "name<TAB>tables" per database). Not foreign: information_schema, mysql, performance_schema,
+# sys, $ownDb; test only with tables. @{ Ok; Names; Error } - Ok $false (no offer) on an exit code not 0, no header, a line that is
+# not "name<TAB>number", or no information_schema in the list.
+function Get-L2ForeignDbs {
+  param($output, $exitCode, $ownDb)
+  $rows = @($output | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+  if (($null -eq $exitCode) -or ($exitCode -ne 0)) {
+    $why = "exit code $exitCode" + $(if ($rows.Count -gt 0) { ': ' + $rows[0] } else { ', no output' })
+    if ($why.Length -gt 200) { $why = $why.Substring(0, 200) }
+    return @{ Ok = $false; Names = @(); Error = $why }
+  }
+  if (($rows.Count -lt 2) -or ($rows[0] -cne "db_name`ttable_count")) { return @{ Ok = $false; Names = @(); Error = 'no list of databases in the answer' } }
+  $systemDbs = @('information_schema', 'mysql', 'performance_schema', 'sys', $ownDb)
+  $foreignNames = @()
+  $infoSeen = $false
+  for ($rowAt = 1; $rowAt -lt $rows.Count; $rowAt++) {
+    if ($rows[$rowAt] -notmatch '^([^\t]+)\t(\d{1,9})$') {
+      $why = "not a line of the list: $($rows[$rowAt])"
+      if ($why.Length -gt 200) { $why = $why.Substring(0, 200) }
+      return @{ Ok = $false; Names = @(); Error = $why }
+    }
+    $schemaName = $Matches[1]
+    $schemaTables = [int]$Matches[2]
+    if ($schemaName -eq 'information_schema') { $infoSeen = $true }
+    if ($systemDbs -contains $schemaName) { continue }
+    if (($schemaName -eq 'test') -and ($schemaTables -eq 0)) { continue }
+    $foreignNames += $schemaName
+  }
+  if (-not $infoSeen) { return @{ Ok = $false; Names = @(); Error = 'no information_schema in the list' } }
+  return @{ Ok = $true; Names = $foreignNames; Error = '' }
+}
+# 04.12 (owner's quiz): the offer to remove the root password (asked at the end of step 4, before anything is changed; the removal
+# itself runs after the work with the database, after step 7). 'none' - no password was typed (root logged
+# in without one, or the l2bot way); 'unread' - the list of databases not read; 'foreign' - other databases there; then the
+# question ($typed = $null - not asked yet): 'ask', and after it 'clear' only for Y (any case, after Trim), else 'keep'.
+function Get-L2RootOffer {
+  param($passwordTyped, $foreignDbs, $typed)
+  if ($passwordTyped -ne $true) { return 'none' }
+  if ((-not $foreignDbs) -or (-not $foreignDbs.Ok) -or ($null -eq $foreignDbs.Names)) { return 'unread' }
+  if (@($foreignDbs.Names).Count -gt 0) { return 'foreign' }
+  if ($null -eq $typed) { return 'ask' }
+  if ("$typed".Trim() -eq 'Y') { return 'clear' }
+  return 'keep'
+}
+# 04.12 (owner's quiz): the SQL that removes the root password for this PC only - root@localhost, root@127.0.0.1, root@::1
+# (IF EXISTS: a host MariaDB does not have is skipped); root@'%' and other users are not touched. No secret in it.
+function Get-L2RootClearSql {
+  param()
+  return "ALTER USER IF EXISTS 'root'@'localhost' IDENTIFIED BY '', 'root'@'127.0.0.1' IDENTIFIED BY '', 'root'@'::1' IDENTIFIED BY '';`r`nFLUSH PRIVILEGES;`r`n"
+}
+# 04.12 (owner's quiz, probe of 04.12): a login try (SELECT VERSION()) by its output and exit code - @{ State; Last }. State 'in'
+# (exit code 0), 'denied' (error 1045 / "Access denied for user" - for root without a password: root has one) or 'error' (no
+# answer from the server, no exit code...). Last - the last line of the output (the value, or the error; a login without a
+# password starts with a client WARNING line, the last line is still the one that counts), at most 200 characters. The client
+# never prints the password it was given.
+function Get-L2LoginProbe {
+  param($output, $exitCode)
+  $rows = @($output | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+  $last = if ($rows.Count -gt 0) { $rows[$rows.Count - 1] } else { 'no output' }
+  if ($last.Length -gt 200) { $last = $last.Substring(0, 200) }
+  if (($null -ne $exitCode) -and ($exitCode -eq 0)) { return @{ State = 'in'; Last = $last } }
+  if (($rows -join ' ') -match '\bERROR 1045\b|Access denied for user ') { return @{ State = 'denied'; Last = $last } }
+  return @{ State = 'error'; Last = $last }
+}
 $tmpFiles = @()
 
 try {
-  # 03.12 (K4): the server must be stopped - checked before anything is asked or changed (each run changes the l2bot password and
-  # both Database.ini; a running server keeps the old one and cannot open new connections). The check of step 09.
+  # 03.12 (K4): the server must be stopped - checked before anything is asked or changed (a run on the root way changes the l2bot
+  # password, every run rewrites both Database.ini; a running server keeps the old password and cannot open new connections).
+  # The check of step 09.
   # 03.12 (review): a process list that cannot be read is a refusal too (not read - refuse, as K3).
   try { $javaList = Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction Stop }
   catch { throw "Could not read the list of processes to see whether the server runs ($($_.Exception.Message)) - nothing was changed. Run this step again." }
@@ -209,7 +345,7 @@ try {
     Log "Given by hand: $MariaDbDir (port $DbPort by its my.ini)"
   } else {
     $dbList = @(Get-L2MariaDb | Where-Object { $_.Client })
-    if ($dbList.Count -eq 0) { throw "No MariaDB found on this PC. Install MariaDB 12 (mariadb.org, MSI x64, keep 'Install as service' and remember the root password), or give the folder: 02_database.bat -MariaDbDir `"C:\path\to\MariaDB`"" }
+    if ($dbList.Count -eq 0) { throw "No MariaDB found on this PC. Install MariaDB 12 (mariadb.org, MSI x64, keep 'Install as service'; the root password may stay empty - if one is set, this step asks for it once and offers to remove it), or give the folder: 02_database.bat -MariaDbDir `"C:\path\to\MariaDB`"" }
     $n = 0
     foreach ($db in $dbList) {
       $n++
@@ -230,44 +366,101 @@ try {
     Log "Using $($dbPick.Product) $($dbPick.Version): $Mysql, port $DbPort"
   }
 
-  # ---------- 3. Root password (typed by the user) ----------
-  Log "`n== 3. MariaDB root login =="
+  # ---------- 3. Database login: l2bot on an installed database, else root ----------
+  Log "`n== 3. Database login =="
+  # 04.12 (owner's quiz): a re-run on an installed database goes as l2bot - no root password, the l2bot password stays.
+  $schemaMarked = Test-Path -LiteralPath $SchemaMark
+  $loginIni = Read-L2DbLogin (Join-Path $Server 'login\config\Database.ini')
+  $gameIni = Read-L2DbLogin (Join-Path $Server 'game\config\Database.ini')
+  $probe = Join-Path $env:TEMP 'l2probe.sql'; 'SELECT VERSION();' | Set-Content $probe -Encoding ASCII; $tmpFiles += $probe
+  $tables = Join-Path $env:TEMP 'l2tables.sql'; "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DbName';" | Set-Content $tables -Encoding ASCII; $tmpFiles += $tables
+  $botCnf = $null
+  $botLoginOk = $false
+  $botState = $null
+  $botTableState = $null
+  # The l2bot login is tried only when all the rest of the l2bot way holds (the login and the table count are taken as good here).
+  if ((Get-L2DbMode $loginIni $gameIni $DbUser ([bool]$Reimport) $schemaMarked $true 'installed') -eq 'l2bot') {
+    $botCnf = New-Cnf $DbUser $loginIni.Password; $tmpFiles += $botCnf
+    $botProbeOut = Invoke-Sql $botCnf $probe
+    $botProbe = Get-L2LoginProbe $botProbeOut $rc
+    $botLoginOk = ($botProbe.State -eq 'in')
+    if ($botLoginOk) {
+      $botOut = Invoke-Sql $botCnf $tables
+      $botState = Get-L2TableState $botOut $rc
+      $botTableState = $botState.State
+    }
+    # The last line of a failed login is the error of MariaDB - it never holds the password.
+    Log ("l2bot login with the password of Database.ini: " + $(if ($botLoginOk) { "OK, tables in ${DbName}: $($botState.Count) ($botTableState)" } else { "failed ($($botProbe.Last))" }))
+  }
+  $dbMode = Get-L2DbMode $loginIni $gameIni $DbUser ([bool]$Reimport) $schemaMarked $botLoginOk $botTableState
   # 03.12 (review, CLAUDE.md 4a.2): the file with the root password lives on disk no longer than needed - a failed attempt removes
   # its file before the next question; the file of the good attempt is removed before the REIMPORT question (made again from
-  # $rootSec after 'go') and right after the SQL of step 5, its last use. Steps 6 and 7 run without it.
+  # $rootSec after 'go'), before the question about the root password at the end of step 4 (made again after the answer) and
+  # right after the SQL of step 5, its last use. Steps 6 and 7 run without it.
+  # 04.12: $rootSec is set only by a typed password that logged in - it is what the offer of step 4 looks at.
   $rootCnf = $null
   $rootSec = $null
-  for ($i = 1; $i -le 3 -and -not $rootCnf; $i++) {
-    $sec = Read-Host "Enter MariaDB ROOT password (attempt $i of 3; input is hidden)" -AsSecureString
-    $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
-    $cnf = New-Cnf 'root' $plain; $tmpFiles += $cnf
-    $plain = $null
-    $probe = Join-Path $env:TEMP 'l2probe.sql'; 'SELECT VERSION();' | Set-Content $probe -Encoding ASCII; $tmpFiles += $probe
+  if ($dbMode -eq 'l2bot') {
+    Log "The database is installed and l2bot logs in - the root password is not needed this time; the l2bot password stays as it is."
+  } else {
+    # The l2bot file of a try above holds the old password - not needed on the root way (step 6 makes a new one).
+    if ($botCnf) { Remove-Item -LiteralPath $botCnf -Force -ErrorAction SilentlyContinue; $botCnf = $null }
+    Log "MariaDB root is needed this time (a first install, -Reimport, the mark, Database.ini without the l2bot login of an installed database, or l2bot did not log in)."
+    # 04.12 (owner's quiz): root without a password first - when it logs in, nothing is asked.
+    $cnf = New-Cnf 'root' ''; $tmpFiles += $cnf
     $out = Invoke-Sql $cnf $probe
-    if ($rc -eq 0) { $rootCnf = $cnf; $rootSec = $sec; Log "Root login OK. Server version: $($out | Select-Object -Last 1)" }
-    else { Remove-Item -LiteralPath $cnf -Force -ErrorAction Stop; Log "Root login failed: $($out -join ' ')" }
+    $emptyProbe = Get-L2LoginProbe $out $rc
+    if ($emptyProbe.State -eq 'in') { $rootCnf = $cnf; Log "root logs in without a password - nothing to ask. Server version: $($emptyProbe.Last)" }
+    else {
+      Remove-Item -LiteralPath $cnf -Force -ErrorAction Stop
+      if ($emptyProbe.State -eq 'denied') { Log "root has a password - asking for it." }
+      else { Log "root without a password got no answer ($($emptyProbe.Last)) - asking for the root password all the same." }
+    }
+    for ($i = 1; $i -le 3 -and -not $rootCnf; $i++) {
+      $sec = Read-Host "Enter MariaDB ROOT password (attempt $i of 3; input is hidden)" -AsSecureString
+      $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+      $cnf = New-Cnf 'root' $plain; $tmpFiles += $cnf
+      $plain = $null
+      $out = Invoke-Sql $cnf $probe
+      if ($rc -eq 0) { $rootCnf = $cnf; $rootSec = $sec; Log "Root login OK. Server version: $($out | Select-Object -Last 1)" }
+      else { Remove-Item -LiteralPath $cnf -Force -ErrorAction Stop; Log "Root login failed: $($out -join ' ')" }
+    }
+    if (-not $rootCnf) { throw "Could not log in as root after 3 attempts." }
   }
-  if (-not $rootCnf) { throw "Could not log in as root after 3 attempts." }
   # 30.11: the port by the server's own word (my.ini may be silent about it) - it goes into the URL of Database.ini in step 6.
+  # 04.12: asked as l2bot on the l2bot way.
+  $portCnf = if ($dbMode -eq 'l2bot') { $botCnf } else { $rootCnf }
   $portSql = Join-Path $env:TEMP 'l2port.sql'; 'SELECT @@port;' | Set-Content $portSql -Encoding ASCII; $tmpFiles += $portSql
-  $seenPort = Invoke-Sql $rootCnf $portSql | Select-Object -Last 1
+  $seenPort = Invoke-Sql $portCnf $portSql | Select-Object -Last 1
   if ("$seenPort" -match '^\s*(\d+)\s*$') {
     if ([int]$Matches[1] -ne $DbPort) { Log "The server says its port is $($Matches[1]) (expected $DbPort) - using $($Matches[1])." }
     $DbPort = [int]$Matches[1]
   }
   Log "Database port: $DbPort"
 
-  # ---------- 4. State of the database (read as root, nothing changed yet) ----------
+  # ---------- 4. State of the database (read as root, or as l2bot on the l2bot way; nothing changed yet) ----------
   # 03.12 (K3): empty / installed / unknown - unknown stops here, before the password or a single schema command.
   Log "`n== 4. State of database '$DbName' =="
   $sqlRoot = Join-Path $Server 'db_installer\sql'
-  $tables = Join-Path $env:TEMP 'l2tables.sql'; "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DbName';" | Set-Content $tables -Encoding ASCII; $tmpFiles += $tables
-  $stateOut = Invoke-Sql $rootCnf $tables
-  $dbState = Get-L2TableState $stateOut $rc
+  if ($dbMode -eq 'l2bot') {
+    # Counted as l2bot in step 3 - 'installed', else this is not the l2bot way.
+    $dbState = $botState
+  } else {
+    $stateOut = Invoke-Sql $rootCnf $tables
+    $dbState = Get-L2TableState $stateOut $rc
+  }
   if ($dbState.State -eq 'unknown') { throw "Could not read the number of tables of $DbName ($($dbState.Error)) - nothing was changed. Run this step again; if it repeats, check the database server." }
   Log "Tables in ${DbName}: $($dbState.Count) ($($dbState.State))"
+  # 04.12 (owner's quiz): the other databases of MariaDB, read as root before anything is changed - only with a typed root password
+  # (the offer to remove it at the end of this step 4 looks at them; a list not read - no offer).
+  $foreignDbs = $null
+  if ($rootSec) {
+    $schemaSql = Join-Path $env:TEMP 'l2schemas.sql'; "SELECT s.SCHEMA_NAME AS db_name, COUNT(t.TABLE_NAME) AS table_count FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME GROUP BY s.SCHEMA_NAME;" | Set-Content $schemaSql -Encoding ASCII; $tmpFiles += $schemaSql
+    $schemaOut = Invoke-Sql $rootCnf $schemaSql
+    $foreignDbs = Get-L2ForeignDbs $schemaOut $rc $DbName
+  }
   # 03.12 (owner's quiz): the mark of an import that did not complete - this run imports anew as with -Reimport, same confirmation.
-  $schemaMarked = Test-Path -LiteralPath $SchemaMark
+  # 04.12: $schemaMarked is read in step 3 (a mark there - the root way).
   if ($schemaMarked) { Log "Found the mark $SchemaMark - the last import of the schema did not complete; this run imports it anew, as with -Reimport. If the database is complete (restored from a copy, for example), delete the mark by hand: $SchemaMark" }
   $wantReimport = $Reimport -or $schemaMarked
   # Who asked for the re-import - named in the lines and refusals below (a run by the mark has no -Reimport key); a refusal by the
@@ -305,7 +498,9 @@ try {
       $decision = Get-L2ReimportDecision $players $dbCounts['bots'] $dbCounts['accounts'] "$typed"
       if ($decision -ne 'go') { throw "$reimportSource refused - nothing was changed (the word REIMPORT was not typed).$markHint" }
       Log "REIMPORT typed - the schema is imported anew."
-      $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($rootSec))
+      # 04.12: root without a password (no typed one) - the file is made again with the empty password.
+      $plain = ''
+      if ($rootSec) { $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($rootSec)) }
       $rootCnf = New-Cnf 'root' $plain; $tmpFiles += $rootCnf
       $plain = $null
     } else {
@@ -323,15 +518,42 @@ try {
       if ($schemaFiles[$part].Count -eq 0) { throw "No SQL files of the schema in $sqlRoot\$part (the folder is empty or missing) - nothing was changed. Put db_installer of the build zip $Build into server\, then run this step again." }
     }
   }
+  # 04.12 (owner's quiz): a typed root password - the question whether to remove it comes right after the password, after the last
+  # check above that stops with nothing changed and before the first change (step 5); only when MariaDB holds no other databases
+  # (the list read above). The answer is kept in $clearWanted and logged now; the password is removed after the work with the
+  # database (after step 7). A window closed at the question changes nothing. 4a.2: no root password on disk while the step waits
+  # for the answer - the file goes before the question and is made again from $rootSec after it (as at the REIMPORT question above).
+  # $clearTried - the removal reached its SQL; a step that fails before that says in its catch that the password was not removed.
+  $clearWanted = $false
+  $clearTried = $false
+  $rootOffer = Get-L2RootOffer ([bool]$rootSec) $foreignDbs $null
+  if ($rootOffer -ne 'none') { Log "`n== MariaDB root password ==" }
+  if ($rootOffer -eq 'unread') {
+    Log "The list of databases in MariaDB could not be read ($($foreignDbs.Error)) - removing the root password is not offered; it stays."
+  } elseif ($rootOffer -eq 'foreign') {
+    Log "MariaDB is used by other databases too ($(@($foreignDbs.Names) -join ', ')) - the root password stays."
+  } elseif ($rootOffer -eq 'ask') {
+    Remove-Item -LiteralPath $rootCnf -Force -ErrorAction Stop
+    $clearTyped = Read-Host "Remove the MariaDB root password on this PC? root will then log in from this PC without a password (the game does not use root). Type Y to remove it after the work with the database, anything else keeps it"
+    $rootOffer = Get-L2RootOffer ([bool]$rootSec) $foreignDbs "$clearTyped"
+    $clearWanted = ($rootOffer -eq 'clear')
+    if ($rootOffer -eq 'clear') { Log "Y typed - the root password is removed after the work with the database (after step 7)." }
+    else { Log "The root password stays (Y was not typed)." }
+    $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($rootSec))
+    $rootCnf = New-Cnf 'root' $plain; $tmpFiles += $rootCnf
+    $plain = $null
+  }
 
-  # ---------- 5. Database + dedicated user ----------
+  # ---------- 5. Database + dedicated user (the root way only) ----------
   Log "`n== 5. Create database '$DbName' and user '$DbUser' =="
-  $chars = [char[]]'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
-  $bytes = New-Object byte[] 24
-  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-  $botPass = -join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] })
-  $setup = Join-Path $env:TEMP ("l2setup_" + [guid]::NewGuid().ToString('N') + '.sql'); $tmpFiles += $setup
-  @"
+  $botPass = $null
+  if ($dbMode -eq 'root') {
+    $chars = [char[]]'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+    $bytes = New-Object byte[] 24
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $botPass = -join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] })
+    $setup = Join-Path $env:TEMP ("l2setup_" + [guid]::NewGuid().ToString('N') + '.sql'); $tmpFiles += $setup
+    @"
 CREATE DATABASE IF NOT EXISTS $DbName CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '$DbUser'@'localhost' IDENTIFIED BY '$botPass';
 CREATE USER IF NOT EXISTS '$DbUser'@'127.0.0.1' IDENTIFIED BY '$botPass';
@@ -341,21 +563,27 @@ GRANT ALL PRIVILEGES ON $DbName.* TO '$DbUser'@'localhost';
 GRANT ALL PRIVILEGES ON $DbName.* TO '$DbUser'@'127.0.0.1';
 FLUSH PRIVILEGES;
 "@ | Set-Content $setup -Encoding ASCII
-  $out = Invoke-Sql $rootCnf $setup
-  $setupRc = $rc
-  Remove-Item $setup -Force -ErrorAction SilentlyContinue
-  # 03.12 (review, 4a.2): the last use of the root password - its file goes now, on success and on failure alike.
-  Remove-Item -LiteralPath $rootCnf -Force -ErrorAction Stop
-  if ($setupRc -ne 0) { throw "Creating DB/user failed: $($out -join ' ')" }
-  Log "Database and user ready (privileges limited to $DbName only)."
+    $out = Invoke-Sql $rootCnf $setup
+    $setupRc = $rc
+    Remove-Item $setup -Force -ErrorAction SilentlyContinue
+    # 03.12 (review, 4a.2): the last use of the root password - its file goes now, on success and on failure alike.
+    Remove-Item -LiteralPath $rootCnf -Force -ErrorAction Stop
+    if ($setupRc -ne 0) { throw "Creating DB/user failed: $($out -join ' ')" }
+    Log "Database and user ready (privileges limited to $DbName only)."
+  } else {
+    Log "Skipped: the database and the user $DbUser are there and $DbUser logs in - its password stays as it is."
+  }
 
   # ---------- 6. Point server configs at l2bot ----------
   # 03.12 (K5): right after the password change, before the import - a failed import never leaves the server with the old password.
   Log "`n== 6. Update Database.ini (login + game) =="
   foreach ($ini in (Join-Path $Server 'login\config\Database.ini'), (Join-Path $Server 'game\config\Database.ini')) {
     $t = [IO.File]::ReadAllText($ini)
-    $t = [regex]::Replace($t, '(?m)^Login\s*=.*$', "Login = $DbUser")
-    $t = [regex]::Replace($t, '(?m)^Password\s*=.*$', "Password = $botPass")
+    # 04.12 (owner's quiz): on the l2bot way only the port of the URL changes - the lines Login / Password stay as they are.
+    if ($dbMode -eq 'root') {
+      $t = [regex]::Replace($t, '(?m)^Login\s*=.*$', "Login = $DbUser")
+      $t = [regex]::Replace($t, '(?m)^Password\s*=.*$', "Password = $botPass")
+    }
     # 30.11: the port of the chosen server into the URL (jdbc:mysql://host[:port]/...) - without it the servers go to 3306.
     $urlLine = [regex]'(?m)^(URL\s*=\s*jdbc:(?:mysql|mariadb)://)([^/:\s]+)(?::(\d+))?(/)'
     if ($urlLine.IsMatch($t)) {
@@ -364,7 +592,10 @@ FLUSH PRIVILEGES;
     [IO.File]::WriteAllText($ini, $t, $Utf8NoBom)
     Log "Updated $ini (password not shown; database port $DbPort)"
   }
-  $botCnf = New-Cnf $DbUser $botPass; $tmpFiles += $botCnf
+  # On the l2bot way $botCnf of step 3 (the password of Database.ini, which stays) is used further.
+  if ($dbMode -eq 'root') {
+    $botCnf = New-Cnf $DbUser $botPass; $tmpFiles += $botCnf
+  }
   $botPass = $null
 
   # ---------- 7. Import schema as l2bot ----------
@@ -408,6 +639,44 @@ FLUSH PRIVILEGES;
     Log ("Tables in ${DbName}: " + ((Invoke-Sql $botCnf $tables) | Select-Object -Last 1))
   }
 
+  # 04.12 (owner's quiz, review): Y to the question of step 4 - the root password is removed after the work with the database (the
+  # import and everything that changes the database or Database.ini are done above), before the launchers: a failure of step 8
+  # cannot skip it. The root file is not on disk here (gone since step 5); it is made again from $rootSec and removed right after
+  # the SQL. Everything here is a WARNING at worst - the database is ready, it must not end in the catch of the step. $clearTried
+  # is set right before the SQL.
+  if ($clearWanted) {
+    $clearCnf = $null
+    try {
+      Log "`n== Remove the MariaDB root password (Y typed in step 4) =="
+      $offerPlain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($rootSec))
+      $clearCnf = New-Cnf 'root' $offerPlain; $tmpFiles += $clearCnf
+      $offerPlain = $null
+      $clearSql = Join-Path $env:TEMP ("l2clear_" + [guid]::NewGuid().ToString('N') + '.sql'); $tmpFiles += $clearSql
+      Get-L2RootClearSql | Set-Content $clearSql -Encoding ASCII
+      $clearTried = $true
+      $clearOut = Invoke-Sql $clearCnf $clearSql
+      $clearRc = $rc
+      # The last use of the typed password: its file goes now; a removal that fails is told (the path, never the content).
+      try { Remove-Item -LiteralPath $clearCnf -Force -ErrorAction Stop; $clearCnf = $null }
+      catch { Log "WARNING: the temporary file with the root password could not be deleted: $clearCnf ($($_.Exception.GetType().Name)) - delete it by hand." }
+      # ALTER USER IF EXISTS ends with 0 even when it changed nothing, and may stop half way - only a login tells the truth.
+      if ($clearRc -ne 0) { Log "WARNING: the SQL that removes the root password ended with code $clearRc ($(@($clearOut | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -Last 1))." }
+      $checkCnf = New-Cnf 'root' ''; $tmpFiles += $checkCnf
+      $checkOut = Invoke-Sql $checkCnf $probe
+      $rootCheck = Get-L2LoginProbe $checkOut $rc
+      $hostName = "$env:COMPUTERNAME".ToLowerInvariant()
+      if ($rootCheck.State -eq 'in') { Log "root logs in from this PC without a password now (root@$hostName and root@'%' keep theirs)." }
+      elseif ($rootCheck.State -eq 'denied') { Log "WARNING: root still asks for its password ($($rootCheck.Last)) - the work with the database is done." }
+      else { Log "WARNING: the check login of root with an empty password got no answer ($($rootCheck.Last)) - whether the root password is removed is not known; the work with the database is done." }
+    } catch {
+      Log "WARNING: removing the root password stopped ($($_.Exception.Message)) - the work with the database is done; the root password may stay as it was."
+      if ($clearCnf -and (Test-Path -LiteralPath $clearCnf)) {
+        try { Remove-Item -LiteralPath $clearCnf -Force -ErrorAction Stop }
+        catch { Log "WARNING: the temporary file with the root password could not be deleted: $clearCnf ($($_.Exception.GetType().Name)) - delete it by hand." }
+      }
+    }
+  }
+
   # ---------- 8. Launchers using the portable JDK 27 ----------
   Log "`n== 8. Write launchers =="
   $Jdk = (Get-ChildItem $Tools -Directory -Filter 'jdk-27*' | Select-Object -First 1).FullName
@@ -437,6 +706,9 @@ pause
 
   Log "`nSETUP 02 FINISHED"
 } catch {
+  # 04.12 (review): Y typed in step 4, but the step stopped before the removal ran its SQL ($clearTried) - said before the end line
+  # (the next run asks again on the root way; a run on the l2bot way does not ask for root at all).
+  if ($clearWanted -and (-not $clearTried)) { Log "The root password was not removed (Y typed in step 4, its SQL did not run); the next run asks again when it goes the root way." }
   Log "`nSETUP 02 FAILED: $($_.Exception.Message)"
   exit 1
 } finally {
