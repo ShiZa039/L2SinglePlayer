@@ -64,10 +64,14 @@
    ARCHITECTURE 18zv.
    Core 30.11: `AiConflict.java` (стоит ли продолжать конфликт: журнал сторон, 2 смерти за 30 мин или 20 мин вражды — уступить и уйти на час, перемирие, перевес в варе;
    свободны только 70+ с оружием A / S) — логика, ядро не вызывает: геттеры Player, `World.getPlayer`, действия через `AiHunt` (`avoidPlace`, `endRevenge`) и `AiRival`
-   (`dropRevenge`). Смерть от игрока в `AiCoach` не идёт (`AiHunt.onDeath`). ARCHITECTURE 18zw.
+   (Core 04.12: `dropRevenge` убран — только `AiHunt.endRevenge`). Смерть от игрока в `AiCoach` не идёт (`AiHunt.onDeath`). ARCHITECTURE 18zw.
    Core 03.12: `AiKarma.java` (жизнь красного: уровень и зона отмыва, «не в город», банки / заряды приносят свои через `AiMeet.startBring`) — логика, ядро не вызывает:
    геттеры Player, `World.getPlayer`; `AiPkDrop.java` (дроп со смерти игрока: учёт, 30 мин на земле, кто поднимает и кому возвращает) — тело, ядро разрешено (`World`,
    `Item` — `setDropTime` / `decayMe` / `_dropperObjectId` рефлексией, инвентарь, `ThreadPool`). ARCHITECTURE 18zx.
+   Core 04.12: `AiCursed.java` (проклятое оружие: держатель бьёт всех рядом, волны охотников, подбор меча с земли) — тело, ядро разрешено (`CursedWeaponsManager` /
+   `CursedWeapon` — геттеры, `World`, `Item`, `Player#doPickupItem`); `AiFeud.java` (бой за место раундами: начало по смерти в поле, раунды, ничья, конец, кто уходит) и
+   `AiFeudMuster.java` (павший собирает пати и сокланов, бафы, путь назад) — логика, ядро не вызывают: геттеры, `World.getPlayer`, методы ботов (`AiClanDuty.travel`,
+   `AiBuffs.shopForFight`, `AiRival.fightWhenFree`, `AiConflict.giveWay / truce`). ARCHITECTURE 18zz.
    Core 30.11c: `AiNames.java` (имена ботов по народу и полу: слоги, срединный слог вместо цифр, пол вместе с именем) — данные и логика, ядро не вызывает; свободно ли имя,
    проверяет `AiBotManager.randomName(baseClassId)`. Харнесс `tools\names_test\NamesTest.java` (хватает классов модуля; 30.11: ALL OK, 77).
    Core 18.11: `AiDossier.java` (досье — прошлое бота из `kb\bio_library.json`, родня, память по кускам) ядро не вызывает — только данные персон;
@@ -308,6 +312,8 @@
   `setItemLocation(INVENTORY, 0, false)`; `AiBag.Context` — напрямую (Player = null). 28.11: ALL OK, 58.
 - Проверка пати до 9, вражды народов и профессии без игры (Core 03.12b): харнесс `tools\party_prof_test\PartyProfTest.java` (пакет модуля) — `AiGroup.fitFacts`,
   `AiChronicle.feud / FEUD_REFUSAL / FEUD_RULE`, `AiQuest.PROF_QUEST_BEFORE`, `AiHunt.PROF_LATE_LEVELS`, `AiBrain.professionFund`. 03.12: ALL OK, 20.
+- Проверка правил 04.12 без игры: харнесс `tools\feud_test\FeudTest.java` (пакет модуля) — раунды и конец вражды (`AiFeud`), сбор своих (`AiFeudMuster`), проклятое
+  оружие (`AiCursed`), стража и сброс кармы (`AiKarma`), возврат и место смерти (`AiPkDrop`), бег и «добить или бежать» (`AiHunt`). Классы модуля и ядра в classpath. 04.12: ALL OK, 86.
 - Проверка правил PvP, красных и дропа с ПК без игры (Core 03.12): харнесс `tools\pvp_karma_test\PvpKarmaTest.java` (пакет модуля) — `AiCombat.losing / white`,
   `AiKarma.washLevel / washZone / spare`, `AiPkDrop.returns / expired`, числа квиза 03.12. Классы модуля и ядра в classpath (как `ConflictTest`). 03.12: ALL OK, 43.
 - Проверка правил конфликта без игры (Core 30.11): харнесс `tools\conflict_test\ConflictTest.java` (пакет модуля) — `AiConflict.Track` на своих часах (2 смерти за 30 мин,
