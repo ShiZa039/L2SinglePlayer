@@ -24,12 +24,18 @@
 ```
 L2_Bot_Build/
 ├── CLAUDE.md                     правила работы
+├── VERSION                       номер выпуска ГГГГ.ММ.ДД[.N] (04.12, ADR-0025): пишет только GitHub — после каждого push в dev коммит
+│                                 «version: N» (.github\workflows\version.yml); руками не трогать
+├── .gitattributes                концы строк (04.12, ADR-0024): в репо LF, на диске и в ZIP — CRLF; бинарные — binary
+├── .github/                      CODEOWNERS (автор репо); workflows\version.yml — подъём VERSION на push в dev (windows-latest, tools\version_bump.ps1 -Push)
 ├── start_server.bat              запуск Login + Game (создаётся setup\02)
 ├── docs/
 │   ├── ARCHITECTURE.md           этот файл (меняется редко)
 │   ├── STATUS.md                 прогресс, задачи, проверенные API, решения (меняется каждую сессию)
 │   └── market_mockup.html        Core 15.11f: кликабельный макет нового Рынка (Alt+B); в игре сделан по нему в Core 15.11g
 ├── setup/                        скрипты установки NN_*.bat/.ps1 (запускает пользователь) + logs/
+│   ├── 00_version.ps1            номер VERSION (подключается точкой; 04.12, ADR-0025): разбор первой строки, сравнение четвёркой целых,
+│   │                             следующий номер (сегодня или та же дата с .N), номер из коммита (present / missing / bad / unknown)
 │   ├── 00_wizard.bat / .ps1      мастер установки (окно WinForms, ru / en; до 02.12 — 20_wizard); тексты — 00_wizard_text.json
 │   ├── 00_wizard_steps.ps1       состояние ПК и шаги мастера (подключается точкой; ADR-0004, ADR-0009)
 │   ├── 09_build_record.ps1       запись сборки шага 09 (подключается точкой шагом 09 и мастером; ADR-0016): входы сборки (src\, kb\*.json,
@@ -45,7 +51,11 @@ L2_Bot_Build/
 │   └── logs/                     логи шагов; 23_update_before.txt (точка отката), 23_update_pending.txt (незаконченная операция),
 │                                 23_update.lock и 09_build_bots.lock (замки шагов 23 и 09)
 ├── backup/                       update_<время>\ и undo_<время>\ шага 23: tx.txt, manifest.txt, files\, aside\, aibots_data\ (не в git; чистит пользователь)
-├── tools/                        переносные JDK 27 и Ant (не в git, не трогаем руками)
+├── tools/                        переносные JDK 27 и Ant (не в git, не трогаем руками); харнессы *_test (в git)
+│   ├── version_bump.ps1          подъём VERSION для GitHub (04.12, ADR-0025, CLAUDE.md 8): база — наибольший номер dev до push и сейчас, следующий
+│   │                             номер (дата UTC), коммит «version: N» без рабочего дерева, push без force с повтором; без -Push — сухой прогон
+│   └── setup_test/VersionTest.ps1  номер VERSION: разбор, сравнение, следующий номер; помощник на временных git-репо; version.yml по тексту
+│                                   с порчами; ветка не меняет VERSION
 ├── L2J_Mobius/                   sparse-клон Mobius: ТОЛЬКО L2J_Mobius_CT_0_Interlude/
 │   ├── L2J_Mobius_CT_0_Interlude/
 │   │   ├── java/org/l2jmobius/gameserver/aibots/   КОПИЯ нашего модуля (кладёт setup\09 из src\aibots\, руками не править)
