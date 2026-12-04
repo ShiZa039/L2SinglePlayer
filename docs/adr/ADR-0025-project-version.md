@@ -1,7 +1,7 @@
 # ADR-0025 — Версия проекта (`VERSION`) и номера форматов файлов
 
-Дата: 2026-12-04 · Статус: **принято владельцем копии** (квизы 04.12), внедряется этапами — этап 0а в работе, остальные — задачи в
-`docs/STATUS.md` · Код этапа 0а: `setup/00_version.ps1`, `tools/version_bump.ps1`, `.github/workflows/version.yml`,
+Дата: 2026-12-04 · Статус: **принято владельцем копии** (квизы 04.12), внедряется этапами — этап 0а в `dev` (PR #10) и проверен на
+GitHub 04.12, остальные — задачи в `docs/STATUS.md` · Код этапа 0а: `setup/00_version.ps1`, `tools/version_bump.ps1`, `.github/workflows/version.yml`,
 `tools/setup_test/VersionTest.ps1` (`VERSION` пишет GitHub); правила для агентов — `CLAUDE.md` раздел 8 · Продолжение ADR-0010, ADR-0011,
 ADR-0016, ADR-0021, ADR-0022 (охват расширен здесь), ADR-0024
 

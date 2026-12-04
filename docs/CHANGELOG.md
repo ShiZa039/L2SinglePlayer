@@ -34,8 +34,9 @@
 | `git archive` с файлом (как ZIP GitHub): `00_wizard.bat` / `23_update.ps1` / `AiBot.java` | только CRLF (11 / 629 / 2 604 строк); без файла у `.bat` — 11 голых LF |
 | `UpdateTest` / `UpdateWizardTest` / `RulesKeepTest` / `SetupFilesTest` на `dev` с файлом | ALL OK — 214 / 203 / 147 / 361 |
 | `VersionTest` | ALL OK, 99 |
-| Действие `version` на GitHub (первый push в `dev`) | НЕ ПРОВЕРЕНО — после push: зелёное действие, коммит `version: 2026.12.0X` от `github-actions[bot]`, тот же номер в ZIP |
-| ZIP с GitHub после push | НЕ ПРОВЕРЕНО — CR в `setup\00_wizard.bat` скачанного ZIP |
+| Действие `version` на GitHub (PR #10, влит `5115827`) | ГОТОВО — зелёное, `5b34a6c version: 2026.12.04` от `github-actions[bot]` |
+| Второе вливание того же дня (PR закрытия 0а) | НЕ ПРОВЕРЕНО до слияния — ждём `version: 2026.12.04.2` |
+| ZIP `dev` с GitHub после PR #10 | ГОТОВО — 461 текстовый файл, все с CRLF; `VERSION` = `2026.12.04` |
 | Этапы 0б–4 ADR-0025 (шаг 23 и мастер по номеру, номер формата в файлах) | НЕ СДЕЛАНО — задачи в `docs/STATUS.md` |
 
 ---
