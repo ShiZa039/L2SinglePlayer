@@ -35,7 +35,7 @@
 | `UpdateTest` / `UpdateWizardTest` / `RulesKeepTest` / `SetupFilesTest` на `dev` с файлом | ALL OK — 214 / 203 / 147 / 361 |
 | `VersionTest` | ALL OK, 99 |
 | Действие `version` на GitHub (PR #10, влит `5115827`) | ГОТОВО — зелёное, `5b34a6c version: 2026.12.04` от `github-actions[bot]` |
-| Второе вливание того же дня (PR закрытия 0а) | НЕ ПРОВЕРЕНО до слияния — ждём `version: 2026.12.04.2` |
+| Второе вливание того же дня (PR #11, влит `daa902a`) | ГОТОВО — `687077a version: 2026.12.04.2` от `github-actions[bot]` |
 | ZIP `dev` с GitHub после PR #10 | ГОТОВО — 461 текстовый файл, все с CRLF; `VERSION` = `2026.12.04` |
 | Этапы 0б–4 ADR-0025 (шаг 23 и мастер по номеру, номер формата в файлах) | НЕ СДЕЛАНО — задачи в `docs/STATUS.md` |
 

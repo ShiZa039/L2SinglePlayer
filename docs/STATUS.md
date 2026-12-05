@@ -4179,12 +4179,12 @@ first`, `nobody on it after N s - reads …` (без второго чтения
 - [x] `.gitattributes` (ADR-0024): `* text=auto eol=crlf` + `binary`; в репо LF (перенормализация — 0 блобов), на диске и в `git archive` — CRLF.
   Харнессы с файлом на `dev` `2127538` (Core 04.12): `SetupFilesTest` 361, `UpdateWizardTest` 203, `UpdateTest` 214, `RulesKeepTest` 147, `VersionTest` 99 — ALL OK. ZIP `dev` с GitHub после PR #10 — все 461 текстовых файла
   с CRLF, ни одного с LF (04.12).
-- [~] Этап 0а (ADR-0025): `setup\00_version.ps1`, `tools\version_bump.ps1` (помощник GitHub), `.github\workflows\version.yml` (подъём на каждый
+- [x] Этап 0а (ADR-0025): `setup\00_version.ps1`, `tools\version_bump.ps1` (помощник GitHub), `.github\workflows\version.yml` (подъём на каждый
   push в `dev`), `tools\setup_test\VersionTest.ps1`; `VERSION` пишет только GitHub (в коммите файла нет); правила — `CLAUDE.md` раздел 8 (+ пункт 6
   раздела 6). Число проверок `VersionTest` — `docs/CHANGELOG.md` 04.12. **Проверено на GitHub 04.12** (PR #10, влит `5115827`):
   действие `version` зелёное (лог: `VERSION: none -> 2026.12.04 … pushed 5b34a6c4`), коммит `version: 2026.12.04` от `github-actions[bot]`,
-  в ZIP `dev` — `2026.12.04`. Второе вливание того же дня — PR закрытия 0а (`fix/version-0a-checked`, только документы): после слияния
-  в `dev` должен прийти `version: 2026.12.04.2`; до этого — НЕ ПРОВЕРЕНО (харнесс — ALL OK).
+  в ZIP `dev` — `2026.12.04`. Второе вливание того же дня — PR #11 (закрытие 0а, только документы,
+  влит `daa902a`): `687077a version: 2026.12.04.2`, лог `VERSION: 2026.12.04 -> 2026.12.04.2 (dev: 2026.12.04; before the push: 2026.12.04)`.
 - [ ] Этап 0б: направление «новее / старее» в шаге 23 и мастере по номеру + дереву + SHA (то же дерево — «та же версия»: сегодня `stage` ↔ `dev`
   мастер зовёт «старее»); номер в заголовке мастера, шаге 8, логе и `tx.txt` / `23_update_before.txt` / `world.txt`, копиях мира; запись сборки
   формата 2 (`VERSION` во входах, строка `version`) + штамп `data\aibots\kb\VERSION` и строка в `AiBotManager#init`; README, отчёт 17.
