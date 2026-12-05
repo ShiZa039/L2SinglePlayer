@@ -58,14 +58,22 @@ L2_Bot_Build/
 │   │                             производное), копии без kb / map / map_cache и без настроек веб-поиска (.part → целая), список копий, копия ухода
 │   │                             с ветки, возврат из копии (нынешний мир сначала в backup\world_<время>), номер формата мира
 │   ├── world_format.txt          номер формата мира ботов (одна строка; шаг 23 сравнивает текущую и целевую версию; ADR-0021, ADR-0022)
+│   ├── 24_litany.ps1 / .bat / _undo.bat   слой правил для Claude Code в VS Code (05.12, ADR-0029): ставит из litany\ папки .claude\, docs\litany\,
+│   │                             tools\litany\ (вне git — блок в .git\info\exclude, в git worktree не пишется), подставляет корень проекта, правленое
+│   │                             сливает (git merge-file), гоняет самотест охранника и чеки слоя; -Propose — правки автора в litany\proposals\;
+│   │                             что поставлено — .claude\litany-install.json, по нему откат
+│   ├── litany/                   сборка слоя (ADR-0029): claude\, docs\, tools\, README.md (памятка: переезд на VS Code + Claude Code), MANIFEST.json
+│   │                             (формат 1: файл, куда ставить, SHA-256 без учёта концов строк); собирает скрипт слоя владельца копии, руками не править
 │   └── logs/                     логи шагов; 23_update_before.txt (точка отката), 23_update_pending.txt (незаконченная операция),
 │                                 23_update.lock и 09_build_bots.lock (замки шагов 23 и 09)
 ├── backup/                       update_<время>\ и undo_<время>\ шага 23: tx.txt, manifest.txt, files\, aside\, aibots_data\ (с 03.12 — без kb, map,
 │                                 map_cache и настроек веб-поиска), overlay_removed\; world_<время>\ — мир до возврата из копии (world.txt,
-│                                 aibots_data\); не в git; чистит пользователь
+│                                 aibots_data\); litany\<время>\ шага 24 — копии чужих и правленых файлов слоя; не в git; чистит пользователь
 ├── tools/                        переносные JDK 27 и Ant (не в git, не трогаем руками); харнессы *_test (в git)
 │   ├── version_bump.ps1          подъём VERSION для GitHub (04.12, ADR-0025, CLAUDE.md 8): база — наибольший номер dev до push и сейчас, следующий
 │   │                             номер (дата UTC), коммит «version: N» без рабочего дерева, push без force с повтором; без -Push — сухой прогон
+│   ├── setup_test/LitanyStepTest.ps1  шаг 24 на временных git-репо (ADR-0029): установка, слияние и конфликт, чужой и правленый файл, -Force,
+│   │                               -Propose, откат, git worktree, занятые файлы и обрыв, порча сборки, нет Python, папка без .git
 │   └── setup_test/VersionTest.ps1  номер VERSION: разбор, сравнение, следующий номер; помощник на временных git-репо; version.yml по тексту
 │                                   с порчами; ветка не меняет VERSION
 ├── L2J_Mobius/                   sparse-клон Mobius: ТОЛЬКО L2J_Mobius_CT_0_Interlude/

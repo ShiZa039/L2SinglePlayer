@@ -215,6 +215,7 @@ git clone -b dev https://github.com/ViacheslavNechyporenko/L2SinglePlayer.git C:
 | `18_db_port.bat` | Записывает порт базы в настройки серверов (`-Port 3307` по умолчанию), если MariaDB не на 3306 (`_undo` — откат) |
 | `21_server_memory.bat` | Память Game-сервера: `-Gb N`, по умолчанию 12; сервер должен быть выключен (`_undo` — откат) |
 | `22_client_fire_dll.bat` | Лечит вылет клиента в Forgotten Temple (см. «Частые проблемы»); `-Check` — только проверить (`_undo` — откат) |
+| `24_litany.bat` | Для разработки с Claude Code в VS Code: ставит слой правил агента (охранник опасных команд, роли, закрытие сессии); памятка — `setup\litany\README.md` (`_undo` — откат) |
 | `04_kb_export.bat`, `07_external_toolkit.bat` | Для разработки, игрокам не нужны |
 
 ---
