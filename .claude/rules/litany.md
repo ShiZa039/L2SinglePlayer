@@ -27,8 +27,11 @@
 
 - `main` — зеркало upstream, без локальных коммитов. `litany/scaffold` — слой. Работа — в `feature/*`, `fix/*`
   от `litany/scaffold`.
-- Ветка под PR: `git rebase --onto origin/main litany/scaffold <ветка>`; в диффе не должно быть `.claude/`,
-  `docs/litany/`, `tools/litany/`. Описание — по `docs/pull_request_template.md`.
+- Ветка под PR — от `origin/dev`; в диффе не должно быть `.claude/`, `docs/litany/`, `tools/litany/`. Описание — по
+  `docs/pull_request_template.md`.
+- Исключение — клон слоя для автора (ADR-0029): `setup\litany\` и `setup\24_litany*` идут в PR. `setup\litany\` правится
+  только сборкой `python tools/litany/clone_build.py build --out <корень ветки клона>`; после правки слоя `check` с тем же
+  `--out` называет устаревшие файлы клона. Правка `tools/litany/clone_src/` — это правка правил автора: квиз.
 - Коммит — по команде владельца. `git push` — отдельное «да» на каждый вызов.
 
 ## Опасные действия

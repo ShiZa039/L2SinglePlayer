@@ -52,6 +52,12 @@ def table_rows(text: str, heading: str) -> list[list[str]]:
     return [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines[2:]]
 
 
+def without_root(text: str, root: Path) -> str:
+    """Drops the project root from the text: a path may hold any word (setup 24 writes the author's root into the profiles)."""
+    parts = [re.escape(part) for part in re.split(r"[\\/]+", str(root)) if part]
+    return re.sub(r"[\\/]+".join(parts), "", text, flags=re.I) if parts else text
+
+
 def check(root: Path) -> tuple[list[str], int, int]:
     problems: list[str] = []
     agents_dir = root / ".claude" / "agents"
@@ -94,7 +100,7 @@ def check(root: Path) -> tuple[list[str], int, int]:
                 problems.append(f"{label}: the return contract lacks '{word}'")
         if "## Запрещено" not in body:
             problems.append(f"{label}: no section '## Запрещено'")
-        prose = ALLOWED_MENTIONS.sub("", name + "\n" + fields.get("description", "") + "\n" + body)
+        prose = ALLOWED_MENTIONS.sub("", without_root(name + "\n" + fields.get("description", "") + "\n" + body, root))
         named = sorted({hit.lower() for hit in MODEL_WORDS.findall(prose)})
         if named:
             problems.append(f"{label}: a model or vendor is named in the text: {', '.join(named)}")
