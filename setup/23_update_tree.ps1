@@ -427,7 +427,8 @@ function Assert-L2PathName {
 }
 
 # Part 2 - the leftovers, counted after the files of the target are in place (the .gitignore in the folder is the target's then).
-# ZIP installs: every untracked file that is not ignored (backup\ and setup\logs left out) and every untracked file under src;
+# ZIP installs: every untracked file that is not ignored (backup\, setup\logs and setup\tmp - 04.12, the temporary files of steps
+# 02 / 02a / 05 - left out) and every untracked file under src;
 # git installs: every untracked file under src. Nested - folders with a repository of their own (git lists them with '/' at the end).
 function Get-L2Extras {
   param($RootDir, $IndexFile, $Policy)
@@ -435,7 +436,7 @@ function Get-L2Extras {
   $found = @{ Files = @(); Nested = @() }
   $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
   $queries = @()
-  if ($Policy -eq 'zip') { $queries += , @('ls-files', '--others', '--exclude-standard', '-z', '--', '.', ':(exclude)backup', ':(exclude)setup/logs') }
+  if ($Policy -eq 'zip') { $queries += , @('ls-files', '--others', '--exclude-standard', '-z', '--', '.', ':(exclude)backup', ':(exclude)setup/logs', ':(exclude)setup/tmp') }
   $queries += , @('ls-files', '--others', '-z', '--', 'src')
   foreach ($query in $queries) {
     $res = Invoke-L2Git $RootDir $query -ExtraEnv $indexEnv

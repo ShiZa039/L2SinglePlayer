@@ -528,6 +528,9 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   Write-TestFile $z1 'local.cfg' 'ignored only by the .gitignore of the branch'
   Write-TestFile $z1 'backup/old/keep.txt' 'keep'
   Write-TestFile $z1 'setup/logs/keep.log' 'keep'
+  Write-TestFile $z1 'setup/tmp/l2cnf_left.cnf' 'left by a closed window of step 02'
+  # 05.12: the folder of a run (setup\tmp\<step>_<PID>_<start>) left by a closed window - inside it too.
+  Write-TestFile $z1 'setup/tmp/02_4242_20261205101010123/l2cnf_run.cnf' 'left by a closed window of step 02 in its run folder'
   Write-TestFile $z1 'server/game/data/aibots/life.ini' 'x=1'
   Write-TestFile $z1 'server/game/config/server.ini' 'x=1'
   Write-TestFile $z1 'foo' 'zip foo'
@@ -546,6 +549,10 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   Check 'ZIP: README of the branch, the edited one in files\, the step-12 note' (((Read-TestFile $z1 'README.txt') -eq 'v2') -and ((Read-TestFile $bk.FullName 'files\README.txt') -eq 'zip edit') -and ($log -match 'kb\\l2db_quests\.json was rewritten by step 12'))
   Check 'finding 6: the leftovers outside src left (notes\mine.txt), src leftovers too' (((Read-TestFile $bk.FullName 'files\notes\mine.txt') -eq 'an old file of the install') -and (-not (Test-TestFile $z1 'notes\mine.txt')) -and ((Read-TestFile $bk.FullName 'files\src\aibots\AiOld.java') -eq 'class AiOld { }'))
   Check 'finding 6: ignored files, backup\, setup\logs, local.cfg (ignored by the branch only) and the nested repository stay' ((Test-TestFile $z1 'cache.tmp') -and (Test-TestFile $z1 'local.cfg') -and (Test-TestFile $z1 'backup\old\keep.txt') -and (Test-TestFile $z1 'setup\logs\keep.log') -and (Test-TestFile $z1 'tools\other\a.txt') -and ($log -match 'not touched \(a repository of its own\): tools/other/') -and (Test-TestFile $z1 'server\game\config\server.ini'))
+  # 04.12 (owner's quiz): setup\tmp is not a leftover of the install (the .gitignore of the branch does not name it) - the control is
+  # notes\mine.txt of the check above, a leftover outside src that IS moved.
+  Check '04.12: setup\tmp (the temporary files of steps 02 / 02a / 05) stays in place, not moved to files\' ((Test-TestFile $z1 'setup\tmp\l2cnf_left.cnf') -and (-not (Test-TestFile $bk.FullName 'files\setup\tmp\l2cnf_left.cnf')) -and (-not ($log -match 'setup/tmp/l2cnf_left\.cnf')))
+  Check '05.12: the run folder setup\tmp\02_<PID>_<start> stays in place with its file, not moved to files\' ((Test-TestFile $z1 'setup\tmp\02_4242_20261205101010123\l2cnf_run.cnf') -and (-not (Test-TestFile $bk.FullName 'files\setup\tmp\02_4242_20261205101010123\l2cnf_run.cnf')) -and (-not ($log -match 'setup/tmp/02_4242_')))
   Check 'findings 2 and 7 (ZIP): the things in the way are in files\, the version in place' (((Read-TestFile $bk.FullName 'files\foo') -eq 'zip foo') -and ((Read-TestFile $bk.FullName 'files\baz\x.tmp') -eq 'zip tmp') -and ((Read-TestFile $bk.FullName 'files\ign') -eq 'zip ign') -and ((Read-TestFile $z1 'foo/bar.txt') -eq 'bar of the branch') -and ((Read-TestFile $z1 'baz') -eq 'baz of the branch'))
   $before = Get-Before $z1
   Check '03.12 overlay: a ZIP install - the overlay is not checked (the old version is not known), the log says so' ($log -match 'Datapack overlay: not checked - the old version is not known \(the first switch of a ZIP install\)\.')
@@ -561,6 +568,15 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   Write-TestFile $z1 'new.txt' 'put here after the undo'
   $log = Invoke-Step23 $z1 @('-Undo', '-Build')
   Check 'ZIP undo again: only step 09 runs, FINISHED, the record removed, new.txt put by hand stays' (((Get-LastLine $log) -match '^SETUP 23 UNDO FINISHED') -and ($log -match 'ZIP install already') -and ($log -match 'Step 09 finished') -and (-not (Get-Before $z1)) -and ((Read-TestFile $z1 'new.txt') -eq 'put here after the undo'))
+
+  # Spoil of the two setup\tmp checks above: the engine without the exclusion of setup/tmp - both files go to files\ as leftovers.
+  $z1t = New-ZipProject 'z1t'
+  Write-TestFile $z1t 'setup/tmp/l2cnf_left.cnf' 'left by a closed window of step 02'
+  Write-TestFile $z1t 'setup/tmp/02_4242_20261205101010123/l2cnf_run.cnf' 'left by a closed window of step 02 in its run folder'
+  $spoiledStep = New-SpoiledStep $z1t ", ':(exclude)setup/tmp'" ''
+  $log = Invoke-Step23 $z1t @('-Branch', 'main') -StepFile "$spoiledStep"
+  $bkT = Get-Backup $z1t
+  Check "04.12 / 05.12 spoil caught (no exclusion of setup/tmp): setup\tmp\l2cnf_left.cnf and the run folder's file moved to files\ ($(Get-LastLine $log))" ($spoiledStep -and $bkT -and (-not (Test-TestFile $z1t 'setup\tmp\l2cnf_left.cnf')) -and (-not (Test-TestFile $z1t 'setup\tmp\02_4242_20261205101010123\l2cnf_run.cnf')) -and (Test-TestFile $bkT.FullName 'files\setup\tmp\l2cnf_left.cnf') -and (Test-TestFile $bkT.FullName 'files\setup\tmp\02_4242_20261205101010123\l2cnf_run.cnf'))
 
   "== ZIP install: stops"
   $z2 = New-ZipProject 'z2'

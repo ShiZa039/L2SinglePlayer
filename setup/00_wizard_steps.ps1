@@ -419,11 +419,18 @@ function Get-L2Steps {
     $service = if ($db.Service) { "$($db.Service) ($($db.State))" } else { T 'db_noservice' }
     $answer = if ($db.Answers) { T 'db_answers' } else { T 'db_silent' }
     $lines += (T 'db_found' $db.Product $db.Version $db.Dir $service $db.Port $answer)
+    # 04.12: a server without utf8mb4 (step 19 TooOld) is never recommended - say why and what to install.
+    if ($db.TooOld) { $lines += (T 'db_old' $db.Product $db.Version $db.Dir) }
   }
   $answering = @($st.Db | Where-Object { $_.Answers } | ForEach-Object { $_.Port })
   if ($answering.Count -gt 1) { $lines += (T 'db_several' ($answering -join ', ')) }
   $rec = $st.DbRec
-  if (-not $rec) { $status = 'blocked'; $lines += (T 'db_none') }
+  if (-not $rec) {
+    $status = 'blocked'
+    # 04.12 (owner's quiz): servers were found, but every one is too old (no utf8mb4) - say that, not "none found".
+    # 05.12 (owner's quiz): only when all of them are too old (a usable one without a client next to an old one - db_none, as before).
+    if ((@($st.Db).Count -gt 0) -and (@($st.Db | Where-Object { -not $_.TooOld }).Count -eq 0)) { $lines += (T 'db_only_old') } else { $lines += (T 'db_none') }
+  }
   else {
     $lines += (T 'db_rec' $rec.Product $rec.Version $rec.Port)
     if ($st.Server -and $st.DbLogOk) {

@@ -433,6 +433,42 @@ try {
   Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $doneLine 'elseif ($st.BotsLogOk -and $st.Kb)')
   Check 'spoil caught: step 4 done without looking at the record - files changed show as done' ((Get-TestStep $changedState 'bots' 'Get-SpoiledSteps').Status -eq 'done')
 
+  "== 04.12 (owner's quiz): step 2 of the wizard with a server too old for utf8mb4 (Get-L2Steps on made-up states)"
+  $oldDb = [pscustomobject]@{ Product = 'MySQL'; Version = '5.1'; Dir = 'C:\Program Files\MySQL\MySQL Server 5.1'; Service = 'MySQL'; State = 'Running'; Port = 3306; Answers = $true; TooOld = $true; Recommended = $false }
+  $newDb = [pscustomobject]@{ Product = 'MariaDB'; Version = '12.0.2'; Dir = 'C:\Program Files\MariaDB 12.0'; Service = 'MariaDB'; State = 'Running'; Port = 3307; Answers = $true; TooOld = $false; Recommended = $true }
+  $onlyOldState = Get-TestState $null
+  $onlyOldState.Db = @($oldDb); $onlyOldState.DbRec = $null
+  $mixedState = Get-TestState $null
+  $mixedState.Db = @($newDb, $oldDb); $mixedState.DbRec = $newDb; $mixedState.Server = $false
+  $noDbState = Get-TestState $null
+  $noDbState.Db = @(); $noDbState.DbRec = $null
+  $oldLine = 'db_old|MySQL|5.1|C:\Program Files\MySQL\MySQL Server 5.1'
+  $dbStep = Get-TestStep $onlyOldState 'db'
+  Check 'step 2, only MySQL 5.1 (TooOld): blocked, db_old for it, db_only_old instead of db_none' (($dbStep.Status -eq 'blocked') -and (@($dbStep.Lines) -contains $oldLine) -and (@($dbStep.Lines) -contains 'db_only_old') -and (-not (@($dbStep.Lines) -contains 'db_none')))
+  $dbStep = Get-TestStep $mixedState 'db'
+  Check 'step 2, MariaDB 12 recommended + MySQL 5.1: db_old for the old one only, db_rec, no db_only_old / db_none' ((@($dbStep.Lines) -contains $oldLine) -and (@($dbStep.Lines | Where-Object { "$_" -like 'db_old|*' }).Count -eq 1) -and (@($dbStep.Lines | Where-Object { "$_" -like 'db_rec|*' }).Count -eq 1) -and (-not (@($dbStep.Lines) -contains 'db_only_old')) -and (-not (@($dbStep.Lines) -contains 'db_none')))
+  $dbStep = Get-TestStep $noDbState 'db'
+  Check 'step 2, nothing found: db_none, no db_only_old' ((@($dbStep.Lines) -contains 'db_none') -and (-not (@($dbStep.Lines) -contains 'db_only_old')))
+  # 05.12 (owner's quiz 3b): db_only_old only when every server found is too old - an old one next to a usable one without a client
+  # (not recommended: no client) is not "only old".
+  $noClientDb = [pscustomobject]@{ Product = 'MariaDB'; Version = '12.0.2'; Dir = 'C:\Program Files\MariaDB 12.0'; Client = $null; Service = 'MariaDB'; State = 'Running'; Port = 3307; Answers = $true; TooOld = $false; Recommended = $false }
+  $oldNoClientState = Get-TestState $null
+  $oldNoClientState.Db = @($oldDb, $noClientDb); $oldNoClientState.DbRec = $null
+  $dbStep = Get-TestStep $oldNoClientState 'db'
+  Check 'step 2, MySQL 5.1 + MariaDB 12 without a client: blocked, db_old for the old one, db_none, no db_only_old' (($dbStep.Status -eq 'blocked') -and (@($dbStep.Lines) -contains $oldLine) -and (@($dbStep.Lines) -contains 'db_none') -and (-not (@($dbStep.Lines) -contains 'db_only_old')))
+  $onlyOldIf = 'if ((@($st.Db).Count -gt 0) -and (@($st.Db | Where-Object { -not $_.TooOld }).Count -eq 0)) {'
+  Check 'spoil: the db_only_old line of step 2 is there' $stepsText.Contains($onlyOldIf)
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $onlyOldIf 'if ($false) {')
+  Check 'spoil caught: db_only_old never chosen - only MySQL 5.1 shows db_none' (@((Get-TestStep $onlyOldState 'db' 'Get-SpoiledSteps').Lines) -contains 'db_none')
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $onlyOldIf 'if ($true) {')
+  Check 'spoil caught: db_only_old always - nothing found shows db_only_old' (@((Get-TestStep $noDbState 'db' 'Get-SpoiledSteps').Lines) -contains 'db_only_old')
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $onlyOldIf 'if (@($st.Db | Where-Object { $_.TooOld }).Count -gt 0) {')
+  Check 'spoil caught: db_only_old for any old one (04.12) - MySQL 5.1 + MariaDB 12 without a client shows db_only_old' (@((Get-TestStep $oldNoClientState 'db' 'Get-SpoiledSteps').Lines) -contains 'db_only_old')
+  $oldLineIf = 'if ($db.TooOld) { $lines += (T ''db_old'' $db.Product $db.Version $db.Dir) }'
+  Check 'spoil: the db_old line of step 2 is there' $stepsText.Contains($oldLineIf)
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $oldLineIf 'if ($db.Recommended) { $lines += (T ''db_old'' $db.Product $db.Version $db.Dir) }')
+  Check 'spoil caught: db_old for the recommended one - MariaDB 12 is called too old, MySQL 5.1 is not' (-not (@((Get-TestStep $mixedState 'db' 'Get-SpoiledSteps').Lines) -contains $oldLine))
+
   "== 04.12 (owner's quiz): the files of the wizard changed on disk - no buttons, close and open the wizard again"
   # The files the wizard loads at its start, by parsing 00_wizard.ps1: dot-sourced or read whole (ReadAll*) with Join-Path $Setup
   # '<name>' outside the functions, and the wizard itself - a new file of the wizard must not drop out of the print silently.
