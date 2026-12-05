@@ -10,7 +10,9 @@
 #     craft lab only - AiBotManager.questItemBonus), H13a-b (Core 27.11d: doors go to the client as gates - DoorInfo 0x4C, AiDoorPacket;
 #     //aibot doorpacket mobius switches back), H14 (Core 27.11e: siege resurrection by the Interlude rule - a defender while a control tower
 #     stands, an attacker while his flag stands), H15 (Core 03.12: an augmented item never drops at a player's death, whatever
-#     AltAllowAugmentTrade says - user quiz 03.12) - marked // AIBOTS-HOOK Hn, idempotent;
+#     AltAllowAugmentTrade says - user quiz 03.12), H16 (Core 04.12b: a cursed weapon picked up - the plain level-up flash, not the
+#     sword's own effect that crashed a client), H17 (Core 04.12b: the autoplay's new target of a bot - a monster on it, its pet or a
+#     party mate first, AiHunt.autoPlayTarget) - marked // AIBOTS-HOOK Hn, idempotent;
 #  4. configs (repo dist + server): EnableAutoPlay/AssistLeader = True, GlobalChat/TradeChat = GLOBAL; 02.12 (ADR-0011, setup\10_rules_keep.ps1):
 #     a value the user changed on the server is kept (a log line); setup\10_server_rules.bat -ResetRules sets them again at the next build;
 #  5. builds with Ant (portable JDK 27);
@@ -225,6 +227,17 @@ try {
   # H15 (Core 03.12, user 03.12: "an augmented weapon must not drop from a PK, bot or human"): Player#onDieDropItem skips an augmented item
   # (Item#isDropable lets it drop when AltAllowAugmentTrade = True - the Market's setting; the death drop does not depend on it any more).
   Apply-Hook $pl 'H15' '(\t+)(itemDrop\.isTimeLimitedItem\(\) \|\| // do not drop Time Limited Items)' "`${1}`$2`r`n`${1}itemDrop.isAugmented() || // AIBOTS-HOOK H15 (no augmented item at a death)"
+  # H16 (Core 04.12b; 04.12 a player's client fell with "General protection fault" in APawn::SpawnNTransientEffect when a bot picked up
+  # Akamanah near him): CursedWeapon#activate sends SocialAction 17, the client loads the sword's own pickup effect for it
+  # (LineageEffect.e_u540_levelup - Akamanah, LineageEffect.it_zariche_levelup - Zariche; engine.dll OnSocialAction 17 -> effect 20005) and a
+  # client without it crashes. User quiz 04.12b: the plain level-up flash (SocialAction 15) instead - every client has it; the aura stays.
+  $cwep = Join-Path $Chron 'java\org\l2jmobius\gameserver\entity\actor\holders\player\CursedWeapon.java'
+  Apply-Hook $cwep 'H16' 'ThreadPool\.schedule\(\(\) -> _player\.broadcastPacket\(new SocialAction\(_player\.getObjectId\(\), 17\)\), 300\);' 'ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), SocialAction.LEVEL_UP)), 300); // AIBOTS-HOOK H16 (the level-up flash, not 17: a client without the sword effect crashes)'
+  # H17 (Core 04.12b, user 04.12: "bots hold a pack of monsters on them and walk on to hit the next one"; quiz 04.12b): the autoplay's new
+  # target (every 700 ms the core takes the nearest monster, a party member the leader's target) - a bot takes a monster that fights it,
+  # its pet or a party mate first (AiBotManager.autoPlayTarget -> AiHunt.autoPlayTarget); everyone else keeps the core's choice.
+  $apt = Join-Path $Chron 'java\org\l2jmobius\gameserver\taskmanagers\AutoPlayTaskManager.java'
+  Apply-Hook $apt 'H17' '(\t+)(// New target was assigned\.)' "`${1}creature = org.l2jmobius.gameserver.aibots.AiBotManager.autoPlayTarget(player, creature); // AIBOTS-HOOK H17`r`n`${1}`r`n`${1}`$2"
   # H3: private messages to bots are delivered (datapack script; repo copy + running server copy).
   foreach ($cw in (Join-Path $Chron 'dist\game\data\scripts\handlers\chat\channels\ChatWhisper.java'), (Join-Path $Server 'game\data\scripts\handlers\chat\channels\ChatWhisper.java')) {
     Apply-Hook $cw 'H3' 'if \(\(receiver\.getClient\(\) == null\) \|\| receiver\.getClient\(\)\.isDetached\(\)\)' 'if (((receiver.getClient() == null) || receiver.getClient().isDetached()) && !org.l2jmobius.gameserver.aibots.AiBotManager.getInstance().isBot(receiver)) // AIBOTS-HOOK H3'

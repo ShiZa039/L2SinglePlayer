@@ -1794,6 +1794,17 @@ public class AiBot
 		{
 			return onPet;
 		}
+		// Core 04.12b (user 04.12, quiz 04.12b): the monsters on the bot and its party mates before a new one of the leader - the leader's
+		// target when it is one of them, else its own choice (AiHunt.pressTarget).
+		final List<Monster> press = _hunt.pressing(player);
+		if (!press.isEmpty())
+		{
+			final Monster m = _hunt.pressTarget(player, press, player.getTarget());
+			if (m != null)
+			{
+				return m;
+			}
+		}
 		if ((leader.getTarget() instanceof Creature target) && target.isMonster() && !target.isAlikeDead() && target.isAutoAttackable(player))
 		{
 			return target;
