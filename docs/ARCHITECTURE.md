@@ -222,7 +222,7 @@ L2_Bot_Build/
 | H11 | `gameserver/taskmanagers/ItemManaTaskManager.java` | `if ((player == null) \|\| player.isInOfflineMode())` | `&& !AiBotManager.getInstance().isBot(player)` — мана Shadow-оружия бота тратится как у игрока (квиз 26.11) | Core 26.11 |
 | H12a–c | `gameserver/mechanics/script/Quest.java` | `giveItems`: `count * RatesConfig.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER`; `giveItemRandomly`: `minAmount` / `maxAmount * …` | `* AiBotManager.questItemBonus(player)` — квестовые предметы ×20 только ботам лаборатории крафта (`AiCraftLab`), остальным ×1 (квиз 26.11) | Core 26.11b |
 | H16 | `gameserver/entity/actor/holders/player/CursedWeapon.java` | `activate`: `ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), 17)), 300);` | `17` → `SocialAction.LEVEL_UP` (15) — вспышка левел-апа вместо эффекта подъёма меча (`e_u540_levelup` / `it_zariche_levelup`), на котором упал клиент пользователя; из модуля ничего не вызывает (квиз 04.12b, 18zz «Core 04.12b») | Core 04.12b |
-| H17 | `gameserver/taskmanagers/AutoPlayTaskManager.java` | `AutoPlay#run`, «Find target», перед `// New target was assigned.` | `creature = AiBotManager.autoPlayTarget(player, creature);` → `AiHunt.autoPlayTarget`: новая цель автоплея бота — моб, бьющий его, его пета, сопартийца или его пета (`pressing` / `pressTarget`); не бот, выбранный игрок, держатель меча — выбор ядра (квиз 04.12b) | Core 04.12b |
+| H17a–b | `gameserver/taskmanagers/AutoPlayTaskManager.java` | H17a — после `AUTO_ATTACK_ACTION`; H17b — `AutoPlay#run`, «Find target», перед `// New target was assigned.` | «розетка» (Core 04.12c): H17a — поле `public static volatile BiFunction<Player, Creature, Creature> AIBOTS_TARGET`, H17b — `creature = (AIBOTS_TARGET-копия == null) ? creature : …apply(player, creature)`. Модуль вставляет `AiBotManager::autoPlayTarget` рефлексией в `AiBotManager.init` (`plugAutoPlayTarget`) → `AiHunt.autoPlayTarget`: новая цель автоплея бота — моб, бьющий его, его пета, сопартийца или его пета (`pressing` / `pressTarget`); не бот, выбранный игрок, держатель меча — выбор ядра. Классов модуля крючок не называет — ядро собирается с модулем любой ветки (квизы 04.12b, 05.12). Первый H17 (прямой вызов модуля) шаг 09 вынимает | Core 04.12b / 04.12c |
 
 Все крючки вставляет `setup\09_build_bots` (идемпотентно, метки `// AIBOTS-HOOK Hn`).
 
@@ -3110,7 +3110,7 @@ AiMeet (`end` → `onReturnEnd`), AiPet, AiQuest (`choose`, `proofPick`), `tools
 цель лидера пати, если она из бьющих; затем `keep`, если из бьющих; затем `pressBefore` (член — по ряду, потом меньше доля HP; лидер / одиночка — меньше доля HP;
 поровну — ближе). Слежение: `_pressFocusId / Since / Hp`; `pressStuck(since, now, hpStart, hpNow)` — та же цель `PRESS_STUCK_MS` 30 с и HP не ниже, чем при выборе —
 в `_pressIgnore` на `PRESS_IGNORE_MS` 2 мин, выбор заново без неё.
-- Автоплей ядра — H17 → `AiBotManager.autoPlayTarget(player, creature)` (static; не бот — `creature`; исключение — `creature`) → `AiHunt.autoPlayTarget(me, picked)`:
+- Автоплей ядра — H17a–b (розетка `AutoPlayTaskManager.AIBOTS_TARGET`, Core 04.12c) → `AiBotManager.autoPlayTarget(player, creature)` (static; не бот — `creature`; исключение — `creature`) → `AiHunt.autoPlayTarget(me, picked)`:
   мёртв, держатель меча, `picked` не моб — `picked`; бьющих нет — `picked`; иначе `pressTarget(me, press, me.getTarget())`. Зовётся в потоке автоплея (700 мс), только когда
   у бота нет годной цели или цель бьёт другого (`creature.getTarget()` не он и не пусто).
 - Тик: `focusAttacker(player)` = `focusPress(player, pressing(player))` — цель не та — `setTarget`, пет на неё (`petsAt`), `getMove().reset()`; `hunt` — бьющие есть →
@@ -3122,3 +3122,26 @@ AiMeet (`end` → `onReturnEnd`), AiPet, AiQuest (`choose`, `proofPick`), `tools
 - Харнесс `tools\press_test\PressTest.java` (пакет модуля; без игры, БД и KB): числа квиза, `choosePress`, `pressStuck`. 04.12: ALL OK, 22.
 - Файлы: AiHunt (`pressing`, `pressTier`, `pressTarget`, `choosePress`, `pressStuck`, `autoPlayTarget`, `focusAttacker`, `hunt`, `rest`, `travel`, `townReplan`, `dungeonWalk`,
   `tick`), AiBot (`findThreat`), AiBotManager (`autoPlayTarget`), AiPull (`tick`), `setup\09_build_bots.ps1` (H16, H17), `tools\press_test\PressTest.java` (новый).
+
+### Core 04.12c: крючок H17 — «розетка» ядра, а не вызов модуля (2026-12-05, проверка PR коллегой, квиз владельца 05.12)
+
+Повод: коллега 04.12 — после обновления на `dev` (крючки H16, H17 вставлены, сборка зелёная) переход в мастере на `main` / `stage` падает: модуль заменяется версией
+без `AiBotManager.autoPlayTarget`, а H17 в ядре остаётся (шаг 09 крючки только добавляет — долг #17, записан 03.12 «до первого нового крючка», ADR-0008 «Последствия»);
+компиляция ядра в шаге 09 падает, шаг 23 — FAILED, повтор тоже; назад — `23_update_undo.bat`. Касается любого, кто собрал `dev` и переключается на старую ветку.
+- **H17a** (после `private static final Integer AUTO_ATTACK_ACTION = 2;`): `public static volatile java.util.function.BiFunction<Player, Creature, Creature> AIBOTS_TARGET;` —
+  только типы ядра и JDK. **H17b** (перед `// New target was assigned.`): копия поля в локальную переменную, `creature = (копия == null) ? creature : копия.apply(player, creature);`.
+- Модуль: `AiBotManager.plugAutoPlayTarget()` (из `init` после `AiData.loadKb`) — `AutoPlayTaskManager.class.getField("AIBOTS_TARGET").set(null, AiBotManager::autoPlayTarget)`;
+  поля нет (ядро без крючка) — предупреждение в java0, боты без «сначала бьющие» в автоплее (тик охоты `focusAttacker` работает и так). Модуль `main` / `stage` поле не
+  трогает — оно `null`, автоплей ядра как в Mobius.
+- Шаг 09: перед H17a–b вынимает строку первого H17 (`creature = org.l2jmobius.gameserver.aibots.AiBotManager.autoPlayTarget(player, creature); // AIBOTS-HOOK H17` и пустую
+  строку за ней; лог `[H17] the first H17 … taken out`) — у тех, кто уже собрал `dev` с первым H17. Повторный запуск — `[H17a] / [H17b] already present`, файл не меняется.
+- Кто уже стоит на `main` / `stage` с упавшей сборкой (первый H17 в ядре, а шаг 09 этой ветки его не знает): назад на `dev` (`23_update_undo.bat` или мастер), обновить
+  `dev` с этим фиксом (шаг 09 вынет первый H17), потом снова переход. Или руками: `git -C L2J_Mobius checkout -- L2J_Mobius_CT_0_Interlude/java/org/l2jmobius/gameserver/taskmanagers/AutoPlayTaskManager.java`
+  и шаг 09 этой ветки.
+- Правило для новых крючков — CLAUDE.md 4.5. Общий фикс долга #17 (шаг 09 / 23 возвращает файлы ядра к чистому виду перед вставкой крючков своей версии) — задача
+  в STATUS, с коллегой.
+- Проверка: регэкспы шага 09 на исходнике a4c31517 — чистое ядро (H17a, H17b вставлены), ядро с первым H17 (вынут, итог = чистое + H17a–b), повтор (без изменений);
+  `AutoPlayTaskManager.java` с H17a–b и `CursedWeapon.java` с H16 собраны **без классов модуля** (как на `main` / `stage`) — 0 ошибок; модуль + ядро — 0 ошибок;
+  `PressTest` + розетка (поле static volatile, тип `BiFunction`, пусто до старта, `plugAutoPlayTarget`, не бот — выбор ядра) — ALL OK, 28; без крючка в ядре харнесс
+  пишет «the core has no AutoPlayTaskManager.AIBOTS_TARGET»; `FeudTest` — ALL OK, 86.
+- Файлы: `setup\09_build_bots.ps1` (H17 → вынуть первый, H17a, H17b), AiBotManager (`plugAutoPlayTarget`, `init`), `tools\press_test\PressTest.java`, CLAUDE.md (4.5).

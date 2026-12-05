@@ -110,6 +110,7 @@ public class AiBotManager
 
 		AiDebugLog.init();
 		AiData.loadKb();
+		plugAutoPlayTarget(); // Core 04.12c: the socket of core hook H17 - the bots' choice of the autoplay's new target.
 		// Core 19.11 (user 19.11: "the healer killed in focus lies and waits for the allies' resurrection"): an offline-play player (a bot) is
 		// no longer logged out 10 s after death (Custom\OfflinePlay.ini OfflinePlayLogoutOnDeath - set here at run time, the ini stays).
 		org.l2jmobius.gameserver.config.custom.OfflinePlayConfig.OFFLINE_PLAY_LOGOUT_ON_DEATH = false;
@@ -625,8 +626,36 @@ public class AiBotManager
 	}
 
 	/**
-	 * Core 04.12b, core hook H17 (AutoPlayTaskManager, the autoplay's new target): a bot takes a monster that fights it, its pet or a party
-	 * mate first (AiHunt.autoPlayTarget; user 04.12, quiz 04.12b); everyone else keeps the core's choice.
+	 * Core 04.12c (user quiz 05.12; colleague 04.12: the first H17 named this class, so after building dev and switching to main / stage -
+	 * a module without the method - the core did not compile): core hook H17 is a socket - the field {@code AutoPlayTaskManager.AIBOTS_TARGET}
+	 * (H17a) the autoplay calls when it is set (H17b). The module plugs {@link #autoPlayTarget} into it here, by reflection: a core without the
+	 * hook (setup 09 not run yet) still runs - the bots then keep the core's choice.
+	 * @return {@code true} if plugged in
+	 */
+	static boolean plugAutoPlayTarget()
+	{
+		try
+		{
+			final java.util.function.BiFunction<Player, Creature, Creature> target = AiBotManager::autoPlayTarget;
+			org.l2jmobius.gameserver.taskmanagers.AutoPlayTaskManager.class.getField("AIBOTS_TARGET").set(null, target);
+			LOGGER.info("AiBotManager: the autoplay target socket (core hook H17) is plugged in - a bot fights the monsters on it, its pet and its party first.");
+			return true;
+		}
+		catch (NoSuchFieldException e)
+		{
+			LOGGER.warning("AiBotManager: the core has no hook H17 (AutoPlayTaskManager.AIBOTS_TARGET) - run setup 09; until then the autoplay of the bots takes the nearest monster.");
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: the autoplay target socket (core hook H17) could not be plugged in", e);
+		}
+		return false;
+	}
+
+	/**
+	 * Core 04.12b, through the socket of core hook H17 ({@link #plugAutoPlayTarget}; AutoPlayTaskManager, the autoplay's new target): a bot
+	 * takes a monster that fights it, its pet or a party mate first (AiHunt.autoPlayTarget; user 04.12, quiz 04.12b); everyone else keeps the
+	 * core's choice.
 	 */
 	public static Creature autoPlayTarget(Player player, Creature picked)
 	{

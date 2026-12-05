@@ -11,8 +11,9 @@
 #     //aibot doorpacket mobius switches back), H14 (Core 27.11e: siege resurrection by the Interlude rule - a defender while a control tower
 #     stands, an attacker while his flag stands), H15 (Core 03.12: an augmented item never drops at a player's death, whatever
 #     AltAllowAugmentTrade says - user quiz 03.12), H16 (Core 04.12b: a cursed weapon picked up - the plain level-up flash, not the
-#     sword's own effect that crashed a client), H17 (Core 04.12b: the autoplay's new target of a bot - a monster on it, its pet or a
-#     party mate first, AiHunt.autoPlayTarget) - marked // AIBOTS-HOOK Hn, idempotent;
+#     sword's own effect that crashed a client), H17a-b (Core 04.12b/c: the autoplay's new target of a bot - a monster on it, its pet or a
+#     party mate first; a socket of the core the module plugs into, so an older branch's module still builds; the first H17 line is taken
+#     out) - marked // AIBOTS-HOOK Hn, idempotent;
 #  4. configs (repo dist + server): EnableAutoPlay/AssistLeader = True, GlobalChat/TradeChat = GLOBAL; 02.12 (ADR-0011, setup\10_rules_keep.ps1):
 #     a value the user changed on the server is kept (a log line); setup\10_server_rules.bat -ResetRules sets them again at the next build;
 #  5. builds with Ant (portable JDK 27);
@@ -233,11 +234,26 @@ try {
   # client without it crashes. User quiz 04.12b: the plain level-up flash (SocialAction 15) instead - every client has it; the aura stays.
   $cwep = Join-Path $Chron 'java\org\l2jmobius\gameserver\entity\actor\holders\player\CursedWeapon.java'
   Apply-Hook $cwep 'H16' 'ThreadPool\.schedule\(\(\) -> _player\.broadcastPacket\(new SocialAction\(_player\.getObjectId\(\), 17\)\), 300\);' 'ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), SocialAction.LEVEL_UP)), 300); // AIBOTS-HOOK H16 (the level-up flash, not 17: a client without the sword effect crashes)'
-  # H17 (Core 04.12b, user 04.12: "bots hold a pack of monsters on them and walk on to hit the next one"; quiz 04.12b): the autoplay's new
+  # H17a-b (Core 04.12b, user 04.12: "bots hold a pack of monsters on them and walk on to hit the next one"; quiz 04.12b): the autoplay's new
   # target (every 700 ms the core takes the nearest monster, a party member the leader's target) - a bot takes a monster that fights it,
-  # its pet or a party mate first (AiBotManager.autoPlayTarget -> AiHunt.autoPlayTarget); everyone else keeps the core's choice.
+  # its pet or a party mate first (AiHunt.autoPlayTarget); everyone else keeps the core's choice.
+  # Core 04.12c (user quiz 05.12; colleague 04.12: the first H17 named AiBotManager.autoPlayTarget - after building dev and switching to main /
+  # stage, whose module has no such method, the core did not compile, because this step only adds hooks - debt #17): the hook is a socket of
+  # the core - the field AIBOTS_TARGET (H17a), called only when set (H17b); the module plugs itself in at start (AiBotManager.init, by
+  # reflection), a module without it leaves it empty and the core still builds. The first H17 line, if there, is taken out first.
+  # Rule (CLAUDE.md 4.5): a new hook never names a module class.
   $apt = Join-Path $Chron 'java\org\l2jmobius\gameserver\taskmanagers\AutoPlayTaskManager.java'
-  Apply-Hook $apt 'H17' '(\t+)(// New target was assigned\.)' "`${1}creature = org.l2jmobius.gameserver.aibots.AiBotManager.autoPlayTarget(player, creature); // AIBOTS-HOOK H17`r`n`${1}`r`n`${1}`$2"
+  if (Test-Path $apt) {
+    $aptText = [IO.File]::ReadAllText($apt)
+    $aptOld = '\t+creature = org\.l2jmobius\.gameserver\.aibots\.AiBotManager\.autoPlayTarget\(player, creature\); // AIBOTS-HOOK H17\r?\n\t*\r?\n'
+    if ($aptText -match $aptOld) {
+      $aptText = [regex]::Replace($aptText, $aptOld, '', 1)
+      [IO.File]::WriteAllText($apt, $aptText, $Utf8NoBom)
+      Log "  [H17] the first H17 (a direct call of the module) taken out of AutoPlayTaskManager.java - H17a-b instead"
+    }
+  }
+  Apply-Hook $apt 'H17a' '(\tprivate static final Integer AUTO_ATTACK_ACTION = 2;)' "`$1`r`n`t`r`n`t/** The bots' choice of the autoplay's new target (null - the core's choice); set by the bot module at start. */`r`n`tpublic static volatile java.util.function.BiFunction<Player, Creature, Creature> AIBOTS_TARGET; // AIBOTS-HOOK H17a"
+  Apply-Hook $apt 'H17b' '(\t+)(// New target was assigned\.)' "`${1}final java.util.function.BiFunction<Player, Creature, Creature> aibotsTarget = AIBOTS_TARGET; // AIBOTS-HOOK H17b`r`n`${1}creature = (aibotsTarget == null) ? creature : aibotsTarget.apply(player, creature); // AIBOTS-HOOK H17b`r`n`${1}`r`n`${1}`$2"
   # H3: private messages to bots are delivered (datapack script; repo copy + running server copy).
   foreach ($cw in (Join-Path $Chron 'dist\game\data\scripts\handlers\chat\channels\ChatWhisper.java'), (Join-Path $Server 'game\data\scripts\handlers\chat\channels\ChatWhisper.java')) {
     Apply-Hook $cw 'H3' 'if \(\(receiver\.getClient\(\) == null\) \|\| receiver\.getClient\(\)\.isDetached\(\)\)' 'if (((receiver.getClient() == null) || receiver.getClient().isDetached()) && !org.l2jmobius.gameserver.aibots.AiBotManager.getInstance().isBot(receiver)) // AIBOTS-HOOK H3'
