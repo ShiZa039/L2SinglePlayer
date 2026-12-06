@@ -147,8 +147,8 @@ L2_Bot_Build/
 | 41 | `AiPvp.java` | Фаза 2b: дуэли и PvP «по флагу» со встречными (бот или игрок в 600, ±5 ур.): вызов по характеру и частоте из life.ini, ответ бота по характеру, окно дуэли игроку, ответ на вызов игрока (H6), счётчик и реплики «gg»; флагнутый прохожий — цель для агрессивного | нет (геттеры Player/Duel; дуэль через AiSocial, бой через AiCombat) |
 | 43 | `AiMap.java` | U4 (раздел 18o): редактор карты дорог — веб-сервер только на 127.0.0.1 (`life.ini` `MapPort`), страница `data\aibots\map`, API: граф, выученные пути, тупики, телепорты, двери, зоны, NPC, живые боты и игроки; проверка отрезка как у ядра, исправление `AiPath`, план A → B, правки `route_edits.json`, телепорт ГМа. Тело — ядро разрешено |
 | 44 | `AiMapTiles.java` | U4: тайлы карты из геодаты (высота цветом, тень, стены на масштабе 0), кэш в памяти и `map_cache/v2`. Тело — ядро (GeoEngine) разрешено |
-| 47 | `AiShots.java` | Core 15.11 (раздел 18s): игрок покупает у бота SS / BSpS (их ботам дают бесплатно в ГМ-шопе, игроку там не продают): распознавание «куплю соски C 5000» (личка, по имени, вслух, крик/торг), цена = справочная × (1 + 0,3 × жадность), бот не едет — говорит, где он; трейд-окно `AiSocial.sellTrade` (бот кладёт заряды, игрок — адену). Решения: геттеры ядра + методы тела. |
-| 48 | `AiPet.java` | Core 15.11e (раздел 18u): пет суммонера — какой (сильнейший бьющий по шаблону NPC с учётом доли опыта; некр — свои мертвецы), призыв (кристаллы, MP, труп для некра), хил / MP пету, бафы пету, кубики до лимита, соски пета в авто-список, запас кристаллов и сосок (`stock`). Тело: ядро разрешено. |
+| 47 | `AiShots.java` | Core 15.11 (раздел 18s): игрок покупает у бота SS / BSpS (Core 05.12: бот продаёт только сверх 4 ч своего расхода; в ГМ-шопе всем по справочной): распознавание «куплю соски C 5000» (личка, по имени, вслух, крик/торг), цена = справочная × (1 + 0,3 × жадность), бот не едет — говорит, где он; трейд-окно `AiSocial.sellTrade` (бот кладёт заряды, игрок — адену). Решения: геттеры ядра + методы тела. |
+| 48 | `AiPet.java` | Core 15.11e (раздел 18u): пет суммонера — какой (сильнейший бьющий по шаблону NPC с учётом доли опыта; некр — свои мертвецы), призыв (кристаллы, MP, труп для некра), хил / MP пету, бафы пету, кубики до лимита, соски пета в авто-список, запас кристаллов и сосок (`stock` — расход в час для `AiSupply`, Core 05.12). Тело: ядро разрешено. |
 | 49 | `AiBazaar.java` | Core 15.11e (раздел 18u): Рынок — лоты SELL/BUY (комплект / поштучно, бартер с мин. заточкой), доступность, сделка под замком (`transferItem`, откат), оффлайн-сторона (`OfflineBox` — строки БД), H8 `loginGate`, история, извещения, `market.json`. Тело: ядро разрешено. |
 | 50 | `AiBazaarBoard.java` | Core 15.11e: страницы Рынка на доске (`_bbsmarket`): Sell / Buy / My lots / New lot, карточка лота, фильтры, поиск; вход — Alt+B Home игрока, кнопка панели ГМа, NPC 50103. Тело: ядро разрешено (пакеты доски). |
 | 51 | `AiBazaarBot.java` | Core 15.11e: бот на Рынке — покупка нужного цели, исполнение WTB, выставление излишков, WTB-заявки, объявления WTS/WTT/WTB в торговый чат, торг в личке о лоте (личный лот / трейд). Ядро не вызывает. |
@@ -3145,3 +3145,90 @@ AiMeet (`end` → `onReturnEnd`), AiPet, AiQuest (`choose`, `proofPick`), `tools
   `PressTest` + розетка (поле static volatile, тип `BiFunction`, пусто до старта, `plugAutoPlayTarget`, не бот — выбор ядра) — ALL OK, 28; без крючка в ядре харнесс
   пишет «the core has no AutoPlayTaskManager.AIBOTS_TARGET»; `FeudTest` — ALL OK, 86.
 - Файлы: `setup\09_build_bots.ps1` (H17 → вынуть первый, H17a, H17b), AiBotManager (`plugAutoPlayTarget`, `init`), `tools\press_test\PressTest.java`, CLAUDE.md (4.5).
+
+## 18zza. Core 05.12: рациональная закупка расходников — запас по своему расходу и доходу, всё платно, точка решения для модели (2026-12-05, квиз владельца, 3 раунда)
+
+**Повод.** Владелец: научить некров покупать Cursed Bone и пополнять. Навыками ИИ так нельзя (выученный навык — по просьбе, без условий и класса). Разбор: заряды, стрелы,
+кристаллы, заряды петов, банки GHP / CP, Gemstone C ботам давали бесплатно, руду — за 1 адену; реагенты умений (кости, камни, вода) не покупались вовсе; поход — по
+фиксированным порогам (`SHOT_STOCK`, `ORE_STOCK`…). Решения — STATUS «Журнал решений» 05.12.
+
+**Кто решает.** Код — для всех ботов (арифметика, без видеокарты); каждое «идти / не идти» оформлено как `AiSupply.Decision` (тема, варианты, выбор кода, факты строкой) и
+проходит через `AiSupply.decide`: поле `static volatile ToIntFunction<Decision> director` (null — выбор кода; ответ вне меню или исключение — выбор кода и предупреждение).
+Сюда позже встаёт модель («Директор ИИ», STATUS «Следующая сессия») — модуль её не ждёт.
+
+**AiSupply** (новый, логика: геттеры Player, `AiBrain.Snapshot`, цены `AiKb` / `AiData`; сделки — `AiSocial.giveItem / giveAdena / say`, `AiBazaar.take`):
+- **Каталог** (`catalogue(Snapshot)`): банка HP уровня (`potionFor`), Greater CP с 40, заряды оружия (`shotFor`), стрелы лука, реагенты умений (`Snapshot.reagents` ←
+  `AiSocial.reagents(Player)`: активные не-тогл умения с `getItemConsumeId` — продолжительные → группа BUFF, атака / призыв → FIGHT; `skillUse(count, buff, reuse)` =
+  атака 60 кастов / ч или не чаще ¼ отката, баф 6 / ч; плюс `AiPet.stock` — кристаллы призыва и заряды пета → PET). Группы: HP, MAIN (заряды, стрелы), PET, FIGHT — могут
+  начать поход; HP / MAIN / PET — первый час со склада; CP, BUFF — только заодно.
+- **Расход и доход** (`Meter`, по одному на бота — `AiBot.getSupply()`): `mark` в конце похода (сумка, адена), `observe` из тика похода: окно ≥ 30 мин → расход в час
+  на предмет (падение счёта; рост — лут / покупка — окно для предмета пропускается) и доход в час (рост адены); сглаживание ½ новое + ½ старое (`ALPHA`). `Rates` —
+  снимок для решения; нет замера — медианы прогона 03.12–04.12 (`SOULSHOTS_PER_HOUR` 1 350, `SPIRITSHOTS_PER_HOUR` 800, `ARROWS_PER_HOUR` 6 000, банки HP 10, CP 26;
+  пет — `AiPet` 85 / 40 / 10 кристаллов D / C / прочие, заряды 1 000 / 400).
+- **Запас** (`lines`): цена расходников в час = Σ расход × цена; часы `hours(cost, income)` = `SupplyHoursBase` (4) × доход / цена, в пределах `SupplyHoursMin` (2) –
+  `SupplyHoursMax` (12), дохода нет — база; запас предмета = `nice(расход × часы)` (круглые числа); `topUpBelow` = запас / 3, `tripBelow` = max(запас / 8, 10 мин),
+  `urgentBelow` = 10 мин. Числа владельца по костям некра (Death Spike 300 / ч, расходы 117 000 / ч): доход ¼ расходов (x1) — запас 600, поход < 75; вдвое (x25) — 2 400
+  / < 300; ×10 (x100+) — 3 600 / < 450 (харнесс P3).
+- **План** (`plan(s, rates, cash, bank, prep)`): проход 1 — недостающее до первого часа групп HP / MAIN / PET (из сумки, нехватку — со склада); проход 2 — до запаса
+  все, кто ниже трети (prep — ниже 75 %: перед РБ / осадой / Фестивалем), из доли сумки `SupplySharePercent` (50) % за вычетом прохода 1, по порядку групп; не хватает —
+  сколько хватит, не меньше 10 мин. `need` / `needed` — строка «<имя> осталось N (~M мин)» для похода (только группы с trip, только если хватит денег на 10 мин), `urgent` —
+  меньше 10 мин (мимо часового лимита походов), `reserve` — 4 ч расхода (`AiShots` продаёт игроку только сверх).
+- **В пати** (`askShare`, `spareOf`, `partyInDanger`): излишек донора — сверх 3 ч его расхода; самый богатый бот пати и клана продаёт по справочной (просящий платит,
+  если у него вдвое больше суммы) или дарит; иначе — просьба в чат. Опасность — кого-то бьют или у кого-то < 50 % HP в 3 000.
+- **Рынок** (`buyOnMarket`): лоты SELL поштучно за адену дешевле лучшей цены города, от дешёвых, в пределах бюджета; `AiBazaar.take`.
+
+**Вызовы.** `AiTrip.tick`: `observe` → `rates` → `AiBrain.planTrip(s, save, rates)` / `tripNeed(s, rates)` / `tripUrgent(s, rates)`; если причина похода — расходник
+(`need` = `words(needed)`), точка решения «supply trip» («в город сейчас» / «дотянуть», код — 0); конец похода — `mark`. `AiTrip.shopStep`: один раз за поход Рынок
+(`_marketTried`), потом на каждый предмет — самый дешёвый продавец города (`cheapestMerchant` по `AiKb.shopPrice` против `AiBrain.gmBotPrice`), всё за адену.
+`AiGroup.urgentAffairs`: `needed` → `askShare` (не чаще 10 мин) → точка «party short» (код: 1 = остаться, если `partyInDanger`) → «сбегаю в город», `leave` с билетом
+30 мин, `AiGoals.forceTrip`; с живым игроком в пати — только `askSupplies` (просьба). `AiRevive.prep` / `prepSupplies` — `plan(…, prep = true)`, поручения по предмету.
+`AiSiegeWar.buyForSiege` — доля сумки, недостающее — казна клана (`AiClanCore.transferOut`); тестовая осада ГМа — машины бесплатно (`prepEnginesHere`).
+
+**AiBrain.** `GM_CONSUMABLES` (одна цена для всех = справочная `AiSupply.price`), `gmBotPrice`, `isGmShopItem`, `botPrice` = цена торговца, `isShot`, `isArrow`;
+`BOT_PROFESSION_FEE_2` 500 000, `_3` 50 000 000; `Snapshot` + `reagents` (16 аргументов — `Map.of()`); `planTrip` / `tripNeed` / `tripUrgent` с `Rates` (старые
+сигнатуры — `Rates.NONE`). Убраны: `isGmFree`, `isFreeShot`, `isFreeArrow`, `BOT_ORE_PRICE`, `SHOT_STOCK`, `ORE_STOCK` и бесплатные ветки.
+**ГМ-шоп** (`kb\tools\gen_gmshop.py`): `PRICE_FACTOR` 1.0; мультиселлы 9100401 «Shots/Arrows», 9100404 «Ore/Potions», «Crystals D-S» (1458–1462); Mana Potion — 3 000
+(`FIXED_PRICE`). `AiData.Gear.GM_PRICE_FACTOR` 1.0. `life.ini`: `SupplyHoursMin / Base / Max`, `SupplySharePercent`, `BotProfessionFee2 / 3`, `BotCraftFeePercent` 100
+(шаг 10, `$rulesWas` — прежние 100000 / 5000000 / 25).
+
+**Лог.** debug (TRIP): «goes to town (Cursed Bone осталось 299 (~59 мин))», в плане «[supplies 8.0 h, 117000 adena/h, income 234000/h]», «SUPPLY DECISION supply trip:
+*1) в город сейчас: … 2) дотянуть до следующего похода (code) - <факты>» (звёздочка — выбор); java0: «AiBot: X got … from Y for N adena / as a gift», «AiBot: X bought … xN at P in the GM shop.» / «… on the Market.»
+
+**Файлы.** Новые: AiSupply (логика), `tools\supply_test\SupplyTest.java` (ALL OK, 58). Изменены: AiBrain, AiTrip (`shopStep`, `bestPrice`, `cheapestMerchant`, `sellerOf`,
+`marketSupplies`, тик), AiGroup (`urgentAffairs`, `askSupplies`, `leave`), AiRevive (`prep`, `prepSupplies`, `supplyList`, `siegeScrolls` — удалён 06.12, 18zzb), AiSiegeWar (`buyForSiege`,
+`prepEngines`), AiSiege, AiClan, AiFestival, AiSocial (`reagents`), AiPet (`stock`, `isPetSkill`), AiBot (`getSupply`), AiGoals (`forceTrip`), AiLife, AiShots, AiBuffs,
+AiKarma, AiRaid, AiErrand, AiBazaar, AiBazaarBot, AiMarket, AiData; `kb\tools\gen_gmshop.py`, `gen_economy.py`, `kb\supplies.json`, мультиселлы и html ГМ-шопа;
+`setup\10_server_rules.ps1`, `tools\setup_test\RulesKeepTest.ps1` (S17: 8), `CraftLabTest` (T13), `Core2711fTest`.
+
+## 18zzb. Core 06.12: расход за часы боя, реагенты (500 / дорогое 3–20), бронь на воскрешение, без Blessed на осаду (2026-12-06, квиз владельца)
+
+**Повод.** Вопросы владельца по 18zza: расход других классов (вода дорогая), реагент впервые и при падении расхода, Blessed на осаду, рес толпой. Решения — STATUS
+«Журнал решений» 06.12.
+
+**Счётчик — часы боя.** `AiSupply.Meter.tick(now, fighting)` — из `AiBot.tick` (3 с): `fighting` = `Player#isInCombat` или `AiCombat.isFighting`; время боя копится в
+`_fightMs`; тики без боя — в паузу `_pauseMs`, она добавляется, только если следующий бой пришёл в пределах `FIGHT_GAP_MS` (2 мин), иначе выбрасывается; разрыв между
+тиками — не больше `TICK_GAP_MS` (15 с). `due()` — нет отметки или 30 мин боя; `observe` делит на `fightHours()`; `mark` обнуляет часы боя. Окно читает
+`AiBot.supplyWindow` (медленный тик, раз в минуту) — `AiTrip` больше не вызывает `observe` (проверка похода не идёт в пати и в бою — у ботов в пати счётчик стоял).
+Предмет с 0 на отметке — окно о нём молчит; кончился за окно — `max(старое, замер)`.
+
+**Оценка и запас.** `skillUse`: баф — `min(BUFF_CASTS_PER_HOUR, 3 600 000 / откат)`; `summonUse(count)` = 2 призыва в час (`AiSocial.summons`: эффект SUMMON / SUMMON_NPC /
+SUMMON_PET или класс эффекта `Summon*` — `SummonCubic` типа не имеет). `stock(item, perHour, hours, measured)`: `FLOOR_REAGENTS` (Spirit Ore, Soul Ore, Energy Stone 5589,
+Cursed Bone 2508) — `nice(500 × max(1, hours / base))` (500…1 500), с замером — большее из этого и `nice(perHour × hours)`, без — только оно; цена ≥ `EXPENSIVE_PRICE`
+(5 000) — по замеру `ceil(perHour × hours)` в пределах 3–20, без замера — 3, `tripBelow` = 0 (только заодно). Остальное — `nice(perHour × hours)`, как в 18zza.
+
+**Воскрешение** (`AiRevive.resTick`, тело — ядро разрешено): `BOOKED` (id тела → кто, до какого времени), `SEEN` (первый взгляд на тело). Тело пропускается, если
+забронировано другим (`bookedByOther`, просроченная бронь снимается) или его кто-то поднимает (`beingRaised`: игрок в 1 500 кастует умение с RESURRECTION — по
+`getLastSkillCast`, ставится в начале каста — на это тело или CORPSE_CLAN над ним). Первые `PRIORITY_MS` (4 с) с первого взгляда бот уступает лучшему свободному
+боту-союзнику (`betterNear`, `rank`: умение < свиток, хил < остальные, ближе < дальше; занятый боем не-хил не в счёт). Mass Resurrection (CORPSE_CLAN, `affectRange`) —
+при 2+ свободных телах клана, бронирует все. Бронь: умение — `hitTime` + 3 с, свиток — 6 с, путь со свитком — 8 с (продлевается каждым тиком). `release` — бот вышел
+в бой / его бьют: брони сразу свободны. `siegeScrolls` (Blessed на осаду) удалён, вызов в `AiSiege` — тоже.
+
+**Файлы.** Новый `AiSupplyShare` (логика; из `AiSupply` по лимиту строк — `spareOf`, `askShare`, `partyInDanger`, `buyOnMarket`; вызовы в `AiGroup`, `AiTrip`).
+Изменены: AiSupply (`Meter.tick / due / fightHours`, `stock`, `summonUse`, `baseHours`, константы), AiBot (`supplyWindow`, тик счётчика), AiTrip (без `observe`),
+AiSocial (`summons`, `reagents`), AiRevive (бронь, без `siegeScrolls`), AiSiege, AiGroup; `tools\supply_test\SupplyTest.java` (P6, P9–P11 — ALL OK, 93).
+
+**Core 06.12b (фиксы ревью, ADR-0030).** Покупка с долей казны клана — только `AiSocial.buyFromNpc(player, itemId, count, unitPrice, npc, clan, fromClan)` («тело»):
+все проверки (ячейка `AiBag.roomFor`, вес, адена сумки и казны) до движения денег, сначала сумка, потом `AiClanCore.transferOut`; отказ казны — доля сумки возвращается
+(REFUND); `AiSiegeWar.buyForSiege` ядро для денег и предметов больше не зовёт. Донор расходников — `AiSupplyShare.donorOrder` (чистая функция над `Offer(spare, distance)`):
+только в пределах `HAND_OVER_RANGE` (150 = дальность `AiSocial.giveItem / giveAdena`), излишек по убыванию, равный — ближний; `askShare` пробует по порядку, никто — фраза
+в чат. Меню ГМ-шопа (`gen_gmshop.py` `page`): нечётная последняя кнопка — своя таблица из одной ячейки, пустых ячеек нет. `SupplyTest` — P12 (ALL OK, 103).

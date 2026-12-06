@@ -76,6 +76,11 @@
    (`AutoPlayTaskManager`, новая цель автоплея; Core 04.12c — «розетка»: поле ядра `AIBOTS_TARGET`, модуль вставляет `AiBotManager.autoPlayTarget` рефлексией в
    `AiBotManager.init` → `AiHunt.autoPlayTarget` — у бота сначала мобы, бьющие его, его пета и пати). Выбор цели ботом — `AiHunt.pressing / pressTarget` (тело);
    выбор цели автоплея ядра без H17 не менять. ARCHITECTURE 7, 18zz «Core 04.12b», «Core 04.12c».
+   Core 05.12: `AiSupply.java` (расходники: каталог, счётчик расхода и дохода на бота, запас 2–12 ч, пороги «заодно» 1/3 и «поход» 1/8, бюджет ≤ 50 % сумки, просьба в
+   пати / клане, лоты Рынка, точка решения `Decision` с полем `director` для модели) — логика, ядро не вызывает: геттеры Player, `Snapshot`, цены `AiKb` / `AiData`;
+   сделки — `AiSocial.giveItem / giveAdena / say`, `AiBazaar.take`. Бесплатных расходников ботам нет (квиз 05.12) — новое «даром» только по слову владельца. ARCHITECTURE 18zza.
+   Core 06.12: `AiSupplyShare.java` (расходники между ботами: просьба в пати / клане, излишек донора, опасность пати, лоты Рынка — вынесено из `AiSupply` по лимиту
+   строк) — логика, ядро не вызывает: геттеры Player; сделки — `AiSocial`, `AiBazaar.take`. Счётчик `AiSupply.Meter` считает только часы боя (тик из `AiBot`). ARCHITECTURE 18zzb.
    Core 30.11c: `AiNames.java` (имена ботов по народу и полу: слоги, срединный слог вместо цифр, пол вместе с именем) — данные и логика, ядро не вызывает; свободно ли имя,
    проверяет `AiBotManager.randomName(baseClassId)`. Харнесс `tools\names_test\NamesTest.java` (хватает классов модуля; 30.11: ALL OK, 77).
    Core 18.11: `AiDossier.java` (досье — прошлое бота из `kb\bio_library.json`, родня, память по кускам) ядро не вызывает — только данные персон;

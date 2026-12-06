@@ -1514,8 +1514,8 @@ final class AiBuffs
 				ore += s.getItemConsumeCount();
 			}
 		}
-		// Core 15.11b: the ore costs a bot 1 adena (was the merchants' 400 - Chant of Victory alone added 16 000 to the set).
-		return setPrice(prios, short2min, sellerLevel, greed) + (ore * AiBrain.BOT_ORE_PRICE);
+		// Core 05.12 (user quiz 05.12: no discounts): the ore of the set at its price (Core 15.11b - 1 adena for the bots).
+		return setPrice(prios, short2min, sellerLevel, greed) + (ore * AiSupply.price(AiBrain.SPIRIT_ORE));
 	}
 
 	/** The list price on plain facts (the harness tests it): base by priority, x(1 + level/20), x greed 0.7..1.5. */

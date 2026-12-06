@@ -64,8 +64,12 @@ try {
   # 2. Configs: the core tree's copy always gets the project's value; the server's only when it is still the one the project wrote.
   Log "`n== 2. Configs =="
   # The project's earlier values of a key (key -> @('old', ...)): a server value equal to one of them counts as the project's when there
-  # is no record (a value changed by the project after the core tree was cloned again). Empty now. Used by steps 2, 7, 8 and 10.
+  # is no record (a value changed by the project after the core tree was cloned again). Core 05.12: three life.ini keys below. Used by steps 2, 7, 8 and 10.
   $rulesWas = @{}
+  # Core 05.12 (user quiz 05.12: no bot discounts): the project's earlier life.ini values - a server that still has them gets the new ones.
+  $rulesWas['BotProfessionFee2'] = @('100000')
+  $rulesWas['BotProfessionFee3'] = @('5000000')
+  $rulesWas['BotCraftFeePercent'] = @('25')
   $labRates = Join-Path $Server 'backup\craftlab\Rates.ini'   # step 14's copy of Rates.ini (its undo puts it back) gets the same value
   $epic = '6656,1;6657,1;6658,1;6659,1;6660,1;6661,1;6662,1;8191,1'   # epic boss jewels stay x1
   $rates = [ordered]@{
@@ -188,10 +192,12 @@ try {
   $life = Join-Path $Data 'aibots\life.ini'
   if (Test-Path $life) {
     $null = Set-L2Rule 'game\data\aibots\life.ini' 'PkPlayers' 'any' -ServerOnly -Was $rulesWas['PkPlayers']
-    # Profession prices (user 07.11).
-    $fees = [ordered]@{ 'ProfessionFee1' = '50000'; 'ProfessionFee2' = '500000'; 'ProfessionFee3' = '1000000000'; 'BotProfessionFee1' = '50000'; 'BotProfessionFee2' = '100000'; 'BotProfessionFee3' = '5000000' }
+    # Profession prices (user 07.11; Core 05.12 - the bots pay the 1st / 2nd like the players, the 3rd 50 000 000) and the crafters' fee
+    # share of the bots (Core 05.12: 100 - no discount).
+    $fees = [ordered]@{ 'ProfessionFee1' = '50000'; 'ProfessionFee2' = '500000'; 'ProfessionFee3' = '1000000000'; 'BotProfessionFee1' = '50000'; 'BotProfessionFee2' = '500000'; 'BotProfessionFee3' = '50000000' }
     foreach ($k in $fees.Keys) { $null = Set-L2Rule 'game\data\aibots\life.ini' $k $fees[$k] -ServerOnly -Was $rulesWas[$k] }
-  } else { Log "  life.ini not there yet - the server writes it with PkPlayers = any and the profession prices of user 07.11" }
+    $null = Set-L2Rule 'game\data\aibots\life.ini' 'BotCraftFeePercent' '100' -ServerOnly -Was $rulesWas['BotCraftFeePercent']
+  } else { Log "  life.ini not there yet - the server writes it with PkPlayers = any and the profession prices of Core 05.12" }
 
   # 9. //aibot without the confirmation popup (user 06.11): an admin command missing from AdminCommands.xml is auto-added by Mobius
   #    (AdminData.hasAccess) with confirmDlg = true - so every button of //aibot panel asked "Are you sure?".

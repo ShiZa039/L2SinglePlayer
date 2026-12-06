@@ -281,6 +281,12 @@ public final class AiGoals
 		_trip.checkTripSoon();
 	}
 
+	/** Core 05.12: a party member short of consumables left the party for town - the trip goes now, whatever the hourly limit. */
+	void forceTrip()
+	{
+		_trip.force();
+	}
+
 	/** Core 27.11e: drops a running town trip (a siege duty). */
 	void dropTrip(String why)
 	{

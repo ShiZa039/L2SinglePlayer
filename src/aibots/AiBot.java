@@ -105,6 +105,8 @@ public class AiBot
 	private final AiCombat _combat = new AiCombat(this);
 	/** Phase 2: parties formed by the bots themselves (struggle, LFG board, contract). */
 	private final AiGroup _group = new AiGroup(this);
+	/** Core 05.12: the measured use of the consumables and the income of this bot (AiSupply). */
+	private final AiSupply.Meter _supply = new AiSupply.Meter();
 	/** Phase 2: the buff market (bot-bot and player deals). */
 	private final AiBuffs _buffs = new AiBuffs(this);
 	/** Core 15.11: shots sold to players (they are free for bots in the GM shop, not sold to players there). */
@@ -285,6 +287,25 @@ public class AiBot
 		return _career;
 	}
 	
+	/** Core 05.12: the meter of the consumables (use per hour, income per hour), see {@link AiSupply}. */
+	AiSupply.Meter getSupply()
+	{
+		return _supply;
+	}
+
+	/**
+	 * Core 06.12 (user quiz 06.12): a window of the meter is read once it holds 30 min of fighting - here, every minute, for the hunters
+	 * and the party members alike (the trip check runs neither in a party nor in a fight).
+	 */
+	private void supplyWindow(Player p)
+	{
+		if (!p.isDead() && _supply.due())
+		{
+			final AiBrain.Snapshot s = AiSocial.snapshot(p, 0, java.util.Set.of());
+			_supply.observe(System.currentTimeMillis(), s.bag(), AiSupply.tracked(s), p.getAdena());
+		}
+	}
+
 	/** Fights with players, healing allies, PK (R4), see {@link AiCombat}. */
 	AiGroup getGroup()
 	{
@@ -743,8 +764,10 @@ public class AiBot
 				_career.watch(p);
 				_group.sample(p);
 				_buffs.watchEffects(p); // Core 02.12 (quiz 02.12): buffs stripped at once (a monster's Cancel), monsters' debuffs - debug only.
+				_supply.tick(System.currentTimeMillis(), !p.isDead() && (p.isInCombat() || _combat.isFighting())); // Core 06.12: fight hours only.
 				if ((++_slowTick % SLOW_TICKS) == 0)
 				{
+					supplyWindow(p);
 					useRecoveryScrolls(); // R4-fix2: scrolls bought earlier / looted.
 					helpTick(p);
 					_hunt.professionCheck(); // N1: not only at a level-up.

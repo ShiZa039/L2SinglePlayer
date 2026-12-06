@@ -769,7 +769,7 @@ try {
   Check '10_server_rules.bat passes its arguments (%*)' (([IO.File]::ReadAllText((Join-Path $SetupDir '10_server_rules.bat'))) -match '10_server_rules\.ps1" %\*')
   $lifeRules = @($Rules10 | Where-Object { $_.Rel -eq 'game\data\aibots\life.ini' })
   $lifeWrong = @($lifeRules | Where-Object { ($null -eq $_.Value) -or ($LifeDefaults[$_.Key] -cne $_.Value) })
-  Check "S17: the $($lifeRules.Count) life.ini values of step 10 = AiLife.DEFAULT_CONFIG ($(($lifeWrong | ForEach-Object { $_.Key }) -join ', '))" (($lifeRules.Count -eq 7) -and ($lifeWrong.Count -eq 0))
+  Check "S17: the $($lifeRules.Count) life.ini values of step 10 = AiLife.DEFAULT_CONFIG ($(($lifeWrong | ForEach-Object { $_.Key }) -join ', '))" (($lifeRules.Count -eq 8) -and ($lifeWrong.Count -eq 0))
   foreach ($pair in @(@($Step09, $KeepFile), @($Step10, $KeepFile), @($PSCommandPath, $KeepFile), @($Step09, $RecordFile), @($PSCommandPath, $RecordFile))) {
     $clash = @(Get-NameClash $pair)
     Check "variable names differ in more than case: $([IO.Path]::GetFileName($pair[0])) + $([IO.Path]::GetFileName($pair[1])) ($($clash -join ', '))" ($clash.Count -eq 0)

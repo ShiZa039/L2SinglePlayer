@@ -94,6 +94,8 @@ final class AiTrip
 	private int _soldStacks;
 	private int _storedStacks;
 	private boolean _roomTried;
+	/** Core 05.12: the Market was searched for the consumables of this trip (AiSupplyShare.buyOnMarket). */
+	private boolean _marketTried;
 
 	/** Core 07.11d: Shadow weapons of one coupon held at most (worn + spares; each lasts its minutes of wear, ~3 h for two). */
 	private static final int SHADOW_SPARES = 2;
@@ -366,7 +368,9 @@ final class AiTrip
 			{
 				snap = snap.withoutFull(); // Core 08.11: the last trip could not lighten the bag - no new trip for it yet.
 			}
-			AiBrain.TripPlan plan = AiBrain.planTrip(snap, _bot.getCareer().saveShare());
+			// Core 05.12: the meter of the consumables (use per hour, income per hour) - Core 06.12: read by AiBot over the hours of fighting.
+			final AiSupply.Rates rates = _bot.getSupply().rates();
+			AiBrain.TripPlan plan = AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates);
 			// Core 14.11: the craft goal ready to be made, a blacksmith job, a bot that sells missing goal items.
 			final boolean craftReady = AiCraft.readyCost(snap, wish) >= 0;
 			final List<AiCraft.SmithJob> smithJobs = new ArrayList<>(AiCraft.smithJobs(snap, weaponId(me)));
@@ -389,7 +393,17 @@ final class AiTrip
 			}
 			// R4-fix P3: own trips only by need (supplies running out, full bag); gear, crafts, bank and market go along.
 			// R4-fix2: also gear for an empty slot / a much better weapon, and the death penalty (AiBrain.tripNeed / gearNeed).
-			String need = _forced ? "попросили" : AiBrain.tripNeed(snap);
+			String need = _forced ? "попросили" : AiBrain.tripNeed(snap, rates);
+			// Core 05.12 (user quiz 05.12, round 3): a trip for the consumables is a decision point - the code goes; a model may answer later.
+			final AiSupply.Line low = _forced ? null : AiSupply.needed(snap, rates, Math.max(0, snap.adena() - snap.travelReserve()), snap.bank());
+			if ((need != null) && (low != null) && need.equals(AiSupply.words(low)))
+			{
+				final int pick = AiSupply.decide(_bot, new AiSupply.Decision(_bot.getName(), "supply trip", List.of("в город сейчас: " + need, "дотянуть до следующего похода"), 0, "stock " + low.target() + ", trip below " + low.tripBelow() + ", " + Math.round(low.perHour()) + "/h, " + _bot.getSupply().describe()));
+				if (pick == 1)
+				{
+					need = null;
+				}
+			}
 			if (need == null)
 			{
 				need = AiBrain.gearNeed(snap, plan);
@@ -442,7 +456,7 @@ final class AiTrip
 			// Core 28.11b: a burnt piece (enchant) or a bare weapon / body slot - its replacement does not wait for the hourly trip.
 			// Core 01.12c (bug report 01.12 #1): a bag at 80 %+ of its slots - the unload does not wait for the hourly pause (AiBag.unloadNow).
 			final boolean bagUrgent = AiBag.unloadNow(AiBag.stacks(me), me.getInventoryLimit(), now, _fullIgnoredUntil);
-			final boolean urgent = bagUrgent || AiClanLife.errandUrgent(_bot) || AiBrain.tripUrgent(snap) || _bot.getHunt().diedWithoutSupplies() || (_bot.getHunt().diedUndergeared() && (AiBrain.gearNeed(snap, plan) != null)) || ((_bot.getEnchant().burntRecently() || AiSocial.bareSlot(me)) && (!whGear.isEmpty() || (AiBrain.gearNeed(snap, plan) != null)));
+			final boolean urgent = bagUrgent || AiClanLife.errandUrgent(_bot) || AiBrain.tripUrgent(snap, rates) || _bot.getHunt().diedWithoutSupplies() || (_bot.getHunt().diedUndergeared() && (AiBrain.gearNeed(snap, plan) != null)) || ((_bot.getEnchant().burntRecently() || AiSocial.bareSlot(me)) && (!whGear.isEmpty() || (AiBrain.gearNeed(snap, plan) != null)));
 			final boolean tooSoon = !plan.isEmpty() && !_forced && !cheap && !urgent && (_lastTripStart > 0) && (sinceLast < TRIP_MIN_INTERVAL_MS);
 			if (tooSoon)
 			{
@@ -486,6 +500,7 @@ final class AiTrip
 			_soldStacks = 0;
 			_storedStacks = 0;
 			_roomTried = false;
+			_marketTried = false;
 			_tripStarted = now;
 			_lastTripStart = now;
 			_tripStep = TripStep.ESCAPE;
@@ -789,6 +804,9 @@ final class AiTrip
 				// Core 01.12c: a gift postponed for want of a bag slot (AiRevive mana potions, AiGearGift) - tried again after the unload.
 				AiRevive.manaGiftSpawned(_bot, me);
 				AiGearGift.spawned(_bot, me);
+				// Core 05.12: the purchases are in the bag - the meter's next window starts here.
+				final AiBrain.Snapshot after = AiSocial.snapshot(me, minutesSinceMarket(), _wish.items());
+				_bot.getSupply().mark(now, after.bag(), AiSupply.tracked(after), me.getAdena());
 				_trip = null;
 				_nextTripCheck = now + TRIP_CHECK_MS;
 				_bot.getMove().reset();
@@ -1121,16 +1139,107 @@ final class AiTrip
 		}
 	}
 
-	/** Visits merchants that sell what is still on the list; sells junk (gear, parts and recipes nobody needs) to the first one. */
+	/**
+	 * Core 05.12 (user quiz 05.12: "they buy on the Market, and in the GM shop if there is one, for money"): what one piece of an item costs
+	 * at its cheapest seller in reach - a merchant of this town at his price or the GM shop at the reference price; -1 - nobody here sells it.
+	 */
+	private int bestPrice(Player me, int itemId)
+	{
+		final int gm = AiBrain.gmBotPrice(itemId);
+		final Npc m = cheapestMerchant(me, itemId);
+		final int mp = m == null ? -1 : AiBrain.botPrice(itemId, AiKb.shopPrice(m.getId(), itemId));
+		if ((mp > 0) && ((gm < 0) || (mp <= gm)))
+		{
+			return mp;
+		}
+		return (gm > 0) && (find(me, npc -> npc.getId() == AiBrain.GM_SHOP_NPC) != null) ? gm : mp;
+	}
+
+	/** The merchant in reach that sells the item cheapest (KB buylists), or null. */
+	private Npc cheapestMerchant(Player me, int itemId)
+	{
+		final Set<Integer> sellers = AiKb.sellersOf(itemId);
+		sellers.remove(AiBrain.GM_SHOP_NPC);
+		if (sellers.isEmpty())
+		{
+			return null;
+		}
+		Npc best = null;
+		int bestPrice = Integer.MAX_VALUE;
+		for (int npcId : sellers)
+		{
+			final int price = AiKb.shopPrice(npcId, itemId);
+			final Npc n = price > 0 ? find(me, npc -> npc.getId() == npcId) : null;
+			if ((n != null) && (price < bestPrice))
+			{
+				best = n;
+				bestPrice = price;
+			}
+		}
+		return best;
+	}
+
+	/** The NPC this item is bought from here: the cheapest merchant, the GM shop when it is cheaper or the only one; null - nobody. */
+	private Npc sellerOf(Player me, int itemId)
+	{
+		final int gm = AiBrain.gmBotPrice(itemId);
+		final Npc m = cheapestMerchant(me, itemId);
+		final Npc gmShop = gm > 0 ? find(me, npc -> npc.getId() == AiBrain.GM_SHOP_NPC) : null;
+		if (m == null)
+		{
+			return gmShop;
+		}
+		if ((gmShop != null) && (AiBrain.botPrice(itemId, AiKb.shopPrice(m.getId(), itemId)) > gm))
+		{
+			return gmShop;
+		}
+		return m;
+	}
+
+	/**
+	 * Core 05.12 (user quiz 05.12): the consumables of the list on the Market first - per-unit adena lots cheaper than the town's best
+	 * price, from the bag's adena (AiSupplyShare.buyOnMarket); once a trip, before the merchants.
+	 */
+	private void marketSupplies(Player me)
+	{
+		for (Map.Entry<Integer, Integer> e : new ArrayList<>(_toBuy.entrySet()))
+		{
+			final int price = bestPrice(me, e.getKey());
+			if (price <= 1)
+			{
+				continue;
+			}
+			final int got = AiSupplyShare.buyOnMarket(_bot, me, e.getKey(), e.getValue(), price, spendable(me));
+			if (got > 0)
+			{
+				LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiSupply.name(e.getKey()) + " x" + got + " on the Market.");
+				if (got >= e.getValue())
+				{
+					_toBuy.remove(e.getKey());
+				}
+				else
+				{
+					_toBuy.put(e.getKey(), e.getValue() - got);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Visits merchants that sell what is still on the list; sells junk (gear, parts and recipes nobody needs) to the first one. Core 05.12:
+	 * the Market first, then for every item its cheapest seller in town (a merchant or the GM shop) - all paid, nothing is free.
+	 */
 	private void shopStep(Player me)
 	{
+		if (!_marketTried)
+		{
+			_marketTried = true;
+			marketSupplies(me);
+		}
 		Npc target = null;
 		for (int itemId : _toBuy.keySet())
 		{
-			final AiData.Supply s = AiData.getSupply(itemId);
-			// Core 15.11 (user): soulshots / blessed spiritshots of any grade are taken free in the GM shop.
-			// Core 27.11f: the mana potions - the GM shop too (for adena).
-			final Npc n = AiBrain.isGmShopItem(itemId) ? find(me, npc -> npc.getId() == AiBrain.GM_SHOP_NPC) : s == null ? null : find(me, npc -> s.sellers().contains(npc.getId()));
+			final Npc n = sellerOf(me, itemId);
 			if ((n != null) && ((target == null) || (me.calculateDistance2D(n) < me.calculateDistance2D(target))))
 			{
 				target = n;
@@ -1202,70 +1311,34 @@ final class AiTrip
 		final int npcId = target.getId();
 		for (Map.Entry<Integer, Integer> e : new ArrayList<>(_toBuy.entrySet()))
 		{
-			final AiData.Supply s = AiData.getSupply(e.getKey());
-			if (AiBrain.isGmFree(e.getKey()))
+			final Npc seller = sellerOf(me, e.getKey());
+			if ((seller == null) || (seller.getId() != npcId))
 			{
-				if (npcId == AiBrain.GM_SHOP_NPC)
-				{
-					// Core 15.11 (user): the bots' shots are free in the GM shop (rule C9; players cannot take them there).
-					if (AiSocial.buyFromNpc(me, e.getKey(), e.getValue(), 0, target))
-					{
-						LOGGER.info("AiBot: " + _bot.getName() + " took " + AiBrain.itemName(e.getKey()) + " x" + e.getValue() + " in the GM shop.");
-						_bot.event("buy", "взял" + _bot.getPersona().g("", "а") + " в ГМ-шопе " + AiBrain.itemName(e.getKey()) + " x" + e.getValue() + " (ботам бесплатно)");
-					}
-					_toBuy.remove(e.getKey());
-				}
-				continue;
+				continue; // Bought from another NPC of this town (cheaper / the only one) - the next visit.
 			}
-			if (AiBrain.isGmShopItem(e.getKey()))
+			final int price = npcId == AiBrain.GM_SHOP_NPC ? AiBrain.gmBotPrice(e.getKey()) : AiBrain.botPrice(e.getKey(), AiKb.shopPrice(npcId, e.getKey()));
+			final int n = Math.min(e.getValue(), spendable(me) / Math.max(1, price));
+			if (dbg() && (n < e.getValue()))
 			{
-				// Core 27.11f (user quiz 27.11, round 7): the mana potions - every bot, GM shop, AiBrain.MANA_PRICE each.
-				if (npcId == AiBrain.GM_SHOP_NPC)
-				{
-					final int price = AiBrain.gmBotPrice(e.getKey());
-					final int n = Math.min(e.getValue(), spendable(me) / Math.max(1, price));
-					if ((n > 0) && AiSocial.buyFromNpc(me, e.getKey(), n, price, target))
-					{
-						LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiBrain.itemName(e.getKey()) + " x" + n + " at " + price + " in the GM shop.");
-						_bot.event("buy", "купил" + _bot.getPersona().g("", "а") + " в ГМ-шопе " + AiBrain.itemName(e.getKey()) + " x" + n + " по " + price + " адены");
-					}
-					else if (n <= 0)
-					{
-						_bot.event("buy", "не хватило адены на " + AiBrain.itemName(e.getKey()) + " (было " + me.getAdena() + " адены)");
-					}
-					_toBuy.remove(e.getKey());
-				}
-				continue;
+				dbg("SHOP", "wants " + AiSupply.name(e.getKey()) + " x" + e.getValue() + " at " + price + " but can afford " + n + " (adena " + me.getAdena() + ")");
 			}
-			if ((s != null) && s.sellers().contains(npcId))
+			if ((n > 0) && AiSocial.buyFromNpc(me, e.getKey(), n, price, target))
 			{
-				// Core 15.11b (user): Soul / Spirit Ore cost the bots 1 adena at any merchant that sells it (players pay its price).
-				// Core 15.11e (user): a summoner's crystals - 1 adena for bots in the GM shop (in the supplies only from the pet stock).
-				// Core 16.11 (user: "free for them"): 0 - the whole stock of 2 000 whatever the bag's adena.
-				final int price = AiPet.isPetCrystal(e.getKey()) ? 0 : AiBrain.botPrice(e.getKey(), s.price());
-				final int n = price == 0 ? e.getValue() : Math.min(e.getValue(), spendable(me) / price);
-				if (dbg() && (n < e.getValue()))
-				{
-					dbg("SHOP", "wants " + s.name() + " x" + e.getValue() + " at " + price + " but can afford " + n + " (adena " + me.getAdena() + ")");
-				}
-				if ((n > 0) && AiSocial.buyFromNpc(me, e.getKey(), n, price, target))
-				{
-					LOGGER.info("AiBot: " + _bot.getName() + " bought " + s.name() + " x" + n + (price != s.price() ? " at " + price + " (bot price)" : "") + ".");
-					_bot.event("buy", (price == 0 ? "взял" + _bot.getPersona().g("", "а") + " " : "купил ") + s.name() + " x" + n + " у " + target.getName() + (price == 0 ? " (ботам бесплатно)" : price != s.price() ? " (ботам по " + price + " адене)" : ""));
-				}
-				else if (n <= 0)
-				{
-					_bot.event("buy", "не хватило адены на " + s.name() + " (было " + me.getAdena() + " адены)");
-				}
-				_toBuy.remove(e.getKey());
+				LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiSupply.name(e.getKey()) + " x" + n + " at " + price + (npcId == AiBrain.GM_SHOP_NPC ? " in the GM shop" : "") + ".");
+				_bot.event("buy", "купил" + _bot.getPersona().g("", "а") + " " + AiSupply.name(e.getKey()) + " x" + n + " у " + target.getName() + " по " + price + " адены");
 			}
+			else if (n <= 0)
+			{
+				_bot.event("buy", "не хватило адены на " + AiSupply.name(e.getKey()) + " (было " + me.getAdena() + " адены)");
+			}
+			_toBuy.remove(e.getKey());
 		}
 		if (sold > 0)
 		{
 			LOGGER.info("AiBot: " + _bot.getName() + " sold junk for " + sold + " adena.");
 			_bot.event("sell", "продал хлам торговцу " + target.getName() + " за " + sold + " адены");
 			// R4-fix2: the money from the junk goes to gear - the GM shop list is planned again with the new adena.
-			final AiBrain.TripPlan fresh = AiBrain.planTrip(AiSocial.snapshot(me, minutesSinceMarket(), _wish.items()), _bot.getCareer().saveShare());
+			final AiBrain.TripPlan fresh = AiBrain.planTrip(AiSocial.snapshot(me, minutesSinceMarket(), _wish.items()), _bot.getCareer().saveShare(), _bot.getSupply().rates());
 			if (!fresh.gmGear().equals(_trip.gmGear()))
 			{
 				if (dbg())
