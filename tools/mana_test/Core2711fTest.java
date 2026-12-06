@@ -47,9 +47,9 @@ public class Core2711fTest
 	static Map<Integer, Integer> bag(boolean mage, int mana)
 	{
 		final Map<Integer, Integer> b = new HashMap<>();
-		b.put(AiBrain.GHP, AiBrain.GHP_STOCK);
-		b.put(AiBrain.CP_POTION, AiBrain.CP_STOCK);
-		b.put(AiBrain.shotOf(mage, 3), AiBrain.SHOT_STOCK);
+		b.put(AiBrain.GHP, 1000); // Core 05.12: plenty (the stock constants are gone - AiSupply).
+		b.put(AiBrain.CP_POTION, 200);
+		b.put(AiBrain.shotOf(mage, 3), 10_000);
 		b.put(736, 10);
 		b.put(AiRevive.RES_SCROLL, 10);
 		if (mana > 0)
@@ -65,8 +65,8 @@ public class Core2711fTest
 		{
 			AiData.loadKb();
 			check(AiBrain.gmBotPrice(AiBrain.MANA_POTION) == 3000, "Mana Potion costs the bots 3 000 in the GM shop");
-			check(AiBrain.isGmShopItem(AiBrain.MANA_POTION) && !AiBrain.isGmFree(AiBrain.MANA_POTION), "Mana Potion: GM shop, not free");
-			check(AiBrain.gmBotPrice(AiBrain.GHP) == 0, "GHP stays free");
+			check(AiBrain.isGmShopItem(AiBrain.MANA_POTION), "Mana Potion: GM shop");
+			check(AiBrain.gmBotPrice(AiBrain.GHP) == 900, "GHP: the reference price 900 (Core 05.12 - was free)");
 			check(AiBrain.gmBotPrice(1060) == -1, "Lesser Healing Potion is not a GM shop item");
 			check(AiBrain.use(AiBrain.MANA_POTION, false, Set.of()) == AiBrain.Use.KEEP, "Mana Potion stays in the bag (never sold / stored)");
 			check(AiBrain.itemName(AiBrain.MANA_POTION).equals("Mana Potion"), "name");

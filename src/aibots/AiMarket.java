@@ -64,7 +64,7 @@ final class AiMarket
 
 	/**
 	 * What this bot can sell: tradable items of the bag (not worn) and the warehouse that its own craft goal does not use. Core 26.11c (user
-	 * quiz 26.11: the lab's TK listed 9 999 free B soulshots at 66 each): never what the GM shop gives bots free (AiBrain.isGmFree).
+	 * quiz 26.11: the lab's TK listed 9 999 free B soulshots at 66 each): never its own consumables (AiBrain.isBagSupply; Core 05.12 - nothing is free now).
 	 */
 	static Map<Integer, Integer> surplusOf(AiBot bot)
 	{
@@ -77,14 +77,14 @@ final class AiMarket
 		final Set<Integer> keep = bot.getGoals().getWish().items();
 		for (Item it : p.getInventory().getItems())
 		{
-			if (!it.isEquipped() && tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isGmFree(it.getId()))
+			if (!it.isEquipped() && tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isBagSupply(it.getId())) // Core 05.12: its own consumables are not surplus (were free - Core 26.11c)
 			{
 				out.merge(it.getId(), (int) Math.min(Integer.MAX_VALUE, it.getCount()), Integer::sum);
 			}
 		}
 		for (Item it : p.getWarehouse().getItems())
 		{
-			if (tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isGmFree(it.getId()))
+			if (tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isBagSupply(it.getId()))
 			{
 				out.merge(it.getId(), (int) Math.min(Integer.MAX_VALUE, it.getCount()), Integer::sum);
 			}

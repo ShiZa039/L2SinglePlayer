@@ -70,15 +70,16 @@ final class AiPet
 	static final int BEAST_SPIRITSHOT = 6646;
 	static final int BLESSED_BEAST_SPIRITSHOT = 6647;
 	/**
-	 * Crystals of the summon skills kept in the bag (Feline Queen eats 3 C every 4 min - ~45 an hour, Kat the Cat 6 D). Core 16.11 (user:
-	 * "a couple of thousand, free for them"; the 16.11 run: Zarys, Corix, Toran, Galka, Silan, Oleos had 0 for 30-45 min): 2 000, free
-	 * for the bots in the GM shop.
+	 * Core 05.12 (user quiz 05.12): the pet's supplies are paid and kept in hours of use (AiSupply group PET; was Core 16.11: 2 000
+	 * crystals free in the GM shop). Use per hour before the meter knows the bot - measured, java1.log 03.12 22:24 - 04.12 12:12: Crystal D
+	 * 84 (cubics, Kat / Shadow), Crystal C 39 (Feline Queen eats 3 C every 4 min - ~45), Beast Soulshot 1 005; estimate - Blessed Beast
+	 * Spiritshot 400, other crystals (A for the summons of 79) 10.
 	 */
-	static final int CRYSTAL_STOCK = 2_000;
-	/** The crystals of a summoner start an urgent town trip below this (the pet is its weapon; a summon costs up to ~60). */
-	static final int CRYSTAL_REFILL_AT = 300;
-	static final int PET_SOULSHOT_STOCK = 10_000;
-	static final int PET_SPIRITSHOT_STOCK = 3_000;
+	static final double CRYSTAL_D_PER_HOUR = 85;
+	static final double CRYSTAL_C_PER_HOUR = 40;
+	static final double CRYSTAL_OTHER_PER_HOUR = 10;
+	static final double PET_SOULSHOTS_PER_HOUR = 1_000;
+	static final double PET_SPIRITSHOTS_PER_HOUR = 400;
 	/** HP share of the pet below which it is healed in a fight / out of it. */
 	private static final double HEAL_FIGHT = 0.55;
 	private static final double HEAL_CALM = 0.80;
@@ -331,15 +332,16 @@ final class AiPet
 		return (effects == null) || effects.isEmpty() ? "" : effects.get(0).getClass().getSimpleName();
 	}
 
-	// ---------------------------------------------------------------- supplies (AiSocial.oreStock, AiBrain.planTrip)
+	// ---------------------------------------------------------------- supplies (AiSocial.reagents, AiSupply)
 
 	/**
-	 * The stock of pet supplies of the bot: the crystals its summon skills burn (at cast and while the pet lives), the Beast Soulshot
-	 * for every servitor and the Blessed Beast Spiritshot for a servitor that casts. Empty for a bot without pet skills.
+	 * The pet supplies of the bot (Core 05.12: their group and use per hour, AiSupply): the crystals its summon skills burn (at cast and
+	 * while the pet lives), the Beast Soulshot for every servitor and the Blessed Beast Spiritshot for a servitor that casts. Empty for a
+	 * bot without pet skills.
 	 */
-	static Map<Integer, Integer> stock(Player p)
+	static Map<Integer, AiSupply.Use> stock(Player p)
 	{
-		final Map<Integer, Integer> out = new HashMap<>();
+		final Map<Integer, AiSupply.Use> out = new HashMap<>();
 		boolean servitor = false;
 		for (Skill s : p.getAllSkills())
 		{
@@ -360,16 +362,22 @@ final class AiPet
 			{
 				if (isPetCrystal(id))
 				{
-					out.merge(id, CRYSTAL_STOCK, Math::max);
+					out.merge(id, new AiSupply.Use(AiSupply.Group.PET, id == CRYSTAL_D ? CRYSTAL_D_PER_HOUR : id == CRYSTAL_C ? CRYSTAL_C_PER_HOUR : CRYSTAL_OTHER_PER_HOUR), (a, b) -> a);
 				}
 			}
 		}
 		if (servitor)
 		{
-			out.put(BEAST_SOULSHOT, PET_SOULSHOT_STOCK);
-			out.put(BLESSED_BEAST_SPIRITSHOT, PET_SPIRITSHOT_STOCK);
+			out.put(BEAST_SOULSHOT, new AiSupply.Use(AiSupply.Group.PET, PET_SOULSHOTS_PER_HOUR));
+			out.put(BLESSED_BEAST_SPIRITSHOT, new AiSupply.Use(AiSupply.Group.PET, PET_SPIRITSHOTS_PER_HOUR));
 		}
 		return out;
+	}
+
+	/** Core 05.12: a summon / cubic skill - its crystals are the pet's supplies (AiSocial.reagents leaves them to {@link #stock}). */
+	static boolean isPetSkill(Skill s)
+	{
+		return info(s) != null;
 	}
 
 	static boolean isPetShot(int itemId)
@@ -377,9 +385,10 @@ final class AiPet
 		return (itemId == BEAST_SOULSHOT) || (itemId == BEAST_SPIRITSHOT) || (itemId == BLESSED_BEAST_SPIRITSHOT);
 	}
 
+	/** A grade crystal D - S (Core 05.12: the summons of 79 burn A, Wild Hog Cannon B - were D / C only). */
 	static boolean isPetCrystal(int itemId)
 	{
-		return (itemId == CRYSTAL_D) || (itemId == CRYSTAL_C);
+		return (itemId >= CRYSTAL_D) && (itemId <= 1462);
 	}
 
 	// ---------------------------------------------------------------- the reflex (AiCombat.support, every second)

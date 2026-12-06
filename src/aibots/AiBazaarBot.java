@@ -239,7 +239,6 @@ final class AiBazaarBot
 		try
 		{
 			final AiBrain.Wish wish = _bot.getGoals().getWish();
-			withdrawFree(p);
 			if (!buyGear(p))
 			{
 				buy(p, wish);
@@ -254,22 +253,6 @@ final class AiBazaarBot
 			if (dbg())
 			{
 				dbg("market tick EXCEPTION " + e);
-			}
-		}
-	}
-
-	/** Core 26.11c (user quiz 26.11: "free things are not sold"): its lots with what the GM shop gives free (listed before) come off. */
-	private void withdrawFree(Player p)
-	{
-		for (AiBazaar.Lot lot : AiBazaar.lotsOf(p.getObjectId()))
-		{
-			if ((lot.kind == AiBazaar.Kind.SELL) && lot.lines.stream().anyMatch(l -> AiBrain.isGmFree(l.itemId)))
-			{
-				final AiBazaar.Result r = AiBazaar.remove(p, lot.id);
-				if (dbg())
-				{
-					dbg("WITHDRAW lot #" + lot.id + " - free GM shop goods are not for sale: " + r.text());
-				}
 			}
 		}
 	}
