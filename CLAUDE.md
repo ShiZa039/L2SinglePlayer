@@ -84,6 +84,14 @@
    Core 06.12c: `AiCraftChain.java` (цепочка Ресурсного крафтера до базовых: состав, крафты похода, излишек по счёту плана, источники и цены листьев) — логика, ядро не
    вызывает: только KB (`AiData`, `AiQuestPlan`), `AiMarket.offered`, `AiSocial.botCraftFee`. Разлом между мирами для ботов закрыт **временно** (`TEMPORARY (owner quiz 06.12)`
    в `AiSignsRules`, `AiAct`, `AiTools`, `AiSignsDungeon.riftTick`) — снять при реализации Разлома. ARCHITECTURE 18zzc.
+   Core 07.12: `AiWorldHealth.java` («болен ли мир»: дедлок потоков JVM — `ThreadMXBean` раз в 30 с своим потоком-демоном, застыли ≥ 20 % ботов в мире и ≥ 10 за
+   5 мин, выключение сервера — shutdown hook JVM и поставщик от `AiBotManager`, который рефлексией читает `Shutdown._shutdownMode`) и `AiDisputed.java` (спорные
+   ловушки и тупики `data\aibots\route_disputed.json`: записи больного мира, боты их не учитывают; редактор карты подтверждает и удаляет) — логика, ядро не
+   вызывают (только JDK и методы модуля). `AiLearned.addTrap / reportProblem` в больном мире пишут в спорные; настоящими запись делает только
+   `AiLearned.confirmTrap / confirmProblem` (редактор карты). Крючки H16a (`CursedWeapon#activate`: параметр `player` вместо поля `_player`) и H18
+   (`WorldRegion#setActive`: `switchAI` вне замка региона, по очереди на мониторе `_visibleObjects`) — модуль их не зовёт. Банки HP — одна линия запаса
+   (`AiSupply.HP_POTIONS`, замена `hpStandIn`); за предметом, которого нет в городе, бот летит к продавцу (`AiTrip.travelForSupplies`), некупленное 2 ч не
+   поднимает свою поездку (`AiSupply.Meter.unsold`); обмен расходниками — случайные 10–30 % запаса донора, пауза 30 мин (`AiSupplyShare`). ARCHITECTURE 18zzd.
    Core 30.11c: `AiNames.java` (имена ботов по народу и полу: слоги, срединный слог вместо цифр, пол вместе с именем) — данные и логика, ядро не вызывает; свободно ли имя,
    проверяет `AiBotManager.randomName(baseClassId)`. Харнесс `tools\names_test\NamesTest.java` (хватает классов модуля; 30.11: ALL OK, 77).
    Core 18.11: `AiDossier.java` (досье — прошлое бота из `kb\bio_library.json`, родня, память по кускам) ядро не вызывает — только данные персон;
@@ -152,7 +160,8 @@
    ломает сборку ядра. Поэтому крючок — «розетка»: в классе ядра `public static volatile` поле функционального типа JDK (`java.util.function.*`) с типами ядра,
    вызов — только когда поле не `null` (иначе поведение ядра); модуль заполняет поле при старте рефлексией (`getField(...).set(null, ...)`, как `AiSigns` с H9), без
    поля — предупреждение в java0 и работа без крючка. Сменился текст крючка — новый номер (`H17` → `H17a–b`) и в шаге 09 вынуть старую строку перед вставкой.
-   H1–H16 не трогать: H1–H15 зовут методы модуля, которые есть во всех ветках; H16 модуль не зовёт.
+   H1–H15 не трогать: они зовут методы модуля, которые есть во всех ветках. H16 заменён H16a (Core 07.12: шаг 09 возвращает строку H16 к строке
+   ядра и ставит H16a; номер начинается с «H16» — шаг 09 старой ветки читает его как «already present»); H16a и H18 модуль не зовёт.
 
 ## 4а. Секреты и аккаунты
 
@@ -407,6 +416,7 @@
   `World.addObject` + `setOnlineStatus(true, false)`; вещи — `getInventory()/getWarehouse().addItem(ItemProcessType.NONE, ...)`. Проверяет: offer / acceptOffer / declineOffer (вещи в обе стороны,
   суммы предметов до и после равны, заточка сохраняется, свитки по id), пустое предложение, поштучный лот, `AiBazaarBot.compose`, страницы Alt+B с предложениями (правила 4б, 620 и 950),
   квесты на рецепты в KB (craft_quests 358 / 617 / 619 / 623, план 617 / 619).
+- Проверка Core 07.12 без игры: `tools\supply_test\SupplyTest.java` (запуск из `server\game` — KB; банки HP одной линией, замена, пауза 2 ч, обмен 10–30 % — ALL OK, 147), `tools\trip_seller_test\TripSellerTest.java` (`AiTrip.sellerTown`, `flightItems` — ALL OK, 19), `tools\world_health_test\WorldHealthTest.java` (запуск из ПУСТОЙ папки — пишет `data\aibots`; пороги «больного мира», настоящий дедлок двух потоков, `AiBotManager.coreStopping` на классе `Shutdown` из `server\libs`, хранилище спорных — ALL OK, 74). Компилировать только JDK 27 (`tools\jdk-27+35`; в `tools` есть и более старый JDK — им `GameServer.jar` не читается). Крючки без сборки ядра: блок шага 09 (`Apply-Hook` + строки H16a / H18) выполнить на копиях файлов из `git -C L2J_Mobius show HEAD:<путь>` и собрать их против `server\libs\*`.
 
 ## 8. Версии и концы строк (обязательно; 04.12, ADR-0024, ADR-0025)
 

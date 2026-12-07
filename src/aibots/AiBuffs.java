@@ -2268,13 +2268,14 @@ final class AiBuffs
 			return;
 		}
 		final Haggle h = haggle(names(bestSkills), ask, greedOf(best), greedOf(_bot), budget, freeBuffs);
+		final Deal deal; // Core 07.12: the debug line below reads this, not _deal - halt() may end the deal and null the field (NPE 04.12, 07.12).
 		synchronized (AiBuffs.class)
 		{
 			if (!best.getBuffs().free(s) || !free(p))
 			{
 				return;
 			}
-			final Deal deal = new Deal(best, _bot, bestSkills, h, best.getGoals().getMode() == AiGoals.Mode.HUNT, true);
+			deal = new Deal(best, _bot, bestSkills, h, best.getGoals().getMode() == AiGoals.Mode.HUNT, true);
 			deal.petSkills.addAll(petSkills);
 			deal.ad = bestByAd;
 			_deal = deal;
@@ -2288,7 +2289,7 @@ final class AiBuffs
 		_bot.halt();
 		if (dbg())
 		{
-			dbg("deal start: " + _deal.describe() + ", ask " + ask + ", budget " + budget + ", d=" + (int) p.calculateDistance3D(s));
+			dbg("deal start: " + deal.describe() + ", ask " + ask + ", budget " + budget + ", d=" + (int) p.calculateDistance3D(s));
 		}
 	}
 

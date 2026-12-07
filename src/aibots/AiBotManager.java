@@ -119,6 +119,8 @@ public class AiBotManager
 		AiPanel.installBoard(); // Core 07.11: the GM panel is the GM's Alt+B Home page.
 		AiBazaar.init(); // Core 15.11e: the Market (lots, history, login messages).
 		AiLearned.load(); // R4-fix: learned routes and dead-end reports.
+		AiDisputed.load(); // Core 07.12 (user quiz 07.12): traps and dead ends noted in a sick world (route_disputed.json).
+		AiWorldHealth.start(() -> (int) _bots.values().stream().filter(AiBot::isSpawned).count(), AiBotManager::coreStopping); // Core 07.12: deadlock / frozen bots / shutdown detector (own daemon thread).
 		AiMap.start(AiLife.mapPort()); // U4: the route map editor at http://127.0.0.1:<MapPort>/ (life.ini; 0 = off).
 		AiClan.init(); // Core 18.11c: clans, wars, alliances, raids, halls, sieges (clans.json).
 		AiFestival.init(); // Core 19.11b: the Festival of Darkness teams of the bots (the coordinator, every minute).
@@ -650,6 +652,66 @@ public class AiBotManager
 			LOGGER.log(Level.WARNING, "AiBotManager: the autoplay target socket (core hook H17) could not be plugged in", e);
 		}
 		return false;
+	}
+
+	/** Core 07.12: Shutdown._shutdownMode and its GM_SHUTDOWN / GM_RESTART values, read once ({@link #coreStopping}). */
+	private static volatile java.lang.reflect.Field _shutdownMode;
+	private static volatile int[] _stopModes;
+	private static volatile boolean _shutdownLooked;
+
+	/**
+	 * Core 07.12 (review of 07.12): the core counts down to a shutdown or a restart (GM, scheduled, RestartOnDeadlock - Shutdown.run():
+	 * the countdown, then disconnectAllCharacters, and only then System.exit and the JVM shutdown hooks). Reads the private
+	 * {@code Shutdown._shutdownMode} by reflection; ABORT (a cancelled countdown) is {@code false} again. No such field - one warning,
+	 * always {@code false}.
+	 */
+	static boolean coreStopping()
+	{
+		if (!_shutdownLooked)
+		{
+			synchronized (AiBotManager.class)
+			{
+				if (!_shutdownLooked)
+				{
+					try
+					{
+						final Class<?> c = org.l2jmobius.gameserver.Shutdown.class;
+						final java.lang.reflect.Field gmShutdown = c.getDeclaredField("GM_SHUTDOWN");
+						final java.lang.reflect.Field gmRestart = c.getDeclaredField("GM_RESTART");
+						final java.lang.reflect.Field mode = c.getDeclaredField("_shutdownMode");
+						gmShutdown.setAccessible(true);
+						gmRestart.setAccessible(true);
+						mode.setAccessible(true);
+						_stopModes = new int[]
+						{
+							gmShutdown.getInt(null),
+							gmRestart.getInt(null)
+						};
+						_shutdownMode = mode;
+					}
+					catch (Exception e)
+					{
+						LOGGER.warning("AiBotManager: cannot read Shutdown._shutdownMode / GM_SHUTDOWN / GM_RESTART (" + e + ") - a shutdown countdown is seen only by the JVM shutdown hook.");
+					}
+					_shutdownLooked = true;
+				}
+			}
+		}
+		final java.lang.reflect.Field mode = _shutdownMode;
+		final int[] stop = _stopModes;
+		if ((mode == null) || (stop == null))
+		{
+			return false;
+		}
+		try
+		{
+			final int now = mode.getInt(null);
+			return (now == stop[0]) || (now == stop[1]);
+		}
+		catch (Exception e)
+		{
+			return false;
+		}
 	}
 
 	/**
@@ -2302,7 +2364,7 @@ public class AiBotManager
 				case "list":
 				{
 					final List<AiBot> bots = getBots();
-					gm.sendMessage("AI bots: " + bots.size() + "; LLM: " + _llm.laneText() + "; learned routes " + AiLearned.routeCount() + ", dead ends " + AiLearned.problemCount());
+					gm.sendMessage("AI bots: " + bots.size() + "; LLM: " + _llm.laneText() + "; learned routes " + AiLearned.routeCount() + ", dead ends " + AiLearned.problemCount() + ", disputed " + AiDisputed.count() + (AiWorldHealth.sick() ? " (world sick: " + AiWorldHealth.why() + ")" : ""));
 					for (AiBot bot : bots)
 					{
 						gm.sendMessage(bot.describe());
@@ -2626,8 +2688,9 @@ public class AiBotManager
 					if ("reload".equalsIgnoreCase(arg))
 					{
 						AiLearned.load();
+						AiDisputed.load(); // Core 07.12 (user quiz 07.12).
 					}
-					gm.sendMessage("Learned routes: " + AiLearned.routeCount() + ", dead ends: " + AiLearned.problemCount() + " (data\\aibots\\route_problems.json)");
+					gm.sendMessage("Learned routes: " + AiLearned.routeCount() + ", dead ends: " + AiLearned.problemCount() + " (data\\aibots\\route_problems.json), disputed: " + AiDisputed.count() + " (route_disputed.json)");
 					for (String line : AiLearned.describeRoutes(10))
 					{
 						gm.sendMessage("  " + line);

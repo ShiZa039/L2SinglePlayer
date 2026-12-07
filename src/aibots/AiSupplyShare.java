@@ -10,7 +10,9 @@ package org.l2jmobius.gameserver.aibots;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 import org.l2jmobius.commons.util.Rnd;
@@ -28,18 +30,64 @@ final class AiSupplyShare
 
 	// ---------------------------------------------------------------- party and clan
 
-	/** How much of a consumable a bot of the party / clan can give: what it does not use itself, or what is above 3 h of its own use. */
-	static int spareOf(AiBot donor, Player p, int itemId)
+	/** Core 07.12 (user quiz 07.12: "may share once, 10-30 % of its current stock at random"): the share of the donor's stock, percent. */
+	static final int SHARE_MIN_PCT = 10;
+	static final int SHARE_MAX_PCT = 30;
+	/**
+	 * Core 07.12 ("once"): ms a donor of an item does not give it again, a bot that got it by a share does not give it on, and a donor
+	 * does not ask its own for it (it goes to a merchant) - the 06-07.12 run: Fenka gave Fenis 3 130 Beast Soulshots and asked them back 4 s later.
+	 */
+	static final long SHARE_PAUSE_MS = 30 * 60_000L;
+	/** Core 07.12: "name|item" -> until (ms): the bot gave the item / got the item by a share. In memory only. */
+	private static final Map<String, Long> GAVE = new ConcurrentHashMap<>();
+	private static final Map<String, Long> GOT = new ConcurrentHashMap<>();
+
+	/**
+	 * How much of a consumable a bot of the party / clan gives: Core 07.12 (user quiz 07.12) - a random {@value #SHARE_MIN_PCT}-
+	 * {@value #SHARE_MAX_PCT} % of what it holds now (was: all above 3 h of its own use - an empty meter gave the whole stock away).
+	 */
+	static int spareOf(Player p, int itemId)
 	{
-		final long have = p.getInventory().getInventoryItemCount(itemId, -1);
-		if (have <= 0)
-		{
-			return 0;
-		}
-		final double rate = donor.getSupply().rateOf(itemId);
-		final boolean own = (itemId == AiBrain.shotFor(AiSocial.profile(p), AiSocial.weaponGrade(p))) || (AiSocial.hasBow(p) && (itemId == AiBrain.arrowFor(AiSocial.weaponGrade(p)))) || (itemId == AiBrain.potionFor(p.getLevel()));
-		final double use = rate >= 0 ? rate : own ? (itemId == AiBrain.potionFor(p.getLevel()) ? AiSupply.HP_POTIONS_PER_HOUR : AiSocial.profile(p).mage() ? AiSupply.SPIRITSHOTS_PER_HOUR : itemId == AiBrain.arrowFor(AiSocial.weaponGrade(p)) ? AiSupply.ARROWS_PER_HOUR : AiSupply.SOULSHOTS_PER_HOUR) : 0;
-		return (int) Math.max(0, Math.min(Integer.MAX_VALUE, have - (long) Math.ceil(use * 3)));
+		return share(p.getInventory().getInventoryItemCount(itemId, -1), sharePercent());
+	}
+
+	/** Core 07.12: a random share, {@value #SHARE_MIN_PCT}..{@value #SHARE_MAX_PCT} % both included. */
+	static int sharePercent()
+	{
+		return SHARE_MIN_PCT + Rnd.get((SHARE_MAX_PCT - SHARE_MIN_PCT) + 1);
+	}
+
+	/** Core 07.12: {@code percent} % of {@code have}, rounded down; nothing held - 0. */
+	static int share(long have, int percent)
+	{
+		return have <= 0 ? 0 : (int) Math.min(Integer.MAX_VALUE, (have * Math.max(0, percent)) / 100);
+	}
+
+	/** Core 07.12: the bot may give the item now - it has not given it and not got it by a share for {@value #SHARE_PAUSE_MS} ms. */
+	static boolean mayGive(String name, int itemId, long now)
+	{
+		return !paused(GAVE, name, itemId, now) && !paused(GOT, name, itemId, now);
+	}
+
+	/** Core 07.12: the bot may ask its party / clan for the item now - it has not given it for {@value #SHARE_PAUSE_MS} ms. */
+	static boolean mayAsk(String name, int itemId, long now)
+	{
+		return !paused(GAVE, name, itemId, now);
+	}
+
+	/** Core 07.12: {@code donor} gave {@code asker} the item at {@code now} - both are paused for it ({@link #mayGive}, {@link #mayAsk}). */
+	static void noteShare(String donor, String asker, int itemId, long now)
+	{
+		GAVE.values().removeIf(until -> until <= now);
+		GOT.values().removeIf(until -> until <= now);
+		GAVE.put(donor + "|" + itemId, now + SHARE_PAUSE_MS);
+		GOT.put(asker + "|" + itemId, now + SHARE_PAUSE_MS);
+	}
+
+	private static boolean paused(Map<String, Long> map, String name, int itemId, long now)
+	{
+		final Long until = map.get(name + "|" + itemId);
+		return (until != null) && (until > now);
 	}
 
 	/**
@@ -94,14 +142,17 @@ final class AiSupplyShare
 	/**
 	 * User 05.12 round 2: a bot short of a consumable asks its party and its clan first - sold at the reference price when the asker can pay
 	 * twice that, else as a gift. Core 06.12b (user quiz 06.12): only a bot standing near ({@link #HAND_OVER_RANGE}) gives, the one with the
-	 * most to spare first; a hand-over that fails - the next one; nobody near with enough - the asker asks in the chat. @return how many it got
+	 * most to spare first; a hand-over that fails - the next one; nobody near with enough - the asker asks in the chat. Core 07.12 (user
+	 * quiz 07.12): a donor gives {@link #spareOf} once - for {@value #SHARE_PAUSE_MS} ms it does not give the item again nor ask for it, and
+	 * the receiver does not give it on. @return how many it got
 	 */
 	static int askShare(AiBot asker, Player me, AiSupply.Line l)
 	{
 		final int need = Math.max(0, l.target() - l.have());
-		if (need <= 0)
+		final long now = System.currentTimeMillis();
+		if ((need <= 0) || !mayAsk(me.getName(), l.itemId(), now))
 		{
-			return 0;
+			return 0; // Core 07.12: it gave this item away lately - a merchant, not the party.
 		}
 		final Set<Player> people = new HashSet<>();
 		if (me.isInParty())
@@ -127,13 +178,17 @@ final class AiSupplyShare
 			{
 				continue; // A live player is asked in words only.
 			}
+			if (!mayGive(p.getName(), l.itemId(), now))
+			{
+				continue; // Core 07.12: gave it or got it by a share lately - once.
+			}
 			final double distance = p.calculateDistance3D(me);
 			if (distance > HAND_OVER_RANGE)
 			{
 				continue; // Too far to hand over (AiSocial.giveItem) - not counted at all.
 			}
 			players.add(p);
-			offers.add(new Offer(spareOf(b, p, l.itemId()), distance));
+			offers.add(new Offer(spareOf(p, l.itemId()), distance));
 		}
 		final ChatType where = me.isInParty() ? ChatType.PARTY : ChatType.CLAN;
 		for (int i : donorOrder(offers, Math.max(1, l.urgentBelow())))
@@ -147,6 +202,7 @@ final class AiSupplyShare
 			{
 				continue; // Busy in a deal, moved away - the next one.
 			}
+			noteShare(donor.getName(), me.getName(), l.itemId(), System.currentTimeMillis());
 			if (pays)
 			{
 				AiSocial.giveAdena(me, donor, (int) Math.min(Integer.MAX_VALUE, (long) got * l.price()));

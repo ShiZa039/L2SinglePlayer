@@ -750,7 +750,10 @@ public class AiBot
 			final Player p = _player;
 			if ((p != null) && !p.isOnline())
 			{
-				relogin(p);
+				if (!AiWorldHealth.shuttingDown()) // Core 07.12 (user quiz 07.12): the shutdown takes every bot out - no login again (08:21, 49 false relogins).
+				{
+					relogin(p);
+				}
 				return; // Core 15.11: the core took the bot out of the world (a closed store) - it logs in again.
 			}
 			if ((p != null) && watchTeleport(p))
