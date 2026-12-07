@@ -29,13 +29,15 @@ public final class AiBrain
 	 * (ProfessionFee1..3 - players, BotProfessionFee1..3 - bots, {@link AiLife}), read by {@link #professionFee(int, boolean)}.
 	 * Core 05.12 (user quiz 05.12: no bot discounts): the bots pay the 1st and 2nd like the players; the 3rd - 50 000 000 (the players'
 	 * 1 000 000 000 means "by the Saga quests", which the bots cannot do yet - STATUS).
+	 * Core 07.12b (user quiz 07.12): the 2nd and the 3rd profession cost half for everyone - 250 000 and 500 000 000 for the players,
+	 * 250 000 and 25 000 000 for the bots (the same numbers as AiLife.DEFAULT_CONFIG and step 10).
 	 */
 	public static final int PROFESSION_FEE_1 = 50_000;
-	public static final int PROFESSION_FEE_2 = 500_000;
-	public static final int PROFESSION_FEE_3 = 1_000_000_000;
+	public static final int PROFESSION_FEE_2 = 250_000;
+	public static final int PROFESSION_FEE_3 = 500_000_000;
 	public static final int BOT_PROFESSION_FEE_1 = 50_000;
-	public static final int BOT_PROFESSION_FEE_2 = 500_000;
-	public static final int BOT_PROFESSION_FEE_3 = 50_000_000;
+	public static final int BOT_PROFESSION_FEE_2 = 250_000;
+	public static final int BOT_PROFESSION_FEE_3 = 25_000_000;
 	
 	/** Warehouse fee per deposited item (AiSocial.deposit, like SendWareHouseDepositList). */
 	private static final int WAREHOUSE_FEE = 30;
@@ -556,14 +558,12 @@ public final class AiBrain
 
 	/**
 	 * Core 27.11f (user 27.11: "two mages fighting with their fists for half an hour"; quiz round 7): Mana Potion (skill 10001: +100 MP at
-	 * once, reuse 0.5 s) - every bot buys it in the GM shop at {@value #MANA_PRICE} (was 20 000 and for the Bishops only), drinks it only
-	 * in a fight with players, in a siege and at a raid boss (AiRaid.drinkMana), never on a hunt.
+	 * once, reuse 0.5 s) - sold in the GM shop at {@value #MANA_PRICE} (was 20 000 and for the Bishops only), drunk in a fight with
+	 * players, in a siege and at a raid boss (AiRaid.drinkMana). Core 07.12b (user quiz 07.12): a mystic buys them as a line of the
+	 * consumables (AiSupply.catalogue) and on a hunt drinks one only in a fight it cannot leave at AiMana.REST_AT of MP (AiHunt.manaFight).
 	 */
 	public static final int MANA_POTION = 728;
 	public static final int MANA_PRICE = 3_000;
-	/** Every trip tops the potions up to this many, paying at most {@value #MANA_SHARE_PCT} % of the trip's free cash (never the bank). */
-	public static final int MANA_STOCK = 20;
-	public static final int MANA_SHARE_PCT = 10;
 	/** Before a real siege (not the GM's test): a caster tops up to {@value #MANA_SIEGE_CASTER}, a fighter to {@value #MANA_SIEGE_FIGHTER} - bag money only. */
 	public static final int MANA_SIEGE_CASTER = 500;
 	public static final int MANA_SIEGE_FIGHTER = 200;
@@ -1146,20 +1146,8 @@ public final class AiBrain
 		{
 			why.append(" (").append(supplyFromBank).append(" from the bank for supplies)");
 		}
-		// Core 27.11f (user quiz 27.11, round 7: "20 as a rule; they economise, do not spend much on them"): mana potions of the GM shop
-		// (MANA_PRICE for bots) topped up to MANA_STOCK on any trip - at most MANA_SHARE_PCT % of this trip's free cash, never the bank;
-		// they never start a trip (tripNeed does not look at them).
-		final int manaHave = s.bag().getOrDefault(MANA_POTION, 0);
-		if (manaHave < MANA_STOCK)
-		{
-			final int mana = (int) Math.min(MANA_STOCK - manaHave, (((long) budget * MANA_SHARE_PCT) / 100) / MANA_PRICE);
-			if (mana > 0)
-			{
-				buy.put(MANA_POTION, mana);
-				budget -= mana * MANA_PRICE;
-				why.append(' ').append(itemName(MANA_POTION)).append(" x").append(mana).append(" (GM shop, ").append(MANA_PRICE).append(')');
-			}
-		}
+		// Core 07.12b (user quiz 07.12): the mana potions are a line of the consumables (AiSupply.catalogue, the mystics, along the way
+		// only) - the old top-up to 20 of every class here (Core 27.11f) is gone: two buyers in one trip.
 		// 0b. Savings for future crafts (user rule): SAVE_SHARE% of the free adena goes to the warehouse on every trip,
 		// supplies and gear are bought from the rest. Before this rule shots took up to 70% and nothing was ever saved.
 		// R4-fix2: no weapon or no body armor - gear first, the bank waits (30.10: bots ran naked while 40% went to the warehouse).

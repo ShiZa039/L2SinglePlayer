@@ -129,6 +129,11 @@ final class AiSupply
 	static final double HP_POTIONS_PER_HOUR = 10;
 	/** Measured: Greater CP Potion 26 an hour (PvP). */
 	static final double CP_POTIONS_PER_HOUR = 26;
+	/**
+	 * Core 07.12b (agent's assumption, no measure yet): a mystic's mana potions an hour before the meter knows it - the potion is only for a
+	 * fight it cannot leave at AiMana.REST_AT of MP (AiMana.POTIONS_PER_FIGHT at most), the meter measures the rest.
+	 */
+	static final double MANA_POTIONS_PER_HOUR = 2;
 	/** Estimate (no measure - the bots did not buy reagents): an attack skill with a reagent is cast this often an hour at most... */
 	static final double FIGHT_CASTS_PER_HOUR = 60;
 	/** ...or a quarter of the times its reuse allows, whichever is less. */
@@ -234,6 +239,12 @@ final class AiSupply
 		if (s.profile() != null)
 		{
 			out.put(AiBrain.shotFor(s.profile(), s.weaponGrade()), new Use(Group.MAIN, s.profile().mage() ? SPIRITSHOTS_PER_HOUR : SOULSHOTS_PER_HOUR));
+			if (s.profile().mage())
+			{
+				// Core 07.12b (user quiz 07.12): the mana potions of a mystic - an ordinary line by its own use, topped up along the way only
+				// like the CP potions (no trip of its own, the bank does not pay); drunk little - the rest at AiMana.REST_AT is the way.
+				out.put(AiBrain.MANA_POTION, new Use(Group.CP, MANA_POTIONS_PER_HOUR));
+			}
 		}
 		if (s.bow())
 		{

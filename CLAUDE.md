@@ -46,7 +46,7 @@
    `AiGroup.java` (Фаза 2: группы ботов, доска LFG, контракт и торг) и `AiBuffs.java` (Фаза 2: рынок бафов, сделки с игроками) ядро не вызывают — геттеры Player/Party/Skill/BuffInfo
    (Core 02.12: замер эффектов `watchEffects` — только чтение `World.getVisibleObjectsInRange` и геттеры Creature, строки debug `EFFECT`);
    пати через `AiSocial` (`acceptPartyInvite`, `leaveParty`, `setLeader`, `giveAdena`, `giveItem`), касты через `AiCombat.castBuff`, дорога через `AiErrand`. Цены, торг, подбор — только код (модель — слова).
-   Бафы 2 ч — `EnableModifySkillDuration`/`SkillDurationList` в Player.ini (`10_server_rules` шаг 7), XML скиллов не править; Core 15.11f — и сонги / денсы, пророчества, Victory / Magnus (125 скиллов).
+   Бафы 2 ч — `EnableModifySkillDuration`/`SkillDurationList` в Player.ini (`10_server_rules` шаг 7), XML скиллов не править; Core 15.11f — и сонги / денсы, пророчества, Victory / Magnus (125 скиллов); Core 07.12b — и бафы саммонов 4699 / 4700 / 4702 / 4703 (129).
    Живой игрок — баффер идёт к нему сам (`AiBuffs.freeForPlayer` / `wayTo` / `PlayerDeal.comeTo`), спот-офферов нет.
    Core 16.11e: живой игрок платит после бафа (PAY), неотработанные деньги сделки — долги `data/aibots/debts.json` (`AiBuffs.Debt`, `close` → `settle`); вопрос «1) верну 2) набафаю»
    при входе — из слушателя `AiBazaar.onLogin`; выплата при вайпе — `AiSocial.payOut` (`Player#transferItem`). Слова игрока о деньгах в сделке — код (`moneyWord`), не модель.
@@ -92,6 +92,13 @@
    (`WorldRegion#setActive`: `switchAI` вне замка региона, по очереди на мониторе `_visibleObjects`) — модуль их не зовёт. Банки HP — одна линия запаса
    (`AiSupply.HP_POTIONS`, замена `hpStandIn`); за предметом, которого нет в городе, бот летит к продавцу (`AiTrip.travelForSupplies`), некупленное 2 ч не
    поднимает свою поездку (`AiSupply.Meter.unsold`); обмен расходниками — случайные 10–30 % запаса донора, пауза 30 мин (`AiSupplyShare`). ARCHITECTURE 18zzd.
+   Core 07.12b: `AiMana.java` (мана мистиков: рука только в крайнем случае, сесть при 15 % или когда не хватает на скилл, встать на случайных 50–70 %, банка маны,
+   кого заливать Recharge) — логика, ядро не вызывает: геттеры Player / Party / Skill, `AiBot.victimOf`; действия — `AiBot.sit / stand`, `AiRaid.drinkMana`,
+   `AiCombat.recharge` (→ `castBuff`), набор действий автоплея — `AiHunt.syncHand`. «Мистик» — только `AiGroup.isMystic`; на Олимпиаде правило не действует.
+   `AiPetBuffs.java` (бафы бафающего саммона — Feline Queen / Unicorn Seraphim, смена «боец → баффер → баф → боец», заряды пета по типу саммона) — тело, ядро
+   разрешено (`Summon#useMagic / unSummon`, параметры шаблона NPC, авто-заряды); `AiBuffs` бафы саммона кастует только через `AiPet.buffs().deal`. Основной
+   саммон — всегда боец (`AiPet.mainOrder`). Рейты: `RatePartyXp / RatePartySp / PetXpRate` в ядре — множители ПОВЕРХ `RateXp / RateSp`; шаг 10 ставит 1, шаг 16
+   спрашивает итоговый рейт и пишет отношение. Квест 344 закрыт ботам **временно** (`TEMPORARY (owner quiz 07.12)` в `kb_quest_plan.py`). ARCHITECTURE 18zze.
    Core 30.11c: `AiNames.java` (имена ботов по народу и полу: слоги, срединный слог вместо цифр, пол вместе с именем) — данные и логика, ядро не вызывает; свободно ли имя,
    проверяет `AiBotManager.randomName(baseClassId)`. Харнесс `tools\names_test\NamesTest.java` (хватает классов модуля; 30.11: ALL OK, 77).
    Core 18.11: `AiDossier.java` (досье — прошлое бота из `kb\bio_library.json`, родня, память по кускам) ядро не вызывает — только данные персон;
@@ -416,6 +423,11 @@
   `World.addObject` + `setOnlineStatus(true, false)`; вещи — `getInventory()/getWarehouse().addItem(ItemProcessType.NONE, ...)`. Проверяет: offer / acceptOffer / declineOffer (вещи в обе стороны,
   суммы предметов до и после равны, заточка сохраняется, свитки по id), пустое предложение, поштучный лот, `AiBazaarBot.compose`, страницы Alt+B с предложениями (правила 4б, 620 и 950),
   квесты на рецепты в KB (craft_quests 358 / 617 / 619 / 623, план 617 / 619).
+- Проверка Core 07.12b без игры: `tools\mana_rest_test\ManaRestTest.java` (запуск из `server\game`; `AiMana.hand / out / rested / step / mustFight / rechargeTarget`,
+  линия банок маны — ALL OK, 82), `tools\pet_buffs_test\PetBuffsTest.java` (из `server\game`; тип саммона, основной призыв, проверка до отзыва бойца, выбор бафа из
+  пары, машина смены на поддельных фазах, заряды — ALL OK, 106; живой Player и шаблоны NPC не грузятся), `powershell -NoProfile -ExecutionPolicy Bypass -File
+  tools\setup_test\RatesTest.ps1` (итоговые рейты шага 16 разбором AST, текст шага 10 — ALL OK, 60). Java в PowerShell запускать через `cmd /c`: аргумент
+  `-Dstdout.encoding=UTF-8` при прямом вызове уезжает в имя класса.
 - Проверка Core 07.12 без игры: `tools\supply_test\SupplyTest.java` (запуск из `server\game` — KB; банки HP одной линией, замена, пауза 2 ч, обмен 10–30 % — ALL OK, 147), `tools\trip_seller_test\TripSellerTest.java` (`AiTrip.sellerTown`, `flightItems` — ALL OK, 19), `tools\world_health_test\WorldHealthTest.java` (запуск из ПУСТОЙ папки — пишет `data\aibots`; пороги «больного мира», настоящий дедлок двух потоков, `AiBotManager.coreStopping` на классе `Shutdown` из `server\libs`, хранилище спорных — ALL OK, 74). Компилировать только JDK 27 (`tools\jdk-27+35`; в `tools` есть и более старый JDK — им `GameServer.jar` не читается). Крючки без сборки ядра: блок шага 09 (`Apply-Hook` + строки H16a / H18) выполнить на копиях файлов из `git -C L2J_Mobius show HEAD:<путь>` и собрать их против `server\libs\*`.
 
 ## 8. Версии и концы строк (обязательно; 04.12, ADR-0024, ADR-0025)

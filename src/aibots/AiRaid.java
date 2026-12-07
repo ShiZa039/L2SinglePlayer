@@ -2686,6 +2686,12 @@ final class AiRaid
 		}
 		if (worst == null)
 		{
+			// Core 07.12b (user quiz 07.12): nobody to heal - an Elder / Oracle fills the MP of the raid's healer, then the nukers (Recharge,
+			// AiMana.rechargeTarget; the core walks into the cast range).
+			if (bot.getCombat().recharge(me, party, true))
+			{
+				return;
+			}
 			if (me.calculateDistance3D(boss) < keep)
 			{
 				if (bi.aoe())

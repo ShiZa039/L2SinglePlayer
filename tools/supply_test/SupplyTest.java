@@ -106,7 +106,7 @@ public class SupplyTest
 			final AiData.Gear anyC = AiData.getAllGear().stream().filter(g -> g.gmShop() && (g.grade() == 2)).findFirst().orElse(null);
 			check((anyC != null) && (anyC.gmPrice() == anyC.price()), "C gear in the GM shop at the reference price (" + (anyC == null ? "-" : anyC.name() + " " + anyC.gmPrice()) + ")");
 			check(AiLife.botCraftFeePercent() == 100, "the crafters' fee: 100 % for the bots");
-			check((AiBrain.BOT_PROFESSION_FEE_2 == 500_000) && (AiBrain.BOT_PROFESSION_FEE_3 == 50_000_000), "professions: the 2nd 500 000, the 3rd 50 000 000 for the bots");
+			check((AiBrain.BOT_PROFESSION_FEE_2 == 250_000) && (AiBrain.BOT_PROFESSION_FEE_3 == 25_000_000), "professions: the 2nd 250 000, the 3rd 25 000 000 for the bots (Core 07.12b)");
 
 			System.out.println("P2 hours of stock: base x income / cost, 2 .. 12");
 			check(AiSupply.hours(10_000, -1) == 4, "income unknown - 4 h");

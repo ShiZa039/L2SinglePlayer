@@ -122,6 +122,8 @@ public class AiBot
 	private final AiMeet _meet = new AiMeet(this);
 	/** Core 15.11e (user): the pet of a summoner - summoned, healed, buffed, fed shots (AiPet). */
 	private final AiPet _pet = new AiPet(this);
+	/** Core 07.12b (user quiz 07.12): a mystic's mana - the rest's stand threshold, the potions of a fight, the last resort (AiMana). */
+	private final AiMana _mana = new AiMana();
 	/** Core 15.11e (user): the bot on the Market - buys, sells, orders, the chat ads, bargains (AiBazaarBot). */
 	private final AiBazaarBot _bazaar = new AiBazaarBot(this);
 	/** Core 28.11b (user quiz 28.11): enchant scrolls on the worn gear up to +6, life stones into the weapon (AiEnchant). */
@@ -340,6 +342,11 @@ public class AiBot
 	AiPet getPet()
 	{
 		return _pet;
+	}
+
+	AiMana getMana()
+	{
+		return _mana;
 	}
 
 	AiBazaarBot getBazaar()
@@ -1884,7 +1891,13 @@ public class AiBot
 				dbg("COMBAT", "attack " + describeObject(player, target) + " (mode " + _goals.describe() + ")");
 			}
 			player.setTarget(target);
-			player.getAI().setIntentionAttack(target);
+			// Core 07.12b (user quiz 07.12): a mystic under the autoplay does not hit a monster by hand - the autoplay brings it in range and
+			// the auto skills cast (AiHunt.handAllowed / AiMana.hand: the Olympiad and the last resort excepted). Without the autoplay (an
+			// explicit order, AiAct) and against a player - as before.
+			if (!player.isAutoPlaying() || !target.isMonster() || _hunt.handAllowed(player))
+			{
+				player.getAI().setIntentionAttack(target);
+			}
 		}
 	}
 	
