@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.function.ToIntFunction;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -84,10 +85,19 @@ final class AiSupply
 		static final Plan NONE = new Plan(Map.of(), 0, 0, 0, 0, "", List.of());
 	}
 
-	/** What the meter knows of the bot: use per hour by item, income per hour (below 0 - not known yet). */
-	record Rates(Map<Integer, Double> perHour, double income)
+	/**
+	 * What the meter knows of the bot: use per hour by item, income per hour (below 0 - not known yet). Core 07.12 (user quiz 07.12):
+	 * {@code unsold} - the items a trip could not buy anywhere (no town sells them, no money for the road, the road failed): for
+	 * {@value #UNSOLD_PAUSE_MS} ms they start no trip of their own and are not urgent ({@link #needed}); bought along the way still.
+	 */
+	record Rates(Map<Integer, Double> perHour, double income, Set<Integer> unsold)
 	{
 		static final Rates NONE = new Rates(Map.of(), -1);
+
+		Rates(Map<Integer, Double> perHour, double income)
+		{
+			this(perHour, income, Set.of());
+		}
 
 		double of(int itemId, double fallback)
 		{
@@ -151,6 +161,17 @@ final class AiSupply
 	 */
 	static final long FIGHT_GAP_MS = 120_000;
 	static final long TICK_GAP_MS = 15_000;
+	/**
+	 * Core 07.12 (user quiz 07.12): an item a trip could not buy (no town with a seller, no money for the road, the road failed) starts no
+	 * trip of its own and is not urgent for this many ms - the 06-07.12 run: 362 trips for Healing Potion in 5.4 h, 287 of them empty.
+	 */
+	static final long UNSOLD_PAUSE_MS = 2 * 60 * 60_000L;
+	/**
+	 * Core 07.12 (user quiz 07.12: "the best of those sold here; below 20 - the lesser ones, as now"): the HP potions of
+	 * {@link AiBrain#potionFor}, the weakest first - Lesser Healing, Healing, Greater Healing. The HP line of a bot counts them all
+	 * together (the bot drinks any of them, AiBot), and a town without the potion of the bot's level sells it the best lower one.
+	 */
+	static final List<Integer> HP_POTIONS = List.of(AiBrain.potionFor(1), AiBrain.potionFor(AiBrain.GHP_LEVEL - 1), AiBrain.potionFor(AiBrain.GHP_LEVEL));
 
 	/** Below a third of the stock - topped up on any trip; at least a third - not bought at all (the user: "not while there are a couple of thousand"). */
 	static final int TOP_UP_DIVISOR = 3;
@@ -248,9 +269,16 @@ final class AiSupply
 		return count * SUMMONS_PER_HOUR;
 	}
 
-	/** What the bag holds of a consumable: the weapon's shots count the beginner ones (No grade) and a mage's plain spiritshots of the grade. */
+	/**
+	 * What the bag holds of a consumable: the weapon's shots count the beginner ones (No grade) and a mage's plain spiritshots of the grade;
+	 * Core 07.12 (user quiz 07.12): the HP potion of the level counts every HP potion of the bag ({@link #HP_POTIONS}).
+	 */
 	static int have(AiBrain.Snapshot s, int itemId)
 	{
+		if (itemId == AiBrain.potionFor(s.level()))
+		{
+			return count(s.bag(), itemId);
+		}
 		int n = s.bag().getOrDefault(itemId, 0);
 		if ((s.profile() != null) && (itemId == AiBrain.shotFor(s.profile(), s.weaponGrade())))
 		{
@@ -261,6 +289,51 @@ final class AiSupply
 			}
 		}
 		return n;
+	}
+
+	/** Core 07.12: the count of one item in a bag - an HP potion counts every HP potion ({@link #HP_POTIONS}); the meter counts so too. */
+	static int count(Map<Integer, Integer> bag, int itemId)
+	{
+		if (!HP_POTIONS.contains(itemId))
+		{
+			return bag.getOrDefault(itemId, 0);
+		}
+		long n = 0;
+		for (int id : HP_POTIONS)
+		{
+			n += bag.getOrDefault(id, 0);
+		}
+		return (int) Math.min(Integer.MAX_VALUE, n);
+	}
+
+	/**
+	 * Core 07.12 (review 07.12): the ids an "unsold" pause covers - an HP potion pauses the whole HP line ({@link #HP_POTIONS}: the
+	 * stand-in Lesser Healing not bought pauses the line of the level, Healing), any other item itself.
+	 */
+	static Set<Integer> pauseIds(int itemId)
+	{
+		return HP_POTIONS.contains(itemId) ? Set.copyOf(HP_POTIONS) : Set.of(itemId);
+	}
+
+	/**
+	 * Core 07.12 (user quiz 07.12: "the best of those sold here"): what to buy instead of {@code itemId} in a town - the item itself when
+	 * sold here; an HP potion nobody here sells - the best lower HP potion sold here (a village sells a bot of 20-39 Lesser Healing
+	 * instead of Healing), never a stronger one. @return the item to buy, or -1 - nothing of it is sold here
+	 */
+	static int hpStandIn(int itemId, IntPredicate soldHere)
+	{
+		if (soldHere.test(itemId))
+		{
+			return itemId;
+		}
+		for (int i = HP_POTIONS.indexOf(itemId) - 1; i >= 0; i--)
+		{
+			if (soldHere.test(HP_POTIONS.get(i)))
+			{
+				return HP_POTIONS.get(i);
+			}
+		}
+		return -1;
 	}
 
 	// ---------------------------------------------------------------- how much
@@ -459,9 +532,9 @@ final class AiSupply
 		Line worst = null;
 		for (Line l : lines(s, r))
 		{
-			if (!l.group().trip || (l.have() >= l.tripBelow()))
+			if (!l.group().trip || (l.have() >= l.tripBelow()) || r.unsold().contains(l.itemId()))
 			{
-				continue;
+				continue; // Core 07.12: an item no town sold lately starts no trip (Rates.unsold).
 			}
 			final long minimum = (long) Math.ceil((l.perHour() * TRIP_MIN_MINUTES) / 60.0) * l.price();
 			if ((Math.max(0, cash) + (l.group().bank ? Math.max(0, bank) : 0)) < minimum)
@@ -557,6 +630,8 @@ final class AiSupply
 		private long _pauseMs;
 		private long _tickAt;
 		private boolean _fought;
+		/** Core 07.12: item -> the time (ms) until which it starts no trip of its own (not sold to the bot on a trip). */
+		private final Map<Integer, Long> _unsold = new HashMap<>();
 
 		/**
 		 * Every bot tick (AiBot, 3 s): a tick in a fight counts; the ticks without one are held as a pause and count only when the next
@@ -596,16 +671,35 @@ final class AiSupply
 
 		synchronized Rates rates()
 		{
-			return new Rates(Map.copyOf(_rate), _income);
+			return rates(System.currentTimeMillis());
 		}
 
-		/** The bag after a trip (purchases done) - the start of a window. */
+		/** The rates and, Core 07.12, the items not sold to the bot lately ({@link #unsold(int, long)}) that are still paused at {@code now}. */
+		synchronized Rates rates(long now)
+		{
+			_unsold.values().removeIf(until -> until <= now);
+			return new Rates(Map.copyOf(_rate), _income, Set.copyOf(_unsold.keySet()));
+		}
+
+		/**
+		 * Core 07.12 (user quiz 07.12): a trip could not buy the item anywhere - no trip of its own for it, no urgency, until {@code until}
+		 * (ms; {@link #UNSOLD_PAUSE_MS} after the failure). Kept in memory only.
+		 */
+		synchronized void unsold(int itemId, long until)
+		{
+			for (int id : pauseIds(itemId))
+			{
+				_unsold.merge(id, until, Long::max);
+			}
+		}
+
+		/** The bag after a trip (purchases done) - the start of a window. Core 07.12: an HP potion counts every HP potion ({@link #count}). */
 		synchronized void mark(long now, Map<Integer, Integer> bag, Set<Integer> items, long adena)
 		{
 			_mark.clear();
 			for (int id : items)
 			{
-				_mark.put(id, bag.getOrDefault(id, 0));
+				_mark.put(id, count(bag, id));
 			}
 			_markAt = now;
 			_markAdena = adena;
@@ -634,7 +728,9 @@ final class AiSupply
 				{
 					continue; // Tracked since this window only (a new grade), or none at the mark: it could not be used - says nothing (Core 06.12).
 				}
-				final int left = bag.getOrDefault(id, 0);
+				// Core 07.12: the HP line counts all HP potions - a bot drinking the Lesser Healing it bought instead of Healing (or a
+				// Greater one first, AiBot) is the use of the line, not "none used" that would drop the line (lines: perHour <= 0).
+				final int left = count(bag, id);
 				final int used = was - left;
 				if (used < 0)
 				{

@@ -2785,6 +2785,7 @@ final class AiHunt
 			return false;
 		}
 		_frozenTicks = 0;
+		AiWorldHealth.frozen(_bot.getName(), System.currentTimeMillis()); // Core 07.12 (user quiz 07.12): many bots frozen at once = a sick world.
 		if (dbg())
 		{
 			dbg("STUCK", "FROZEN: core says moving to " + player.getXdestination() + "," + player.getYdestination() + "," + player.getZdestination() + " but the bot stands at " + AiBot.pos(player) + " for " + FROZEN_TICKS + " ticks - order dropped");

@@ -174,6 +174,7 @@ L2_Bot_Build/
 | `web_cache.txt` | Кэш веб-поиска ботов (запрос, время, ответ) | сервер |
 | `learned_routes.json` | R4-fix: выученные дороги (цель, след `[x,y,z]…`, кто показал, как) — раздел 18a | сервер; редактор карты U4 показывает и удаляет |
 | `route_problems.json` | R4-fix: тупики — цель не достигнута за 10 мин (бот, цель, откуда, путь, где стоял) | сервер; редактор карты U4 показывает и удаляет |
+| `route_disputed.json` | Core 07.12 (18zzd): спорные ловушки и тупики — записаны в «больном мире» (дедлок потоков JVM, разом застыло ≥ 20 % ботов и ≥ 10, выключение сервера); боты их не учитывают. `next` (счётчик id), `dropped`, `traps` (id, x, y, z, time, bot, why, n, last), `problems` (id, why, n, last + поля обычного тупика); до 300 / 200 записей | сервер (`AiDisputed`); редактор карты U4 подтверждает (→ `learned_routes.json` / `route_problems.json`) и удаляет |
 | `route_edits.json` | U4: правки дорог из редактора карты — `road` / `block` / `reshape`, точки `[x,y,z]`, `oneway`, заметка, время (раздел 18o) | редактор карты (пользователь) |
 | `map/` | U4: страница редактора карты (index.html, map.js, map.css, Leaflet 1.9.4) — копия `src\aibots\web` (setup\09 шаг 7b) | setup\09 |
 | `map_cache/v2/` | U4: кэш тайлов карты из геодаты (PNG по масштабам); удалять можно — нарисуются заново | сервер |
@@ -222,7 +223,9 @@ L2_Bot_Build/
 | H10 | `gameserver/entity/clan/ClanMember.java` | `isOnline()`: `!_player.isInOfflineMode()` | `(!_player.isInOfflineMode() \|\| AiBotManager.getInstance().isBot(_player))` — бот без клиента — член клана «в сети»: флаги осады (`updatePlayerSiegeStateFlags`), атакующие в зоне, скиллы осады главе на смене уровня, клан-скиллы, объявления. Привязка бота к строке клана при спавне — `AiBot.linkClan` (`ClanMember#setPlayer`, как `EnterWorld`) | Core 26.11 |
 | H11 | `gameserver/taskmanagers/ItemManaTaskManager.java` | `if ((player == null) \|\| player.isInOfflineMode())` | `&& !AiBotManager.getInstance().isBot(player)` — мана Shadow-оружия бота тратится как у игрока (квиз 26.11) | Core 26.11 |
 | H12a–c | `gameserver/mechanics/script/Quest.java` | `giveItems`: `count * RatesConfig.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER`; `giveItemRandomly`: `minAmount` / `maxAmount * …` | `* AiBotManager.questItemBonus(player)` — квестовые предметы ×20 только ботам лаборатории крафта (`AiCraftLab`), остальным ×1 (квиз 26.11) | Core 26.11b |
-| H16 | `gameserver/entity/actor/holders/player/CursedWeapon.java` | `activate`: `ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), 17)), 300);` | `17` → `SocialAction.LEVEL_UP` (15) — вспышка левел-апа вместо эффекта подъёма меча (`e_u540_levelup` / `it_zariche_levelup`), на котором упал клиент пользователя; из модуля ничего не вызывает (квиз 04.12b, 18zz «Core 04.12b») | Core 04.12b |
+| H16 | `gameserver/entity/actor/holders/player/CursedWeapon.java` | `activate`: `ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), 17)), 300);` | `17` → `SocialAction.LEVEL_UP` (15) — вспышка левел-апа вместо эффекта подъёма меча (`e_u540_levelup` / `it_zariche_levelup`), на котором упал клиент пользователя; из модуля ничего не вызывает (квиз 04.12b, 18zz «Core 04.12b»). **Заменён H16a (Core 07.12)** | Core 04.12b |
+| H16a | `gameserver/entity/actor/holders/player/CursedWeapon.java` | `activate`: `ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), 17)), 300);` | `17` → `SocialAction.LEVEL_UP` и поле `_player` → параметр `player`: через 300 мс поле держателя уже может быть `null` — держатель умер, `endOfLife` (NPE в пуле потоков, java0 07.12 23:05:58; в строке ядра тот же дефект). Заменяет H16: шаг 09 сначала возвращает строку H16 к строке ядра, затем ставит H16a; номер начинается с «H16», чтобы шаг 09 старой ветки читал его как «already present». Из модуля ничего не вызывает (18zzd) | Core 07.12 |
+| H18 | `gameserver/entity/WorldRegion.java` | `setActive`: `switchAI(value);` | `ThreadPool.execute(() -> { synchronized (_visibleObjects) { switchAI(_active); } });` — переключение ИИ региона вне замка региона: `switchAI(false)` телепортирует ушедшего моба к спавну, тот входит в соседний регион и берёт его замок; два региона, выключающиеся разом, — дедлок (ночь 07.12, мир стоял 7 ч). Переключения одного региона идут по очереди на мониторе его набора объектов (больше им никто не пользуется; поток с замком региона его не ждёт) и применяют состояние региона на момент выполнения. Классов модуля не называет, модуль его не зовёт; страховка — `RestartOnDeadlock = True` (шаг 10) (18zzd) | Core 07.12 |
 | H17a–b | `gameserver/taskmanagers/AutoPlayTaskManager.java` | H17a — после `AUTO_ATTACK_ACTION`; H17b — `AutoPlay#run`, «Find target», перед `// New target was assigned.` | «розетка» (Core 04.12c): H17a — поле `public static volatile BiFunction<Player, Creature, Creature> AIBOTS_TARGET`, H17b — `creature = (AIBOTS_TARGET-копия == null) ? creature : …apply(player, creature)`. Модуль вставляет `AiBotManager::autoPlayTarget` рефлексией в `AiBotManager.init` (`plugAutoPlayTarget`) → `AiHunt.autoPlayTarget`: новая цель автоплея бота — моб, бьющий его, его пета, сопартийца или его пета (`pressing` / `pressTarget`); не бот, выбранный игрок, держатель меча — выбор ядра. Классов модуля крючок не называет — ядро собирается с модулем любой ветки (квизы 04.12b, 05.12). Первый H17 (прямой вызов модуля) шаг 09 вынимает | Core 04.12b / 04.12c |
 
 Все крючки вставляет `setup\09_build_bots` (идемпотентно, метки `// AIBOTS-HOOK Hn`).
@@ -3285,3 +3288,43 @@ budget)` → `Made(crafts, left)`: крафты похода (`MAX_CRAFTS` 80 �
 `makeOnce`). Изменены: AiCraft (бижа, `wish` с планом, `Target.make`), AiBrain (`Wish`, `wishlist(s, bot, income)`, `EPIC_BONUS`), AiTrip, AiMarket, AiBazaarBot,
 AiQuest, AiSignsTrade (311262505), AiGearGift (`EPIC`). Харнессы: новый `tools\craft_chain_test\CraftChainTest.java` (KB из `data\aibots\kb`, мультиселлы Маммоны —
 `data\multisell`), `CraftLabTest` (бижа вне `grades()` / `armorFrom()`).
+
+## 18zzd. Core 07.12: дедлок региона (H18), NPE меча (H16a), банки HP одной линией, поездка к продавцу, обмен 10–30 %, «спорные» тупики
+
+**Повод.** Прогон коллеги 06.12 19:41 → 07.12 08:22 (`dev` после PR #15, 200 ботов): дедлок двух регионов ядра в 01:03 (мир стоял 7 ч), мусор в выученных дорогах,
+петля поездок за Healing Potion (362 за 5,4 ч), пинг-понг зарядов между ботами; NPE в `CursedWeapon` у владельца. Квиз 07.12 (3 захода) — STATUS «Журнал решений»; решение —
+`docs\adr\ADR-0032-run-0712-fixes.md`.
+
+**Крючки (раздел 7).** H18 — `WorldRegion#setActive` зовёт `switchAI` из пула, вне замка региона; переключения одного региона идут по очереди на мониторе `_visibleObjects`
+и читают `_active` в момент выполнения (последнее всегда оставляет регион в нынешнем состоянии). H16a — вспышка подъёма меча на параметре `player`. Шаг 10 ставит
+`RestartOnDeadlock = True` (`Server.ini`) и `MaxFiles = 40` в существующий `debug.ini`, если там прежние 10.
+
+**Банки HP.** `AiSupply.HP_POTIONS` (Lesser / Healing / Greater из `AiBrain.potionFor`) — одна линия: `count` складывает все банки сумки (`have`, `Meter.mark / observe` — иначе
+линия пропадала, когда бот пил не банку уровня). `hpStandIn(itemId, soldHere)` — сам предмет, если продаётся здесь, иначе лучшая банка слабее; `AiTrip.standIns` меняет id в
+списке покупок (INFO «buys … instead of …: nobody here sells it»).
+
+**Поездка к продавцу.** `AiTrip.shopStep`: Рынок (`marketSupplies` — при «в городе не продают» потолок цены `AiSupply.price`) → `standIns` → продавцы города. Остаток без
+продавца: `travelForSupplies` — один раз за поездку, только ради предметов не на паузе (`flightItems`), города-кандидаты из KB (`AiKb.sellersOf` → `AiSocial.townsWith`; ГМ-шоп —
+`townsWith(GM_SHOP_NPC)`), выбор `sellerTown(List<TownOffer>, money)`: дешевле дорога → больше предметов списка → меньше прыжков; условие — дорога + покупка ≤ свободные деньги
+минус `AiRoutes.travelReserve`; прыжки — существующий `hopTowards`. Поездки в Гиран (`travelStep`) не менялись. Не куплено (нет города, денег, таймаут шага) —
+`markUnsold` → `AiSupply.Meter.unsold(id, now + UNSOLD_PAUSE_MS)` (2 ч; для банки — вся линия, `pauseIds`): `AiSupply.needed` пропускает предмет (`Rates.unsold`) — ни своя
+поездка, ни срочность, ни просьба в пати; попутная покупка остаётся.
+
+**Обмен.** `AiSupplyShare.spareOf` = `share(have, sharePercent())` — случайные 10–30 % запаса донора. Пауза `SHARE_PAUSE_MS` (30 мин, в памяти): давший не даёт предмет снова
+и не просит его у своих (`mayAsk`), получивший не отдаёт дальше (`mayGive`).
+
+**Спорные ловушки и тупики.**
+
+| Файл | Что делает | Ядро |
+|---|---|---|
+| `AiWorldHealth.java` | «Болен ли мир»: дедлок потоков JVM (`ThreadMXBean.findDeadlockedThreads`, раз в 30 с, свой поток-демон — пул ядра при дедлоке стоит; защёлка); застыли ≥ max(10, 20 % ботов в мире) разных ботов за 5 мин (`frozen(bot, now)` из `AiMove` FROZEN и `AiHunt.unfreeze`); выключение — shutdown hook JVM (защёлка) или поставщик `coreStopping`. `sick()`, `why()` (`deadlock` / `frozen N/M` / `shutdown`), `since()`, `shuttingDown()`, `exiting()`, `check(now)` | нет (JDK) |
+| `AiDisputed.java` | Хранилище `data\aibots\route_disputed.json` (раздел 5): `trap` / `problem` с дедупликацией (радиусы `AiRoutes.TRAP_RADIUS`, `AiLearned.TRAP_DZ`, `END_NEAR`), потолки 300 / 200 (`dropped`), id из счётчика `next`; запись — по флагу раз в 30 с из потока детектора и при выключении, под отдельным замком записи; битый файл — копия `.bad`. Для редактора: `json()`, `confirm(body)`, `delete(body)`, `deleteTraps(body)` | нет |
+
+`AiLearned.addTrap` (в больном мире — в спорные, возвращает `false`) и `reportProblem`; `confirmTrap` / `confirmProblem` — единственный путь спорной записи в настоящие;
+`removeTrap` + `AiData.reloadRoutes()` — удаление настоящей ловушки. `AiBotManager.coreStopping()` (тело) читает рефлексией `Shutdown._shutdownMode` (GM_SHUTDOWN /
+GM_RESTART — отсчёт ядра идёт: игроков выкидывают до `System.exit`); `AiBot` в это время не перелогинивает бота. Редактор карты (`AiMap`): `GET /api/disputed`,
+`POST /api/disputed/confirm` и `/delete` `{"ids":[…]}`, `POST /api/traps/delete`; страница — слой и вкладка «Спорные» (состояние мира, флажки, подтвердить / удалить
+выбранные и все), кнопка «Удалить ловушку» у настоящей.
+
+**Харнессы.** `tools\supply_test\SupplyTest.java` (блоки P12b, P13, P14, P14b), `tools\trip_seller_test\TripSellerTest.java` (`sellerTown`, `flightItems`),
+`tools\world_health_test\WorldHealthTest.java` (пороги, настоящий дедлок двух потоков, `coreStopping` на классе ядра, хранилище, гонка `trap` / `json`, битый файл).

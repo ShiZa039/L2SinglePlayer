@@ -102,6 +102,10 @@ try {
   $null = Set-L2Rule 'game\config\Player.ini' 'AutoLearnSkills' 'True' -Must -Was $rulesWas['AutoLearnSkills']                         # all class skills on level up / login
   $null = Set-L2Rule 'game\config\Player.ini' 'AutoLearnSkillsWithoutItems' 'True' -Must -Was $rulesWas['AutoLearnSkillsWithoutItems'] # spellbooks not needed
   $null = Set-L2Rule 'game\config\Player.ini' 'MaxFreeTeleportLevel' '0' -Must -Was $rulesWas['MaxFreeTeleportLevel']                 # user 07.11: the fees apply at every level (bots pay them too)
+  # Core 07.12 (user quiz 07.12; the night of 07.12: two world regions deadlocked at 01:03, the world stood frozen for 7 h until the
+  # planned restart): a deadlock the watcher finds restarts the server instead of leaving it frozen. The cause of that one is hook H18.
+  Log " Server.ini"
+  $null = Set-L2Rule 'game\config\Server.ini' 'RestartOnDeadlock' 'True' -Must -Was $rulesWas['RestartOnDeadlock']
 
   # 3. Datapack overlay (02.12, ADR-0011: a file the user changed is saved to server\backup\user_edits_<time> before it is replaced;
   #    the original of a file is still saved once to data_backup_l2bot)
@@ -198,6 +202,14 @@ try {
     foreach ($k in $fees.Keys) { $null = Set-L2Rule 'game\data\aibots\life.ini' $k $fees[$k] -ServerOnly -Was $rulesWas[$k] }
     $null = Set-L2Rule 'game\data\aibots\life.ini' 'BotCraftFeePercent' '100' -ServerOnly -Was $rulesWas['BotCraftFeePercent']
   } else { Log "  life.ini not there yet - the server writes it with PkPlayers = any and the profession prices of Core 05.12" }
+  # Core 07.12 (user quiz 07.12): the bots' debug log keeps 40 files of 50 MB (was 10: 67 minutes of the night of 07.12). The server
+  # writes debug.ini once, so the new default of AiDebugLog.DEFAULT_CONFIG never reaches a file that exists - a file that still has
+  # the project's old 10 gets 40 here; a value of the user's own stays.
+  $rulesWas['MaxFiles'] = @('10')
+  $debugIni = Join-Path $Data 'aibots\debug.ini'
+  if (Test-Path $debugIni) {
+    $null = Set-L2Rule 'game\data\aibots\debug.ini' 'MaxFiles' '40' -ServerOnly -Was $rulesWas['MaxFiles']
+  } else { Log "  debug.ini not there yet - the server writes it with MaxFiles = 40" }
 
   # 9. //aibot without the confirmation popup (user 06.11): an admin command missing from AdminCommands.xml is auto-added by Mobius
   #    (AdminData.hasAccess) with confirmDlg = true - so every button of //aibot panel asked "Are you sure?".

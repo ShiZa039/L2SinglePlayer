@@ -9,7 +9,9 @@ import java.util.Set;
  * Core 05.12 / 06.12 harness (user quiz 05.12, 06.12): rational restock of the consumables (AiSupply) on the real kb - prices (reference, nothing
  * free), hours of stock by income / cost, the thresholds (a third - along the way, an eighth - a trip of its own), the budget (the first
  * hour from the bank, the rest from SupplySharePercent of the bag, never more than the need), the meter, the decision point, the user's
- * numbers for a necromancer's Cursed Bone (x1 / x25 / x100+), the plans of AiBrain without freebies. Run from a folder with
+ * numbers for a necromancer's Cursed Bone (x1 / x25 / x100+), the plans of AiBrain without freebies. Core 07.12 (user quiz 07.12): a
+ * share of 10-30 % once (no ping-pong), one HP line of all HP potions and the best lower one where the level's is not sold, an item not
+ * sold anywhere - 2 h without a trip of its own. Run from a folder with
  * data/aibots/kb (the kb\*.json); classes of the module and the core in the classpath.
  */
 public class SupplyTest
@@ -293,6 +295,93 @@ public class SupplyTest
 			check(AiSupplyShare.donorOrder(List.of(new AiSupplyShare.Offer(100, 10)), 100).length == 1, "a spare equal to the threshold - a donor");
 			check(AiSupplyShare.donorOrder(List.of(new AiSupplyShare.Offer(0, 10)), 1).length == 0, "nothing to spare (threshold at least 1) - nobody");
 			check(AiSupplyShare.donorOrder(List.of(), 1).length == 0, "nobody in the party / clan - nobody, the chat asks");
+
+			System.out.println("P12b a share (Core 07.12, user quiz 07.12): once, a random 10-30 % of the donor's stock, no ping-pong");
+			check((AiSupplyShare.SHARE_MIN_PCT == 10) && (AiSupplyShare.SHARE_MAX_PCT == 30) && (AiSupplyShare.SHARE_PAUSE_MS == 30 * 60_000L), "10-30 %, a pause of 30 min");
+			check((AiSupplyShare.share(3_130, 10) == 313) && (AiSupplyShare.share(3_130, 30) == 939), "Fenka's 3 130 Beast Soulshots: 313-939 (was: all 3 130)");
+			check((AiSupplyShare.share(23_708, 10) == 2_370) && (AiSupplyShare.share(23_708, 30) == 7_112), "Turgrim's 23 708 SS C: 2 370-7 112 (was: all of them)");
+			check((AiSupplyShare.share(0, 30) == 0) && (AiSupplyShare.share(-5, 30) == 0) && (AiSupplyShare.share(9, 10) == 0), "nothing held / too little - 0");
+			int pMin = 100;
+			int pMax = 0;
+			for (int i = 0; i < 20_000; i++)
+			{
+				final int pc = AiSupplyShare.sharePercent();
+				pMin = Math.min(pMin, pc);
+				pMax = Math.max(pMax, pc);
+			}
+			check((pMin == 10) && (pMax == 30), "the random percent covers 10..30, both ends (" + pMin + ".." + pMax + " in 20 000 draws)");
+			final int bss = AiPet.BEAST_SOULSHOT;
+			final long ts = 1_900_000_000_000L;
+			check(AiSupplyShare.mayGive("Fenka", bss, ts) && AiSupplyShare.mayAsk("Fenka", bss, ts) && AiSupplyShare.mayGive("Fenis", bss, ts), "before a share - everyone may give and ask");
+			AiSupplyShare.noteShare("Fenka", "Fenis", bss, ts);
+			check(!AiSupplyShare.mayAsk("Fenka", bss, ts + 4_000), "Fenka gave Beast Soulshots - 4 s later she does not ask them back (06-07.12: asked x3 614)");
+			check(!AiSupplyShare.mayGive("Fenis", bss, ts + 4_000), "Fenis got them by a share - he does not give them back (no ping-pong)");
+			check(!AiSupplyShare.mayGive("Fenka", bss, ts + (29 * 60_000L)), "Fenka does not give them again within 30 min (once)");
+			check(AiSupplyShare.mayAsk("Fenis", bss, ts + 4_000), "Fenis may still ask others for more");
+			check(AiSupplyShare.mayGive("Fenka", 1463, ts + 4_000) && AiSupplyShare.mayAsk("Fenka", 1463, ts + 4_000), "another item - no pause");
+			check(AiSupplyShare.mayGive("Fenka", bss, ts + (30 * 60_000L)) && AiSupplyShare.mayAsk("Fenka", bss, ts + (30 * 60_000L)) && AiSupplyShare.mayGive("Fenis", bss, ts + (30 * 60_000L)), "after 30 min - free again");
+			AiSupplyShare.noteShare("Turgrim", "Dimok", 1464, ts);
+			check(!AiSupplyShare.mayAsk("Turgrim", 1464, ts + 45_000) && !AiSupplyShare.mayGive("Dimok", 1464, ts + 45_000), "Turgrim -> Dimok SS C: no asking back after 45 s, Dimok does not hand them back");
+
+			System.out.println("P13 HP potions (Core 07.12, user quiz 07.12): one line of all HP potions, the best lower one where the level's is not sold");
+			check(AiSupply.HP_POTIONS.equals(List.of(1060, 1061, AiBrain.GHP)), "the HP line: Lesser, Healing, Greater (AiBrain.potionFor)");
+			final AiBrain.Snapshot hp30 = snap(30, fighter, 1_000_000, new HashMap<>(Map.of(1463, 5_000, 1060, 40, 1061, 5, AiBrain.GHP, 2)), Map.of(), 1, false, Map.of());
+			check(AiSupply.have(hp30, 1061) == 47, "a bot of 30 with 40 Lesser + 5 Healing + 2 Greater holds 47 HP potions (was: 5)");
+			check(line(AiSupply.lines(hp30, AiSupply.Rates.NONE), 1061).have() == 47, "...and its HP line says so");
+			check(AiSupply.have(hp30, 1463) == 5_000, "the shots are counted as before");
+			check(AiSupply.hpStandIn(1061, id -> id == 1060) == 1060, "a village (Lesser only) - Lesser Healing instead of Healing");
+			check(AiSupply.hpStandIn(1061, id -> true) == 1061, "the level's potion sold here - itself");
+			check(AiSupply.hpStandIn(1061, id -> id == AiBrain.GHP) == -1, "never a stronger one than the level's (Greater for a bot of 30)");
+			check(AiSupply.hpStandIn(AiBrain.GHP, id -> (id == 1060) || (id == 1061)) == 1061, "a bot of 40+ without the GM shop - the best of the lower ones (Healing)");
+			check((AiSupply.hpStandIn(1060, id -> false) == -1) && (AiSupply.hpStandIn(1463, id -> false) == -1) && (AiSupply.hpStandIn(1463, id -> true) == 1463), "nothing sold - -1; not an HP potion - no stand-in");
+			check(!AiKb.sellersOf(1061).contains(30004) && AiKb.sellersOf(1060).contains(30004), "kb: merchant 30004 sells Lesser Healing, not Healing");
+			check(AiSupply.hpStandIn(1061, id -> AiKb.shopPrice(30004, id) > 0) == 1060, "kb: at merchant 30004 a bot of 20-39 buys Lesser Healing");
+			final AiSupply.Meter hm = new AiSupply.Meter();
+			final Set<Integer> hpTracked = AiSupply.tracked(hp30);
+			check(hpTracked.contains(1061) && !hpTracked.contains(1060), "the meter follows the level's id (1061)");
+			long th = 1_800_000_000_000L;
+			hm.tick(th, false);
+			hm.mark(th, Map.of(1060, 40, 1061, 0), hpTracked, 100_000);
+			th = fight(hm, th, 30 * 60_000L);
+			check(hm.observe(th, Map.of(1060, 34, 1061, 0), hpTracked, 100_000) && (Math.round(hm.rates().of(1061, -1)) == 12), "Healing 0, drinks the Lesser it bought instead: 6 in 30 min - the HP line uses 12 / h (was: no measure)");
+			th = fight(hm, th, 30 * 60_000L);
+			hm.observe(th, Map.of(1061, 5, AiBrain.GHP, 14, 1060, 34), hpTracked, 100_000);
+			th = fight(hm, th, 30 * 60_000L);
+			hm.observe(th, Map.of(1061, 5, AiBrain.GHP, 8, 1060, 34), hpTracked, 100_000);
+			final double hpRate = hm.rates().of(1061, -1);
+			check(hpRate > 0, "Healing untouched, Greater drunk first (AiBot): the use is counted, not 0 (" + Math.round(hpRate) + " / h)");
+			check(line(AiSupply.lines(hp30, hm.rates()), 1061) != null, "...so the HP line never disappears (lines: 'the meter saw no use')");
+
+			System.out.println("P14 not sold (Core 07.12, user quiz 07.12): 2 h without an own trip / urgency for it, still bought along the way");
+			check(AiSupply.UNSOLD_PAUSE_MS == 2 * 60 * 60_000L, "the pause is 2 h");
+			final AiBrain.Snapshot hpOut = snap(30, fighter, 1_000_000, new HashMap<>(Map.of(1463, 5_000, 1061, 0)), Map.of(), 1, false, Map.of());
+			final AiSupply.Meter um = new AiSupply.Meter();
+			final long tu = 1_800_000_000_000L;
+			final AiSupply.Line hpLow = AiSupply.needed(hpOut, um.rates(tu), 1_000_000, 0);
+			check((hpLow != null) && (hpLow.itemId() == 1061) && AiSupply.urgent(hpOut, um.rates(tu), 1_000_000, 0), "0 HP potions - a trip of its own, urgent");
+			um.unsold(1061, tu + AiSupply.UNSOLD_PAUSE_MS);
+			final AiSupply.Rates ur = um.rates(tu + 60_000);
+			check(ur.unsold().contains(1061), "a trip could not buy Healing - paused");
+			check(AiSupply.needed(hpOut, ur, 1_000_000, 0) == null, "no trip of its own for it (was: a new trip every ~2 min, 287 empty)");
+			check(!AiSupply.urgent(hpOut, ur, 1_000_000, 0), "not urgent either");
+			check((AiBrain.tripNeed(hpOut, ur) == null) && !AiBrain.tripUrgent(hpOut, ur), "AiBrain.tripNeed / tripUrgent (and AiGroup through AiSupply.needed) do not send it to town");
+			check(AiSupply.plan(hpOut, ur, 1_000_000, 0, false).buy().getOrDefault(1061, 0) > 0, "a trip for something else still buys it along the way");
+			check(AiSupply.needed(hpOut, um.rates(tu + AiSupply.UNSOLD_PAUSE_MS), 1_000_000, 0) != null, "after 2 h - a trip again");
+			check(um.rates(tu + AiSupply.UNSOLD_PAUSE_MS).unsold().isEmpty() && AiSupply.Rates.NONE.unsold().isEmpty(), "the pause is gone from the rates");
+
+			System.out.println("P14b a stand-in not bought pauses the HP line of the level (Core 07.12, review 07.12)");
+			check(AiSupply.pauseIds(1060).equals(Set.of(1060, 1061, AiBrain.GHP)) && AiSupply.pauseIds(AiBrain.GHP).equals(Set.of(1060, 1061, AiBrain.GHP)), "an HP potion pauses the whole HP line");
+			check(AiSupply.pauseIds(1463).equals(Set.of(1463)), "another item - itself only");
+			final AiSupply.Meter sm = new AiSupply.Meter();
+			sm.unsold(1060, tu + AiSupply.UNSOLD_PAUSE_MS); // the SHOP list held Lesser Healing instead of Healing, not bought
+			final AiSupply.Rates sr = sm.rates(tu + 60_000);
+			check(sr.unsold().contains(1061), "Lesser Healing (the stand-in) not bought - the line of the level (Healing) is paused");
+			check((AiSupply.needed(hpOut, sr, 1_000_000, 0) == null) && !AiSupply.urgent(hpOut, sr, 1_000_000, 0), "needed / urgent do not raise a trip for the HP line");
+			check((AiBrain.tripNeed(hpOut, sr) == null) && !AiBrain.tripUrgent(hpOut, sr), "AiBrain.tripNeed / tripUrgent neither");
+			check(AiSupply.plan(hpOut, sr, 1_000_000, 0, false).buy().getOrDefault(1061, 0) > 0, "...still bought along the way");
+			final AiSupply.Meter sm2 = new AiSupply.Meter();
+			sm2.unsold(1463, tu + AiSupply.UNSOLD_PAUSE_MS);
+			check(!sm2.rates(tu).unsold().contains(1061) && (AiSupply.needed(hpOut, sm2.rates(tu), 1_000_000, 0) != null), "soulshots paused - the HP line is not");
 
 			System.out.println("P7 the decision point: the code without a director, the director's valid answer, a broken one");
 			final AiSupply.Decision d = new AiSupply.Decision("Test", "supply trip", List.of("go", "wait"), 0, "facts");
