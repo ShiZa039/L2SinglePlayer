@@ -100,12 +100,22 @@ public class CraftLabTest
 		return new AiBrain.Snapshot(level, p, 1_000_000, new HashMap<>(), wh, wear(p, level, worn), 0, false, 0, 0, 0, false, 0, 0, 0, 0);
 	}
 
+	/** Core 06.12c: the jewels have their own grade (AiCraft.jewelTarget - by the means) and are no set part: checked in CraftChainTest. */
+	static boolean jewel(String slot)
+	{
+		return slot.equals("neck") || slot.equals("ear") || slot.equals("finger");
+	}
+
+	/** The grades of the armor / weapon / shield candidates (the jewels apart - Core 06.12c). */
 	static Set<Integer> grades(List<AiCraft.Target> t)
 	{
 		final Set<Integer> g = new HashSet<>();
 		for (AiCraft.Target x : t)
 		{
-			g.add(AiData.getGear(x.item()).grade());
+			if (!jewel(AiData.getGear(x.item()).slot()))
+			{
+				g.add(AiData.getGear(x.item()).grade());
+			}
 		}
 		return g;
 	}
@@ -115,7 +125,7 @@ public class CraftLabTest
 		for (AiCraft.Target x : t)
 		{
 			final String slot = AiData.getGear(x.item()).slot();
-			if (!slot.equals("weapon") && !slot.equals("shield") && !set.contains(x.item()))
+			if (!slot.equals("weapon") && !slot.equals("shield") && !jewel(slot) && !set.contains(x.item()))
 			{
 				System.out.println("     not of the set: " + x.name());
 				return false;

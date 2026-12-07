@@ -305,6 +305,11 @@ public final class AiBrain
 
 	/** Core 14.11: score bonus of a weapon with a special ability over the same weapon without it. */
 	private static final long SA_BONUS = 20_000L;
+	/**
+	 * Core 06.12c (owner quiz 06.12): an epic jewel (AiGearGift.EPIC) over any jewel of its grade - below {@link #PLAN_SET_BONUS_2}, so
+	 * {@link #wornSet} never takes a jewel for a part of a set, and below a grade step, so a higher grade still wins.
+	 */
+	static final long EPIC_BONUS = 200_000_000L;
 
 	private static long rawScore(AiData.Gear g, Profile p)
 	{
@@ -351,7 +356,8 @@ public final class AiBrain
 			case "ear":
 			case "finger":
 			{
-				return grade + (st[3] * 1_000L) + (g.price() / 1_000) + 1;
+				// Core 06.12c (owner quiz 06.12: "an epic is a dream - swap the Tateossian for it"): an epic beats any jewel of its grade.
+				return grade + (st[3] * 1_000L) + (g.price() / 1_000) + 1 + (AiGearGift.EPIC.contains(g.id()) ? EPIC_BONUS : 0);
 			}
 			default:
 			{
@@ -878,9 +884,12 @@ public final class AiBrain
 	 * The bot's craft goal and what is still missing (item id -> count). Core 14.11 (AiCraft): {@code recipe} - the recipe of the goal
 	 * (0 = none), {@code item} - the piece worn in the end, {@code keep} - every ingredient of the goal (kept, never sold); Core 26.11b:
 	 * {@code stock} - the recipes and key parts of the next grade the bot hoards before it may wear it (S from Lv 70; the quests, the
-	 * Market), all of the next grade's ingredients are in {@code keep} too.
+	 * Market), all of the next grade's ingredients are in {@code keep} too. Core 06.12c (owner quiz 06.12, AiCraftChain): {@code missing} - the
+	 * goal's leaves of the Resource Crafter chain; {@code make} - the intermediates the Resource Crafter makes, the goal's first, then the
+	 * plan's; {@code plan} - item -> count the whole plan (the goal, the other pieces of the set, the weapon, the jewels) takes from the stocks:
+	 * kept by count, only the surplus over it is sold.
 	 */
-	public record Wish(Map<Integer, Integer> missing, List<String> targets, int recipe, int item, java.util.Set<Integer> keep, Map<Integer, Integer> stock)
+	public record Wish(Map<Integer, Integer> missing, List<String> targets, int recipe, int item, java.util.Set<Integer> keep, Map<Integer, Integer> stock, Map<Integer, Integer> make, Map<Integer, Integer> plan)
 	{
 		public Wish(Map<Integer, Integer> missing, List<String> targets)
 		{
@@ -891,6 +900,12 @@ public final class AiBrain
 		public Wish(Map<Integer, Integer> missing, List<String> targets, int recipe, int item, java.util.Set<Integer> keep)
 		{
 			this(missing, targets, recipe, item, keep, Map.of());
+		}
+
+		/** Core 06.12c: a goal without the chain (no intermediates to make, no plan kept by count). */
+		public Wish(Map<Integer, Integer> missing, List<String> targets, int recipe, int item, java.util.Set<Integer> keep, Map<Integer, Integer> stock)
+		{
+			this(missing, targets, recipe, item, keep, stock, Map.of(), Map.of());
 		}
 
 		public java.util.Set<Integer> items()
@@ -922,9 +937,18 @@ public final class AiBrain
 	 */
 	public static Wish wishlist(Snapshot s, String bot)
 	{
+		return wishlist(s, bot, -1);
+	}
+
+	/**
+	 * Core 06.12c (owner quiz 06.12: "the jewels by the means"): the craft goal with the bot's income.
+	 * @param income adena per hour the bot earns (AiSupply.Rates.income; below 0 - not known yet)
+	 */
+	public static Wish wishlist(Snapshot s, String bot, double income)
+	{
 		if ((s.profile() != null) && !s.profile().role().isEmpty() && (AiData.gearPlan(s.profile().role(), MIN_CRAFT_GRADE) != null))
 		{
-			return AiCraft.wish(s, bot);
+			return AiCraft.wish(s, bot, income);
 		}
 		return topWishlist(s);
 	}
@@ -1326,7 +1350,7 @@ public final class AiBrain
 			budget = want(buy, s.bag(), p.mage() ? MAGIC_HASTE_POTION : ALACRITY_POTION, 4, budget - (BUFF_POTION_BUDGET / 2), why) + (BUFF_POTION_BUDGET / 2);
 		}
 		final Wish wish = wishlist(s);
-		final int resCrafts = resourceCrafts(wish.missing(), counts, Math.max(0, budget / 4)).size();
+		final int resCrafts = AiCraftChain.make(wish.make(), counts, Math.max(0, budget / 4)).crafts().size(); // Core 06.12c: the plan's intermediates.
 		if (resCrafts >= 5)
 		{
 			why.append(" craft ").append(resCrafts).append(" resources for ").append(wish.targets());
@@ -1503,94 +1527,6 @@ public final class AiBrain
 			}
 		}
 		return crafts;
-	}
-	
-	/**
-	 * Intermediate resources for the wish list (Mithril Alloy, Compound Braid, Crafted Leather...) that the Resource Crafter
-	 * can make from what the bot has. @return recipe ids, one entry per craft, in order
-	 */
-	public static List<Integer> resourceCrafts(Map<Integer, Integer> missing, Map<Integer, Integer> counts, int budget)
-	{
-		final List<Integer> crafts = new ArrayList<>();
-		final Map<Integer, Integer> left = new HashMap<>(counts);
-		final int[] money =
-		{
-			budget
-		};
-		for (Map.Entry<Integer, Integer> e : missing.entrySet())
-		{
-			if (resourceRecipe(e.getKey()) == null)
-			{
-				continue;
-			}
-			int got = 0;
-			while ((got < e.getValue()) && (crafts.size() < 80))
-			{
-				final List<Integer> trial = new ArrayList<>();
-				final Map<Integer, Integer> trialLeft = new HashMap<>(left);
-				final int[] trialMoney =
-				{
-					money[0]
-				};
-				final AiData.Recipe r = resourceRecipe(e.getKey());
-				if (!makeOnce(r, trialLeft, trial, trialMoney, 0))
-				{
-					break;
-				}
-				crafts.addAll(trial);
-				left.clear();
-				left.putAll(trialLeft);
-				money[0] = trialMoney[0];
-				got += r.count();
-			}
-		}
-		return crafts;
-	}
-	
-	/** One craft of r, first crafting its missing resource ingredients (up to 3 levels deep). */
-	private static boolean makeOnce(AiData.Recipe r, Map<Integer, Integer> left, List<Integer> crafts, int[] money, int depth)
-	{
-		if ((depth > 3) || (AiSocial.botCraftFee(r.fee()) > money[0]))
-		{
-			return false;
-		}
-		for (int[] ing : r.ingredients())
-		{
-			while (left.getOrDefault(ing[0], 0) < ing[1])
-			{
-				final AiData.Recipe sub = resourceRecipe(ing[0]);
-				if ((sub == null) || !makeOnce(sub, left, crafts, money, depth + 1))
-				{
-					return false;
-				}
-			}
-			left.merge(ing[0], -ing[1], Integer::sum);
-		}
-		money[0] -= AiSocial.botCraftFee(r.fee());
-		crafts.add(r.id());
-		left.merge(r.product(), r.count(), Integer::sum);
-		return true;
-	}
-	
-	/** Resource Crafter recipe that makes this material, or {@code null}. */
-	public static AiData.Recipe resourceRecipe(int itemId)
-	{
-		final AiData.Crafter c = AiData.getCrafter(50110);
-		if (c != null)
-		{
-			for (List<Integer> page : c.pages())
-			{
-				for (int id : page)
-				{
-					final AiData.Recipe r = AiData.getRecipe(id);
-					if ((r != null) && (r.product() == itemId))
-					{
-						return r;
-					}
-				}
-			}
-		}
-		return null;
 	}
 	
 	/** Supply Crafter recipe producing this shot, or {@code null}. */

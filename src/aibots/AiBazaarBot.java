@@ -257,7 +257,10 @@ final class AiBazaarBot
 		}
 	}
 
-	/** What the goal needs: the missing items and the goal's item itself (bought whole if offered). */
+	/**
+	 * What the goal needs: the missing items and the goal's item itself (bought whole if offered). Core 06.12c (owner quiz 06.12): and the
+	 * plan's intermediates of the Resource Crafter (bought ready when not dearer than their chain - {@link #worth}).
+	 */
 	private static Map<Integer, Integer> needs(AiBrain.Wish wish)
 	{
 		final Map<Integer, Integer> out = new LinkedHashMap<>(wish.missing());
@@ -265,7 +268,26 @@ final class AiBazaarBot
 		{
 			out.putIfAbsent(wish.item(), 1);
 		}
+		for (Map.Entry<Integer, Integer> e : wish.make().entrySet())
+		{
+			out.putIfAbsent(e.getKey(), e.getValue());
+		}
 		return out;
+	}
+
+	/**
+	 * Core 06.12c (owner quiz 06.12: "a ready intermediate only if it costs no more than its leaves and the Resource Crafter's fee"): the value of
+	 * one unit for a purchase - an intermediate of the plan that is not a missing leaf at most its chain (AiCraftChain.unitCost / {@value #MAX_PRICE},
+	 * so the price limit is the chain), anything else {@link #value}.
+	 */
+	private static double worth(AiBrain.Wish wish, int itemId)
+	{
+		final long v = value(itemId);
+		if (wish.make().containsKey(itemId) && !wish.missing().containsKey(itemId))
+		{
+			return Math.min((double) v, AiCraftChain.unitCost(itemId) / MAX_PRICE);
+		}
+		return v;
 	}
 
 	/** Core 26.11b: bag + bank adena from which a bot also buys its next grade's stock (S recipes, parts) on the Market. */
@@ -327,7 +349,7 @@ final class AiBazaarBot
 					{
 						continue;
 					}
-					if (l.unitAdena > (value(l.itemId) * MAX_PRICE))
+					if (l.unitAdena > (worth(wish, l.itemId) * MAX_PRICE)) // Core 06.12c: an intermediate - at most its chain.
 					{
 						q[i] = 0;
 						continue;
@@ -342,7 +364,7 @@ final class AiBazaarBot
 				{
 					q[i] = avail[i];
 				}
-				useful += Math.min(q[i], want) * value(l.itemId);
+				useful += Math.round(Math.min(q[i], want) * worth(wish, l.itemId));
 			}
 			if (!lot.perUnit)
 			{
@@ -469,10 +491,13 @@ final class AiBazaarBot
 		return gain;
 	}
 
-	/** The bot can pay this barter item without touching its goal. */
+	/**
+	 * The bot can pay this barter item without touching its goal. Core 06.12c (owner quiz 06.12: "keep the raw materials for your own plan"):
+	 * nor what its plan takes by count (AiBrain.Wish.plan - counted on the bag + the warehouse, like countFree).
+	 */
 	private static boolean canPay(Player p, AiBrain.Wish wish, int itemId, int count, int minEnchant)
 	{
-		return (itemId == AiBazaar.ADENA) || (!wish.items().contains(itemId) && (AiBazaar.countFree(p, itemId, minEnchant) >= count));
+		return (itemId == AiBazaar.ADENA) || (!wish.items().contains(itemId) && ((AiBazaar.countFree(p, itemId, minEnchant) - wish.plan().getOrDefault(itemId, 0)) >= count));
 	}
 
 	/** Fills others' BUY orders with its surplus. */
