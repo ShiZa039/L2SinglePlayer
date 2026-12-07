@@ -8,6 +8,7 @@ package org.l2jmobius.gameserver.aibots;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -142,6 +143,11 @@ final class AiTrip
 	private int _saleTown = -1;
 	/** Core 14.11: CRAFT_BUY - goods still to buy for the goal (item -> count), null = not planned yet. */
 	private Map<Integer, Integer> _goalBuy;
+	/**
+	 * Core 06.12c: what the crafts of this trip before the goal change in its ingredients (item -> after - before, only non-zero; below 0 -
+	 * an earlier craft eats it) - AiCraftChain.afterCrafts over _toCraft.
+	 */
+	private Map<Integer, Integer> _goalMade = Map.of();
 	private boolean _goalOut;
 	/** Core 14.11: SMITH - the jobs of this visit, worked one by one. */
 	private List<AiCraft.SmithJob> _smithJobs;
@@ -351,7 +357,7 @@ final class AiTrip
 			}
 			_nextTripCheck = now + TRIP_CHECK_MS;
 			_bot.equipBestNow(); // Loot worth wearing needs no trip.
-			final AiBrain.Wish wish = AiBrain.wishlist(AiSocial.snapshot(me, minutesSinceMarket(), Set.of()), _bot.getName());
+			final AiBrain.Wish wish = AiBrain.wishlist(AiSocial.snapshot(me, minutesSinceMarket(), Set.of()), _bot.getName(), _bot.getSupply().rates().income()); // Core 06.12c: the jewels by the means.
 			final Set<Integer> zones = AiBrain.wishZones(wish);
 			if (!zones.equals(_wishZones))
 			{
@@ -372,7 +378,7 @@ final class AiTrip
 			final AiSupply.Rates rates = _bot.getSupply().rates();
 			AiBrain.TripPlan plan = AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates);
 			// Core 14.11: the craft goal ready to be made, a blacksmith job, a bot that sells missing goal items.
-			final boolean craftReady = AiCraft.readyCost(snap, wish) >= 0;
+			final boolean craftReady = AiCraftChain.readyCost(snap, wish) >= 0;
 			final List<AiCraft.SmithJob> smithJobs = new ArrayList<>(AiCraft.smithJobs(snap, weaponId(me)));
 			final AiCraft.SmithJob augment = AiEnchant.augmentJob(me); // Core 28.11b: a life stone for the weapon (town blacksmith).
 			if (augment != null)
@@ -492,6 +498,7 @@ final class AiTrip
 			_sale = null;
 			_saleOffer = null;
 			_goalBuy = null;
+			_goalMade = Map.of();
 			_goalOut = false;
 			_smithJobs = null;
 			_recoveryTown = -1;
@@ -1619,7 +1626,7 @@ final class AiTrip
 			if (bought > 0)
 			{
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + bought + " wished item(s) from " + seller.getName() + "'s store.");
-				_wish = AiBrain.wishlist(AiSocial.snapshot(me, minutesSinceMarket(), Set.of()), _bot.getName());
+				_wish = AiBrain.wishlist(AiSocial.snapshot(me, minutesSinceMarket(), Set.of()), _bot.getName(), _bot.getSupply().rates().income());
 				_stepStarted = System.currentTimeMillis();
 				return; // Maybe another store has more.
 			}
@@ -1628,9 +1635,24 @@ final class AiTrip
 		if (!_wish.missing().isEmpty() && ((now - _lastWtb) > WTB_EVERY_MS))
 		{
 			_lastWtb = now;
-			AiSocial.say(me, org.l2jmobius.gameserver.network.enums.ChatType.TRADE, "WTB " + describe(_wish.missing()) + " - PM or open a store in Giran");
+			AiSocial.say(me, org.l2jmobius.gameserver.network.enums.ChatType.TRADE, "WTB " + describe(wtb(_wish.missing())) + " - PM or open a store in Giran");
 		}
 		nextStep();
+	}
+
+	/** Core 06.12c: the leaves of the goal in the trade chat - at most {@value #WTB_LEAVES}, the dearest (count x reference value) first. */
+	private static final int WTB_LEAVES = 5;
+
+	private static Map<Integer, Integer> wtb(Map<Integer, Integer> leaves)
+	{
+		final List<Map.Entry<Integer, Integer>> list = new ArrayList<>(leaves.entrySet());
+		list.sort((a, b) -> Long.compare((long) b.getValue() * AiCraftChain.unitValue(b.getKey()), (long) a.getValue() * AiCraftChain.unitValue(a.getKey())));
+		final Map<Integer, Integer> out = new LinkedHashMap<>();
+		for (Map.Entry<Integer, Integer> e : list.subList(0, Math.min(WTB_LEAVES, list.size())))
+		{
+			out.put(e.getKey(), e.getValue());
+		}
+		return out;
 	}
 	
 	/** Giran warehouse: take out what the crafts need (recomputed with bag + warehouse) and the goods for the store. */
@@ -1654,10 +1676,12 @@ final class AiTrip
 		final Map<Integer, Integer> counts = new HashMap<>(s.bag());
 		s.wh().forEach((k, v) -> counts.merge(k, v, Integer::sum));
 		// Intermediate resources for the craft goal first (Resource Crafter), then the gear that can be made now.
-		final List<Integer> crafts = AiBrain.resourceCrafts(_wish.missing(), counts, Math.max(0, me.getAdena() / 4));
+		// Core 06.12c (owner quiz 06.12): the whole chain of the goal, then of the plan; the gear crafts see the stocks after them.
 		// Core 14.11: the fee of a gear craft may come from the bank (the bank is the gear fund) - taken out below with the materials.
 		final long bank = me.getWarehouse().getInventoryItemCount(57, -1);
-		for (int id : AiBrain.pickCrafts(s.level(), s.profile(), counts, s.worn(), (int) Math.max(0, Math.min(Integer.MAX_VALUE, (me.getAdena() + bank) - 100_000)), null))
+		final AiCraftChain.Made made = AiCraftChain.make(_wish.make(), counts, AiCraftChain.tripBudget(me.getAdena(), bank));
+		final List<Integer> crafts = new ArrayList<>(made.crafts());
+		for (int id : AiBrain.pickCrafts(s.level(), s.profile(), made.left(), s.worn(), (int) Math.max(0, Math.min(Integer.MAX_VALUE, (me.getAdena() + bank) - 100_000)), null))
 		{
 			crafts.add(id);
 		}
@@ -1670,13 +1694,29 @@ final class AiTrip
 		}
 		_toCraft.clear();
 		_toCraft.addAll(crafts);
+		// Core 06.12c: the net need - what an earlier craft of this trip makes is not taken out of the warehouse.
 		final Map<Integer, Integer> need = new HashMap<>();
+		final Map<Integer, Integer> produced = new HashMap<>();
 		for (int id : crafts)
 		{
-			for (int[] ing : AiData.getRecipe(id).ingredients())
+			final AiData.Recipe r = AiData.getRecipe(id);
+			if (r == null)
 			{
-				need.merge(ing[0], ing[1], Integer::sum);
+				continue;
 			}
+			for (int[] ing : r.ingredients())
+			{
+				final int fromMade = Math.min(ing[1], produced.getOrDefault(ing[0], 0));
+				if (fromMade > 0)
+				{
+					produced.merge(ing[0], -fromMade, Integer::sum);
+				}
+				if (ing[1] > fromMade)
+				{
+					need.merge(ing[0], ing[1] - fromMade, Integer::sum);
+				}
+			}
+			produced.merge(r.product(), r.count(), Integer::sum);
 		}
 		if (dbg())
 		{
@@ -1739,7 +1779,7 @@ final class AiTrip
 			AiCraftLab.onBotSale(_sale.donor.getName(), _bot.getName(), _sale.success, _sale.why); // Core 26.11b: the lab's checklist.
 			_sale = null;
 			_saleOffer = null;
-			_wish = AiBrain.wishlist(AiSocial.snapshot(me, minutesSinceMarket(), Set.of()), _bot.getName());
+			_wish = AiBrain.wishlist(AiSocial.snapshot(me, minutesSinceMarket(), Set.of()), _bot.getName(), _bot.getSupply().rates().income());
 			nextStep();
 			return;
 		}
@@ -1808,12 +1848,29 @@ final class AiTrip
 		}
 		if (_goalBuy == null)
 		{
+			if (_toCraft.contains(r.id()))
+			{
+				nextStep(); // The trip crafts the goal already (AiBrain.pickCrafts): no second purchase of its crystals.
+				return;
+			}
 			final AiBrain.Snapshot s = AiSocial.snapshot(me, minutesSinceMarket(), _wish.items());
+			// Core 06.12c: the goal's ingredients after the crafts of this trip before it (the Resource Crafter makes its intermediates).
+			final Map<Integer, Integer> before = AiCraftChain.holdings(s);
+			final Map<Integer, Integer> after = AiCraftChain.afterCrafts(_toCraft, before);
+			final Map<Integer, Integer> made = new HashMap<>();
+			after.forEach((k, v) ->
+			{
+				final int d = v - before.getOrDefault(k, 0);
+				if (d != 0)
+				{
+					made.put(k, d);
+				}
+			});
 			final Map<Integer, Integer> buy = new HashMap<>();
-			long cost = AiSocial.craftFee(me, r);
+			long cost = AiSocial.craftFee(me, r) + queuedFees(me); // Core 06.12c: the crafts before the goal are paid on CRAFT first.
 			for (int[] ing : r.ingredients())
 			{
-				final int lack = ing[1] - s.have(ing[0]);
+				final int lack = ing[1] - after.getOrDefault(ing[0], 0);
 				if (lack <= 0)
 				{
 					continue;
@@ -1823,7 +1880,7 @@ final class AiTrip
 				{
 					if (dbg())
 					{
-						dbg("CRAFT", "CRAFT_BUY: goal " + _wish.targets() + " not ready - still lacks " + AiCraft.names(List.of(ing[0])) + " x" + lack + " (no merchant sells it)");
+						dbg("CRAFT", "CRAFT_BUY: goal " + _wish.targets() + " not ready - still lacks " + AiCraftChain.names(List.of(ing[0])) + " x" + lack + " (no merchant sells it)");
 					}
 					nextStep();
 					return;
@@ -1842,6 +1899,7 @@ final class AiTrip
 				return;
 			}
 			_goalBuy = buy;
+			_goalMade = made;
 			_goalOut = false;
 			AiCraftLab.onCraftBuy(_bot.getName(), describe(buy), cost); // Core 26.11b: crystals / gems of the goal from the merchants.
 			if (dbg())
@@ -1871,18 +1929,20 @@ final class AiTrip
 						dbg("CRAFT", "CRAFT_BUY: the bag has " + AiBag.freeSlots(me) + " free slots after the warehouse - the goal waits for an emptier bag");
 					}
 					_goalBuy.clear();
+					_goalMade = Map.of();
 					nextStep();
 					return;
 				}
 				for (int[] ing : r.ingredients())
 				{
-					final int lack = ing[1] - me.getInventory().getInventoryItemCount(ing[0], -1, false);
+					// Core 06.12c: what this trip makes is not taken out; what an earlier craft eats is taken out on top.
+					final int lack = ing[1] - me.getInventory().getInventoryItemCount(ing[0], -1, false) - _goalMade.getOrDefault(ing[0], 0);
 					if ((lack > 0) && !_goalBuy.containsKey(ing[0]))
 					{
 						AiSocial.withdraw(me, ing[0], lack, keeper, true); // Core 01.12c: the goal is crafted on this trip.
 					}
 				}
-				long cost = AiSocial.craftFee(me, r);
+				long cost = AiSocial.craftFee(me, r) + queuedFees(me);
 				for (Map.Entry<Integer, Integer> e : _goalBuy.entrySet())
 				{
 					cost += (long) AiBrain.botPrice(e.getKey(), AiData.getSupply(e.getKey()).price()) * e.getValue();
@@ -1907,6 +1967,7 @@ final class AiTrip
 					dbg("CRAFT", "CRAFT_BUY: nobody within " + NPC_SEARCH_RANGE + " sells " + sup.name() + " - the goal waits");
 				}
 				_goalBuy.clear();
+				_goalMade = Map.of();
 				nextStep();
 				return;
 			}
@@ -1929,16 +1990,48 @@ final class AiTrip
 			_stepStarted = System.currentTimeMillis();
 			return;
 		}
-		if ((AiSocial.missingForCraft(me, r) == null) && !_toCraft.contains(r.id()))
+		final boolean ready = readyOnTrip(me, r);
+		if (ready && !_toCraft.contains(r.id()))
 		{
-			_toCraft.add(r.id());
+			_toCraft.add(r.id()); // At the end: CRAFT makes the intermediates first.
 			LOGGER.info("AiBot: " + _bot.getName() + " has everything for " + r.name() + " - crafts it.");
 		}
-		else if (dbg() && (AiSocial.missingForCraft(me, r) != null))
+		else if (dbg() && !ready)
 		{
 			dbg("CRAFT", "CRAFT_BUY: still missing for " + r.name() + ": " + AiSocial.missingForCraft(me, r));
 		}
 		nextStep();
+	}
+
+	/** Core 06.12c: the fees of the crafts already in the trip's queue (the Resource Crafter chain, the gear crafts) - an unknown recipe is skipped. */
+	private long queuedFees(Player me)
+	{
+		long fees = 0;
+		for (int id : _toCraft)
+		{
+			final AiData.Recipe q = AiData.getRecipe(id);
+			if (q != null)
+			{
+				fees += AiSocial.craftFee(me, q);
+			}
+		}
+		return fees;
+	}
+
+	/**
+	 * Core 06.12c: the goal can be crafted on this trip - every ingredient in the bag plus what the crafts before it make ({@link #_goalMade}),
+	 * and the adena for its fee. With nothing made on the trip - AiSocial.missingForCraft.
+	 */
+	private boolean readyOnTrip(Player me, AiData.Recipe r)
+	{
+		for (int[] ing : r.ingredients())
+		{
+			if ((me.getInventory().getInventoryItemCount(ing[0], -1, false) + _goalMade.getOrDefault(ing[0], 0)) < ing[1])
+			{
+				return false;
+			}
+		}
+		return me.getAdena() >= AiSocial.craftFee(me, r);
 	}
 
 	/**

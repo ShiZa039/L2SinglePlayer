@@ -817,6 +817,11 @@ public class AiBot
 				_hunt.panic(p); // R4-fix2b: running away from monsters, then SoE / unstuck - whatever mode the bot is in.
 				return;
 			}
+			if ((p != null) && AiSignsDungeon.riftTick(this, p))
+			{
+				_wdSince = 0; // Core 06.12 (owner quiz 06.12): out of the Dimensional Rift - TEMPORARY until the rift is implemented.
+				return;
+			}
 			if ((p != null) && AiCursed.tick(this, p))
 			{
 				_wdSince = 0; // Core 04.12 (user quiz 04.12): the holder of a cursed weapon hunts players, the hunters go for him, the sword is picked up.
