@@ -639,8 +639,31 @@
 - Core 06.12b (`AiSocial.buyFromNpc(..., Clan clan, int fromClan)` — покупка с долей казны): `Player#addAdena(ItemProcessType, int, WorldObject, boolean)` —
   `entity/actor/Player.java:3064`; `ItemProcessType.REFUND` — `entity/item/enums/ItemProcessType.java:40`. Казна клана читается через `AiClanCore.treasury(clan)` (не напрямую).
 - Core 07.12: `WorldRegion#setActive(boolean)` — synchronized, зовёт приватный `switchAI(boolean)`; `addVisibleObject` / `removeVisibleObject` — synchronized — `gameserver/entity/WorldRegion.java`. `ThreadPool.execute(Runnable)` — `commons/threads/ThreadPool.java`. `CursedWeapon#activate(Player player, Item item)`, поле `_player` обнуляет `endOfLife` — `gameserver/entity/actor/holders/player/CursedWeapon.java`. `Shutdown`: приватные `_shutdownMode` (static volatile int), `GM_SHUTDOWN` = 1, `GM_RESTART` = 2, `ABORT` = 3 — читаются только рефлексией (`AiBotManager.coreStopping`); `run()` выкидывает игроков до `System.exit` — `gameserver/Shutdown.java`. `Server.ini`: `RestartOnDeadlock`, `DeadlockWatcher`, `DeadlockCheckInterval`.
+- Core 07.12b (пути от `java/org/l2jmobius/gameserver/`; сверено разведкой, архитектором и ревью 07.12 — 32 сигнатуры): `Summon#useMagic(Skill, boolean forceUse,
+  boolean dontMove)` — `entity/actor/Summon.java:613` (прежняя запись :699 устарела); `Summon#unSummon(Player)` — `:424` (`Servitor#unSummon` —
+  `entity/actor/instance/Servitor.java:352`); `Summon#getTemplate()` — `:184`; `Summon#isInCombat()` — `:865` (бой хозяина); `Summon#getParty()` — `:577`.
+  `NpcTemplate#getParameters()` : StatSet — `entity/actor/templates/NpcTemplate.java:307`; `#getSoulShot()` — `:467`; `#getSpiritShot()` — `:472`; `#getSkills()` — `:503`
+  (не null). `StatSet#getSkillHolder(String)` — `util/StatSet.java:805`; `SkillHolder#getSkillId()` / `#getSkill()` — `mechanics/skill/holders/SkillHolder.java:46 / :56`.
+  `Player#removeAutoSoulShot(int)` — `entity/actor/Player.java:9399` (`addAutoSoulShot` :9394, `getAutoSoulShot` :9404); `Player#isInOlympiadMode()` — `:9926` (прежняя
+  запись :9921 устарела); `Player#getAutoUseSettings()` — `:14172`; `AutoUseSettingsHolder#getAutoActions()` / `#getAutoSkills()` —
+  `entity/actor/holders/player/AutoUseSettingsHolder.java:50` (живые конкурентные коллекции). `Creature#setTarget(WorldObject)` — `entity/actor/Creature.java:4438`;
+  `#isMovementDisabled()` — `:2905`; `#isAttackingNow()` — `:4036`; `#isCastingNow()` — `:3990`. `PlayerClass#isMage()` — `entity/actor/enums/player/PlayerClass.java:245`
+  (орки-шаманы — `true`, :102-104).
+- Core 07.12b, факты ядра: без действия автоплея «авто-атака» игрок — «маг» (`AutoPlayTaskManager#isMageCaster` — `taskmanagers/AutoPlayTaskManager.java:338-341`): только
+  подходит на дальность (:151-160); `AutoUseTaskManager` молча пропускает скилл без маны (:415-418). Опыт: моб даёт `exp × RateXp` (`Npc.java:1102`); в пати от 2 человек
+  сверху `× RatePartyXp` / `RatePartySp` (`entity/groups/Party.java:971 / 976`); пет получает `(1 − get_exp_type / 100)` опыта хозяина `× PetXpRate`
+  (`stat/PlayerStat.java:132-151`, `instance/Pet.java:1218`); урон пета идёт хозяину (`Attackable.java:399`). Клич сокланов моба — `AttackableAI#notifyActionAttacked`
+  (`ai/AttackableAI.java:2450-2612`): радиус `clanHelpRange` от побитого, только при `canSeeTarget(соклан, атакующий)` (:2584), соклан в IDLE / ACTIVE (:2554).
+  Действия пета игрока — `RequestActionUse` (`network/clientpackets/RequestActionUse.java`): 1007 / 1008 / 1010 / 1011 → `useSkill(player, "Buff1" | "Buff2", …)` (:684-719),
+  отзыв — действие 52 (:350-368). `SkillDurationList` подменяет `abnormalTime` по id в конструкторе `Skill` (`mechanics/skill/Skill.java:231-241`) — кастер не важен.
 
 ## Проверенные ID
+- Core 07.12b (датапак `dist/game/data/stats`, сверено ревью 07.12 — 21 id): скиллы призыва 1276 Kai / 1277 Merrow / 1278 Soulless (кристаллы C 1459), 1331 Feline Queen
+  (NPC 14251–14260) / 1332 Unicorn Seraphim (14435–14444) — откат 20 с, каст 15 с, C 1459; 1406 Feline King (14836) / 1407 Magnus (14837) / 1408 Spectral Lord (14838) —
+  2 × кристалл A 1461, откат 5 мин. Бафы саммона (PARTY, радиус 1000, каст 4 с, откат 8 с): 4699 Blessing of Queen, 4700 Gift of Queen (`BUFF_QUEEN_OF_CAT`), 4702 Blessing
+  of Seraphim, 4703 Gift of Seraphim (`BUFF_UNICORN_SERAPHIM`). Recharge 1013 (ONE, 400, каст 6 с, откат 12 с; нельзя на цель с Recharge). Банка маны 728. Заряды пета:
+  6645 Beast Soulshot, 6646 Beast Spiritshot, 6647 Blessed Beast Spiritshot. Квест 344 — стартовый NPC Gilmore 30754 (73211, 118492, −3696). Dragon Bearer Chief 20758
+  (миньоны 20759 Warrior, 20760 Archer; клан `CAVE_SERVANT`, `clanHelpRange` 300).
 - U4a маркеры (kb\items.json, stackable): 1458 Crystal D, 1461 Crystal A, 1462 Crystal S, 57 Adena, 2132 Gemstone B.
 Формат: `тип id — название — источник (xml)`.
 - Core 05.12 (kb\items.json, kb\skills.json, kb\skill_learn.json, kb\shops.json): item 2508 Cursed Bone — 240, продаёт только Cema (Magic Trader, Гиран, NPC 30834);
@@ -679,6 +702,14 @@
 - Орк-мистик (StartingClass/OrcMystic.xml): первые атакующие заклинания (Chill Flame 1100 и др.) — с 7 ур.; до этого бьёт рукой.
 
 ## Журнал решений
+- 2026-12-07 — Core 07.12b (жалобы игроков, квиз 07.12 — 3 захода; ADR-0033). (1) **Социальный агр мобов** (Dragon Bearer не всегда агрятся на далёкого) — «оставь как
+  есть», вместо этого суммонеры. (2) **Мана** — не бьют с руки «все мистики и орки (кроме Олимпиады — там правило не должно работать)»; садятся при 15 %, встают на
+  случайных 50–70 %; банки маны — «по расходу, как прочие расходники, но тратить на охоте мало, чаще регенить самим»; «EE могут помогать сопартийцам регеном маны,
+  особенно магам или хилеру на РБ». (3) **Рейты** — «пет такой же, как основной рейт, групповой тоже; множители в батнике поменяй на рейты: ×3 соло и ×5 в пати — это
+  именно 3 и 5, а не умножать». (4) **Петля SoE / unstuck** — «только петля» (причина «8 минут без опыта» — позже). (5) **Квест 344** — «временно закроем для ботов,
+  потом будем квесты прорабатывать отдельно». (6) **Профессии** — 2-я и 3-я вдвое дешевле «всем». (7) **Суммонеры** — должны вызывать и сильных саммонов, продавать баф
+  саммона, покупать баф себе (магический) и саммону (по типу), бафы кошки и коня — 2 часа, петовские заряды — по типу саммона; нет кристаллов — «саммон попроще,
+  кристаллы докупить»; какой саммон — «боец, баффер — только для бафа». Причина каждого решения — слова владельца в квизе.
 - 2026-12-07 — Core 07.12 (квиз 07.12, 3 захода; повод — разбор прогона коллеги 06–07.12 и NPE `CursedWeapon` у владельца). (1) **Дедлок ядра** — «крючок H18 +
   авторестарт»: `switchAI` региона вне его замка, `RestartOnDeadlock = True` страховкой. (2) **HP-банки 20–39** — «лучшая из тех, что тут продают», запас — все HP-банки
   вместе; владелец: до 20 ур. хватает малых (так и есть). (3) **Нет продавца в городе** — владелец: «у сервака прописано, кто что продаёт, с ценами — не вижу проблемы
@@ -4550,7 +4581,48 @@ git); коллега поднял его до P1. Касается любого,
 Проверка без игры (07.12, `b169a1b` + дерево ветки): модуль `javac` JDK 27 против `server\libs\*` — 110 файлов, 0 ошибок; `SupplyTest` ALL OK, 147; `TripSellerTest` ALL OK, 19; `WorldHealthTest` ALL OK, 74; без регрессий — `Core2711fTest` 18, `BagRoomTest` 78, `CraftChainTest` 100, `ConflictTest` 38, `PressTest` 28, `FeudTest` 86, `SignsWindowTest` 70, `PartyProfTest` 20; крючки — сухое наложение блока шага 09 на исходники ядра (чистое дерево и дерево с H16: результат одинаков; H18 — одна строка; повтор ничего не меняет) и компиляция `CursedWeapon.java` + `WorldRegion.java` — 0 ошибок; разбор PowerShell шагов 09 и 10 — 0 ошибок; `RulesKeepTest` ALL OK, 147; `SetupFilesTest` ALL OK, 206; `node --check map.js` — код 0; `check_layout.py` — 117 файлов, 217 проверок, 0 проблем.
 Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
 
+### Core 07.12b — жалобы игроков: мана мистиков, рейты пати и петов, петля SoE в городе, квест 344, цены профессий, суммонеры (квиз 07.12, 3 захода) [~] компилируется, харнессы зелёные, в игре не проверено
+
+Повод — шесть жалоб игроков (владелец 07.12). Разведка: код ядра и модуля, логи 03–05.12 (`debug.9 … debug.log` — 2,3 млн строк, `java1.log`). Решение —
+`docs\adr\ADR-0033-players-report-0712.md`, устройство — ARCHITECTURE 18zze. Ветка `fix/players-0712` поверх `fix/run-0712` (та — поверх PR #16): вливать после них.
+
+- [ ] **Социальный агр мобов** — не менялся (решение владельца). Причина по коду: клич сокланам в 300 от побитого и только при прямой видимости до атакующего
+  (`AttackableAI.java:2520-2584`); настройки нет, нужен крючок.
+- [~] **Мистики не бьют с руки** — `AiMana` (новый, логика); шлюзы `AiHunt.syncHand` (действие автоплея) и `AiBot.attack`. Садятся при MP ≤ 15 % или когда не хватает
+  на скилл, встают на случайных 50–70 %; не садятся, пока есть моб, с которым обязаны драться (`mustFight`); иначе банка (≤ 3 за бой) → рука. Сидящий больше не встаёт
+  из-за моба на бойце — боец тянет мобов к сидящему (`AiPull`). Банки маны — линия `AiSupply` у мистиков; Recharge — `AiCombat.recharge` (охота и РБ).
+- [~] **Рейты** — шаг 10: `RatePartyXp / RatePartySp / PetXpRate = 1` (было 25 / 25 / 10 поверх `RateXp` 25 — пати ×625, пет ×250); шаг 16 спрашивает итоговые рейты.
+- [~] **Петля SoE / unstuck в городе** — `AiHunt.townReplan`: мирная зона = город, один свиток на перепланирование. Лог 04.12: 685 повторов (Дион 334, Аден 200).
+- [~] **Квест 344** закрыт ботам временно (`NOT_FOR_BOTS`); в плане 240 квестов.
+- [~] **Профессии** — 250 000 / 500 000 000 игрокам, 250 000 / 25 000 000 ботам.
+- [~] **Суммонеры** — `AiPetBuffs` (новый, тело): основной саммон — боец (с 79 — King / Magnus / Spectral Lord), баффер (Queen / Seraphim) вызывается только наложить
+  баф; бафы 4699 / 4700 / 4702 / 4703 — 2 часа, продаются через `AiBuffs`; заряды и набор бафов саммону — по типу.
+
+Найдено по ходу и не сделано (задачи — в «Следующая сессия»): сторож «8 минут без опыта» — 1 052 перепланирования за 4,5 ч (бот 43 ур. на зоне мобов 30–34); красный
+бот Beldar — 155 unstuck подряд «drowning» при отмыве кармы у воды; закрытие квеста «застряли трое» живёт только в памяти и не проверяется при возобновлении
+отложенного квеста; дороги от Gilmore (Dragon Valley) в графе нет; `NO WAY` у Hardin's Academy (98155, 105946 → 96828, 109744); `_meta.quests` в `kb\quest_plan.json`
+говорит 243 при 240 квестах (модуль поле не читает).
+
+Проверка без игры (07.12, дерево поверх `1fc59d5`): модуль `javac` JDK 27 против `server\libs\*` — 112 файлов, 0 ошибок; `ManaRestTest` ALL OK, 82; `PetBuffsTest`
+ALL OK, 106; `RatesTest` ALL OK, 60; без регрессий — `Core2711fTest` 19, `SupplyTest` 147, `PressTest` 28, `FeudTest` 86, `SignsWindowTest` 70, `PartyProfTest` 20,
+`ConflictTest` 38, `BagRoomTest` 78, `CraftChainTest` 100, `TripSellerTest` 19, `PvpKarmaTest` 43; `RulesKeepTest` ALL OK, 147; `SetupFilesTest` ALL OK, 206; разбор
+шагов 10 и 16 — 0 ошибок; `check_layout.py` — 0 проблем. Ревью инвариантов: 13 находок, поведенческие исправлены (мистик низкого уровня без маны на скилл; «сесть
+нужно, но нельзя»; счётчик банок; смена саммона в бою и после смерти; шаг 16 при основном рейте 0). Шаги 10 и 16 настоящим запуском не проверялись.
+Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
+
 ## Следующая сессия
+0. **Core 07.12b — проверка в игре** (раздел «Core 07.12b»; ветка `fix/players-0712`): шаг 09 (сборка), шаг 10 (в логе `RatePartyXp`, `RatePartySp`, `PetXpRate` → 1,
+   цены профессий, `129 buffs`), перезапуск. Смотреть: (1) маг без маны не бьёт посохом — садится, встаёт на 50–70 %; в пати боец качается рядом и тянет мобов к
+   сидящему; маг 1–20 ур. не стоит без дела; (2) опыт в пати ≈ соло × бонус за размер, пет не обгоняет хозяина; `setup\16_rates.bat` — пункты «(итоговый рейт)»;
+   (3) в Дионе / Адене нет серий SoE / unstuck — в `debug.log` строки `TOWN REPLAN: in …` сразу после приземления; (4) никто не берёт квест 344; (5) Class Manager —
+   новые цены; (6) Warlock / Elemental Summoner 56+ ходит с бойцом, перед пати / продажей вызывает Queen / Seraphim, баф 2 часа, возвращает бойца; объявление «баф
+   Королевы кошек / Серафима» в торговом чате; заряды пета по типу. Мелочь из ADR-0033 «Известные ограничения» — по итогам проверки.
+0. **Сторож «8 минут без опыта»** (отложено владельцем 07.12): 1 052 перепланирования за 4,5 ч прогона 04.12; пример — Rualas 43 ур. на зоне #323 (мобы 30–34: часть
+   опыта уже не даёт, `MonsterExpMaxLevelDifference` 11) после `AiCoach: weaker monsters first`. Квиз: нижняя граница уровня мобов при выборе зоны.
+0. **Квесты — проработка (владелец 07.12: «потом отдельно»)**: вернуть 344 (снять `TEMPORARY (owner quiz 07.12)` в `kb_quest_plan.py`), дорога Gilmore → мобы квеста
+   (редактор карты на живом сервере), закрытие «застряли трое» — проверять до поездки и при возобновлении отложенного квеста, пережить рестарт.
+0. **Красный бот у воды** — Beldar: 155 unstuck подряд за 4,5 ч («KARMA … drowning in water», отмыв кармы рядом с озером у Talking Island) — квиз и фикс.
+0. **Социальный агр мобов** (владелец 07.12: «оставь как есть») — если вернёмся: крючок в `AttackableAI` (клич без проверки прямой видимости, группа миньонов целиком).
 0. **Core 07.12 — проверка в игре и ночной прогон** (раздел «Core 07.12»; ветка `fix/run-0712` поверх PR #16 — вливать после него): шаг 09 (в логе `[H16] … taken out`,
    `[H16a] inserted`, `[H18] inserted`), шаг 10 (`RestartOnDeadlock = True`; `MaxFiles = 40`), прогон ночь. Смотреть: java0 — нет строк `DeadlockWatcher`, нет NPE
    `CursedWeapon`, нет `AiBuffs.shop` NPE, при рестарте нет «logs in again»; поездок «за Healing Potion» — единицы, строки `buys Lesser Healing Potion instead of`,
