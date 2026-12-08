@@ -847,7 +847,10 @@ final class AiLife
 		});
 	}
 
-	/** Core 06.11: one decision per tick - a quest rescue analysis (AiRescue) first, else the most overdue career strategy. */
+	/**
+	 * Core 06.11: one decision per tick - a quest rescue analysis (AiRescue) first, else the most overdue career strategy. Core 08.12: between
+	 * them - the kit of a new grade (AiOutfitAsk, once a grade).
+	 */
 	private static void decide(AiLlm llm, List<AiBot> bots)
 	{
 		for (AiBot b : bots)
@@ -856,6 +859,10 @@ final class AiLife
 			{
 				return;
 			}
+		}
+		if (AiOutfitAsk.ask(llm, bots))
+		{
+			return; // Core 08.12: the kit of a new grade, before the bot buys its first part.
 		}
 		AiBot best = null;
 		long bestAge = -1;
