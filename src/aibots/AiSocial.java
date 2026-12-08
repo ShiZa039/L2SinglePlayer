@@ -1467,7 +1467,85 @@ public final class AiSocial
 	
 	public static AiBrain.Profile profile(Player player)
 	{
-		return AiBrain.profile(gearChain(player));
+		final List<Integer> chain = gearChain(player);
+		final AiBrain.Profile p = AiBrain.profile(chain);
+		// Core 08.12 (owner quiz 08.12): a bot's own choice of the class table - picked (and kept in its career map) here, never in a score;
+		// a live player keeps the role's plans.
+		final AiBot bot = AiOutfit.hasPlan() ? AiBotManager.getInstance().getBot(player.getName()) : null;
+		final AiPersona persona = bot == null ? null : bot.getPersona();
+		if (persona == null)
+		{
+			return p;
+		}
+		// Core 08.12 (review): one choice per bot while nothing it holds, its level or its class changed, at most CHOICE_TTL_MS old.
+		long sig = (player.getLevel() * 1_000_003L) + chain.hashCode();
+		int count = 0;
+		for (Item it : player.getInventory().getItems())
+		{
+			sig += ((it.getObjectId() * 0x9E3779B97F4A7C15L) + it.getId()) * (it.isEquipped() ? 7 : 3);
+			count++;
+		}
+		sig = (sig * 31) + count;
+		final long now = System.currentTimeMillis();
+		final CachedChoice cached = CHOICES.get(player.getName());
+		if ((cached != null) && (cached.sig() == sig) && ((now - cached.at()) < CHOICE_TTL_MS))
+		{
+			return p.withOutfit(cached.choice());
+		}
+		final AiPersona.Traits t = persona.traits();
+		final List<Integer> owned = new ArrayList<>();
+		final List<Integer> wearable = new ArrayList<>();
+		final List<Integer> bag = new ArrayList<>();
+		for (Item it : player.getInventory().getItems())
+		{
+			owned.add(it.getId());
+			if (it.isEquipped() || wearable(player, it))
+			{
+				wearable.add(it.getId());
+			}
+			if (!it.isEquipped())
+			{
+				bag.add(it.getId());
+			}
+		}
+		final AiOutfitFit.Choice choice = AiOutfitFit.Choice.of(AiOutfit.classKey(chain), player.getPlayerClass().level() < 2, p.role(), p.armor(), player.getName(), t == null ? 0.5 : t.curiosity(), player.getLevel(), new AiOutfitFit.Have(owned, wearable, bag, wornArmor(player)), k -> persona.career(k, ""), persona::setCareer);
+		CHOICES.put(player.getName(), new CachedChoice(now, sig, choice));
+		return p.withOutfit(choice);
+	}
+
+	/** Core 08.12 (review): how long a bot's choice is reused while its bag, level and class stay the same, ms. */
+	private static final long CHOICE_TTL_MS = 5_000;
+
+	private record CachedChoice(long at, long sig, AiOutfitFit.Choice choice)
+	{
+	}
+
+	/** Bot name -> its last choice (AiOutfitFit.Choice is immutable - any thread reads it). */
+	private static final Map<String, CachedChoice> CHOICES = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Core 08.12 (review): the bot's choice is built anew on the next profile (after it dressed, after the model's answer). */
+	public static void forgetChoice(String botName)
+	{
+		if (botName != null)
+		{
+			CHOICES.remove(botName);
+		}
+	}
+
+	/** Core 08.12: gear.json slot -> the item id worn in the armor slots (a full body armor is the chest only). */
+	private static Map<String, Integer> wornArmor(Player player)
+	{
+		final Map<String, Integer> worn = new HashMap<>();
+		final Item chest = player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_CHEST);
+		for (int i = 1; i <= 6; i++)
+		{
+			final Item item = player.getInventory().getPaperdollItem(PAPERDOLL[i]);
+			if ((item != null) && ((i == 1) || (item != chest)))
+			{
+				worn.put(AiBrain.SLOTS[i], item.getId());
+			}
+		}
+		return worn;
 	}
 
 	/**
@@ -1926,7 +2004,7 @@ public final class AiSocial
 			}
 			final long sc = AiBrain.score(g, profile, player.getLevel());
 			final int slot = AiBrain.worstSlot(g.slot(), worn);
-			if ((sc > 0) && (slot >= 0) && (sc > worn[slot]) && (sc > bestScore.getOrDefault(slot, 0L)))
+			if ((sc > 0) && (slot >= 0) && (sc > worn[slot]) && (sc > bestScore.getOrDefault(slot, 0L)) && AiBrain.slotOpen(profile, g))
 			{
 				best.put(slot, it);
 				bestScore.put(slot, sc);
@@ -2245,32 +2323,46 @@ public final class AiSocial
 				}
 			}
 		}
+		// Core 08.12 (owner quiz 08.12: whole sets, no armor type soup): the target set goes on whole, a piece of another type comes off;
+		// then the free slots one by one as before, only with what the set allows (AiOutfitFit computes, the body applies).
+		// The target comes with the profile (AiOutfitFit.Choice: of the bag and worn the bot may put on now).
+		final AiOutfitFit.Target t = profile.outfit() == null ? null : profile.outfit().target();
+		if (t != null)
+		{
+			equipped += dressSet(player, t);
+		}
+		Item blocked = null;
+		final int[] keptOut = new int[1];
 		while (equipped < 15) // One item per round: each change (e.g. a full armor) changes what the other slots are worth.
 		{
 			final long[] worn = equippedScores(player, profile);
-			Item best = null;
-			long bestGain = 0;
-			int bestSlot = -1;
+			final List<Item> items = new ArrayList<>();
 			for (Item item : player.getInventory().getItems())
 			{
-				final AiData.Gear g = item.isEquipped() || tried.contains(item.getObjectId()) || !wearable(player, item) ? null : AiData.getGear(item.getId());
-				final long sc = AiBrain.score(g, profile, player.getLevel());
-				if (sc <= 0)
+				if (!item.isEquipped() && !tried.contains(item.getObjectId()) && wearable(player, item) && (AiData.getGear(item.getId()) != null))
 				{
-					continue;
-				}
-				final int slot = AiBrain.worstSlot(g.slot(), worn);
-				if ((slot >= 0) && ((sc - worn[slot]) > bestGain))
-				{
-					best = item;
-					bestGain = sc - worn[slot];
-					bestSlot = slot;
+					items.add(item);
 				}
 			}
-			if (best == null)
+			final int[] ids = new int[items.size()];
+			final String[] slots = new String[items.size()];
+			final long[] scores = new long[items.size()];
+			for (int i = 0; i < ids.length; i++)
+			{
+				final AiData.Gear g = AiData.getGear(items.get(i).getId());
+				ids[i] = g.id();
+				slots[i] = g.slot();
+				scores[i] = AiBrain.score(g, profile, player.getLevel());
+			}
+			final int at = AiOutfitFit.upgrade(worn, ids, slots, scores, t, keptOut); // Core 08.12: the pure round (tools\outfit_test).
+			blocked = (blocked == null) && (keptOut[0] >= 0) ? items.get(keptOut[0]) : blocked;
+			if (at < 0)
 			{
 				break;
 			}
+			final Item best = items.get(at);
+			final int bestSlot = AiBrain.worstSlot(slots[at], worn);
+			final long bestGain = scores[at] - worn[bestSlot];
 			tried.add(best.getObjectId());
 			if (dbg(player))
 			{
@@ -2292,11 +2384,69 @@ public final class AiSocial
 			}
 			equipped++;
 		}
+		// Core 08.12 (review): "keeps" once per set and piece until that changes (it was written on every call - every 30 s).
+		final String keptNow = blocked == null ? null : t.setId() + ":" + blocked.getId();
+		final String keptBefore = keptNow == null ? KEPT_LOGGED.remove(player.getName()) : KEPT_LOGGED.put(player.getName(), keptNow);
+		if ((keptNow != null) && !keptNow.equals(keptBefore) && dbg(player))
+		{
+			final AiOutfitFit.SetDef set = AiOutfit.sets().get(t.setId());
+			dbg(player, "EQUIP", "keeps " + (set == null ? "set " + t.setId() : set.name()) + " - " + blocked.getTemplate().getName() + "(" + blocked.getId() + ") would break it");
+		}
 		if (equipped > 0)
 		{
+			forgetChoice(player.getName()); // The next profile sees what it wears now.
 			player.broadcastUserInfo();
 		}
 		return equipped;
+	}
+
+	/** Bot name -> the "set:item" of its last "keeps" line (one entry per bot). */
+	private static final Map<String, String> KEPT_LOGGED = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Core 08.12: puts on every missing part of the target set (one call) and takes off the pieces no rule allows. @return items changed */
+	private static int dressSet(Player player, AiOutfitFit.Target t)
+	{
+		int put = 0;
+		int off = 0;
+		final List<String> slots = List.of(AiBrain.SLOTS);
+		for (Map.Entry<String, Integer> e : AiOutfitFit.changes(t, wornArmor(player)).entrySet())
+		{
+			final int index = slots.indexOf(e.getKey());
+			if (index < 1)
+			{
+				continue;
+			}
+			if (e.getValue() == 0)
+			{
+				final Item worn = player.getInventory().getPaperdollItem(PAPERDOLL[index]);
+				player.getInventory().unEquipItemInSlot(PAPERDOLL[index]);
+				off++;
+				if ((worn != null) && dbg(player))
+				{
+					dbg(player, "EQUIP", "takes off " + worn.getTemplate().getName() + "(" + worn.getId() + ") - another armor type than " + t.type());
+				}
+				continue;
+			}
+			Item part = null;
+			for (Item item : player.getInventory().getItems())
+			{
+				if (!item.isEquipped() && (item.getId() == e.getValue()) && ((part == null) || (item.getEnchantLevel() > part.getEnchantLevel())))
+				{
+					part = item;
+				}
+			}
+			if (part != null)
+			{
+				player.useEquippableItem(part, true);
+				put += part.isEquipped() ? 1 : 0;
+			}
+		}
+		if ((put > 0) && dbg(player))
+		{
+			final AiOutfitFit.SetDef set = AiOutfit.sets().get(t.setId());
+			dbg(player, "EQUIP", "set " + (set == null ? Integer.toString(t.setId()) : set.name()) + " complete - puts on " + put + " parts");
+		}
+		return put + off;
 	}
 	
 	/**

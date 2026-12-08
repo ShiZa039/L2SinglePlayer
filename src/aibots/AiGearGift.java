@@ -161,7 +161,9 @@ final class AiGearGift
 				break;
 			}
 		}
-		final AiData.GearPlan plan = AiData.gearPlan(role, grade);
+		// Core 08.12 (owner quiz 08.12): the bot's own choice of the class table - set 1 and the weapon of its variant; no choice - the role's.
+		final AiBrain.Profile profile = AiSocial.profile(me);
+		final AiData.GearPlan plan = profile.outfit() != null ? profile.plan(grade) : AiData.gearPlan(role, grade);
 		final AiData.RoleSpec spec = AiData.roleSpec(role);
 		final List<String> got = new ArrayList<>();
 		final List<Integer> wear = new ArrayList<>();

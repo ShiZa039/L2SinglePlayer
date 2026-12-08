@@ -99,6 +99,14 @@
    разрешено (`Summon#useMagic / unSummon`, параметры шаблона NPC, авто-заряды); `AiBuffs` бафы саммона кастует только через `AiPet.buffs().deal`. Основной
    саммон — всегда боец (`AiPet.mainOrder`). Рейты: `RatePartyXp / RatePartySp / PetXpRate` в ядре — множители ПОВЕРХ `RateXp / RateSp`; шаг 10 ставит 1, шаг 16
    спрашивает итоговый рейт и пишет отношение. Квест 344 закрыт ботам **временно** (`TEMPORARY (owner quiz 07.12)` в `kb_quest_plan.py`). ARCHITECTURE 18zze.
+   Core 08.12: `AiOutfit.java` (шмот по классам: таблица владельца из `kb\class_gear.json`, выбор бота на грейд — 30 % × (0,5 + любопытство) альтернатива, хранение в
+   `career` персоны), `AiOutfitFit.java` (чистые функции: целевой полный сет, запертые слоты, «чужой тип» `piece_type`, что снять / надеть) и `AiOutfitAsk.java`
+   (вопрос OUTFIT модели через `AiLlm.requestDecision`) — логика, ядро не вызывают: данные KB, `AiPersona`, геттеры Player; надевает только `AiSocial.equipBest`.
+   Выбор бота попадает в `AiBrain.Profile.outfit` в одной точке — `AiSocial.profile(Player)`; план шмота брать через `profile.plan(grade)`, тип брони — через
+   `profile.armorFor(grade)` (не `armor()` роли), право взять вещь в слот — `AiBrain.slotOpen`. Таблицу править в `kb\tools\class_gear_table.txt` и собирать
+   `python kb\tools\kb_class_gear.py --kb kb --out kb --datapack kb\source\datapack.zip` (без `--datapack` новые разделы пропадут). Агр-скиллы по игрокам — оверлей
+   датапака `src\datapack\scripts\handlers\skill\effects\AggroRule.java` + копии стока `GetAgro` / `TargetMe` / `TargetMeProbability` (шаг 10 раздел 3; классов модуля
+   в них нет; крючка ядра нет; при обновлении Mobius три копии сливать руками — сторож в `tools\aggro_test`). ARCHITECTURE 18zzf.
    Core 30.11c: `AiNames.java` (имена ботов по народу и полу: слоги, срединный слог вместо цифр, пол вместе с именем) — данные и логика, ядро не вызывает; свободно ли имя,
    проверяет `AiBotManager.randomName(baseClassId)`. Харнесс `tools\names_test\NamesTest.java` (хватает классов модуля; 30.11: ALL OK, 77).
    Core 18.11: `AiDossier.java` (досье — прошлое бота из `kb\bio_library.json`, родня, память по кускам) ядро не вызывает — только данные персон;
@@ -429,6 +437,11 @@
   tools\setup_test\RatesTest.ps1` (итоговые рейты шага 16 разбором AST, текст шага 10 — ALL OK, 60). Java в PowerShell запускать через `cmd /c`: аргумент
   `-Dstdout.encoding=UTF-8` при прямом вызове уезжает в имя класса.
 - Проверка Core 07.12 без игры: `tools\supply_test\SupplyTest.java` (запуск из `server\game` — KB; банки HP одной линией, замена, пауза 2 ч, обмен 10–30 % — ALL OK, 147), `tools\trip_seller_test\TripSellerTest.java` (`AiTrip.sellerTown`, `flightItems` — ALL OK, 19), `tools\world_health_test\WorldHealthTest.java` (запуск из ПУСТОЙ папки — пишет `data\aibots`; пороги «больного мира», настоящий дедлок двух потоков, `AiBotManager.coreStopping` на классе `Shutdown` из `server\libs`, хранилище спорных — ALL OK, 74). Компилировать только JDK 27 (`tools\jdk-27+35`; в `tools` есть и более старый JDK — им `GameServer.jar` не читается). Крючки без сборки ядра: блок шага 09 (`Apply-Hook` + строки H16a / H18) выполнить на копиях файлов из `git -C L2J_Mobius show HEAD:<путь>` и собрать их против `server\libs\*`.
+
+- Проверка Core 08.12 без игры: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\outfit_test\run.ps1` (сам собирает модуль JDK 27; `OutfitFitTest` 61,
+  `OutfitPickTest` 77, `OutfitWireTest` 56, `OutfitAskTest` 25 — заглушка ЛЛМ на своих свободных портах, нужен Python; `ScoreDump` — оценки профилей без выбора
+  равны HEAD, исходники HEAD берутся `git archive --format=zip`), `tools\aggro_test\run.ps1` (скрипты эффектов «как сервер» + `AggroRuleTest` — ALL OK, 47),
+  `python tools\class_gear_table_test\check.py` (ALL OK, 9097). Харнессам с KB из `server\game` до шага 09 подкладывать новый `kb\class_gear.json` во временную копию.
 
 ## 8. Версии и концы строк (обязательно; 04.12, ADR-0024, ADR-0025)
 
