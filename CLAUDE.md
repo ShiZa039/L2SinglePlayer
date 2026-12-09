@@ -442,6 +442,10 @@
   `OutfitPickTest` 77, `OutfitWireTest` 56, `OutfitAskTest` 25 — заглушка ЛЛМ на своих свободных портах, нужен Python; `ScoreDump` — оценки профилей без выбора
   равны HEAD, исходники HEAD берутся `git archive --format=zip`), `tools\aggro_test\run.ps1` (скрипты эффектов «как сервер» + `AggroRuleTest` — ALL OK, 47),
   `python tools\class_gear_table_test\check.py` (ALL OK, 9097). Харнессам с KB из `server\game` до шага 09 подкладывать новый `kb\class_gear.json` во временную копию.
+- Макетник панелей (09.12, ADR-0035, ARCHITECTURE 18zzg): владелец показывает, как переделать панели ГМа и Alt+B, в `tools\panel_editor`
+  (`start.bat`, `http://127.0.0.1:8790/`, порт занят макетником). «Смотри макет» = прочитать `tools\panel_editor\work\summary.txt`, затем нужные
+  страницы в `work\panels.json` и картинки `work\refs\`. Образцы страниц, которые строит код, — `samples\altb\**`: после правки страницы в
+  Java образец обновлять.
 
 ## 8. Версии и концы строк (обязательно; 04.12, ADR-0024, ADR-0025)
 
