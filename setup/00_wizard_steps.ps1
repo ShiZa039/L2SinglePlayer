@@ -5,7 +5,7 @@
 #  T                    a text of setup\00_wizard_text.json in the language of the window
 #  Get-L2State          read-only checks: files of the project, MariaDB (step 19), hosts, the URL port, java, the chat model, git,
 #                       the project against the record of the last build (Compare-L2BuildRecord, setup\09_build_record.ps1, 03.12)
-#  Get-L2Steps          the eight steps: state, lines, buttons
+#  Get-L2Steps          the nine steps: state, lines, buttons (10.12: step 9 - setup\00_wizard_voice.ps1)
 #  Get-L2StateWord / Get-L2StepHeading / Get-L2UpdStateText / Get-L2TitleTail   03.12: the branch in the list, the titles, -Check
 #  Get-L2FireView / Get-L2NewerLog   03.12: Fire.dll of the client for step 6 (memo), the newer of two logs
 #  Get-L2LogView        the end of a step's log and its hints in plain words
@@ -57,11 +57,14 @@ function Test-L2StepLock {
   param($LockPath)
   $state = @{ Held = $false; Token = '' }
   $probe = $null
+  # 10.12 (ADR-0041): no typed catch - once PS 5.1 compiles this function it stops unwrapping the error of New-Object (a held lock read as free).
   try { $probe = New-Object IO.FileStream($LockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
-  catch [IO.FileNotFoundException] { return $state }
-  catch [IO.DirectoryNotFoundException] { return $state }
-  catch [IO.IOException] { $state.Held = $true }
-  catch { return $state }
+  catch {
+    $failure = $_.Exception
+    while ((($failure -is [Management.Automation.RuntimeException]) -or ($failure -is [Reflection.TargetInvocationException])) -and $failure.InnerException) { $failure = $failure.InnerException }
+    if (($failure -is [IO.FileNotFoundException]) -or ($failure -is [IO.DirectoryNotFoundException])) { return $state }
+    if ($failure -is [IO.IOException]) { $state.Held = $true } else { return $state }
+  }
   finally { if ($probe) { $probe.Dispose() } }
   if (-not $state.Held) { return $state }
   try {
@@ -301,6 +304,7 @@ function Get-L2State {
     foreach ($line in ("$(Read-L2Text $hostsFile)" -split "`r?`n")) { if ($line -match '^\s*127\.0\.0\.1\s+(.*\s)?l2authd\.lineage2\.com(\s|$)') { $st.Hosts = $true } }
   }
   $st.ServerRunning = [bool](Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'GameServer\.jar|LoginServer\.jar' })
+  $st.Voice = Get-L2VoiceState $Root $st.ServerRunning
   $st.LlmAnswers = Test-L2DbPort 8080
   # The Game server's memory limit (-Xmx of java.cfg, setup\21_server_memory) and whether a late run ran out of it.
   $st.HeapGb = 0
@@ -337,7 +341,7 @@ function Get-L2State {
 
 # ---------------------------------------------------------------- the steps
 # Kind: run (start the file), folder (open in Explorer), confirm (ask $question Yes / No first, then run); 03.12: world (a switch to
-# an older branch - the window of New-L2SwitchDialog), restore (the return of the bots' data - New-L2RestoreDialog).
+# an older branch - New-L2SwitchDialog), restore (New-L2RestoreDialog); 10.12: open (a local address or a file by its program, no wait).
 function New-L2Action {
   param($label, $file, $arguments, $kind, $question)
   return @{ Label = $label; File = $file; Args = $arguments; Kind = $kind; Question = $question }
@@ -631,6 +635,8 @@ function Get-L2Steps {
     }
   }
   $steps += (New-L2Step 'update' $status $lines $acts '23_update.log' (Get-L2UpdStateText $st.Upd $status))
+  # 9. Voice and companions (10.12, owner's quiz): Get-L2VoiceStep of setup\00_wizard_voice.ps1, the state $st.Voice of Get-L2State.
+  $steps += (Get-L2VoiceStep $st)
   # 04.12 (owner's quiz): the files of this window changed on disk - its old code starts no step (step 23 of another version may not
   # know the arguments of its buttons): no button anywhere, the first line names the wizard to open again; the states stay.
   if ($st.WizardStale) {

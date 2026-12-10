@@ -29,11 +29,14 @@ function Test-L2StepLock {
   param($LockPath)
   $state = @{ Held = $false; Token = '' }
   $probe = $null
+  # 10.12 (ADR-0041): no typed catch - once PS 5.1 compiles this function it stops unwrapping the error of New-Object (a held lock read as free).
   try { $probe = New-Object IO.FileStream($LockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
-  catch [IO.FileNotFoundException] { return $state }
-  catch [IO.DirectoryNotFoundException] { return $state }
-  catch [IO.IOException] { $state.Held = $true }
-  catch { return $state }
+  catch {
+    $failure = $_.Exception
+    while ((($failure -is [Management.Automation.RuntimeException]) -or ($failure -is [Reflection.TargetInvocationException])) -and $failure.InnerException) { $failure = $failure.InnerException }
+    if (($failure -is [IO.FileNotFoundException]) -or ($failure -is [IO.DirectoryNotFoundException])) { return $state }
+    if ($failure -is [IO.IOException]) { $state.Held = $true } else { return $state }
+  }
   finally { if ($probe) { $probe.Dispose() } }
   if (-not $state.Held) { return $state }
   try {

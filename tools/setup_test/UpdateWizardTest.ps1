@@ -6,6 +6,8 @@
 #    too - finding 14), the last end line of a log (Test-L2LogEnd), the wizard's name after an update (Get-L2WizardName);
 #  - the copies: Invoke-L2Git of the engine and of the wizard, Enter-L2StepLock / Test-L2StepLock of 23, 09 and the wizard - equal
 #    character by character (line ends aside); every function of the wizard declares its parameters with param() (finding 16);
+#    10.12 (ADR-0041): Test-L2StepLock of 23, 09, 12 and the wizard - each copy 200 + 200 calls in a fresh Windows PowerShell 5.1 on a
+#    held lock (held, the token read), then on a free one, no file, no folder (the typed catch of the old text missed after ~57 calls);
 #  - the texts: "ru" and "en" have the same keys, every key the wizard asks for is there, the undo hints never advise to commit;
 #  - the .bat files (00_wizard, 23_update, 23_update_undo): ASCII, CRLF, the powershell call inside the last ( ... ) block that ends with
 #    exit /b; no setup\20_wizard.* is left and no setup file calls it;
@@ -27,6 +29,12 @@
 #    files, Get-L2PyView (memo) with a stand-in, the real Get-L2PythonState of setup\26_python_find.ps1 on stand-ins (a fake python in
 #    PATH, in a Store folder, in a venv); 26_python_find.ps1 dot-sourced and in the print; no function name in two files loaded together;
 #    the worst set of step 4 and a too wide l2db.ru button in the smoke test. Spoiled copies of each must fail.
+#  - 10.12 (owner's quiz, ADR-0041): step 9 "Voice and companions" (setup\00_wizard_voice.ps1) - Get-L2VoiceState on a temporary project
+#    (the 7 engine files, *.part, voice.ini only, the helper's lock on a real handle, a stand-in piper process, MapPort of life.ini,
+#    the page on a real TcpListener), Get-L2VoiceStep on made-up states (status, lines, buttons and their kinds), its place after step
+#    8 and the stale view, kind open never waits (Test-L2ClickBlocked), Start-L2OpenAction with a stand-in Start-Process (only a local
+#    address or a .pdf / .html file that is there), the worst set of step 9, the file in the print and the lists. Spoiled copies of
+#    each must fail.
 # The hints of the log view on the real logs of step 23: tools\setup_test\UpdateTest.ps1.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateWizardTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -50,7 +58,7 @@ function Get-FunctionAst {
   return $fn
 }
 # A function of the wizard: the window (00_wizard.ps1) or the steps (00_wizard_steps.ps1) - round 6 split them.
-function Find-WizardFile { param($functionName) foreach ($file in $Wizard, $Steps, $WorldUi) { $errs = $null; $tokens = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs); if ($ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $functionName) }, $true) | Select-Object -First 1) { return $file } }; throw "No function $functionName in the wizard" }
+function Find-WizardFile { param($functionName) foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi) { $errs = $null; $tokens = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs); if ($ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $functionName) }, $true) | Select-Object -First 1) { return $file } }; throw "No function $functionName in the wizard" }
 function Get-Body { param($scriptFile, $functionName) return (Get-FunctionAst $scriptFile $functionName).Body.GetScriptBlock() }
 # PowerShell names are case-blind: $pendingFile IS $PendingFile. Files dot-sourced together share the script scope, so a script-scope
 # name ($x outside any function, or $script:x) must have one spelling in all of them; inside one function, one spelling per name.
@@ -87,15 +95,55 @@ function Get-NameClashes {
 # A spoiled copy of a function body (the text of its { ... }): the check it serves must fail on it.
 function New-SpoiledBlock { param($bodyText, $old, $new) $spoiled = $bodyText.Replace($old, $new); return [scriptblock]::Create($spoiled.Substring(1, $spoiled.Length - 2)) }
 function Get-FunctionText { param($scriptFile, $functionName) return ((Get-FunctionAst $scriptFile $functionName).Extent.Text -replace "`r`n", "`n") }
+# 10.12 (ADR-0041): a text of Test-L2StepLock called many times in a fresh Windows PowerShell 5.1 (the wizard and the steps run there;
+# after ~57 calls PS 5.1 compiles a function and the old typed catch missed). The lock is held by a FileStream with FileShare.ReadWrite
+# and holds a token: $Calls calls with $ErrorActionPreference Continue (the steps' own), $Calls more with Stop (this harness), then
+# $Calls calls after Dispose, then no file, then no folder. Back: a hashtable of the counts (HeldContinue, HeldStop, Token, Free,
+# NoFile, NoDir), $null when the child did not answer.
+function Invoke-LockProbeChild {
+  param($functionText, $tag, $Calls)
+  $childDir = Join-Path $Work ("lockprobe_" + $tag)
+  New-Item -ItemType Directory -Force -Path $childDir | Out-Null
+  $childScript = Join-Path $childDir 'probe.ps1'
+  $childText = @(
+    'param($LockDir, $Calls)',
+    $functionText,
+    '$lockFile = Join-Path $LockDir ''x.lock''',
+    '[IO.File]::WriteAllText($lockFile, ''tok-42'')',
+    '$holder = New-Object IO.FileStream($lockFile, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)',
+    '$heldContinue = 0; $heldStop = 0; $tokens = 0; $freeCount = 0; $noFile = 0; $noDir = 0',
+    'try {',
+    '  $ErrorActionPreference = ''Continue''',
+    '  for ($i = 0; $i -lt $Calls; $i++) { $seen = Test-L2StepLock $lockFile; if ($seen.Held) { $heldContinue++ }; if ($seen.Token -eq ''tok-42'') { $tokens++ } }',
+    '  $ErrorActionPreference = ''Stop''',
+    '  for ($i = 0; $i -lt $Calls; $i++) { $seen = Test-L2StepLock $lockFile; if ($seen.Held) { $heldStop++ }; if ($seen.Token -eq ''tok-42'') { $tokens++ } }',
+    '} finally { $holder.Dispose() }',
+    'for ($i = 0; $i -lt $Calls; $i++) { if (-not (Test-L2StepLock $lockFile).Held) { $freeCount++ } }',
+    'Remove-Item -LiteralPath $lockFile -Force',
+    'for ($i = 0; $i -lt $Calls; $i++) { $seen = Test-L2StepLock $lockFile; if ((-not $seen.Held) -and ($seen.Token -eq '''')) { $noFile++ } }',
+    '$noFolder = Join-Path $LockDir ''no_such_dir\x.lock''',
+    'for ($i = 0; $i -lt $Calls; $i++) { $seen = Test-L2StepLock $noFolder; if ((-not $seen.Held) -and ($seen.Token -eq '''')) { $noDir++ } }',
+    '"PROBE $heldContinue $heldStop $tokens $freeCount $noFile $noDir"'
+  ) -join "`r`n"
+  [IO.File]::WriteAllText($childScript, $childText, $Utf8)
+  $windowsPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $childOut = @(& $windowsPs -NoProfile -ExecutionPolicy Bypass -File $childScript -LockDir $childDir -Calls $Calls 2>&1 | ForEach-Object { "$_" })
+  $answer = @($childOut | Where-Object { $_ -match '^PROBE \d+ \d+ \d+ \d+ \d+ \d+$' }) | Select-Object -Last 1
+  if (-not $answer) { return $null }
+  $numbers = @($answer.Substring(6).Split(' ') | ForEach-Object { [int]$_ })
+  return @{ HeldContinue = $numbers[0]; HeldStop = $numbers[1]; Token = $numbers[2]; Free = $numbers[3]; NoFile = $numbers[4]; NoDir = $numbers[5] }
+}
 
 $Setup = Join-Path $Root 'setup'
 $Wizard = Join-Path $Setup '00_wizard.ps1'
 $Steps = Join-Path $Setup '00_wizard_steps.ps1'
 $WorldUi = Join-Path $Setup '00_wizard_world.ps1'
+$VoiceUi = Join-Path $Setup '00_wizard_voice.ps1'
 $WorldScript = Join-Path $Setup '23_world.ps1'
 $Step23 = Join-Path $Setup '23_update.ps1'
 $Engine = Join-Path $Setup '23_update_tree.ps1'
 $Step09 = Join-Path $Setup '09_build_bots.ps1'
+$Step12 = Join-Path $Setup '12_l2db_import.ps1'
 $RecordScript = Join-Path $Setup '09_build_record.ps1'
 $FirePeScript = Join-Path $Setup '22_client_fire_pe.ps1'
 $TextFile = Join-Path $Setup '00_wizard_text.json'
@@ -106,7 +154,7 @@ foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2Updat
   'New-L2RestoreAction', 'Get-L2CopyArg', 'Get-L2SwitchArgs', 'Get-L2RestoreArgs', 'New-L2Dialog', 'Add-L2DialogPart', 'New-L2WrapLabel', 'New-L2Choice', 'Get-L2PartHeight',
   'Set-L2DialogLayout', 'New-L2SwitchDialog', 'Read-L2SwitchDialog', 'New-L2RestoreDialog', 'Read-L2RestoreDialog', 'Add-L2TipFacts', 'Get-L2BranchAge', 'Test-L2CopyName',
   'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs',
-  'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus') {
+  'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus', 'Get-L2VoiceState', 'Get-L2VoiceStep', 'Start-L2OpenAction', 'Get-L2VoiceWorstActs') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
 }
 function Invoke-TestGit {
@@ -135,11 +183,35 @@ try {
     $text23 = Get-FunctionText $Step23 $fn
     Check "${fn}: 23_update.ps1, 09_build_bots.ps1 and 00_wizard_steps.ps1 have the same text" (($text23 -ceq (Get-FunctionText $Step09 $fn)) -and ($text23 -ceq (Get-FunctionText $Steps $fn)))
   }
-  $wizardText = [IO.File]::ReadAllText($Wizard) + [IO.File]::ReadAllText($Steps) + [IO.File]::ReadAllText($WorldUi)
+  Check 'Test-L2StepLock: 12_l2db_import.ps1 has the same text as 23_update.ps1 (all four copies equal, line ends aside)' ((Get-FunctionText $Step12 'Test-L2StepLock') -ceq (Get-FunctionText $Step23 'Test-L2StepLock'))
+  # 10.12 (ADR-0041): each copy in a fresh Windows PowerShell 5.1, 200 calls a case - the old typed catch read a held lock as free
+  # after ~57 calls. The old text must be caught by the same check.
+  $lockCalls = 200
+  $lockCopies = [ordered]@{ '23_update.ps1' = $Step23; '09_build_bots.ps1' = $Step09; '12_l2db_import.ps1' = $Step12; '00_wizard_steps.ps1' = $Steps }
+  $lockRuns = @{}
+  foreach ($copyName in $lockCopies.Keys) {
+    $copyText = (Get-FunctionAst $lockCopies[$copyName] 'Test-L2StepLock').Extent.Text
+    $lockRuns[$copyName] = Invoke-LockProbeChild $copyText ($copyName -replace '\W', '_') $lockCalls
+  }
+  foreach ($copyName in $lockCopies.Keys) {
+    $run = $lockRuns[$copyName]
+    $counts = if ($run) { "held $($run.HeldContinue) + $($run.HeldStop), token $($run.Token), free $($run.Free), no file $($run.NoFile), no folder $($run.NoDir)" } else { 'the child did not answer' }
+    $whole = [bool]($run -and ($run.HeldContinue -eq $lockCalls) -and ($run.HeldStop -eq $lockCalls) -and ($run.Token -eq (2 * $lockCalls)) -and ($run.Free -eq $lockCalls) -and ($run.NoFile -eq $lockCalls) -and ($run.NoDir -eq $lockCalls))
+    Check "Test-L2StepLock of ${copyName} in Windows PowerShell 5.1: $lockCalls calls held with the token (Continue and Stop), $lockCalls free after Dispose, no file, no folder - not held ($counts)" $whole
+  }
+  # The spoil: the general catch of the probe (catch { $failure = $_.Exception ... }) back to the typed catches of the text before 10.12.
+  $newCatch = '(?s)\n  catch \{\n    \$failure = \$_\.Exception\n.*?\n  \}\n  finally '
+  $oldCatch = (@('', '  catch [IO.FileNotFoundException] { return $state }', '  catch [IO.DirectoryNotFoundException] { return $state }', '  catch [IO.IOException] { $state.Held = $true }', '  catch { return $state }', '  finally ') -join "`n")
+  $lockText = Get-FunctionText $Step23 'Test-L2StepLock'
+  $spoiledLock = [regex]::Replace($lockText, $newCatch, $oldCatch.Replace('$', '$$'))
+  Check 'spoil: the general catch of Test-L2StepLock is there (one), the spoiled text has no unwrapping left' (([regex]::Matches($lockText, $newCatch).Count -eq 1) -and (-not $spoiledLock.Contains('$failure')) -and $spoiledLock.Contains('catch [IO.IOException] { $state.Held = $true }'))
+  $spoiledRun = Invoke-LockProbeChild $spoiledLock 'spoiled' $lockCalls
+  Check "spoil caught: the typed catch of the old text misses a held lock in some of the $lockCalls + $lockCalls calls ($(if ($spoiledRun) { "held $($spoiledRun.HeldContinue) + $($spoiledRun.HeldStop)" } else { 'the child did not answer' }))" ([bool]($spoiledRun -and (($spoiledRun.HeldContinue -lt $lockCalls) -or ($spoiledRun.HeldStop -lt $lockCalls))))
+  $wizardText = [IO.File]::ReadAllText($Wizard) + [IO.File]::ReadAllText($Steps) + [IO.File]::ReadAllText($WorldUi) + [IO.File]::ReadAllText($VoiceUi)
   $wizardUrl = [regex]::Match($wizardText, "(?m)^\`$UpdateRepo = '([^']+)'").Groups[1].Value
   $stepUrl = [regex]::Match([IO.File]::ReadAllText($Step23), "\[string\]\`$RepoUrl = '([^']+)'").Groups[1].Value
   Check 'the wizard asks the same main repository as the default of step 23' (($wizardUrl -ne '') -and ($wizardUrl -eq $stepUrl))
-  foreach ($file in $Wizard, $Steps, $WorldUi, $RecordScript, $FirePeScript) {
+  foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi, $RecordScript, $FirePeScript) {
     $errs = $null; $tokens = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs)
     $name = Split-Path -Leaf $file
@@ -153,11 +225,17 @@ try {
   $recordAst = [System.Management.Automation.Language.Parser]::ParseFile($RecordScript, [ref]$null, [ref]$null)
   $recordLoose = @($recordAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   Check '03.12: 09_build_record.ps1 has only functions; 00_wizard.ps1 and 09_build_bots.ps1 dot-source it' (($recordLoose.Count -eq 0) -and (-not $recordAst.ParamBlock) -and ([IO.File]::ReadAllText($Wizard) -match "(?m)^\. \(Join-Path \`$Setup '09_build_record\.ps1'\)") -and ([IO.File]::ReadAllText($Step09) -match "(?m)^  \. \`$recordScript"))
-  foreach ($file in $Wizard, $Steps, $WorldUi) { Check "round 6: $(Split-Path -Leaf $file) is well under 800 lines" (@([IO.File]::ReadAllLines($file)).Count -lt 700) }
+  foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi) { Check "round 6: $(Split-Path -Leaf $file) is well under 800 lines ($(@([IO.File]::ReadAllLines($file)).Count))" (@([IO.File]::ReadAllLines($file)).Count -lt 700) }
   $worldUiAst = [System.Management.Automation.Language.Parser]::ParseFile($WorldUi, [ref]$null, [ref]$null)
   $worldUiLoose = @($worldUiAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   $wizardSource = [IO.File]::ReadAllText($Wizard)
   Check '03.12: 00_wizard_world.ps1 has only functions; 00_wizard.ps1 dot-sources 23_world.ps1 and then 00_wizard_world.ps1 (after 00_wizard_steps.ps1)' (($worldUiLoose.Count -eq 0) -and (-not $worldUiAst.ParamBlock) -and ($wizardSource -match "(?m)^\. \(Join-Path \`$Setup '23_world\.ps1'\)\r?\n\. \(Join-Path \`$Setup '00_wizard_world\.ps1'\)") -and ($wizardSource.IndexOf("'00_wizard_steps.ps1')") -lt $wizardSource.IndexOf("'00_wizard_world.ps1')")))
+  # 10.12 (owner's quiz): 00_wizard_voice.ps1 - only functions, dot-sourced right after 00_wizard_world.ps1 (a comment line between them).
+  $voiceUiAst = [System.Management.Automation.Language.Parser]::ParseFile($VoiceUi, [ref]$null, [ref]$null)
+  $voiceUiLoose = @($voiceUiAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
+  $voiceLoadForm = "(?m)^\. \(Join-Path \`$Setup '00_wizard_world\.ps1'\)\r?\n(#[^\r\n]*\r?\n)?\. \(Join-Path \`$Setup '00_wizard_voice\.ps1'\)"
+  Check '10.12: 00_wizard_voice.ps1 has only functions; 00_wizard.ps1 dot-sources it right after 00_wizard_world.ps1' (($voiceUiLoose.Count -eq 0) -and (-not $voiceUiAst.ParamBlock) -and ($wizardSource -match $voiceLoadForm))
+  Check 'spoil caught: 00_wizard.ps1 without the line that dot-sources 00_wizard_voice.ps1' (-not ($wizardSource.Replace(". (Join-Path `$Setup '00_wizard_voice.ps1')", '') -match $voiceLoadForm))
 
   "== the state of step 8 on temporary repositories (finding 13)"
   $seed = Join-Path $Work 'seed'
@@ -546,10 +624,13 @@ try {
   $moreLoads = Get-WizardLoads ($wizardSource.Replace($worldLoad, "$worldLoad`r`n. (Join-Path `$Setup '00_wizard_more.ps1')"))
   Check 'spoil caught: a new file dot-sourced by the wizard and not in the print - the lists differ' ((($printNames -join '|') -cne ($moreLoads -join '|')) -and ($moreLoads -contains '00_wizard_more.ps1'))
   $printBody = (Get-FunctionAst $Wizard 'Get-L2WizardPrint').Body.Extent.Text
-  $listTail = "'00_wizard_world.ps1', '00_wizard.ps1')"
-  Check 'spoil: the end of the list of the print is there' $printBody.Contains($listTail)
-  Set-Item function:Get-SpoiledPrint (New-SpoiledBlock $printBody $listTail "'00_wizard.ps1')")
+  $listTail = "'00_wizard_world.ps1', '00_wizard_voice.ps1', '00_wizard.ps1')"
+  Check 'spoil: the end of the list of the print is there (10.12: 00_wizard_voice.ps1 after 00_wizard_world.ps1, the order of loading)' $printBody.Contains($listTail)
+  Set-Item function:Get-SpoiledPrint (New-SpoiledBlock $printBody $listTail "'00_wizard_voice.ps1', '00_wizard.ps1')")
   Check 'spoil caught: a print without 00_wizard_world.ps1 - the lists differ' (((Get-PrintNames (Get-SpoiledPrint $Setup)) -join '|') -cne ($wizardLoads -join '|'))
+  Set-Item function:Get-SpoiledPrint (New-SpoiledBlock $printBody $listTail "'00_wizard_world.ps1', '00_wizard.ps1')")
+  $noVoiceNames = Get-PrintNames (Get-SpoiledPrint $Setup)
+  Check 'spoil caught (10.12): a print without 00_wizard_voice.ps1 - the lists differ' ((($noVoiceNames -join '|') -cne ($wizardLoads -join '|')) -and ($wizardLoads -contains '00_wizard_voice.ps1') -and ($noVoiceNames -notcontains '00_wizard_voice.ps1'))
   # 04.12 (review): no load the list above cannot see - the files of the print other than 00_wizard.ps1 load no other file (no
   # dot-source, no & of a .ps1, no Import-Module, no ReadAll* / Get-Content of $Setup / $PSScriptRoot / a .ps1 or .json, no "$Setup\x.ps1"),
   # and 00_wizard.ps1 outside its functions loads only with . (Join-Path $Setup '<name>') / [IO.File]::ReadAll*((Join-Path $Setup '<name>')).
@@ -1186,7 +1267,7 @@ public static class L2WizardFakePython {
   $pyFindLoose = @($pyFindAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   $wizardPrintNames = Get-PrintNames (Get-L2WizardPrint $Setup)
   Check '26_python_find.ps1: only functions; 00_wizard.ps1 dot-sources it and keeps it in the print of its files' (($pyFindLoose.Count -eq 0) -and (-not $pyFindAst.ParamBlock) -and ($wizardNow -match "(?m)^\. \(Join-Path \`$Setup '26_python_find\.ps1'\)") -and ($wizardPrintNames -contains '26_python_find.ps1'))
-  $loadedTogether = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_python_find.ps1')
+  $loadedTogether = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_python_find.ps1')
   function Get-FunctionClashes {
     param($sources)
     $owners = @{}
@@ -1207,6 +1288,8 @@ public static class L2WizardFakePython {
   Check "no function name in two of the $($loadedTogether.Count) files the wizard loads together$(if ($fnClashes) { ': ' + ($fnClashes -join '; ') })" ($fnClashes.Count -eq 0)
   $togetherSources['26_python_find.ps1'] = $togetherSources['26_python_find.ps1'] + "`r`nfunction Read-L2Text {`r`n  param(`$file)`r`n  return ''`r`n}`r`n"
   Check 'spoil caught: a copy of 26_python_find.ps1 with its own Read-L2Text' (@(@(Get-FunctionClashes $togetherSources) | Where-Object { $_ -like 'Read-L2Text (*' }).Count -gt 0)
+  $togetherSources['00_wizard_voice.ps1'] = $togetherSources['00_wizard_voice.ps1'] + "`r`nfunction Get-L2NewerLog {`r`n  param(`$FirstName, `$SecondName)`r`n  return `$FirstName`r`n}`r`n"
+  Check 'spoil caught (10.12): a copy of 00_wizard_voice.ps1 with its own Get-L2NewerLog' (@(@(Get-FunctionClashes $togetherSources) | Where-Object { $_ -like 'Get-L2NewerLog (*' }).Count -gt 0)
 
   "== step 8: the branch in the list, the titles, the button of the current branch (03.12, the owner's quiz; made-up states)"
   $UpdateBranches = @('main', 'stage', 'dev')
@@ -1641,8 +1724,358 @@ public static class L2WizardFakePython {
   }
   Check "the real pattern on the same logs: the copy with a space - the hint; the title of a return - none ($($titleHints -join ', '))" (($titleHints[0] -eq $true) -and ($titleHints[1] -eq $false))
 
+  "== 10.12 (owner's quiz, ADR-0041): step 9 'Voice and companions' (setup\00_wizard_voice.ps1)"
+  # Test-L2DbPort of setup\19_find_mariadb.ps1 (the probe of the page) - its own text only: the whole file sets $ErrorActionPreference.
+  . ([scriptblock]::Create((Get-FunctionAst (Join-Path $Setup '19_find_mariadb.ps1') 'Test-L2DbPort').Extent.Text))
+  $voiceRoot = Join-Path $Work 'voiceproj'
+  New-Item -ItemType Directory -Force -Path $voiceRoot | Out-Null
+  $engineRels = @('voice/whisper/Release/whisper-server.exe', 'voice/whisper/ggml-small.bin', 'voice/piper/piper.exe', 'voice/voices/ru_RU-irina-medium.onnx',
+    'voice/voices/ru_RU-irina-medium.onnx.json', 'voice/voices/ru_RU-ruslan-medium.onnx', 'voice/voices/ru_RU-ruslan-medium.onnx.json')
+  $batText = [IO.File]::ReadAllText((Join-Path $Root 'start_voice.bat'))
+  $batFiles = @([regex]::Matches($batText, '"(voice\\[^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notmatch '\\helper$' })
+  Check "the 7 engine files of the harness are the ones start_voice.bat checks ($($batFiles.Count))" ((($batFiles | Sort-Object) -join '|') -ceq ((@($engineRels | ForEach-Object { $_.Replace('/', '\') }) | Sort-Object) -join '|'))
+  $seenNone = Get-L2VoiceState $voiceRoot $false
+  Check 'no voice\: none, 7 missing, no .part, nothing to remove, the helper not running, MapPort 8787 (no life.ini), the page not answering' (($seenNone.Engines -eq 'none') -and (@($seenNone.Missing).Count -eq 7) -and (-not $seenNone.Part) -and (-not $seenNone.Any) -and (-not $seenNone.HelperRunning) -and ($seenNone.MapPort -eq 8787) -and ($seenNone.PageUrl -ceq 'http://127.0.0.1:8787/ai.html') -and (-not $seenNone.PageAnswers) -and (-not $seenNone.Guide) -and (-not $seenNone.StartVoice))
+  Write-TestFile $voiceRoot 'voice/voice.ini' "Key = MButton`r`n"
+  $seenIni = Get-L2VoiceState $voiceRoot $false
+  Check 'only voice\voice.ini (the player''s settings, kept by the undo): none, nothing to remove' (($seenIni.Engines -eq 'none') -and (-not $seenIni.Any))
+  foreach ($rel in $engineRels[0..2]) { Write-TestFile $voiceRoot $rel 'x' }
+  $seenThree = Get-L2VoiceState $voiceRoot $false
+  Check "3 of 7 engine files: partial, missing $(@($seenThree.Missing).Count) (the paths of start_voice.bat), something to remove, no .part" (($seenThree.Engines -eq 'partial') -and (@($seenThree.Missing).Count -eq 4) -and ((@($seenThree.Missing) -join '|') -ceq ((@($engineRels[3..6] | ForEach-Object { $_.Replace('/', '\') })) -join '|')) -and $seenThree.Any -and (-not $seenThree.Part))
+  Write-TestFile $voiceRoot 'voice/voices/ru_RU-irina-medium.onnx.part' 'x'
+  $seenPart = Get-L2VoiceState $voiceRoot $false
+  Check 'a stopped download (*.part deep under voice\): Part, partial' ($seenPart.Part -and ($seenPart.Engines -eq 'partial'))
+  $partRoot = Join-Path $Work 'voicepart'
+  Write-TestFile $partRoot 'voice/whisper/ggml-small.bin.part' 'x'
+  $seenOnlyPart = Get-L2VoiceState $partRoot $false
+  Check 'only a .part, no engine file: Part, partial (not none), 7 missing' ($seenOnlyPart.Part -and ($seenOnlyPart.Engines -eq 'partial') -and (@($seenOnlyPart.Missing).Count -eq 7))
+  Remove-Item -LiteralPath (Join-Path $voiceRoot 'voice\voices\ru_RU-irina-medium.onnx.part')
+  foreach ($rel in $engineRels[3..6]) { Write-TestFile $voiceRoot $rel 'x' }
+  Write-TestFile $voiceRoot 'docs/companion_guide.pdf' '%PDF'
+  Write-TestFile $voiceRoot 'start_voice.bat' '@echo off'
+  $seenOk = Get-L2VoiceState $voiceRoot $false
+  Check 'all 7 engine files: ok, none missing, no .part; the guide and start_voice.bat seen' (($seenOk.Engines -eq 'ok') -and (@($seenOk.Missing).Count -eq 0) -and (-not $seenOk.Part) -and $seenOk.Any -and $seenOk.Guide -and $seenOk.StartVoice)
+  # The lock of the helper (src\voice\VoiceDiag.java: FileChannel open for writing, shared): a real handle open - running; closed - not.
+  New-Item -ItemType Directory -Force -Path (Join-Path $voiceRoot 'voice\tmp') | Out-Null
+  $helperHold = New-Object IO.FileStream((Join-Path $voiceRoot 'voice\tmp\helper.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
+  try { $seenHelper = Get-L2VoiceState $voiceRoot $false } finally { $helperHold.Dispose() }
+  $seenFree = Get-L2VoiceState $voiceRoot $false
+  Check 'voice\tmp\helper.lock held open by the helper: HelperRunning; the handle closed (the file stays): not' ($seenHelper.HelperRunning -and (-not $seenFree.HelperRunning) -and (Test-Path -LiteralPath (Join-Path $voiceRoot 'voice\tmp\helper.lock')))
+  # A process named piper (a stand-in console program that waits while its flag file is there, 60 s at most) - EngineBusy by the name only.
+  $busyBefore = [bool](Get-Process -Name 'whisper-server', 'piper' -ErrorAction SilentlyContinue | Select-Object -First 1)
+  $sleeperDir = Join-Path $Work 'sleeper'
+  New-Item -ItemType Directory -Force -Path $sleeperDir | Out-Null
+  $sleeperExe = Join-Path $sleeperDir 'piper.exe'
+  $sleeperFlag = Join-Path $sleeperDir 'run.flag'
+  [IO.File]::WriteAllText($sleeperFlag, 'run')
+  Add-Type -TypeDefinition 'public static class L2VoiceSleeper { public static void Main(string[] args) { for (int i = 0; (i < 600) && System.IO.File.Exists(args[0]); i++) { System.Threading.Thread.Sleep(100); } } }' -OutputAssembly $sleeperExe -OutputType ConsoleApplication
+  $sleeperInfo = New-Object Diagnostics.ProcessStartInfo($sleeperExe, "`"$sleeperFlag`"")
+  $sleeperInfo.UseShellExecute = $false
+  $sleeperInfo.CreateNoWindow = $true
+  $sleeper = [Diagnostics.Process]::Start($sleeperInfo)
+  try {
+    $seenBusy = Get-L2VoiceState $voiceRoot $false
+  } finally { Remove-Item -LiteralPath $sleeperFlag; [void]$sleeper.WaitForExit(10000); $sleeper.Dispose() }
+  $seenIdle = Get-L2VoiceState $voiceRoot $false
+  Check "a process named piper running: EngineBusy; ended: as before it ($busyBefore)" ($seenBusy.EngineBusy -and ($seenIdle.EngineBusy -eq $busyBefore))
+  # MapPort of server\game\data\aibots\life.ini - the rules of the server (src\aibots\AiLife.java: lines trimmed, "#", no "=" or "="
+  # first skipped, the key any case, the last line counts, (int) of a double, 0..65535, 8787 when no number).
+  $lifeRel = 'server/game/data/aibots/life.ini'
+  $portCases = [ordered]@{
+    'MapPort = 9000' = @("ChatLaneJobs = true`r`nMapPort = 9000`r`nPanelWidth = 950`r`n", 9000)
+    'mapport = 9000 (any case)' = @("mapport = 9000`r`n", 9000)
+    'MAPPORT=9003 (any case, no spaces)' = @("MAPPORT=9003`r`n", 9003)
+    'MapPort = 0 (off)' = @("MapPort = 0`r`n", 0)
+    '  MapPort  =  9001   (spaces and tabs around, LF)' = @("  MapPort `t=  9001 `t `n", 9001)
+    'MapPort = abc' = @("MapPort = abc`r`n", 8787)
+    'MapPort = (empty)' = @("MapPort =`r`n", 8787)
+    'the last line no number after a good one - 8787' = @("MapPort = 9000`r`nMapPort = abc`r`n", 8787)
+    'MapPort = 70000 - 65535' = @("MapPort = 70000`r`n", 65535)
+    'MapPort = 99999999999 - 65535' = @("MapPort = 99999999999`r`n", 65535)
+    'MapPort = -1 - 0' = @("MapPort = -1`r`n", 0)
+    'MapPort = 9000.7 - 9000 (cut, not rounded)' = @("MapPort = 9000.7`r`n", 9000)
+    'MapPort = 9000,5 - 9000 (a comma is a point)' = @("MapPort = 9000,5`r`n", 9000)
+    'MapPort = 9.0005e3 - 9000' = @("MapPort = 9.0005e3`r`n", 9000)
+    'MapPort = NaN - 8787 (ours)' = @("MapPort = NaN`r`n", 8787)
+    '# MapPort = 1 (a comment) after a good line' = @("MapPort = 9004`r`n# MapPort = 1`r`n", 9004)
+    'MapPort 9000 (no "=") - not a MapPort line' = @("MapPort = 9005`r`nMapPort 9000`r`n", 9005)
+    '=9000 ("=" first) - not a line' = @("MapPort = 9006`r`n=9000`r`n", 9006)
+    'MapPortX = 9000 (another key)' = @("MapPortX = 9000`r`n", 8787)
+    'no MapPort line, a comment' = @("# MapPort = 1`r`nPanelWidth = 950`r`n", 8787)
+    'two lines - the last counts (as the server)' = @("MapPort = 9000`r`nMapPort = 9002`r`n", 9002)
+    'a lone CR between lines (Java splits there too)' = @("MapPort = 9000`rMapPort = 9007`r`n", 9007)
+  }
+  $portBad = @()
+  foreach ($caseName in $portCases.Keys) {
+    Write-TestFile $voiceRoot $lifeRel $portCases[$caseName][0]
+    $seenPort = Get-L2VoiceState $voiceRoot $false
+    if (($seenPort.MapPort -ne $portCases[$caseName][1]) -or ($seenPort.PageUrl -cne "http://127.0.0.1:$($portCases[$caseName][1])/ai.html")) { $portBad += "$caseName -> $($seenPort.MapPort)" }
+  }
+  $noFileRoot = Join-Path $Work 'voice_nolife'
+  New-Item -ItemType Directory -Force -Path $noFileRoot | Out-Null
+  $noFilePort = (Get-L2VoiceState $noFileRoot $false).MapPort
+  Check "MapPort of life.ini as the server reads it, $($portCases.Count) cases (any case, spaces, 0, no number, the last line, limits, cut, comma, comment, no '=', '=' first, CR) and no file - 8787$(if ($portBad) { ': ' + ($portBad -join '; ') })" (($portBad.Count -eq 0) -and ($noFilePort -eq 8787))
+  $voiceStateBody = (Get-FunctionAst $VoiceUi 'Get-L2VoiceState').Body.Extent.Text
+  $portLimit = '[math]::Max([double]0, [math]::Min([double]65535, [math]::Truncate($portReal)))'
+  $portKey = "-ieq 'mapport'"
+  Check 'spoil: the port limit and the case-blind key of Get-L2VoiceState are there' ($voiceStateBody.Contains($portLimit) -and $voiceStateBody.Contains($portKey))
+  Set-Item function:Get-SpoiledVoiceState (New-SpoiledBlock $voiceStateBody $portLimit '[math]::Truncate($portReal)')
+  Write-TestFile $voiceRoot $lifeRel "MapPort = 70000`r`n"
+  $spoiledLimit = (Get-SpoiledVoiceState $voiceRoot $false).MapPort
+  Set-Item function:Get-SpoiledVoiceState (New-SpoiledBlock $voiceStateBody $portKey "-ceq 'MapPort'")
+  Write-TestFile $voiceRoot $lifeRel "mapport = 9000`r`n"
+  $spoiledCase = (Get-SpoiledVoiceState $voiceRoot $false).MapPort
+  Check "spoil caught: without the limit MapPort = 70000 is taken ($spoiledLimit); a key of this case only misses mapport = 9000 ($spoiledCase)" (($spoiledLimit -eq 70000) -and ($spoiledCase -eq 8787))
+  # The page: probed only while the server runs - a real TcpListener on a free port of 127.0.0.1.
+  $pageListener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
+  $pageListener.Start()
+  try {
+    $pagePort = $pageListener.LocalEndpoint.Port
+    Write-TestFile $voiceRoot $lifeRel "MapPort = $pagePort`r`n"
+    $pageNoServer = Get-L2VoiceState $voiceRoot $false
+    $pageServer = Get-L2VoiceState $voiceRoot $true
+    Set-Item function:Get-SpoiledVoiceState (New-SpoiledBlock $voiceStateBody 'if ([bool]$ServerRunning -and ($seen.MapPort -gt 0)) {' 'if ($seen.MapPort -gt 0) {')
+    $pageSpoiled = Get-SpoiledVoiceState $voiceRoot $false
+  } finally { $pageListener.Stop() }
+  $pageGone = Get-L2VoiceState $voiceRoot $true
+  Write-TestFile $voiceRoot $lifeRel "MapPort = 0`r`n"
+  $pageOff = Get-L2VoiceState $voiceRoot $true
+  Check "the page on port ${pagePort}: the server runs and the port answers - PageAnswers, its address; no server - not (not probed); the port closed - not; MapPort 0 - not" ((-not $pageNoServer.PageAnswers) -and $pageServer.PageAnswers -and ($pageServer.PageUrl -ceq "http://127.0.0.1:$pagePort/ai.html") -and (-not $pageGone.PageAnswers) -and (-not $pageOff.PageAnswers))
+  Check 'spoil: the server guard of the page is there; spoil caught: without it the page answers with no server' ($voiceStateBody.Contains('if ([bool]$ServerRunning -and ($seen.MapPort -gt 0)) {') -and $pageSpoiled.PageAnswers)
+  # The undo keeps voice.ini: Any looks past it; spoiled - voice.ini alone is something to remove.
+  $iniRoot = Join-Path $Work 'voiceini'
+  Write-TestFile $iniRoot 'voice/voice.ini' "Key = MButton`r`n"
+  $anyFilter = "Where-Object { `$_.Name -ne 'voice.ini' }"
+  Check 'spoil: the voice.ini filter of Get-L2VoiceState is there' $voiceStateBody.Contains($anyFilter)
+  Set-Item function:Get-SpoiledVoiceState (New-SpoiledBlock $voiceStateBody $anyFilter 'Where-Object { $_ }')
+  Check 'spoil caught: without the filter voice.ini alone is something to remove' ((Get-SpoiledVoiceState $iniRoot $false).Any -and (-not (Get-L2VoiceState $iniRoot $false).Any))
+  $partOr = ' -or $seen.Part)'
+  Check 'spoil: the .part case of Engines is there' $voiceStateBody.Contains($partOr)
+  Set-Item function:Get-SpoiledVoiceState (New-SpoiledBlock $voiceStateBody $partOr ')')
+  Check 'spoil caught: without it only a .part is none' ((Get-SpoiledVoiceState $partRoot $false).Engines -eq 'none')
+  $threw = $false
+  try { $seenNull = Get-L2VoiceState $null $true; $seenMissing = Get-L2VoiceState (Join-Path $Work 'no_such_project') $true } catch { $threw = $true }
+  Check 'Get-L2VoiceState never throws: no root, a root that is not there - none, 8787, the page not answering' ((-not $threw) -and ($seenNull.Engines -eq 'none') -and ($seenMissing.Engines -eq 'none') -and ($seenMissing.MapPort -eq 8787) -and (-not $seenMissing.PageAnswers))
+
+  # Get-L2VoiceStep on made-up states (T answers with the key and its arguments): every combination of Engines x Part x HelperRunning x
+  # EngineBusy x Jdk x PageAnswers x MapPort 0 x Guide x Any (the page answering with MapPort 0 cannot be) - the rules of the quiz.
+  function New-VoiceTestState {
+    param([hashtable]$extra)
+    $made = @{ Missing = @(); Engines = 'ok'; Part = $false; Any = $true; HelperRunning = $false; EngineBusy = $false; Guide = $true; StartVoice = $true; MapPort = 8787; PageUrl = 'http://127.0.0.1:8787/ai.html'; PageAnswers = $false }
+    foreach ($key in $extra.Keys) { $made[$key] = $extra[$key] }
+    return $made
+  }
+  function Get-VoiceProblems {
+    param($stepFn)
+    $found = @(); $cases = 0
+    $installBat = Join-Path $Setup '25_voice.bat'
+    foreach ($engines in 'ok', 'partial', 'none') {
+      for ($mask = 0; $mask -lt 256; $mask++) {
+        $bit = foreach ($bitAt in 0..7) { [bool]($mask -band (1 -shl $bitAt)) }
+        $part = $bit[0]; $helper = $bit[1]; $busy = $bit[2]; $jdk = $bit[3]; $page = $bit[4]; $portOff = $bit[5]; $guide = $bit[6]; $any = $bit[7]
+        if ($page -and $portOff) { continue }
+        $cases++
+        $port = if ($portOff) { 0 } else { 9000 }
+        $url = "http://127.0.0.1:$port/ai.html"
+        $missingSet = switch ($engines) { 'ok' { @() } 'partial' { @('a', 'b', 'c') } default { @('a', 'b', 'c', 'd', 'e', 'f', 'g') } }
+        $voice = New-VoiceTestState @{ Engines = $engines; Missing = $missingSet; Part = $part; HelperRunning = $helper; EngineBusy = $busy; PageAnswers = $page; MapPort = $port; PageUrl = $url; Guide = $guide; Any = $any }
+        $step = & $stepFn @{ Jdk = $jdk; Voice = $voice }
+        $wantStatus = if ($engines -eq 'ok') { 'done' } else { 'ready' }
+        $wantLines = @('voice_intro')
+        $wantLines += $(if ($engines -eq 'ok') { 'voice_engines_ok' } elseif ($part) { 'voice_engines_part' } elseif ($engines -eq 'partial') { 'voice_engines_partial|3' } else { 'voice_engines_none' })
+        if (-not $jdk) { $wantLines += 'voice_need_jdk' }
+        $wantLines += $(if ($helper) { 'voice_helper_on' } else { 'voice_helper_off' })
+        $wantLines += 'voice_admin'
+        if ($busy -and (-not $helper)) { $wantLines += 'voice_engines_busy' }
+        $wantLines += $(if ($page) { "voice_page_on|$url" } elseif ($portOff) { 'voice_page_off' } else { "voice_page_wait|$url" })
+        if (-not $guide) { $wantLines += 'voice_no_guide' }
+        $wantActs = @()
+        if ($engines -ne 'ok') {
+          if ($part) { $wantActs += "a_voice_resume|run|$installBat|" } else { $wantActs += "a_voice_install|confirm|$installBat|q_voice_install" }
+        }
+        elseif ($jdk -and (-not $helper)) { $wantActs += "a_voice_start|run|$(Join-Path $Root 'start_voice.bat')|" }
+        if ($page) { $wantActs += "a_voice_page|open|$url|" }
+        if ($guide) { $wantActs += "a_voice_guide|open|$(Join-Path $Root 'docs\companion_guide.pdf')|" }
+        if ($any -and (-not $helper) -and (-not $busy)) { $wantActs += "a_voice_undo|confirm|$(Join-Path $Setup '25_voice_undo.bat')|q_voice_undo" }
+        $gotActs = @($step.Actions | ForEach-Object { "$($_.Label)|$($_.Kind)|$($_.File)|$($_.Question)" })
+        $label = "$engines part=$part helper=$helper busy=$busy jdk=$jdk page=$page port0=$portOff guide=$guide any=$any"
+        if (($step.Id -ne 'voice') -or ($step.Title -ne 's_voice') -or ($step.Status -ne $wantStatus)) { $found += "$label : id / title / status $($step.Id) / $($step.Status)" }
+        if ((@($step.Lines) -join '~') -cne ($wantLines -join '~')) { $found += "$label : lines $(@($step.Lines) -join ', ')" }
+        if (($gotActs -join '~') -cne ($wantActs -join '~')) { $found += "$label : buttons $($gotActs -join ', ')" }
+        if ($step.Log -notin '25_voice.log', '25_voice_undo.log') { $found += "$label : log $($step.Log)" }
+      }
+    }
+    return @{ Problems = $found; Cases = $cases }
+  }
+  $voiceRun = Get-VoiceProblems 'Get-L2VoiceStep'
+  Check "step 9 on $($voiceRun.Cases) made-up states: status (done only with the engines), lines, buttons and their kinds by the rules of the quiz$(if ($voiceRun.Problems) { ': ' + (@($voiceRun.Problems | Select-Object -First 3) -join '; ') })" (($voiceRun.Cases -eq 576) -and ($voiceRun.Problems.Count -eq 0))
+  $freshPc = Get-L2VoiceStep @{ Jdk = $true; Voice = (New-VoiceTestState @{ Engines = 'none'; Missing = @(1..7); Any = $false; Guide = $true }) }
+  $installAct = @($freshPc.Actions)[0]
+  Check 'a fresh PC: ready, the first button installs with the question q_voice_install (confirm), the guide opens, no undo' (($freshPc.Status -eq 'ready') -and ($installAct.Label -eq 'a_voice_install') -and ($installAct.Kind -eq 'confirm') -and ($installAct.Question -eq 'q_voice_install') -and ("$($installAct.File)" -like '*\setup\25_voice.bat') -and ((@($freshPc.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_voice_install,a_voice_guide'))
+  $runningPc = Get-L2VoiceStep @{ Jdk = $true; Voice = (New-VoiceTestState @{ HelperRunning = $true; PageAnswers = $true }) }
+  Check 'the helper running with the page up: done, no start and no undo, the page and the guide open' (($runningPc.Status -eq 'done') -and ((@($runningPc.Actions | ForEach-Object { "$($_.Label)/$($_.Kind)" }) -join ',') -eq 'a_voice_page/open,a_voice_guide/open'))
+  $voiceStepBody = (Get-FunctionAst $VoiceUi 'Get-L2VoiceStep').Body.Extent.Text
+  $voiceSpoils = [ordered]@{
+    'the undo while the helper runs' = @('if ($voice.Any -and (-not $voice.HelperRunning) -and (-not $voice.EngineBusy)) {', 'if ($voice.Any -and (-not $voice.EngineBusy)) {')
+    'the install without its question' = @("(New-L2Action (T 'a_voice_install') `$installBat '' 'confirm' (T 'q_voice_install'))", "(New-L2Action (T 'a_voice_install') `$installBat '' 'run')")
+    'the start without JDK' = @('elseif ($st.Jdk -and $voice.StartVoice', 'elseif ($voice.StartVoice')
+    'the page button without an answer' = @("if (`$voice.PageAnswers) { `$acts += (New-L2Action (T 'a_voice_page')", "if (`$voice.MapPort -gt 0) { `$acts += (New-L2Action (T 'a_voice_page')")
+    'the page opened as a step (run)' = @("`$voice.PageUrl '' 'open')", "`$voice.PageUrl '' 'run')")
+  }
+  foreach ($spoilName in $voiceSpoils.Keys) {
+    $spoil = $voiceSpoils[$spoilName]
+    $present = $voiceStepBody.Contains($spoil[0])
+    Set-Item function:Get-SpoiledVoiceStep (New-SpoiledBlock $voiceStepBody $spoil[0] $spoil[1])
+    $spoiledRun = Get-VoiceProblems 'Get-SpoiledVoiceStep'
+    Check "spoil caught ($spoilName): the line is there, $($spoiledRun.Problems.Count) of $($spoiledRun.Cases) states differ" ($present -and ($spoiledRun.Problems.Count -gt 0))
+  }
+  # The log of step 9: the newer of 25_voice.log and 25_voice_undo.log of setup\logs.
+  $voiceLogs = @{}
+  $logBase = [DateTime]::UtcNow.AddMinutes(-10)
+  foreach ($logCase in 'none', 'undo only', 'undo newer', 'install newer') {
+    foreach ($logName in '25_voice.log', '25_voice_undo.log') { Remove-Item -LiteralPath (Join-Path $Logs $logName) -ErrorAction SilentlyContinue }
+    if ($logCase -ne 'none') { [IO.File]::WriteAllText((Join-Path $Logs '25_voice_undo.log'), "SETUP 25 UNDO FINISHED`r`n", $Utf8); [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs '25_voice_undo.log'), $logBase.AddMinutes(2)) }
+    if ($logCase -in 'undo newer', 'install newer') { [IO.File]::WriteAllText((Join-Path $Logs '25_voice.log'), "SETUP 25 FINISHED`r`n", $Utf8); [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs '25_voice.log'), $(if ($logCase -eq 'install newer') { $logBase.AddMinutes(4) } else { $logBase })) }
+    $voiceLogs[$logCase] = (Get-L2VoiceStep @{ Jdk = $true; Voice = (New-VoiceTestState @{}) }).Log
+  }
+  Check "the log of step 9: no log - 25_voice.log; the undo only or newer - 25_voice_undo.log; the install newer - 25_voice.log ($(@('none', 'undo only', 'undo newer', 'install newer' | ForEach-Object { $voiceLogs[$_] }) -join ', '))" (($voiceLogs['none'] -eq '25_voice.log') -and ($voiceLogs['undo only'] -eq '25_voice_undo.log') -and ($voiceLogs['undo newer'] -eq '25_voice_undo.log') -and ($voiceLogs['install newer'] -eq '25_voice.log'))
+
+  # Step 9 in Get-L2Steps: the last, right after step 8; a stale window - no button, wizard_stale first, as every step.
+  $voicePc = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+  $voicePc.Git = $true
+  $voicePc.Jdk = $true
+  $voicePc.Upd = @{ Zip = $false; Broken = ''; Sha = $v2; Branch = 'main'; Heads = $heads; Latest = $true; Newer = $false; Count = 0; NoUpdater = @() }
+  $voicePc.Voice = New-VoiceTestState @{ PageAnswers = $true }
+  $voiceSteps = @(Get-L2Steps $voicePc)
+  $voiceIds = @($voiceSteps | ForEach-Object { $_.Id })
+  Check "Get-L2Steps: 9 steps, voice the last right after update ($($voiceIds -join ', ')); with its buttons" (($voiceSteps.Count -eq 9) -and ($voiceIds[8] -eq 'voice') -and ($voiceIds[7] -eq 'update') -and ($voiceSteps[8].Actions.Count -eq 4))
+  $voicePc.WizardStale = $true
+  $staleVoice = @(Get-L2Steps $voicePc)[8]
+  Check 'a stale window: step 9 without buttons, wizard_stale first, its lines after it' (($staleVoice.Id -eq 'voice') -and ($staleVoice.Actions.Count -eq 0) -and (@($staleVoice.Lines)[0] -eq $staleWant) -and (((@($staleVoice.Lines) | Select-Object -Skip 1) -join '~') -ceq (@($voiceSteps[8].Lines) -join '~')))
+  $voiceAdd = '$steps += (Get-L2VoiceStep $st)'
+  $stepsReturn = 'return $steps'
+  Check 'spoil: the line that adds step 9 and the return of Get-L2Steps are there' ($stepsBodyText.Contains($voiceAdd) -and $stepsBodyText.Contains($stepsReturn))
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsBodyText.Replace($voiceAdd, '') $stepsReturn "$voiceAdd; $stepsReturn")
+  Check 'spoil caught: step 9 added after the stale view keeps its buttons' (@(Get-SpoiledSteps $voicePc)[8].Actions.Count -gt 0)
+  Check 'Get-L2State asks Get-L2VoiceState after ServerRunning (the page is probed only while the server runs)' ($stepsSource -match "(?m)^  \`$st\.ServerRunning = [^\r\n]+\r?\n  \`$st\.Voice = Get-L2VoiceState \`$Root \`$st\.ServerRunning\r?$")
+
+  # Kind open never waits: not while step 23 / 09 holds its lock, not while a step of setup\ runs from the window.
+  $openLogs = Join-Path $Work 'openlogs'
+  New-Item -ItemType Directory -Force -Path $openLogs | Out-Null
+  $pageAct = @{ Label = 'a_voice_page'; File = 'http://127.0.0.1:8787/ai.html'; Kind = 'open' }
+  $guideAct = @{ Label = 'a_voice_guide'; File = (Join-Path $Root 'docs\companion_guide.pdf'); Kind = 'open' }
+  $voiceRunAct = @{ Label = 'a_voice_install'; File = (Join-Path $Setup '25_voice.bat'); Kind = 'confirm' }
+  $hold23 = Enter-L2StepLock (Join-Path $openLogs '23_update.lock') 'x'
+  $hold09 = Enter-L2StepLock (Join-Path $openLogs '09_build_bots.lock') ''
+  try {
+    $openHeld = @(Get-L2HeldLocks $openLogs)
+    $openWaits = @((Test-L2ClickBlocked $pageAct $null $false $Setup $openHeld), (Test-L2ClickBlocked $guideAct $null $false $Setup $openHeld), (Test-L2ClickBlocked $pageAct $voiceRunAct $true $Setup $openHeld))
+    $runWaits = Test-L2ClickBlocked $voiceRunAct $null $false $Setup $openHeld
+    $clickBody = (Get-FunctionAst $Wizard 'Test-L2ClickBlocked').Body.Extent.Text
+    $openLine = "if (`$ClickAct.Kind -in 'folder', 'open') { return `$false }"
+    Set-Item function:Test-SpoiledClick (New-SpoiledBlock $clickBody $openLine "if (`$ClickAct.Kind -eq 'folder') { return `$false }")
+    $spoiledWaits = Test-SpoiledClick $pageAct $null $false $Setup $openHeld
+  } finally { $hold23.Dispose(); $hold09.Dispose() }
+  $freeWaits = Test-L2ClickBlocked $pageAct $voiceRunAct $true $Setup @()
+  Check "kind open does not wait: the locks of 23 and 09 held ($($openHeld -join ', ')), a step of setup\ running; the install button waits under the locks" ((@($openWaits | Where-Object { $_ }).Count -eq 0) -and (-not $freeWaits) -and $runWaits -and ($openHeld.Count -eq 2))
+  Check 'spoil: the open line of Test-L2ClickBlocked is there; spoil caught: without it the page waits for step 23' ($clickBody.Contains($openLine) -and $spoiledWaits)
+  # Start-L2Action: kind open goes to Start-L2OpenAction first - no question, no Test-Path of a step file, no Start-Process of its own.
+  $startTree = [System.Management.Automation.Language.Parser]::ParseInput($wizardSource, [ref]$null, [ref]$null)
+  $startFnAst = @($startTree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Start-L2Action') }, $true))[0]
+  $firstStatement = @($startFnAst.Body.EndBlock.Statements)[0]
+  $openFirst = "if (`$act.Kind -eq 'open') { if (-not (Start-L2OpenAction `$act)) { `$lblStatus.Text = (T 'open_failed' `$act.Label) }; return `$null }"
+  Check 'Start-L2Action: its first statement sends kind open to Start-L2OpenAction, writes open_failed when it started nothing and returns $null (no process to wait for)' ($firstStatement.Extent.Text -ceq $openFirst)
+  # The same statement run: a stand-in Start-L2OpenAction ($true / $false), T and the status line; no window, no step file.
+  Set-Item function:Start-TestAction $startFnAst.Body.GetScriptBlock()
+  $openStatus = foreach ($openWorks in $true, $false) {
+    & {
+      function Start-L2OpenAction { param($act) return $openWorks }
+      function T { param($key) return "$key|$($args -join '|')" }
+      $lblStatus = [pscustomobject]@{ Text = 'before' }
+      $openBack = Start-TestAction @{ Kind = 'open'; Label = 'Companion guide'; File = 'x.pdf' }
+      "$($null -eq $openBack):$($lblStatus.Text)"
+    }
+  }
+  Check "Start-L2Action, kind open: started - the status line as it was; not started - open_failed with the label; `$null both times ($($openStatus -join ', '))" ((@($openStatus)[0] -ceq 'True:before') -and (@($openStatus)[1] -ceq 'True:open_failed|Companion guide'))
+  Set-Item function:Start-SpoiledAction (New-SpoiledBlock $startFnAst.Body.Extent.Text $openFirst "if (`$act.Kind -eq 'open') { [void](Start-L2OpenAction `$act); return `$null }")
+  $spoiledStatus = & {
+    function Start-L2OpenAction { param($act) return $false }
+    function T { param($key) return "$key|$($args -join '|')" }
+    $lblStatus = [pscustomobject]@{ Text = 'before' }
+    [void](Start-SpoiledAction @{ Kind = 'open'; Label = 'Companion guide'; File = 'x.pdf' })
+    $lblStatus.Text
+  }
+  Check "spoil caught: the old open line leaves the status line silent ($spoiledStatus)" ($spoiledStatus -ceq 'before')
+  $failTexts = ConvertFrom-Json ([IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8))
+  Check 'open_failed: in ru and en, each with {0} (the label of the button) and no other place' ((@('ru', 'en') | Where-Object { $phrase = "$($failTexts.$_.open_failed)"; $phrase.Contains('{0}') -and (-not $phrase.Contains('{1}')) }).Count -eq 2)
+
+  # Start-L2OpenAction with a stand-in Start-Process (no browser, no PDF program): only a local address or a file that is there.
+  $script:OpenStarted = @()
+  $script:OpenFail = $false
+  function Start-Process { param([string]$FilePath, $ErrorAction) if ($script:OpenFail) { throw 'no program for it' }; $script:OpenStarted += $FilePath }
+  $openFile = Join-Path $Work 'open\guide.pdf'
+  foreach ($openRel in 'guide.pdf', 'GUIDE2.PDF', 'page.Html', 'run.bat', 'tool.exe', 'step.ps1', 'step.cmd', 'noext', 'guide.pdf.bat', 'notes.txt') { Write-TestFile $Work "open/$openRel" '%PDF' }
+  New-Item -ItemType Directory -Force -Path (Join-Path $Work 'open\folder.pdf') | Out-Null
+  $openCases = [ordered]@{
+    'http://127.0.0.1:8787/ai.html' = $true
+    'http://127.0.0.1:9000/' = $true
+    $openFile = $true
+    (Join-Path $Work 'open\GUIDE2.PDF') = $true
+    (Join-Path $Work 'open\page.Html') = $true
+    (Join-Path $Work 'open\run.bat') = $false
+    (Join-Path $Work 'open\tool.exe') = $false
+    (Join-Path $Work 'open\step.ps1') = $false
+    (Join-Path $Work 'open\step.cmd') = $false
+    (Join-Path $Work 'open\noext') = $false
+    (Join-Path $Work 'open\guide.pdf.bat') = $false
+    (Join-Path $Work 'open\notes.txt') = $false
+    'http://example.com/ai.html' = $false
+    'https://127.0.0.1:8787/ai.html' = $false
+    'http://127.0.0.1:8787/ai.html?key=1' = $false
+    'http://127.0.0.1.example.com:8787/ai.html' = $false
+    "http://127.0.0.1:8787/ai.html`n" = $false
+    (Join-Path $Work 'open\no_such.pdf') = $false
+    (Join-Path $Work 'open') = $false
+    (Join-Path $Work 'open\folder.pdf') = $false
+    '' = $false
+  }
+  $openBad = @()
+  foreach ($openTarget in $openCases.Keys) {
+    $script:OpenStarted = @()
+    $openAnswer = Start-L2OpenAction @{ File = $openTarget; Kind = 'open' }
+    $wantStart = $openCases[$openTarget]
+    if (($openAnswer -ne $wantStart) -or ($script:OpenStarted.Count -ne $(if ($wantStart) { 1 } else { 0 })) -or ($wantStart -and ($script:OpenStarted[0] -cne $openTarget))) { $openBad += "'$($openTarget.Trim())' -> $openAnswer" }
+  }
+  $script:OpenFail = $true
+  $failedOpen = Start-L2OpenAction @{ File = 'http://127.0.0.1:8787/ai.html'; Kind = 'open' }
+  $script:OpenFail = $false
+  Check "Start-L2OpenAction: a local address and a .pdf / .html file that is there (any case) start, $(@($openCases.Values | Where-Object { -not $_ }).Count) others (another host, https, a query, a newline, .bat, .exe, .ps1, .cmd, no extension, .pdf.bat, .txt, no file, a folder, a folder named .pdf, nothing) do not; Windows failing - `$false$(if ($openBad) { ': ' + ($openBad -join '; ') })" (($openBad.Count -eq 0) -and ($failedOpen -eq $false))
+  $openBody = (Get-FunctionAst $VoiceUi 'Start-L2OpenAction').Body.Extent.Text
+  $openPattern = "'^http://127\.0\.0\.1:\d{1,5}/[A-Za-z0-9._/-]*\z'"
+  $leafTest = 'Test-Path -LiteralPath $target -PathType Leaf'
+  $extTest = "([IO.Path]::GetExtension(`$target) -in '.pdf', '.html') -and "
+  Check 'spoil: the address pattern, the extension test and the file test of Start-L2OpenAction are there' ($openBody.Contains($openPattern) -and $openBody.Contains($leafTest) -and $openBody.Contains($extTest))
+  Set-Item function:Start-SpoiledOpen (New-SpoiledBlock $openBody $openPattern "'^https?://'")
+  $script:OpenStarted = @()
+  $spoiledHost = Start-SpoiledOpen @{ File = 'http://example.com/ai.html'; Kind = 'open' }
+  Set-Item function:Start-SpoiledOpen (New-SpoiledBlock $openBody $leafTest 'Test-Path -LiteralPath $target')
+  $spoiledFolder = Start-SpoiledOpen @{ File = (Join-Path $Work 'open\folder.pdf'); Kind = 'open' }
+  Set-Item function:Start-SpoiledOpen (New-SpoiledBlock $openBody $extTest '')
+  $spoiledBat = Start-SpoiledOpen @{ File = (Join-Path $Work 'open\run.bat'); Kind = 'open' }
+  Remove-Item -LiteralPath function:Start-Process
+  Check 'spoil caught: any http(s) address opens another host; a folder named .pdf passes the test without -PathType Leaf; a .bat starts without the extension test' ($spoiledHost -and $spoiledFolder -and $spoiledBat)
+
+  # The texts of step 9: every key asked for in ru and en (the general check below), {0} where an address / a count goes, the
+  # questions name the size, the undo file (it is there) and voice.ini.
+  $voiceTexts = ConvertFrom-Json ([IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8))
+  $voiceKeys = @('s_voice', 'voice_intro', 'voice_engines_ok', 'voice_engines_none', 'voice_engines_part', 'voice_engines_partial', 'voice_need_jdk', 'voice_helper_on', 'voice_helper_off', 'voice_admin',
+    'voice_engines_busy', 'voice_page_on', 'voice_page_wait', 'voice_page_off', 'voice_no_guide', 'a_voice_install', 'a_voice_resume', 'a_voice_start', 'a_voice_page', 'a_voice_guide', 'a_voice_undo', 'q_voice_install', 'q_voice_undo')
+  $voiceAsked = @($voiceKeys | Where-Object { [IO.File]::ReadAllText($VoiceUi).Contains("'$($_.Substring($(if ($_ -eq 's_voice') { 2 } else { 0 })))'") })
+  $voiceArgs = @(@('ru', 'en') | Where-Object { $set = $voiceTexts.$_; ("$($set.voice_engines_partial)" -match '\{0\}') -and ("$($set.voice_page_on)" -match '\{0\}') -and ("$($set.voice_page_wait)" -match '\{0\}') -and ("$($set.q_voice_install)" -match '640') -and ("$($set.q_voice_install)".Contains('setup\25_voice_undo.bat')) -and ("$($set.q_voice_undo)".Contains('voice\voice.ini')) -and (-not ("$($set.a_voice_install)$($set.a_voice_page)$($set.a_voice_guide)$($set.a_voice_undo)$($set.voice_engines_none)" -match '[{}]')) })
+  Check "the texts of step 9: the $($voiceKeys.Count) keys asked for by 00_wizard_voice.ps1 ($($voiceAsked.Count)), {0} where the address / the count go, the questions name 640 MB, setup\25_voice_undo.bat (there) and voice\voice.ini - ru and en" (($voiceAsked.Count -eq $voiceKeys.Count) -and ($voiceArgs.Count -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '25_voice_undo.bat')) -and (Test-Path -LiteralPath (Join-Path $Setup '25_voice.bat')))
+
   "== names of variables: no two spellings of one name across the files dot-sourced together (section 9)"
-  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_python_find.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
+  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_python_find.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
     Check "$($group -join ' + '): no script-scope name with another case anywhere, no two spellings inside one function$(if ($clashes) { ': ' + ($clashes -join '; ') })" ($clashes.Count -eq 0)
   }
@@ -1718,7 +2151,7 @@ public static class L2WizardFakePython {
   foreach ($old in '20_wizard.bat', '20_wizard.ps1', '20_wizard_text.json') { Check "setup\$old is gone" (-not (Test-Path -LiteralPath (Join-Path $Setup $old))) }
   $callers = @(Get-ChildItem -LiteralPath $Setup -File | Where-Object { $_.Extension -in '.bat', '.ps1', '.json' } | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '20_wizard(\.bat|\.ps1|_text)' } | ForEach-Object { $_.Name })
   Check "no file of setup\ calls the old 20_wizard$(if ($callers) { ': ' + ($callers -join ', ') })" ($callers.Count -eq 0)
-  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '26_python_find.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
+  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '26_python_find.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $Setup $name))
     Check "$name is ASCII only" (-not ($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1))
   }
@@ -1750,12 +2183,12 @@ public static class L2WizardFakePython {
   $smoke = Invoke-Smoke $Wizard
   $smokeLine = (("$($smoke.Out)" -split "`r?`n") | Where-Object { $_ -match '^SMOKE TEST' } | Select-Object -Last 1)
   "        $smokeLine"
-  Check 'the smoke test of the real wizard: SMOKE TEST OK (8 steps, ru + en, the buttons checked, 20 world windows: 5 x 2 sizes x 2 languages - 03.12: + the switch to dev with the warning; 04.12: 32 stale steps = 8 x 2 sizes x 2 languages), exit code 0' (($smoke.Code -eq 0) -and ($smokeLine -match '^SMOKE TEST OK: 8 steps, languages ru \+ en, [1-9]\d* buttons checked at two sizes of the window, 20 world windows \([1-9]\d* parts\), 32 stale steps without buttons$'))
+  Check 'the smoke test of the real wizard: SMOKE TEST OK (9 steps - 10.12: + step 9 voice, ru + en, the buttons checked, 20 world windows: 5 x 2 sizes x 2 languages - 03.12: + the switch to dev with the warning; 04.12: 36 stale steps = 9 x 2 sizes x 2 languages), exit code 0' (($smoke.Code -eq 0) -and ($smokeLine -match '^SMOKE TEST OK: 9 steps, languages ru \+ en, [1-9]\d* buttons checked at two sizes of the window, 20 world windows \([1-9]\d* parts\), 36 stale steps without buttons$'))
   Check 'the smoke test does not ask the main repository: RemoteAt is set before the first Update-L2View' ($wizardText -match "if \(\`$SmokeTest\) \{ \`$script:RemoteAt = Get-Date \}\r?\n  Update-L2View")
   # Spoiled copy: the strip of buttons keeps its old fixed height - the smoke test must name the cut buttons and exit 1.
   $smokeSetup = Join-Path $Work 'smoke\setup'
   New-Item -ItemType Directory -Force -Path $smokeSetup | Out-Null
-  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_python_find.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
+  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_python_find.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
   $rowsLine = '$panel.Height = [math]::Max(42, $wanted.Height)'
   $wizardBody = [IO.File]::ReadAllText($Wizard)
   Check 'spoil: the height line of Set-L2ButtonRows is there' $wizardBody.Contains($rowsLine)
@@ -1792,6 +2225,16 @@ public static class L2WizardFakePython {
       @{ Got = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'bots' })[0].Acts | ForEach-Object { $_.Label }); Want = @((T 'a_bots'), (T 'a_l2db')) }
     }
     Check "the worst set of step 4 ($code): '$($botsLabels.Got -join "' | '")'" ((($botsLabels.Got -join '|') -ceq ($botsLabels.Want -join '|')) -and ($botsLabels.Got.Count -eq 2) -and (-not ($botsLabels.Got -match '^a_')))
+    # 10.12 (owner's quiz): the worst set of step 9 - the longest of install / resume / start (one at a time), the page, the guide, the undo.
+    $voiceLabels = & {
+      New-Item -Path function:local:T -Value $realT | Out-Null
+      $AllText = $texts
+      $script:Lang = $code
+      $longest = @((T 'a_voice_install'), (T 'a_voice_resume'), (T 'a_voice_start')) | Sort-Object { $_.Length } -Descending | Select-Object -First 1
+      $voiceSet = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'voice' })[0].Acts)
+      @{ Got = @($voiceSet | ForEach-Object { $_.Label }); Want = @($longest, (T 'a_voice_page'), (T 'a_voice_guide'), (T 'a_voice_undo')); Open = @($voiceSet | Where-Object { $_.Kind -eq 'open' }).Count }
+    }
+    Check "the worst set of step 9 ($code): '$($voiceLabels.Got -join "' | '")'" ((($voiceLabels.Got -join '|') -ceq ($voiceLabels.Want -join '|')) -and ($voiceLabels.Got.Count -eq 4) -and ($voiceLabels.Open -eq 2) -and (-not ($voiceLabels.Got -match '^a_')))
   }
   # 03.12 (owner's quiz): the warning of a less stable branch with the real texts - its own paragraph right after the first line of every
   # kind of the question (main -> dev), the label of the target in it; the worst window of the smoke test is the switch to dev with it.
