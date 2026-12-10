@@ -293,6 +293,10 @@
   из 157 карт с `WetTexture`). Карты — `Lineage2Ver111` (XOR 0xAC), пакет UE2 после 28 байт заголовка. Лечение — `setup\22_client_fire_dll` (ADR-0007).
 - MariaDB на этом ПК (01.12): 12.3.4 — служба `MariaDB_12.3`, папка `C:\Program Files\MariaDB 12.0`, порт 3307, база игры; 13.1.2 — служба `MariaDB`, порт 3306, чистая.
 - Датапак (07.11f): родные страницы доски `html/CommunityBoard/*.html` — ширина 630; кнопки-иконки 32 × 32 — `value=" "` (`Custom/buffer/main.html`). Самая длинная иконка предмета — 44 знака.
+- Клиент (04.12b, разбор `client\system\engine.dll` 30 704 468 байт, pefile + capstone): `UGameEngine::OnSocialAction(User*, int)` (экспорт → 0x10488e40): 15 →
+  `APawn::SpawnNTransientEffect(20002)`, 16 → 20004, 17 → 20005, 2–14 — анимации, ≥ 20 — ничего. `SpawnNTransientEffect` 20005 (0x104f1af3): оружие пешки 8190 →
+  `LineageEffect.it_zariche_levelup`, 8689 → `LineageEffect.e_u540_levelup`, иначе ничего; `StaticLoadClass(AActor, …, 0x2000)`. Аура держателя — `FNCursedWeaponEffect::Init`
+  (`it_zariche_sword_a/b/c`; `e_u540_aka_a/b/c`, `e_u540_manaf_a/b/c`). В `lineageeffect.u` владельца все эти классы есть (`Lineage2Ver111`, XOR 0xAC после 28 байт).
 
 ## Проверенные API
 Формат: `Класс#метод(параметры) — файл — назначение`. Пути от `java/org/l2jmobius/`. Проверено по коммиту a4c31517.
@@ -620,10 +624,180 @@
   `#getCursedWeaponEquippedId()` :12405; `#doPickupItem(WorldObject)` :4430 — проклятое оружие (:4542) → `addItem(PICKUP …)` → `CursedWeaponsManager#activate` (:3307–3309):
   поднял — держатель; смерть держателя — `drop` (:5136); убийство держателем игрока — `increaseKills` и выход (:5357–5360) — **кармы нет**; смерть с кармой —
   `setKarma(karma < 200 ? 0 : karma − karma / 4)` (:5227). `CreatureAI#setIntentionAttack(WorldObject)`, `#setIntentionMoveTo(ILocational)`; `Guard extends Attackable`.
+- Core 04.12b (исходники `L2J_Mobius\…\java` коммита a4c31517): `CursedWeapon#activate` :339 — :390 `ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), 17)), 300)`
+  (крючок H16); `SocialAction.LEVEL_UP = 15` (`network/serverpackets/SocialAction.java`:29); `Hero` шлёт 20016 (клиент Interlude ≥ 20 не играет — не вылет).
+  `AutoPlayTaskManager` (`taskmanagers/`): `TASK_DELAY = 700` :54; цель годна и `creature.getTarget()` — игрок или пусто — бьёт (:131), иначе — поиск; «Find target» :264 —
+  член пати при `AssistLeader` — цель лидера (:268), иначе ближайший в `LongRange` (1 400) с «вежливой охотой»; :310 `// New target was assigned.` — крючок H17 перед ним.
+  `Creature#isRaidMinion()` :2784, `#isRaid()` :2768; `Npc#isTargetable()` :1419; `Summon#getOwner()` :269; `AbstractPlayerGroup#containsPlayer(Player)` :168; `Party#getLeader()` :1024.
+
+- Core 05.12 (javap GameServer.jar сборки 05.12 22:20): `Skill#getReuseDelay()` (int, мс), `#getItemConsumeId()`, `#getItemConsumeCount()`, `#isContinuous()`, `#isActive()`,
+  `#isToggle()`, `#getTargetType()` — `mechanics/skill/Skill.java`; `TargetType` (`mechanics/skill/targets/TargetType.java`): `SELF`, `GROUND`, `UNLOCKABLE`, `ENEMY_SUMMON`,
+  `AREA_SUMMON`, `AREA`, `FRONT_AREA`, `ONE`, `AURA`, `PARTY`. Остальное (`Player#reduceAdena`, `#addItem`, `ItemContainer#getInventoryItemCount`) — уже в списке.
+- Core 06.12 (`AiSocial.summons`; запись добавлена 06.12b по ревью): `EffectType.SUMMON`, `SUMMON_PET`, `SUMMON_NPC` — `mechanics/effects/EffectType.java:61–63`,
+  через `Skill#hasEffectType(EffectType, EffectType...)` (`mechanics/skill/Skill.java:1618`). Кубик своего типа эффекта не имеет — узнаётся по имени класса хэндлера
+  датапака (`SummonCubic`, `getClass().getSimpleName().startsWith("Summon")`): переименование хэндлера тихо сломает оценку расхода кристаллов кубиков.
+- Core 06.12b (`AiSocial.buyFromNpc(..., Clan clan, int fromClan)` — покупка с долей казны): `Player#addAdena(ItemProcessType, int, WorldObject, boolean)` —
+  `entity/actor/Player.java:3064`; `ItemProcessType.REFUND` — `entity/item/enums/ItemProcessType.java:40`. Казна клана читается через `AiClanCore.treasury(clan)` (не напрямую).
+- Core 07.12: `WorldRegion#setActive(boolean)` — synchronized, зовёт приватный `switchAI(boolean)`; `addVisibleObject` / `removeVisibleObject` — synchronized — `gameserver/entity/WorldRegion.java`. `ThreadPool.execute(Runnable)` — `commons/threads/ThreadPool.java`. `CursedWeapon#activate(Player player, Item item)`, поле `_player` обнуляет `endOfLife` — `gameserver/entity/actor/holders/player/CursedWeapon.java`. `Shutdown`: приватные `_shutdownMode` (static volatile int), `GM_SHUTDOWN` = 1, `GM_RESTART` = 2, `ABORT` = 3 — читаются только рефлексией (`AiBotManager.coreStopping`); `run()` выкидывает игроков до `System.exit` — `gameserver/Shutdown.java`. `Server.ini`: `RestartOnDeadlock`, `DeadlockWatcher`, `DeadlockCheckInterval`.
+- Core 07.12b (пути от `java/org/l2jmobius/gameserver/`; сверено разведкой, архитектором и ревью 07.12 — 32 сигнатуры): `Summon#useMagic(Skill, boolean forceUse,
+  boolean dontMove)` — `entity/actor/Summon.java:613` (прежняя запись :699 устарела); `Summon#unSummon(Player)` — `:424` (`Servitor#unSummon` —
+  `entity/actor/instance/Servitor.java:352`); `Summon#getTemplate()` — `:184`; `Summon#isInCombat()` — `:865` (бой хозяина); `Summon#getParty()` — `:577`.
+  `NpcTemplate#getParameters()` : StatSet — `entity/actor/templates/NpcTemplate.java:307`; `#getSoulShot()` — `:467`; `#getSpiritShot()` — `:472`; `#getSkills()` — `:503`
+  (не null). `StatSet#getSkillHolder(String)` — `util/StatSet.java:805`; `SkillHolder#getSkillId()` / `#getSkill()` — `mechanics/skill/holders/SkillHolder.java:46 / :56`.
+  `Player#removeAutoSoulShot(int)` — `entity/actor/Player.java:9399` (`addAutoSoulShot` :9394, `getAutoSoulShot` :9404); `Player#isInOlympiadMode()` — `:9926` (прежняя
+  запись :9921 устарела); `Player#getAutoUseSettings()` — `:14172`; `AutoUseSettingsHolder#getAutoActions()` / `#getAutoSkills()` —
+  `entity/actor/holders/player/AutoUseSettingsHolder.java:50` (живые конкурентные коллекции). `Creature#setTarget(WorldObject)` — `entity/actor/Creature.java:4438`;
+  `#isMovementDisabled()` — `:2905`; `#isAttackingNow()` — `:4036`; `#isCastingNow()` — `:3990`. `PlayerClass#isMage()` — `entity/actor/enums/player/PlayerClass.java:245`
+  (орки-шаманы — `true`, :102-104).
+- Core 07.12b, факты ядра: без действия автоплея «авто-атака» игрок — «маг» (`AutoPlayTaskManager#isMageCaster` — `taskmanagers/AutoPlayTaskManager.java:338-341`): только
+  подходит на дальность (:151-160); `AutoUseTaskManager` молча пропускает скилл без маны (:415-418). Опыт: моб даёт `exp × RateXp` (`Npc.java:1102`); в пати от 2 человек
+  сверху `× RatePartyXp` / `RatePartySp` (`entity/groups/Party.java:971 / 976`); пет получает `(1 − get_exp_type / 100)` опыта хозяина `× PetXpRate`
+  (`stat/PlayerStat.java:132-151`, `instance/Pet.java:1218`); урон пета идёт хозяину (`Attackable.java:399`). Клич сокланов моба — `AttackableAI#notifyActionAttacked`
+  (`ai/AttackableAI.java:2450-2612`): радиус `clanHelpRange` от побитого, только при `canSeeTarget(соклан, атакующий)` (:2584), соклан в IDLE / ACTIVE (:2554).
+  Действия пета игрока — `RequestActionUse` (`network/clientpackets/RequestActionUse.java`): 1007 / 1008 / 1010 / 1011 → `useSkill(player, "Buff1" | "Buff2", …)` (:684-719),
+  отзыв — действие 52 (:350-368). `SkillDurationList` подменяет `abnormalTime` по id в конструкторе `Skill` (`mechanics/skill/Skill.java:231-241`) — кастер не важен.
+- Core 08.12 (пути от `java/org/l2jmobius/gameserver/`; оверлей `AggroRule`, сверено исполнителем и ревью 08.12 — 21 сигнатура): `WorldObject#asPlayer()` —
+  `entity/WorldObject.java:343` (у саммона — хозяин, `entity/actor/Summon.java:871`); `Creature#isInsideZone(ZoneId)` — `entity/actor/Creature.java:416`
+  (`ZoneId.PEACE / PVP / SIEGE`; осадная зона ставит и PVP, и SIEGE — `SiegeZone.java:168-169`); `Creature#getKarma()` — `:7253`. `Player` (`entity/actor/Player.java`):
+  `#isInDuel()` :9932, `#getDuelId()` :9943, `#isInOlympiadMode()` :9926, `#getOlympiadGameId()` :9776, `#isInParty()` :6529, `#getParty()` :6574,
+  `#isSiegeFriend(WorldObject)` :1558 (сообщений не шлёт), `#getClan()` :6116, `#getClanId()` :2829, `#getAllyId()` :4309, `#getPvpFlag()` :1611,
+  `#checkPvpSkill(WorldObject, Skill)` :9024 (для скилла-не-дебафа возвращает `true`). `Party#getLeader()` — `entity/groups/Party.java:1024`, `#getCommandChannel()` —
+  `:995`; `CommandChannel#containsPlayer(Player)` — `entity/groups/CommandChannel.java:225`; `Clan#getId()` — `entity/clan/Clan.java:187`, `#isAtWarWith(int)` — `:1605`.
+  `Skill#getId()` — `mechanics/skill/Skill.java:615` (`AiEnchant`). Факты датапака: эффекты компилируются одним `EffectMasterHandler.java` с `-sourcepath data/scripts`
+  (`scripting/engine/ScriptExecutor.java:60`) — файл без регистрации (`AggroRule`) подтягивается сам; ошибка компиляции одного эффекта = не регистрируется ни один.
+- Спутник игрока 09.12 (пути от `java/org/l2jmobius/gameserver/`; открыты разведчиком и исполнителями 09.12): `ExperienceData#getExpForLevel(int)`,
+  `#getMaxLevel()` — `data/xml/ExperienceData.java:120` (потолок уровня игрока — `getMaxLevel() - 1`, `PlayerStat.java:222, :394`); `Player#addExpAndSp(double, double)` —
+  `entity/actor/Player.java:11091` (уровень доступа без права на опыт — молча ничего, `PlayerStat.java:111`; пету уходит доля — `:131–152`),
+  `#giveAvailableSkills(boolean, boolean, boolean)` :2680, `#rewardSkills()` :2578, `#setPlayerClass(int)` :2335, `#setBaseClass(int)` :1151, `#isIn7sDungeon()` :7644,
+  `#inObserverMode()` :9804, `#isInBoat()` :11285, `#isJailed()` :12320, `#getLevel()` :1128; `PlayerClass#getNextClasses()` (Set) —
+  `entity/actor/enums/player/PlayerClass.java:394`, `#getId()` :236; `WorldObject#getHeading()` — `entity/WorldObject.java:718`, `#getInstanceId()` :728,
+  `#calculateDistance3D(ILocational)` :945; `Creature#isDead()` — `entity/actor/Creature.java:2867`, `#isInCombat()` :3924; `ZoneId.SIEGE` :27, `NO_SUMMON_FRIEND` :36 —
+  `entity/zone/ZoneId.java`; `Location(int, int, int)` — `entity/Location.java:48`. Heading ядра: 0..65535, 0 = +x, растёт к +y (`util/LocationUtil.java:84–92`,
+  `calculateHeadingFrom`). NPC-баффер: `entity/actor/instance/SchemeBuffer.java` — `onBypassFeedback` :403–407 → `applyAutoBuff` :616–656 (без платы, без проверки уровня
+  и клиента; набор — по `isMageClass()`); `%objectId%` в окне подставляет `Npc` (`Npc.java:1066 / 1084`). Профессия у бота: `AiBrain.chooseNextClass` → `AiCareer.preferredNextClass`
+  идёт по цели персоны (`presetCalling`); роль — из `AiCareer.ROLE_BY_CLASS` (только 2-е профессии).
+- Спутники, этап 2, 09.12 (ADR-0037; пути от `java/org/l2jmobius/gameserver/`; открыты разведчиком и исполнителями 09.12).
+  **Силы** (`AiPowersBody`, `AiPowersWorld`): `AdminCommandHandler#getHandler(String)` — `handler/AdminCommandHandler.java:72`; `IAdminCommandHandler#onCommand(String, Player)` —
+  `handler/IAdminCommandHandler.java:33`; `SchemeBufferTable#getSkillsIdsByType(String)` — `data/SchemeBufferTable.java:274`, `#getAvailableBuff(String, int)` :314;
+  `BuffSkillHolder#getLevel()` — `entity/actor/holders/npc/BuffSkillHolder.java:48`; `SkillData#getSkill(int, int)` — `data/xml/SkillData.java:223`;
+  `Skill#applyEffects(Creature, Creature)` — `mechanics/skill/Skill.java:1255`; `Creature#isAffectedBySkill(int)` — `entity/actor/Creature.java:3484`,
+  `#teleToLocation(ILocational, int)` :886, `#teleToLocation(ILocational)` :901, `#isTeleporting()` :3038; `Spawn(NpcTemplate)` — `entity/spawns/Spawn.java:113`,
+  `#setAmount(int)` :202, `#init()` :294, `#stopRespawn()` :322, `#getLastSpawn()` :636; `Location#setXYZ` — `entity/Location.java:149`, `#setHeading` :181;
+  `NpcData#getTemplate(int)` — `data/xml/NpcData.java:828`; `NpcTemplate#isType(String)` — `entity/actor/templates/NpcTemplate.java:282`, `#getTitle()` :297, `#getSex()` :317;
+  `Npc#getSpawn()` — `entity/actor/Npc.java:1362`; `World.getPlayers()` — `entity/World.java:264`, `#findObject(int)` :245, `#getPlayer(String)` :284,
+  `#getVisibleObjectsInRange(WorldObject, Class<T>, int)` :690; `Player#isMageClass()` — `entity/actor/Player.java:9120`, `#getRace()` :2761, `#getAppearance()` :1090,
+  `#isOnline()` :7557, `#getClient()` :3977, `#sendPacket` :4320, `#sendMessage(String)` :9560; `PlayerAppearance#isFemale()` — `entity/actor/appearance/PlayerAppearance.java:133`;
+  `GameClient#isDetached()` — `network/GameClient.java:231`; `CreatureSay(Creature, ChatType, String, String)` — `network/serverpackets/CreatureSay.java:44`; `ChatType.GENERAL /
+  WHISPER / PARTY / NPC_GENERAL` — `network/enums/ChatType.java`; `ScriptManager#getScript(String)` — `managers/ScriptManager.java:153`, `#getScripts()` :247;
+  `Event#eventStart(Player)` — `mechanics/script/Event.java:31`, `#eventStop()` :33; `ExperienceData#getMaxLevel()` — `data/xml/ExperienceData.java:120`;
+  `ItemData#getTemplate(int)` — `data/xml/ItemData.java:193`; `ItemContainer#getInventoryItemCount(int, int)` — `entity/itemcontainer/ItemContainer.java:182`;
+  `ClassListData#getClass(PlayerClass)` — `data/xml/ClassListData.java:85`; `ClassInfoHolder#getClassName()` — `entity/actor/holders/player/ClassInfoHolder.java:70`;
+  `PlayerClass#getId()` — `entity/actor/enums/player/PlayerClass.java:236`, `#getRace()` :263, `#level()` :357.
+  **«Оживлённые»** (`AiPuppet`, `AiPuppetBrain`): конструкторы `AttackableAI(Attackable)` — `ai/AttackableAI.java:110`, `CreatureAI(Creature)` — `ai/CreatureAI.java:76`;
+  переопределяются `AttackableAI#setIntentionIdle()` :314, `#notifyActionThink()` :2314, `#notifyActionAttacked(WorldObject)` :2450, `#notifyActionAggression(WorldObject, int)`
+  :2626 и `CreatureAI#notifyActionAttacked` :91, `#notifyActionThink()` :590, `#notifyActionAggression` :599; `CreatureAI#setIntentionActive()` :156,
+  `#maybeMoveToPawn(WorldObject, int)` :1291; `AbstractAI#moveToPawn` — `ai/AbstractAI.java:202`, `#moveTo(ILocational)` :280, `#clientStopMoving(Location)` :317,
+  `#clientStopAutoAttack()` :406, `#stopFollow()` :514, `#setAttackTarget(Creature)` :545, `#stopAITask()` :558; `Creature#getAI()` — `entity/actor/Creature.java:2717`,
+  `#setAI` :2745, `#doAttack(Creature)` :995, `#isMovementDisabled()` :2905 (у `Npc` — `Npc.java:1555`), `#setRunning()` :3018, `#setWalking()` :3174, `#isMoving()` :3932,
+  `#abortAttack()` :4052, `#setTarget` :4438, `#getTarget()` :4465, `#getPhysicalAttackRange()` :6482; `Npc#getTemplate()` — `entity/actor/Npc.java:336`, `#getId()` :346,
+  `#getLevel()` :361, `#setRandomWalking` :300, `#isRandomWalkingEnabled()` :305, `#isDecayed()` :1367, `#isWalker()` :1599, `#getName()` :1867,
+  `#broadcastSay(ChatType, String)` :2020; `Attackable#canReturnToSpawnPoint()` — `entity/actor/Attackable.java:161`, `#setCanReturnToSpawnPoint` :166, `#clearAggroList()` :1228,
+  `#isRaidMinion()` :1866; `WorldObject#isSpawned()` — `entity/WorldObject.java:228`, `#asCreature()` :283, `#asSummon()` :363, `#isPlayable()` :471, `#isPlayer()` :480,
+  `#isSummon()` :498, `#getHeading()` :718, `#setHeading` :795; `Summon#getOwner()` — `entity/actor/Summon.java:269`; `WalkingManager.getInstance()` —
+  `managers/WalkingManager.java:478`, `#isTargeted(Npc)` :221; `ThreadPool.scheduleAtFixedRate` — `commons/threads/ThreadPool.java:137`; `Rnd.get(int)` — `commons/util/Rnd.java:57`.
+  Сторона хозяина «оживлённого» (`AiPuppetBrain.striker`): `Player#getParty()` — `entity/actor/Player.java:6574` (объявлен в `Creature.java:5432`), `Party#getMembers()`
+  (`List<Player>`) — `entity/groups/Party.java:1048`, `WorldObject#asPlayer()` — `entity/WorldObject.java:343`. `Creature#setAI` сам зовёт `stopAITask()` у прежнего ИИ
+  (`Creature.java:2745–2754`) — поэтому возврат родного ИИ стоит в `finally` со своим `catch`. Пет и саммон — `Playable` (`Summon extends Playable`, `Summon.java:79`).
+  Факты ядра: сообщения обработчика команд ГМа идут пакетами клиенту — у бота без клиента пропадают, результат силы проверяется кодом; положение эпик-босса (`GrandBoss`)
+  пишется в базу и читается скриптами при старте — поэтому эпики спутниками не становятся.
+  **«Убей» без убийцы** (`AiPowersWorld.slay`): `Creature#doDie(Creature)` — `entity/actor/Creature.java:2451` (переопределения: `Npc.java:1135`, `Attackable.java:313`,
+  `instance/RaidBoss.java:66`, `instance/GrandBoss.java:62`); `killer == null` безопасен: награду считает `Attackable#calculateRewards(Creature)` :373 по списку агрессии —
+  никто не бил → ни опыта, ни дропа, били → получает `getMainDamageDealer()` :709; `doItemDrop(NpcTemplate, Creature)` :1116 при `null` выходит; `ON_ATTACKABLE_KILL`
+  (квестовый `onKill`) срабатывает только с убийцей; неуязвимость `doDie` не проверяет (только `_isDead`, :2461). `AdminKill.kill` бьёт
+  `target.reduceCurrentHp(maxHp + 1, activeChar, null)` — урон пишется на вызвавшего (поэтому `admin_kill` силой не зовётся). `World.findObject(int)` — статический,
+  `entity/World.java:245`. `RaidBoss#doDie` зовёт `RaidBossSpawnManager#updateStatus(RaidBoss, boolean)` (`managers/RaidBossSpawnManager.java:150`; запись в базу — только
+  при задержке респавна > 0); эпик пишет статус `DEAD` скриптом босса (`Orfen.java:436`). Команды ГМа с записью на диск, сверенные ревью: `admin_script_load`
+  (`AdminQuest.java:104`, исполняет файл), `admin_spawn` (`AdminSpawn.java:493 / :667 / :871`, постоянный спавн), `admin_changename` (`AdminEditChar.java:436–437`),
+  `admin_geosave*` (`AdminGeodata.java:225–263`); всего обработчики датапака объявляют 444 команды (`dist/game/data/scripts/handlers/chat/commands/admin/*.java`).
+- Спутники, нравы и воплощения, 10.12 (ADR-0038; пути от `java/org/l2jmobius/gameserver/`; открыты исполнителями, строки сверены ведущим поиском 10.12).
+  **Умения «оживлённого»** (`AiPuppetSkills`): `NpcTemplate#getAISkills(AISkillScope)` — `entity/actor/templates/NpcTemplate.java:513`; `AISkillScope` (`BUFF`, `HEAL`,
+  `SHORT_RANGE`, `LONG_RANGE`; не читаются `GENERAL`, `SUICIDE`, `UNIVERSAL`) — `entity/actor/enums/npc/AISkillScope.java:22`, списки наполняет `data/xml/NpcData.java:610–704`;
+  `Skill#getTargetType()` — `mechanics/skill/Skill.java:339`, `#isAOE()` :344, `#isSuicideAttack()` :372, `#getCastRange()` :590, `#getId()` :615, `#isMagic()` :692,
+  `#isStatic()` :700, `#getMpConsume()` :724, `#getName()` :748, `#isToggle()` :799, `#isSimultaneousCast()` :1543; `TargetType.ONE / SELF` —
+  `mechanics/skill/targets/TargetType.java`; `Creature#doCast(Skill)` — `entity/actor/Creature.java:1573`, `#isSkillDisabled(Skill)` :2382, `#isMuted()` :2887,
+  `#isPhysicalMuted()` :2892, `#isAffectedBySkill(int)` :3484, `#isCastingNow()` :3990, `#getMaxHp()` :6442, `#getCurrentHp()` :6616, `#getCurrentMp()` :6636;
+  `Npc#hasSkillChance()` — `entity/actor/Npc.java:235`, `#onRandomAnimation(int)` :264 (жесты 2–3, как `RandomAnimationTaskManager.java:63`), `#deleteMe()` :1338.
+  **Помощь в бою и цели** (`AiPuppetBrain`): `GeoEngine#canSeeTarget(WorldObject, WorldObject)` — `geoengine/GeoEngine.java:424`; `World#getVisibleObjectsInRange(WorldObject,
+  Class<T>, int)` — `entity/World.java:690`; `WorldObject#isMonster()` — `entity/WorldObject.java:444`; `Attackable#isInAggroList(Creature)` — `entity/actor/Attackable.java:1220`;
+  `CreatureTemplate#getBasePAtk()` — `entity/actor/templates/CreatureTemplate.java:349` («умеет бить»: `Attackable` либо базовая физ. атака шаблона > 0).
+  **Воплощение эпика** (`AiPuppetEpic`): `GeoEngine#getValidLocation(int, int, int, int, int, int, int)` — `geoengine/GeoEngine.java:686` (как `AttackableAI.java:1021`);
+  `CreatureTemplate#getCollisionRadius()` — `entity/actor/templates/CreatureTemplate.java:455`; `Player#getTemplate()` — `entity/actor/Player.java:1107`;
+  `Location#setInstanceId(int)` — `entity/Location.java:201`; спавн — та же последовательность `Spawn`, что в `AiPowersWorld` (строка выше). Двойник — шаблон оверлея
+  с `displayId` (`data/xml/NpcData.java:113`), тип `Monster`: `instanceof GrandBoss` для него ложно, состояние в базу не пишется.
+  `ThreadPool.execute(Runnable)` — `commons/threads/ThreadPool.java:180`; `Rnd.get(int, int)` — `commons/util/Rnd.java:67`.
+  По ревью 10.12 (вызовы были в коде без записи здесь): `Location(int x, int y, int z, int heading, int instanceId)` — `entity/Location.java:90` (возврат «оживлённого»
+  на спавн, `AiPuppetBrain`); `Creature#getTemplate()` → `CreatureTemplate` — `entity/actor/Creature.java:3126` (радиус цели умения, `AiPuppetSkills`).
+  Факт: `GrandBoss extends Monster` (`entity/actor/instance/GrandBoss.java:38`) — `isMonster()` у настоящего эпика истинно, отличать только `instanceof GrandBoss`;
+  скрипт эпика пишет `STATUS_DEAD` только в `onKill(Npc, Player killer, …)` (`QueenAnt.java:453–459`) — смерть от NPC состояние в базе не меняет.
+  Пассивки 4494 «Raid Boss» и 5029 «Raid Boss - Level 52» (у двойника Голема) — метки без эффектов (`stats/skills/04400-04499.xml:1760`, `05000-05099.xml:541`).
+  **Зов и подземелья** (`AiCompanionCall`, `AiSignsRules.inDungeon`): новых вызовов ядра нет. Факт: `Player#isIn7sDungeon` ставит только `DungeonGatekeeper.java:108, 156`,
+  снимают `:162`, `RequestRestartPoint.java:271`, `SevenSigns.java:1500, 1509` и `Player.java:10686, 10695` (с `!isGM()`): у ГМа, ушедшего из подземелья телепортом,
+  флаг остаётся до перезахода — поэтому запрет прыжка смотрит ещё и на место.
+- **Правки по второму запуску (10.12, ADR-0039; сверено по исходникам ядра 10.12).**
+  **Массовый удар и приказ умения** (`AiPuppetSkills`): `Skill#activateSkill(Creature caster, Collection<WorldObject> targets)` — `mechanics/skill/Skill.java:1352`
+  (тело `:1373`: для каждой цели `applyEffects(caster, target)`; в конце `doDie` кастера у самоубийственного умения — такие не берутся); `Skill#isAOE()` — `:344`;
+  `Skill#isDamage()` — `:362`; `Skill#getDisplayId()` — `:638`; `Skill#getDisplayLevel()` — `:643`; `Skill#getReuseDelay()` — `:756`; `Skill#getHitTime()` — `:766`;
+  `Skill#getCoolTime()` — `:774`; `Skill#getAffectRange()` — `:779`; `Skill#getAffectLimit()` — `:784` (0 — без предела);
+  `Creature#broadcastPacket(ServerPacket)` — `entity/actor/Creature.java:581`; `Creature#disableSkill(Skill, long delay)` — `:2359` (задержка ≤ 0 выключает умение
+  насовсем — зовётся только при `reuse > 0`); `Creature#reduceCurrentMp(double)` — `:6585`;
+  `MagicSkillLaunched(Creature, int skillId, int skillLevel, Collection<WorldObject> targets)` — `network/serverpackets/MagicSkillLaunched.java:39`;
+  `ThreadPool.schedule(Runnable, long delay)` — `commons/threads/ThreadPool.java:117`.
+  Факт (записка архитектора 10.12): обычный каст умения по площади от NPC (`Skill.checkForAreaOffensiveSkills` — `Skill.java:1036`, обработчик целей `Aura.java:41–57`)
+  других мобов не задевает, игроков и ботов — задевает; поэтому цели массового удара собирает код.
+  **«Бей <имя>»** (`AiCompanionOrders`): `Creature#getTarget()` — `entity/actor/Creature.java:4465`; `WorldObject#getName()` — `entity/WorldObject.java:238`;
+  `WorldObject#isPlayer()` — `entity/WorldObject.java:480` (геттеры). Факты для списка исключённых типов призыва: `Artefact#onSpawn` → `getCastle().registerArtefact(this)`
+  (`entity/actor/instance/Artefact.java:44–47`), `ControlTower` при смерти → `getSiege().killedCT()` (`ControlTower.java:51–55`), `FlameTower` → `enableZones`
+  (`FlameTower.java:50–61`), `Defender` вне замка — WARNING (`Defender.java:134`).
+  **Системная строка игроку** (`AiSocial.note`): `Player#sendMessage(String)` — `entity/actor/Player.java:9560`.
+  **Имена существ** (`AiNpcNames`, ядро не зовёт). Факт: `Spawn#doSpawn` не создаёт шаблоны типов Pet, Decoy, Trap (`entity/spawns/Spawn.java:369`); конструктор берётся
+  `asSubclass(Npc.class)` (`:125`) — Servitor, BabyPet (наследники `Summon`), EffectPoint, TamedBeast (нет конструктора `(NpcTemplate)`) не подходят.
+  **Зов** (`AiCompanionCall`): новых вызовов ядра нет — `AiMove.reach` (`AiMove.java:1830`), `AiMove.groundZ` (`:1824`).
 
 ## Проверенные ID
+- Спутники, нравы и воплощения, 10.12 (ADR-0038): двойники эпик-боссов — NPC оверлея `src\datapack\stats\npcs\custom\EpicDoubles.xml`, id 50200–50209 (свободны на 09.12;
+  пишет `kb\tools\gen_epic_doubles.py` из `kb\source\datapack.zip`): 50200 Queen Ant ← 29001, 50201 Core ← 29006, 50202 Orfen ← 29014, 50203 Antharas ← 29019 (тёзки
+  29066–29068), 50204 Baium ← 29020, 50205 Zaken ← 29022, 50206 Valakas ← 29028, 50207 Frintezza ← 29045, 50208 Scarlet van Halisha ← 29046 (тёзка 29047),
+  50209 Gigantic Chaos Golem ← 25512. Активные умения двойников из ручной таблицы генератора: Orfen 4067, Zaken 4219 / 4220, Scarlet 5014, Golem 4726; пассивные
+  невосприимчивости 4122 (Antharas) и 4679 (Valakas) — от образца. Подземелья Семи Печатей — точки входа `AiSignsRules.DUNGEONS` (z от −4743 до −9585); цилиндр
+  `inDungeon`: радиус 16 000, от −300 до +500 (спавны `server\game\data\spawns\Catacombs\*.xml` лежат в 15 332 и от −63 до +191).
+- Спутники, этап 2, 09.12 (ADR-0037): адена — `Inventory.ADENA_ID = 57` (`entity/itemcontainer/Inventory.java:75`); наборы бафов NPC-баффера — группы `MAGE_GROUP` и
+  `FIGHTER_GROUP` (`dist/game/data/SchemeBufferSkills.xml:106`, `:130`), сила `buff` берёт их, а не свой список скиллов; сила землетрясения — интенсивность 20 (как у
+  `Antharas.java:618`) и 40; события датапака для сил `event_start / event_stop` — TvT, CtF, Race, Elpies, Deathmatch (имена скриптов, `ScriptManager#getScript`);
+  16 шаблонов команд ГМа в `kb\powers.json` (`run: admin:…`) сверены со списками команд обработчиков датапака. Остальные id (предметы, NPC, классы) сила берёт из
+  `kb\items.json`, `kb\npcs.json` и `ClassListData` по имени, которое назвал хозяин, — своих id в каталоге сил нет.
+- Спутник игрока 09.12: классы `PlayerClass` ELVEN_FIGHTER 18, ELVEN_KNIGHT 19, TEMPLE_KNIGHT 20 (`entity/actor/enums/player/PlayerClass.java:65–67`), EVA_TEMPLAR 99 (:124).
+  NPC 50008 «Thiago», тип `SchemeBuffer` — `dist/game/data/stats/npcs/custom/SchemeBuffer.xml:3`; окно `data/html/mods/SchemeBuffer/50008.htm`, кнопка «Auto Buff» —
+  `bypass npc_%objectId%_autobuff;me` (:29). В файлах спавнов датапака 50008 нет — его ставит ГМ (не проверено, стоит ли он на сервере владельца).
+- Core 08.12 (датапак `dist/game/data/stats`): скиллы с эффектами агра по игрокам — 18 Aura of Hate (AURA 200; `GetAgro` с `affectPlayers`, `range` 500 + `TargetMe`),
+  28 Aggression (ONE; то же), 400 Tribunal / 401 Judgment (`GetAgro` без `affectPlayers`), 368 Vengeance (AURA 200, `TargetMeProbability`, не дебаф), предметные 3080 /
+  3108 / 3149, 5115 Cubic Hate, NPC 4383 / 4663 / 4705 / 4706. Сеты: Karmian — сет 14 (439 Tunic, 471 Stockings, 2454 Gloves; `armorsets/c_grade.xml`); вне ГМ-шопа,
+  но у городских торговцев — 2447 Gloves of Knowledge, 2422 Reinforced Leather Boots; сеты академии Clan Oath 59 / 60 / 61 ботам недоступны.
+- Core 07.12b (датапак `dist/game/data/stats`, сверено ревью 07.12 — 21 id): скиллы призыва 1276 Kai / 1277 Merrow / 1278 Soulless (кристаллы C 1459), 1331 Feline Queen
+  (NPC 14251–14260) / 1332 Unicorn Seraphim (14435–14444) — откат 20 с, каст 15 с, C 1459; 1406 Feline King (14836) / 1407 Magnus (14837) / 1408 Spectral Lord (14838) —
+  2 × кристалл A 1461, откат 5 мин. Бафы саммона (PARTY, радиус 1000, каст 4 с, откат 8 с): 4699 Blessing of Queen, 4700 Gift of Queen (`BUFF_QUEEN_OF_CAT`), 4702 Blessing
+  of Seraphim, 4703 Gift of Seraphim (`BUFF_UNICORN_SERAPHIM`). Recharge 1013 (ONE, 400, каст 6 с, откат 12 с; нельзя на цель с Recharge). Банка маны 728. Заряды пета:
+  6645 Beast Soulshot, 6646 Beast Spiritshot, 6647 Blessed Beast Spiritshot. Квест 344 — стартовый NPC Gilmore 30754 (73211, 118492, −3696). Dragon Bearer Chief 20758
+  (миньоны 20759 Warrior, 20760 Archer; клан `CAVE_SERVANT`, `clanHelpRange` 300).
 - U4a маркеры (kb\items.json, stackable): 1458 Crystal D, 1461 Crystal A, 1462 Crystal S, 57 Adena, 2132 Gemstone B.
 Формат: `тип id — название — источник (xml)`.
+- Core 05.12 (kb\items.json, kb\skills.json, kb\skill_learn.json, kb\shops.json): item 2508 Cursed Bone — 240, продаёт только Cema (Magic Trader, Гиран, NPC 30834);
+  тратят Death Spike 1148 (1, Necromancer / Spellhowler с 44) и Mass Gloom 1382 (4–5, Necromancer с 58); Summon Cursed Bones 1387 делает 25–100 костей за 40–160 Spirit Ore (боты
+  не кастуют). item 5589 Energy Stone — 100 (бакалейщики 26 NPC, Mr. Cat 200): Sonic Storm 7 / Sonic Buster 9 (3, Gladiator с 43 / 49), Force Burst 17 / Force Storm 35
+  (2, Tyrant). item 8874 Einhasad's Holy Water — 20 000: Cleanse 1409 (Cardinal 78) / Salvation 1410 (79) — у паладина воды нет, у него Soul Ore (Banish Undead 405).
+  item 8873 Phoenix Blood — 20 000 (Soul of the Phoenix 438, Phoenix Knight 79); 8615 Summoning Crystal — 35 000 (Gate Chant 1429, Doom Cryer 78); кристаллы A 1461 — 15 000,
+  S 1462 — 25 000 (Summon Feline King / Magnus / Spectral Lord 79 — A x2; Quiver of Arrow A 323 / S 324 — лучники 66 / 72); 3936 Blessed Scroll of Resurrection — 400 000;
+  Greater CP Potion 5592 — 500, GHP 1539 — 900, Mana Potion 728 — 2 000 (ботам и игрокам — 3 000 по решению 27.11). Справочные цены зарядов: SS NG–S 7 / 10 / 15 / 50 /
+  80 / 100, SpS 15 / 18 / 35 / 100 / 120 / 150, BSpS 35 / 45 / 90 / 245 / 290 / 350; стрелы 2 / 3 / 5 / 7 / 8 / 10; Beast SS 20, Beast SpS 40, Blessed Beast SpS 100.
 - Core 28.11b: лайфстоуны 8723–8762 (AbstractRefinePacket: грейд (id − 8723) / 10 — обычный / Mid / High / Top, уровень (id − 8723) % 10 → ур. игрока 46, 49, 52, 55,
   58, 61, 64, 67, 70, 76), не стопкуются (kb\items.json), цена 5 000 – 4 800 000; Gemstone D 2130 / C 2131 (аугмент C / B — D ×20 / ×30, A / S — C ×20 / ×25); свитки
   заточки 729 / 730 (A), 6569 (благословлённый EW A), 951 (EW C) — не стопкуются; клан-яйца 8160, 8163, 8166, 8169, 8172, 8175, 8176 (pledgeSkillTree.xml, stack);
@@ -652,6 +826,121 @@
 - Орк-мистик (StartingClass/OrcMystic.xml): первые атакующие заклинания (Chill Flame 1100 и др.) — с 7 ур.; до этого бьёт рукой.
 
 ## Журнал решений
+- 2026-12-10 — Спутники, правки по второму запуску (квиз 10.12 ночь + уточнение; ADR-0039; ARCHITECTURE 18zzk). Приказ силы с глагола разбирает код, исполняет
+  тот же `powerStep` — причина: локальная 4B плана не даёт, облако выключено; три замка остаются одним путём. Имена существ — словарь корней и согласные по всем NPC
+  базы знаний — причина: перевод моделью ненадёжен, словарь проверяется харнессом. Зов — сразу прыжок к хозяину, точка от его места в момент прыжка, запреты и
+  перед прыжком — причина: устаревшая точка и была «сваливает». Голос — режим задаёт кнопка (колёсико — общий чат, «+» — личка) — причина: имя на слух
+  ненадёжно («Валар» → Valor46). Массовый удар «оживлённых» — цели собирает код, только чужие, применяет ядро (`Skill#activateSkill`); обычный каст по
+  площади не используется — причина: от NPC он бьёт игроков и ботов, а мобов не задевает; `MASS` — только слово хозяина самому «оживлённому». По ревью без
+  квиза: быстрый «бей» не берёт игроков и ботов (PvP — решение модели), осадные постройки и стража замков не призываются, корень быстрого приказа — целое слово.
+- 2026-12-10 — Спутники, этап 3: характеры, болтовня, действия и умения «оживлённых», воплощения эпиков, транслит, правки зова и голоса (квиз 09.12 ночь, 2 раунда;
+  ADR-0038; ARCHITECTURE 18zzj). Эпик приходит двойником-`Monster` оверлея с `displayId` — причина: состояние настоящего `GrandBoss` живёт в базе и скриптах, а
+  двойник его не касается и крючка не требует. Действие «оживлённого» выбирает модель из закрытого списка, исполняет тот же код, что и команду словом — причина:
+  «любая просьба ± доступна» без новых путей в обход проверок сторон. Отказ эпика (треть) решает код до запроса модели — причина: модель не должна решать, что
+  исполнять. Умения — свой выбор вместо родной мысли `AttackableAI` — причина: она сама перевыбирает цель из агр-листа и ударила бы своих; массовые не применяются.
+  Транслит переводится только для промпта, код разбирает исходную строку — причина: кодовые фразы и право на силы нельзя ставить в зависимость от догадки перевода.
+  Нрав не сохраняется и на послушание не влияет — причина: формат `companion.json` не меняется, «характер» остаётся словами. Болтовня — один запрос на весь обмен,
+  локальная модель — причина: полоса чата одна, реплика игрока важнее. По ревью без квиза: настоящий `GrandBoss` «оживлённому» не цель (правило «силами не
+  убиваются»); `//aibot reload` перечитывает нравы, карту двойников и каталог сил.
+- 2026-12-09 — Спутники, этап 2: голос, облачная модель, силы рассказчика, «оживлённые» NPC, свидетели, страница «ИИ и спутники» (квиз 09.12 вечер, 3 раунда;
+  ADR-0037; ARCHITECTURE 18zzi). Семьи файлов с фасадом (`AiCompanion.*`, `AiCloud.*`, `AiPuppet.*`) — причина: старые файлы выше лимита строк и получают только
+  строки-делегаты. Силы — действие плана `POWER` за тремя замками (грамматика, отдельный блок промпта, повтор проверки на исполнении), каталог — данные
+  `kb\powers.json` — причина: «почти что угодно» должно расширяться без кода, а запреты — оставаться в коде. Режим сил не переживает перезапуск — причина: действия
+  ГМа по случайному слову после рестарта. Облако — прямые HTTP-запросы JDK, только реплика хозяина служащему спутнику, ключ вне проекта под DPAPI — причина: сборка
+  сервера не меняется, секрет не попадает в git и логи. «Оживлённые» — свой ИИ-наследник `AttackableAI` / `CreatureAI` вместо крючка — причина: правило «новых
+  крючков ради фич не делать». Эпик-боссы спутниками не становятся, силами не призываются и не убиваются (отклонение от «любого босса» из квиза) — причина: их
+  состояние пишется в базу. По ревью сужено без квиза (владелец может ослабить): `gm` не пропускает команды с записью в файлы сервера / базу мира и запуском
+  скриптов; «убей» не даёт исполнителю опыта и добычи; приказ через спутницу не открывает получателю силы; «оживлённый» не бьёт живых игроков и своих.
+- 2026-12-09 — Спутник игрока Claude, этап 1 (квиз 09.12, 3 раунда; ADR-0036; раздел «Спутник игрока Claude»). Все отличия от рядового бота — за одним признаком
+  `AiCompanion.serving` и именованными врезками — причина: «свободна = рядовой бот без единого отличия» должно проверяться, а не обещаться. Уровень и профессии —
+  единственное исключение из «никаких выдач», только для неё на службе; шмот она просит у игрока — причина: спутник 1 уровня игроку бесполезен, а даровой шмот ломает
+  экономику. На зов издалека — прыжок в скрытую точку с дорогой, а не к игроку — причина: «чтобы он не увидел этот чит». Призвание — Temple Knight (20), не Eva's
+  Templar (99) — причина: роль бота берётся из `AiCareer.ROLE_BY_CLASS`, где есть только 2-е профессии. Слив под лимиты на службе оставлен — причина: другие боты её
+  не выбирают, просит только живой игрок в пати / личке. Крючков ядра нет.
+- 2026-12-08 — Core 08.12 (шмот по классам и агр-скиллы; квиз 08.12). Вход — таблица владельца `kb\tools\class_gear_table.txt` (31 класс 2-й / 3-й профы, базовые
+  и 1-е профы, бижутерия, эпик, СА, LS). Слова владельца: приоритеты брони и оружия + СА — по таблице, по убыванию; «чтобы все в одинаковом не бегали» — часть ботов
+  берёт альтернативные сеты; нейронка выбирает снаряжение по характеру; сеты не ломать («нет полного сета получше — носит тот, что хуже»; вещь в слот вне сета — можно,
+  пример: шлем Full Plate при полном Karmian); не мешать типы брони одного семейства (Blue Wolf Robe + heavy / light части — нельзя). Квиз: (1) **доля альтернатив** —
+  «около 30 %», выбор закреплён за ботом и переживает рестарт; (2) **нейронка** — «выбирает из списка кода» (2–4 допустимых варианта при переходе на грейд; нет ответа
+  или ответ вне списка — код по чертам характера); (3) **агр по игрокам** — «волну оставить, но по тем же правилам»: агр действует на мобов и РБ, на игрока — только
+  флагнутого (фиолетовый / красный), врага по взаимному клан-вару (даже белого), соперника в дуэли / на Олимпиаде; никогда — сопартийцы, сокланы, союзники, белые;
+  соседи цели в 500 проходят то же правило; (4) **ветка** — новая от `dev`, один PR, убедиться, что `dev` после слияния не ломается. Без вопроса (число агента): надетая
+  «солянка» переодевается по новым правилам сразу после сборки. Второй заход квиза (допущения архитектора): (5) **«чужая» вещь** — владелец: «перчатки / ботинки /
+  штаны (низ, если не составной армор) / шлем запрещены, если они входят только в сеты другого типа брони, а у того же семейства есть вариант своего типа; касается
+  всех сетов и классов. Общие части (шлем Blue Wolf, шлем Full Plate при Karmian) и вещи вне сетов — можно»; (6) **волна агра** — только от законной цели: цель
+  правило не прошла — нет ни её агра, ни волны; (7) **черты** — шанс альтернативы = 30 % × (0,5 + любопытство), в среднем 30 %. Архитектор: агр — заменой трёх
+  скриптов эффектов оверлеем датапака + общий `AggroRule` (крючка ядра нет); шмот — новые разделы `kb\class_gear.json`, логика `AiOutfit` / `AiOutfitFit`, выбор
+  бота — в карте `career` его памяти (нового файла состояния нет). Допущения агента без вопроса: дуэль / Олимпиада первой проверкой (агр действует и на соклана —
+  как в ядре), мирная зона — нет, односторонний вар — нет; модель спрашивается один раз на грейд, до первой купленной части выбора.
+- 2026-12-07 — Core 07.12b (жалобы игроков, квиз 07.12 — 3 захода; ADR-0033). (1) **Социальный агр мобов** (Dragon Bearer не всегда агрятся на далёкого) — «оставь как
+  есть», вместо этого суммонеры. (2) **Мана** — не бьют с руки «все мистики и орки (кроме Олимпиады — там правило не должно работать)»; садятся при 15 %, встают на
+  случайных 50–70 %; банки маны — «по расходу, как прочие расходники, но тратить на охоте мало, чаще регенить самим»; «EE могут помогать сопартийцам регеном маны,
+  особенно магам или хилеру на РБ». (3) **Рейты** — «пет такой же, как основной рейт, групповой тоже; множители в батнике поменяй на рейты: ×3 соло и ×5 в пати — это
+  именно 3 и 5, а не умножать». (4) **Петля SoE / unstuck** — «только петля» (причина «8 минут без опыта» — позже). (5) **Квест 344** — «временно закроем для ботов,
+  потом будем квесты прорабатывать отдельно». (6) **Профессии** — 2-я и 3-я вдвое дешевле «всем». (7) **Суммонеры** — должны вызывать и сильных саммонов, продавать баф
+  саммона, покупать баф себе (магический) и саммону (по типу), бафы кошки и коня — 2 часа, петовские заряды — по типу саммона; нет кристаллов — «саммон попроще,
+  кристаллы докупить»; какой саммон — «боец, баффер — только для бафа». Причина каждого решения — слова владельца в квизе.
+- 2026-12-07 — Core 07.12 (квиз 07.12, 3 захода; повод — разбор прогона коллеги 06–07.12 и NPE `CursedWeapon` у владельца). (1) **Дедлок ядра** — «крючок H18 +
+  авторестарт»: `switchAI` региона вне его замка, `RestartOnDeadlock = True` страховкой. (2) **HP-банки 20–39** — «лучшая из тех, что тут продают», запас — все HP-банки
+  вместе; владелец: до 20 ур. хватает малых (так и есть). (3) **Нет продавца в городе** — владелец: «у сервака прописано, кто что продаёт, с ценами — не вижу проблемы
+  полететь к нужному торговцу»; расходник скилла покупается только когда скилл есть (проверено: так и было). Страховка от петли — 2 ч без своей поездки за некупленным
+  (число агента). (4) **Обмен расходниками** — владелец: «может поделиться один разок процентов 10–30 от своего текущего запаса рандомно»; «один разок» = пауза 30 мин
+  (число агента). (5) **Мусор дорог** — владелец: скрипта чистки не надо; записи писать отдельно как спорные, боты их не учитывают, только подтверждённые; разбор
+  (подтвердить / удалить все, по одной, несколько) — в редакторе карты в браузере. Критерий спорной — «больной мир»: дедлок потоков JVM, либо за 5 мин застыли ≥ 20 % ботов
+  и ≥ 10, либо сервер выключается; в здоровом мире записи сразу настоящие. (6) **`MaxFiles = 40`** по умолчанию. (7) **Баланс** (3-я профа, доля расходников) — отложить до
+  чистого прогона. Без квиза (ошибки кода): H16a — вспышка меча на параметре `player`; NPE отладочной строки `AiBuffs.shop`; без релогина при выключении. Архитектор: H18 —
+  весь `switchAI` из пула (а не один телепорт: порядок шагов ядра по мобу сохраняется), спорные — отдельный файл `route_disputed.json` (старые сборки его не видят). Ревью:
+  переключения региона — по очереди и по состоянию на момент выполнения; пауза за некупленной банкой — на всю линию HP; флаг выключения — по режиму отсчёта ядра. ADR-0032.
+- 2026-12-06 — Core 06.12c (квиз 06.12, 2 раунда; повод — 4 пункта владельца и подписчиков). (1) **Разлом между мирами** — «не пускать + выводить»: боты не входят
+  (ни одна кнопка входа в окне NPC, ни разговор с NPC Разлома), а попавший внутрь выходит сам; **ограничение временное** — снять, когда будем делать Разлом
+  (владелец: «пропиши, что надо будет это ограничение убрать, — напомни»; «Следующая сессия»). (2) **Бижа — «грейд по средствам»**: ячейки бижи входят в цель крафта
+  наравне с бронёй и оружием; грейд не выше грейда уровня; ступень вниз, пока набор стоит больше, чем адена + банк + 10 ч дохода; пол — B («76+, денег мало — и B, и A уже
+  хорошо»); эпик — мечта: носить, купить на Рынке по средствам, но не цель крафта. (3) **Шмот по классам — две задачи**: сейчас черновик таблицы «класс → грейд → оружие + СА,
+  сеты, бижа; главное и замены» по гайдам из сети («Интернет + сверка со мной»: в запросах только имена классов и предметов) со сверкой с датапаком — на правку владельцу
+  до кода; следующая задача — логика одевания по утверждённой таблице; вещи вне гайда — «обсудим во второй задаче»; олимпиаду не смотреть. (4) **Ресурсы — цепочка до
+  базовых**: бот понимает, из чего делаются промежуточные (кости → CBP, VoP), сырьё под свой план **держит в нужном количестве** (на Рынок — только излишек: «пусть чутка
+  меньше продают ресурсов»), перерабатывает у Грента в походе, промежуточное с Рынка — только если дешевле листьев с комиссией; крафтят обильнее. Причина: боты
+  бегали по Разлому без цели; бижа и ресурсы не входили в цель крафта; оценка шмота по одной М.Атк / П.Защ давала «посох с Mana Up» вместо Хомы с Acumen.
+- 2026-12-06 — Core 06.12b (квиз 06.12b по ревью диффа перед PR): исправить до PR все четыре группы — порядок денег казны на осаде, донор расходников только рядом
+  (≤ 150), пустая ячейка ГМ-шопа (в генераторе), мелочи текста; PR — обычный (не черновик), в описании «в игре не проверено»; один ADR на Core 05.12 + 06.12 (ADR-0030).
+  Остальные замечания ревью — задачи в «Core 06.12b». Причина: ошибки денег и молчаливый уход в город ломают то, ради чего делались 05.12 / 06.12.
+- 2026-12-06 — Core 06.12 (вопросы владельца 06.12 по Core 05.12 + квиз 06.12; владелец: «не принимай решения от себя — советуйся»): (1) **Благословенные свитки на
+  осаду — не брать вовсе**: перед осадой только обычные 20–25, как перед РБ; Blessed — только свои, если есть (было: до 50 покупкой по 400 000, до 05.12 — даром).
+  (2) **Расход считается только за часы боя** — «время считается, только пока бот охотится или в бою; квест, город, дорога и АФК не разбавляют, как и моменты, пока
+  он где-то застрял или тупит, стоит на месте без сражения больше двух минут». (3) **Реагенты до первого замера**: «Spirit Ore, Soul Ore и Energy Stone надо
+  нормально, тоже минимум 500 стараться покупать, лучше больше, когда есть возможность, но не переусердствовать»; вода — «очень дорогая, от нескольких штук до пары
+  десятков в зависимости от рейтов и финансов — сам смотри». (4) **Воскрешение — бронь на тело**: первый начавший (или живой игрок, который ресает) бронирует тело,
+  остальные не трогают; сорвался каст — бронь снимается; умение раньше свитка, хил раньше, ближний раньше; несколько тел — каждый своё; Mass Resurrection бронирует все
+  рядом. Причина (4): «группа толпой ресает одного — бред». Найдено при разборе (мои ошибки 05.12, исправлены без отдельного решения — баги): оценка бафов без отката
+  (Salvation 12 воды в час вместо 2), призывы считались атакой (Mass Summon Cubic ~2 300 кристаллов D в час), окно без предмета давало расход 0 — реагент больше не
+  покупался. Сделано — «Core 06.12» ниже, ARCHITECTURE 18zzb.
+- 2026-12-05 — Core 05.12 (квиз владельца 05.12, 3 раунда; повод — «научить некров покупать кости», ответ: навыками ИИ так не сделать — условия, класс, повторение):
+  (1) «Убери скидки в ГМ-шопе все и бесплатности. Всё платно» — **всё, включая бот-скидки**: заряды, стрелы, заряды петов, кристаллы, руда (была 1 адена), банки GHP / CP,
+  Gemstone C, свитки на осаду — по справочной цене; шмот NG–C в ГМ-шопе — по справочной (было ½); профы ботам — 1-я / 2-я как игрокам (50 000 / 500 000), 3-я — 50 000 000
+  (у игроков 1 000 000 000 = «только квестами Saga», которые боты не умеют); комиссия крафтеров Гирана ботам 100 %. (2) «Покупают на рынке и, если есть, в ГМ-шопе за деньги»;
+  ГМ-шоп — **один прайс для всех** (игроку те же расходники по справочной). (3) Закупка **рационально, не по толщине кошелька**: до 50 % денег сумки, но не больше нужды
+  («есть 50 миллионов на x1 — не спускать 25 на расходники»); числа владельца по костям некра: x1–10 — 500–1 500 на выход, пополнять при < 50; x25–100 — 2–3 тыс., при < 300;
+  выше x100 — ~5 тыс., при < 500. (4) **Кто решает — код + точка для модели**: закупка — арифметика, код считает для 2 000 ботов без видеокарты; решение оформлено как «меню
+  + выбор кода», модель подключится к нему позже (задача «Директор ИИ»). (5) **Расчёт — авто по доходу и расходу** бота: запас 2–12 ч своего замеренного расхода (чем
+  дешевле относительно дохода — тем больше), отдельный поход — ниже 1/8 запаса (не меньше 10 мин), заодно — ниже трети. (6) **Не уходит в город**: РБ и сбор на него,
+  ведёт / помогает игроку, Рифт, Фестиваль, ивенты; перед ними — закупиться (за 5–10 мин, на сборе РБ — до «готов»). (7) **В пати**: просит у пати и клана продать по
+  справочной или подарить; никто — пишет в пати, уходит по SoE, когда пати не в серьёзной опасности, закупается и возвращается как можно скорее. Причина: бесплатное
+  ломало экономику (нет смысла торговать расходниками, у некров не было костей вообще); числа — по замеру java1.log 03.12–04.12 (~150 ботов): соски D / C ~1 350 / ч,
+  BSpS ~800 / ч, стрелы ~6 000 / ч, заряды пета ~1 000 / ч, кристаллы D ~85 / ч, C ~40 / ч; свободный доход медиана ~63 тыс. / ч (x25). Сделано — «Core 05.12» ниже,
+  ARCHITECTURE 18zza.
+- 2026-12-05 — Core 04.12c (квиз владельца 05.12; повод — проверка PR коллегой 04.12: после сборки `dev` переход на `main` / `stage` ломает сборку ядра — первый H17
+  звал `AiBotManager.autoPlayTarget`, которого в модуле старых веток нет, а шаг 09 крючки только добавляет, долг #17): (1) «Крючок через „розетку“ ядра»: поле
+  `AutoPlayTaskManager.AIBOTS_TARGET` (H17a) и вызов, если оно задано (H17b); модуль вставляет себя при старте рефлексией; первый H17 шаг 09 вынимает сам;
+  (2) «Только через розетку»: новый крючок не называет классы модуля — правило CLAUDE.md 4.5, H1–H16 не трогаем; общий фикс долга #17 — отдельной задачей
+  (слова владельца: «+ записать отдельной задачей сделать общий фикс потом»); (3) PR Core 04.12b уже влит в `dev` — фикс новой веткой от свежего `dev`.
+- 2026-12-04 — Core 04.12b (квиз владельца 04.12 22:0x; повод — вылет клиента у пользователя проекта, «выбило крит, когда рядом с ним Акаманахи подняли»,
+  и «боты держат на себе пачку мобов, те их лупашат, а они идут бить следующего»): (1) вылет — «Обычная вспышка уровня»: при подъёме проклятого меча ядро шлёт
+  SocialAction 15 (левел-ап) вместо 17, оба меча, аура на мече остаётся (крючок H16); (2) порядок — «Цель лидера, если она из бьющих»: лидер (и одиночка) берёт
+  из бьющих того, у кого меньше всего HP, группа бьёт его вместе; член группы бьёт своего, только если цель лидера — не из бьющих (тогда: на себе, свой пет,
+  хил / маг, остальные, их петы; меньше HP); пока жив хоть один бьющий бота, его пета, сопартийца рядом или пета сопартийца — новых мобов не брать и к ним не
+  идти (крючок H17 в автоплее ядра); (3) хилы и бафферы группы ботов — «Нет, как сейчас»: бьют только тех, кто бьёт их самих; (4) недостижимый — «30 с без урона —
+  на 2 мин»: цель, у которой за 30 с не убавилось HP, 2 минуты не считается. Причина п. 2: тик бота — 3 с, автоплей ядра — 700 мс и после убийства берёт
+  ближайшего моба (член пати — цель лидера), поэтому выбор цели должен быть в автоплее. Сделано — «Core 04.12b» ниже, ARCHITECTURE 7 (H16, H17), 18zz.
 - 2026-12-04 — пароль root MariaDB (владелец: «как будто бы оно нафиг не надо… мы же не фришард делаем онлайновый»; квиз 04.12):
   root без пароля — шаг 02 сначала входит root без пароля и ничего не спрашивает; пароль задан — спрашивает, как раньше, и в конце
   предлагает убрать его (вход только с этого ПК: `root@localhost`, `127.0.0.1`, `::1`; `root@'%'` не трогается), но только если в
@@ -3175,6 +3464,7 @@ Alt+B → Siege → Gludio → Sides → TP 30m. Смотреть: замах п
   нельзя поднять, не получают рескьюера и встают сразу («флага клана нет — рес невозможен»).
 - [~] **Свои ресают своих** (`AiSiegeWar.sameSide`): в идущей осаде решает сторона (атака — атака, защита — защита), вне осады — клан или альянс.
 - [~] **50 Blessed** (`AiRevive.siegeScrolls`): при назначении дежурства (тест и настоящая осада) — до 50 благословенных свитков (3 с, опыт назад) бесплатно.
+  **06.12 убрано** (квиз 06.12): Blessed на осаду не берутся; обычные 20–25 — подготовкой (`AiRevive.prep`).
 - [~] **Флаги** (`AiSiege.headquarters`): следующая попытка — через 5 с, если каст не начался, через 15 с после начатого; оба скилла флага (Build
   Headquarters 30 мин, Build Advanced Headquarters 60 мин) в откате — проверка раз в минуту; флаг снесли — «штаб: флаг ... снесли», глава ставит новый (не
   во время печати и не когда путь к артефакту открыт рядом с ним). Тестовая осада ГМ сбрасывает откат флага у глав атаки.
@@ -3721,7 +4011,7 @@ Siege, Lab — нет серых полос, подписи внутри рам�
   `notes.txt` цел, регистр имени, формат строки копирования, пустой и отсутствующий src (ошибка, дерево не тронуто), нет папки дерева, файл дерева захвачен — `Cannot copy`
   без строки копирования. 02.12: **ALL OK, 43**. Разбор `09_build_bots.ps1` — 0 ошибок. Ревью инвариантов: удаление только в папке модуля, переменные без совпадений
   по регистру, ASCII. **Не проверено запуском:** шаг 09 на настоящем дереве — за владельцем.
-- [ ] Предложение автору (не исправлено): крючки шага 3 только добавляются — крючок с тем же номером «already present», даже если его текст в новой версии другой; при
+- [ ] (05.12: долг #17, P1 — задача в «Следующая сессия»; новые крючки — «розеткой», CLAUDE.md 4.5) Предложение автору (не исправлено): крючки шага 3 только добавляются — крючок с тем же номером «already present», даже если его текст в новой версии другой; при
   переходе на версию без крючка он остаётся в ядре.
 **Проверка** (владелец, `I:\L2Offline`): удалить `src\` → распаковать эту ветку поверх → `setup\09_build_bots.bat` → в `setup\logs\09_build_bots.log` строки
 `removed stale AiConflict.java`, `removed stale AiNames.java`, `SETUP 09 FINISHED` → старт сервера.
@@ -4181,6 +4471,63 @@ first`, `nobody on it after N s - reads …` (без второго чтения
 взятые закрытыми, возвраты друзьям (успех / провал), смерти от стражи с кармой и время до белого имени, длина вражд и сколько раз сторона уходила после 2 раундов.
 В игре: пет под мобом — пати бьёт моба; бот под мобом не читает SoE, пока моб на нём; держатель меча на карте — к нему едут охотники.
 
+### Core 04.12b — вылет клиента от подъёма проклятого меча; сначала добить всех, кто бьёт бота, пета и группу (квиз 04.12b) [~] компилируется, харнесс зелёный, в игре не проверено
+**Повод.** Владелец 04.12 22:0x: у пользователя проекта вылет клиента, когда рядом бот поднял Akamanah (`General protection fault`, история
+`UObject::ResolveName <- StaticLoadObject <- StaticLoadClass <- APawn::SpawnNTransientEffect <- UNetworkHandler::Tick <- SocialActionPac`), «с Zariche может
+быть та же проблема»; и «боты просто на себе пачку мобов держат, те их лупашат, а они их не замечая идут бить следующего» — пусть не бьют и не бегают рядом
+с другими мобами, пока не добьют всех, кто бьёт их, включая сопартийцев. Ответы квиза — «Журнал решений» 04.12 (Core 04.12b).
+- [~] **Вылет (крючок H16).** Разбор: `CursedWeapon#activate` (:390) через 300 мс шлёт всем рядом `SocialAction(…, 17)`. Клиент (`engine.dll` владельца, разбор кода):
+  `UGameEngine::OnSocialAction` — 15 → эффект 20002 (левел-ап), 16 → 20004 (герой), 17 → `APawn::SpawnNTransientEffect(20005)`, ≥ 20 — ничего; 20005 по
+  оружию пешки: 8190 (Zariche) — `LineageEffect.it_zariche_levelup`, 8689 (Akamanah) — `LineageEffect.e_u540_levelup` (два раза, на две кости), иначе ничего;
+  класс грузится `StaticLoadClass`. У владельца оба класса в `client\system\lineageeffect.u` есть (пакет `Lineage2Ver111`, XOR 0xAC) — клиент того пользователя
+  другой сборки, у него загрузка эффекта роняет клиент. Путь у обоих мечей один. Крючок H16: вместо 17 — `SocialAction.LEVEL_UP` (15), вспышка левел-апа есть
+  у всех клиентов; аура меча (`FNCursedWeaponEffect`, по уровню в CharInfo / UserInfo: `it_zariche_sword_a/b/c`, `e_u540_aka_*`, `e_u540_manaf_*`) — как была.
+  Если у того пользователя клиент падает и от ауры (увидел держателя — вылет без подъёма) — его клиенту не хватает эффектов мечей, это уже квиз «убрать ауру».
+- [~] **Сначала бьющие (крючок H17 + `AiHunt`).** Причина: тик бота — 3 с, автоплей ядра (`AutoPlayTaskManager`, раз в 700 мс) при пустой / негодной цели берёт
+  ближайшего моба (член пати — цель лидера); после каждого убийства бот шёл к следующему, а мобы на нём и на сопартийцах шли следом. Теперь «бьющие» —
+  `AiHunt.pressing`: живые мобы в 1 500 от бота, которые бьют его, его пета, сопартийца в 1 500 или пета сопартийца (не РБ и не миньоны РБ, не в мирной зоне,
+  которых можно бить, не в игноре); хил / баффер группы ботов (`AiGroup.supportOnly`) — только своих и своего пета. Выбор `AiHunt.pressTarget` (чистая часть —
+  `choosePress`): член группы — цель лидера, если она из бьющих; иначе та, что уже бьёт (из бьющих); иначе по ряду (на себе, свой пет, хил / маг, остальные,
+  их петы) и меньше HP; лидер и одиночка — та, что уже бьёт, иначе меньше HP; поровну — ближе. Цель, у которой за 30 с не убавилось HP (`pressStuck`), —
+  2 мин не считается (строка debug `PRESS: … lost no HP in 30 s (out of reach?)`). Где действует: автоплей ядра — крючок H17 (`AiBotManager.autoPlayTarget` →
+  `AiHunt.autoPlayTarget`: новую цель автоплея заменяет бьющий; выбранный игрок (PvP) и держатель меча — без замены); тик охоты (`focusAttacker` на всех бьющих,
+  `hunt`: пока есть бьющие — ни новой цели, ни похода к мобу, ни брожения, ни смены на квестового); член пати в HUNT (`AiHunt.tick`) и в ASSIST (`AiBot.findThreat`:
+  после «снять с хила» и пета — бьющие, потом цель лидера); отдых (`rest`: не садится и встаёт, пока бьют сопартийца — лидер садился ждать того, кого бьют);
+  дорога (`travel`, `townReplan`, `dungeonWalk` — бьют сопартийца — останавливается); пулл к лагерю (`AiPull` не начинается, пока бьют кого-то из пати).
+  `attackers()` (≥ 2 на боте) убран — его заменяет «есть бьющие».
+- Харнесс: `tools\press_test\PressTest.java` (новый, пакет модуля) — числа квиза, `choosePress` (лидер, одиночка, член пати, ряды, ничья), `pressStuck` —
+  ALL OK, 22; регрессия `FeudTest` — ALL OK, 86. Модуль (105 файлов) + `CursedWeapon.java` и `AutoPlayTaskManager.java` с крючками (вставлены теми же регэкспами,
+  что в шаге 09) — `javac --release 21` против классов GameServer.jar сборки 03.12 (71 → 65) — **0 ошибок**. Сборка 09 — за владельцем.
+
+**Проверка** (владелец): `setup\09_build_bots.bat` — в `setup\logs\09_build_bots.log` строки `[H16] inserted into CursedWeapon.java`,
+`[H17a]` / `[H17b] inserted into AutoPlayTaskManager.java` (Core 04.12c; было `[H17]`) → старт → прогон. (1) Меч: `//create_item 8689` (или 8190) рядом с ботом, выбросить — бот поднимает (`AiCursed: … picked up`),
+у клиента рядом — вспышка левел-апа, без вылета; лучше проверить и на клиенте того пользователя. (2) Бьющие: debug.log (COMBAT / HUNT) — `PRESS: the autoplay picked … - takes …`,
+`PRESS: N monster(s) on me / the party - no new target`, `fights the attacker first: … on <имя>`; в игре — группа ботов не идёт к новому мобу, пока на ком-то висит моб;
+одиночка с паровозом добивает его на месте. Метрики против прогона 03.12 → 04.12: смерти ботов в пати с 2+ мобами на себе, «паровозы» (`attackers` ≥ 3 в строках COMBAT).
+
+### Core 04.12c — крючок H17 «розеткой»: ядро собирается с модулем любой ветки (квиз 05.12) [~] компилируется, харнесс зелёный, шагами 09 / 23 не проверено
+**Повод.** Коллега 04.12, проверка PR Core 04.12b: обновление на `dev` — крючки добавляются, сборка зелёная; переход на тестовую ветку (`main` / `stage`) — модуль
+заменяется версией без `AiBotManager.autoPlayTarget`, а H17 в ядре остаётся: компиляция ядра в шаге 09 падает, шаг 23 — FAILED, повтор тоже, назад —
+`23_update_undo.bat`. Это долг #17 («крючки шага 3 только добавляются», записан 03.12 «до первого нового крючка» — ADR-0008, пункт ниже в разделе обновления из
+git); коллега поднял его до P1. Касается любого, кто собрал `dev` и переключится в мастере на `main` или `stage`. Ответы — «Журнал решений» 05.12.
+- [~] **H17a–b вместо H17** (`setup\09_build_bots.ps1`): H17a — поле ядра `public static volatile java.util.function.BiFunction<Player, Creature, Creature> AIBOTS_TARGET`
+  (после `AUTO_ATTACK_ACTION`), H17b — перед `// New target was assigned.` копия поля и `creature = (копия == null) ? creature : копия.apply(player, creature)`. Классов
+  модуля в ядре нет. Перед вставкой шаг 09 вынимает строку первого H17 (лог `[H17] the first H17 … taken out`).
+- [~] **Модуль** (`AiBotManager.plugAutoPlayTarget`, из `init`): `getField("AIBOTS_TARGET").set(null, AiBotManager::autoPlayTarget)`; поля нет — предупреждение в java0.
+  Модуль старых веток поле не трогает: `null` — автоплей как в Mobius.
+- [~] **Правило** CLAUDE.md 4.5: новый крючок не называет классы модуля — только «розетка» ядра; сменился текст крючка — новый номер и вынуть старую строку в шаге 09.
+- Проверка в облаке: регэкспы шага 09 (Python, те же выражения) на `AutoPlayTaskManager.java` коммита a4c31517 — чистый: H17a, H17b вставлены; с первым H17: вынут,
+  итог = чистый + H17a–b; повтор: `already present`, файл тот же. `AutoPlayTaskManager.java` (H17a–b) + `CursedWeapon.java` (H16) собраны против GameServer.jar
+  **без классов модуля** (как на `main` / `stage`) — 0 ошибок; модуль (105) + они — 0 ошибок. `PressTest` (+6 проверок розетки) — ALL OK, 28; `FeudTest` — ALL OK, 86.
+  PowerShell-харнессы установки (`SetupFilesTest` и др.) здесь не запускались (нет PowerShell) — за владельцем / коллегой.
+
+**Проверка** (владелец или коллега): (1) на `dev` с первым H17 в ядре — `setup\09_build_bots.bat`: в логе `[H17] the first H17 … taken out`, `[H17a] inserted`,
+`[H17b] inserted`, BUILD SUCCESSFUL; в java0 при старте — `the autoplay target socket (core hook H17) is plugged in`. (2) Мастер → переход на `stage` (или `main`) —
+шаг 23 `FINISHED`, сборка ядра зелёная; в java0 строки про розетку нет (модуль старый). (3) Назад на `dev` — `[H17a] / [H17b] already present`, строка розетки есть.
+(4) `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\SetupFilesTest.ps1` — ALL OK (шаг 09 изменён: блок H17). Кто уже стоит на `main` / `stage`
+с упавшей сборкой — назад на `dev`, обновить его этим фиксом, потом переход; или `git -C L2J_Mobius checkout -- L2J_Mobius_CT_0_Interlude/java/org/l2jmobius/gameserver/taskmanagers/AutoPlayTaskManager.java`
+и шаг 09.
+
 ### Версии и концы строк (квизы 04.12; ADR-0023, ADR-0024, ADR-0025) [~]
 
 Владелец 04.12: «синхронизировать гитатрибуты и продумать механизм версифицирования проекта и файлов», «донести правила до коллеги так, чтобы с
@@ -4210,7 +4557,664 @@ first`, `nobody on it after N s - reads …` (без второго чтения
 - [ ] Этап 2: выученные навыки — «отключать, а не удалять». Этап 3: терпимые читатели записей установки. Этап 4: первый переводчик.
 - [ ] Читатели `chronicle.json`, `legacy.json`, `siege_posts.json`, `crest_format.json`, `door_packet.txt` — терпимость к полю номера (первым шагом этапа 1).
 
+### Core 05.12 — рациональная закупка расходников; всё платно, без скидок (квиз 05.12, 3 раунда) [~] компилируется, харнессы зелёные, в игре не проверено
+**Повод.** Владелец: «научить некров покупать кости и пополнять». Навыки ИИ так не умеют (выученный навык — только по просьбе, без условий «≤ 500», без класса, общий
+для всех). Разбор показал больше: всё, кроме руды, ботам давали бесплатно, руда — за 1 адену, реагенты (кости, камни) не покупались вовсе. Ответы квиза — «Журнал решений» 05.12.
+- [~] **AiSupply** (новый файл, логика; ARCHITECTURE 18zza): каталог расходников бота (банка HP уровня, Greater CP с 40, заряды оружия, стрелы лука, что жгут его умения —
+  `AiSocial.reagents`: руда, кости, камни, вода, кристаллы и заряды пета — `AiPet.stock`); **счётчик** на бота (`AiBot.getSupply()`): расход каждого предмета в час и доход в
+  час по окнам ≥ 30 мин между походами (половина новое, половина старое; рост — лут — окно не портит); **запас** = расход × часы, часы = 4 × доход / цена расходников в час
+  в пределах 2–12 (`life.ini` `SupplyHoursMin / Base / Max`); **заодно** — ниже трети запаса; **отдельный поход** — ниже 1/8 (≥ 10 мин расхода) для групп HP, заряды /
+  стрелы, пет, реагенты атаки, и если денег хватит хотя бы на 10 мин; CP и руда бафов — только заодно; **срочно** (мимо часового лимита) — меньше 10 мин; **бюджет** —
+  первый час HP / зарядов / пета из сумки, нехватку — со склада; остальное до запаса — из ≤ `SupplySharePercent` (50) % сумки, по порядку групп; не хватает — сколько хватит.
+  По умолчанию (до замера) — медианы прогона 03.12–04.12; реагенты умений — оценка: атака 60 кастов / ч или ¼ отката, баф 6 / ч (замер поправит за первое окно).
+- [~] **Где покупает** (`AiTrip.shopStep`): сначала Рынок — поштучные лоты дешевле лучшей цены города (`AiSupply.buyOnMarket`), потом у самого дешёвого продавца в городе:
+  торговец по своей цене или ГМ-шоп по справочной. Бесплатного нет: `isGmFree` / `isFreeShot` / `isFreeArrow` / `BOT_ORE_PRICE` убраны (`isShot`, `isArrow`).
+- [~] **ГМ-шоп** (`kb\tools\gen_gmshop.py` → мультиселлы `src\datapack\multisell\custom\910*.xml`, `html\merchant\50100*.htm`): шмот NG–C по справочной (было ½,
+  `AiData.Gear.GM_PRICE_FACTOR` 1.0); новые страницы «Shots/Arrows» (9100401: SS / SpS / BSpS / стрелы всех грейдов, заряды петов) и «Ore/Potions» (9100404: руда, Cursed Bone,
+  Energy Stone, вода, Phoenix Blood, Summoning Crystal, GHP, Greater CP, Mana Potion 3 000, Gemstone C), «Crystals D-S» (+A / S) — один прайс для ботов и игрока
+  (`AiBrain.GM_CONSUMABLES`); `kb\supplies.json` — цены D / C зарядов справочные, ГМ-шоп в продавцах; `gen_economy.py` GM_SHOTS / GM_CRYSTALS — так же.
+- [~] **Пати** (`AiGroup.urgentAffairs`): ниже порога похода — просит пати и клан (самый богатый на излишек бот продаёт по справочной, если просящий платит вдвое, иначе
+  дарит; живой игрок — словами); никто — точка решения «сбегать / дотянуть»: пати в серьёзной опасности (кто-то < 50 % HP или бьют его) — остаётся; иначе «кончаются
+  припасы — сбегаю в город, скоро вернусь», уход с билетом назад 30 мин (было 20) и походом сразу (`AiGoals.forceTrip`). С живым игроком в пати не уходит — только просит.
+- [~] **Перед делом** (`AiRevive.prep`: РБ — до похода на место сбора, осада; `prepSupplies`: Фестиваль — до Оракула): свитки воскрешения, затем расходники ниже 75 %
+  запаса, по поручению на предмет (ГМ-шоп / торговец). Было: соски до 10 000 бесплатно. В городе во время РБ / ивента / осады / помощи игроку поход не начинается (как было).
+- [~] **Осада**: благословенные свитки (50) — покупка ≤ 50 % сумки (400 000 за штуку) — **06.12 убрано** (квиз 06.12: не брать вовсе), кристаллы и камни машин — покупка, недостающее платит казна клана
+  (`AiSiegeWar.buyForSiege`); на **тестовой осаде ГМа** машины — бесплатно (инструмент теста, как TP-старт); Gemstone C на флаг — покупка с казной; поручение главы за камнями —
+  по справочной с казны.
+- [~] **Профы и крафтеры** (`life.ini`, шаг 10 раздел 8 с прежними значениями проекта в `$rulesWas`): `BotProfessionFee2 = 500000`, `BotProfessionFee3 = 50000000`,
+  `BotCraftFeePercent = 100`; `AiBuffs` — руда набора по 400 (была 1); `AiShots` продаёт игроку только сверх 4 ч своего расхода.
+- [~] **Точка решения** (`AiSupply.Decision`, `decide`, поле `director` = null): «поход за расходниками» и «в пати не хватает» — в debug строкой `SUPPLY DECISION ...`
+  с вариантами и выбором кода; модель подключается к полю позже (задача ниже).
+- Не тронуто: разовые подарки A / S и банок маны (Core 27.11f / 27.11j — уже розданы, новых ботов не касаются); навыки ИИ.
+- Проверка в облаке: модуль (106 файлов) + GameServer.jar сборки 05.12 (major 71 → 65) — javac 0 ошибок; харнесс `tools\supply_test\SupplyTest.java` (пакет модуля, KB из
+  `data/aibots/kb`) — ALL OK, 58 (цены, часы, числа владельца по костям: x1 — 600 / поход < 75, x25 — 2 400 / < 300, x100+ — 3 600 / < 450; бюджет и склад; счётчик;
+  точка решения; планы без бесплатного); `Core2711fTest` — ALL OK, 18 (GHP теперь 900); `CraftLabTest` — ALL OK, 66 (стрелы без денег не планируются); генератор ГМ-шопа:
+  прежний скрипт на `kb\source\datapack.zip` даёт ровно те же мультиселлы, новый — все цены = справочной (Mana Potion 3 000); `check_layout.py` — 113 файлов, 0 проблем.
+  **НЕ ПРОВЕРЕНО**: `RulesKeepTest.ps1` / `SetupFilesTest.ps1` (нет PowerShell в облаке; счёт S17 поднят до 8 ключей life.ini), покупки на Рынке (нужна БД), игра.
+- **Проверка (владелец):** ветка `fix/supply-0512` от свежего `dev` → `setup\09_build_bots.bat` (шаг 10 запускается сам; в `setup\logs\10_server_rules.log` — новые
+  `BotProfessionFee2 / 3`, `BotCraftFeePercent`) → сервер на 2–3 ч. В java0: «AiBot: X bought … xN at P in the GM shop.» / «… on the Market.» вместо бесплатных; в debug.log ботов — `goes to town (…осталось N (~M мин))`,
+  `[supplies X h, Y adena/h, income Z/h]`, `SUPPLY DECISION`. В игре: ГМ-шоп — страницы Shots/Arrows, Ore/Potions, цены шмота вдвое выше; некры с 44 покупают Cursed Bone и
+  бьют Death Spike; бот в пати при нехватке просит в пати, потом «сбегаю в город». Метрика: походов «за зарядами» в час на бота ≤ 1, нет ботов с 0 зарядов дольше 10 мин при деньгах.
+
+### Core 06.12 — расход за часы боя, реагенты (500 / дорогое 3–20), рес по брони, без Blessed на осаду (квиз 06.12) [~] компилируется, харнессы зелёные, в игре не проверено
+**Повод.** Вопросы владельца по Core 05.12: как считают расход другие классы (вода дорогая — 300 не надо); кости впервые и при падении расхода; Blessed на осаду;
+группа толпой ресает одного. Ответы квиза — «Журнал решений» 06.12.
+- [~] **Часы боя** (`AiSupply.Meter.tick`, `AiBot` каждые 3 с; окно читает `AiBot.supplyWindow` раз в минуту — и для ботов в пати, раньше счётчик в пати не работал):
+  считается время боя (`Player#isInCombat` или бой `AiCombat`) и паузы между мобами до 2 мин; пауза длиннее (квест, город, дорога, АФК, застрял) выбрасывается целиком.
+  Окно — 30 мин боя (раньше — 30 мин по часам, с городом и квестами). Предмета не было на начало окна — окно о нём молчит (был баг: расход 0 → больше не покупал);
+  кончился за окно — расход «не меньше» (берётся большее из старого и замера).
+- [~] **Оценка до замера** (`AiSupply.skillUse`, `summonUse`, `AiSocial.summons`): баф — не чаще своего отката (Salvation 2 воды в час, а не 12; Soul of the Phoenix 1;
+  Chant of Victory 120 руды, а не 240); призыв (слуга некра из трупа, массовые кубики) — 2 раза в час (было: как атака, 135–2 340 в час).
+- [~] **Запас** (`AiSupply.stock`): Spirit Ore, Soul Ore, Energy Stone, Cursed Bone — не меньше 500, у богатого до 1 500 (500 × часы запаса / 4), если доля сумки
+  позволяет; до первого замера — только это (оценка ситуативных умений не в счёт: паладин купил бы 1 800 Soul Ore вслепую); после — большее из этого и расход × часы.
+  Дорогое (от 5 000 за штуку: святая вода, Phoenix Blood, Summoning Crystal, кристаллы B / A / S) — по замеру 3–20 штук (часы запаса от дохода), до замера — 3;
+  своим походом не ходит — только заодно (поход ради 20 000-й воды для Cleanse не окупается). Числа: паладин до замера — 500 Soul Ore, поход ниже 75; Кардинал — 3 воды,
+  при замере 2 в час — 4 (бедный) … 20 (богатый); Гладиатор — 500 Energy Stone, при замере 180 в час и 4 ч — 750.
+- [~] **Blessed на осаду** — убрано (`AiRevive.siegeScrolls` и вызов в `AiSiege` удалены): только обычные 20–25 подготовкой.
+- [~] **Воскрешение — бронь на тело** (`AiRevive.resTick`, `rank`, `book`, `bookedByOther`, `release`, `seen`, `beingRaised`, `betterNear`): тело, на которое кто-то
+  кастует рес (живой игрок тоже — `getLastSkillCast` с эффектом RESURRECTION, цель — тело, или Mass Resurrection рядом), или забронированное другим, — не трогается;
+  первые 4 с бот уступает лучшему свободному союзнику-боту рядом (умение раньше свитка, хил раньше, ближний раньше); бронь — время каста + 3 с (свиток — 6 с, путь к
+  телу со свитком — 8 с, продлевается); бот, который ушёл в бой, снимает свои брони сразу; несколько тел — каждый берёт свободное; Mass Resurrection (CORPSE_CLAN) —
+  если поднимет 2+ свободных тела клана, бронирует все (раньше боты Mass Resurrection не кастовали).
+- [~] **Файлы**: `AiSupply` разделён по лимиту строк — пати, клан и Рынок вынесены в `AiSupplyShare` (логика; `askShare`, `spareOf`, `partyInDanger`, `buyOnMarket`).
+- Проверка в облаке: модуль (107 файлов) + GameServer.jar сборки 05.12 — javac 0 ошибок; `SupplyTest` — ALL OK, 93 (P6 часы боя: пауза 1,5 мин в счёт, 40 мин — нет,
+  окно по 30 мин боя, пустое окно, «кончился — не меньше», лут; P9 оценки; P10 запасы; P11 бронь); `Core2711fTest` — 18; `CraftLabTest` — 66.
+  **НЕ ПРОВЕРЕНО**: игра (бронь ресов, Mass Resurrection, часы боя по живым ботам).
+- **Проверка (владелец):** в debug.log бота — строка счётчика `fighting N h`, окна раз в ~30 мин боя; некр / гладиатор / паладин — 500 реагента после первого похода;
+  Кардинал — 3 воды; бой с несколькими смертями: каждое тело ресает один (в логе событий «воскрешает» — по одному на тело), Mass Resurrection у Бишопа при 2+ телах клана.
+
+### Core 06.12b — фиксы ревью перед PR (квиз 06.12b: все четыре — до PR) [~] компилируется, харнессы зелёные, в игре не проверено
+**Повод.** Ревью всего диффа Core 05.12 + 06.12 перед PR (роль invariant-reviewer, 8 находок, блокеров нет); владелец выбрал исправить до PR четыре группы. ADR-0030.
+- [~] **Осада — деньги казны** (`AiSiegeWar.buyForSiege` → новая перегрузка `AiSocial.buyFromNpc(player, itemId, count, unitPrice, npc, clan, fromClan)`): было — казна
+  клана сжигалась (`AiClanCore.transferOut`) раньше списания доли сумки, без проверки ячейки и веса; сбой — казна потеряна, предмета нет (или стак падал под ноги). Стало —
+  все проверки до движения денег (ячейка `AiBag.roomFor`, вес, адена сумки, адена казны), сначала платит сумка, потом казна; казна отказала — доля сумки возвращается
+  (`addAdena`, REFUND); любой отказ — ветка «сколько оплатит доля сумки» (как в javadoc `buyForSiege`). Прямых `reduceAdena` / `addItem` / `transferOut` в `buyForSiege` нет.
+- [~] **Просьба расходников в пати / клане** (`AiSupplyShare.askShare`, `donorOrder`, `HAND_OVER_RANGE` = 150 = дальность `AiSocial.giveItem`): было — донор с наибольшим
+  излишком среди всей пати и клана без учёта расстояния, передача дальше 150 не шла, бот молча уходил в город. Стало — только боты в пределах 150, по убыванию излишка
+  (равный — ближний, затем порядок списка); отказ передачи — следующий; никто — фраза в чат пати / клана, как раньше.
+- [~] **ГМ-шоп — пустая ячейка** (`kb\tools\gen_gmshop.py`, `page`): нечётная последняя кнопка («Jewels» на 50100-1, «Crystals D-S» на 50100) — своя таблица из одной
+  ячейки вместо `<td>&nbsp;</td>` (правило 4б.1); таблица сетки только при парах. Перегенерировано из `kb\source\datapack.zip`: 51 мультиселл — без изменений, 4 страницы
+  `html\merchant\50100*.htm`. `check_layout.py` пустую ячейку не ловит — задача ниже.
+- [~] **Текст**: «Проверенные API» — `EffectType.SUMMON*` (Core 06.12) и вызовы 06.12b; javadoc `AiGoals.forceTrip` / `dropTrip`; `setup\10_server_rules.ps1` —
+  комментарий `$rulesWas` и строка лога «цены Core 05.12».
+- Проверка: модуль (107 файлов) — javac 0 ошибок (JDK 27 локально, `--release 27 --enable-preview`, против `server\libs\*`); `SupplyTest` — ALL OK, 103 (+P12: донор рядом,
+  порядок, порог, пусто); `Core2711fTest` 18, `CraftLabTest` 66; `RulesKeepTest.ps1` 147, `SetupFilesTest.ps1` 206 (впервые прогнаны на ПК — было НЕ ПРОВЕРЕНО);
+  `check_layout.py` 114 файлов / 217 проверок / 0. **НЕ ПРОВЕРЕНО**: `askShare` целиком (нужны живые Player — проверен только `donorOrder`), покупка на осаду, игра.
+- **Не исправлено (замечания ревью — задачи):**
+  - [ ] `setup\10_server_rules.ps1` `$rulesWas['BotCraftFeePercent'] = @('25')`: значение владельца 25, выставленное шагом 16, неотличимо от прежнего значения проекта и
+    перезаписывается на 100 сборкой 09 → 10, хотя шапка шага 16 обещает «steps 09 / 10 do not touch these values» (то же для `BotProfessionFee2 / 3` = 100000 / 5000000).
+    Общее ограничение ADR-0011; квиз: уточнить обещание шага 16 или помечать запись шага 16.
+  - [ ] `RulesKeepTest.ps1`: переход `$rulesWas` для трёх ключей life.ini (старое значение проекта → новое; значение владельца — остаётся) не проверяется — только счёт 8.
+  - [ ] `check_layout.py` не ловит ячейку `<td>&nbsp;</td>` (правило 4б.1) — добавить проверку.
+  - [ ] `AiRevive.PREP_BUY` (статическая карта): бот вышел / сменил дело посреди подготовки — старый список покупок остаётся и продолжится при следующем `prep` без пересчёта.
+  - [ ] `AiSupply.price`: цена 0 в KB считается отсутствием (запасное — supplies или 1); по правилу «ноль законен» — явная проверка на отсутствие.
+  - [ ] `AiSupplyShare.askShare`: донор из клана вне пати говорит в чат PARTY, если просящий в пати (было и до 06.12b).
+  - [ ] Файлы модуля > 800 строк растут (AiTrip 2224, AiGroup 1871, AiSocial ~2355, AiSiegeWar ~4450, AiBot 2775, AiLife 915) — долг деления.
+  - [ ] `AiSocial.buyFromNpc` (обе перегрузки): результат `player.addItem` не проверяется — вернёт `null`, деньги (и казны) уже списаны. Старый шаблон, в том же тике
+    после проверок маловероятно (ревью 06.12b, догадка).
+  - [ ] `AiSupplyShare.askShare`: результат `AiSocial.giveAdena` не проверяется — оплата сорвалась, а донор уже отдал предмет, говорит «с тебя X» и лог пишет «за X адены»
+    (ревью 06.12b, догадка).
+
+### Core 06.12c — Разлом закрыт для ботов (временно), бижа по средствам, цепочка ресурсов до базовых, черновик таблицы шмота по классам (квиз 06.12, 2 раунда) [~] компилируется, харнессы зелёные, в игре не проверено
+**Повод.** Владелец 06.12: боты бегают по Разлому между мирами случайно; нет цели бижи (ТТ / Majestic не крафтят, будто ждут эпик). Подписчики: бот 45 ур. с Хомой Acumen через
+2 мин купил посох с Mana Up; боты не крафтят ресурсы (кости → CBP, VoP), только WTB готового. Ответы квиза — «Журнал решений» 06.12. Ветка `fix/rift-jewels-resources-0612`.
+- [~] **Разлом — ВРЕМЕННО не входят и выходят** (каждое место помечено `TEMPORARY (owner quiz 06.12)`; снять при реализации Разлома — «Следующая сессия»):
+  - `AiSignsRules` (логика): короб Разлома и зала ожидания (`dimensional_rift.sql`, тип 0, комнаты 1 и 0) — `inRift`, `inRiftHall`; Rift Post 31488–31493 — `riftPost`;
+    NPC Разлома 31488–31507 (с Dimensional Gate Keeper) — `riftNpc`; команды входа — `riftEntry`: `npc_<id>_EnterRift` у Rift Post, `Script OracleTeleport` с
+    `Dimensional` / `5.htm` / `zigurratDimensional` (жрецы городов и зиккураты), `Script Q00635_IntoTheDimensionalRift teleport`; любой регистр, `bypass` / `-h`.
+  - Не входят: `AiAct.choose` не нажимает кнопку входа ни у какого NPC (ответ «не выбрал …: в Разлом боты пока не ходят (временно)», строка debug `RIFT refused`);
+    `AiTools` TALK_NPC не ведёт к NPC Разлома (ответ модели «выбери другое дело»). `AiAct.lastChoice` — последняя нажатая кнопка (для строки `RIFT FOUND`).
+  - Выходят: `AiSignsDungeon.riftTick` (вызов из `AiBot` до `AiCursed.tick`): в комнате — Scroll of Escape, если тихо, иначе `/unstuck` (не чаще раза в 30 с);
+    в зале — к ближайшему Rift Post (≤ 4 500), клик (ожидание окна `AiSigns.windowStep`), кнопка «I want to go back to my world.»; 3 неудачи подряд — к середине зала
+    и снова. Строки debug `RIFT`: `FOUND inside … last choice …`, `ROOM …`, `HALL SPOT …`, `left the rift after N s`.
+  - Харнесс `tools\rift_test\RiftTest.java` — короб и зал по краям, команды входа и не-входа (как их режет `AiAct.choose`), id NPC: ALL OK, 99.
+- [~] **Черновик таблицы шмота по классам** `kb\tools\class_gear_guide.txt` (руками; код пока не читает — следующая задача): 17 семей, все 89 классов, грейды D–S —
+  оружие + СА, сеты, щиты, бижа одной таблицей, эпики — «мечта»; у каждой строки `goal` (цель грейда) и `ok` (годится, пока нет цели), метки g / d / m (гайд / датапак /
+  моё предложение) и 15 вопросов владельцу внизу файла. Факты (d): СА Acumen — каст ×1.15 (skill 3047), Mana Up — MP ×1.3, «M. Atk.» = Magic Power — +153..167 плоско
+  при расходе MP ×1.15; в ядре плоская добавка идёт после INT² × уровень² (`FuncMAtkMod`, порядок 1) и бафов (`mul`, порядок 20) — `add` порядок 30
+  (`StatFunction`); мастерства классов из `kb\skill_learn.json` (дуалы — только Gladiator / Duelist и BD / SpD; Sword Singer — меч + щит; гномы — дробящее и копья).
+  Гайды из сети (19 запросов и страниц): pmfun (маги, бишоп, паладин, PK, Warlord), l2-servera (Bounty Hunter по уровням), Goha (Hawkeye), l2vika, l2.cl (СА копий).
+  Проверка имён — скрипт (вне проекта): 688 имён и СА сверены с `gear.json` / `armor_sets.json` / `special_abilities.json`, проблем 0; порча 6 из 6 поймана.
+  **Ждёт**: ответов владельца на ?1–?15 в файле.
+- [~] **Бижа — «грейд по средствам»** (`AiCraft`):
+  - шея, уши и пальцы входят в цель крафта наравне с бронёй и оружием (`JEWELS`, `candidatesAt`): худшее место слота ниже грейда бижи — кандидаты плана роли;
+  - пара ушей и пара пальцев: второе место тоже в плане (`places`);
+  - грейд бижи — `jewelTarget(s, bot, income)`: от грейда уровня вниз до B берётся первый, чей набор стоит ≤ адена + банк + `MEANS_HOURS` (10) ч дохода
+    (`AiSupply.Rates.income`; неизвестен — 0); ничего не по карману — B, ниже B — 0 (вещи продаёт ГМ-шоп);
+  - цена набора — `jewelSetCost`: каждое место ниже грейда — своя бижа плана из сумки или склада, иначе самый дешёвый рецепт через цепочку Грента + комиссия бота;
+  - эпик (`AiGearGift.EPIC`, 8 шт.) — не цель крафта (`jewelsOf`), а мечта: `AiBrain.rawScore` + `EPIC_BONUS` (200 000 000) — выше любой бижи своего грейда,
+    ниже ступени грейда (10⁹) и `PLAN_SET_BONUS_2` (3 × 10⁸); носится, покупается на Рынке по средствам;
+  - S-бижа: Sealed Tateossian → Кузнец Маммоны (`AiSignsTrade.LIST_UNSEAL_JEWEL_S` = мультиселл 311262505: 6724 / 6725 / 6726 → 858 / 889 / 920 за Ancient Adena);
+  - журнал целей: грейд бижи — пятое поле `LAST`, его смена пишется как смена грейда («B, weapon A, jewels A»).
+- [~] **Цепочка ресурсов до базовых** — новый `AiCraftChain` (логика, ядро не вызывает):
+  - `expand(need, holdings, level)`: сначала запасы (сумка + склад), остальное через рецепты Грента (NPC 50110) до листьев — нет рецепта или продаёт магазин;
+    глубина ≤ `MAX_DEPTH` (4 — как в KB); полупродукт со своим источником (зона, квест, Рынок) остаётся листом, если его дерево требует вещь без источника;
+  - цель `AiCraft.wish`: `missing` — листья цели (было — прямые ингредиенты), `make` — полупродукты цели и всего плана, `plan` — сколько план (цель, остальные
+    части сета, оружие, бижа) берёт из запасов; `blockers` — только листья без источника на уровне бота;
+  - сырьё «под план»: `AiMarket.surplusOf` — излишек по счёту (`AiCraftChain.surplus`: запасы − `Wish.plan`); на Рынок и в чужие BUY-заказы идёт только он;
+    бартер (`AiBazaarBot.canPay`, правка приёмки) сырьё плана не отдаёт;
+  - переработка в походе: `warehouseOutStep` — `AiCraftChain.make(wish.make, …)`: все полупродукты плана, цели — первыми; не больше `MAX_CRAFTS` (80) за поход;
+    комиссии ≤ `AiCraftChain.tripBudget` — ¼ сумки + банка (правка приёмки; было ¼ сумки; банк — фонд шмота, сверх сумки комиссии снимаются с него);
+    со склада берётся чистая нехватка — сделанное ранним крафтом похода не берётся;
+  - `planTrip`: 5+ крафтов — только текст причины похода;
+  - готовность цели — `AiCraftChain.readyCost`: листья продаёт торговец, остальное в запасах или делает Грент. Правка приёмки: вся цепочка цели должна делаться
+    за один поход — ≤ `MAX_CRAFTS` крафтов (`crafts`) и комиссии ≤ `tripBudget`; длиннее — Грент доделывает её в обычных походах. Иначе бот с листьями на длинную
+    цепочку ходил бы в поход на каждой проверке (раз в 90 с);
+  - замер (скрипт по `gear.json`, от пустых запасов): у рецептов B в среднем 631 крафт Грента (максимум 2 574 — Bow of Peril), A — 2 048, S — 2 987 (максимум 8 529);
+    154 из 160 рецептов B и все A / S длиннее одного похода. Вещь с нуля собирается за много походов;
+  - CRAFT_BUY (правка приёмки) учитывает крафты похода (`AiCraftChain.afterCrafts`): цель с полупродуктами крафтится в том же походе, а не во втором;
+    проверка денег и снятие с банка считают и комиссии крафтов похода, стоящих раньше цели;
+  - Рынок: полупродукт плана покупается готовым, только если он не дороже цепочки (`AiBazaarBot.worth` = `min(value, unitCost / 1.6)`);
+    WTB в торговый чат — не больше 5 листьев, дорогие первыми (`AiTrip.wtb`);
+  - `source`, `unitValue`, `names`, `readyCost`, `resourceRecipe` перенесены из `AiCraft` / `AiBrain` в `AiCraftChain`, а `resourceCrafts` и `makeOnce` удалены.
+- [~] Харнесс `tools\craft_chain_test\CraftChainTest.java` (пакет модуля; KB — `data\aibots\kb`, мультиселлы Маммоны — `data\multisell`, запуск из `server\game`), блоки C1–C14:
+  - цепочки Грента (глубина, циклы, порядок, листья) и что держать / крафтить;
+  - `unitCost`; блокеры — только листья; полупродукт со своим источником;
+  - `jewelTarget`, кандидаты по ролям и грейдам без эпиков, пары ушей / пальцев, `Wish.make / plan`, излишек по счёту, эпик против Tateossian, S-бижа у Маммоны;
+  - `afterCrafts` (C13), `crafts` / `tripBudget` / `readyCost` за один поход (C14).
+- Проверка (06.12, ПК, HEAD 4b41bf1 + правки): модуль — 108 файлов, javac 0 ошибок (JDK 27, против `server\libs\*`); `RiftTest` — ALL OK, 99; `CraftChainTest` — ALL OK, 100;
+  `CraftLabTest` — ALL OK, 66; `SupplyTest` — ALL OK, 103; `Core2711fTest` — ALL OK, 18. Копия KB на сервере = `kb\` (35 файлов байт в байт).
+  **Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.**
+- **Проверка (владелец):**
+  - Разлом: в debug.log ботов, бывавших в Разломе, — `RIFT FOUND` и через минуты `left the rift`; новых входов нет (`RIFT refused` у жрецов / Rift Post,
+    если бот туда шёл); ни одного бота подолгу в зале или комнатах Разлома;
+  - бижа: у ботов 52+ в строках `CRAFT` есть цели шеи, ушей, пальцев; у 61+ грейд бижи по деньгам — в строке грейда «jewels A» / «jewels B», когда он не равен
+    грейду брони; эпик целью не бывает;
+  - цепочка: `WAREHOUSE_OUT: crafts planned […]` с полупродуктами Грента (Coarse Bone Powder, Compound Braid, Varnish of Purity…); после
+    `CRAFT_BUY: … takes the materials out` в том же походе — «has everything for … - crafts it»; один бот не ходит в Гиран раз за разом за одной целью;
+  - Рынок (Alt+B): стопок базовых ресурсов от ботов меньше, чем до правки; строки WTB — не больше 5 предметов.
+- Хвосты приёмки (задачи):
+  - [ ] `MAX_CRAFTS` (80 за поход) — параметр проекта, не менялся: цепочка вещи B с нуля — около 8 обычных походов, A — около 26. Поднять лимит или ввести отдельный
+    поход «переработка у Грента» — квиз владельца по итогам прогона (сколько крафтов за поход, как часто Гиран);
+  - [ ] `AiBrain.planTrip` считает цель через `wishlist(s)` без бота — без липкой цели и дохода (грейд бижи только по адене + банку). Число крафтов в тексте причины
+    может расходиться с целью бота; на решение «идти / не идти» не влияет;
+  - [ ] `AiCraft.jewelTarget(s, bot, income)`: параметр `bot` не используется;
+  - [ ] `AiCraftChain.afterCrafts` не бросает шанс успеха: гир из `pickCrafts` с шансом < 100 % может не выйти — тогда запасы после похода меньше расчётных;
+  - [ ] правило `readyCost` «комиссии > `tripBudget`» харнессом отдельно не поймано: у Great Sword плата за цель (1 300 000) больше трети комиссий цепочки
+    (296 160), и раньше срабатывает общая проверка денег;
+  - [ ] вес выноса материалов со склада на 80 крафтов не проверялся (перегруз сумки);
+  - [ ] файлы > 800 строк выросли: `AiCraft` 1159, `AiTrip` 2317, `AiBazaarBot` ~1670 — долг деления (`AiBrain` уменьшился до 1618).
+
+### Core 07.12 — фиксы по прогону 06–07.12: дедлок региона (H18), NPE меча (H16a), банки HP, поездка к продавцу, обмен 10–30 %, «спорные» тупики (квиз 07.12, 3 захода) [~] компилируется, харнессы зелёные, в игре не проверено
+
+Повод — разбор прогона коллеги 06.12 19:41 → 07.12 08:22 (`dev` `4b41bf1`, 200 ботов; рабочих 5,4 ч из 12,7 — в 01:03 дедлок ядра) и NPE `CursedWeapon` у владельца.
+Решение — `docs\adr\ADR-0032-run-0712-fixes.md`, устройство — ARCHITECTURE 18zzd. Ветка `fix/run-0712` поверх `fix/rift-jewels-resources-0612` (PR #16).
+
+- [~] **H18** — `WorldRegion#setActive`: `switchAI` из пула, вне замка региона (по очереди на `_visibleObjects`, состояние `_active` на момент выполнения). Сухое
+  наложение на исходник ядра и компиляция — ГОТОВО; ночь без строк `DeadlockWatcher` в java0 — за коллегой.
+- [~] **`RestartOnDeadlock = True`** (шаг 10, `Server.ini`). **Не проверено:** сработает ли рестарт, если заперты мониторы регионов (отсчёт выкидывает игроков через
+  `removeVisibleObject`); H18 убирает сам этот дедлок.
+- [~] **H16a** — `CursedWeapon#activate`: вспышка на параметре `player`; шаг 09 вынимает старый H16. Сухое наложение на чистое дерево и на дерево с H16 — одинаковый результат.
+- [~] **Банки HP** — одна линия (`AiSupply.HP_POTIONS`, `count`), замена `hpStandIn` / `AiTrip.standIns`. Найдено по ходу: счётчик расхода обнулял линию HP, когда бот пил
+  не банку уровня (линия пропадала насовсем) — исправлено.
+- [~] **Поездка к продавцу** — `AiTrip.travelForSupplies` (один полёт на поездку, `sellerTown`, `flightItems`), пауза 2 ч за некупленным (`Meter.unsold`, `pauseIds`),
+  Рынок по эталонной цене. **Не проверено без игры:** сам полёт на живых спавнах. Известное ограничение: город ГМ-шопа — один (`AiSocial.townsWith` берёт один спавн NPC).
+- [~] **Реагенты только при скилле** (вопрос владельца) — так и было: `AiSocial.reagents` идёт по `player.getAllSkills()` (AiSocial.java:1757–1779), пет — `AiPet.stock`. Код не менялся.
+- [~] **Обмен** — `AiSupplyShare`: 10–30 % запаса донора случайно, пауза 30 мин (`mayGive`, `mayAsk`, `noteShare`).
+- [~] **Спорные** — `AiWorldHealth` (дедлок JVM / ≥ 20 % и ≥ 10 ботов застыли за 5 мин / выключение), `AiDisputed` (`route_disputed.json`), `AiLearned.confirmTrap /
+  confirmProblem / removeTrap`, редактор карты: вкладка и слой «Спорные», «Удалить ловушку». **Не проверено:** страница в браузере; сколько ботов дают `FROZEN` за 5 мин в
+  здоровом мире (порог не калиброван — ложное срабатывание уводит записи в спорные, не теряет).
+- [~] **Релогин при выключении** — `AiBotManager.coreStopping()` (рефлексия `Shutdown._shutdownMode`) + shutdown hook; `AiBot` не перелогинивает.
+- [~] **NPE `AiBuffs.shop`** (отладочная строка), **`MaxFiles = 40`** (`AiDebugLog.DEFAULT_CONFIG`; существующий `debug.ini` со старым 10 — шаг 10).
+- [ ] **Мусор ночи 07.12 у коллеги** — скриптом не чистится (решение владельца): ложные ловушки — «Удалить ловушку» в редакторе либо удалить `learned_routes.json` /
+  `route_problems.json` до запуска.
+- [ ] **Баланс** (3-я профа 50 млн: +34 тыс. за 5,4 ч у копящих; у 23 из 86 ботов расходники ≥ 50 % дохода) — отложено владельцем до чистого прогона, отдельный квиз.
+
+Проверка без игры (07.12, `b169a1b` + дерево ветки): модуль `javac` JDK 27 против `server\libs\*` — 110 файлов, 0 ошибок; `SupplyTest` ALL OK, 147; `TripSellerTest` ALL OK, 19; `WorldHealthTest` ALL OK, 74; без регрессий — `Core2711fTest` 18, `BagRoomTest` 78, `CraftChainTest` 100, `ConflictTest` 38, `PressTest` 28, `FeudTest` 86, `SignsWindowTest` 70, `PartyProfTest` 20; крючки — сухое наложение блока шага 09 на исходники ядра (чистое дерево и дерево с H16: результат одинаков; H18 — одна строка; повтор ничего не меняет) и компиляция `CursedWeapon.java` + `WorldRegion.java` — 0 ошибок; разбор PowerShell шагов 09 и 10 — 0 ошибок; `RulesKeepTest` ALL OK, 147; `SetupFilesTest` ALL OK, 206; `node --check map.js` — код 0; `check_layout.py` — 117 файлов, 217 проверок, 0 проблем.
+Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
+
+### Core 07.12b — жалобы игроков: мана мистиков, рейты пати и петов, петля SoE в городе, квест 344, цены профессий, суммонеры (квиз 07.12, 3 захода) [~] компилируется, харнессы зелёные, в игре не проверено
+
+Повод — шесть жалоб игроков (владелец 07.12). Разведка: код ядра и модуля, логи 03–05.12 (`debug.9 … debug.log` — 2,3 млн строк, `java1.log`). Решение —
+`docs\adr\ADR-0033-players-report-0712.md`, устройство — ARCHITECTURE 18zze. Ветка `fix/players-0712` поверх `fix/run-0712` (та — поверх PR #16): вливать после них.
+
+- [ ] **Социальный агр мобов** — не менялся (решение владельца). Причина по коду: клич сокланам в 300 от побитого и только при прямой видимости до атакующего
+  (`AttackableAI.java:2520-2584`); настройки нет, нужен крючок.
+- [~] **Мистики не бьют с руки** — `AiMana` (новый, логика); шлюзы `AiHunt.syncHand` (действие автоплея) и `AiBot.attack`. Садятся при MP ≤ 15 % или когда не хватает
+  на скилл, встают на случайных 50–70 %; не садятся, пока есть моб, с которым обязаны драться (`mustFight`); иначе банка (≤ 3 за бой) → рука. Сидящий больше не встаёт
+  из-за моба на бойце — боец тянет мобов к сидящему (`AiPull`). Банки маны — линия `AiSupply` у мистиков; Recharge — `AiCombat.recharge` (охота и РБ).
+- [~] **Рейты** — шаг 10: `RatePartyXp / RatePartySp / PetXpRate = 1` (было 25 / 25 / 10 поверх `RateXp` 25 — пати ×625, пет ×250); шаг 16 спрашивает итоговые рейты.
+- [~] **Петля SoE / unstuck в городе** — `AiHunt.townReplan`: мирная зона = город, один свиток на перепланирование. Лог 04.12: 685 повторов (Дион 334, Аден 200).
+- [~] **Квест 344** закрыт ботам временно (`NOT_FOR_BOTS`); в плане 240 квестов.
+- [~] **Профессии** — 250 000 / 500 000 000 игрокам, 250 000 / 25 000 000 ботам.
+- [~] **Суммонеры** — `AiPetBuffs` (новый, тело): основной саммон — боец (с 79 — King / Magnus / Spectral Lord), баффер (Queen / Seraphim) вызывается только наложить
+  баф; бафы 4699 / 4700 / 4702 / 4703 — 2 часа, продаются через `AiBuffs`; заряды и набор бафов саммону — по типу.
+
+Найдено по ходу и не сделано (задачи — в «Следующая сессия»): сторож «8 минут без опыта» — 1 052 перепланирования за 4,5 ч (бот 43 ур. на зоне мобов 30–34); красный
+бот Beldar — 155 unstuck подряд «drowning» при отмыве кармы у воды; закрытие квеста «застряли трое» живёт только в памяти и не проверяется при возобновлении
+отложенного квеста; дороги от Gilmore (Dragon Valley) в графе нет; `NO WAY` у Hardin's Academy (98155, 105946 → 96828, 109744); `_meta.quests` в `kb\quest_plan.json`
+говорит 243 при 240 квестах (модуль поле не читает).
+
+Проверка без игры (07.12, дерево поверх `1fc59d5`): модуль `javac` JDK 27 против `server\libs\*` — 112 файлов, 0 ошибок; `ManaRestTest` ALL OK, 82; `PetBuffsTest`
+ALL OK, 106; `RatesTest` ALL OK, 60; без регрессий — `Core2711fTest` 19, `SupplyTest` 147, `PressTest` 28, `FeudTest` 86, `SignsWindowTest` 70, `PartyProfTest` 20,
+`ConflictTest` 38, `BagRoomTest` 78, `CraftChainTest` 100, `TripSellerTest` 19, `PvpKarmaTest` 43; `RulesKeepTest` ALL OK, 147; `SetupFilesTest` ALL OK, 206; разбор
+шагов 10 и 16 — 0 ошибок; `check_layout.py` — 0 проблем. Ревью инвариантов: 13 находок, поведенческие исправлены (мистик низкого уровня без маны на скилл; «сесть
+нужно, но нельзя»; счётчик банок; смена саммона в бою и после смерти; шаг 16 при основном рейте 0). Шаги 10 и 16 настоящим запуском не проверялись.
+Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
+
+### Core 08.12 — шмот по классам (таблица владельца, сеты целиком, альтернативы, выбор нейронки) и агр-скиллы по игрокам (квиз 08.12, 2 захода) [~] компилируется, харнессы зелёные, в игре не проверено
+
+Решение — `docs\adr\ADR-0034-class-gear-aggro.md`, устройство — ARCHITECTURE 18zzf. Ветка `feature/gear-aggro-0812` от `dev` `942e08b`.
+
+- [~] **Таблица → KB**: `kb\tools\class_gear_table.txt` (источник) → `kb_class_gear_table.py` + `kb_class_gear.py` → новые ключи `kb\class_gear.json`: `sets` (51),
+  `piece_type` (69), `class_plan` (31 класс, `pre` для 1-й профы и «до профы»), `jewels_common`, `epic_order`. Не распознано 6 строк (`_meta.table_problems`,
+  по броне — 0): 4 СА-версии без предмета в датапаке (Sprite's Staff — M. Atk. / Mana Up, Staff of Evil Spirits — M. Atk., Cursed Staff — Blessed Body) и 2 пометки
+  «у дуалов СА нет»; правки владельца 08.12: Journeyman's Staff = предмет 176 (в датапаке — Apprentice's Staff), Blue Coral Ring, без «Leather Gloves», «Нюк-атрибут» = Prominence / Hydro Blast / Hurricane / Stone / Solar Flare / Shadow Flare / Aura Flare, Dark Legion's Edge — Rsk. Focus.
+- [~] **Выбор бота** — `AiOutfit.pick`: сохранённый → чем владеет → жребий (30 % × (0,5 + любопытство), веса вдвое); «нежелательно» и недобываемое — никогда;
+  хранение `career`, ключ `outfit.<ГРЕЙД>`. На 1 000 ботов: альтернатива у 30,2 % по броне и 29,6 % по оружию.
+- [~] **Сеты целиком** — `AiOutfitFit.target / changes / upgrade`, `AiSocial.equipBest`; покупки — `AiBrain.slotOpen` (поездка, крафт, склад, клан, Рынок).
+- [~] **Чужой тип** — вещь из `piece_type` не своего типа: оценка 0, надетая снимается. Тип — по выбранному варианту грейда (`Profile.armorFor`).
+- [~] **Нейронка** — `AiOutfitAsk` (вопрос OUTFIT через `AiLlm.requestDecision`, очередь в `AiLife.decide`), строки `OUTFIT asked the model`, `OUTFIT DECISION`.
+- [~] **СА / LS / бижа / эпик / подарок / Маммон** — `AiCraft.chooseSa`, `AiEnchant` (скилл из списка LS не перекатывается), `AiBrain.rawScore`, `AiGearGift`, `AiSignsTrade`.
+- [~] **Агр** — оверлей `AggroRule` + `GetAgro` / `TargetMe` / `TargetMeProbability` (ставит шаг 10, раздел 3; крючка ядра нет).
+- [ ] **Активные LS в бою** (Empower, Wild Magic, Spell Clarity…) — бот их не применяет; отдельная задача.
+
+Проверка без игры (08.12): компиляция модуля — 0 ошибок; `tools\aggro_test\run.ps1` — ALL OK, 47; `python tools\class_gear_table_test\check.py` — ALL OK, 9097;
+`tools\outfit_test\run.ps1` — OutfitFitTest 61, OutfitPickTest 77, OutfitWireTest 56, OutfitAskTest 25, ScoreDump 130 464 (профили без выбора: HEAD = дерево);
+регрессии 18 из 18 (CraftLabTest 66, CraftChainTest 100, SupplyTest 147, BagRoomTest 78, BagEnchantTest 58, ManaRestTest 82, PetBuffsTest 106, FeudTest 86 и др.);
+`RulesKeepTest` 147; `check_layout.py` 217 проверок, 0 проблем. Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
+
+## Макетник панелей (2026-12-09, ADR-0035, ARCHITECTURE 18zzg)
+
+Квиз 09.12: (1) где живёт — **локально, сохраняет в проект** (`tools\panel_editor`, `start.bat`, `127.0.0.1:8790`); (2) страницы Alt+B —
+**образцы по коду** с условными данными (запись страниц с живого сервера не делалась).
+
+- [~] `tools\panel_editor`: сервер, редактор, 80 образцов Alt+B и окон модуля, 193 страницы `//admin` и Shift+клик, доска игрока датапака.
+  Прогон в безголовом Edge — 17 проверок, 0 упало; ссылки образцов — 1 352, 0 битых. В браузере владельцем не проверено.
+- Как пользоваться: владелец правит страницы, жмёт «Сохранить» и пишет «смотри макет»; агент читает `tools\panel_editor\work\summary.txt`,
+  затем нужные страницы в `panels.json` и картинки `work\refs\`. Переделка панели в коде по макету — отдельная задача с квизом.
+- [ ] Найдено исполнителями при съёме образцов, **не сверено и не исправлено**: страница сумки `AiPanel` на широкой доске ≈ 14 000 знаков
+  при `MAX_HTML` 12 000 (третий ряд сумки и Prev / Next могут обрезаться); пустые `<td>` в `AiClanBoard` (200, 298) и `AiSiegeDebug` (723),
+  `<a action>` в `AiSiegeDebug` (866) — против CLAUDE.md 4б; подписи `AiRouteDebug` — кириллицей.
+
+## Спутник игрока Claude (2026-12-09, квиз владельца, ветка `feature/companion`)
+
+Пожелание владельца 09.12: личный спутник — бот по имени Claude, который ждёт в Гиране, приходит по зову, сопровождает, выполняет
+поручения и учится; позже — разговор голосом, страница настроек ИИ в браузере, облачная модель, «силы ГМа». Работает на локальной 4B.
+
+**Этапы (порядок утверждён квизом 09.12):** 1 — спутник в Гиране (в конце — PDF-гайд по взаимодействию, дополняется после каждого
+этапа); 2 — память планов (та же просьба второй раз без модели, журнал «не умею», подсказка после неудачи); 3 — страница настроек ИИ
+в браузере (вкладка редактора 8787; остановка / запуск сервера — за API лаунчера Ф3, согласовать с коллегой); 4 — голос (скачивания —
+по отдельному «да»); 5 — облачная модель и кодовые фразы для остальных ботов; 6 — «силы ГМа».
+
+**Квиз 09.12, раунд 1 (общий):**
+1. Уровень спутника **подтягивается к уровню игрока** (исключение из правила «без выдач» — только для неё). Шмот не выдаётся: она
+   **просит у игрока вещи своего грейда** либо добывает сама, когда отпущена.
+2. Два состояния. **Служит** — после слов «Валар Моргулис» (отвечает «Валар Дохаэрис»). **Свободна** — после «Живи долго и процветай»
+   или «иди по своим делам»: живёт как рядовой бот, без единого отличия.
+3. Модель — **только локальная 4B** (этапы 1–4). Облако — этап 5; правило уже сейчас: облако только на службе, в разговоре с игроком и
+   в его поручении; разговоры ботов между собой — всегда локально. Те же две фразы на этапе 5 переводят на облако и обратно любого бота.
+4. **«Жди» = стоять на месте до новой команды** (а не возвращаться в Гиран).
+5. «Силы ГМа» — **отдельным этапом, только по включению**: «Каин — единственный истинный Бог» включает, «Всё во власти Эйнхазад»
+   выключает; то же — переключателем в браузере.
+6. В конце — **PDF-гайд** по взаимодействию со спутником.
+
+**Квиз 09.12, раунд 2 (этап 1):**
+1. До первой кодовой фразы она **стоит в Гиране на службе и ждёт**.
+2. Дорога на зов: в пределах **1–2 тыс. шагов — идёт сама**; дальше, либо игрок в недоступном месте, либо она застряла — **телепорт
+   в точку вне видимости игрока** (за укрытием), из которой до игрока есть проходимый путь, и оттуда добегает сама. Продумать
+   помещения и закрытые места: точка, из которой к игроку не подойти, не годится.
+3. Класс по умолчанию — **эльфийка, ветка Temple Knight**. Смена профессии и расы по просьбе — позже, через «силы ГМа» (этап 6).
+4. Профессии при подтягивании уровня — **сразу и бесплатно** (часть того же исключения).
+5. **NPC-баффер 50008**: если стоит поблизости — она умеет им пользоваться, чтобы набафаться.
+
+**Квиз 09.12, раунд 3 (после записки архитектора):**
+1. Нет точки «скрыта от игрока и с проходом к нему» (чистое поле) — **появиться как можно дальше**, пусть и на виду, и добежать.
+2. Хозяин вышел из игры — она **возвращается на площадь Гирана и ждёт** на службе.
+3. Хозяин вошёл в игру — она **пишет ему в личку и ждёт зова**, с места не сходит.
+
+**Решение по устройству (записка архитектора 09.12, триггеры 3 и 4):** три новых файла — `AiCompanion` (логика: кто она, служит ли,
+фразы, состояние), `AiCompanionCall` (логика: приход на зов), `AiCompanionBody` (тело: создание, уровень, NPC-баффер); примитивы в
+существующих телах — `AiBot.jumpTo`, `AiMove.groundZ`, `AiTacticsPos.sees` по координатам, бесплатная профессия в `AiReflex`; все
+отличия на службе — за одним признаком `AiCompanion.serving`; состояние — `data\aibots\companion.json` с `"format": 1`; аккаунт —
+обычный аккаунт бота, вайп обходит её пятью фильтрами по имени; крючков ядра нет.
+
+**Допущения Claude (сказаны владельцу 09.12, возражений не было):** голое «иди» со службы не отпускает (отпускают «свободна», «иди
+по своим делам», «занимайся своими делами», кодовая фраза); вайп и ростер её не удаляют и не считают; имя Claude закрыто для обычных
+ботов; служит одному игроку за раз; уровень равняется на игрока всё время, пока он в сети (уточнение при реализации: иначе она бежит к
+игроку 1-м уровнем), вниз не опускается; фразы
+принимаются русскими буквами (для голоса), транслитом и по-английски — клиент NA не показывает кириллицу; на службе её не уводят
+дела рядовых ботов (кланы, осады, РБ, группы, вражда, рынок, походы за расходниками, Семь Печатей, проклятое оружие).
+
+**Этап 1 — сделано 09.12, в игре не проверено** (ADR-0036, ARCHITECTURE 18zzh, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.pdf`):
+- [~] персонаж `Claude` создаётся при старте ботов на площади Гирана (`AiBotManager.ensureCompanion` → `AiCompanionBody.ensure`); вайп, удаление, имя, подарки;
+- [~] состояния «служит / свободна» и кодовые фразы (`AiCompanion.phrase / onChat / onOrder`), файл `data\aibots\companion.json`;
+- [~] приход на зов: пешком до 2 000, прыжок в скрытую точку с дорогой, запреты, ограничитель (`AiCompanionCall`, `AiBot.jumpTo`);
+- [~] «жди» без таймера и на месте, ответ мобам в STAY, «за мной» с догоном, хозяин вышел / вошёл;
+- [~] уровень вслед за хозяином и бесплатные профессии (`AiCompanionBody.levelTo`, `AiReflex.grantProfession`), просьба о шмоте, подарок трейдом надевается;
+- [~] NPC-баффер 50008 по просьбе и раз в 55 мин; пати хозяина; команды только от хозяина;
+- [~] ограждения: её тик на службе и 20 файлов, где другие боты выбирают напарника.
+Проверено без игры: сборка модуля, `tools\companion_test` (ALL OK, 230), регресс 15 харнессов, ревью инвариантов (14 находок, 13 исправлено).
+Уточнения при реализации: фраза службы рядом (до 2 000) = зов, издалека = ждать в Гиране; хозяин не в сети — другой живой игрок может её позвать и
+стать хозяином; неудачный приход — ждёт там, где остановилась; «жди» посреди пути = стоять здесь; зона без призыва (замок, клан-холл) — только пешком;
+призвание персонажа — Temple Knight (роль TANK берётся из таблицы 2-х профессий). Известные ограничения — в ADR-0036 и CHANGELOG.
+
+**Пожелание владельца 09.12, вечер (после этапа 1; «так пока не интересно, она ничего не умеет толком делать» — делать остальные этапы всерьёз):**
+1. **Голос по-русски**: говорить с ней в микрофон и слышать ответ.
+2. **«Силы рассказчика»**: не только права ГМа, а возможность менять мир по ходу игры — «буквально почти что угодно»; мир должен реагировать.
+   Образец — ИИ-моды к одиночным ролевым играм, где к любому NPC можно подойти, он станет спутником или сделает в мире то, что ему сказали.
+3. **Облако кодовой фразой**: «Посмотри какие прекрасные облака» — перейти на облачную модель из настроек; «Спустись с небес на землю» — вернуться
+   на локальную.
+4. Силы включаются прежними фразами: «Каин — единственный истинный Бог» / «Всё во власти Эйнхазад» (квиз 09.12, раунд 1).
+**Квиз 09.12, вечер (два раунда) — ответы владельца:**
+1. **Силы** — «почти всё, кроме вреда»: предметы и адена, уровень, класс и раса, телепорт кого угодно, призыв мобов и NPC, бафы / хил / воскрешение,
+   анонсы, приказы другим ботам, реплики NPC, события. Никогда: бан / кик / тюрьма, удаление персонажей и ботов, вайп, остановка сервера.
+2. **Подтверждение** — только перед опасным (убить всех рядом, убрать NPC, сменить расу, забрать вещи): ждёт «да». Остальное — сразу.
+3. **Реакция мира** — свидетели и слухи: свидетели — только боты в радиусе 300 от неё; слух распускает только свидетель; упоминать нечасто.
+   Призванные NPC тоже говорят через модель, если к ним обратиться, и выполняют команды.
+4. **Спутники** — «<ник>, Валар Моргулис»: спутником становится любой бот. Сверх того Claude по просьбе игрока может «убедить» монстра, NPC или
+   другого бота идти с ними, выполнять команды, разговаривать; игрок и сам «активирует» и возвращает обратно любого NPC, моба, босса — **только
+   при включённом режиме** «Каин — единственный истинный Бог». Выключение режима владелец назвал словами «На всё воля Эйнхазад» (раунд 1 утром —
+   «Всё во власти Эйнхазад»): код принимает оба варианта, как и оба порядка слов во включающей фразе.
+5. **Движки голоса** — взять копией с диска в `voice\` (вне git), без отсылок к источнику и без секретов внутри; для тех, кто ставит сборку с
+   GitHub, — шаг установки, который всё ставит сам.
+6. **Кнопка разговора** — зажатое колёсико мыши в окне игры (меняется в настройках).
+7. **Озвучка** — только спутники (Claude, боты на службе, «оживлённые» NPC и мобы).
+8. **Уровень других ботов-спутников** — свой: подъём уровня и бесплатные профессии остаются исключением только для Claude. У мобов и NPC нет
+   профессий, шмота, расходников — код спутника не должен этого от них ждать (не падать).
+9. **Облако** — прямые HTTP-запросы средствами JDK, без сторонних библиотек (сборка сервера не меняется). Модель по умолчанию — Claude Haiku 5.5;
+   для сложной задачи, с которой быстрая модель не справилась, спутница **спрашивает подтверждение** на переход к Claude Opus 5.5 и после
+   выполнения возвращается на быструю сама. OpenAI-совместимые облака (владелец назвал Groq) — тот же клиент, второй вид; список моделей
+   берётся у самого сервиса, а не из кода. «Старейшины»: вопрос «а что говорят старейшины про …» — реплика-заминка, поиск в сети (`AiWeb`),
+   пересказ в роли как слух.
+Решения агента без вопроса (меняются настройкой): облако — общий переключатель для разговора спутников с хозяином и его поручений, разговоры
+ботов между собой остаются на локальной модели; вид облака — Anthropic или OpenAI-совместимый, ключ вводится на странице настроек и лежит вне
+папки проекта; спутников-ботов одновременно — до 3, не считая Claude.
+
+**Этап 2 — сделано 09.12, в игре не проверено** (ADR-0037, ARCHITECTURE 18zzi, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.pdf`, 16 разделов).
+Прежние этапы 3–6 плана (страница, голос, облако, силы) сделаны одной работой по слову владельца «давай остальные пункты плана сделаем»:
+- [~] **голос**: помощник `start_voice.bat` (`src\voice`, кнопка — колёсико мыши, микрофон в память, локальное распознавание на порту 8791, озвучка спутников),
+  сервер голоса `AiVoice` (`/api/voice/say | heard | hint`), установка движков `setup\25_voice.bat` (+ откат) в `voice\` вне git;
+- [~] **кодовые фразы режимов** (`AiCompanionWords`): силы — «Каин — единственный истинный Бог» / «На всё воля Эйнхазад», «Всё во власти Эйнхазад»; облако —
+  «Посмотри, какие прекрасные облака» / «Спустись с небес на землю»; сильная модель — «позови старшую» / «хватит старшей»; отдельное «не» отменяет;
+- [~] **облачная модель** (`AiCloud*`, 5 файлов): виды `anthropic` и `openai`, по умолчанию `claude-haiku-5-5`, сильная `claude-opus-5-5` после «да»; лимиты
+  токенов и $, учёт `cloud_usage.json`, ключ под DPAPI вне проекта; в облако идёт только реплика хозяина служащему спутнику;
+- [~] **силы рассказчика** (`AiPowers*`, 4 файла; `kb\powers.json`, 30 сил): предметы, адена, уровень, опыт, класс, пол, карма, дворянин, герой, лечение,
+  воскрешение, баф по классу, телепорт, призыв / отзыв / убрать NPC, убить / убить вокруг, анонс, надпись на экране, небо, землетрясение, события, «позови на
+  службу» / «отпусти» / «прикажи» / «скажи голосом NPC», команда ГМа напрямую; опасное — после «да»; журнал `log\aibots\powers.log`;
+- [~] **спутники-боты**: «<ник>, Валар Моргулис» — до 3 сверх Claude, свой уровень; `companion.json` формат 2 (перенос с формата 1);
+- [~] **«оживлённые»** NPC / мобы / рейд-боссы (`AiPuppet*`, 3 файла): «Валар Моргулис» с целью в режиме сил; за мной / стой / бей / ко мне / скажи / свободен;
+  разговор через локальную модель; до 3 на хозяина, 1 рейд-босс;
+- [~] **свидетели и слухи** (`AiWitness`), **«старейшины»** (`AiWeb.elders`), **страница «ИИ и спутники»** `http://127.0.0.1:8787/ai.html` (`AiConsole`,
+  `web\ai.*`: облако, режимы, спутники, голос, 30 ключей `life.ini`); «охоться здесь» на службе.
+Отклонения от квиза и допущения агента (сказать владельцу, ADR-0037 разделы 11.1–11.15): эпик-боссы — нельзя; пределы 3 / 3 / 1; режим сил гаснет при
+перезапуске; рядовой бот-спутник отпускается при выходе хозяина; сужения по ревью (команды `gm`, «убей» без выгоды, приказ без сил, кого не бьёт «оживлённый»).
+Проверено без игры (09.12, рабочее дерево поверх `a2d8eb1`): сборка модуля JDK 27 — 136 файлов, 0 ошибок; шаг 09 — `BUILD SUCCESSFUL`, `SETUP 09 FINISHED`
+(в `server\` — jar, `kb\powers.json`, `map\ai.*`); харнессы этапа 2 — `companion_test` ALL OK 397, `cloud_test` 220, `powers_test` 507, `voice_test` 106 + 107,
+`console_test` 221, `puppet_test` 235, `witness_test` 104, `wiring_test` 85; регресс — `conflict` 38, `feud` 86, `press` 28, `pvp_karma` 43, `party_prof` 20,
+`signs` 70, `bag` 78, `effect_watch` 28, `names` 77, `supply` 147, `trip_seller` 19, `mana_rest` 82, `pet_buffs` 106, `craft_chain` 100, `world_health` 74,
+`outfit` (61 / 77 / 56 / 25, оценки равны HEAD), `aggro` 47; `SetupFilesTest.ps1` 216; `check_layout.py` — 143 файла, 217 проверок, 0 проблем. Ревью инвариантов:
+блокеров нет, 6 важных и 8 мелких находок исправлены, принятые риски — ADR-0037 п. 11.15. Не оценено (харнессы туда не ходят): настоящие облака, веб-поиск
+«старейшин», микрофон и звук, ключ в настоящем хранилище, `setup\25_voice` (скачивание — за владельцем).
+
+**Задачи, найденные по ходу этапа 2:**
+- [ ] **Проверка в игре** — список в «Следующая сессия».
+- [ ] **Контрольные суммы шага 25**: SHA-256 `whisper-server.exe` снят с файла на ПК владельца, с архивом выпуска не сверен; библиотеки из архивов whisper и piper
+  не сверяются вовсе. Нужно одно скачивание двух архивов (отдельное «да» владельца) — закрепить суммы самих архивов.
+- [ ] **Параметры ядра сервера на странице** (рейты, лимиты из `config\*.ini`): сейчас страница правит только 30 ключей `life.ini` модуля — квиз: какие ключи,
+  кто пишет ini (сервер или шаг установки), нужен ли перезапуск.
+- [ ] **Боты охотятся на «оживлённого» моба**: для автоплея ядра и `AiHunt` он остаётся `Monster` — после проверки в игре решить, исключать ли его из целей.
+- [ ] **Файлы сверх лимита строк выросли** строками-делегатами: `AiLife` 1016, `AiMap` 834, `AiLlm` 2019, `AiGoals` 1745, `AiBotManager` 2867, `AiSocial` 2538 —
+  деление по домену отдельной задачей (первые кандидаты: `AiLife` — шаблон ini в свой файл, `AiMap` — маршрутизатор путей).
+- [ ] **Память планов** (прежний этап 2 плана: та же просьба второй раз без модели, журнал «не умею») — не делалась.
+- [ ] **Облако для «оживлённых» и «старейшин»** — сейчас только локальная модель (первая версия).
+
+**Первый запуск этапа 2 в игре — 09.12, 21:54–22:21 (владелец, персонаж Admin; логи `debug.1.log`, `java0.log`).** Работает: «Валар Моргулис» (и с опечаткой
+«Valor Morgulis»), подъём Claude до 78 и профессии, «за мной», режим сил по фразе, «оживление» мобов (Road Scavenger, Guardian Basilisk, Wyrm), их ответы
+через модель, озвучка (26 реплик в очереди). Найдено:
+- **не прыгает на зов**: каждый раз `no jumps here (siege / Seven Signs dungeon / no summons)` — у хозяина-ГМа остался флаг ядра `isIn7sDungeon`
+  (ставит только `DungeonGatekeeper`, снимают только он, точка возрождения и смена периода; ГМ-телепорт из подземелья флаг не трогает). В базу не
+  заглядывали — вывод из кода и лога: запрет стоит и в Гиране, и в Долине Драконов, а при зове «к точке» (без хозяина) его нет;
+- **ждёт в переулке**: зов проваливается через 20 с, она остаётся там, где остановилась (79629,148577 — западная улица Гирана; 66680,146572 — дорога
+  за воротами), а после ГМ-переноса к хозяину идёт обратно на эту точку;
+- **голос не слышит**: в `client\system\L2.exe` манифест `requireAdministrator`, помощник запущен без прав — `ProcessHandle.info().command()` окна игры пуст,
+  `gameActive()` всегда ложь (одна строка-предупреждение в окне помощника); входящих строк `VOICE` в логе нет. Запущено два помощника сразу;
+- **ответы невпопад**: модель получает транслит как есть («skol'ko adeny tebe nado?» → «Потянуло, но не в ту сторону…»);
+- **«оживлённый»**: «bej mobov» с ним самим в цели → «Себя бить не стану»; «uhodi» не команда; свободные слова дают только реплику, без действия;
+- силы включены в 22:10, ни одна не исполнялась (просьб о силе после включения не было), `powers.log` не создан.
+
+**Квиз 09.12, ночь (два раунда, после первого запуска) — ответы владельца:**
+1. Эпик-боссы в спутники — **воплощение босса**: по «Валар Моргулис» перед боссом или по «призови Антараса» рядом появляется двойник (тот же вид, имя,
+   уровень, сила); настоящий босс остаётся в логове, его смерть, респ, добыча и скрипты не затрагиваются.
+2. Нрав эпика: смотрит свысока, ругает игрока, напоминает, что того спасает только покровительство Каина; **случайно, треть приказов отказывается
+   выполнять, бóльшую часть выполняет с руганью, осуждением, высокомерием или угрозами**; рабом себя не называет.
+3. Случайный характер при вступлении — **всем, кроме Claude** (ботам, NPC, мобам, боссам; у бота — поверх его личности на время службы). Характеров много
+   и разных: грубые и матерящиеся, весёлые, мирные и другие (слова владельца: «одни грубые, матюкливые, другие весёлые мирные и много разных»).
+4. Болтовня между собой (спутники, «оживлённые», боты рядом: поговорить, поругаться, обсудить тему) — **раз в 3–6 минут**, реплика игрока важнее.
+5. «Оживлённые» в бою без команды — **помогают сами**: бьют того, кто напал на хозяина, и того, кого бьёт он, своими умениями; «не лезь» / «помогай».
+6. Зов не удался — **возвращается на площадь Гирана** и говорит об этом; перенесённая к хозяину ГМ-командой — остаётся с ним.
+7. Голосовой помощник — **просит права администратора при каждом запуске** `start_voice.bat`.
+8. Транслит игрока — **переводить в кириллицу перед моделью для всех ботов**; английские фразы не трогать.
+Сверх квиза, слова владельца: «надо чтобы любая просьба была ± доступна» (у «оживлённых» модель выбирает действие, а не только реплику); в конце —
+обновить PDF-гайд. Решение и раскладка — ADR-0038.
+
+**Этап 3 — сделано 10.12, в игре не проверено** (ADR-0038, ARCHITECTURE 18zzj, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.pdf`, 18 разделов).
+Правки по первому запуску и квизу 09.12 (ночь); крючков ядра нет, форматы `companion.json` и `cloud_usage.json` не менялись:
+- [~] **зов** (`AiCompanionCall`, `AiSignsRules.inDungeon`): запрет «подземелье Семи Печатей» = флаг ядра **и** место; провал зова у Claude — реплика и площадь
+  Гирана; перенесённая к хозяину остаётся с ним; в журнале — причина запрета и чьё это место;
+- [~] **голос** (`start_voice.bat`, `src\voice\VoiceDiag.java`): права администратора при каждом запуске, один экземпляр (замок), журнал `voice\logs\helper.log`
+  без текста речи, строка «кнопка нажата, но активно окно …»;
+- [~] **транслит → кириллица** перед моделью у всех ботов (`AiTranslit`; `TranslitToCyrillic`); код разбирает исходную строку;
+- [~] **характеры** (`AiTemper`, `kb\tempers.json` — 22 нрава, мат у четырёх; `CompanionSwearing`): случайный каждому спутнику, кроме Claude; только в памяти;
+- [~] **«оживлённые»** (`AiPuppetActs`, `AiPuppetChat`, `AiPuppetSkills`, `AiPuppetBrain`): свободная просьба → модель выбирает одно из 14 действий; новые слова
+  («бей мобов», «охраняй», «не лезь» / «помогай», «уходи»); сам помогает хозяину в бою; умения шаблона по одной цели; настоящий `GrandBoss` — не цель;
+- [~] **воплощения эпиков** (`AiPuppetEpic`, `kb\epic_doubles.json`, оверлей `EpicDoubles.xml` — 10 двойников 50200–50209): «Валар Моргулис» по эпику или сила
+  `summon` с именем (английским, русским, транслитом); нрав «Древний», отказ в трети приказов (код), «свободен / уходи» — всегда; один на хозяина;
+- [~] **болтовня** (`AiBanter`, `AiBanterTalk`; `BanterMinMinutes` 3, `BanterMaxMinutes` 6): раз в 3–6 мин и по просьбе; один запрос локальной модели на обмен;
+  реплика хозяина обрывает;
+- [~] **страница**: колонка «Нрав», блок «Болтовня», четыре ключа; **`//aibot reload`** перечитывает нравы, карту двойников и каталог сил.
+Допущения агента (сказать владельцу) — ADR-0038 раздел 8, пп. 1–25; главное: массовых ударов у воплощений нет; против настоящего эпика «оживлённые» не
+помогают; нрав не переживает перезапуск; «перенесли к хозяину» узнаётся по смещению; мат включён по умолчанию; просьба о болтовне ловится в любом канале.
+Проверено без игры (10.12, рабочее дерево поверх `a2d8eb1`, модуль — 144 файла): шаг 09 — `BUILD SUCCESSFUL`, `SETUP 09 FINISHED` (10.12, 02:18; в `server\` — jar с
+новыми классами, `kb\tempers.json`, `kb\epic_doubles.json`, оверлей `EpicDoubles.xml` — равны исходникам); новые харнессы — `translit_test` ALL OK 182, `temper_test` 1 752, `banter_test` 264,
+`epic_double_test\check.py` 573 (XSD OK); дополненные — `companion_test` 499, `puppet_test` 420, `powers_test` 565, `wiring_test` 120, `console_test` 270, `voice_test`
+245, `witness_test` 104, `cloud_test` 220 (с 10.12 собирает весь модуль — до того падал на сборке: `AiLife` зовёт классы, которых нет в старом jar); регресс —
+`conflict` 38, `feud` 86, `press` 28, `pvp_karma` 43, `party_prof` 20, `signs` 70, `bag` 78, `effect_watch` 28, `names` 77, `rift` 99, `world_health` 74, `trip_seller`
+19, `supply` 147, `mana_rest` 82, `pet_buffs` 106, `craft_chain` 100, `outfit` (оценки равны HEAD), `aggro` 47; `SetupFilesTest.ps1` 216; `RulesKeepTest.ps1` 147;
+`check_layout.py` — 151 файл, 217 проверок, 0 проблем; `node --check` `ai.js`, `map.js`. Ревью инвариантов (13 инвариантов, ~30 файлов): блокеров нет; 2 важные находки
+исправлены (настоящего эпика могли бить «оживлённые»; `reload` не перечитывал нравы и карту двойников), из мелких исправлены «отказ съедает уход» и две записи
+«Проверенных API», остальные — в ADR-0038 пп. 22–25 и в задачах ниже. Не оценено: `tools\llm_lane_test` (нужны порты 8080 / 8081 — заняты моделями); окно прав
+Windows, кнопка в окне игры, микрофон и звук, двойник в мире, болтовня в чате — только в игре.
+
+**Задачи, найденные по ходу этапа 3:**
+- [ ] **Проверка в игре** — список в «Следующая сессия».
+- [ ] **Боты охотятся на «оживлённого» и на воплощение** (та же задача, что в этапе 2, плюс двойник): для автоплея ядра это `Monster`; на удар чужого бота
+  «оживлённый» отвечает. После проверки в игре решить, исключать ли из целей ботов (`AiHunt`, H17).
+- [ ] **`RulesKeepTest.ps1` нестабилен**: 10.12 один прогон из шести дал `FAILED 1 of 147` (остальные — ALL OK, 147); текст упавшей проверки не сохранён
+  (прогон шёл одновременно с другим харнессом). Найти проверку, зависящую от времени или занятого файла; общий прогон — с полным логом.
+- [ ] **Файлы у лимита и сверх лимита**: `AiCompanion` 799, `AiCompanionService` 798 (следующая правка — с деления); выросли `AiLlm` 2 108, `AiBotManager` 2 876,
+  `AiLife` 1 047 — в общую задачу деления (этап 2).
+- [ ] **`AiTemper.forgetOwner`** объявлен, но не вызывается (нравы забываются по `forget` при выходе со службы) — убрать либо звать при выходе хозяина.
+- [ ] **Распознанная речь в `debug.log`** (`AiVoice`, строка `heard "…"` при включённом debug; этап 2): так же, как набранный чат; решить, нужна ли она там.
+- [ ] **Единственность воплощения в мире** не проверяется (только один эпик на хозяина) — если игроков станет больше одного, решить, допустимы ли два Антараса.
+- [ ] **Слова команд внутри обычной речи** («стоп», «come» посреди фразы «оживлённому») — ложные срабатывания не оценены, нужен прогон фраз из лога.
+
+**Второй запуск в игре — 10.12, 02:30–02:45 (владелец; `debug.log`, `voice\logs\helper.log`).** Работает: голос (права администратора есть, 9 фраз распознано и
+принято сервером), «Валар Моргулис», режим сил по фразе в торговом чате, «оживление» Guardian Basilisk с нравом и приказом «бей», мгновенные команды `ko mne`,
+`stoi`, `idi za mnoi`. Найдено:
+- **силы не исполняются**: «Призови Волка», «Призови 5 Валков», «Prizovi Wolf», «Сотвори мне Sword of Miracles» — код счёл строку болтовнёй (`TALK mode`: в
+  `AiLlm.REQUEST` нет слов сил), модель ответила словами «Я призываю Волка»; «bej Rugar» дошла до планировщика на локальной 4B — он запросил справку
+  `kb("power_killnear")`, получил мусор и плана не дал. Строки `POWER` в логе нет ни одной, `powers.log` не создан;
+- **зов медленный и «сваливает»**: поиск скрытой точки — 18 и 21 с, за это время хозяин уходит (`RUN -> SEARCH (2017 away - a jump)`); перенесённая к хозяину
+  ГМ-командой в 02:43:16 через секунду прыгнула на заранее выбранную точку в 2 010 от него (`JUMP -> RUN`) — зов не отменился;
+- **голос уходит в личку чужому боту**: помощник всегда шлёт шёпот, получателя ищет по согласным имени — «Валар» = `vlr` = бот Valor46 (в 187 000 шагах), он
+  и принял службу; фраза «Гвардиан Базилиск, Валар Моргулис» ушла ему же;
+- **умения по команде**: «оживлённый» кастует сам по жребию ядра и только по одной цели; приказа «ударь умением / масухой» нет.
+
+**Квиз 10.12, ночь (после второго запуска) — ответы владельца:**
+1. Зов и «за мной», когда она дальше 2 000: **сразу телепорт рядом с хозяином** (100–200 шагов), без поиска скрытой точки; запреты (Олимпиада, осада,
+   подземелье Семи Печатей) остаются.
+2. Массовые умения «оживлённых», рейд-боссов и воплощений по команде («ударь масухой»): **как в игре — настоящий удар по площади, задевает всех вокруг**
+   (владелец выбрал это вместо рекомендованного «только чужих мобов»; хозяин и его спутники тоже под ударом).
+   **Уточнение того же дня** (архитектор сверил ядро: удар по площади от NPC бьёт игроков и ботов, а других мобов не задевает — выбранное било бы по
+   хозяину, а не по мобам): владелец ответил **«только по чужим»** — цели собирает код в радиусе умения: чужие мобы и чужие боты; хозяин, его спутники,
+   «оживлённые», живые игроки и настоящие эпики не задеваются; урон и эффекты считает ядро.
+3. Голос: **колёсико — в общий чат**, зажатый **«+» цифровой клавиатуры — личка**. Личка без ника — **тому же, кому в прошлый раз**; такого нет — сообщение
+   «чтобы шепнуть, укажите имя» (слова владельца: «сначала боту в личку надо руками написать, чтобы потом с ним говорить через +»).
+4. Призыв по названию («волк», «5 волков», «кролик», «глазик», «Карик»), когда подходит несколько существ: **спросить «кого именно?»** (до трёх имён) и ждать ответа.
+Сверх квиза, слова владельца: спутница должна понимать, кого призвать, по русскому названию и на слух; «бить NPC»; у рейд-босса и эпика — приказы «ударь
+скиллом», «въеби скиллом», «ёбни масухой», «ударь масухой»; в конце — обновить гайд. Решение и раскладка — ADR-0039.
+
+**Правки по второму запуску — сделано 10.12 (ADR-0039, ARCHITECTURE 18zzk; ветка `feature/companion`, не закоммичено; в игре не проверено):**
+- [~] **силы по слову хозяина без модели**: `AiPowersQuick` (поле `quick` каталога, 10 сил), `AiCompanionOrders` раньше очереди модели, исполнение — тот же
+  `powerStep`; корень — целое слово, начало слова только со `*`;
+- [~] **имена существ**: `AiNpcNames` + `kb\npc_aliases.json` (160 записей) — по-русски, по-английски, на слух; все NPC базы знаний, и без спавна; вопрос «кого
+  именно?» (60 с, до трёх имён); осадные постройки, стража замков, петы и слуги исключены;
+- [~] **«бей <имя>»** спутнику-боту кодом — только по мобам и NPC;
+- [~] **зов**: поиск скрытой точки убран, прыжок сразу к хозяину на 100–200, пересчёт дистанции и запреты прямо перед прыжком;
+- [~] **голос**: `mode=general|whisper`, `WhisperKey` (`NumpadAdd`), память последнего адресата, отказ «Чтобы шепнуть, укажите имя», слова кодовых фраз — не имена;
+- [~] **умения «оживлённых»**: приказы `SKILL` и `MASS` (только чужие; массовые умения у шести воплощений — пятая колонка таблицы двойников);
+- [~] **гайд** `docs\companion_guide.html` / `.pdf` обновлён (разделы 2, 3, 5, 6, 9, 11, 12, 14, 18).
+Допущения агента (сказать владельцу) — ADR-0039 раздел 5: лимитер прыжков не расходуется обычным зовом; быстрый «бей» не бьёт игроков и ботов; в личке ник
+чужого бота — на любом расстоянии; радиус массового удара — от самого «оживлённого»; призванные силой и осадная стража под массовый удар не попадают.
+Проверено без игры (10.12, рабочее дерево поверх `a2d8eb1`, модуль — 147 файлов; все прогоны после правок по ревью): шаг 09 — `BUILD SUCCESSFUL`, `SETUP 09
+FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.json`, `powers.json`, `epic_doubles.json`, `EpicDoubles.xml` на сервере равны исходникам); новый
+`quick_test` ALL OK 236; `companion_test` 547, `voice_test` 344, `puppet_test` 556, `powers_test` 571, `wiring_test` 123, `epic_double_test\check.py` 624 (XSD OK);
+`translit` 182, `temper` 1 752, `banter` 267, `console` 270, `witness` 104, `cloud` 220; регресс — `outfit` (оценки равны HEAD), `aggro` 47, `conflict` 38, `feud` 86,
+`press` 28, `pvp_karma` 43, `party_prof` 20, `signs` 70, `bag` 78, `effect_watch` 28, `names` 77, `rift` 99, `world_health` 74, `trip_seller` 19, `supply` 147,
+`mana_rest` 82, `pet_buffs` 106, `craft_chain` 100; `SetupFilesTest.ps1` 216; `RulesKeepTest.ps1` 147; `check_layout.py` — 154 файла, 217 проверок, 0 проблем;
+`node --check` `ai.js`, `map.js`. Ревью инвариантов (11 инвариантов, 30 файлов): блокеров нет, 10 находок, 8 исправлено до сборки (ADR-0039 раздел 7). Не
+оценено: `tools\llm_lane_test` (нет запускателя). «+» в клиенте, прыжок к хозяину, анимация и урон массового удара, вопрос «кого именно» в чате — только в игре.
+
+**Задачи, найденные по ходу правок 10.12:**
+- [ ] **Проверка в игре** — список в «Следующая сессия», п. 0.
+- [ ] **Вопрос владельцу — Разлом между мирами и зов**: запреты зова Разлом не знают (как и на этапе 1), а прыжок «сразу рядом» приведёт спутницу к хозяину в
+  комнату Разлома, хотя ботам Разлом временно закрыт (`TEMPORARY (owner quiz 06.12)`). Пускать, запретить прыжок или отказывать с причиной — квиз.
+- [ ] **`voice_test` нестабилен**: сквозная проверка движков (озвучка → распознавание, «recognized text has 'привет' и 'мной'») 10.12 один раз упала и прошла при
+  повторе — сделать сравнение терпимым к ошибке распознавания либо вынести в отдельный необязательный прогон.
+- [ ] **Осиротевший `whisper-server.exe`** от запуска помощника 09.12 21:56 остался в памяти и держит порт 8791 (родительского окна нет) — закрыть владельцу;
+  помощнику — убивать свой дочерний процесс при аварийном закрытии окна (Job Object) либо находить чужой на своём порту при старте.
+- [ ] **Быстрый телепорт не склоняет ник** («телепортни Васю в Дион» — ник в винительном падеже не найдётся): искать игрока и по основе имени.
+- [ ] **Право коротких команд при хозяине не в сети** (`AiCompanion.obeys`: любой живой игрок) распространяется и на быстрый «бей» — на сервере одного игрока
+  неважно; при втором игроке решить квизом.
+- [ ] **Двойник до взятия на службу** живёт с родным ИИ ядра и массовым умением в шаблоне (`aggroRange` 0) — посмотреть в игре, не кастует ли.
+- [ ] **`tools\llm_lane_test` без запускателя** — написать `run.ps1` по образцу остальных, чтобы прогон входил в общий набор.
+- [ ] **Файлы у лимита**: `AiCompanionService` 798, `VoiceHelper` 796, `AiPowers` 785 — следующая правка с деления (`AiCompanion` после переноса `mode` — 740).
+
+**Дальше по плану (у каждого этапа свой квиз):** проверка в игре правок 10.12 и этапа 3 → память планов.
+
 ## Следующая сессия
+0. **Спутники, правки по второму запуску — проверка в игре** (блок «Правки по второму запуску — сделано 10.12»; ADR-0039; ARCHITECTURE 18zzk; ветка
+   `feature/companion`, не закоммичено на 10.12; гайд — `docs\companion_guide.pdf`, разделы 5, 6, 9, 11, 12, 14). Порядок: шаг 09 выполнен 10.12 в 09:29
+   (`SETUP 09 FINISHED`; после любой правки исходников — повторить при остановленном сервере) → закрыть старые окна голосового помощника и осиротевший
+   `whisper-server.exe` (порт 8791) → запуск сервера → `start_voice.bat` (окно Windows «Да»; в первой строке окна — обе кнопки: «общий чат MouseMiddle, личка
+   NumpadAdd»; в `voice\voice.ini` сам появится ключ `WhisperKey`). Облако выключено — всё ниже должно работать на локальной модели. Смотреть:
+   (1) **силы по слову** (режим сил включён): «Призови волка», «призови 5 волков», `prizovi volka`, «призови кролика», «призови Карика», «сотвори мне Sword of
+   Miracles», «убери призванных» — исполняются сразу; в `debug.log` строка `POWER`, в `log\aibots\powers.log` — запись; «призови глазика» → «Кого именно: Evil
+   Eye, Hungry Eye или Magical Eye?» → ответ «первый» / именем / «никого»; обычная речь («вызов принят», `killer`) приказом не становится; без режима сил —
+   отказ, как раньше;
+   (2) **«бей»**: `bej` с мобом в цели и `bej <имя моба>` служащему боту-спутнику — бьёт сразу; с игроком или ботом в цели — как раньше, через модель;
+   (3) **зов**: улететь в другой город, личка `"Claude ko mne` — появляется в 100–200 шагах за секунды; `debug.log` — `COMPANION call … CHECK -> JUMP`, `JUMP -> RUN
+   (jumped to … : ring …, direct)`; перенести её к себе ГМ-командой посреди зова — остаётся рядом, прочь не прыгает; `za mnoi` и телепорт — догоняет прыжком;
+   на Олимпиаде / в осаде / в подземелье Семи Печатей — причина и без прыжка;
+   (4) **голос**: колёсико — фраза в ОБЩЕМ чате (не в личке), спутница отвечает; «Гвардиан Базилиск, Валар Моргулис» рядом с мобом — берёт моб, бот Valor46 не
+   при чём; «+» цифровой клавиатуры с именем («Орард, как дела») — личка ему; «+» без имени — тому же; после перезапуска сервера «+» без имени — строка «Чтобы
+   шепнуть, укажите имя» (в чате — транслитом, в окне помощника — как есть); **не занята ли «+» в клиенте и не печатает ли плюс в строку чата** — если мешает, сменить `WhisperKey`;
+   (5) **умения «оживлённых»**: рейд-боссу или мобу-кастеру «ударь скиллом» — каст сразу (`PUPPET … SKILL … - the order of …`); «ударь масухой» среди мобов —
+   анимация, урон по мобам, свои целы (`MASS … (N targets): …`); рядом одни свои — «Некого бить.»; у моба без массового — «Нет у меня удара по площади.»;
+   воплощению Антараса / Баюма / Валакаса «ударь масухой» — бьёт (с третью отказов); через спутницу («прикажи ему ударить масухой») — отказ «только хозяин — сам».
+   Смотреть особо: не роняет ли клиент анимация массового удара у двойника (пакеты `MagicSkillUse` / `MagicSkillLaunched` шлёт модуль); не кастует ли двойник
+   массовое сам до взятия на службу; не подменяется ли голосом название существа ником бота. Открытый вопрос владельцу — Разлом между мирами (задача выше).
+0. **Спутники, этап 3 — проверка в игре** (раздел «Спутник игрока Claude», «Этап 3»; ADR-0038; ветка `feature/companion`, не закоммичено на 10.12; гайд —
+   `docs\companion_guide.pdf`, разделы 13, 14). Сборка — см. пункт выше (шаг 09 от 09:29 включает этап 3). В java0 при старте — нет WARNING о
+   шаблонах 50200–50209. Смотреть (зов и голос — по пункту выше, устройство изменено ADR-0039):
+   (1) **зов**: из Долины Драконов и из Гирана личка `"Claude ko mne` — прыгает; в `debug.log` `COMPANION call … JUMP → RUN → DONE`, нет `no jumps here`; заведомо
+   недостижимое место → «Не дошла. Возвращаюсь на площадь Гирана…» и она на площади; перенести её к себе ГМ-командой — остаётся рядом, на старую точку не уходит;
+   (2) **голос**: первая строка окна помощника «права администратора: есть», колёсико в окне игры → в логе сервера `VOICE`, ответ вслух; второй запуск
+   `start_voice.bat` при работающем — «помощник уже запущен - этот выходит…»; `voice\logs\helper.log` — события без текста речи;
+   (3) **транслит**: `skol'ko adeny tebe nado?`, `chto dumaesh pro Giran` — ответ по смыслу; в `debug.log` у модели строка кириллицей; `hello, how are you` и ники
+   не переводятся; кодовые фразы транслитом работают как раньше;
+   (4) **характеры**: `<ник> valar morghulis` трём разным ботам и двум мобам — на странице `ai.html` колонка «Нрав» разная; реплики взятия / «да» / «не могу» в духе
+   нрава; у грубых — мат (выключатель `CompanionSwearing`); у Claude нрава нет;
+   (5) **действия «оживлённого»**: `bej mobov`, `ohranyay`, `ne lez` / `pomogay`, `uhodi`; свободными словами — «иди к тому дереву», «поздоровайся с Клод», «напади на
+   волка» → в `debug.log` `PUPPET … ACT <действие>`; в бою без команды вступается за хозяина (`helping …`); умения — моб-кастер кастует по одной цели; своих и
+   игроков не трогает; рядом с настоящим эпиком — не нападает на него;
+   (6) **болтовня**: двое спутников рядом, минуту молчать → через 3–6 мин обмен 2–4 реплик (`debug.log` — `BANTER`); «поговорите», «поругайтесь», «обсудите
+   Антараса» — сразу; сказать что-нибудь посреди обмена — остаток не выдаётся; страница — блок «Болтовня»;
+   (7) **воплощение**: режим сил, «призови Антараса» (и `prizovi antarasa`, и «призови Baium») → двойник рядом, на службе, первая реплика свысока; из ~10 приказов
+   около трети — отказ; «свободен» — исчезает всегда; второй эпик — отказ «только одно»; настоящий босс в логове на месте, его состояние не изменилось;
+   «Валар Моргулис» по настоящему эпику — приходит двойник; убить двойника — нет добычи и опыта;
+   (8) **reload**: поправить реплику в `server\game\data\aibots\kb\tempers.json`, `//aibot reload` — новый спутник говорит по-новому.
+   Смотреть особо: не вылетает ли клиент при появлении двойника Антараса / Валакаса (большая модель рядом с игроком); не нападают ли рядовые боты на двойника и
+   «оживлённых» (задача ниже); не ловит ли болтовня «обсудите …» в клан-чате, когда она не нужна.
+   Чего ждать не надо: ударов по площади у воплощений без приказа «ударь масухой»; помощи «оживлённых» против настоящего эпика; нрава, пережившего
+   перезапуск сервера.
+0. **Спутники, этап 2 — проверка в игре** (раздел «Спутник игрока Claude», «Этап 2»; ветка `feature/companion`, не закоммичено на 09.12; гайд игроку —
+   `docs\companion_guide.pdf`, раздел «первый вечер по шагам»). Порядок: шаг 09 (выполнен 09.12 в 21:43 — `SETUP 09 FINISHED`, в `server\` новый jar,
+   `kb\powers.json` и `map\ai.*`; после любой правки исходников — повторить), `setup\25_voice.bat`
+   (владелец; ~640 МБ из сети, в логе пять строк `ok … sha256`), запуск сервера, игра, `start_voice.bat`. Смотреть:
+   (1) **фразы режимов** в чате транслитом: `kain edinstvennyi istinnyi bog` → «Da budet tak…», `na vse volya einhasad` → «Volya Einhasad…»; в `debug.log` — `COMPANION`;
+   (2) **силы**: «дай мне 1000 адены», «бафни нас», «подними меня до 40», «телепортируй нас в Аден», «призови Guard», «сделай ночь» — результат в мире и строка в
+   `log\aibots\powers.log`; «убей всех мобов вокруг» → вопрос «Точно?» → «да»; «выполни команду admin_server_shutdown» → отказ; после перезапуска режим выключен;
+   (3) **«оживлённые»**: моб в цели + `valar morghulis` → идёт следом, не нападает; «стой», «бей» (на другого моба), «скажи привет», «свободен» → вернулся на спавн;
+   то же с городским NPC и с рейд-боссом; эпик-босс и осадный страж — отказ со строкой причины; `debug.log` — `PUPPET`; смотреть, не возвращает ли ядро мобу родной ИИ
+   (строки сторожа), не нападают ли на него боты, что с ним в зоне босса;
+   (4) **спутник-бот**: `<ник> valar morghulis` рядом с ботом → идёт следом, слушает «жди / за мной»; четвёртому — «У тебя уже трое спутников»; выход из игры — отпущен;
+   (5) **голос**: колёсико в окне игры, «Клод, ко мне» → строка в чате и ответ вслух; в окне помощника — распознанный текст; имя бота по-русски («Орард, жди»);
+   кнопка не ловится — помощник и игра запущены с разными правами;
+   (6) **облако**: страница `http://127.0.0.1:8787/ai.html` — ключ, «Проверить связь», включить; `posmotri kakie prekrasnye oblaka` → «I pravda, krasivo…»; сложная
+   просьба — ответ быстрее и точнее; расход на странице растёт; `spustis s nebes na zemlyu`; без ключа — «Oblaka zatyanulo: …»; `debug.log` — `CLOUD` (ключа в логах нет);
+   (7) **свидетели**: сила рядом с чужими ботами (ближе 300) — реплика одного из них, позже запись в хронике; `debug.log` — `WITNESS`;
+   (8) **старейшины**: «что говорят старейшины про Антараса» → заминка и пересказ (нужен `WebSearch` в `agent.ini`);
+   (9) **страница**: режимы переключаются, «Отпустить» работает, правка ключа `life.ini` сохраняется (комментарии файла на месте).
+   Чего ждать не надо: параметров ядра сервера на странице; облака у «оживлённых»; скиллов у «оживлённого» моба (бьёт рукой).
+0. **Спутник игрока, этап 1 — проверка в игре** (раздел «Спутник игрока Claude»; ветка `feature/companion`, не закоммичено на 09.12): шаг 09 (сборка), запуск.
+   В java0 при старте — строки `AiCompanionBody` (нет WARNING «is not spawned»); на площади Гирана стоит Claude 1 ур. Смотреть: (1) личка `"Claude ko mne` из
+   другого города — уровень как у игрока, профессия по уровню, появляется вне видимости и добегает; в `debug.log` строки `COMPANION call … CHECK → SEARCH →
+   JUMP → RUN → DONE`, «spot N/24 … hidden»; (2) `zhdi` — стоит дольше 3 минут, моб бьёт — отвечает и остаётся; `za mnoi` + гейткипер — догоняет; (3) выход
+   из игры — она на площади Гирана; вход — шёпот через ~10 с, с места не сходит; (4) `valar morghulis` / `live long and prosper` / `svobodna` — ответы и смена
+   состояния (`companion.json`), свободной уходит качаться; (5) трейд с вещами — надевает; просьба о шмоте не чаще раза в 30 мин; (6) `//spawn 50008` рядом,
+   `bafnis` — подходит, бафы появились (`NPC … Auto Buff pressed`); (7) `//aibot wipe` — она осталась, строка `Companion Claude kept`; (8) в помещении и на
+   этажах (Башня Слоновой Кости, катакомбы) — не появляется за стеной без прохода; (9) другие боты её не зовут в пати / клан / на рейд, пока служит.
+   Чего ждать не надо: на службе поход за расходниками не работает («охоться здесь» с этапа 2 работает — держится до следующего приказа).
+0. **Core 08.12 — проверка в игре** (раздел «Core 08.12»; ветка `feature/gear-aggro-0812`): шаг 09, шаг 10 (в логе четыре файла `handlers\skill\effects`: `AggroRule`
+   new, три — replaced), перезапуск; в java0 при старте — `AiOutfit: class table - 31 classes`. Смотреть: (1) `debug.log` — `EQUIP takes off … another armor type`,
+   `EQUIP set … complete - puts on N parts`, `EQUIP keeps …`; нет качелей «надел — снял» у одного бота; (2) бот в полном сете не носит одиночную вещь выше грейдом в
+   слоте сета; (3) в одном классе разные сеты и оружие; Overlord / Prophet / Warcryer / Bounty Hunter в тяжёлом, Warlock / Phantom Summoner в лёгком; (4) `OUTFIT asked
+   the model`, `OUTFIT DECISION … (model | code)`; (5) Aggression / Aura of Hate / Vengeance рядом с белыми и своими — их цель не меняется; флагнутый, варовец,
+   соперник в дуэли — агрятся; (6) не копят ли боты части сетов без конца (сумка, строки поездок `buy …`).
+0. **Core 07.12b — проверка в игре** (раздел «Core 07.12b»; ветка `fix/players-0712`): шаг 09 (сборка), шаг 10 (в логе `RatePartyXp`, `RatePartySp`, `PetXpRate` → 1,
+   цены профессий, `129 buffs`), перезапуск. Смотреть: (1) маг без маны не бьёт посохом — садится, встаёт на 50–70 %; в пати боец качается рядом и тянет мобов к
+   сидящему; маг 1–20 ур. не стоит без дела; (2) опыт в пати ≈ соло × бонус за размер, пет не обгоняет хозяина; `setup\16_rates.bat` — пункты «(итоговый рейт)»;
+   (3) в Дионе / Адене нет серий SoE / unstuck — в `debug.log` строки `TOWN REPLAN: in …` сразу после приземления; (4) никто не берёт квест 344; (5) Class Manager —
+   новые цены; (6) Warlock / Elemental Summoner 56+ ходит с бойцом, перед пати / продажей вызывает Queen / Seraphim, баф 2 часа, возвращает бойца; объявление «баф
+   Королевы кошек / Серафима» в торговом чате; заряды пета по типу. Мелочь из ADR-0033 «Известные ограничения» — по итогам проверки.
+0. **Сторож «8 минут без опыта»** (отложено владельцем 07.12): 1 052 перепланирования за 4,5 ч прогона 04.12; пример — Rualas 43 ур. на зоне #323 (мобы 30–34: часть
+   опыта уже не даёт, `MonsterExpMaxLevelDifference` 11) после `AiCoach: weaker monsters first`. Квиз: нижняя граница уровня мобов при выборе зоны.
+0. **Квесты — проработка (владелец 07.12: «потом отдельно»)**: вернуть 344 (снять `TEMPORARY (owner quiz 07.12)` в `kb_quest_plan.py`), дорога Gilmore → мобы квеста
+   (редактор карты на живом сервере), закрытие «застряли трое» — проверять до поездки и при возобновлении отложенного квеста, пережить рестарт.
+0. **Красный бот у воды** — Beldar: 155 unstuck подряд за 4,5 ч («KARMA … drowning in water», отмыв кармы рядом с озером у Talking Island) — квиз и фикс.
+0. **Социальный агр мобов** (владелец 07.12: «оставь как есть») — если вернёмся: крючок в `AttackableAI` (клич без проверки прямой видимости, группа миньонов целиком).
+0. **Core 07.12 — проверка в игре и ночной прогон** (раздел «Core 07.12»; ветка `fix/run-0712` поверх PR #16 — вливать после него): шаг 09 (в логе `[H16] … taken out`,
+   `[H16a] inserted`, `[H18] inserted`), шаг 10 (`RestartOnDeadlock = True`; `MaxFiles = 40`), прогон ночь. Смотреть: java0 — нет строк `DeadlockWatcher`, нет NPE
+   `CursedWeapon`, нет `AiBuffs.shop` NPE, при рестарте нет «logs in again»; поездок «за Healing Potion» — единицы, строки `buys Lesser Healing Potion instead of`,
+   `could not buy … no trip of its own for it until`; обмен — нет пар «туда-обратно» за минуту; `AiWorldHealth: the world looks sick` — сколько раз и по какой причине в
+   здоровую ночь (калибровка порога 20 % / 10); редактор карты — вкладка «Спорные», «Удалить ловушку». До прогона коллеге убрать мусор 07.12 (ложные ловушки / тупики).
+0. **Баланс после чистого прогона (отложено владельцем 07.12)** — квиз: цена 3-й профы ботам (50 млн: копящие +34 тыс. за 5,4 ч, у 14 из 32 копилка уменьшилась) и доля
+   расходников в доходе (23 из 86 ботов ≥ 50 %). Цифры снять заново — в прогоне 07.12 ~2 млн адены сгорело на петле поездок.
+0. **Город ГМ-шопа для полёта за покупками** — `AiSocial.townsWith` берёт один спавн NPC: если ГМ-шоп стоит в нескольких городах, кандидат один (Core 07.12, «Не проверено»).
+0. **НАПОМИНАНИЕ (владелец 06.12): Разлом между мирами — снять временный запрет, когда будем делать Разлом.** Всё, что снимать, помечено `TEMPORARY (owner quiz 06.12)`:
+   `AiSignsRules` (`inRift`, `inRiftHall`, `riftPost`, `riftNpc`, `riftEntry`, константы `RIFT_*`), отказ в `AiAct.choose` и `AiAct.lastChoice`, отказ в `AiTools` (TALK_NPC),
+   `AiSignsDungeon.riftTick` и его вызов в `AiBot`, харнесс `tools\rift_test`. Раздел «Core 06.12c».
+0. **Шмот по классам, задача 2 (квиз 06.12): одевание по утверждённой таблице** — сначала ответы владельца на ?1–?15 в `kb\tools\class_gear_guide.txt` (раздел «Core 06.12c»),
+   затем квиз по вещам вне гайда, затем генератор (таблица → `kb\class_gear.json`, проверка имён и СА как у скрипта черновика) и оценка в `AiCraft` / `AiBrain`
+   (место в таблице вместо «М.Атк + СА-бонус»). Задача для нового диалога: «Проект L2 боты. Прочитай CLAUDE.md и docs/STATUS.md. Задача: шмот по классам, задача 2 —
+   одевание по таблице class_gear_guide.txt».
+0. **Core 05.12 + 06.12 + 06.12b — проверка в игре** (разделы «Core 05.12», «Core 06.12», «Core 06.12b», «Проверка»): сборка 09, прогон 2–3 ч, java0 / debug.log; цифры — запас
+   и пороги по классам, траты в час против дохода, походов «за расходниками» в час; ГМ-шоп — страницы 50100 / 50100-1 открываются без вылета. PR `fix/supply-0512` → `dev`
+   открыт 06.12 (до проверки в игре; сверка вторым Claude на конфликты); вливать — после проверки.
+0. **Директор ИИ: точки решений** (решение владельца 05.12: «код + точка для модели»): `AiSupply.director` — модель выбирает вариант меню у ботов рядом с игроком / в его
+   пати / с кем он говорит, очередь с лимитом решений в минуту, ответ из кэша, без ожидания в тике; потом — другие точки (поход, пати, РБ). Квиз: какая модель, лимиты, кому.
+0. **Квесты 3-й профессии (Saga) ботам** — пока 3-я ботам за 50 000 000 (квиз 05.12); когда боты пройдут Saga — цена как у игроков.
+0. **Расходники на Рынке от ботов** (05.12: боты покупают на Рынке, но сами расходники не выставляют): излишки старого грейда вместо торговца; гномы варят заряды / стрелы
+   (пожелание 26.11 «расходники — крафтом») — квиз.
+0. **Core 04.12c — проверка шагами** (раздел «Core 04.12c», «Проверка»): `dev` → сборка 09 (первый H17 вынут, H17a–b) → мастер: переход на `stage` / `main` и назад —
+   без FAILED; `SetupFilesTest`. Затем — PR в `dev` (ветка от свежего `dev`).
+0. **Долг #17 — общий фикс (P1 у коллеги; решение владельца 05.12: «отдельной задачей»)**: шаг 09 (и 23 при переходе) перед вставкой крючков возвращает файлы ядра
+   с `AIBOTS-HOOK` к чистому виду (git Mobius: `git -C L2J_Mobius checkout -- <файлы>` или сохранённые оригиналы) и вставляет крючки своей версии — тогда крючок, которого
+   в версии нет, уходит, а изменённый текст заменяется. Квиз с владельцем и согласование с коллегой (шаг 23, его харнессы `UpdateTest`, `SetupFilesTest`); ADR.
+0. **Core 04.12b — проверка в игре** (раздел «Core 04.12b»): сборка 09 (крючки H16, H17 в логе), подъём меча рядом с клиентом — без вылета (лучше и у того
+   пользователя); группа ботов не берёт нового моба, пока на ком-то висит моб (`PRESS:` в debug.log). Вместе с проверкой Core 04.12 (пункт ниже).
 0. **Core 04.12 — проверка в игре** (раздел выше): сборка 09, прогон 2–3 ч, логи debug и java0 — счёт по строкам «Проверка». Core 03.12 / 03.12b проверены прогоном
    03.12 → 04.12 (проект `claude/run_2026-12-04.md`). Затем — квиз по Семи Печатям, катакомбам (вход агро-точкой — отложен 04.12) и Кенселу (решение 03.12: после
    прогона с замером Core 02.12 — `EFFECT STRIPPED / DEBUFF` внутри подземелий).

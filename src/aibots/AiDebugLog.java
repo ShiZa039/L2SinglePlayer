@@ -39,7 +39,7 @@ import java.util.logging.Logger;
  * if the disk cannot keep up, lines are dropped and the drop count is written, the game thread never waits.</li>
  * </ul>
  * Categories: SYS STATE MOVE STUCK IDLE ZONE HUNT COMBAT KILL DEATH TELEPORT LEVEL EQUIP MODE PLAN TRIP NPC SHOP WH CRAFT MARKET
- * CHAT LLM PARTY QUEST.
+ * CHAT LLM PARTY QUEST CLOUD VOICE PUPPET POWER WITNESS.
  */
 public final class AiDebugLog
 {
@@ -57,7 +57,7 @@ public final class AiDebugLog
 		"# Bots to log: * = all, or names separated by commas (Darek, Silion). Players' NPC crafting is logged under their own name.", //
 		"Bots = *", //
 		"# Categories: * = all, or a list: SYS,STATE,MOVE,STUCK,IDLE,ZONE,HUNT,COMBAT,KILL,DEATH,TELEPORT,LEVEL,EQUIP,MODE,PLAN,", //
-		"#             TRIP,NPC,SHOP,WH,CRAFT,MARKET,CHAT,LLM,PARTY,QUEST", //
+		"#             TRIP,NPC,SHOP,WH,CRAFT,MARKET,CHAT,LLM,PARTY,QUEST,CLOUD,VOICE,PUPPET,POWER,WITNESS", //
 		"Categories = *", //
 		"# STATE line (position, HP, mode, target...) every N bot ticks (1 tick = 3 s). Changes and STUCK are logged always.", //
 		"StateEvery = 1", //
@@ -65,7 +65,7 @@ public final class AiDebugLog
 		"LogPrompts = True", //
 		"# Size of one file in MB and how many files to keep (debug.log + debug.1.log ...).", //
 		"MaxFileMb = 50", //
-		"MaxFiles = 10", //
+		"MaxFiles = 40", // Core 07.12 (user quiz 07.12): a night of 200 bots - up to ~2 GB; was 10 (67 minutes of the run of 07.12).
 		"");
 
 	private static volatile boolean _enabled = false;
@@ -74,7 +74,7 @@ public final class AiDebugLog
 	private static volatile int _stateEvery = 1;
 	private static volatile boolean _prompts = true;
 	private static volatile long _maxBytes = 50L * 1024 * 1024;
-	private static volatile int _maxFiles = 10;
+	private static volatile int _maxFiles = 40;
 
 	private static final LinkedBlockingQueue<String> QUEUE = new LinkedBlockingQueue<>(QUEUE_LIMIT);
 	private static final AtomicLong DROPPED = new AtomicLong();
@@ -192,7 +192,7 @@ public final class AiDebugLog
 					case "stateevery" -> _stateEvery = Math.max(1, parseInt(value, 1));
 					case "logprompts" -> _prompts = Boolean.parseBoolean(value);
 					case "maxfilemb" -> _maxBytes = Math.max(1, parseInt(value, 50)) * 1024L * 1024L;
-					case "maxfiles" -> _maxFiles = Math.max(1, parseInt(value, 10));
+					case "maxfiles" -> _maxFiles = Math.max(1, parseInt(value, 40));
 					default ->
 					{
 					}

@@ -293,6 +293,19 @@ final class AiCombat
 			ThreadPool.execute(() -> engage(monster, "отбивается от " + monster.getName()));
 			return;
 		}
+		final AiGoals.Mode mode = _bot.getGoals().getMode();
+		if ((enemy == null) && attacker.isMonster() && (_enemy == null) && ((mode == AiGoals.Mode.STAY) || (mode == AiGoals.Mode.SIT)) && !me.isInsideZone(ZoneId.PEACE) && AiCompanion.serving(_bot))
+		{
+			// Companion (09.12, owner quiz): waiting on service she answers the monster that hits her (an ordinary bot in STAY does not);
+			// engage, not fightBack: one fight and endFight re-applies STAY / SIT - fightBack turns the hunt (autoplay) on and stays hunting.
+			final Creature monster = attacker;
+			ThreadPool.execute(() ->
+			{
+				_bot.stand();
+				engage(monster, "отбивается от " + monster.getName());
+			});
+			return;
+		}
 		if ((enemy == null) || (enemy == me) || me.isInDuel() || me.isInOlympiadMode() || (me.isOnEvent() && enemy.isOnEvent()))
 		{
 			return;
@@ -1659,6 +1672,45 @@ final class AiCombat
 		return true;
 	}
 
+	/**
+	 * Core 07.12b (user quiz 07.12): Recharge ({@value AiMana#RECHARGE}) on the mystic AiMana.rechargeTarget picks among {@code pool} -
+	 * on a hunt (AiCombat.support) and at a raid boss ({@code raid}: AiRaid.heal, the healer first, the core walks into the cast range).
+	 * Not while sitting; the cast is {@link #castBuff} (reuse, MP and casting checked there).
+	 * @return the cast was started
+	 */
+	boolean recharge(Player me, java.util.Collection<Player> pool, boolean raid)
+	{
+		if ((me == null) || me.isDead() || me.isSitting() || me.isCastingNow())
+		{
+			return false;
+		}
+		final Skill skill = me.getKnownSkill(AiMana.RECHARGE);
+		if ((skill == null) || me.isSkillDisabled(skill))
+		{
+			return false;
+		}
+		final List<Player> who = new java.util.ArrayList<>();
+		final List<AiMana.Mate> mates = new java.util.ArrayList<>();
+		for (Player p : pool)
+		{
+			if (p != null)
+			{
+				who.add(p);
+				mates.add(AiMana.mate(me, p));
+			}
+		}
+		final int i = AiMana.rechargeTarget(AiMana.share(me.getCurrentMp(), me.getMaxMp()), raid, mates);
+		if ((i < 0) || !castBuff(me, who.get(i), skill))
+		{
+			return false;
+		}
+		if (dbg())
+		{
+			dbg("RECHARGE " + who.get(i).getName() + " (MP " + (int) who.get(i).getCurrentMp() + "/" + who.get(i).getMaxMp() + (raid ? ", raid" : "") + ")");
+		}
+		return true;
+	}
+
 	private void cast(Player me, Creature target, Skill skill, boolean force)
 	{
 		// Core 27.11d (the test 27.11: 2021 casts "REFUSED by the core" in 14 min of a siege, each turning the skill off for 60-120 s - most
@@ -1982,6 +2034,11 @@ final class AiCombat
 				return;
 			}
 			if (peel(me))
+			{
+				return;
+			}
+			// Core 07.12b (user quiz 07.12): an Elder / Oracle fills a party mystic's MP (Recharge, AiMana.rechargeTarget) before the buffs.
+			if (me.isInParty() && recharge(me, me.getParty().getMembers(), false))
 			{
 				return;
 			}

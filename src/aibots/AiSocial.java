@@ -19,6 +19,7 @@ import org.l2jmobius.gameserver.entity.WorldObject;
 import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
+import org.l2jmobius.gameserver.entity.clan.Clan;
 import org.l2jmobius.gameserver.entity.itemcontainer.Inventory;
 import org.l2jmobius.gameserver.entity.groups.Party;
 import org.l2jmobius.gameserver.entity.groups.PartyDistributionType;
@@ -101,6 +102,7 @@ public final class AiSocial
 		}
 		final String lore = AiSpeech.lore(rawText, bot.getPlayerClass().isMage());
 		final String text = template ? AiSpeech.flavor(bot, lore) : lore;
+		AiVoice.said(bot, to, ChatType.WHISPER, text); // ADR-0037: a companion's line to its owner is read aloud (Russian, before the translit).
 		final List<String> parts = parts(text);
 		long delay = 0;
 		for (String part : parts)
@@ -157,6 +159,7 @@ public final class AiSocial
 				text = AiSpeech.flavor(bot, text);
 			}
 		}
+		AiVoice.said(bot, null, channel, text); // ADR-0037: a companion's line near its owner is read aloud (Russian, before the translit).
 		final List<String> parts = parts(text);
 		if (dbg(bot))
 		{
@@ -260,6 +263,51 @@ public final class AiSocial
 			}
 		}
 		return false;
+	}
+
+	/** ADR-0037 (voice): the live players in the game - online, not bots, with a client attached (an offline trader does not speak). */
+	static List<Player> realPlayers()
+	{
+		final List<Player> out = new ArrayList<>();
+		for (Player p : World.getPlayers())
+		{
+			if ((p != null) && p.isOnline() && !AiBotManager.getInstance().isBot(p) && (p.getClient() != null) && !p.getClient().isDetached())
+			{
+				out.add(p);
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * ADR-0037 (voice): a line the voice helper recognized, shown to the speaking player only - as the core shows his own line (ChatWhisper:
+	 * a whisper as "->" + the receiver's name; ChatGeneral: his own name), transliterated and cut like a bot's line ({@link #parts}).
+	 * @param to the receiver of a whisper, else {@code null}
+	 */
+	static void echo(Player player, Player to, ChatType type, String text)
+	{
+		if ((player == null) || (text == null) || text.isBlank())
+		{
+			return;
+		}
+		final String shown = ((type == ChatType.WHISPER) && (to != null)) ? "->" + to.getName() : player.getName();
+		for (String part : parts(text))
+		{
+			player.sendPacket(new CreatureSay(player, type, shown, part));
+		}
+	}
+
+	/**
+	 * ADR-0039 (voice): a system line to a live player (a refused voice whisper: "Чтобы шепнуть, укажите имя"), transliterated like a bot's
+	 * line - the NA client has no Cyrillic glyphs.
+	 */
+	static void note(Player player, String text)
+	{
+		if ((player == null) || (text == null) || text.isBlank())
+		{
+			return;
+		}
+		player.sendMessage(_translit ? transliterate(text) : text);
 	}
 
 	/**
@@ -1250,7 +1298,93 @@ public final class AiSocial
 		}
 		return true;
 	}
-	
+
+	/**
+	 * Core 06.12b: an NPC purchase the clan's treasury co-pays - {@code fromClan} adena of the clan warehouse, the rest from the bag. Every check
+	 * (count, bag slot, weight, the bag's adena, the treasury's adena) comes before any adena moves; the bag pays first, then the treasury - the
+	 * treasury refused, the bag's share comes back and nothing is bought. {@code clan == null} or {@code fromClan <= 0} - the plain purchase.
+	 * @return bought
+	 */
+	public static boolean buyFromNpc(Player player, int itemId, int count, int unitPrice, WorldObject npc, Clan clan, int fromClan)
+	{
+		if ((clan == null) || (fromClan <= 0))
+		{
+			return buyFromNpc(player, itemId, count, unitPrice, npc);
+		}
+		final long cost = (long) unitPrice * count;
+		final long bagPart = cost - fromClan;
+		final String at = npc == null ? "-" : npc.getName();
+		final long inTreasury = AiClanCore.treasury(clan); // The clan system is read through AiClanCore only (CLAUDE.md 2.3).
+		final ItemTemplate t = ItemData.getInstance().getTemplate(itemId);
+		final String why;
+		if (count <= 0)
+		{
+			why = "count 0";
+		}
+		else if (bagPart < 0)
+		{
+			why = "clan share " + fromClan + " > cost " + cost;
+		}
+		else if (bagPart > player.getAdena())
+		{
+			why = "adena " + player.getAdena() + " < bag share " + bagPart;
+		}
+		else if (inTreasury < fromClan)
+		{
+			why = "clan adena " + inTreasury + " < clan share " + fromClan;
+		}
+		else if (!AiBag.roomFor(player, itemId, count, 0, "buy at " + at)) // Core 01.12c
+		{
+			why = "no inventory slot";
+		}
+		else if (t == null)
+		{
+			why = "unknown item";
+		}
+		else if (!player.getInventory().validateWeight((long) t.getWeight() * count))
+		{
+			why = "too heavy";
+		}
+		else
+		{
+			why = null;
+		}
+		if (why != null)
+		{
+			if (dbg(player))
+			{
+				dbg(player, "SHOP", "CANNOT buy " + itemName(itemId) + " x" + count + " for " + cost + " (clan pays " + fromClan + ") at " + at + ": " + why);
+			}
+			return false;
+		}
+		if ((bagPart > 0) && !player.reduceAdena(ItemProcessType.BUY, (int) bagPart, npc, false))
+		{
+			if (dbg(player))
+			{
+				dbg(player, "SHOP", "CANNOT buy " + itemName(itemId) + " x" + count + " at " + at + ": bag share " + bagPart + " not taken");
+			}
+			return false;
+		}
+		if (AiClanCore.transferOut(clan, fromClan) != fromClan)
+		{
+			if (bagPart > 0)
+			{
+				player.addAdena(ItemProcessType.REFUND, (int) bagPart, npc, false);
+			}
+			if (dbg(player))
+			{
+				dbg(player, "SHOP", "CANNOT buy " + itemName(itemId) + " x" + count + " at " + at + ": clan share " + fromClan + " not taken, bag share " + bagPart + " refunded");
+			}
+			return false;
+		}
+		player.addItem(ItemProcessType.BUY, itemId, count, npc, false);
+		if (dbg(player))
+		{
+			dbg(player, "SHOP", "bought " + itemName(itemId) + " x" + count + " for " + cost + " (" + unitPrice + " each, clan paid " + fromClan + ") at " + at + ", adena left " + player.getAdena());
+		}
+		return true;
+	}
+
 	// ---------------------------------------------------------------- Core 07.11d: exchange coupons
 
 	/**
@@ -1380,7 +1514,85 @@ public final class AiSocial
 	
 	public static AiBrain.Profile profile(Player player)
 	{
-		return AiBrain.profile(gearChain(player));
+		final List<Integer> chain = gearChain(player);
+		final AiBrain.Profile p = AiBrain.profile(chain);
+		// Core 08.12 (owner quiz 08.12): a bot's own choice of the class table - picked (and kept in its career map) here, never in a score;
+		// a live player keeps the role's plans.
+		final AiBot bot = AiOutfit.hasPlan() ? AiBotManager.getInstance().getBot(player.getName()) : null;
+		final AiPersona persona = bot == null ? null : bot.getPersona();
+		if (persona == null)
+		{
+			return p;
+		}
+		// Core 08.12 (review): one choice per bot while nothing it holds, its level or its class changed, at most CHOICE_TTL_MS old.
+		long sig = (player.getLevel() * 1_000_003L) + chain.hashCode();
+		int count = 0;
+		for (Item it : player.getInventory().getItems())
+		{
+			sig += ((it.getObjectId() * 0x9E3779B97F4A7C15L) + it.getId()) * (it.isEquipped() ? 7 : 3);
+			count++;
+		}
+		sig = (sig * 31) + count;
+		final long now = System.currentTimeMillis();
+		final CachedChoice cached = CHOICES.get(player.getName());
+		if ((cached != null) && (cached.sig() == sig) && ((now - cached.at()) < CHOICE_TTL_MS))
+		{
+			return p.withOutfit(cached.choice());
+		}
+		final AiPersona.Traits t = persona.traits();
+		final List<Integer> owned = new ArrayList<>();
+		final List<Integer> wearable = new ArrayList<>();
+		final List<Integer> bag = new ArrayList<>();
+		for (Item it : player.getInventory().getItems())
+		{
+			owned.add(it.getId());
+			if (it.isEquipped() || wearable(player, it))
+			{
+				wearable.add(it.getId());
+			}
+			if (!it.isEquipped())
+			{
+				bag.add(it.getId());
+			}
+		}
+		final AiOutfitFit.Choice choice = AiOutfitFit.Choice.of(AiOutfit.classKey(chain), player.getPlayerClass().level() < 2, p.role(), p.armor(), player.getName(), t == null ? 0.5 : t.curiosity(), player.getLevel(), new AiOutfitFit.Have(owned, wearable, bag, wornArmor(player)), k -> persona.career(k, ""), persona::setCareer);
+		CHOICES.put(player.getName(), new CachedChoice(now, sig, choice));
+		return p.withOutfit(choice);
+	}
+
+	/** Core 08.12 (review): how long a bot's choice is reused while its bag, level and class stay the same, ms. */
+	private static final long CHOICE_TTL_MS = 5_000;
+
+	private record CachedChoice(long at, long sig, AiOutfitFit.Choice choice)
+	{
+	}
+
+	/** Bot name -> its last choice (AiOutfitFit.Choice is immutable - any thread reads it). */
+	private static final Map<String, CachedChoice> CHOICES = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Core 08.12 (review): the bot's choice is built anew on the next profile (after it dressed, after the model's answer). */
+	public static void forgetChoice(String botName)
+	{
+		if (botName != null)
+		{
+			CHOICES.remove(botName);
+		}
+	}
+
+	/** Core 08.12: gear.json slot -> the item id worn in the armor slots (a full body armor is the chest only). */
+	private static Map<String, Integer> wornArmor(Player player)
+	{
+		final Map<String, Integer> worn = new HashMap<>();
+		final Item chest = player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_CHEST);
+		for (int i = 1; i <= 6; i++)
+		{
+			final Item item = player.getInventory().getPaperdollItem(PAPERDOLL[i]);
+			if ((item != null) && ((i == 1) || (item != chest)))
+			{
+				worn.put(AiBrain.SLOTS[i], item.getId());
+			}
+		}
+		return worn;
 	}
 
 	/**
@@ -1541,7 +1753,7 @@ public final class AiSocial
 		{
 			result.put(u, new ArrayList<>());
 		}
-		final java.util.Set<Integer> petKeep = AiPet.stock(player).keySet(); // Core 15.11e: the summoner's crystals / pet shots stay in the bag.
+		final java.util.Set<Integer> petKeep = reagents(player).keySet(); // Core 15.11e: the summoner's crystals / pet shots stay in the bag; Core 05.12: every reagent of its skills too.
 		final boolean whFull = player.getWarehouse().getSize() >= (player.getWareHouseLimit() - WH_FREE_SLOTS); // Core 16.11
 		final AiBag.Context bagCtx = AiBag.context(player, profile, whFull); // Core 28.11b: what of the unknown items the bot keeps.
 		final boolean roomy = AiBag.freeSlots(player) >= AiBag.ROOM_HOLD;
@@ -1659,36 +1871,60 @@ public final class AiSocial
 		return counts;
 	}
 	
-		/**
-	 * Core 15.11b (user 15.11: "Soul Ore and Spirit Ore 500 each"; "Spellsinger and others have important attack skills on them - a
-	 * couple of thousand"): the ore the bot's own skills burn -> the stock it keeps. An ore of a fight skill (active, instant, not on
-	 * itself: Aura Flash, Major Heal, Turn Undead, Banish Undead / Seraph, Erase...) - {@link AiBrain#COMBAT_ORE_STOCK}; of buffs only
-	 * (Greater Might / Shield, Clarity, chants, Mana Regeneration, prophecies) - {@link AiBrain#ORE_STOCK}. Instant skills the bots never
-	 * cast (Summon Cursed Bones / Summon CP Potion on itself, 40-160 a cast; Erase, Betray, Mass Surrender on enemy summons) do not count.
+	/**
+	 * Core 05.12 (user quiz 05.12; was oreStock of Core 15.11b - Soul / Spirit Ore only): what the bot's own skills and its pet burn -> the
+	 * group and the use per hour before the meter knows the bot (AiSupply.skillUse): a buff (continuous) - BUFF, an attack / a heal - FIGHT
+	 * (Cursed Bone of Death Spike / Mass Gloom, Energy Stone of Sonic / Force, the ore of Aura Flash, Major Heal, Banish Undead, the Holy
+	 * Water of Cleanse...); the pet's crystals and shots - PET (AiPet.stock). Not counted - what the bots never cast: item makers on
+	 * itself (Summon Cursed Bones, Summon CP Potion, Quiver of Arrow, Summon Treasure Key), Erase / Betray / Mass Surrender on enemy
+	 * summons, Unlock, the ground skills of 80 (the symbols); the summons themselves are the pet's (AiPet).
 	 */
-	static Map<Integer, Integer> oreStock(Player player)
+	static Map<Integer, AiSupply.Use> reagents(Player player)
 	{
-		final Map<Integer, Integer> stock = new HashMap<>();
+		final Map<Integer, AiSupply.Use> out = new HashMap<>();
 		for (org.l2jmobius.gameserver.mechanics.skill.Skill s : player.getAllSkills())
 		{
-			if (!AiBrain.isOre(s.getItemConsumeId()) || (s.getItemConsumeCount() <= 0) || !s.isActive() || s.isToggle())
+			final int item = s.getItemConsumeId();
+			if ((item <= 0) || (item == 57) || (s.getItemConsumeCount() <= 0) || !s.isActive() || s.isToggle() || AiPet.isPetSkill(s))
 			{
 				continue;
 			}
 			final org.l2jmobius.gameserver.mechanics.skill.targets.TargetType t = s.getTargetType();
-			if ((t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.ENEMY_SUMMON) || (t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.AREA_SUMMON) || (!s.isContinuous() && (t != org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.ONE) && (t != org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.AURA) && (t != org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.PARTY)))
+			if ((t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.ENEMY_SUMMON) || (t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.AREA_SUMMON) || (t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.UNLOCKABLE) || (t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.GROUND) || (!s.isContinuous() && (t == org.l2jmobius.gameserver.mechanics.skill.targets.TargetType.SELF)))
 			{
-				continue; // Item makers on itself, Erase / Betray / Mass Surrender on enemy summons: the bots never cast them.
+				continue;
 			}
-			final int keep = s.isContinuous() ? AiBrain.ORE_STOCK : AiBrain.COMBAT_ORE_STOCK;
-			stock.merge(s.getItemConsumeId(), keep, Math::max);
+			// Core 06.12: a summon (a necromancer's corpse servant, a mass cubic) is cast when its servant dies, not every minute of a fight.
+			final boolean summon = summons(s);
+			final boolean buff = !summon && s.isContinuous();
+			out.merge(item, new AiSupply.Use(buff ? AiSupply.Group.BUFF : AiSupply.Group.FIGHT, summon ? AiSupply.summonUse(s.getItemConsumeCount()) : AiSupply.skillUse(s.getItemConsumeCount(), buff, s.getReuseDelay())), AiSupply::stronger);
 		}
-		// Core 15.11e (user): a summoner's crystals and its pet's shots - AiPet.stock (Core 16.11: 2 000 crystals, free for bots in the GM shop).
-		AiPet.stock(player).forEach((k, v) -> stock.merge(k, v, Math::max));
-		return stock;
+		AiPet.stock(player).forEach((k, v) -> out.merge(k, v, AiSupply::stronger));
+		return out;
 	}
 
-/** Everything the planner needs, read from the live character. */
+	/** Core 06.12: a skill that summons (servitor, NPC, pet, cubic) - its reagent goes once per summon. */
+	static boolean summons(org.l2jmobius.gameserver.mechanics.skill.Skill s)
+	{
+		if (s.hasEffectType(org.l2jmobius.gameserver.mechanics.effects.EffectType.SUMMON, org.l2jmobius.gameserver.mechanics.effects.EffectType.SUMMON_NPC, org.l2jmobius.gameserver.mechanics.effects.EffectType.SUMMON_PET))
+		{
+			return true;
+		}
+		final List<org.l2jmobius.gameserver.mechanics.effects.AbstractEffect> effects = s.getEffects(org.l2jmobius.gameserver.mechanics.skill.EffectScope.GENERAL);
+		if (effects != null)
+		{
+			for (org.l2jmobius.gameserver.mechanics.effects.AbstractEffect e : effects)
+			{
+				if (e.getClass().getSimpleName().startsWith("Summon")) // SummonCubic has no effect type of its own.
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Everything the planner needs, read from the live character. */
 	public static AiBrain.Snapshot snapshot(Player player, long minutesSinceMarket, java.util.Set<Integer> wish)
 	{
 		final AiBrain.Profile profile = profile(player);
@@ -1705,7 +1941,7 @@ public final class AiSocial
 		// Core 01.12c: the slots by AiBag.mustUnload (80 % and more - before: more than 80 %, Player#isInventoryUnder80).
 		final boolean full = AiBag.mustUnload(AiBag.stacks(player), player.getInventoryLimit()) || (player.getCurrentLoad() > (player.getMaxLoad() * 0.7));
 		// Core 16.11e: the money the bot owes live players (paid for buffs it could not give) is not for its shopping.
-		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), bagCounts(player), wh, lastingScores(player, profile, null), weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), player.isSubClassActive() ? 0 : AiBrain.professionFund(player.getPlayerClass().level(), player.getLevel(), weaponGrade(player)), oreStock(player));
+		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), bagCounts(player), wh, lastingScores(player, profile, null), weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), player.isSubClassActive() ? 0 : AiBrain.professionFund(player.getPlayerClass().level(), player.getLevel(), weaponGrade(player)), reagents(player));
 	}
 	
 	// ---------------------------------------------------------------- warehouse (same rules as the client packets)
@@ -1815,7 +2051,7 @@ public final class AiSocial
 			}
 			final long sc = AiBrain.score(g, profile, player.getLevel());
 			final int slot = AiBrain.worstSlot(g.slot(), worn);
-			if ((sc > 0) && (slot >= 0) && (sc > worn[slot]) && (sc > bestScore.getOrDefault(slot, 0L)))
+			if ((sc > 0) && (slot >= 0) && (sc > worn[slot]) && (sc > bestScore.getOrDefault(slot, 0L)) && AiBrain.slotOpen(profile, g))
 			{
 				best.put(slot, it);
 				bestScore.put(slot, sc);
@@ -2134,32 +2370,46 @@ public final class AiSocial
 				}
 			}
 		}
+		// Core 08.12 (owner quiz 08.12: whole sets, no armor type soup): the target set goes on whole, a piece of another type comes off;
+		// then the free slots one by one as before, only with what the set allows (AiOutfitFit computes, the body applies).
+		// The target comes with the profile (AiOutfitFit.Choice: of the bag and worn the bot may put on now).
+		final AiOutfitFit.Target t = profile.outfit() == null ? null : profile.outfit().target();
+		if (t != null)
+		{
+			equipped += dressSet(player, t);
+		}
+		Item blocked = null;
+		final int[] keptOut = new int[1];
 		while (equipped < 15) // One item per round: each change (e.g. a full armor) changes what the other slots are worth.
 		{
 			final long[] worn = equippedScores(player, profile);
-			Item best = null;
-			long bestGain = 0;
-			int bestSlot = -1;
+			final List<Item> items = new ArrayList<>();
 			for (Item item : player.getInventory().getItems())
 			{
-				final AiData.Gear g = item.isEquipped() || tried.contains(item.getObjectId()) || !wearable(player, item) ? null : AiData.getGear(item.getId());
-				final long sc = AiBrain.score(g, profile, player.getLevel());
-				if (sc <= 0)
+				if (!item.isEquipped() && !tried.contains(item.getObjectId()) && wearable(player, item) && (AiData.getGear(item.getId()) != null))
 				{
-					continue;
-				}
-				final int slot = AiBrain.worstSlot(g.slot(), worn);
-				if ((slot >= 0) && ((sc - worn[slot]) > bestGain))
-				{
-					best = item;
-					bestGain = sc - worn[slot];
-					bestSlot = slot;
+					items.add(item);
 				}
 			}
-			if (best == null)
+			final int[] ids = new int[items.size()];
+			final String[] slots = new String[items.size()];
+			final long[] scores = new long[items.size()];
+			for (int i = 0; i < ids.length; i++)
+			{
+				final AiData.Gear g = AiData.getGear(items.get(i).getId());
+				ids[i] = g.id();
+				slots[i] = g.slot();
+				scores[i] = AiBrain.score(g, profile, player.getLevel());
+			}
+			final int at = AiOutfitFit.upgrade(worn, ids, slots, scores, t, keptOut); // Core 08.12: the pure round (tools\outfit_test).
+			blocked = (blocked == null) && (keptOut[0] >= 0) ? items.get(keptOut[0]) : blocked;
+			if (at < 0)
 			{
 				break;
 			}
+			final Item best = items.get(at);
+			final int bestSlot = AiBrain.worstSlot(slots[at], worn);
+			final long bestGain = scores[at] - worn[bestSlot];
 			tried.add(best.getObjectId());
 			if (dbg(player))
 			{
@@ -2181,11 +2431,69 @@ public final class AiSocial
 			}
 			equipped++;
 		}
+		// Core 08.12 (review): "keeps" once per set and piece until that changes (it was written on every call - every 30 s).
+		final String keptNow = blocked == null ? null : t.setId() + ":" + blocked.getId();
+		final String keptBefore = keptNow == null ? KEPT_LOGGED.remove(player.getName()) : KEPT_LOGGED.put(player.getName(), keptNow);
+		if ((keptNow != null) && !keptNow.equals(keptBefore) && dbg(player))
+		{
+			final AiOutfitFit.SetDef set = AiOutfit.sets().get(t.setId());
+			dbg(player, "EQUIP", "keeps " + (set == null ? "set " + t.setId() : set.name()) + " - " + blocked.getTemplate().getName() + "(" + blocked.getId() + ") would break it");
+		}
 		if (equipped > 0)
 		{
+			forgetChoice(player.getName()); // The next profile sees what it wears now.
 			player.broadcastUserInfo();
 		}
 		return equipped;
+	}
+
+	/** Bot name -> the "set:item" of its last "keeps" line (one entry per bot). */
+	private static final Map<String, String> KEPT_LOGGED = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Core 08.12: puts on every missing part of the target set (one call) and takes off the pieces no rule allows. @return items changed */
+	private static int dressSet(Player player, AiOutfitFit.Target t)
+	{
+		int put = 0;
+		int off = 0;
+		final List<String> slots = List.of(AiBrain.SLOTS);
+		for (Map.Entry<String, Integer> e : AiOutfitFit.changes(t, wornArmor(player)).entrySet())
+		{
+			final int index = slots.indexOf(e.getKey());
+			if (index < 1)
+			{
+				continue;
+			}
+			if (e.getValue() == 0)
+			{
+				final Item worn = player.getInventory().getPaperdollItem(PAPERDOLL[index]);
+				player.getInventory().unEquipItemInSlot(PAPERDOLL[index]);
+				off++;
+				if ((worn != null) && dbg(player))
+				{
+					dbg(player, "EQUIP", "takes off " + worn.getTemplate().getName() + "(" + worn.getId() + ") - another armor type than " + t.type());
+				}
+				continue;
+			}
+			Item part = null;
+			for (Item item : player.getInventory().getItems())
+			{
+				if (!item.isEquipped() && (item.getId() == e.getValue()) && ((part == null) || (item.getEnchantLevel() > part.getEnchantLevel())))
+				{
+					part = item;
+				}
+			}
+			if (part != null)
+			{
+				player.useEquippableItem(part, true);
+				put += part.isEquipped() ? 1 : 0;
+			}
+		}
+		if ((put > 0) && dbg(player))
+		{
+			final AiOutfitFit.SetDef set = AiOutfit.sets().get(t.setId());
+			dbg(player, "EQUIP", "set " + (set == null ? Integer.toString(t.setId()) : set.name()) + " complete - puts on " + put + " parts");
+		}
+		return put + off;
 	}
 	
 	/**

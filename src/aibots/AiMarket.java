@@ -64,32 +64,35 @@ final class AiMarket
 
 	/**
 	 * What this bot can sell: tradable items of the bag (not worn) and the warehouse that its own craft goal does not use. Core 26.11c (user
-	 * quiz 26.11: the lab's TK listed 9 999 free B soulshots at 66 each): never what the GM shop gives bots free (AiBrain.isGmFree).
+	 * quiz 26.11: the lab's TK listed 9 999 free B soulshots at 66 each): never its own consumables (AiBrain.isBagSupply; Core 05.12 - nothing is free now).
+	 * Core 06.12c (owner quiz 06.12: "keep the raw materials for your own plan"): by count - what is over the plan's need (AiBrain.Wish.plan:
+	 * the goal, the rest of the set, the weapon, the jewels), AiCraftChain.surplus.
 	 */
 	static Map<Integer, Integer> surplusOf(AiBot bot)
 	{
-		final Map<Integer, Integer> out = new HashMap<>();
+		final Map<Integer, Integer> held = new HashMap<>();
 		final Player p = bot.getPlayer();
 		if (p == null)
 		{
-			return out;
+			return held;
 		}
-		final Set<Integer> keep = bot.getGoals().getWish().items();
+		final AiBrain.Wish wish = bot.getGoals().getWish();
+		final Set<Integer> keep = wish.items();
 		for (Item it : p.getInventory().getItems())
 		{
-			if (!it.isEquipped() && tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isGmFree(it.getId()))
+			if (!it.isEquipped() && tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isBagSupply(it.getId())) // Core 05.12: its own consumables are not surplus (were free - Core 26.11c)
 			{
-				out.merge(it.getId(), (int) Math.min(Integer.MAX_VALUE, it.getCount()), Integer::sum);
+				held.merge(it.getId(), (int) Math.min(Integer.MAX_VALUE, it.getCount()), Integer::sum);
 			}
 		}
 		for (Item it : p.getWarehouse().getItems())
 		{
-			if (tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isGmFree(it.getId()))
+			if (tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isBagSupply(it.getId()))
 			{
-				out.merge(it.getId(), (int) Math.min(Integer.MAX_VALUE, it.getCount()), Integer::sum);
+				held.merge(it.getId(), (int) Math.min(Integer.MAX_VALUE, it.getCount()), Integer::sum);
 			}
 		}
-		return out;
+		return AiCraftChain.surplus(held, keep, wish.plan());
 	}
 
 	/** Surplus of every bot in the world (cached for {@value #SURPLUS_MS} ms). */
@@ -101,7 +104,7 @@ final class AiMarket
 			final Map<String, Map<Integer, Integer>> all = new HashMap<>();
 			for (AiBot b : AiBotManager.getInstance().getBots())
 			{
-				if (b.isSpawned() && (b.getPlayer() != null))
+				if (b.isSpawned() && (b.getPlayer() != null) && !AiCompanion.serving(b)) // Companion (09.12, owner quiz): on service her surplus is not for sale.
 				{
 					final Map<Integer, Integer> s = surplusOf(b);
 					if (!s.isEmpty())
@@ -131,7 +134,7 @@ final class AiMarket
 	static boolean free(AiBot b)
 	{
 		final Player p = b.getPlayer();
-		return b.isSpawned() && (p != null) && !p.isDead() && !p.isInParty() && (AiMeet.of(b) == null) && !b.getBuffs().isDealing() && !b.getGoals().hasStep() && (b.getGoals().getMode() == AiGoals.Mode.HUNT) && !b.getGoals().isOnTrip() && !b.isEscaping() && !p.isInCombat();
+		return b.isSpawned() && (p != null) && !p.isDead() && !p.isInParty() && (AiMeet.of(b) == null) && !b.getBuffs().isDealing() && !b.getGoals().hasStep() && (b.getGoals().getMode() == AiGoals.Mode.HUNT) && !b.getGoals().isOnTrip() && !b.isEscaping() && !p.isInCombat() && !AiCompanion.serving(b); // Companion (09.12, owner quiz): on service she leaves for no sale.
 	}
 
 	/** One possible deal: the seller, the goods (id -> count) from the buyer's list it holds, their value, its way in seconds. */
@@ -210,7 +213,7 @@ final class AiMarket
 				if ((n > 0) && (goods.size() < MAX_TYPES))
 				{
 					goods.put(e.getKey(), n);
-					value += (long) n * AiCraft.unitValue(e.getKey());
+					value += (long) n * AiCraftChain.unitValue(e.getKey());
 				}
 			}
 			if (goods.isEmpty() || ((best != null) && (value < best.value())))
