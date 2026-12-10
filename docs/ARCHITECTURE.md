@@ -74,6 +74,7 @@ L2_Bot_Build/
 ├── external/                     сторонние инструменты (только чтение/тесты): l2j-interlude-toolkit
 ├── kb/                           база знаний: *.json + build_kb.log (генерируется), source/datapack.zip, source/client_text/*.txt
 │                                 (кэш справки клиента), tools/*.py + glossary_src.txt + class_profiles.txt (разделы 10, 10a)
+│                                 + class_gear_guide.txt (шмот по классам руками, черновик 06.12 — 18zzc)
 ├── client/                       оригинальный клиент Interlude (протокол 746); setup\13 меняет размер окна доски в system\interface.xdat (оригинал — backups\board)
 └── llm/                          llama-server, models/*.gguf, start_llm.bat (8B если скачана, иначе 4B), start_llm_4b.bat, ngl_8b.txt
 ```
@@ -147,8 +148,8 @@ L2_Bot_Build/
 | 41 | `AiPvp.java` | Фаза 2b: дуэли и PvP «по флагу» со встречными (бот или игрок в 600, ±5 ур.): вызов по характеру и частоте из life.ini, ответ бота по характеру, окно дуэли игроку, ответ на вызов игрока (H6), счётчик и реплики «gg»; флагнутый прохожий — цель для агрессивного | нет (геттеры Player/Duel; дуэль через AiSocial, бой через AiCombat) |
 | 43 | `AiMap.java` | U4 (раздел 18o): редактор карты дорог — веб-сервер только на 127.0.0.1 (`life.ini` `MapPort`), страница `data\aibots\map`, API: граф, выученные пути, тупики, телепорты, двери, зоны, NPC, живые боты и игроки; проверка отрезка как у ядра, исправление `AiPath`, план A → B, правки `route_edits.json`, телепорт ГМа. Тело — ядро разрешено |
 | 44 | `AiMapTiles.java` | U4: тайлы карты из геодаты (высота цветом, тень, стены на масштабе 0), кэш в памяти и `map_cache/v2`. Тело — ядро (GeoEngine) разрешено |
-| 47 | `AiShots.java` | Core 15.11 (раздел 18s): игрок покупает у бота SS / BSpS (их ботам дают бесплатно в ГМ-шопе, игроку там не продают): распознавание «куплю соски C 5000» (личка, по имени, вслух, крик/торг), цена = справочная × (1 + 0,3 × жадность), бот не едет — говорит, где он; трейд-окно `AiSocial.sellTrade` (бот кладёт заряды, игрок — адену). Решения: геттеры ядра + методы тела. |
-| 48 | `AiPet.java` | Core 15.11e (раздел 18u): пет суммонера — какой (сильнейший бьющий по шаблону NPC с учётом доли опыта; некр — свои мертвецы), призыв (кристаллы, MP, труп для некра), хил / MP пету, бафы пету, кубики до лимита, соски пета в авто-список, запас кристаллов и сосок (`stock`). Тело: ядро разрешено. |
+| 47 | `AiShots.java` | Core 15.11 (раздел 18s): игрок покупает у бота SS / BSpS (Core 05.12: бот продаёт только сверх 4 ч своего расхода; в ГМ-шопе всем по справочной): распознавание «куплю соски C 5000» (личка, по имени, вслух, крик/торг), цена = справочная × (1 + 0,3 × жадность), бот не едет — говорит, где он; трейд-окно `AiSocial.sellTrade` (бот кладёт заряды, игрок — адену). Решения: геттеры ядра + методы тела. |
+| 48 | `AiPet.java` | Core 15.11e (раздел 18u): пет суммонера — какой (сильнейший бьющий по шаблону NPC с учётом доли опыта; некр — свои мертвецы), призыв (кристаллы, MP, труп для некра), хил / MP пету, бафы пету, кубики до лимита, соски пета в авто-список, запас кристаллов и сосок (`stock` — расход в час для `AiSupply`, Core 05.12). Тело: ядро разрешено. |
 | 49 | `AiBazaar.java` | Core 15.11e (раздел 18u): Рынок — лоты SELL/BUY (комплект / поштучно, бартер с мин. заточкой), доступность, сделка под замком (`transferItem`, откат), оффлайн-сторона (`OfflineBox` — строки БД), H8 `loginGate`, история, извещения, `market.json`. Тело: ядро разрешено. |
 | 50 | `AiBazaarBoard.java` | Core 15.11e: страницы Рынка на доске (`_bbsmarket`): Sell / Buy / My lots / New lot, карточка лота, фильтры, поиск; вход — Alt+B Home игрока, кнопка панели ГМа, NPC 50103. Тело: ядро разрешено (пакеты доски). |
 | 51 | `AiBazaarBot.java` | Core 15.11e: бот на Рынке — покупка нужного цели, исполнение WTB, выставление излишков, WTB-заявки, объявления WTS/WTT/WTB в торговый чат, торг в личке о лоте (личный лот / трейд). Ядро не вызывает. |
@@ -173,13 +174,16 @@ L2_Bot_Build/
 | `web_cache.txt` | Кэш веб-поиска ботов (запрос, время, ответ) | сервер |
 | `learned_routes.json` | R4-fix: выученные дороги (цель, след `[x,y,z]…`, кто показал, как) — раздел 18a | сервер; редактор карты U4 показывает и удаляет |
 | `route_problems.json` | R4-fix: тупики — цель не достигнута за 10 мин (бот, цель, откуда, путь, где стоял) | сервер; редактор карты U4 показывает и удаляет |
+| `route_disputed.json` | Core 07.12 (18zzd): спорные ловушки и тупики — записаны в «больном мире» (дедлок потоков JVM, разом застыло ≥ 20 % ботов и ≥ 10, выключение сервера); боты их не учитывают. `next` (счётчик id), `dropped`, `traps` (id, x, y, z, time, bot, why, n, last), `problems` (id, why, n, last + поля обычного тупика); до 300 / 200 записей | сервер (`AiDisputed`); редактор карты U4 подтверждает (→ `learned_routes.json` / `route_problems.json`) и удаляет |
 | `route_edits.json` | U4: правки дорог из редактора карты — `road` / `block` / `reshape`, точки `[x,y,z]`, `oneway`, заметка, время (раздел 18o) | редактор карты (пользователь) |
 | `map/` | U4: страница редактора карты (index.html, map.js, map.css, Leaflet 1.9.4) — копия `src\aibots\web` (setup\09 шаг 7b) | setup\09 |
 | `map_cache/v2/` | U4: кэш тайлов карты из геодаты (PNG по масштабам); удалять можно — нарисуются заново | сервер |
 | `learned_skills.json` | R5-S: выученные навыки (шаги); Core 06.11b: навыки ИИ — `program` {loop, max_loops, steps[{op, …}]}, `keys`, `explain` | сервер (AiSkills) |
-| `life.ini` | R4: частоты фона, PK; R4-fix: `ChatUrl`, `LifeUrl` (пусто = фон делит чат), `LlmTimeoutSeconds`, `LifeTimeoutSeconds`; U4: `MapPort` (8787, 0 = редактор карты выключен; нет строки — 8787); Core 07.11f: `PanelWidth` (950, ширина панели ГМа на доске; 620 — родная доска клиента) | сервер создаёт, правит пользователь |
+| `life.ini` | R4: частоты фона, PK; R4-fix: `ChatUrl`, `LifeUrl` (пусто = фон делит чат), `LlmTimeoutSeconds`, `LifeTimeoutSeconds`; U4: `MapPort` (8787, 0 = редактор карты выключен; нет строки — 8787); Core 07.11f: `PanelWidth` (950, ширина панели ГМа на доске; 620 — родная доска клиента); 09.12: ключи `Cloud*` — облачная модель спутников (18zzi; сам ключ доступа в этом файле не хранится); 30 ключей правятся и со страницы `http://127.0.0.1:8787/ai.html` | сервер создаёт, правит пользователь |
 | `mana_gift.json` | Core 27.11f: разовый подарок 500 Mana Potion — `pending` (боты сервера на первом старте после сборки, ещё не получили) и `given` (раздел 18zq) | сервер (AiRevive) |
 | `gear_gift.json` | Core 27.11j: разовый подарок A / S-грейда ботам 61+ — `pending` (боты сервера на первом старте после сборки) и `given` (получили или были ниже 61) (раздел 18zt) | сервер (AiGearGift) |
+| `companion.json` | Спутники игрока (18zzh, 18zzi): `format` (2), `cloud` (разговор спутников с хозяином — в облачную модель), `companions` — массив записей `name`, `serving`, `owner` (имя живого игрока или пусто), `wait` + `waitX / waitY / waitZ` (место ожидания), `changed` (мс). Нет файла — Claude служит, ждёт на площади Гирана; битый — `.bad-<время>`; формат 1 читается, перед первой записью — копия `.v1-<время>` | сервер (AiCompanionState) |
+| `cloud_usage.json` | Облачная модель (18zzi): `format` (1), расход токенов и $ по часам за последние сутки. Нет файла — расход 0; битый — облако выключено до смены суток UTC или кнопки сброса на странице | сервер (AiCloudUsage) |
 
 Все ID в json сопровождаются комментарием-полем `"src"` — путь к XML, откуда взят ID.
 
@@ -221,6 +225,10 @@ L2_Bot_Build/
 | H10 | `gameserver/entity/clan/ClanMember.java` | `isOnline()`: `!_player.isInOfflineMode()` | `(!_player.isInOfflineMode() \|\| AiBotManager.getInstance().isBot(_player))` — бот без клиента — член клана «в сети»: флаги осады (`updatePlayerSiegeStateFlags`), атакующие в зоне, скиллы осады главе на смене уровня, клан-скиллы, объявления. Привязка бота к строке клана при спавне — `AiBot.linkClan` (`ClanMember#setPlayer`, как `EnterWorld`) | Core 26.11 |
 | H11 | `gameserver/taskmanagers/ItemManaTaskManager.java` | `if ((player == null) \|\| player.isInOfflineMode())` | `&& !AiBotManager.getInstance().isBot(player)` — мана Shadow-оружия бота тратится как у игрока (квиз 26.11) | Core 26.11 |
 | H12a–c | `gameserver/mechanics/script/Quest.java` | `giveItems`: `count * RatesConfig.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER`; `giveItemRandomly`: `minAmount` / `maxAmount * …` | `* AiBotManager.questItemBonus(player)` — квестовые предметы ×20 только ботам лаборатории крафта (`AiCraftLab`), остальным ×1 (квиз 26.11) | Core 26.11b |
+| H16 | `gameserver/entity/actor/holders/player/CursedWeapon.java` | `activate`: `ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), 17)), 300);` | `17` → `SocialAction.LEVEL_UP` (15) — вспышка левел-апа вместо эффекта подъёма меча (`e_u540_levelup` / `it_zariche_levelup`), на котором упал клиент пользователя; из модуля ничего не вызывает (квиз 04.12b, 18zz «Core 04.12b»). **Заменён H16a (Core 07.12)** | Core 04.12b |
+| H16a | `gameserver/entity/actor/holders/player/CursedWeapon.java` | `activate`: `ThreadPool.schedule(() -> _player.broadcastPacket(new SocialAction(_player.getObjectId(), 17)), 300);` | `17` → `SocialAction.LEVEL_UP` и поле `_player` → параметр `player`: через 300 мс поле держателя уже может быть `null` — держатель умер, `endOfLife` (NPE в пуле потоков, java0 07.12 23:05:58; в строке ядра тот же дефект). Заменяет H16: шаг 09 сначала возвращает строку H16 к строке ядра, затем ставит H16a; номер начинается с «H16», чтобы шаг 09 старой ветки читал его как «already present». Из модуля ничего не вызывает (18zzd) | Core 07.12 |
+| H18 | `gameserver/entity/WorldRegion.java` | `setActive`: `switchAI(value);` | `ThreadPool.execute(() -> { synchronized (_visibleObjects) { switchAI(_active); } });` — переключение ИИ региона вне замка региона: `switchAI(false)` телепортирует ушедшего моба к спавну, тот входит в соседний регион и берёт его замок; два региона, выключающиеся разом, — дедлок (ночь 07.12, мир стоял 7 ч). Переключения одного региона идут по очереди на мониторе его набора объектов (больше им никто не пользуется; поток с замком региона его не ждёт) и применяют состояние региона на момент выполнения. Классов модуля не называет, модуль его не зовёт; страховка — `RestartOnDeadlock = True` (шаг 10) (18zzd) | Core 07.12 |
+| H17a–b | `gameserver/taskmanagers/AutoPlayTaskManager.java` | H17a — после `AUTO_ATTACK_ACTION`; H17b — `AutoPlay#run`, «Find target», перед `// New target was assigned.` | «розетка» (Core 04.12c): H17a — поле `public static volatile BiFunction<Player, Creature, Creature> AIBOTS_TARGET`, H17b — `creature = (AIBOTS_TARGET-копия == null) ? creature : …apply(player, creature)`. Модуль вставляет `AiBotManager::autoPlayTarget` рефлексией в `AiBotManager.init` (`plugAutoPlayTarget`) → `AiHunt.autoPlayTarget`: новая цель автоплея бота — моб, бьющий его, его пета, сопартийца или его пета (`pressing` / `pressTarget`); не бот, выбранный игрок, держатель меча — выбор ядра. Классов модуля крючок не называет — ядро собирается с модулем любой ветки (квизы 04.12b, 05.12). Первый H17 (прямой вызов модуля) шаг 09 вынимает | Core 04.12b / 04.12c |
 
 Все крючки вставляет `setup\09_build_bots` (идемпотентно, метки `// AIBOTS-HOOK Hn`).
 
@@ -495,7 +503,7 @@ LLM — только речь, переговоры и разбор просьб
 | Склад | личный склад (общий для всех городов, хранится в БД, комиссия 30 за вещь как у клиента): кладёт STORE+TRADE при каждом походе в город, если в сумке ≥8 таких стопок или сумка полная (80% слотов / 70% веса); перед крафтом в Гиране достаёт нужное; «записи» = сам склад (`warehouseCounts`), видно в `//aibot list` |
 | Цель крафта (`AiBrain.wishlist`) | с B-грейда: ТОП оружие и ТОП тело своего грейда, лучше надетого; вариант рецепта с минимальной стоимостью недостающего; недостающее (рецепт, части, ресурсы, кристаллы, гемы) = список желаний |
 | Добыча под цель | зоны охоты, где падают/спойлятся желаемые вещи, получают бонус при выборе зоны (`trade.json` zones по `item_sources.json` × мобы зон) |
-| Промежуточные ресурсы | `AiBrain.resourceCrafts`: рекурсивно (до 3 уровней) крафтит у Resource Crafter недостающее (Varnish → Mithril Alloy и т.п.) из того, что есть; ≥5 таких крафтов — повод ехать в Гиран |
+| Промежуточные ресурсы | Core 06.12c: `AiCraftChain` — цепочка Resource Crafter до базовых (до 4 уровней) для всего плана крафта (`Wish.make`), сырьё под план держится по счёту (`Wish.plan`); ≥5 крафтов — повод ехать в Гиран (18zzc; было `AiBrain.resourceCrafts`) |
 | Рынок (Гиран) | MARKET_BUY: ищет личные лавки (ботов и игроков) в 2500 с нужными вещами по цене ≤ 1,6× справочной и покупает (`TradeList.privateStoreBuy` — как клиент); не нашёл — `WTB ...` в торговый чат (раз в 30 мин). MARKET_SELL: раз в 45 мин, если есть TRADE-товары — встаёт на площади (r 600–900), открывает личную лавку (цена: части/рецепты 1,2×, снаряжение 0,9×, Sealed 0,8× справочной), пишет `WTS ...` в торговый чат, сидит 12 мин или до распродажи |
 | Обмен | через рынок: ненужное своё — в лавку, нужное чужое — из лавок; игрок продаёт боту, выставив личную лавку на площади Гирана |
 | Ядро | бот в лавке без клиента = «оффлайн-торговец»: Mobius пишет его в offline-таблицу; при выходе бот закрывает лавку (`onTransaction(..., true)`), при старте забирает себя назад, если ядро восстановило его как оффлайн-торговца |
@@ -528,6 +536,14 @@ LLM — только речь, переговоры и разбор просьб
 Пожелание пользователя: решения за персонажа (минимум за того, с кем он говорит) принимает ЛЛМ, через неё «всё идёт»;
 у неё локальная база знаний по Interlude и незаметный поиск в интернете; «хп банки» — собирательное понятие, конкретную банку
 выбирает модель по уровню, магазину и адене (жёсткой привязки «хп = 1060» в коде нет).
+
+> 09.12 (ADR-0037): реплика хозяина служащему спутнику может идти в облачную модель («облачная полоса»), а в перечислении действий плана
+> в режиме сил появляются `power_<глагол>` — раздел 18zzi. Для всех остальных ботов и реплик цикл ниже не изменился.
+>
+> 10.12 (ADR-0038, раздел 18zzj): строка живого игрока и стенограмма приходят модели кириллицей (`AiTranslit` — у всех ботов; разбор
+> команд, кодовых фраз и права на силы — по исходной строке); персона служащего бота получает блок нрава после личности; новая метка
+> запроса `BANTER` (`{"lines": [{"who", "say"}]}`, 2–4 реплики, `requestDecision(String…)`); ответ «оживлённого» (`PUPPET TALK`) —
+> `{say, act, target}` с закрытым списком действий. `BANTER` и `PUPPET TALK` в облако не идут.
 
 **Цикл ответа на реплику** (`AiLlm.agent`, один поток GPU):
 1. Модель получает персону, правила, состояние словами + журнал, разговор и отвечает JSON
@@ -1366,11 +1382,12 @@ POST `check`, `fix`, `plan`, `edits/add`, `edits/delete`, `learned/delete`, `pro
 
 **Цель (`AiCraft.wish`).** Роль бота (`class_gear.json` plan) → по слотам `weapon, chest, legs, head, gloves, feet, shield`: грейд = надетый + 1, не ниже B (`AiCraft.MIN_GRADE` 3) и не выше
 `gradeForLevel`; кандидаты — оружие роли и части set1/set2 (до 4 на слот), лучше надетого и не лежащие в сумке/складе. Нет рецепта у вещи → `AiData.unsealTo` (Sealed-перчатки/сапоги
-мультиселла 1002) — крафтится Sealed. Вариант рецепта: меньше «без источника», потом меньше `missingValue + fee`. Источник (`AiCraft.source`): магазин / ГМ-шоп (`supplies.json`),
-`AiBrain.resourceRecipe`, квест из `craft_quests.json` в окне уровня, зона уровня (−10…+3) со счётом спойла/дропа ≥ 1, запас ботов (`AiMarket.offered`). Цель липкая (`STICKY` по имени бота).
+мультиселла 1002) — крафтится Sealed. Вариант рецепта: меньше «без источника», потом меньше `missingValue + fee`. Источник (`AiCraft.source`; Core 06.12c — `AiCraftChain.source`,
+только для листьев цепочки, 18zzc): магазин / ГМ-шоп (`supplies.json`),
+`AiBrain.resourceRecipe` (до 06.12c), квест из `craft_quests.json` в окне уровня, зона уровня (−10…+3) со счётом спойла/дропа ≥ 1, запас ботов (`AiMarket.offered`). Цель липкая (`STICKY` по имени бота).
 `Wish(missing, targets, recipe, item, keep)`: `keep` — все ингредиенты цели (не продаются, не идут на рынок); `wishZones` — только по недостающему.
 
-**Поход.** `AiTrip`: `AiCraft.readyCost` ≥ 0 (недостаёт только покупаемого, хватает сумки + банка) / `AiCraft.smithJobs` / `AiMarket.anyOffer` → причина похода и `TripPlan.withCraft`
+**Поход.** `AiTrip`: `AiCraft.readyCost` (Core 06.12c — `AiCraftChain.readyCost`, по листьям цепочки) ≥ 0 (недостаёт только покупаемого, хватает сумки + банка) / `AiCraft.smithJobs` / `AiMarket.anyOffer` → причина похода и `TripPlan.withCraft`
 (Гиран, склад). Шаги: … TRAVEL → MARKET_BUY → **BOT_MARKET** → WAREHOUSE_OUT (комиссия из банка) → **CRAFT_BUY** (материалы цели со склада, докупка кристаллов/гемов, рецепт цели в `_toCraft`)
 → CRYSTALLIZE → CRAFT → **SMITH** → MARKET_SELL → WAREHOUSE_IN. Комиссия ботов — `AiSocial.craftFee` = `BotCraftFeePercent` (life.ini, 25 %) от `Recipes`-комиссии; NPC-крафтеры для игроков — 100 %.
 
@@ -3091,3 +3108,844 @@ placeChecked`, `AiHunt.killFirst / newFleePoint`. 04.12: ALL OK, 86. `PvpKarmaTe
 AiCombat (`white`, `petAttackedBy`, `support`, `onDamage`), AiBot (`AiCursed.tick`, `AiFeudMuster.tick`, `karmaClock`, очистка перед SoE, `findThreat`), AiHunt (`guardTick`,
 `runFrom`, `killFirst`, `clearChasers`, `defendPets`, `watchPetAttackers`), AiKarma, AiMove (`setRedTownOk`), AiPkDrop (место смерти, долг до итога встречи, проклятое),
 AiMeet (`end` → `onReturnEnd`), AiPet, AiQuest (`choose`, `proofPick`), `tools\pvp_karma_test\PvpKarmaTest.java`.
+
+### Core 04.12b: вспышка вместо эффекта меча (H16); сначала добить всех, кто бьёт бота, пета и группу (H17, 2026-12-04, квиз 04.12b)
+
+Повод: вылет клиента пользователя проекта при подъёме Akamanah ботом рядом (`APawn::SpawnNTransientEffect` ← `SocialActionPac`) и «боты держат на себе пачку мобов
+и идут бить следующего» (владелец 04.12). Ответы — STATUS «Журнал решений» 04.12 (Core 04.12b).
+
+**Вылет** (крючок H16, из модуля ничего). `CursedWeapon#activate` шлёт `SocialAction 17`; клиент Interlude (`engine.dll`: `OnSocialAction` 17 → эффект 20005) грузит
+эффект подъёма по оружию пешки — `LineageEffect.it_zariche_levelup` (8190) или `LineageEffect.e_u540_levelup` (8689); клиент без него падает. H16 шлёт 15 (левел-ап,
+есть у всех). Аура держателя (`FNCursedWeaponEffect` по уровню меча в CharInfo / UserInfo) не тронута.
+
+**Бьющие** (`AiHunt`, тело). `pressing(me)`: `Monster` в `PRESS_RANGE` 1 500, жив, не `isRaid` / `isRaidMinion`, `isTargetable`, не в мирной зоне, `isAutoAttackable(me)`, не в
+`_pressIgnore`, и `pressTier(me, victimOf(m), ownOnly) ≥ 0`: `TIER_ME` 0 — бот, `TIER_MY_PET` 1 — его пет, `TIER_SUPPORT` 2 — хил / баффер / маг пати, `TIER_MATE` 3 — другой
+член пати, `TIER_MATE_PET` 4 — пет члена пати; член и его пет — в `PRESS_MATE_RANGE` 1 500 от бота; `ownOnly` (`AiGroup.supportOnly` — хил / баффер управляемой пати
+ботов) — только 0 и 1. `pressTarget(me, press, keep)`: вид `Press(id, доля HP, ряд, дистанция)` → `choosePress(press, keepId, leaderTargetId, member)` (чистая): член пати —
+цель лидера пати, если она из бьющих; затем `keep`, если из бьющих; затем `pressBefore` (член — по ряду, потом меньше доля HP; лидер / одиночка — меньше доля HP;
+поровну — ближе). Слежение: `_pressFocusId / Since / Hp`; `pressStuck(since, now, hpStart, hpNow)` — та же цель `PRESS_STUCK_MS` 30 с и HP не ниже, чем при выборе —
+в `_pressIgnore` на `PRESS_IGNORE_MS` 2 мин, выбор заново без неё.
+- Автоплей ядра — H17a–b (розетка `AutoPlayTaskManager.AIBOTS_TARGET`, Core 04.12c) → `AiBotManager.autoPlayTarget(player, creature)` (static; не бот — `creature`; исключение — `creature`) → `AiHunt.autoPlayTarget(me, picked)`:
+  мёртв, держатель меча, `picked` не моб — `picked`; бьющих нет — `picked`; иначе `pressTarget(me, press, me.getTarget())`. Зовётся в потоке автоплея (700 мс), только когда
+  у бота нет годной цели или цель бьёт другого (`creature.getTarget()` не он и не пусто).
+- Тик: `focusAttacker(player)` = `focusPress(player, pressing(player))` — цель не та — `setTarget`, пет на неё (`petsAt`), `getMove().reset()`; `hunt` — бьющие есть →
+  `focusPress` и выход (ни `findTarget`, ни `engage`, ни брожения, ни смены слабой / квестовой цели); член пати в HUNT (`tick`, ветка «assists the leader») —
+  `focusAttacker`; `AiBot.findThreat` (ASSIST) — после `peelTarget` и `petThreat`: `pressTarget`, потом цель лидера; `rest` — не садится, сидящий встаёт при `pressed`;
+  `travel`, `townReplan`, `dungeonWalk` — `isUnderAttack() || pressed`; `AiPull.tick` — пулл не начинается при `bot.getHunt().pressed(me)`. `attackers()` убран.
+- Лог (debug COMBAT / HUNT): «PRESS: the autoplay picked X - takes Y on <имя> (N on me / the party)» (не чаще 5 с), «PRESS: N monster(s) on me / the party - no new target …»
+  (не чаще 10 с), «fights the attacker first: X on <имя> (was …; N on me / the party)», «PRESS: X on <имя> lost no HP in 30 s (out of reach?) - not counted for 2 min».
+- Харнесс `tools\press_test\PressTest.java` (пакет модуля; без игры, БД и KB): числа квиза, `choosePress`, `pressStuck`. 04.12: ALL OK, 22.
+- Файлы: AiHunt (`pressing`, `pressTier`, `pressTarget`, `choosePress`, `pressStuck`, `autoPlayTarget`, `focusAttacker`, `hunt`, `rest`, `travel`, `townReplan`, `dungeonWalk`,
+  `tick`), AiBot (`findThreat`), AiBotManager (`autoPlayTarget`), AiPull (`tick`), `setup\09_build_bots.ps1` (H16, H17), `tools\press_test\PressTest.java` (новый).
+
+### Core 04.12c: крючок H17 — «розетка» ядра, а не вызов модуля (2026-12-05, проверка PR коллегой, квиз владельца 05.12)
+
+Повод: коллега 04.12 — после обновления на `dev` (крючки H16, H17 вставлены, сборка зелёная) переход в мастере на `main` / `stage` падает: модуль заменяется версией
+без `AiBotManager.autoPlayTarget`, а H17 в ядре остаётся (шаг 09 крючки только добавляет — долг #17, записан 03.12 «до первого нового крючка», ADR-0008 «Последствия»);
+компиляция ядра в шаге 09 падает, шаг 23 — FAILED, повтор тоже; назад — `23_update_undo.bat`. Касается любого, кто собрал `dev` и переключается на старую ветку.
+- **H17a** (после `private static final Integer AUTO_ATTACK_ACTION = 2;`): `public static volatile java.util.function.BiFunction<Player, Creature, Creature> AIBOTS_TARGET;` —
+  только типы ядра и JDK. **H17b** (перед `// New target was assigned.`): копия поля в локальную переменную, `creature = (копия == null) ? creature : копия.apply(player, creature);`.
+- Модуль: `AiBotManager.plugAutoPlayTarget()` (из `init` после `AiData.loadKb`) — `AutoPlayTaskManager.class.getField("AIBOTS_TARGET").set(null, AiBotManager::autoPlayTarget)`;
+  поля нет (ядро без крючка) — предупреждение в java0, боты без «сначала бьющие» в автоплее (тик охоты `focusAttacker` работает и так). Модуль `main` / `stage` поле не
+  трогает — оно `null`, автоплей ядра как в Mobius.
+- Шаг 09: перед H17a–b вынимает строку первого H17 (`creature = org.l2jmobius.gameserver.aibots.AiBotManager.autoPlayTarget(player, creature); // AIBOTS-HOOK H17` и пустую
+  строку за ней; лог `[H17] the first H17 … taken out`) — у тех, кто уже собрал `dev` с первым H17. Повторный запуск — `[H17a] / [H17b] already present`, файл не меняется.
+- Кто уже стоит на `main` / `stage` с упавшей сборкой (первый H17 в ядре, а шаг 09 этой ветки его не знает): назад на `dev` (`23_update_undo.bat` или мастер), обновить
+  `dev` с этим фиксом (шаг 09 вынет первый H17), потом снова переход. Или руками: `git -C L2J_Mobius checkout -- L2J_Mobius_CT_0_Interlude/java/org/l2jmobius/gameserver/taskmanagers/AutoPlayTaskManager.java`
+  и шаг 09 этой ветки.
+- Правило для новых крючков — CLAUDE.md 4.5. Общий фикс долга #17 (шаг 09 / 23 возвращает файлы ядра к чистому виду перед вставкой крючков своей версии) — задача
+  в STATUS, с коллегой.
+- Проверка: регэкспы шага 09 на исходнике a4c31517 — чистое ядро (H17a, H17b вставлены), ядро с первым H17 (вынут, итог = чистое + H17a–b), повтор (без изменений);
+  `AutoPlayTaskManager.java` с H17a–b и `CursedWeapon.java` с H16 собраны **без классов модуля** (как на `main` / `stage`) — 0 ошибок; модуль + ядро — 0 ошибок;
+  `PressTest` + розетка (поле static volatile, тип `BiFunction`, пусто до старта, `plugAutoPlayTarget`, не бот — выбор ядра) — ALL OK, 28; без крючка в ядре харнесс
+  пишет «the core has no AutoPlayTaskManager.AIBOTS_TARGET»; `FeudTest` — ALL OK, 86.
+- Файлы: `setup\09_build_bots.ps1` (H17 → вынуть первый, H17a, H17b), AiBotManager (`plugAutoPlayTarget`, `init`), `tools\press_test\PressTest.java`, CLAUDE.md (4.5).
+
+## 18zza. Core 05.12: рациональная закупка расходников — запас по своему расходу и доходу, всё платно, точка решения для модели (2026-12-05, квиз владельца, 3 раунда)
+
+**Повод.** Владелец: научить некров покупать Cursed Bone и пополнять. Навыками ИИ так нельзя (выученный навык — по просьбе, без условий и класса). Разбор: заряды, стрелы,
+кристаллы, заряды петов, банки GHP / CP, Gemstone C ботам давали бесплатно, руду — за 1 адену; реагенты умений (кости, камни, вода) не покупались вовсе; поход — по
+фиксированным порогам (`SHOT_STOCK`, `ORE_STOCK`…). Решения — STATUS «Журнал решений» 05.12.
+
+**Кто решает.** Код — для всех ботов (арифметика, без видеокарты); каждое «идти / не идти» оформлено как `AiSupply.Decision` (тема, варианты, выбор кода, факты строкой) и
+проходит через `AiSupply.decide`: поле `static volatile ToIntFunction<Decision> director` (null — выбор кода; ответ вне меню или исключение — выбор кода и предупреждение).
+Сюда позже встаёт модель («Директор ИИ», STATUS «Следующая сессия») — модуль её не ждёт.
+
+**AiSupply** (новый, логика: геттеры Player, `AiBrain.Snapshot`, цены `AiKb` / `AiData`; сделки — `AiSocial.giveItem / giveAdena / say`, `AiBazaar.take`):
+- **Каталог** (`catalogue(Snapshot)`): банка HP уровня (`potionFor`), Greater CP с 40, заряды оружия (`shotFor`), стрелы лука, реагенты умений (`Snapshot.reagents` ←
+  `AiSocial.reagents(Player)`: активные не-тогл умения с `getItemConsumeId` — продолжительные → группа BUFF, атака / призыв → FIGHT; `skillUse(count, buff, reuse)` =
+  атака 60 кастов / ч или не чаще ¼ отката, баф 6 / ч; плюс `AiPet.stock` — кристаллы призыва и заряды пета → PET). Группы: HP, MAIN (заряды, стрелы), PET, FIGHT — могут
+  начать поход; HP / MAIN / PET — первый час со склада; CP, BUFF — только заодно.
+- **Расход и доход** (`Meter`, по одному на бота — `AiBot.getSupply()`): `mark` в конце похода (сумка, адена), `observe` из тика похода: окно ≥ 30 мин → расход в час
+  на предмет (падение счёта; рост — лут / покупка — окно для предмета пропускается) и доход в час (рост адены); сглаживание ½ новое + ½ старое (`ALPHA`). `Rates` —
+  снимок для решения; нет замера — медианы прогона 03.12–04.12 (`SOULSHOTS_PER_HOUR` 1 350, `SPIRITSHOTS_PER_HOUR` 800, `ARROWS_PER_HOUR` 6 000, банки HP 10, CP 26;
+  пет — `AiPet` 85 / 40 / 10 кристаллов D / C / прочие, заряды 1 000 / 400).
+- **Запас** (`lines`): цена расходников в час = Σ расход × цена; часы `hours(cost, income)` = `SupplyHoursBase` (4) × доход / цена, в пределах `SupplyHoursMin` (2) –
+  `SupplyHoursMax` (12), дохода нет — база; запас предмета = `nice(расход × часы)` (круглые числа); `topUpBelow` = запас / 3, `tripBelow` = max(запас / 8, 10 мин),
+  `urgentBelow` = 10 мин. Числа владельца по костям некра (Death Spike 300 / ч, расходы 117 000 / ч): доход ¼ расходов (x1) — запас 600, поход < 75; вдвое (x25) — 2 400
+  / < 300; ×10 (x100+) — 3 600 / < 450 (харнесс P3).
+- **План** (`plan(s, rates, cash, bank, prep)`): проход 1 — недостающее до первого часа групп HP / MAIN / PET (из сумки, нехватку — со склада); проход 2 — до запаса
+  все, кто ниже трети (prep — ниже 75 %: перед РБ / осадой / Фестивалем), из доли сумки `SupplySharePercent` (50) % за вычетом прохода 1, по порядку групп; не хватает —
+  сколько хватит, не меньше 10 мин. `need` / `needed` — строка «<имя> осталось N (~M мин)» для похода (только группы с trip, только если хватит денег на 10 мин), `urgent` —
+  меньше 10 мин (мимо часового лимита походов), `reserve` — 4 ч расхода (`AiShots` продаёт игроку только сверх).
+- **В пати** (`askShare`, `spareOf`, `partyInDanger`): излишек донора — сверх 3 ч его расхода; самый богатый бот пати и клана продаёт по справочной (просящий платит,
+  если у него вдвое больше суммы) или дарит; иначе — просьба в чат. Опасность — кого-то бьют или у кого-то < 50 % HP в 3 000.
+- **Рынок** (`buyOnMarket`): лоты SELL поштучно за адену дешевле лучшей цены города, от дешёвых, в пределах бюджета; `AiBazaar.take`.
+
+**Вызовы.** `AiTrip.tick`: `observe` → `rates` → `AiBrain.planTrip(s, save, rates)` / `tripNeed(s, rates)` / `tripUrgent(s, rates)`; если причина похода — расходник
+(`need` = `words(needed)`), точка решения «supply trip» («в город сейчас» / «дотянуть», код — 0); конец похода — `mark`. `AiTrip.shopStep`: один раз за поход Рынок
+(`_marketTried`), потом на каждый предмет — самый дешёвый продавец города (`cheapestMerchant` по `AiKb.shopPrice` против `AiBrain.gmBotPrice`), всё за адену.
+`AiGroup.urgentAffairs`: `needed` → `askShare` (не чаще 10 мин) → точка «party short» (код: 1 = остаться, если `partyInDanger`) → «сбегаю в город», `leave` с билетом
+30 мин, `AiGoals.forceTrip`; с живым игроком в пати — только `askSupplies` (просьба). `AiRevive.prep` / `prepSupplies` — `plan(…, prep = true)`, поручения по предмету.
+`AiSiegeWar.buyForSiege` — доля сумки, недостающее — казна клана (`AiClanCore.transferOut`); тестовая осада ГМа — машины бесплатно (`prepEnginesHere`).
+
+**AiBrain.** `GM_CONSUMABLES` (одна цена для всех = справочная `AiSupply.price`), `gmBotPrice`, `isGmShopItem`, `botPrice` = цена торговца, `isShot`, `isArrow`;
+`BOT_PROFESSION_FEE_2` 500 000, `_3` 50 000 000; `Snapshot` + `reagents` (16 аргументов — `Map.of()`); `planTrip` / `tripNeed` / `tripUrgent` с `Rates` (старые
+сигнатуры — `Rates.NONE`). Убраны: `isGmFree`, `isFreeShot`, `isFreeArrow`, `BOT_ORE_PRICE`, `SHOT_STOCK`, `ORE_STOCK` и бесплатные ветки.
+**ГМ-шоп** (`kb\tools\gen_gmshop.py`): `PRICE_FACTOR` 1.0; мультиселлы 9100401 «Shots/Arrows», 9100404 «Ore/Potions», «Crystals D-S» (1458–1462); Mana Potion — 3 000
+(`FIXED_PRICE`). `AiData.Gear.GM_PRICE_FACTOR` 1.0. `life.ini`: `SupplyHoursMin / Base / Max`, `SupplySharePercent`, `BotProfessionFee2 / 3`, `BotCraftFeePercent` 100
+(шаг 10, `$rulesWas` — прежние 100000 / 5000000 / 25).
+
+**Лог.** debug (TRIP): «goes to town (Cursed Bone осталось 299 (~59 мин))», в плане «[supplies 8.0 h, 117000 adena/h, income 234000/h]», «SUPPLY DECISION supply trip:
+*1) в город сейчас: … 2) дотянуть до следующего похода (code) - <факты>» (звёздочка — выбор); java0: «AiBot: X got … from Y for N adena / as a gift», «AiBot: X bought … xN at P in the GM shop.» / «… on the Market.»
+
+**Файлы.** Новые: AiSupply (логика), `tools\supply_test\SupplyTest.java` (ALL OK, 58). Изменены: AiBrain, AiTrip (`shopStep`, `bestPrice`, `cheapestMerchant`, `sellerOf`,
+`marketSupplies`, тик), AiGroup (`urgentAffairs`, `askSupplies`, `leave`), AiRevive (`prep`, `prepSupplies`, `supplyList`, `siegeScrolls` — удалён 06.12, 18zzb), AiSiegeWar (`buyForSiege`,
+`prepEngines`), AiSiege, AiClan, AiFestival, AiSocial (`reagents`), AiPet (`stock`, `isPetSkill`), AiBot (`getSupply`), AiGoals (`forceTrip`), AiLife, AiShots, AiBuffs,
+AiKarma, AiRaid, AiErrand, AiBazaar, AiBazaarBot, AiMarket, AiData; `kb\tools\gen_gmshop.py`, `gen_economy.py`, `kb\supplies.json`, мультиселлы и html ГМ-шопа;
+`setup\10_server_rules.ps1`, `tools\setup_test\RulesKeepTest.ps1` (S17: 8), `CraftLabTest` (T13), `Core2711fTest`.
+
+## 18zzb. Core 06.12: расход за часы боя, реагенты (500 / дорогое 3–20), бронь на воскрешение, без Blessed на осаду (2026-12-06, квиз владельца)
+
+**Повод.** Вопросы владельца по 18zza: расход других классов (вода дорогая), реагент впервые и при падении расхода, Blessed на осаду, рес толпой. Решения — STATUS
+«Журнал решений» 06.12.
+
+**Счётчик — часы боя.** `AiSupply.Meter.tick(now, fighting)` — из `AiBot.tick` (3 с): `fighting` = `Player#isInCombat` или `AiCombat.isFighting`; время боя копится в
+`_fightMs`; тики без боя — в паузу `_pauseMs`, она добавляется, только если следующий бой пришёл в пределах `FIGHT_GAP_MS` (2 мин), иначе выбрасывается; разрыв между
+тиками — не больше `TICK_GAP_MS` (15 с). `due()` — нет отметки или 30 мин боя; `observe` делит на `fightHours()`; `mark` обнуляет часы боя. Окно читает
+`AiBot.supplyWindow` (медленный тик, раз в минуту) — `AiTrip` больше не вызывает `observe` (проверка похода не идёт в пати и в бою — у ботов в пати счётчик стоял).
+Предмет с 0 на отметке — окно о нём молчит; кончился за окно — `max(старое, замер)`.
+
+**Оценка и запас.** `skillUse`: баф — `min(BUFF_CASTS_PER_HOUR, 3 600 000 / откат)`; `summonUse(count)` = 2 призыва в час (`AiSocial.summons`: эффект SUMMON / SUMMON_NPC /
+SUMMON_PET или класс эффекта `Summon*` — `SummonCubic` типа не имеет). `stock(item, perHour, hours, measured)`: `FLOOR_REAGENTS` (Spirit Ore, Soul Ore, Energy Stone 5589,
+Cursed Bone 2508) — `nice(500 × max(1, hours / base))` (500…1 500), с замером — большее из этого и `nice(perHour × hours)`, без — только оно; цена ≥ `EXPENSIVE_PRICE`
+(5 000) — по замеру `ceil(perHour × hours)` в пределах 3–20, без замера — 3, `tripBelow` = 0 (только заодно). Остальное — `nice(perHour × hours)`, как в 18zza.
+
+**Воскрешение** (`AiRevive.resTick`, тело — ядро разрешено): `BOOKED` (id тела → кто, до какого времени), `SEEN` (первый взгляд на тело). Тело пропускается, если
+забронировано другим (`bookedByOther`, просроченная бронь снимается) или его кто-то поднимает (`beingRaised`: игрок в 1 500 кастует умение с RESURRECTION — по
+`getLastSkillCast`, ставится в начале каста — на это тело или CORPSE_CLAN над ним). Первые `PRIORITY_MS` (4 с) с первого взгляда бот уступает лучшему свободному
+боту-союзнику (`betterNear`, `rank`: умение < свиток, хил < остальные, ближе < дальше; занятый боем не-хил не в счёт). Mass Resurrection (CORPSE_CLAN, `affectRange`) —
+при 2+ свободных телах клана, бронирует все. Бронь: умение — `hitTime` + 3 с, свиток — 6 с, путь со свитком — 8 с (продлевается каждым тиком). `release` — бот вышел
+в бой / его бьют: брони сразу свободны. `siegeScrolls` (Blessed на осаду) удалён, вызов в `AiSiege` — тоже.
+
+**Файлы.** Новый `AiSupplyShare` (логика; из `AiSupply` по лимиту строк — `spareOf`, `askShare`, `partyInDanger`, `buyOnMarket`; вызовы в `AiGroup`, `AiTrip`).
+Изменены: AiSupply (`Meter.tick / due / fightHours`, `stock`, `summonUse`, `baseHours`, константы), AiBot (`supplyWindow`, тик счётчика), AiTrip (без `observe`),
+AiSocial (`summons`, `reagents`), AiRevive (бронь, без `siegeScrolls`), AiSiege, AiGroup; `tools\supply_test\SupplyTest.java` (P6, P9–P11 — ALL OK, 93).
+
+**Core 06.12b (фиксы ревью, ADR-0030).** Покупка с долей казны клана — только `AiSocial.buyFromNpc(player, itemId, count, unitPrice, npc, clan, fromClan)` («тело»):
+все проверки (ячейка `AiBag.roomFor`, вес, адена сумки и казны) до движения денег, сначала сумка, потом `AiClanCore.transferOut`; отказ казны — доля сумки возвращается
+(REFUND); `AiSiegeWar.buyForSiege` ядро для денег и предметов больше не зовёт. Донор расходников — `AiSupplyShare.donorOrder` (чистая функция над `Offer(spare, distance)`):
+только в пределах `HAND_OVER_RANGE` (150 = дальность `AiSocial.giveItem / giveAdena`), излишек по убыванию, равный — ближний; `askShare` пробует по порядку, никто — фраза
+в чат. Меню ГМ-шопа (`gen_gmshop.py` `page`): нечётная последняя кнопка — своя таблица из одной ячейки, пустых ячеек нет. `SupplyTest` — P12 (ALL OK, 103).
+
+## 18zzc. Core 06.12c: Разлом закрыт для ботов (временно), бижа по средствам, цепочка ресурсов до базовых, таблица шмота по классам (2026-12-06, квиз владельца, 2 раунда)
+
+**Повод.** Боты бегали по Разлому между мирами; бижа не входила в цель крафта; оценка шмота по М.Атк дала «посох с Mana Up» вместо Хомы с Acumen; ресурсы не
+крафтились из базовых. Решения — STATUS «Журнал решений» 06.12.
+
+**Разлом — ВРЕМЕННО** (каждое место — `TEMPORARY (owner quiz 06.12)`; снять при реализации Разлома, STATUS «Следующая сессия»). Правила — `AiSignsRules` (логика, public):
+короб `RIFT_MIN/MAX_X/Y/Z` и зал ожидания `RIFT_HALL_*` (`dimensional_rift.sql`, тип 0, комнаты 1 и 0), точка зала `RIFT_HALL_X/Y/Z`; `riftPost` (31488–31493),
+`riftNpc` (31488–31507); `riftEntry(command)` — нижний регистр, без `bypass` / `-h`: `npc_<id>_EnterRift` (после id — как режет `AiAct.choose`, хвост уходит NPC),
+`script oracleteleport` + `dimensional` / `5.htm` / `zigurratdimensional`, `script q00635_intothedimensionalrift teleport`. Вход закрыт в двух местах: `AiAct.choose`
+(любая кнопка любого окна NPC, кроме `link`; отказ — текст для модели и debug `RIFT refused`) и `AiTools` TALK_NPC (NPC Разлома — отказ до похода). `AiQuest` зовёт
+`onEvent` мимо окна только у скриптов плана квестов (`dialog`) и смены профессии (`changeClass`); квеста 635 в `quest_plan.json` нет — путь закрыт, пока его не добавят. Выход — `AiSignsDungeon.riftTick(bot, me)` (тело) из `AiBot.tick` до
+`AiCursed.tick`, состояние `RIFTS` (бот → `RiftStay`: попытки, побеги, отметки): вне короба — снять состояние (debug `left the rift`); мёртв — нет; комната — Scroll of
+Escape (тихо) или `/unstuck` (бьют), не чаще `RIFT_ESCAPE_GAP_MS`; зал — ближайший Rift Post в `RIFT_POST_RANGE`, подход `RIFT_TALK_DISTANCE`, клик и ожидание окна
+`AiSigns.windowStep`, `AiAct.choose(RIFT_RETURN_LABEL)`; `RIFT_FAILS` неудач подряд — к точке зала и заново. `AiAct.lastChoice` (последняя кнопка: время, NPC, подпись,
+команда) — в строке `RIFT FOUND`. Харнесс `tools\rift_test\RiftTest.java` (без игры, БД и KB): ALL OK, 99.
+
+**Таблица шмота по классам** `kb\tools\class_gear_guide.txt` — правится руками; черновик 06.12 на сверку владельцу, код его пока не читает (логика одевания — следующая
+задача). Формат: `[СЕМЬЯ] ENUM ... [< РОДИТЕЛЬ]`, строки `ГРЕЙД | слот | goal: ... | ok: ... | метки | пояснение`; `Предмет [СА1/СА2]`, `[*]` — любое СА;
+слоты weapon / armor (сет по нагруднику) / shield / jewel / dream (эпик); метки g / d / m. Все имена и СА сверены скриптом с `gear.json`, `armor_sets.json`, `special_abilities.json`
+(`bestow`), семьи покрывают все классы `class_guides.json`. Будущий генератор (задача 2) берёт эту проверку себе.
+
+**Бижа по средствам** (`AiCraft`). Слоты `JEWELS` (neck, ear, finger) идут в `candidatesAt` после брони: худшее место слота (`AiBrain.worstSlot`) ниже грейда бижи —
+кандидаты плана роли без эпиков (`jewelsOf`). Грейд — `jewelTarget(s, bot, income)`: от `gradeForLevel` вниз, пока выше B, — первый, где `jewelSetCost(s, g)` ≤ адена +
+банк + `MEANS_HOURS` (10) × доход в час (`AiSupply.Rates.income`, ниже 0 — 0); иначе B; ниже B — 0. `jewelSetCost` — на одной копии запасов: каждое место ниже `g`
+закрывает своя бижа плана из сумки или склада, иначе самый дешёвый рецепт (Sealed — через `sealedOf`) по `AiCraftChain.expand(…, −1)`: листья + комиссии Грента +
+`AiSocial.botCraftFee`. Второе ухо / палец — тоже план (`places`, `planTargets`). Эпик (`AiGearGift.EPIC`, теперь package-private) — мечта: `AiBrain.rawScore` +
+`EPIC_BONUS` (2 × 10⁸; ступень грейда 10⁹, `PLAN_SET_BONUS_2` 3 × 10⁸). S-бижа: Sealed Tateossian → Кузнец Маммоны, `AiSignsTrade.LIST_UNSEAL_JEWEL_S` (311262505).
+Журнал целей (`AiCraft.journal`): грейд бижи — пятое поле `LAST`, `gradeWords(armor, weapon, jewels)`.
+
+**Цепочка ресурсов** (`AiCraftChain`, логика, только `java.util`; KB, `AiMarket.offered`, `AiSocial.botCraftFee`). `expand(need, holdings, level)` → `Bom(leaves, make,
+used, value, fees)`: запасы сначала, остальное — рецепт Грента (`RESOURCE_CRAFTER` 50110, `resourceRecipe`) до листьев (нет рецепта / продаёт магазин), `MAX_DEPTH` 4,
+защита от цикла — стек; лишнее от крафта (рецепт даёт больше нужного) — обратно в запасы. Полупродукт со своим источником пробуется на копиях: если его дерево
+добавляет лист без источника (`source` на уровне бота; `level` < 0 — без проверки), он остаётся листом. `make` — дети раньше родителей (`height`). `make(want, counts,
+budget)` → `Made(crafts, left)`: крафты похода (`MAX_CRAFTS` 80 — проверка перед каждой верхней единицей, перебор не больше её цепочки; комиссия в бюджете
+`tripBudget(adena, bank)` = ¼ сумки + банка), недостающий полупродукт — рекурсивно; `crafts(bom)` — число крафтов Грента в составе; `afterCrafts(recipes, counts)` —
+запасы после крафтов по порядку (рецепт без ингредиентов пропускается, шанс не бросается). Цены: `unitValue` (справочная), `unitCost` (единица через цепочку).
+`readyCost(s, wish)` — цель готова к походу: все листья продаёт торговец, хватает адены сверх `travelReserve`, и вся цепочка делается за один поход (`crafts` ≤
+`MAX_CRAFTS`, комиссии ≤ `tripBudget`) — иначе на каждой проверке похода (90 с) бот шёл бы в Гиран снова; длинную цепочку Грент доделывает в обычных походах
+(с нуля у вещи B в среднем 631 крафт, A — 2 048, S — 2 987). `surplus(held, keepWhole, plan)` — излишек по счёту. `source(item, level)` — магазин / ГМ-шоп,
+квест на ресурсы в окне уровня, зона уровня (−10…+3, счёт ≥ 1), Рынок ботов.
+`AiBrain.Wish` + `make`, `plan` (старые конструкторы — пустые). `AiCraft.wish(s, bot, income)`: цель — `expand` лучшего кандидата; затем `planTargets` (лучший кандидат
+каждого слота, второе ухо / палец) на той же копии запасов → `make` и `plan` всего плана. Потребители: `AiMarket.surplusOf` (излишек = запасы − `plan`),
+`AiBazaarBot` (`needs` + `make`, `worth` — полупродукт не дороже цепочки, `canPay` — бартер без сырья плана), `AiTrip` (`warehouseOutStep` — `make` в `tripBudget` +
+чистая нехватка; `craftBuyStep` — нехватка цели после крафтов похода `afterCrafts`, поле `_goalMade`, деньги — с комиссиями крафтов `_toCraft`, `readyOnTrip`;
+`wtb` — ≤ 5 листьев), `AiBrain.planTrip` (5+ крафтов — текст причины), `AiQuest` (`unitValue`, `names`).
+
+**Файлы.** Новый `AiCraftChain` (логика; из `AiCraft` / `AiBrain` — `source`, `unitValue`, `names`, `readyCost`, `resourceRecipe`; удалены `AiBrain.resourceCrafts` /
+`makeOnce`). Изменены: AiCraft (бижа, `wish` с планом, `Target.make`), AiBrain (`Wish`, `wishlist(s, bot, income)`, `EPIC_BONUS`), AiTrip, AiMarket, AiBazaarBot,
+AiQuest, AiSignsTrade (311262505), AiGearGift (`EPIC`). Харнессы: новый `tools\craft_chain_test\CraftChainTest.java` (KB из `data\aibots\kb`, мультиселлы Маммоны —
+`data\multisell`), `CraftLabTest` (бижа вне `grades()` / `armorFrom()`).
+
+## 18zzd. Core 07.12: дедлок региона (H18), NPE меча (H16a), банки HP одной линией, поездка к продавцу, обмен 10–30 %, «спорные» тупики
+
+**Повод.** Прогон коллеги 06.12 19:41 → 07.12 08:22 (`dev` после PR #15, 200 ботов): дедлок двух регионов ядра в 01:03 (мир стоял 7 ч), мусор в выученных дорогах,
+петля поездок за Healing Potion (362 за 5,4 ч), пинг-понг зарядов между ботами; NPE в `CursedWeapon` у владельца. Квиз 07.12 (3 захода) — STATUS «Журнал решений»; решение —
+`docs\adr\ADR-0032-run-0712-fixes.md`.
+
+**Крючки (раздел 7).** H18 — `WorldRegion#setActive` зовёт `switchAI` из пула, вне замка региона; переключения одного региона идут по очереди на мониторе `_visibleObjects`
+и читают `_active` в момент выполнения (последнее всегда оставляет регион в нынешнем состоянии). H16a — вспышка подъёма меча на параметре `player`. Шаг 10 ставит
+`RestartOnDeadlock = True` (`Server.ini`) и `MaxFiles = 40` в существующий `debug.ini`, если там прежние 10.
+
+**Банки HP.** `AiSupply.HP_POTIONS` (Lesser / Healing / Greater из `AiBrain.potionFor`) — одна линия: `count` складывает все банки сумки (`have`, `Meter.mark / observe` — иначе
+линия пропадала, когда бот пил не банку уровня). `hpStandIn(itemId, soldHere)` — сам предмет, если продаётся здесь, иначе лучшая банка слабее; `AiTrip.standIns` меняет id в
+списке покупок (INFO «buys … instead of …: nobody here sells it»).
+
+**Поездка к продавцу.** `AiTrip.shopStep`: Рынок (`marketSupplies` — при «в городе не продают» потолок цены `AiSupply.price`) → `standIns` → продавцы города. Остаток без
+продавца: `travelForSupplies` — один раз за поездку, только ради предметов не на паузе (`flightItems`), города-кандидаты из KB (`AiKb.sellersOf` → `AiSocial.townsWith`; ГМ-шоп —
+`townsWith(GM_SHOP_NPC)`), выбор `sellerTown(List<TownOffer>, money)`: дешевле дорога → больше предметов списка → меньше прыжков; условие — дорога + покупка ≤ свободные деньги
+минус `AiRoutes.travelReserve`; прыжки — существующий `hopTowards`. Поездки в Гиран (`travelStep`) не менялись. Не куплено (нет города, денег, таймаут шага) —
+`markUnsold` → `AiSupply.Meter.unsold(id, now + UNSOLD_PAUSE_MS)` (2 ч; для банки — вся линия, `pauseIds`): `AiSupply.needed` пропускает предмет (`Rates.unsold`) — ни своя
+поездка, ни срочность, ни просьба в пати; попутная покупка остаётся.
+
+**Обмен.** `AiSupplyShare.spareOf` = `share(have, sharePercent())` — случайные 10–30 % запаса донора. Пауза `SHARE_PAUSE_MS` (30 мин, в памяти): давший не даёт предмет снова
+и не просит его у своих (`mayAsk`), получивший не отдаёт дальше (`mayGive`).
+
+**Спорные ловушки и тупики.**
+
+| Файл | Что делает | Ядро |
+|---|---|---|
+| `AiWorldHealth.java` | «Болен ли мир»: дедлок потоков JVM (`ThreadMXBean.findDeadlockedThreads`, раз в 30 с, свой поток-демон — пул ядра при дедлоке стоит; защёлка); застыли ≥ max(10, 20 % ботов в мире) разных ботов за 5 мин (`frozen(bot, now)` из `AiMove` FROZEN и `AiHunt.unfreeze`); выключение — shutdown hook JVM (защёлка) или поставщик `coreStopping`. `sick()`, `why()` (`deadlock` / `frozen N/M` / `shutdown`), `since()`, `shuttingDown()`, `exiting()`, `check(now)` | нет (JDK) |
+| `AiDisputed.java` | Хранилище `data\aibots\route_disputed.json` (раздел 5): `trap` / `problem` с дедупликацией (радиусы `AiRoutes.TRAP_RADIUS`, `AiLearned.TRAP_DZ`, `END_NEAR`), потолки 300 / 200 (`dropped`), id из счётчика `next`; запись — по флагу раз в 30 с из потока детектора и при выключении, под отдельным замком записи; битый файл — копия `.bad`. Для редактора: `json()`, `confirm(body)`, `delete(body)`, `deleteTraps(body)` | нет |
+
+`AiLearned.addTrap` (в больном мире — в спорные, возвращает `false`) и `reportProblem`; `confirmTrap` / `confirmProblem` — единственный путь спорной записи в настоящие;
+`removeTrap` + `AiData.reloadRoutes()` — удаление настоящей ловушки. `AiBotManager.coreStopping()` (тело) читает рефлексией `Shutdown._shutdownMode` (GM_SHUTDOWN /
+GM_RESTART — отсчёт ядра идёт: игроков выкидывают до `System.exit`); `AiBot` в это время не перелогинивает бота. Редактор карты (`AiMap`): `GET /api/disputed`,
+`POST /api/disputed/confirm` и `/delete` `{"ids":[…]}`, `POST /api/traps/delete`; страница — слой и вкладка «Спорные» (состояние мира, флажки, подтвердить / удалить
+выбранные и все), кнопка «Удалить ловушку» у настоящей.
+
+**Харнессы.** `tools\supply_test\SupplyTest.java` (блоки P12b, P13, P14, P14b), `tools\trip_seller_test\TripSellerTest.java` (`sellerTown`, `flightItems`),
+`tools\world_health_test\WorldHealthTest.java` (пороги, настоящий дедлок двух потоков, `coreStopping` на классе ядра, хранилище, гонка `trap` / `json`, битый файл).
+
+## 18zze. Core 07.12b: мана мистиков, рейты пати и петов, петля SoE в городе, квест 344, цены профессий, суммонеры
+
+**Повод.** Шесть жалоб игроков (владелец 07.12); разведка по коду и логам 03–05.12. Квиз 07.12 (3 захода) — STATUS «Журнал решений»; решение, альтернативы и допущения —
+`docs\adr\ADR-0033-players-report-0712.md`. Новых крючков ядра и файлов состояния нет. Социальный агр мобов не менялся (решение владельца).
+
+| Файл | Что делает | Ядро |
+|---|---|---|
+| `AiMana.java` (новый) | Мана мистиков (`AiGroup.isMystic`, орки-шаманы тоже; не на Олимпиаде). Чистые правила: `hand` (можно ли бить рукой), `out` («мана кончилась»: MP ≤ `REST_AT` 0.15 или не хватает ни на один атакующий авто-скилл), `rested` (MP ≥ порога подъёма и хватает на скилл), `step` → `HUNT / CAST / PET / SIT / POTION / HAND`, `mustFight(List<Hit>)`, `rechargeTarget`, `standPick` (0.50–0.70). Состояние бота (`AiBot.getMana()`, только память): порог подъёма этого отдыха, счётчик банок за бой (`POTIONS_PER_FIGHT` 3), флаг «крайний случай». `standAt(Player)` — для чужого чтения (не бот — 0.7) | нет (геттеры Player / Party / Skill, `AiBot.victimOf`) |
+| `AiPetBuffs.java` (новый) | Бафы бафающего саммона и смена «боец ↔ баффер». Чистые правила: `choose` (какой баф из пары), `useful`, `due`, `refusal(Gate)` (проверка до отзыва бойца), `next(Phase, Facts)`, `shotOrders`, `soulPerHour / spiritPerHour`. Машина `IDLE → DISMISS → CALL → APPEAR → CAST → LAND → RELEASE` (пределы возраста фаз 5 / 5 / 25 / 10 / 15 / 30 с; бой, смерть хозяина, 10 с без шага — сброс; перед призывом баффера гейт проверяется заново). `startSelf` (свой заход), `deal` (заход «сделка» → `WORKING / LANDED / FAILED`), `offered` (скилл баффера для `AiBuffs.bestOfIds`), `shots` (заряды по типу живого саммона), `supplies` (линии зарядов и кристаллов) | да: `Summon#useMagic / unSummon / setTarget`, `NpcTemplate#getParameters / getSoulShot / getSpiritShot / getSkills`, `StatSet#getSkillHolder`, `SkillHolder#getSkill`, `Player#addAutoSoulShot / removeAutoSoulShot` |
+
+**Рука мистика — два шлюза, одно правило `AiMana.hand`.** (а) `AiHunt.syncHand` приводит набор действий автоплея к правилу: без действия «авто-атака» ядро считает игрока
+магом (`AutoPlayTaskManager.isMageCaster`) — подводит на дальность и рукой не бьёт; зовётся в `startHunting` и на каждом `setHunting(true)` (`manaFight`). (б) `AiBot.attack`:
+мистик под автоплеем ставит мобу только цель, без `setIntentionAttack`. Без автоплея (команда игрока, `AiAct`) и против игрока — как раньше; PvP-ветки `AiCombat` не менялись.
+
+**Лестница (`AiMana.step`).** Мана есть — `HUNT`; кончилась: хватает на скилл — `CAST`; живой пет суммонера — `PET`; можно сесть (`AiHunt.canSit`: нет `mustFight`, не осада,
+не пауза «отдых не лечит», нет агрессивного моба в 500) — `SIT`; иначе банка (`AiRaid.drinkMana`, ≤ 3 за бой; счётчик сбрасывается по концу боя) — `POTION`; иначе `HAND`.
+Мистик без атакующих авто-скиллов рукой бить может.
+
+**Отдых.** `AiHunt.rest` (поле) и `AiGoals.assistRest`: посадка — `AiMana.lowOnMana`, подъём — `AiMana.manaRested`; «встать / нельзя сесть» — `AiHunt.mustFight` вместо
+`pressed` (моб на нём или его пете; на хилере / мистике, которого не держит стоящий боец; на бойце с HP < 0.4 без помощи). Дорожный отдых — без изменений. `AiPull`: пулл к
+сидящим не начинается только при `isUnderAttack() || mustFight` (было `pressed`). Ветка «в чужой пати» `AiHunt.tick`: мистик без маны отдыхает через `rest()` до
+`setHunting(true)`; `defendPets` — мистик без маны чужого пета не защищает.
+
+**Банки маны.** `AiSupply.catalogue`: линия 728 у мистиков (`Group.CP`: своего похода не начинает, банк не платит; `MANA_POTIONS_PER_HOUR` 2 до замера счётчиком). Блок
+`AiBrain.planTrip` «до 20 штук» и константы `MANA_STOCK` / `MANA_SHARE_PCT` удалены. Осадный запас (`AiRevive`, `manaSiegeStock`), подарок и казна клана — как были.
+
+**Recharge.** `AiCombat.recharge(me, pool, raid)` — скилл 1013 через `getKnownSkill`, каст `castBuff`; зовётся в `AiCombat.support()` (задача бота по таймеру — работает на
+охоте) и в `AiRaid.heal`, когда лечить некого. Цель — `AiMana.rechargeTarget` (MP < 0.40, свой MP > 0.50, не себе, не класс с Recharge; РБ: хилер → нюкеры → прочие).
+
+**Рейты.** В ядре `RatePartyXp / RatePartySp` и `PetXpRate` — множители поверх `RateXp / RateSp` (`Party.java:971 / 976`, `Pet.java:1218`, база — `Npc.java:1102`). Шаг 10
+ставит все три = 1 (прежние 25 / 25 / 10 — `$rulesWas`). Шаг 16: «Опыт в группе», «SP в группе», «Опыт питомца» — итоговые рейты (`Get-L2RateShown` = ini × база,
+`Get-L2RateStored` = итог / база, `Format-L2Rate` — инвариантная культура, 4 знака; база 0 — пункт пропускается, `Get-L2TotalItem`).
+
+**Петля в городе.** `AiHunt.townReplan`: «в городе» — 900 от гейткипера **или** мирная зона; свиток / unstuck — один на перепланирование (`_townReplanFrom`,
+`_townReplanEscaped`: ушёл на 2 500 от места старта — дальше пешком).
+
+**Квест 344** — `NOT_FOR_BOTS` в `kb\tools\kb_quest_plan.py` (пометка `TEMPORARY (owner quiz 07.12)`), в `kb\quest_plan.json` 240 квестов.
+
+**Цены профессий.** `ProfessionFee2 / 3` 250 000 / 500 000 000, `BotProfessionFee2 / 3` 250 000 / 25 000 000: `AiLife.DEFAULT_CONFIG` = `AiBrain.PROFESSION_FEE_*` = шаг 10.
+
+**Суммонеры.** `AiPet.Type` (`FIGHTER / MAGE / BUFFER`) в `AiPet.Info`: BUFFER — у шаблона есть параметр `Buff1` (Feline Queen 14251–14260, Unicorn Seraphim 14435–14444),
+MAGE — активный магический скилл урона (в т. ч. Magnus 14837, Spectral Lord 14838), иначе FIGHTER. `AiPet.mainOrder` — основной призыв без BUFFER, по прежней оценке.
+`AiPet.tick`: идёт смена — только её шаг (с признаком боя); оставшийся баффер отзывается вне боя; `AiPetBuffs.shots`; в поле после кубиков — `startSelf`. `AiPet.stock` →
+`AiPetBuffs.supplies`. Бафы 4699 / 4700 (`BUFF_QUEEN_OF_CAT`) и 4702 / 4703 (`BUFF_UNICORN_SERAPHIM`) — PARTY, пара замещает друг друга; 2 часа — `SkillDurationList` шага 10
+(129 скиллов). `AiBuffs`: 4 записи `CATALOG`, слоты `QUEEN_CRIT / QUEEN_ATK / SERAPHIM_MP / SERAPHIM_REUSE` (порядок в профилях покупателя выбирает один из пары),
+`bestOfIds` → `AiPetBuffs.offered`, `sellsBuffs` → `sellsSummonBuffs`, фаза CAST обеих сделок → `buffs().deal` (пока `WORKING`, попытки не тратятся), `petSlots(pet)` по типу
+(бафферу бафы не покупаются), объявление в `advertise`.
+
+**Харнессы.** `tools\mana_rest_test\ManaRestTest.java` (запуск из `server\game`), `tools\pet_buffs_test\PetBuffsTest.java` (из `server\game`; правила на поддельных входах,
+живой Player и шаблоны NPC не грузятся), `tools\setup_test\RatesTest.ps1` (функции шага 16 разбором AST, текст шага 10); обновлены `tools\mana_test\Core2711fTest.java`,
+`tools\supply_test\SupplyTest.java`, `tools\setup_test\RulesKeepTest.ps1`.
+
+## 18zzf. Core 08.12: шмот по классам — таблица владельца, сеты целиком, альтернативы, выбор нейронки; агр-скиллы по игрокам (2026-12-08, квиз, ADR-0034)
+
+**Данные.** `kb\tools\class_gear_table.txt` — таблица владельца (источник; 31 класс 2-й / 3-й профы, разделы 32–40 — базовые и 1-е профы, раздел 00 — бижутерия
+и эпик). `kb\tools\kb_class_gear.py` остаётся единственным писателем `kb\class_gear.json`; парсер, алиасы имён, сеты датапака и «типизированные» вещи —
+`kb\tools\kb_class_gear_table.py` (нужен `--datapack`: zip или папка `dist\game\data`; без него файл пишется по-старому, модуль работает по ролям). Нераспознанная
+броня разделов 01–31 — выход с кодом 1; остальное нераспознанное — в `_meta.table_problems`. Новые ключи (старые не менялись):
+
+| Ключ | Содержимое |
+|---|---|
+| `sets` | `{id сета датапака → name, grade, type HEAVY / LIGHT / MAGIC, parts {chest, legs, head, gloves, feet}, shield}` — `stats\armorsets\*.xml` |
+| `piece_type` | `{itemId → тип}` — вещь слотов gloves / feet / head / legs, входящая в сеты только одного типа, если в семействе (один грейд, общая часть или общий корень имени) есть сет другого типа со своей вещью в том же слоте |
+| `class_plan` | `{classId 2-й профы → name, grades {ГРЕЙД → armor [{name, set, parts, type, grade, off}], weapons [{ids, sa}]}, pre {NONE, D}, sa [], ls [{name, skill}]}` — порядок таблицы; `off` — «нежелательно» |
+| `jewels_common`, `epic_order` | группы бижутерии по грейдам и порядок эпика (раздел 00) |
+| `_meta.table`, `_meta.table_problems` | файл и sha256 таблицы; нераспознанные имена |
+
+**Файлы модуля (все три — логика, ядро не вызывают).**
+
+| Файл | Роль |
+|---|---|
+| `AiOutfit.java` (новый) | Данные таблицы (`load(root)` из `AiData.loadClassGear`, `reset`), ключ класса `classKey(chain)` (первый класс цепочки, который есть в `class_plan`; ниже 2-й профы NG / D берутся из `pre`), выбор бота `pick` и его хранение в `career` (`outfit.<ГРЕЙД>` = `a=…;w=…;sa=…;by=code\|model;asked=0\|1`), `reachable` (ГМ-шоп, торговец, рецепт, купон, рецепт Sealed-версии), `plan(...)` → `AiData.GearPlan` (set1 — выбор, set2 — следующий добываемый), варианты и текст вопроса модели (`options`, `question`, `schema`, `applyAnswer`, `committed`), `lsOrder`, `epicRank` |
+| `AiOutfitFit.java` (новый) | Чистые функции на id: `completeSets`, `target` (целевой полный сет, запертые слоты), `mayWear`, `changes` / `upgrade` (что снять и надеть за вызов), `Choice` (выборы бота по грейдам, планы, ранги оружия, тип брони грейда, `saBestow`), `Have` (имущество: всё, носимое, сумка, надетое), `weaponBonus`, `foreign`, `jewelBonus`, `raiseByBag`; жребий `roll` (SplitMix64 от имени бота, класса, грейда) и разбор новых ключей kb |
+| `AiOutfitAsk.java` (новый) | Вопрос OUTFIT модели: `ask(llm, bots)` из `AiLife.decide` (после рескью, перед стратегией), `due` (нужен ли вопрос), применение ответа на потоке ЛЛМ по свежему снимку сумки, строки `OUTFIT asked the model`, `OUTFIT DECISION` |
+
+**Проводка.** `AiBrain.Profile` — шестое поле `AiOutfitFit.Choice outfit` (`null` — живой игрок и бот без персоны: поведение по роли, числа `score` прежние);
+методы `plan(grade)`, `armorFor(grade)`, `locked(slot)`. Заполняет одна точка — `AiSocial.profile(Player)`; `Choice` кэшируется на бота (подпись сумки и
+надетого, уровень, цепочка классов; 5 с; `AiSocial.forgetChoice`). `AiData.gearPlan(role, grade)` у потребителей заменён на `p.plan(grade)` (`AiBrain`, `AiCraft`,
+`AiBazaarBot`, `AiGearGift`); `AiCraftLab.kitItems` — по роли. `AiBrain.rawScore` (только при `outfit != null`): оружие из списка класса — `900M − ранг × 10M`
+(+1M за выбранную СА), любого вида и без штрафа «оружие кастера»; вещь `piece_type` чужого типа — 0; бижутерия — шаг 10M по группам раздела 00; эпик —
+`200M + (8 − ранг) × 10M` (< 300M: `wornSet` не путает с сетом). `AiBrain.slotOpen(profile, gear)` — можно ли брать вещь в слот: в слот надетого полного сета —
+только часть планового сета, и только если в сумке ещё нет вещи на этот слот; его зовут `planTrip`, `pickCrafts`, `AiSocial.warehouseGear`, `AiBazaarBot.gearGain`,
+`AiClanLife`, `AiClanRecruit`, `AiTrip`.
+
+**Одевание** (`AiSocial.equipBest`). Цель — `profile.outfit().target()`: первый полный сет из носимого имущества (грейд сверху вниз, не выше грейда уровня;
+внутри грейда — выбор бота, порядок таблицы, надетый). `AiOutfitFit.changes` — снять вещь чужого типа, надеть все части нового полного сета; затем раунды
+`upgrade` по свободным слотам (`mayWear`). Вещь, которую правило не пустило в запертый слот, пишется строкой `EQUIP keeps <сет> - <вещь> would break it` один раз
+на пару (сет, вещь). Правило колец / серёг N1 и снятие вещей петов сохранены.
+
+**Вопрос модели (контракт OUTFIT).** `AiLlm.requestDecision(bot, "OUTFIT", system, user, schema, …)` — чат-полоса 4B, приоритет бота, по одному, реплика игрока
+обрывает. system = персона + `AiOutfit.SYSTEM`; user = класс, уровень, грейд, черты, «N) сет (тип, грейд); оружие [СА]» — 2–4 добываемых варианта, выбор кода
+помечен; ответ `{"choice": 1..N}`. Номер вне списка или мусор — остаётся выбор кода (`by=code`, `asked=1`); пустой ответ — `asked=0`, повтор через 10 мин; ответ
+после первой купленной части выбора не применяется. Вопрос задаётся на грейд уровня и на следующий за 3 уровня до него. `tools\llm_lane_test\fake_llm.py`:
+ответ на OUTFIT `{"choice":2}`, слова `OUTSIDE` / `GARBAGE` / `SILENT` в вопросе — вне списка / мусор / пусто; порты — аргументами.
+
+**СА, LS.** `AiCraft.chooseSa` — сначала СА выбранного варианта (`Choice.saBestow`). `AiEnchant.usefulSkill(aug, mage, ls)` — скилл из `AiOutfit.lsOrder`
+(по id либо по имени без «Item Skill:» и уровня) полезен первым условием; порядок списка перекатом не догоняется.
+
+**Агр-скиллы по игрокам (оверлей датапака, крючка ядра нет).** `src\datapack\scripts\handlers\skill\effects\AggroRule.java` (не эффект, не регистрируется —
+подтягивается через `-sourcepath`) и копии стока `GetAgro.java`, `TargetMe.java`, `TargetMeProbability.java` с одной вставкой каждая; ставит шаг 10 раздел 3
+(`Install-L2File`: сток один раз уходит в `data_backup_l2bot`). Классов модуля в них нет. `AggroRule.pulls(effector, effected)`: кастер или цель не игрок / саммон
+игрока — `true` (мобы, РБ, NPC — как раньше); иначе `allowed(...)` по порядку: та же дуэль / игра Олимпиады — да; цель в мирной зоне — нет; пати / командный
+канал — нет; клан / альянс / `isSiegeFriend` — нет; арена (оба в PVP, не SIEGE) — да; оба в SIEGE — да; взаимный вар — да; флаг / карма — да; иначе нет.
+`GetAgro`: цель не прошла — нет ни её агра, ни волны; сосед в `range` — по тому же правилу. `TargetMe` / `TargetMeProbability`: `checkPvpSkill(...) && pulls(...)`.
+Три копии привязаны к стоку коммита `a4c31517` — сторож: SHA-256 стоковых файлов в `tools\aggro_test\AggroRuleTest.java`; при обновлении Mobius сливать руками.
+Откат: вернуть три файла из `server\game\data_backup_l2bot\scripts\handlers\skill\effects\`.
+
+**Проверка без игры.** `tools\aggro_test\run.ps1` (сборка `EffectMasterHandler` со стоком + оверлеем «как сервер», таблица истинности, сторож версии, нет
+`aibots` — ALL OK, 47); `python tools\class_gear_table_test\check.py` (ALL OK, 9097); `tools\outfit_test\run.ps1` — `OutfitFitTest` (61: Karmian + Avadon Gloves,
+сет целиком, шлем Full Plate, чужой тип, повтор без изменений), `OutfitPickTest` (77: доли на 1 000 имён, хранение, недобываемые, 7 440 выборов на настоящем kb),
+`OutfitWireTest` (56: `score`, `slotOpen`, планы), `OutfitAskTest` (25: вопрос через заглушку ЛЛМ на своих портах), `ScoreDump` (130 464 значения `score` у
+профилей без выбора: HEAD = дерево).
+
+
+## 18zzg. Макетник панелей `tools\panel_editor` (2026-12-09, квиз, ADR-0035)
+
+Инструмент владельца, не часть модуля: страница в браузере, где он перерисовывает панели ГМа и Alt+B и пишет, что должна делать каждая
+кнопка; агент читает результат файлами. Запуск — `tools\panel_editor\start.bat` (Python 3, `http://127.0.0.1:8790/`, только локальный адрес).
+
+| Что | Где |
+|---|---|
+| Сервер (библиотека страниц, сохранение, картинки) | `tools\panel_editor\server.py` |
+| Страница редактора | `tools\panel_editor\web\index.html`, `editor.js`, `editor.css` |
+| Образцы страниц, которые строит код (80) | `tools\panel_editor\samples\altb\<область>\NN_имя.htm`, формат — `samples\FORMAT.txt` |
+| Работа владельца | `tools\panel_editor\work\summary.txt`, `panels.json`, `refs\` |
+
+Библиотека читается при каждой загрузке: образцы, `server\game\data\html\admin` (или дерево Mobius), `CommunityBoard`, `src\datapack\html`.
+Области образцов: `panel` (AiPanel), `market` (AiBazaarBoard), `clans` (AiClanBoard), `siege` (AiSiegeDebug), `craftlab` (AiCraftLab),
+`routes` (AiRouteDebug), `other` (окна NPC скриптов датапака). Пожелания владельца — атрибуты элементов `mark`, `note`, `act`, `goto`, `does`.
+Как агенту читать макет: `summary.txt` целиком, затем страницы из `panels.json` по id; картинки из `refs\` — инструментом чтения.
+Образец — снимок кода: после правки страницы в Java образец обновляется вручную.
+
+
+## 18zzh. Спутник игрока Claude: служба одному игроку, приход на зов, уровень вслед за хозяином (2026-12-09, квиз, 3 раунда, ADR-0036)
+
+Обычный бот модуля по имени `Claude` (эльфийка, Elven Fighter → Elven Knight → Temple Knight → Eva's Templar), у которого есть хозяин — живой
+игрок. Два состояния: **служит** (с первого старта; после «Валар Моргулис») и **свободна** (после «Живи долго и процветай», «иди по своим
+делам», «занимайся своими делами», «свободна») — тогда это рядовой бот без единого отличия. Модель — та же локальная 4B; кодовые фразы и все
+её служебные строки — код, без модели. Крючков ядра нет.
+
+**Файлы.**
+
+| Файл | Роль | Вызывает ядро |
+|---|---|---|
+| `AiCompanion.java` (новый) | Кто она (`is`, `serving`, `owner`), состояние и файл (`State`, `parse` / `toJson`, атомарная запись), кодовые фразы (`phrase`: SERVE, RELEASE, PLAIN_RELEASE, BUFF), врезки (ниже), тик службы, просьба о шмоте, блок строк `SAY_*` / `WHY_*` (по нему пишется гайд). Чистые правила: `obeysRule`, `partyRule`, `gearAskDue` | нет: геттеры `Player` / `Party`, методы модуля |
+| `AiCompanionCall.java` (новый) | Приход к игроку или к точке: фазы CHECK → WALK → SEARCH → JUMP → RUN → DONE / FAILED. Чистые `mayCome`, `decide`, `candidates`, `accept`, `pick`, ограничитель `Jumps` (3 прыжка за 5 мин) | нет: `AiBot.go / jumpTo`, `AiPath.request`, `AiMove.groundZ`, `AiTacticsPos.sees` |
+| `AiCompanionBody.java` (новый) | Тело: `ensure` (создать / поднять её), `levelTo` (уровень вверх, профессии сразу), `buffer` / `buffTick` (NPC-баффер 50008: подойти, клик, окно, «Auto Buff») | да: `Player#addExpAndSp`, `ExperienceData#getExpForLevel / getMaxLevel`, `giveAvailableSkills`, `rewardSkills`, `storeMe`, `broadcastUserInfo`, `World.getPlayer`, `CharInfoTable#getIdByName` |
+
+Примитивы в существующих телах: `AiBot.jumpTo(Location, why)` (мгновенный перенос; дом и режим не меняет; сторожа чужого телепорта и
+«без опыта» сброшены), `AiTacticsPos.sees(x, y, z, tx, ty, tz, instanceId)` (видимость точка — точка с дверями), `AiReflex.grantProfession()`
+(профессия без платы и купонов; `buyProfession` не менялся), `AiBotManager.ensureCompanion()` (призвание — Temple Knight: `AiCareer.ROLE_BY_CLASS`
+знает только 2-е профессии).
+
+**Состояние** — `data\aibots\companion.json`: `{"format": 1, "serving", "owner", "wait", "waitX", "waitY", "waitZ", "changed"}`. Нет файла —
+служит, хозяина нет, ждёт на площади Гирана (`AiTrip.SQUARE_*`). Битый — `companion.json.bad-<время>`, значения по умолчанию, WARNING.
+`format` новее — значения по умолчанию в памяти, файл не пишется до остановки сервера. Приход, заход к бафферу, часы — только в памяти.
+
+**Врезки** (каждая при «свободна» и для любого другого бота нейтральна; харнесс проверяет по тексту исходников, что вне трёх файлов
+используются только имена из списка):
+
+| Где | Что |
+|---|---|
+| `AiBot.tick` | медленный круг без `supplyWindow` / `helpTick` / `professionCheck`; блок медленных дел (группы, рынок бафов, дуэли, соперники, клан, Рынок, заточка, AA) — не на службе; после блоков боя и бегства: `AiCompanion.tick` → иначе `_goals.tick()` → `return` (Разлом, проклятое оружие, клан, Фестиваль, сбор на вражду, встречи, дроп, сделки, группы, сторож «без опыта» её не берут) |
+| `AiBot.unstuck / escapeTrap` | `AiCompanion.unstuck`: вместо SoE — прыжок к хозяину либо к месту ожидания |
+| `AiGoals.setMode` | HUNT на службе → `restMode` (ASSIST за хозяином либо STAY) |
+| `AiGoals.stayTick` | «жди» не кончается по таймеру 3 мин |
+| `AiGoals.leaderTick` | хозяин вышел → площадь Гирана; дальше 2 000 → приход (вместо «потерял из виду»); первый живой лидер без хозяина — хозяин |
+| `AiGoals` шаг COME | `takesCall`: приход с любого расстояния (лимит 8 000 рядовых ботов не действует) |
+| `AiGoals.command / setPlan` | `onCommand`: новый приказ отменяет приход и заход к бафферу |
+| `AiGoals` шаг GO_HOME | на службе в конце — STAY, а не HUNT |
+| `AiGoals` шаги STAY / SIT | `waitHere`: «жди» = место ожидания — текущая точка |
+| `AiGoals.tick` (совместная охота) | по истечении 25 мин из пати хозяина не выходит |
+| `AiReflex.onLevelUp` | положенная профессия — `grantProfession`, а не платная покупка |
+| `AiBotManager.onPlayerChat` | `onChat`: фразы SERVE / RELEASE (личка ей, общий чат в 1 500, пати) |
+| `AiBotManager.ask` | `onOrder` («свободна…», «бафнись»); `obeys` — мгновенные команды и планы модели только от хозяина |
+| `AiBotManager` (прочее) | `init` → `ensureCompanion`; уровень живого игрока → `onOwnerLevel`; `randomName` — имя закрыто; `wipe` / `deleteBot` её не трогают; приглашение в пати — `partyAnswer`; подарок трейдом — `equipBestNow` вместо похода за покупками; `//aibot spawn Claude` поднимает её |
+| `AiCombat.onDamage` | в STAY / SIT отвечает мобу (у рядового бота в STAY ответа нет) |
+| 20 файлов логики | «не она на службе» там, где бот или система вербует другого бота: клан (основание, вступление, раскол, вербовка, давление, поручения), вражда и сбор своих, драка за место, дуэль, донор расходников и адены, рынок бафов, Рынок, красные и дроп, РБ, Фестиваль, проклятое оружие, заряды, слив под лимиты, плата в пати |
+| `AiRevive`, `AiGearGift` | разовые подарки ей не идут (по имени, в любом состоянии) |
+
+**Тик службы** (`AiCompanion.tick`, по порядку): хозяин не в сети → прыжок на площадь Гирана, STAY; хозяин вернулся → через 10 с шёпот
+«Я в Гиране…», с места не сходит; раз в 10 с — уровень хозяина выше её → `levelTo`, просьба о шмоте (`AiHunt.gearLag > 0`, хозяин ближе
+1 500, не чаще раза в 30 мин); флаг «ждёт» следует за режимом (STAY / SIT — ждёт здесь; ASSIST / FOLLOW за хозяином — не ждёт); идёт
+приход → его шаг; идёт заход к бафферу → его шаг; ждёт, а её унесло от места дальше 300 → возврат; авто-баф раз в 55 мин (ждёт — баффер
+ближе 600; ходит за хозяином — ближе 1 500 и хозяин рядом).
+
+> **С 10.12 (ADR-0039) поиск скрытой точки убран:** фазы `CHECK → WALK | JUMP → RUN → DONE / FAILED`, прыжок — сразу к хозяину на 100–200
+> (18zzk). Строка таблицы файлов выше и описание SEARCH ниже — устройство этапа 1, оставлены как история.
+
+**Приход** (`AiCompanionCall`). CHECK: у хозяина Олимпиада, тюрьма, корабль, наблюдатель, другой инстанс — строка
+с причиной, STAY. До 2 000 шагов и перепад высот до 1 000 — WALK; дальше, `BLOCKED` либо 20 с без приближения — SEARCH. Осада, подземелья
+Семи Печатей и зона `NO_SUMMON_FRIEND` (замок, клан-холл) у неё или у хозяина — только пешком. SEARCH: до 24 точек — 6 направлений со спины зрителя (heading ядра: 0 = +x, растёт к +y) × кольца
+900 / 1 200 / 700 / 1 500; высота по геодате (перепад до 600); путь точка → цель через `AiPath.request` (до 4 билетов разом), годится при
+длине ≤ max(1,5 × прямая + 300, 2 500); «скрыта» — хозяина нет, он дальше 3 500 либо нет прямой видимости. Выбор — первая скрытая с
+дорогой; нет — самая дальняя от хозяина с дорогой; нет дороги ни у одной — строка «нет дороги», STAY. Поиск до 25 с. JUMP: цель ушла
+дальше 600 — поиск заново (до 2 раз); больше 3 прыжков за 5 мин — STAY и строка. RUN: бегом; дошла — ASSIST (после «за мной» — FOLLOW).
+Неудача прихода делает местом ожидания текущую точку.
+
+**Уровень и профессии** — единственное исключение из принципа «никаких выдач», только для неё на службе: `levelTo` поднимает опыт до
+уровня хозяина (вниз никогда; не в бою, не мёртвой, не на сабклассе, не на Олимпиаде), на порогах 20 / 40 / 76 — `grantProfession`; обе
+функции первой строкой отказывают всем, кроме неё на службе.
+Предметы и адена не выдаются: шмот она просит у хозяина строкой, подаренное трейдом надевает.
+
+**Известные ограничения.** На службе не работают «охоться здесь» и поход за расходниками (они идут только в режиме HUNT) — расходники даёт
+хозяин трейдом либо она отпущена. Свободной она может вступить в клан — на службе клановые дела её не зовут. «Скрыта» считается по
+геодате. Вода: тонущую уносит в город общий сторож, оттуда она возвращается приходом.
+
+**Проверка без игры.** `powershell -NoProfile -ExecutionPolicy Bypass -File tools\companion_test\run.ps1` — фразы, файл состояния (нет /
+битый / новее / ошибка чтения), правила прихода, выбор точки, ограничитель прыжков, машина «хозяин вышел / вернулся»
+(`AiCompanionCall.Absence`), «свободна = нейтрально», статическая проверка врезок по исходникам.
+
+**Гайд для игрока.** `docs\companion_guide.html` (источник) → `docs\companion_guide.pdf`; дополняется после каждого этапа. Печать:
+`msedge --headless=new --no-pdf-header-footer --user-data-dir=<временная папка> --print-to-pdf=<корень>\docs\companion_guide.pdf file:///<корень>/docs/companion_guide.html`
+(запускать из PowerShell: в Git Bash пути аргументов портятся). 10.12: без `--user-data-dir` при уже открытом Edge команда завершается с
+кодом 0 и ничего не печатает — сверять время файла и число страниц; открытый в программе просмотра PDF не перезаписывается (печатать во
+временный файл и копировать). Её реплики в гайде берутся из блока `SAY_*` файла `AiCompanionWords.java`
+(до этапа 2 — `AiCompanion.java`).
+
+**Этап 2 (раздел 18zzi) изменил:** состояние — формат 2 (несколько спутников); файл `AiCompanion.java` разделён на фасад, состояние
+(`AiCompanionState`), службу (`AiCompanionService`) и слова (`AiCompanionWords`); «охоться здесь» на службе работает — приказ хозяина
+держится до его следующего приказа (`AiCompanion.huntHere / huntOrder`).
+
+## 18zzi. Спутники, этап 2: голос, облачная модель, силы рассказчика, «оживлённые» NPC, свидетели, страница «ИИ и спутники» (2026-12-09, квиз, 3 раунда, ADR-0037)
+
+Продолжение 18zzh. Разговор со спутницей голосом по-русски; её реплики хозяину могут идти в облачную модель; в режиме сил она меняет мир
+по слову хозяина (действие плана `POWER`, каталог `kb\powers.json`); спутником становится любой бот, а в режиме сил — NPC, моб или
+рейд-босс; боты рядом замечают чудо. Крючков ядра нет. Кодовые фразы и все служебные строки — код, без модели.
+Решения владельца и допущения агента — ADR-0037 (разделы 2 и 11).
+
+**Файлы.** Семьи с фасадом: вне своей семьи используются только `AiCompanion.*`, `AiCloud.*`, `AiPuppet.*`.
+
+| Файл | Роль | Вызывает ядро |
+|---|---|---|
+| `AiCompanion.java` | Фасад семьи спутников: кто кому служит (`is`, `serving`, `owner`, `gifted`, `companionsOf`, до `MAX_OTHERS` = 3 ботов сверх Claude), кодовые фразы (`phrase` → `Phrase`), право на силы и облако для реплики (`powersFor`, `cloudFor`), реестр переданных приказов (`relay / relayed`), шаг силы (`powerStep`), врезки | нет |
+| `AiCompanionState.java` | `companion.json` формат 2: чтение, перенос с формата 1 (копия `.v1-<время>`), атомарная запись, флаг `cloud` | нет |
+| `AiCompanionService.java` | Время работы каждого спутника (`Run`): тик службы, режим сил (только в памяти), ожидание «да» на опасную силу, предложение сильной модели, счётчик промахов быстрой модели | нет: геттеры, методы модуля |
+| `AiCompanionWords.java` | Слова семьи: строки `SAY_*`, таблицы корней фраз (кириллица, латиница, варианты распознавания речи), правило отрицания («не») | нет |
+| `AiPowers.java` | Каталог сил из `kb\powers.json`, имена действий `power_<глагол>`, карточки для модели (`promptBlock`), списки запретов (`NEVER`, `VIA_POWER`), упаковка шага (`pack / recheck`), фасады «да / нет» и журнала | нет |
+| `AiPowersCheck.java` | Разбор аргументов силы по KB: «что» (предмет, NPC, класс, место, текст, число), «сколько», «над кем»; «да / нет» (`isYes / isNo`), слова только хозяина (`ownerOnly`), журнал `log\aibots\powers.log` | нет |
+| `AiPowersBody.java` | Исполнение силы: команда ГМа обработчиком ядра в своём потоке, перехват исключений, глушение HTML-окон обработчика (`muted`), проверка результата кодом, факты для проверки (`facts`, `classes`, `eventNames`) | да: `AdminCommandHandler`, `World`, `Player`, `ClassListData`, `ExperienceData`, `ScriptManager` |
+| `AiPowersWorld.java` | Встроенные силы: призыв / отзыв NPC (разовый спавн), телепорт, баф наборами NPC-баффера, небо, землетрясение, события, «позови на службу / отпусти / прикажи / скажи голосом NPC»; список призванного | да: `Spawn`, `NpcData`, `SkillData`, `SchemeBufferTable`, пакеты |
+| `AiPuppet.java` | «Оживлённые» NPC, мобы, рейд-боссы: реестр в памяти, сторож раз в 500 мс, взять / отпустить, вход чата (`onChat`, `claims`), приказ, речь | да: `Npc`, `Attackable`, `World`, `WalkingManager`, `ThreadPool` |
+| `AiPuppetBrain.java` | Свой ИИ «оживлённого» на время службы: `MobBrain extends AttackableAI`, `FolkBrain extends CreatureAI` — следовать / стоять / бить | да: наследники ИИ ядра (**первое наследование от классов ядра в модуле**) |
+| `AiPuppetTalk.java` | Слова и правила «оживлённых»: команды по корням, сверка имён, пределы (3 на хозяина, из них 1 рейд-босс), поводки, готовые строки, промпт локальной модели | нет |
+| `AiWitness.java` | Свидетели силы: боты в 300 от спутницы, память свидетеля, редкая реплика моделью, слух в хронику | нет |
+| `AiCloud.java` | Фасад облака: `ready / block`, запрос (`answer`), сильная модель, ключ (`saveKey / hasKey / clearKey`), делегаты страницы | нет, только JDK |
+| `AiCloudSchema.java` | Очистка схемы ответа для облака, проверка ответа по исходной схеме, писатель JSON | нет, только JDK |
+| `AiCloudUsage.java` | Учёт `cloud_usage.json`: токены за час и сутки, $ за сутки, цены, паузы после отказов | нет, только JDK |
+| `AiCloudSettings.java` | Ключи `Cloud*` из `life.ini`, состояние для страницы, запись настроек, проба связи, список моделей | нет, только JDK |
+| `AiCloudKey.java` | Ключ облака под шифрованием Windows (DPAPI, дочерний PowerShell, ключ через stdin) вне папки проекта | нет, только JDK |
+| `AiVoice.java` | Сервер голоса: очередь последних 60 реплик спутников (русский текст до транслитерации), вход распознанной строки игрока, пути `/api/voice/*` | нет: геттеры `Player`, методы модуля |
+| `AiConsole.java` | Пульт страницы: пути `/api/ai/*`, «GET — только состояние», белый список ключей `life.ini` | нет |
+| `web\ai.html`, `ai.js`, `ai.css` | Страница «ИИ и спутники» (`http://127.0.0.1:8787/ai.html`, тот же веб-сервер, что у редактора карты; ссылка со страницы карты) | — |
+| `src\voice\VoiceHelper.java`, `VoiceNet.java`, `VoiceSpeech.java` | Голосовой помощник — отдельная программа рядом с клиентом, **не часть модуля** и не часть `GameServer.jar`; запуск `start_voice.bat` | — |
+| `setup\25_voice.ps1 / .bat`, `25_voice_undo.*` | Установка движков голоса в `voice\` (вне git): качает, сверяет SHA-256, откат удаляет всё, кроме `voice\voice.ini` | — |
+
+Строки-делегаты в старых файлах (сами они выше лимита строк): `AiMap` — пути `/api/voice/*` и `/api/ai/*`; `AiBotManager.heard(...)` —
+общий вход чата (игрок напечатал либо сказал голосом), первым спрашивает `AiPuppet.onChat`, затем `AiCompanion.onChat`; `AiBotManager.onHtml`
+— `AiPowersBody.muted`; `AiSocial.whisper / say` — `AiVoice.said`; `AiSocial.echo` (строка игрока, сказанная голосом, в его же окно чата),
+`AiSocial.realPlayers`; `AiLlm` — обёртка облака и блок сил в промпте; `AiTools.fromPlan` и `AiGoals` — действие `POWER`; `AiLife` — ключи
+`Cloud*` в шаблоне и `setValue`; `AiWeb.elders`; `AiDebugLog` — категории `CLOUD`, `VOICE`, `PUPPET`, `POWER`, `WITNESS`.
+
+**Состояние и данные.**
+
+| Что | Где | Замечания |
+|---|---|---|
+| Спутники | `data\aibots\companion.json`, **формат 2**: `{"format":2,"cloud":false,"companions":[{"name","serving","owner","wait","waitX","waitY","waitZ","changed"}]}` | Запись Claude есть всегда; запись рядового бота при отпускании удаляется; корень формата 1 читается как запись Claude, перед первой записью формата 2 — копия `companion.json.v1-<время>`; формат новее — значения по умолчанию в памяти, файл не трогается |
+| Флаг облака | тот же файл, `cloud` | переживает перезапуск |
+| Режим сил | только память | **после старта сервера выключен всегда**; «оживлённые» перезапуск не переживают |
+| Учёт облака | `data\aibots\cloud_usage.json` (`"format": 1`) | расход по часам за сутки; нет файла — 0; битый — облако выключено до смены суток UTC или кнопки сброса (порча файла не снимает денежный лимит) |
+| Ключ облака | `%LOCALAPPDATA%\L2SinglePlayer\cloud_key.bin` (+ `.url` — к какому адресу он относится) | вне папки проекта; вводится только на странице; ни в логи, ни в ответы страницы не попадает (в состоянии — «задан / не задан»); сменился адрес — ключ к нему не отправляется |
+| Настройки облака | `life.ini`: `CloudEnabled`, `CloudKind` (`anthropic` / `openai`), `CloudUrl`, `CloudModel`, `CloudStrongModel`, `CloudEffort`, `CloudTimeoutSeconds` (с), `CloudTokensPerHour`, `CloudTokensPerDay` (токены), `CloudUsdPerDay` ($, 0 = без лимита), `CloudPriceIn / Out`, `CloudStrongPriceIn / Out` ($ за млн токенов, 0 = из встроенной таблицы), `CloudStrongMinutes` (мин) | шаблон — `AiLife.DEFAULT_CONFIG`; читает `AiCloudSettings` |
+| Каталог сил | `kb\powers.json` (`"format": 1`; пишется руками, без генератора): 30 сил — `verb`, `title`, `help`, `keys`, `what`, `count`, `who`, `who_default`, `danger`, `run` (`builtin:<имя>` либо `admin:<шаблон>`) | `//aibot reload` перечитывает; сила с командой из списка «никогда» не грузится |
+| Журнал сил | `log\aibots\powers.log` | строка на каждую силу, отказ, «нет» хозяина и переключение режимов со страницы |
+| Настройки помощника | `voice\voice.ini` (вне git; создаёт помощник): `Server`, `Key` (`MouseMiddle`), `GameProcess` (`l2`), `WhisperPort` (8791), `WhisperThreads`, `Language`, `MinMs`, `SettleMs` (мс), `Speak`, `Listen` | откат шага 25 его не удаляет |
+
+**Кодовые фразы** (`AiCompanion.phrase`; сверка по корням слов в кириллице и латинице, отдельное слово «не» отменяет): «<ник>, Валар
+Моргулис» / личкой боту — служба; «Живи долго и процветай», «свободен» — отпустить; «Каин — единственный истинный Бог» — режим сил включён;
+«На всё воля Эйнхазад» / «Всё во власти Эйнхазад» — выключен (и «оживлённые» отпущены); «Посмотри, какие прекрасные облака» — облако;
+«Спустись с небес на землю» — локальная модель. С выбранным NPC и включённым режимом сил «Валар Моргулис» берёт `AiPuppet` (он спрашивается
+первым).
+
+**Облачная полоса** (контракт «Обмен с LLM», дополнение к разделу 16). В облако идёт только реплика `Prio.PLAYER` служащего бота его
+хозяину при включённом флаге `cloud` и готовом `AiCloud` (включено, ключ есть и относится к этому адресу, лимиты не исчерпаны, нет паузы) —
+обёртка `AiLlm.playerCall` ровно в трёх местах (разговор, агент с планом, отчёт о поручении): `AiCloud.answer(...)`, а при `null` — локальная
+модель, как раньше. Разговоры ботов между собой, фон, панель ГМа и «оживлённые» в облако не идут никогда. Два вида службы:
+`anthropic` — `POST {CloudUrl}/v1/messages` (`x-api-key`, `anthropic-version`; системный текст блоком с кэшем; ответ по схеме через
+`output_config.format`; параметров выборки нет; усилие — `CloudEffort`), `openai` — `POST {CloudUrl}/chat/completions`
+(`Authorization: Bearer`, `response_format`, при отказе — запасные формы). Схема перед отправкой чистится от ограничений, которых облако не
+принимает; ответ код проверяет по исходной схеме. Без потока, свой таймаут. Адрес — только `https://` (либо `http://` на 127.0.0.1).
+Сильная модель (`CloudStrongModel`): быстрая не справилась — план не прошёл проверку и после исправления либо сама сказала «не могу» —
+спутница спрашивает «позвать старшую?»; после «да» та же просьба уходит сильной; назад — по концу задачи или через `CloudStrongMinutes`
+тишины. Учёт — с запасом: токены из кэша считаются по полной цене входа.
+
+**Силы.** Три замка: (1) имена `power_<глагол>` попадают в перечисление действий грамматики ответа только при `AiCompanion.powersFor(bot,
+speaker)` — режим сил включён, бот служит, говорящий — его хозяин и он живой игрок в игре; (2) карточки сил идут отдельным блоком
+пользовательского промпта (не в системный текст и не в `kb\actions.json`); (3) перед исполнением право проверяется заново. Путь: модель
+вернула шаг `power_<глагол>` (`item` — «что», `count` — «сколько», `target` — «над кем») → `AiTools.fromPlan` → `AiPowers.check` (по KB:
+предмет, NPC, класс, место; пределы числа; цель по умолчанию — цель хозяина, иначе он сам) → шаг плана `POWER` с упакованной строкой →
+`AiGoals` → `AiCompanion.powerStep` → опасная сила (`danger`) ждёт «да» хозяина (спутница переспрашивает «<что именно>. Точно?»; у таких сил
+в шаг кладётся уже разрешённое имя цели) → `AiPowersBody.run` в своём потоке → строка результата, запись в журнал, `AiWitness.onPower`.
+`POWER` нет среди действий, которым можно научить навыком (`AiGoals.TEACHABLE`). Исполнитель — спутница; результат проверяет код
+(сообщения обработчика ГМа без клиента пропадают). «Никогда» — `AiPowers.NEVER`: наказания и доступ (`admin_ban*`, `admin_unban*`,
+`admin_jail`, `admin_unjail`, `admin_kick*`, `admin_character_disconnect`, `admin_changelvl`, `admin_punishment*`, `admin_gm`, `admin_gmon`),
+сервер (`admin_server_*`, `admin_setconfig`, `admin_set`, `admin_config_server`, `admin_aibot*`), запись в файлы и базу мира либо запуск кода
+(`admin_script_*`, `admin_quest_reload`, `admin_geo*`, `admin_zone_build*`, `admin_changename`, `admin_grandboss*`, `admin_respawnall`,
+`admin_unspawnall`). Сила `gm` (любая другая команда ГМа, всегда после «да») не пропускает ещё `VIA_POWER`: `admin_kill*`, `admin_delete*`
+(свои силы `kill`, `killnear`, `remove`), `admin_spawn*`, `admin_circlespawn` (сила `summon`: постоянный спавн пишет на диск). Призыв —
+разовый спавн без записи на диск. «Убей» — встроенная сила: смерть без убийцы (`Creature#doDie(null)`), исполнитель не получает опыта,
+добычи и рейд-очков — награда идёт только тому, кто сам бил моба (квестовое «убил» при этом не засчитывается). Силы не убивают игроков и
+ботов; эпик-боссов (`GrandBoss`) не призывают и не убивают; «убей всех вокруг» обходит «оживлённых». Опасная сила над NPC после «да»
+исполняется над тем самым существом, что было в вопросе: в вызове и в шаге плана хранится objectId (`World.findObject`), исчезнувшая цель —
+отказ, ближайший тёзка не подставляется. Приказ через спутницу (`order`) помечается переданным (`AiCompanion.relay`, 5 мин): получателю
+такая строка сил не открывает (`powersFor(bot, speaker, text)`); кодовую фразу и «да» приказом передать нельзя (`AiPowersCheck.ownerOnly`).
+Силы — второе исключение из «никаких выдач» и из «адена и предметы только через `AiSocial` / `AiBazaar`» (только в режиме сил, только по
+слову хозяина, каждая — строкой журнала).
+
+**«Оживлённые»** — не `AiBot` и не `Player`: нет сумки, профессий, расходников; бьют только рукой (родные скиллы моба недоступны). На время
+службы NPC получает свой ИИ (`AiPuppetBrain`), родная «мысль» ядра не зовётся; сторож раз в 500 мс ставит ИИ обратно, если ядро его
+сменило, убирает мёртвых и исчезнувших, телепортирует отставшего к хозяину (дальше 1 500; неподвижный — дальше 300), а стоящего отпускает,
+когда хозяин ушёл дальше 3 000. Команды хозяина (по корням слов, обращение по имени NPC либо с ним в цели): за мной, стой, бей мою цель,
+ко мне, скажи <слова>, свободен; на прочие реплики отвечает локальная модель (последние 6 строк разговора). По приказу «оживлённый» не бьёт
+игроков, ботов и их саммонов. На удар отвечает только чужому (`AiPuppetTalk.side` → `STRANGER`: моб, NPC, бот не со стороны хозяина); свои
+(`OWN`: хозяин, его спутники-боты, его пати, их саммоны, его «оживлённые») и живые игроки с их саммонами (`LIVE`) целью не становятся
+никогда. Для остальных ботов и автоплея ядра «оживлённый» моб остаётся `Monster` — на него могут напасть (задача в STATUS). Не становятся
+спутниками: эпик-боссы (`GrandBoss`: место пишется в базу), осадная стража и объекты осады, NPC на маршруте, свита
+рейд-босса, мобы Фестиваля и Разлома, квестовая стража, сундуки, прирученные звери, двери и неживое. Предел — 3 на хозяина, из них 1
+рейд-босс. Выключение режима сил, выход хозяина или перезапуск возвращают их домой (родной ИИ, прежние флаги, точка спавна); призванному
+силой возвращаться некуда — он исчезает по «отзови».
+
+**Голос.** Помощник (`start_voice.bat`; Java, без внешних библиотек): кнопка — опрос состояния клавиши (`GetAsyncKeyState` через
+`java.lang.foreign`, без глобальных хуков), по умолчанию колёсико мыши, только при активном окне игры → микрофон в память (на диск голос не
+пишется, до 30 с) → локальный `whisper-server` (дочерний процесс, порт 8791) → `POST /api/voice/say` (текст, заголовок `X-AiMap: 1`).
+Сервер подаёт строку как реплику игрока (`AiVoice` → `AiBotManager.heard`): кодовые фразы → «оживлённый» хозяина → бот, названный по имени
+(сверка по согласным; чужой бот — только в первых двух словах) → главная спутница говорящего → общий чат рядом; игрок видит свою строку в
+окне чата. Обратно: реплики служащих спутников хозяину (личка; общий / пати-чат при хозяине ближе 1 500) и «оживлённых» — в очередь,
+`GET /api/voice/heard?after=N` → `piper` (голос `claude` / `female` / `male`) → динамики. `GET /api/voice/hint` — слова, которые
+распознаванию стоит знать (фразы, города, имена спутников). Пути живут в веб-сервере карты: только 127.0.0.1.
+
+**Свидетели** (`AiWitness`). Сила применена → боты в 300 от спутницы (не спутники) запоминают это в личной памяти (не чаще раза в 10 мин на
+свидетеля); один случайный может сказать короткую реплику моделью (раз в 5 мин на мир, раз в 30 мин на свидетеля; модель промолчала —
+тишина); слух в хронику мира идёт только от свидетеля, не чаще раза в 30 мин. Нет свидетелей — ничего не происходит.
+
+**Старейшины** (`AiWeb.elders`). Реплика хозяина со словом «старейшин…» («что говорят старейшины про Антараса») — веб-поиск модуля
+(раздел 16; `agent.ini` `WebSearch`): сразу короткая строка ожидания, поиск в своём потоке, пересказ моделью 1–2 предложениями «как слух».
+Имена игрока и ботов из запроса вырезаются (`stripNames`) — наружу уходит только вопрос. Кэш 10 мин, до 50 запросов; один вопрос на бота
+разом; поиск выключен — «Старейшины сегодня молчат».
+
+**Страница «ИИ и спутники»** (`AiConsole`). `GET /api/ai/state` — состояние (режимы, спутники, «оживлённые», облако без ключа, голос,
+настройки по белому списку с подсказками из `life.ini`). Всё, что меняет состояние или шлёт запрос наружу, — только POST (заголовок
+`X-AiMap` веб-сервер требует у POST; GET-переключатель дёрнула бы любая чужая страница): `/api/ai/cloud/settings | key | test | models |
+usage/reset`, `/api/ai/modes`, `/api/ai/companions/release`, `/api/ai/puppets/release`, `/api/ai/settings`. Белый список — 30 ключей
+`life.ini` модуля (таймауты модели, частоты фона, PK / дуэли / PvP, цены профессий, расходники, панель, кланы, осады, полоса чата).
+**Параметров ядра сервера (рейты и т. п.) на странице нет** — задача в STATUS.
+
+**Проверка без игры** (каждый `run.ps1` сам собирает модуль JDK 27): `tools\companion_test` (фразы, формат 2 и перенос, служба, белый
+список врезок), `tools\cloud_test` (оба вида службы на `fake_cloud.py`, схема, учёт и лимиты, ключ в тестовом хранилище
+`-Daibots.vault`), `tools\powers_test` (каталог, проверка аргументов, «никогда», «да»), `tools\voice_test` (`VoiceServerTest` — очередь
+и маршрут строки; `VoiceTest` — помощник в режиме `--test-seconds` без микрофона и звука), `tools\console_test` (пути, «только POST»,
+ключ не возвращается, белый список), `tools\puppet_test` (команды, имена, пределы, родители «мозгов» по тексту ядра), `tools\witness_test`
+(кто свидетель, ограничители на своих часах), `tools\wiring_test` (врезки в `AiLlm` / `AiTools` / `AiGoals` по тексту исходников).
+Настоящие облака, веб-поиск, микрофон, кнопка и звук харнессами не трогаются.
+
+**Известные ограничения.** Режим сил выключается каждым перезапуском. Рядовой бот-спутник отпускается, когда хозяин выходит из игры
+(Claude ждёт в Гиране). Сверка имён по согласным не различает склонения и может спутать короткое имя с обычным словом. Имена NPC и
+предметов в силах — английские, как в клиенте. Поведение «оживлённых» в игре не проверено: может ли мирный NPC бить, не охотятся ли на
+оживлённого моба другие боты, зоны боссов. Контрольная сумма `whisper-server.exe` в шаге 25 снята с файла на ПК владельца и с архивом
+выпуска не сверена.
+
+## 18zzj. Спутники: характеры, болтовня, действия и умения «оживлённых», воплощения эпиков, транслит, правки зова и голоса (2026-12-10, квиз 09.12 ночь, ADR-0038)
+
+Продолжение 18zzi по первому запуску этапа 2 в игре (09.12). Каждый спутник, кроме Claude, получает случайный характер; спутники
+разговаривают между собой; «оживлённый» понимает свободную просьбу (модель выбирает действие из закрытого списка), пользуется умениями
+своего шаблона и сам помогает хозяину в бою; эпик-босс приходит воплощением — двойником с высокомерным нравом; транслит живого игрока
+переводится в кириллицу перед моделью у всех ботов; провалившийся зов ведёт Claude на площадь Гирана. Крючков ядра нет, сохраняемые
+форматы (`companion.json`, `cloud_usage.json`) не меняются. Решения владельца и допущения агента — ADR-0038 (разделы 2 и 8).
+
+**Файлы** (семьи с фасадом, как в 18zzi: вне своей семьи — только `AiCompanion.*`, `AiPuppet.*`, `AiBanter.*`).
+
+| Файл | Роль | Вызывает ядро |
+|---|---|---|
+| `AiTranslit.java` | Транслит живого игрока → кириллица: оценка строки по словам (признаки русского и английского, ~250 частых слов каждого), обратная таблица к `AiSocial.transliterate`; строка с кириллицей, имена (`isName`) и слова с заглавной не в начале фразы не трогаются; при сомнении строка остаётся как есть | нет, только JDK |
+| `AiTemper.java` | Библиотека нравов `kb\tempers.json`: случайный выбор по виду (`bot`, `npc`, `mob`, `raid`), память выбора «кто + хозяин» (только в памяти), блок промпта (`block`), готовые реплики (`serve`, `ack`, `refuse`, `idle`, `bye`), постоянный нрав эпика (`epic()`), выключатель мата | нет |
+| `AiPuppetActs.java` | Действия «оживлённого»: `Act` (14 действий), схема ответа `{say, act, target}`, разбор, отказ эпика (`refuses`: треть жребиев; `HOME` и `NONE` — никогда), чистые правила «ближайший враг» и «кому помогать», промпт с блоком нрава | нет |
+| `AiPuppetSkills.java` | Умения шаблона NPC: чистый выбор `choose` (лечение при HP < 60 % → баф, которого нет → удар по одной цели) и каст `tryCast` (не чаще раза в 2,5 с, по жребию ядра `hasSkillChance`, цель — только чужой) | да: `NpcTemplate#getAISkills`, `Skill`, `Creature#doCast` |
+| `AiPuppetChat.java` | Вход чата «оживлённых», приказ словом, единое исполнение действия (`perform` — и для слова, и для выбора модели), разговор с моделью, речь; перенесён из `AiPuppet` по лимиту строк | да: `Npc`, `World`, `ThreadPool` |
+| `AiPuppetEpic.java` | Карта двойников `kb\epic_doubles.json`, появление воплощения рядом с хозяином (один спавн без респауна) и его исчезновение | да: `Spawn`, `NpcData`, `GeoEngine#getValidLocation` |
+| `AiPuppet.java` (изменён) | Фасад семьи: + `incarnate(owner, epicNpcId)`, `epicDouble(npcId)`, `epicsByName(text)`, `cards(owner)`; у `Puppet` — нрав, помощь (включена по умолчанию), признак эпика | да |
+| `AiPuppetBrain.java` (изменён) | Порядок мысли: цель приказа → обидчик → `seek` («все вокруг» / охрана места / помощь хозяину); перед ударом рукой — `AiPuppetSkills.tryCast`; «умеет бить» (`canFight`) | да |
+| `AiPuppetTalk.java` (изменён) | Новые команды и слова (`ATTACK_ALL`, `GUARD`, `ASSIST_ON / OFF`, «уходи / проваливай / прочь»), приказы `GUARD` и `ALL`, вид `EPIC`, предел с эпиком (`MAX_EPICS` = 1) | нет |
+| `AiBanter.java` | Фасад семьи болтовни: расписание по хозяевам (`Run` на своих часах), запрос модели и сверка поколения запроса, выдача реплик с паузой, отмена, сбор фактов из игры (участники, темы), память рядового бота, состояние для страницы | нет: `World.getPlayer`, геттеры `Player`, методы модуля |
+| `AiBanterTalk.java` | Чистая часть болтовни: константы правил, отбор говорящих и третьего собеседника, вероятность ссоры по нравам, темы, промпт, схема `{"lines": [{"who", "say"}]}`, строгий разбор ответа, разбор просьбы хозяина (корни, «не», имя собеседника, тема) | нет |
+| `AiWitness.lastMiracle(owner, withinMs)` | Последнее чудо по слову хозяина (только память) — тема болтовни | нет |
+| `src\voice\VoiceDiag.java` (помощник, не часть модуля) | Права администратора (`shell32!IsUserAnAdmin`), замок одного экземпляра `voice\tmp\helper.lock`, журнал `voice\logs\helper.log`, строка «кнопка нажата, но активно окно …» | — |
+| `start_voice.bat` (изменён) | Сам просит права администратора при каждом запуске (`net session` → `Start-Process -Verb RunAs`), отказ — строка и `pause`, петли нет | — |
+| `AiCompanionCall.java`, `AiCompanionService.java`, `AiCompanionWords.java` (изменены) | Правки зова: причина запрета прыжка по месту (`noJumpWhy`), провал зова → дом (`home`, `failLine`), «перенесли к хозяину» (`Jumps.look`, `carriedRule`, `staysRule`, `stayWithOwner`), «место не держится» у бота без дома (`keepsNoPlace`) | нет |
+| `AiSignsRules.inDungeon(x, y, z)` | «Точка внутри подземелья Семи Печатей»: цилиндр вокруг точки входа из `DUNGEONS` (радиус 16 000, от −300 до +500) | нет |
+| `kb\tools\gen_epic_doubles.py`, `epic_doubles_table.txt` | Генератор: из `kb\source\datapack.zip` пишет `kb\epic_doubles.json` и оверлей `src\datapack\stats\npcs\custom\EpicDoubles.xml` | — |
+
+**Данные.**
+
+| Что | Где | Замечания |
+|---|---|---|
+| Нравы | `kb\tempers.json` (`"format": 1`; пишется руками): `tempers[]` — `id`, `name`, `swear`, `quarrel` (0..1), `for` (виды), `prompt`, `serve`, `ack`, `refuse`, `idle`, `bye`; отдельный объект `epic` | 22 нрава; мат (`swear`) — у четырёх: Грубиян, Наёмник, Выпивоха, Старый вояка; `//aibot reload` перечитывает |
+| Двойники эпиков | `kb\epic_doubles.json` (`"format": 1`): `doubles[]` — `double`, `epic`, `also` (тёзки того же босса), `name`, `level`, `ru` (русские и транслит-корни имени) | пишет генератор; на сервер кладёт шаг 10; читает один загрузчик — `AiPuppetEpic` |
+| Шаблоны двойников | `src\datapack\stats\npcs\custom\EpicDoubles.xml` → оверлей датапака (шаг 10; `General.ini` `CustomNpcData = True`) | 10 NPC, id 50200–50209, тип `Monster`, `displayId` эпика; без добычи, опыта, свиты и клана; уровень — как у настоящего на сервере |
+| Выбор нрава | только память (`AiTemper`) | новое вступление на службу — новый случайный нрав |
+
+**Транслит.** Клиент NA не показывает кириллицу — игрок пишет латиницей, локальная модель такой текст понимает плохо. `AiTranslit.read`
+переводит строку, если она набрала больше признаков русского, чем английского; в промпт идёт переведённая строка, а всё, что разбирает
+код (кодовые фразы, команды, «да / нет», реестр переданных приказов, проверка права на силы), получает исходную. Ключ `life.ini`
+`TranslitToCyrillic` (да / нет, по умолчанию да).
+
+**Характеры** (`AiTemper`). Взятие на службу бота (не Claude), NPC, моба, рейд-босса — случайный нрав из подходящих виду; выход со
+службы — забыт. У бота блок нрава дописывается к персоне после личности (`AiCompanion.temper(bot)` → `AiLlm.persona`), у «оживлённого» —
+в системный текст его промпта. Реплики взятия, подтверждения, отказа, тишины и прощания берутся из нрава, при пустом списке — прежние
+строки. `CompanionSwearing = False` — нравы с `swear` не выдаются. На послушание нрав не влияет; отказывает только эпик.
+
+**Действия «оживлённого».** Реплика хозяина — сначала команда словом (корни в `AiPuppetTalk`), иначе модель (`PUPPET TALK`, полоса
+`AiLlm.requestPlayerJson`) возвращает `{say, act, target}`: `act` — одно из `none`, `follow`, `stay`, `come`, `home`, `attack`,
+`attack_near`, `attack_all`, `assist_on`, `assist_off`, `guard`, `go_to`, `emote`, `talk_to`. Действие исполняет тот же `perform`, что и
+команду словом, со всеми проверками сторон (игроков, ботов и сторону хозяина не бьёт); незнакомое или битое действие — `none`. «Бей» без
+цели — ближайший чужой моб в 900. Приказ `GUARD` — стоит на месте, бьёт подошедших в 400, гонится до 800, возвращается; `ALL` — чужие мобы
+в 900 по очереди. Помощь (включена по умолчанию; «не лезь» / «помогай»): сначала моб, который бьёт сторону хозяина (`AiBot.victimOf`),
+затем моб, которого бьёт хозяин (он в цели хозяина и хозяин в его агр-листе либо ИИ хозяина его атакует). Враг для помощи, охраны и «всех
+вокруг» — только `isMonster()`, ничей «оживлённый», сторона `STRANGER`. Сам вступается только тот, кто умеет бить (`Attackable` либо
+базовая физ. атака шаблона > 0).
+
+**Умения.** Родная мысль `AttackableAI#thinkAttack` сама перевыбирает цель из агр-листа и нарушила бы «своих не бьёт», поэтому выбор свой:
+списки `HEAL`, `BUFF`, `SHORT_RANGE`, `LONG_RANGE` шаблона; массовые (`Skill#isAOE`), самоубийственные и тогглы исключены всегда — рядом
+хозяин и его спутники. Цель удара — только `STRANGER`.
+
+**Воплощения эпиков.** Настоящий `GrandBoss` по-прежнему не берётся, не призывается и не убивается (его состояние в базе и скриптах).
+«Валар Моргулис» по настоящему эпику (или по NPC, чей id есть в карте) либо сила `summon` с именем эпика → `AiPuppet.incarnate`: рядом с
+хозяином появляется двойник и сразу встаёт на службу; настоящий босс не затрагивается. Двойник — `Monster`: `instanceof GrandBoss` для
+него ложно, статус и рейд-очки в базу не пишутся. Нрав — всегда `AiTemper.epic()` («Древний»): презрение, угрозы, напоминания о
+покровительстве Каина. Отказ решает код до приказа и до запроса модели: треть жребиев — реплика отказа, действие не исполняется; «свободен
+/ уходи» исполняется всегда. Один эпик на хозяина внутри общего предела трёх. Смертен; при любом выходе со службы исчезает
+(`AiPuppetEpic.vanish`). Нет файла карты или шаблона — отказ «воплощения не установлены — нужен шаг 10».
+
+**Правки зова.** (1) Запрет прыжка «подземелье Семи Печатей» = флаг ядра `Player#isIn7sDungeon` **и** место
+(`AiSignsRules.inDungeon`): флаг снимает только привратник подземелья, у ушедшего телепортом ГМа он остаётся. В журнале — сработавшее
+условие и чьё оно (`7s dungeon: hers`, `siege: the goal's`). (2) Провал зова у Claude — реплика `AiCompanionWords.failLine` и прыжок на
+площадь Гирана (`AiCompanionCall.home`); не вышло сейчас — повтор на следующем тике (`homePending`). Рядовой бот-спутник остаётся где
+стоит, и его точка ожидания переезжает к нему (`Jumps.loose`). (3) «Перенесли к хозяину»: тик службы сравнивает место с прошлым
+(`Jumps.look`); смещение больше 300 не своим прыжком и быстрее 300 ед/с либо пока она стояла без дела — её перенесли; хозяин в игре и
+ближе 1 500 — точка ожидания сбрасывается, режим `FOLLOW`.
+
+**Болтовня** (`AiBanter`, метка запроса `BANTER`). Участники — у каждого живого игрока в игре: его служащие боты
+(`AiCompanion.companionsOf`), его «оживлённые» (`AiPuppet.cards`) и, не чаще каждой третьей болтовни, рядовой бот в 600 от него. Нужны
+минимум двое: живые, не в бою, в 900 друг от друга и от хозяина. Срок — случайный между `BanterMinMinutes` и `BanterMaxMinutes` после
+прошлой болтовни (`max` = 0 — сами не начинают), хозяин молчит не меньше 60 с и ни один служащий спутник не ждёт его ответа
+(`AiCompanion.asking`: «да» на опасную силу, «позвать старшую?»). Тема — случайная из известных сейчас: место (`AiRoutes.areaName`),
+недавний бой, хозяин, чудо за последние 15 мин (`AiWitness.lastMiracle`), канон мира (`world_lore.json`), друг о друге — либо тема из
+просьбы хозяина. Ссора — с вероятностью 0,6 × среднее `quarrel` нравов участников (без нравов — 0,1). Один запрос на весь обмен:
+`AiLlm.requestDecision(String…)` — чат-полоса, приоритет бота, реплика игрока обрывает; в облако не идёт. Ответ — 2–4 реплики; код
+оставляет только строки участников (чужое имя и пустое отбрасываются, длинное режется до 120 знаков). Выдача — по реплике раз в 5–10 с
+из 5-секундной задачи `AiBotManager` (`AiBanter.tick`): бот — в общий чат (`AiSocial.sayModel`; реплика спутника попадает в озвучку,
+рядового бота — нет), «оживлённый» — `AiPuppet.say`. Отмена: хозяин заговорил (`AiBanter.heard` из `AiBotManager.heard`) — невыданное и
+ответ, запрошенный до его реплики, выбрасываются; говорящий в бою, мёртв, ушёл со службы или дальше 1 500 — остаток выбрасывается.
+Просьба хозяина (`AiBanter.request`: «поговорите», «обсудите <тема>», «поругайтесь», «поспорьте», «<ник>, поговори с <имя>») — запуск
+сразу; не с кем — «Не с кем.». Действие `talk_to` «оживлённого» зовёт тот же запуск. В стенограммы ботов болтовня не попадает; рядовому
+боту-участнику — одна строка в память не чаще раза в 30 мин.
+
+**Голосовой помощник.** `client\system\L2.exe` требует прав администратора (манифест `requireAdministrator`); процесс без тех же прав не
+видит ни состояния кнопки в окне игры, ни программы активного окна — поэтому `start_voice.bat` при каждом запуске просит права (окно
+Windows), а помощник первой строкой пишет, есть ли они. Второй экземпляр рядом с работающим выходит с кодом 3 (замок
+`voice\tmp\helper.lock`). Журнал `voice\logs\helper.log` — события без текста речи (старт, права, кнопка, длительность записи, число
+распознанных символов, ответ сервера); больше 1 МБ — начинается заново. Строка «кнопка нажата, но активно окно …» — не чаще раза в 30 с.
+
+**Сила `summon` и имя эпика.** Справка KB не видит NPC без спавна, поэтому имя эпика в приказе ищется по карте двойников:
+`AiPowersCheck.epicsNamed` → `AiPuppet.epicsByName(text)` (английское имя, корни `ru`; корень до 3 знаков — только целым словом). Названы
+два эпика — отказ «воплощение — только одно». В `AiPowersWorld.summon` ветка воплощения стоит **до** отказа `GrandBoss`:
+`AiPuppet.epicDouble(id) > 0` → `AiPuppet.incarnate(owner, id)`; шаблон настоящего эпика не спавнится ни в одной ветке. Три замка сил
+(18zzi) не изменены: право на силы проверяется по исходной строке хозяина (`AiCompanion.powersFor(bot, speaker, said)`), а не по переводу.
+
+**Настоящий эпик — не цель** (по ревью 10.12). `GrandBoss extends Monster`, поэтому `isMonster()` его не отличает; смерть эпика от NPC
+скрипт босса в базу не пишет (`onKill` ждёт игрока-убийцу). Один признак `AiPuppetBrain.realEpic(c)` (`c instanceof GrandBoss`) стоит на
+всех путях: `facts` (не враг для «ближайшего», «всех вокруг», охраны и помощи), `foe` (цель приказа сбрасывается), `struck` (удар эпика не
+отвечается), последний замок в `think` перед ударом и кастом, отказ в `AiPuppetChat.attack` репликой `AiPuppetTalk.SAY_REAL_EPIC`.
+Двойники (`Monster`) под признак не попадают. Действие `HOME` исполняется и при выпавшем отказе эпика (`AiPuppetChat.actDone`).
+
+**`//aibot reload`** перечитывает и `kb\tempers.json` (`AiTemper.reload`; уже выданные нравы остаются), карту двойников
+(`AiPuppet.reloadDoubles`) и каталог сил (`AiPowers.load`) — до 10.12 они читались только при первом обращении после старта.
+
+**Настройки** (`life.ini`, дописываются сами; страница `ai.html`, раздел «Параметры ботов»).
+
+| Ключ | Единица, по умолчанию | Потребитель |
+|---|---|---|
+| `TranslitToCyrillic` | да / нет, `True` | `AiLife` → `AiTranslit.setEnabled` → `AiTranslit.read` |
+| `CompanionSwearing` | да / нет, `True` | `AiLife` → `AiTemper.setSwearing` → `AiTemper.pick` |
+| `BanterMinMinutes` | минуты, 3 | `AiLife` → `AiBanter.setMinutes` → `AiBanter.tick` |
+| `BanterMaxMinutes` | минуты, 6; 0 — законное значение: сами не начинают, просьба работает | то же |
+
+**Страница** (`AiConsole`, `web\ai.*`). В строках спутников и «оживлённых» — колонка «Нрав»; блок «Болтовня» (часть `banter` состояния,
+`AiBanter.statusJson()`: включена ли, пределы, по хозяевам — идёт ли, последняя тема, говорившие, когда следующая). Четыре ключа — в
+`SETTINGS`. Новых путей `/api/ai/*` нет.
+
+**Проверка без игры** (каждый `run.ps1` сам собирает модуль JDK 27; числа — на 10.12): `translit_test` 182, `temper_test` 1 752,
+`banter_test` 264, `python tools\epic_double_test\check.py` 573 (новые); `companion_test` 499, `puppet_test` 420, `powers_test` 565,
+`wiring_test` 120, `console_test` 270, `voice_test` 245, `witness_test` 104, `cloud_test` 220 (дополнены; `cloud_test` с 10.12 собирает
+весь модуль). `tools\llm_lane_test` требует свободных портов 8080 / 8081 — при запущенных моделях не оценивается.
+
+**Известные ограничения.** Массовых ударов у воплощений нет (их кастуют скрипты боссов, а массовые умения «оживлённым» запрещены).
+Против настоящего эпика «оживлённые» хозяину не помогают. Рядовые боты видят «оживлённого» моба и воплощение обычным монстром и на
+охоте могут напасть. Городской NPC без физ. атаки сам в бой не вступается. В болтовне место и бой «оживлённого» не проверяются (в `Card` нет места).
+Единственность двойника в мире не проверяется — только «один эпик на хозяина». Свой свиток возврата спутницы рядом с хозяином будет
+принят за «перенесли». Нрав не переживает перезапуск сервера. `AiCompanion.java` (799) и `AiCompanionService.java` (798) — у лимита
+строк: следующая правка начинается с деления.
+
+
+## 18zzk. Спутники: силы по слову хозяина без модели, имена существ, прямой прыжок зова, два режима голоса, приказы умений «оживлённым» (2026-12-10, квиз 10.12 ночь, ADR-0039)
+
+Правки по второму запуску в игре (10.12, 02:30–02:45; разбор — STATUS, «Второй запуск в игре — 10.12»). Новых крючков ядра нет; формат
+`companion.json`, контракт LLM и пути `/api/ai/*` не менялись.
+
+**Новые файлы.**
+
+| Файл | Вид | Что делает |
+|---|---|---|
+| `AiPowersQuick.java` | логика | Быстрый приказ силы: `parse(said, botName)` → `Order(verb, what, count, who)` по корням поля `quick` каталога (выигрывает самый длинный корень; первое число цифрами или словом — `count`; «мне» → «я», «ко мне» — место); `wanted(said)`; `forAgent(bot, speaker, said)` — условие «не в разговор, а агенту» для `AiLlm`. Возвратный глагол («телепортируйся», «бафнись») приказом силы не считается. |
+| `AiNpcNames.java` | логика | Имя существа по-русски, по-английски и на слух: `find(what)` → `Found(exact, options, total)`. Порядок: точное английское имя → слова через словарь `kb\npc_aliases.json` → слово, которое само есть в именах → по согласным (не меньше 3, ближайшее по буквам). Берутся все NPC `kb\npcs.json` (`AiKb.npcs()`), и без спавна; типы, которые `Spawn` ядра не создаёт (Pet, Servitor, BabyPet, Decoy, Trap, EffectPoint, TamedBeast), исключены; исключены и осадные постройки и объекты мира — Artefact (`onSpawn` записывает его в артефакты ближайшего замка), ControlTower, FlameTower, Defender, BroadcastingTower, FlyTerrainObject (`NOT_SPAWNED`). `reload()` зовёт `AiPowers.load`. |
+| `AiCompanionOrders.java` | логика, семья спутника | Приказы хозяина кодом, раньше очереди модели: `heard(bot, me, speaker, text)` из `AiCompanion.onOrder` сразу после `AiCompanionService.answer`. Порядок `decide`: кодовые фразы → быстрый приказ силы (только при праве) → ответ на вопрос «кого именно» → «бей <имя>». Сюда же перенесён `mode` (фразы режимов) из `AiCompanion`. |
+| `kb\npc_aliases.json` | данные, формат 1 | Словарь названий существ: `{"format": 1, "aliases": [{"ru": [корни кириллицей и латиницей, с вариантами распознавания речи], "en": [слова английского имени]}]}`; 160 записей. Корень от 4 букв — начало слова, короче — целое слово. Каждое слово `en` обязано встречаться в именах `kb\npcs.json` (проверяет `quick_test`). Пишется руками; на сервер копирует шаг 09. |
+
+**Быстрый приказ силы.** `kb\powers.json`: необязательное поле `"quick": [корни]` у сил `summon`, `create`, `kill`, `killnear`, `unsummon`,
+`teleport`, `level`, `heal`, `res`, `buff` (`AiPowers.quickRoots(verb)`; формат файла — 1, запись `Power` прежняя). У `gm`, `adena`, `sex`,
+`remove`, `class`, `announce`, `order`, `say_as`, `recruit`, `dismiss` быстрой формы нет — их по-прежнему выбирает модель. «дай», «тп»,
+«телепорт» в корни не взяты (обычная речь и команда бота «в город»). Корень `quick` — **целое слово** (`AiPowersQuick.rootWord`); начало
+слова — только у корня со `*` на конце («уров*», «призв*»): иначе «killer», «buffs», «вызов принят» съедались бы отказом кода. Строка со
+словом «старш…» после корня приказом не считается («вызови старшую» — к модели). Путь: `AiCompanionOrders.heard` → `AiPowersQuick.parse` →
+`AiPowers.check` (та же проверка, что у шага модели) → шаг `AiGoals.Step(POWER, …, AiPowers.pack(call))` → **тот же**
+`AiCompanionService.powerStep` (право, повторная проверка, «да» на опасное, журнал `powers.log`, свидетели). Три замка не обходятся:
+право — `AiCompanion.powersFor(bot, speaker, said)` по исходной строке; ошибка проверки — ответ кодом (`SAY_POWER_CANNOT` + причина) и
+строка журнала, в модель не идёт. Строка, которую быстрый разбор не взял, но в которой есть слова силы, идёт агенту, а не в разговор:
+условие `converse` в `AiLlm` дополнено `!AiPowersQuick.forAgent(bot, speaker, text)` (вызов `AiCompanion.powersFor(` в `AiLlm` по-прежнему один).
+
+**«Кого именно?»** Несколько кандидатов — реплика `SAY_WHICH` («Кого именно: A, B или C?», при большем числе — `SAY_WHICH_MORE` с
+общим счётом) и ожидание `Which`: только память, `WHICH_WAIT_MS` = 60 с, только от того, кого спросили. Ответ — имя (и по-русски, через
+`AiNpcNames.pointed`), «первый / второй / третий», 1–3, «нет / никого» (`choice` → индекс, −1 — не ответ, −2 — «нет»; указание на вариант важнее слова
+«нет»: «нет, серого» — выбор). Новый приказ
+заменяет вопрос. `AiCompanionService.asking` учитывает и этот вопрос. Ветка `npc` в `AiPowersCheck` тоже идёт через `AiNpcNames` —
+путь модели получает русские имена и NPC без спавна; имя эпика по-прежнему ведёт к воплощению (18zzj).
+
+**«Бей <имя>».** `AiCompanionOrders.attackTarget`: «бей», «бей его», «бей Rugar» служащему спутнику-боту от хозяина — шаг
+`AiGoals.Action.ATTACK` через `AiGoals#command` (то же действие, что дал бы план модели); без имени — цель хозяина (не сам хозяин и не
+спутник). Это не сила: работает и без режима сил, по праву `obeys` (хозяин; пока хозяина нет в сети — любой живой игрок, прежнее правило
+коротких команд). **Только по NPC и мобам:** если названная цель или цель хозяина — игрок (живой или бот; `foePlayer`), быстрый путь строку
+не берёт — она идёт в модель, как раньше (быстрый путь не должен давать PvP детерминированно). Мирный NPC — прежний отказ `AiAct.attack`.
+
+**Зов** (`AiCompanionCall`, квиз 10.12: «сразу рядом»). Поиск скрытой точки удалён целиком. Фазы: `CHECK → WALK | JUMP → RUN → DONE /
+FAILED`. В `JUMP` дистанция пересчитывается в том же тике (`jumpStep`): рядом (≤ `ARRIVE` и перепад ≤ `NEAR_DZ`) — `DONE`; в пределах
+ходьбы и прыжок не вынужденный — `WALK` (перенос хозяином во время зова больше не кончается прыжком прочь). Точка — от текущего места
+хозяина: `nearSpot` — кольца `NEAR_RINGS` = 150, 200, 100 × `NEAR_DIRS` = 8, сначала за спиной, перепад высоты ≤ `NEAR_DZ` = 150 и
+прямой ход от хозяина (`"direct".equals(AiMove.reach(…))`); ничего не подошло — точка самого хозяина. Лимитер `Jumps` (3 за 5 минут)
+считает только вынужденные прыжки (застряла в `WALK` / `RUN`) и возврат на место ожидания — обычный прыжок зова его не расходует
+(допущение агента: иначе хозяин, который часто телепортируется, получал бы «не дошла»). Запреты `mayCome` / `noJumpWhy` — прежние, но
+проверяются дважды одним методом `bans` (чистая `banStep`): в `CHECK` и **первым делом в `jump()`** — точка берётся от места хозяина в
+момент прыжка, а он мог после `CHECK` войти на Олимпиаду, в осаду или подземелье («прийти нельзя» → `FAILED`, «прыгать нельзя» → `WALK`).
+Зависимости `AiPath` и `AiTacticsPos.sees` из файла ушли; пришли `AiMove.reach` и `AiMove.groundZ`.
+
+**Голос: два режима** (`AiVoice`, `src\voice\*`). `POST /api/voice/say?mode=general|whisper`, тело — простой текст; параметра нет или он
+незнаком — `general`. Вне первых двух слов фразы ником заменяется только имя своего спутника со скелетом от `INNER_CONSONANTS` = 3
+согласных, и не слово, которое словарь существ знает (`AiVoice.creature` → `AiNpcNames.find`): «призови Карика» остаётся приказом.
+
+| Режим | Кнопка (`voice\voice.ini`) | Куда идёт фраза |
+|---|---|---|
+| `general` | `Key`, по умолчанию `MouseMiddle` | Всегда общий чат, никогда шёпот. Слова-имена заменяются ником (`nicked`): свой спутник — любое слово, чужой бот ближе `STRANGER_NEAR` = 1 500 — только первые два слова. Строка, которую берёт «оживлённый» (`AiPuppet.claims`), идёт как есть. |
+| `whisper` | `WhisperKey`, по умолчанию `NumpadAdd` (VK 0x6B) | `routeWhisper`: ник в фразе → он; иначе последний адресат; иначе отказ `WHY_NO_NAME` («Чтобы шепнуть, укажите имя») — системной строкой игроку (`AiSocial.note` → `Player#sendMessage`, транслит модуля) и полем `"tell"` в ответе помощнику. |
+
+Слово кодовой фразы — не имя бота (`phraseWord`: без этого слова `AiCompanion.phrase` фразу не узнаёт). Память «кому шептал в прошлый
+раз» — только память (`AiVoice.whispered` / `lastWhispered`); пишет одна строка в `AiBotManager.heard`: шёпот живого игрока боту, кроме
+переданного приказа (`AiCompanion.relayed`). `WhisperKey` = `Key` — предупреждение, личка выключена; обе кнопки «зажал — сказал —
+отпустил», первая нажатая выигрывает (`VoiceDiag.Talk`); таблица кнопок — в `VoiceDiag`. Журнал помощника — режим и ответ сервера, без
+текста речи. Страница «Голос»: «кому ушла» — «общий чат», «NPC», ник или «не отправлено: …».
+
+**Приказы умений «оживлённым»** (`AiPuppet*`). Команды хозяина `Command.SKILL` и `Command.MASS` (`AiPuppetTalk`; глагол удара + слово
+умения или площади; проверяются раньше `ATTACK_ALL` / `ATTACK`).
+
+- `SKILL` («ударь скиллом»; действие `Act.SKILL` доступно и модели): цель по правилам атаки (чужой, не настоящий эпик); отметка
+  `castOrderAt` живёт `CAST_ORDER_MS` = 10 с; `AiPuppetBrain.think` перед обычным `tryCast` зовёт `AiPuppetSkills.castOrdered` — то же
+  умение по одной цели (самое дальнобойное подходящее), без жребия ядра и паузы; далеко — подход.
+- `MASS` («ударь масухой»; `Act.MASS` модели недоступен: его нет в `modelActs()`, схеме и разборе строки модели). `castMass`: умение
+  шаблона с `Skill#isAOE` (самоубийственные и тогглы — никогда; сначала с уроном); **цели собирает код** (`massTargets` → чистая
+  `massHits`): живые чужие монстры и чужие боты в радиусе `affectRange` + радиус тела (ноль — `castRange`, иначе `MASS_RADIUS` = 200),
+  за `AiPuppetBrain.stranger` и `realEpic`, с видимостью, не больше `affectLimit`. Хозяин, его спутники и пати, «оживлённые» (свои и
+  чужие), живые игроки, городские NPC и стража, настоящие эпики не задеваются. Анимация — `MagicSkillUse`; через `getHitTime()` цели
+  собираются заново и ядро применяет умение: `Skill#activateSkill(caster, targets)` (урон и эффекты считает ядро). Обычный каст по
+  площади не используется: от NPC он бьёт игроков и ботов, а мобов не задевает. Откат — `disableSkill` ядра (только при `reuse > 0`) и
+  пауза не короче `GAP_MS`. Отказы — `SAY_NO_SKILL`, `SAY_NO_MASS`, `SAY_NOT_READY`, `SAY_NOBODY`. Существа, призванные силой (для
+этого хозяина или другого игрока; реестр `AiPowersBody.spawned`), под удар не попадают. Через силу `order` («прикажи … масухой» — текст
+приказа пишет модель) `MASS` не исполняется: `AiPuppetTalk.ownerOnly`, отказ `SAY_MASS_OWNER_ONLY` до `take` и до `obey`.
+- Замок стороны (по ревью): в `AiPuppetBrain.think` после `realEpic` — `stranger(p, target)`; цель приказа, ставшая «своей», сбрасывается
+  (`forget`) до удара рукой и каста.
+- Воплощения: пятая колонка таблицы `kb\tools\epic_doubles_table.txt` — `name | sample id | skills | mass skills | roots`; генератор
+  принимает массовое только из неё (активное, цель из `isAOE`, числовой `affectRange` > 0, эффект урона, не самоубийственное) и пишет в
+  `skillList` двойника; формат `kb\epic_doubles.json` прежний. Есть у Antharas (5093), Baium (4129), Zaken (4221), Valakas (4690),
+  Scarlet van Halisha (5019), Gigantic Chaos Golem (4171); у Queen Ant, Core, Orfen, Frintezza — нет (отказ).
+
+**Проверка без игры** (каждый `run.ps1` сам собирает модуль JDK 27; числа — на 10.12, после правок по ревью): новый `quick_test` 236;
+`companion_test` 547, `voice_test` 344, `puppet_test` 556 (с `PuppetStrikeTest`), `powers_test` 571, `wiring_test` 123,
+`python tools\epic_double_test\check.py` 624; прочие харнессы спутников и регрессия — без изменений чисел (STATUS).
+
+**Известные ограничения.** Быстрый разбор телепорта не склоняет ник («телепортни Васю» — ник не найдётся; модель или именительный
+падеж). Корни «вызов / вызв» ловят и «вызови старшую» вне кодовой фразы — ответ кодом «нет в справке». Радиус массового удара считается
+от самого «оживлённого»; направление (перед / за спиной) и центр на цели не учитываются. Между появлением двойника и взятием на службу
+работает родной ИИ ядра, а в шаблоне есть массовое умение (`aggroRange` 0 — сам не нападёт). `AiMove.reach` при выборе точки прыжка —
+до 24 коротких проверок пути в одном тике. Занята ли «+» цифровой клавиатуры в клиенте — проверяется только в игре. Разлом между
+мирами в запреты зова не входит (как и на этапе 1): прыжок «сразу рядом» приведёт спутницу к хозяину и в комнату Разлома — вопрос
+владельцу (STATUS). Сквозная проверка движков речи в `voice_test` (озвучка → распознавание) изредка падает и проходит при повторе.

@@ -45,6 +45,8 @@ final class AiSignsTrade
 	/** Core 26.11b: the Blacksmith of Mammon unseals the S armor too (datapack multisell 311262504: 14 pieces, 268 500 - 1 072 500 AA). */
 	static final int LIST_UNSEAL_ARMOR_S = 311262504;
 	static final int LIST_UNSEAL_JEWEL = 311262507;
+	/** Core 06.12c: the S jewels too (datapack multisell 311262505: Sealed Tateossian Earring / Ring / Necklace 6724 / 6725 / 6726 -> 858 / 889 / 920, Ancient Adena). */
+	static final int LIST_UNSEAL_JEWEL_S = 311262505;
 	static final int LIST_MERCHANT = 311132501;
 	static final int LIST_PRIEST = 500;
 	static final int LIST_SA_A = 311262510;
@@ -94,7 +96,7 @@ final class AiSignsTrade
 	}
 
 	/**
-	 * Core 26.11b: the Sealed piece the Blacksmith of Mammon unseals into this item for Ancient Adena (A armor, S armor, A jewels) -
+	 * Core 26.11b: the Sealed piece the Blacksmith of Mammon unseals into this item for Ancient Adena (A armor, S armor, A jewels; Core 06.12c - S jewels) -
 	 * 0 = none (AiCraft: a crafted Sealed A / S piece is a way to the item).
 	 */
 	static int sealedOf(int itemId)
@@ -103,7 +105,8 @@ final class AiSignsTrade
 		{
 			LIST_UNSEAL_ARMOR,
 			LIST_UNSEAL_ARMOR_S,
-			LIST_UNSEAL_JEWEL
+			LIST_UNSEAL_JEWEL,
+			LIST_UNSEAL_JEWEL_S
 		})
 		{
 			for (Line l : list(listId))
@@ -125,7 +128,8 @@ final class AiSignsTrade
 		{
 			LIST_UNSEAL_ARMOR,
 			LIST_UNSEAL_ARMOR_S,
-			LIST_UNSEAL_JEWEL
+			LIST_UNSEAL_JEWEL,
+			LIST_UNSEAL_JEWEL_S
 		})
 		{
 			for (Line l : list(listId))
@@ -148,6 +152,7 @@ final class AiSignsTrade
 			LIST_UNSEAL_ARMOR,
 			LIST_UNSEAL_ARMOR_S,
 			LIST_UNSEAL_JEWEL,
+			LIST_UNSEAL_JEWEL_S,
 			LIST_MERCHANT,
 			LIST_PRIEST,
 			LIST_SA_A,
@@ -205,18 +210,30 @@ final class AiSignsTrade
 
 	// ---------------------------------------------------------------- the plan (the user's order)
 
+	/**
+	 * The word of the gloves / boots variant in the product's name: the armor type of the sealed piece's grade - Core 08.12: of the
+	 * variant the bot picked for that grade (AiBrain.Profile.armorFor); without a choice - the role's, as before.
+	 */
+	private static String variant(AiBrain.Profile profile, int sealedId)
+	{
+		final AiData.Gear g = AiData.getGear(sealedId);
+		final String type = (profile.outfit() == null) || (g == null) ? profile.armor() : profile.armorFor(g.grade());
+		final boolean robe = profile.outfit() == null ? profile.mage() : "MAGIC".equals(type);
+		return robe ? "robe" : "LIGHT".equals(type) ? "light armor" : "heavy armor";
+	}
+
 	/** What the bot would buy now with its Ancient Adena, in the user's order; the AA is not checked here. */
 	static List<Buy> plan(AiBot bot, Player me)
 	{
 		final List<Buy> out = new ArrayList<>();
 		final AiBrain.Profile profile = AiSocial.profile(me);
-		final String variant = profile.mage() ? "robe" : "LIGHT".equals(profile.armor()) ? "light armor" : "heavy armor";
-		// 1. Sealed A / S armor (Core 26.11b: S too) and A jewels in the bag.
+		// 1. Sealed A / S armor (Core 26.11b: S too) and A / S jewels (Core 06.12c: S too) in the bag.
 		for (int listId : new int[]
 		{
 			LIST_UNSEAL_ARMOR,
 			LIST_UNSEAL_ARMOR_S,
-			LIST_UNSEAL_JEWEL
+			LIST_UNSEAL_JEWEL,
+			LIST_UNSEAL_JEWEL_S
 		})
 		{
 			final Map<Integer, Line> bySealed = new LinkedHashMap<>();
@@ -227,6 +244,7 @@ final class AiSignsTrade
 					continue;
 				}
 				final int sealed = l.ingredients().keySet().stream().filter(id -> id != AA).findFirst().orElse(0);
+				final String variant = variant(profile, sealed);
 				final Line known = bySealed.get(sealed);
 				final boolean fits = AiMultisell.name(l.product()).toLowerCase(Locale.ROOT).contains(variant);
 				if ((known == null) || (fits && !AiMultisell.name(known.product()).toLowerCase(Locale.ROOT).contains(variant)))

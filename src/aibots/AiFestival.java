@@ -183,9 +183,9 @@ final class AiFestival
 		for (AiBot b : AiBotManager.getInstance().getBots())
 		{
 			final Player p = b.getPlayer();
-			if ((p == null) || !b.isSpawned() || p.isDead() || p.isInParty() || (p.getKarma() > 0) || (p.getLevel() < AiSigns.MIN_LEVEL) || p.isInOlympiadMode() || p.isOnEvent() || p.isInStoreMode() || busy(b) || AiRaid.busy(b) || AiSiege.busy(b) || AiClanDuty.busy(b) || AiSignsDungeon.busy(b) || b.getCombat().isFighting())
+			if ((p == null) || !b.isSpawned() || p.isDead() || p.isInParty() || (p.getKarma() > 0) || (p.getLevel() < AiSigns.MIN_LEVEL) || p.isInOlympiadMode() || p.isOnEvent() || p.isInStoreMode() || busy(b) || AiRaid.busy(b) || AiSiege.busy(b) || AiClanDuty.busy(b) || AiSignsDungeon.busy(b) || b.getCombat().isFighting() || AiCompanion.serving(b))
 			{
-				continue;
+				continue; // Companion (09.12, owner quiz): on service she goes to no festival.
 			}
 			final int cabal = ss.getPlayerCabal(p.getObjectId());
 			if (cabal == SevenSigns.CABAL_NULL)
@@ -313,9 +313,16 @@ final class AiFestival
 		return AiSocial.findNpc(me, ORACLE_RANGE, x -> x instanceof FestivalGuide) != null;
 	}
 
-	/** To a priest of the side (Giran first when the town has none), the priest's "Oracle" button. */
+	/**
+	 * To a priest of the side (Giran first when the town has none), the priest's "Oracle" button. Core 05.12 (user quiz 05.12, round 2:
+	 * "before the festival it stocks up"): first the consumables below 75 % of their stock (AiRevive.prepSupplies - the GM shop / a merchant).
+	 */
 	private static boolean gatherTick(AiBot bot, Player me, Team t)
 	{
+		if (!inOracle(me) && AiRevive.prepSupplies(bot, me, "фестивалем"))
+		{
+			return true;
+		}
 		if (inOracle(me))
 		{
 			if (t.leader.equals(bot.getName().toLowerCase()))

@@ -503,7 +503,7 @@ final class AiClan
 			if (p.getClan() == null)
 			{
 				clanless++;
-				if ((p.getLevel() >= FOUND_LEVEL) && (leadership(b) >= 0.55) && !p.isDead())
+				if ((p.getLevel() >= FOUND_LEVEL) && (leadership(b) >= 0.55) && !p.isDead() && !AiCompanion.serving(b)) // Companion (09.12, owner quiz): on service she founds no clan.
 				{
 					candidates.add(b);
 				}
@@ -586,9 +586,9 @@ final class AiClan
 		for (AiBot b : all)
 		{
 			final Player p = b.getPlayer();
-			if ((p == null) || !b.isSpawned() || (p.getClan() != null) || (p.getLevel() < JOIN_LEVEL) || p.isDead() || (asked >= 3))
+			if ((p == null) || !b.isSpawned() || (p.getClan() != null) || (p.getLevel() < JOIN_LEVEL) || p.isDead() || (asked >= 3) || AiCompanion.serving(b))
 			{
-				continue;
+				continue; // Companion (09.12, owner quiz): on service she joins no clan.
 			}
 			if (alone <= ALONE_MIN)
 			{
@@ -766,18 +766,19 @@ final class AiClan
 			final boolean wantGuide = (bots(clan).size() >= 14) && (lp.getSkillLevel(AiRaid.CLAN_IMPERIUM) <= 0) && (lp.getInventory().getItemByItemId(AiRaid.STRATEGY_GUIDE) == null);
 			if (wantGems || wantGuide)
 			{
-				final Errand e = new Errand((wantGems ? "камни для штаба осады (" + (500 - gems) + ", ботам бесплатно)" : "") + (wantGems && wantGuide ? " и " : "") + (wantGuide ? "Strategy Guide для командного канала" : ""));
+				final Errand e = new Errand((wantGems ? "камни для штаба осады (" + (500 - gems) + " по " + AiSupply.price(AiBrain.GEMSTONE_C) + ")" : "") + (wantGems && wantGuide ? " и " : "") + (wantGuide ? "Strategy Guide для командного канала" : ""));
 				if (wantGems)
 				{
 					e.buy.put(AiBrain.GEMSTONE_C, (int) (500 - gems));
-					e.prices.put(AiBrain.GEMSTONE_C, 0);
+					e.prices.put(AiBrain.GEMSTONE_C, AiSupply.price(AiBrain.GEMSTONE_C)); // Core 05.12 (user quiz 05.12: everything paid) - was 0.
+					e.withdraw = (int) Math.min(AiClanCore.treasury(clan), (long) AiSupply.price(AiBrain.GEMSTONE_C) * (500 - gems)); // The treasury pays.
 				}
 				if (wantGuide)
 				{
 					final int price = Math.max(10_000, AiClanCore.refPrice(AiRaid.STRATEGY_GUIDE));
 					e.buy.put(AiRaid.STRATEGY_GUIDE, 1);
 					e.prices.put(AiRaid.STRATEGY_GUIDE, price);
-					e.withdraw = Math.min(AiClanCore.treasury(clan), price);
+					e.withdraw = (int) Math.min(AiClanCore.treasury(clan), (long) e.withdraw + price);
 				}
 				s.errand = e;
 				s.log("глава идёт за припасами: " + e.why);
@@ -1289,7 +1290,7 @@ final class AiClan
 		final List<String> going = new ArrayList<>();
 		for (String m : AiClanCore.members(clan))
 		{
-			if (!m.equalsIgnoreCase(heir) && (s.discontent.getOrDefault(m, 0) >= 50) && (bot(m) != null))
+			if (!m.equalsIgnoreCase(heir) && (s.discontent.getOrDefault(m, 0) >= 50) && (bot(m) != null) && !AiCompanion.serving(m)) // Companion (09.12, owner quiz): on service she is not led away in a split.
 			{
 				going.add(m);
 			}
