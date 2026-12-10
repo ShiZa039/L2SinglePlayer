@@ -55,6 +55,12 @@ public final class AiSocial
 	/** Core 16.11: the warehouse counts as full with fewer free slots than this (new stacks of cheap parts / recipes go to the merchant then). */
 	private static final int WH_FREE_SLOTS = 10;
 	/**
+	 * Core 10.12 (owner quiz 10.12): the trade distance - a hand-over between two players needs them this close (game units, 3D), x2 of
+	 * the core's 150. The core side is hook H19 (TradeRequest / TradeDone read it through the socket {@code AIBOTS_TRADE_RANGE},
+	 * plugged in by AiBotManager.plugTradeRange); the module's own checks of a trade / a hand-over use the same number.
+	 */
+	public static final int TRADE_RANGE = 300;
+	/**
 	 * The NA Interlude client has no Cyrillic glyphs, so Russian text from bots is shown transliterated (privet, kak dela).
 	 * Switch off with //aibot translit off once a client with Russian fonts is used.
 	 */
@@ -344,7 +350,7 @@ public final class AiSocial
 	 */
 	static int giveAdena(Player donor, Player receiver, int amount)
 	{
-		if ((donor == null) || (receiver == null) || (amount <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > 150) || (donor.getAdena() < amount))
+		if ((donor == null) || (receiver == null) || (amount <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE) || (donor.getAdena() < amount))
 		{
 			return 0;
 		}
@@ -389,7 +395,7 @@ public final class AiSocial
 	{
 		org.l2jmobius.commons.threads.ThreadPool.schedule(() ->
 		{
-			if (!bot.isOnline() || !requester.isOnline() || bot.isProcessingTransaction() || requester.isProcessingTransaction() || (bot.calculateDistance3D(requester) > 150))
+			if (!bot.isOnline() || !requester.isOnline() || bot.isProcessingTransaction() || requester.isProcessingTransaction() || (bot.calculateDistance3D(requester) > TRADE_RANGE))
 			{
 				onGift.accept("");
 				return;
@@ -702,7 +708,7 @@ public final class AiSocial
 		org.l2jmobius.commons.threads.ThreadPool.schedule(() ->
 		{
 			final Item goods = bot.getInventory().getItemByItemId(itemId);
-			if (!bot.isOnline() || !buyer.isOnline() || bot.isProcessingTransaction() || buyer.isProcessingTransaction() || (bot.calculateDistance3D(buyer) > 150) || (goods == null) || (goods.getCount() < count))
+			if (!bot.isOnline() || !buyer.isOnline() || bot.isProcessingTransaction() || buyer.isProcessingTransaction() || (bot.calculateDistance3D(buyer) > TRADE_RANGE) || (goods == null) || (goods.getCount() < count))
 			{
 				onDone.accept(0);
 				return;
@@ -840,7 +846,7 @@ public final class AiSocial
 	 */
 	static int giveItem(Player donor, Player receiver, int itemId, int count)
 	{
-		if ((donor == null) || (receiver == null) || (count <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > 150))
+		if ((donor == null) || (receiver == null) || (count <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE))
 		{
 			return 0;
 		}
@@ -1204,7 +1210,7 @@ public final class AiSocial
 	 */
 	static boolean tradeGoods(Player seller, Player buyer, Map<Integer, Integer> goods, int price)
 	{
-		if ((seller == null) || (buyer == null) || seller.isDead() || buyer.isDead() || seller.isProcessingTransaction() || buyer.isProcessingTransaction() || (seller.calculateDistance3D(buyer) > 150) || (buyer.getAdena() < price))
+		if ((seller == null) || (buyer == null) || seller.isDead() || buyer.isDead() || seller.isProcessingTransaction() || buyer.isProcessingTransaction() || (seller.calculateDistance3D(buyer) > TRADE_RANGE) || (buyer.getAdena() < price))
 		{
 			return false;
 		}

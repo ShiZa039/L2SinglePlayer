@@ -664,13 +664,71 @@ public final class AiCompanion
 	/** AiBot.tick after the fight / flight blocks, on service only. @return {@code true} = this tick was the companion's, no {@code _goals.tick()} */
 	static boolean tick(AiBot bot, Player me)
 	{
+		if ((me != null) && serving(bot) && AiCompanionCall.runsAgain(System.currentTimeMillis() - AiCompanionService.run(bot).follow.lookedAt(), me.isInCombat()))
+		{
+			bot.pace(true); // Owner 10.12: she walks only while following a walking owner.
+		}
 		return AiCompanionService.tick(bot, me);
 	}
 
-	/** AiGoals.leaderTick after the leader is looked up (may be null). @return {@code true} = handled here */
+	/**
+	 * AiGoals.leaderTick after the leader is looked up (may be null): the service first (gone, far away - home, a call); then, following
+	 * the owner, her place of the fan behind him ({@link #follow}). @return {@code true} = handled here
+	 */
 	static boolean leaderTick(AiBot bot, Player me, Player leader)
 	{
-		return AiCompanionService.leaderTick(bot, me, leader);
+		return AiCompanionService.leaderTick(bot, me, leader) || ((leader != null) && (me != null) && serving(bot) && leader.getName().equalsIgnoreCase(owner(bot)) && follow(bot, me, leader));
+	}
+
+	/**
+	 * Owner 10.12 (quiz: "a train on one line, the textures inside each other"): one look of the follow of the owner. A threat of ASSIST,
+	 * a cast, the rest, the autoplay - the usual way of AiGoals ({@code false}: it fights, sits, pulls). Else her place of the fan
+	 * ({@link AiCompanionCall#slotOffset}, by her number among his companions), a new point only by {@link AiCompanionCall#repoint} - one
+	 * move order per new point, not every tick; she runs or walks like him ({@link AiCompanionCall#runs}). Not walked to straight from him
+	 * (a wall, a ledge) - his own spot, stopping that far from him. On the way - {@code true} (AiGoals neither drops the walk nor sends her
+	 * to him himself); at her point - {@code false} (AiGoals: the rest, the pull, she stands).
+	 */
+	private static boolean follow(AiBot bot, Player me, Player boss)
+	{
+		final AiCompanionCall.Follow f = AiCompanionService.run(bot).follow;
+		f.looked(System.currentTimeMillis());
+		final boolean fight = me.isInCombat() || boss.isInCombat(); // Between monsters the fan stays; only the pace is the run.
+		if (me.isDead() || me.isSitting() || me.isCastingNow() || me.isAutoPlaying() || ((bot.getGoals().getMode() == AiGoals.Mode.ASSIST) && (bot.findThreat(boss) != null)))
+		{
+			bot.pace(true);
+			return false;
+		}
+		final int ox = boss.getX();
+		final int oy = boss.getY();
+		final int oz = boss.getZ();
+		int[] p = f.point();
+		final int[] shift = f.shift(ox, oy);
+		final double toPoint = p == null ? Double.MAX_VALUE : Math.hypot(me.getX() - p[0], me.getY() - p[1]);
+		final boolean fresh = AiCompanionCall.repoint(p != null, toPoint, p == null ? AiCompanionCall.OFF_POINT : Math.max(AiCompanionCall.OFF_POINT, p[3]), p == null ? 0 : Math.hypot(shift[0], shift[1]), me.isMoving());
+		if (fresh)
+		{
+			final List<String> fan = companionsOf(boss.getName());
+			final int index = AiCompanionCall.slotIndex(fan, bot.getName());
+			final int heading = AiCompanionCall.followHeading(boss.getHeading(), boss.isMoving(), shift[0], shift[1]);
+			final int[] d = AiCompanionCall.slotOffset(index, fan.size(), heading);
+			final int z = AiMove.groundZ(ox + d[0], oy + d[1], oz);
+			final boolean direct = (Math.abs(z - oz) <= AiCompanionCall.NEAR_DZ) && "direct".equals(AiMove.reach(ox, oy, oz, ox + d[0], oy + d[1], z, boss.getInstanceId()));
+			p = direct ? new int[] { ox + d[0], oy + d[1], z, AiCompanionCall.AT_POINT } : new int[] { ox, oy, oz, AiCompanionCall.place(index, fan.size())[1] };
+			f.set(p, ox, oy);
+			dbg(bot, "follow " + boss.getName() + ": place " + (index + 1) + "/" + fan.size() + (direct ? " at " + p[0] + "," + p[1] : " - not straight from him, his own spot") + ", " + (boss.isRunning() ? "runs" : "walks") + ", " + (int) Math.hypot(me.getX() - p[0], me.getY() - p[1]) + " away");
+		}
+		bot.pace(AiCompanionCall.runs(boss.isRunning(), fight, Math.hypot(me.getX() - p[0], me.getY() - p[1])));
+		if (!fresh)
+		{
+			return me.isMoving(); // On the way: nothing new. At her point: the usual way.
+		}
+		final AiMove.Result r = bot.go(p[0], p[1], p[2], p[3], "идёт за игроком " + boss.getName()); // The words of AiGoals: one owner of the walk for AiIntent.
+		if (r == AiMove.Result.BLOCKED)
+		{
+			f.set(null, ox, oy);
+			return false; // AiGoals: to him himself, as before.
+		}
+		return r == AiMove.Result.MOVING;
 	}
 
 	/** The COME step, before {@code COME_MAX}. @return {@code true} = the step is over (the tick leads her now) */
