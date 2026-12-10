@@ -102,6 +102,7 @@ public final class AiSocial
 		}
 		final String lore = AiSpeech.lore(rawText, bot.getPlayerClass().isMage());
 		final String text = template ? AiSpeech.flavor(bot, lore) : lore;
+		AiVoice.said(bot, to, ChatType.WHISPER, text); // ADR-0037: a companion's line to its owner is read aloud (Russian, before the translit).
 		final List<String> parts = parts(text);
 		long delay = 0;
 		for (String part : parts)
@@ -158,6 +159,7 @@ public final class AiSocial
 				text = AiSpeech.flavor(bot, text);
 			}
 		}
+		AiVoice.said(bot, null, channel, text); // ADR-0037: a companion's line near its owner is read aloud (Russian, before the translit).
 		final List<String> parts = parts(text);
 		if (dbg(bot))
 		{
@@ -261,6 +263,51 @@ public final class AiSocial
 			}
 		}
 		return false;
+	}
+
+	/** ADR-0037 (voice): the live players in the game - online, not bots, with a client attached (an offline trader does not speak). */
+	static List<Player> realPlayers()
+	{
+		final List<Player> out = new ArrayList<>();
+		for (Player p : World.getPlayers())
+		{
+			if ((p != null) && p.isOnline() && !AiBotManager.getInstance().isBot(p) && (p.getClient() != null) && !p.getClient().isDetached())
+			{
+				out.add(p);
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * ADR-0037 (voice): a line the voice helper recognized, shown to the speaking player only - as the core shows his own line (ChatWhisper:
+	 * a whisper as "->" + the receiver's name; ChatGeneral: his own name), transliterated and cut like a bot's line ({@link #parts}).
+	 * @param to the receiver of a whisper, else {@code null}
+	 */
+	static void echo(Player player, Player to, ChatType type, String text)
+	{
+		if ((player == null) || (text == null) || text.isBlank())
+		{
+			return;
+		}
+		final String shown = ((type == ChatType.WHISPER) && (to != null)) ? "->" + to.getName() : player.getName();
+		for (String part : parts(text))
+		{
+			player.sendPacket(new CreatureSay(player, type, shown, part));
+		}
+	}
+
+	/**
+	 * ADR-0039 (voice): a system line to a live player (a refused voice whisper: "Чтобы шепнуть, укажите имя"), transliterated like a bot's
+	 * line - the NA client has no Cyrillic glyphs.
+	 */
+	static void note(Player player, String text)
+	{
+		if ((player == null) || (text == null) || text.isBlank())
+		{
+			return;
+		}
+		player.sendMessage(_translit ? transliterate(text) : text);
 	}
 
 	/**
