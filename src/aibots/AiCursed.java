@@ -247,7 +247,7 @@ final class AiCursed
 	/** Not busy with something that may not be dropped (siege, raid, festival, a meeting, reading SoE). */
 	private static boolean free(AiBot bot, Player me)
 	{
-		return !me.isCursedWeaponEquipped() && !bot.isEscaping() && !AiSiege.busy(bot) && !AiRaid.busy(bot) && !AiFestival.busy(bot) && (AiMeet.of(bot) == null) && !me.isInOlympiadMode() && !me.isOnEvent();
+		return !me.isCursedWeaponEquipped() && !bot.isEscaping() && !AiSiege.busy(bot) && !AiRaid.busy(bot) && !AiFestival.busy(bot) && (AiMeet.of(bot) == null) && !me.isInOlympiadMode() && !me.isOnEvent() && !AiCompanion.serving(bot); // Companion (09.12, owner quiz): on service she neither hunts the holder nor picks the weapon up.
 	}
 
 	/** {@code me} is the nearest free bot to the item (live players pick it up themselves). */

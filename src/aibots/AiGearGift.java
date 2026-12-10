@@ -96,7 +96,10 @@ final class AiGearGift
 		{
 			for (AiBot b : bots)
 			{
-				PENDING.add(b.getName().toLowerCase());
+				if (!AiCompanion.is(b.getName())) // Companion (09.12, owner quiz): she is not on the gift list - she asks her master for gear.
+				{
+					PENDING.add(b.getName().toLowerCase());
+				}
 			}
 		}
 		_loaded = true;
@@ -124,9 +127,9 @@ final class AiGearGift
 	private static String now(AiBot bot, Player me)
 	{
 		final String k = bot.getName().toLowerCase();
-		if ((me == null) || !PENDING.contains(k) || GIVEN.contains(k))
+		if ((me == null) || !PENDING.contains(k) || GIVEN.contains(k) || AiCompanion.is(bot.getName()))
 		{
-			return null;
+			return null; // Companion (09.12, owner quiz): she gets no gift, even from an older list.
 		}
 		if (me.getLevel() < MIN_LEVEL)
 		{

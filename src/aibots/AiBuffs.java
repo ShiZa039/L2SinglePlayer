@@ -2204,9 +2204,9 @@ final class AiBuffs
 				continue;
 			}
 			final Player s = other.getPlayer();
-			if ((s == null) || !other.isSpawned() || (s.getLevel() < 10))
+			if ((s == null) || !other.isSpawned() || (s.getLevel() < 10) || AiCompanion.serving(other))
 			{
-				continue;
+				continue; // Companion (09.12, owner quiz): on service she sells no buffs to bots.
 			}
 			final Long cd = _pairCooldown.get(other.getName());
 			if ((cd != null) && (cd > now))
@@ -3653,9 +3653,9 @@ final class AiBuffs
 		for (AiBot other : AiBotManager.getInstance().getBots())
 		{
 			final Player o = other.getPlayer();
-			if ((other == exclude) || (o == null) || !other.isSpawned() || (o.getLevel() < MIN_LEVEL))
+			if ((other == exclude) || (o == null) || !other.isSpawned() || (o.getLevel() < MIN_LEVEL) || AiCompanion.serving(other))
 			{
-				continue;
+				continue; // Companion (09.12, owner quiz): on service she is no buff seller or buyer of the market.
 			}
 			final AiBuffs ob = other.getBuffs();
 			if (sell)
