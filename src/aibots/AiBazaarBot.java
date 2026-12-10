@@ -239,7 +239,6 @@ final class AiBazaarBot
 		try
 		{
 			final AiBrain.Wish wish = _bot.getGoals().getWish();
-			withdrawFree(p);
 			if (!buyGear(p))
 			{
 				buy(p, wish);
@@ -258,23 +257,10 @@ final class AiBazaarBot
 		}
 	}
 
-	/** Core 26.11c (user quiz 26.11: "free things are not sold"): its lots with what the GM shop gives free (listed before) come off. */
-	private void withdrawFree(Player p)
-	{
-		for (AiBazaar.Lot lot : AiBazaar.lotsOf(p.getObjectId()))
-		{
-			if ((lot.kind == AiBazaar.Kind.SELL) && lot.lines.stream().anyMatch(l -> AiBrain.isGmFree(l.itemId)))
-			{
-				final AiBazaar.Result r = AiBazaar.remove(p, lot.id);
-				if (dbg())
-				{
-					dbg("WITHDRAW lot #" + lot.id + " - free GM shop goods are not for sale: " + r.text());
-				}
-			}
-		}
-	}
-
-	/** What the goal needs: the missing items and the goal's item itself (bought whole if offered). */
+	/**
+	 * What the goal needs: the missing items and the goal's item itself (bought whole if offered). Core 06.12c (owner quiz 06.12): and the
+	 * plan's intermediates of the Resource Crafter (bought ready when not dearer than their chain - {@link #worth}).
+	 */
 	private static Map<Integer, Integer> needs(AiBrain.Wish wish)
 	{
 		final Map<Integer, Integer> out = new LinkedHashMap<>(wish.missing());
@@ -282,7 +268,26 @@ final class AiBazaarBot
 		{
 			out.putIfAbsent(wish.item(), 1);
 		}
+		for (Map.Entry<Integer, Integer> e : wish.make().entrySet())
+		{
+			out.putIfAbsent(e.getKey(), e.getValue());
+		}
 		return out;
+	}
+
+	/**
+	 * Core 06.12c (owner quiz 06.12: "a ready intermediate only if it costs no more than its leaves and the Resource Crafter's fee"): the value of
+	 * one unit for a purchase - an intermediate of the plan that is not a missing leaf at most its chain (AiCraftChain.unitCost / {@value #MAX_PRICE},
+	 * so the price limit is the chain), anything else {@link #value}.
+	 */
+	private static double worth(AiBrain.Wish wish, int itemId)
+	{
+		final long v = value(itemId);
+		if (wish.make().containsKey(itemId) && !wish.missing().containsKey(itemId))
+		{
+			return Math.min((double) v, AiCraftChain.unitCost(itemId) / MAX_PRICE);
+		}
+		return v;
 	}
 
 	/** Core 26.11b: bag + bank adena from which a bot also buys its next grade's stock (S recipes, parts) on the Market. */
@@ -344,7 +349,7 @@ final class AiBazaarBot
 					{
 						continue;
 					}
-					if (l.unitAdena > (value(l.itemId) * MAX_PRICE))
+					if (l.unitAdena > (worth(wish, l.itemId) * MAX_PRICE)) // Core 06.12c: an intermediate - at most its chain.
 					{
 						q[i] = 0;
 						continue;
@@ -359,7 +364,7 @@ final class AiBazaarBot
 				{
 					q[i] = avail[i];
 				}
-				useful += Math.min(q[i], want) * value(l.itemId);
+				useful += Math.round(Math.min(q[i], want) * worth(wish, l.itemId));
 			}
 			if (!lot.perUnit)
 			{
@@ -478,18 +483,21 @@ final class AiBazaarBot
 		}
 		final long sc = AiBrain.score(g, prof, p.getLevel());
 		final int slot = AiBrain.worstSlot(g.slot(), worn);
-		long gain = (sc > 0) && (slot >= 0) && (sc > worn[slot]) ? sc - worn[slot] : 0;
-		if ((gain <= 0) && nearNext && (g.grade() == (grade + 1)) && (AiBrain.score(g, prof, 99) > 0))
+		long gain = (sc > 0) && (slot >= 0) && (sc > worn[slot]) && AiBrain.slotOpen(prof, g) ? sc - worn[slot] : 0; // Core 08.12: not a loose piece for a slot of the worn set.
+		if ((gain <= 0) && nearNext && (g.grade() == (grade + 1)) && (AiBrain.score(g, prof, 99) > 0) && AiBrain.slotOpen(prof, g))
 		{
 			gain = 1; // Grows into it: bought before the level, worn at it.
 		}
 		return gain;
 	}
 
-	/** The bot can pay this barter item without touching its goal. */
+	/**
+	 * The bot can pay this barter item without touching its goal. Core 06.12c (owner quiz 06.12: "keep the raw materials for your own plan"):
+	 * nor what its plan takes by count (AiBrain.Wish.plan - counted on the bag + the warehouse, like countFree).
+	 */
 	private static boolean canPay(Player p, AiBrain.Wish wish, int itemId, int count, int minEnchant)
 	{
-		return (itemId == AiBazaar.ADENA) || (!wish.items().contains(itemId) && (AiBazaar.countFree(p, itemId, minEnchant) >= count));
+		return (itemId == AiBazaar.ADENA) || (!wish.items().contains(itemId) && ((AiBazaar.countFree(p, itemId, minEnchant) - wish.plan().getOrDefault(itemId, 0)) >= count));
 	}
 
 	/** Fills others' BUY orders with its surplus. */
@@ -743,15 +751,15 @@ final class AiBazaarBot
 		for (org.l2jmobius.gameserver.entity.clan.ClanMember m : p.getClan().getMembers())
 		{
 			final Player c = m.getPlayer();
-			if ((c == null) || (c == p) || !c.isOnline())
+			if ((c == null) || (c == p) || !c.isOnline() || AiCompanion.serving(c.getName()))
 			{
-				continue;
+				continue; // Companion (09.12, owner quiz): on service she buys no gear from clanmates - she asks her master.
 			}
 			final AiBrain.Profile cp = AiSocial.profile(c);
 			final long sc = AiBrain.score(g, cp, c.getLevel());
 			final long[] worn = AiSocial.lastingScores(c, cp, null);
 			final int si = AiBrain.worstSlot(g.slot(), worn);
-			if ((sc <= 0) || (si < 0) || (sc <= worn[si]))
+			if ((sc <= 0) || (si < 0) || (sc <= worn[si]) || !AiBrain.slotOpen(cp, g))
 			{
 				continue;
 			}
@@ -863,7 +871,7 @@ final class AiBazaarBot
 		final AiBrain.Profile prof = AiSocial.profile(p);
 		final int grade = AiBrain.gradeForLevel(p.getLevel());
 		final int next = AiBrain.gradeForLevel(p.getLevel() + 3);
-		final AiData.GearPlan plan = (prof == null) || prof.role().isEmpty() || (next <= grade) || (next > 2) ? null : AiData.gearPlan(prof.role(), next);
+		final AiData.GearPlan plan = (prof == null) || prof.role().isEmpty() || (next <= grade) || (next > 2) ? null : prof.plan(next);
 		if ((plan != null) && !plan.weapons().isEmpty())
 		{
 			final AiData.Gear g = AiData.getGear(plan.weapons().get(0));

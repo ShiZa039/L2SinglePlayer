@@ -105,6 +105,8 @@ public class AiBot
 	private final AiCombat _combat = new AiCombat(this);
 	/** Phase 2: parties formed by the bots themselves (struggle, LFG board, contract). */
 	private final AiGroup _group = new AiGroup(this);
+	/** Core 05.12: the measured use of the consumables and the income of this bot (AiSupply). */
+	private final AiSupply.Meter _supply = new AiSupply.Meter();
 	/** Phase 2: the buff market (bot-bot and player deals). */
 	private final AiBuffs _buffs = new AiBuffs(this);
 	/** Core 15.11: shots sold to players (they are free for bots in the GM shop, not sold to players there). */
@@ -120,6 +122,8 @@ public class AiBot
 	private final AiMeet _meet = new AiMeet(this);
 	/** Core 15.11e (user): the pet of a summoner - summoned, healed, buffed, fed shots (AiPet). */
 	private final AiPet _pet = new AiPet(this);
+	/** Core 07.12b (user quiz 07.12): a mystic's mana - the rest's stand threshold, the potions of a fight, the last resort (AiMana). */
+	private final AiMana _mana = new AiMana();
 	/** Core 15.11e (user): the bot on the Market - buys, sells, orders, the chat ads, bargains (AiBazaarBot). */
 	private final AiBazaarBot _bazaar = new AiBazaarBot(this);
 	/** Core 28.11b (user quiz 28.11): enchant scrolls on the worn gear up to +6, life stones into the weapon (AiEnchant). */
@@ -285,6 +289,25 @@ public class AiBot
 		return _career;
 	}
 	
+	/** Core 05.12: the meter of the consumables (use per hour, income per hour), see {@link AiSupply}. */
+	AiSupply.Meter getSupply()
+	{
+		return _supply;
+	}
+
+	/**
+	 * Core 06.12 (user quiz 06.12): a window of the meter is read once it holds 30 min of fighting - here, every minute, for the hunters
+	 * and the party members alike (the trip check runs neither in a party nor in a fight).
+	 */
+	private void supplyWindow(Player p)
+	{
+		if (!p.isDead() && _supply.due())
+		{
+			final AiBrain.Snapshot s = AiSocial.snapshot(p, 0, java.util.Set.of());
+			_supply.observe(System.currentTimeMillis(), s.bag(), AiSupply.tracked(s), p.getAdena());
+		}
+	}
+
 	/** Fights with players, healing allies, PK (R4), see {@link AiCombat}. */
 	AiGroup getGroup()
 	{
@@ -319,6 +342,11 @@ public class AiBot
 	AiPet getPet()
 	{
 		return _pet;
+	}
+
+	AiMana getMana()
+	{
+		return _mana;
 	}
 
 	AiBazaarBot getBazaar()
@@ -384,7 +412,7 @@ public class AiBot
 			throw new IllegalArgumentException("Unknown class id " + classId + ".");
 		}
 
-		final boolean female = Rnd.get(2) == 1;
+		final boolean female = AiNames.sexOf(name, Rnd.get(2) == 1); // Core 30.11c: the sex drawn with the name (a woman's name - a woman).
 		final PlayerAppearance appearance = new PlayerAppearance((byte) Rnd.get(3), (byte) Rnd.get(4), (byte) Rnd.get(female ? 7 : 5), female);
 		final Player player = Player.create(template, ACCOUNT_PREFIX + name.toLowerCase(), name, appearance);
 		if (player == null)
@@ -729,7 +757,10 @@ public class AiBot
 			final Player p = _player;
 			if ((p != null) && !p.isOnline())
 			{
-				relogin(p);
+				if (!AiWorldHealth.shuttingDown()) // Core 07.12 (user quiz 07.12): the shutdown takes every bot out - no login again (08:21, 49 false relogins).
+				{
+					relogin(p);
+				}
 				return; // Core 15.11: the core took the bot out of the world (a closed store) - it logs in again.
 			}
 			if ((p != null) && watchTeleport(p))
@@ -738,15 +769,29 @@ public class AiBot
 			}
 			if (p != null)
 			{
+				karmaClock(p); // Core 04.12 (user quiz 04.12): the karma is reset by force 30 min after the bot got it.
+				_hunt.watchPetAttackers(p); // Core 04.12 (user quiz 04.12): a player hitting its pet hits it.
 				_career.watch(p);
 				_group.sample(p);
+				_buffs.watchEffects(p); // Core 02.12 (quiz 02.12): buffs stripped at once (a monster's Cancel), monsters' debuffs - debug only.
+				_supply.tick(System.currentTimeMillis(), !p.isDead() && (p.isInCombat() || _combat.isFighting())); // Core 06.12: fight hours only.
 				if ((++_slowTick % SLOW_TICKS) == 0)
 				{
+					// Companion (09.12, owner quiz): on service no supply meter, no shout for help, no paid profession (her level and professions follow the owner).
+					final boolean companion = AiCompanion.serving(this);
+					if (!companion)
+					{
+						supplyWindow(p);
+					}
 					useRecoveryScrolls(); // R4-fix2: scrolls bought earlier / looted.
-					helpTick(p);
-					_hunt.professionCheck(); // N1: not only at a level-up.
+					if (!companion)
+					{
+						helpTick(p);
+						_hunt.professionCheck(); // N1: not only at a level-up.
+					}
 				}
-				if (!p.isDead() && !isEscaping())
+				// Companion (09.12, owner quiz): on service the slow business of the other bots (groups, deals, clan, market, enchant) does not take her.
+				if (!p.isDead() && !isEscaping() && !AiCompanion.serving(this))
 				{
 					if (!AiRaid.busy(this) && !AiSiege.busy(this) && !AiFestival.busy(this))
 					{
@@ -791,6 +836,26 @@ public class AiBot
 				_hunt.panic(p); // R4-fix2b: running away from monsters, then SoE / unstuck - whatever mode the bot is in.
 				return;
 			}
+			if ((p != null) && AiCompanion.serving(this))
+			{
+				// Companion (09.12, owner quiz): on service the business of the other bots (clan, siege, festival, feud, meetings, deals, groups, the "no exp" watchdog) does not take her.
+				if (!AiCompanion.tick(this, p))
+				{
+					_goals.tick();
+				}
+				_wdSince = 0;
+				return;
+			}
+			if ((p != null) && AiSignsDungeon.riftTick(this, p))
+			{
+				_wdSince = 0; // Core 06.12 (owner quiz 06.12): out of the Dimensional Rift - TEMPORARY until the rift is implemented.
+				return;
+			}
+			if ((p != null) && AiCursed.tick(this, p))
+			{
+				_wdSince = 0; // Core 04.12 (user quiz 04.12): the holder of a cursed weapon hunts players, the hunters go for him, the sword is picked up.
+				return;
+			}
 			if ((p != null) && AiClanLife.tick(this, p))
 			{
 				_wdSince = 0; // A clan duty (siege, raid, peace talks, war hunt, revenge, help, pressure) is progress of its own.
@@ -801,10 +866,20 @@ public class AiBot
 				_wdSince = 0; // Core 19.11b: the Festival of Darkness (the Oracle, the arena) is progress of its own.
 				return;
 			}
+			if ((p != null) && AiFeudMuster.tick(this, p))
+			{
+				_wdSince = 0; // Core 04.12 (user quiz 04.12): the fallen of a fight over a place gather their people, buff and go back.
+				return;
+			}
 			if ((p != null) && !p.isDead() && _meet.tick(p))
 			{
 				_wdSince = 0; // N1 watchdog: a meeting is progress of its own - a fresh window afterwards.
 				return; // 06.11: walking to / fighting next to / trading with another bot it agreed to meet.
+			}
+			if ((p != null) && !p.isDead() && AiPkDrop.tick(this, p))
+			{
+				_wdSince = 0; // Core 03.12: walking to things that fell out of it / a friend at a death, or bringing a live player his.
+				return;
 			}
 			if ((p != null) && !p.isDead() && _pvp.tick(p))
 			{
@@ -839,6 +914,50 @@ public class AiBot
 			{
 				dbg("SYS", "TICK EXCEPTION " + e);
 			}
+		}
+	}
+
+	/** Core 04.12: since when the bot is red (0 - not red); the karma is reset by force {@link AiKarma#KARMA_RESET_MS} later. */
+	private long _karmaSince;
+
+	/**
+	 * Core 04.12 (user quiz 04.12: "if a bot cannot wash the karma off in 30 minutes - reset it by force", counted from getting it): the
+	 * holder of a cursed weapon is left alone (its karma is the weapon's).
+	 */
+	private void karmaClock(Player p)
+	{
+		if ((p.getKarma() <= 0) || p.isCursedWeaponEquipped())
+		{
+			if ((_karmaSince > 0) && (p.getKarma() <= 0))
+			{
+				_hunt.karmaCleared();
+			}
+			_karmaSince = 0;
+			return;
+		}
+		final long now = System.currentTimeMillis();
+		if (_karmaSince == 0)
+		{
+			_karmaSince = now;
+			if (dbg())
+			{
+				dbg("ZONE", "KARMA CLOCK: red now (karma " + p.getKarma() + ") - reset by force in " + (AiKarma.KARMA_RESET_MS / 60_000) + " min if not washed off");
+			}
+			return;
+		}
+		if (!AiKarma.resetDue(_karmaSince, now, false))
+		{
+			return;
+		}
+		final int was = p.getKarma();
+		p.setKarma(0);
+		_karmaSince = 0;
+		_hunt.karmaCleared();
+		event("karma", "прошло полчаса - карма спала сама (" + was + "), имя снова белое");
+		LOGGER.info("AiBot: " + _name + " karma " + was + " reset by force " + (AiKarma.KARMA_RESET_MS / 60_000) + " min after it came (user quiz 04.12).");
+		if (dbg())
+		{
+			dbg("ZONE", "KARMA RESET by force: " + was + " -> 0 after " + (AiKarma.KARMA_RESET_MS / 60_000) + " min");
 		}
 	}
 
@@ -1390,6 +1509,11 @@ public class AiBot
 			dbg("DEATH", "killed by " + killer + " at " + pos(p) + ", mode " + _goals.describe() + _goals.debugTrip() + ", adena " + (p == null ? 0 : p.getAdena()) + " - revive in town in " + REVIVE_DELAY_MS + " ms");
 		}
 		_hunt.onDeath(_player, killer, killerLevel, false); // R4-fix2b: the facts go to AiCoach.
+		if (_hunt.dungeonUntil() > 0)
+		{
+			AiSignsDungeon.endOuting(this, _player, AiSignsDungeon.OutingEnd.DEATH, killer); // Core 01.12b: dead - the dungeon outing is over at once.
+		}
+		AiSignsDungeon.dropPrep(this, "death"); // Core 01.12b: no buffs bought for an outing any more.
 		_career.onDeath();
 		stopHunting();
 		_move.reset();
@@ -1494,7 +1618,17 @@ public class AiBot
 			{
 				dbg("TELEPORT", "revived and sent to town: " + from + " -> " + pos(player) + ", back to work in " + RETURN_HOME_DELAY_MS + " ms");
 			}
-			if (!AiSiege.busy(this))
+			if ((player.getKarma() > 0) && (where == TeleportWhereType.TOWN))
+			{
+				// Core 01.12b (user quiz 01.12, bug #1: Wilos, Maran - revived by the town with karma, killed by its Patrol / Kosmos again and
+				// again): no rest and no business in town - out of the guards' circle to monsters, the karma washed off first.
+				_hunt.revivedWithKarma("revived with karma " + player.getKarma() + " at " + pos(player));
+				if (dbg())
+				{
+					dbg("DEATH", "revived with karma " + player.getKarma() + " at " + pos(player) + " - no town business, to monsters away from the guards first");
+				}
+			}
+			else if (!AiSiege.busy(this))
 			{
 				_goals.checkTripSoon(); // Already in town: restock / sell / upgrade before going back (Core 27.11e: not from a siege).
 			}
@@ -1618,6 +1752,36 @@ public class AiBot
 		return _name + " summoned (" + (p.isTeleporting() ? "STILL TELEPORTING" : "visible") + ").";
 	}
 
+	/** Companion (09.12): moves the bot to a point at once (the owner called from far away / the way is closed / it is stuck). Home and mode stay. */
+	boolean jumpTo(Location where, String why)
+	{
+		final Player p = _player;
+		if ((p == null) || (where == null) || p.isDead() || p.isTeleporting() || isEscaping())
+		{
+			return false;
+		}
+		final String from;
+		final int jump;
+		synchronized (_teleportLock)
+		{
+			from = pos(p);
+			jump = (int) Math.hypot(where.getX() - p.getX(), where.getY() - p.getY());
+			halt(); // The walk is dropped: AiMove plans afresh from the new point, its stuck counters start there.
+			teleport(p, new Location(where.getX(), where.getY(), where.getZ()));
+			// Own teleport, finished at once: watchTeleport must not take it for somebody else's.
+			_teleportSeen = 0;
+			_lastX = p.getX();
+			_lastY = p.getY();
+			_lastZ = p.getZ();
+		}
+		_wdSince = 0; // A fresh window of the progress watchdog from the new point.
+		if (dbg())
+		{
+			dbg("TELEPORT", "jump (" + why + "): " + from + " -> " + pos(p) + " (" + jump + " away), home and mode kept" + (p.isTeleporting() ? " STILL TELEPORTING" : ""));
+		}
+		return true;
+	}
+
 	/** After somebody else moved the bot: its walk is planned again from here, it remembers it and thanks the GM. */
 	private void afterMovedBy(Player p, Player gm, String from, int jump)
 	{
@@ -1711,6 +1875,23 @@ public class AiBot
 				return peel;
 			}
 		}
+		// Core 04.12 (user quiz 04.12: "a monster hits the pet, the group stands and watches"): a monster on a pet of the party is a threat too.
+		final Monster onPet = AiHunt.petThreat(player, THREAT_RANGE);
+		if (onPet != null)
+		{
+			return onPet;
+		}
+		// Core 04.12b (user 04.12, quiz 04.12b): the monsters on the bot and its party mates before a new one of the leader - the leader's
+		// target when it is one of them, else its own choice (AiHunt.pressTarget).
+		final List<Monster> press = _hunt.pressing(player);
+		if (!press.isEmpty())
+		{
+			final Monster m = _hunt.pressTarget(player, press, player.getTarget());
+			if (m != null)
+			{
+				return m;
+			}
+		}
 		if ((leader.getTarget() instanceof Creature target) && target.isMonster() && !target.isAlikeDead() && target.isAutoAttackable(player))
 		{
 			return target;
@@ -1759,7 +1940,13 @@ public class AiBot
 				dbg("COMBAT", "attack " + describeObject(player, target) + " (mode " + _goals.describe() + ")");
 			}
 			player.setTarget(target);
-			player.getAI().setIntentionAttack(target);
+			// Core 07.12b (user quiz 07.12): a mystic under the autoplay does not hit a monster by hand - the autoplay brings it in range and
+			// the auto skills cast (AiHunt.handAllowed / AiMana.hand: the Olympiad and the last resort excepted). Without the autoplay (an
+			// explicit order, AiAct) and against a player - as before.
+			if (!player.isAutoPlaying() || !target.isMonster() || _hunt.handAllowed(player))
+			{
+				player.getAI().setIntentionAttack(target);
+			}
 		}
 	}
 	
@@ -1854,6 +2041,10 @@ public class AiBot
 	/** Core 06.11b: /unstuck asked by the movement (frozen in a door) - same as {@link #teleportToTown(String)}. */
 	void unstuck(String why)
 	{
+		if (AiCompanion.unstuck(this, why))
+		{
+			return; // Companion (09.12, owner quiz): on service no SoE / unstuck - a jump to the owner or to the waiting spot.
+		}
 		startEscape(false, why);
 	}
 
@@ -1863,6 +2054,10 @@ public class AiBot
 	 */
 	void escapeTrap(String why)
 	{
+		if (AiCompanion.unstuck(this, why))
+		{
+			return; // Companion (09.12, owner quiz): on service no SoE / unstuck - a jump to the owner or to the waiting spot.
+		}
 		_hunt.replan("trapped: " + why);
 		if (!useEscapeScroll("trapped: " + why))
 		{
@@ -1870,8 +2065,14 @@ public class AiBot
 		}
 	}
 
-	/** @return {@code true} while the bot reads SoE / casts /unstuck */
+	/** @return {@code true} while the bot reads SoE / casts /unstuck, or clears the monsters off itself to read (Core 04.12) */
 	boolean isEscaping()
+	{
+		return (_escapeUntil > 0) || _clearing;
+	}
+
+	/** Core 04.12: {@code true} only while the bot really reads SoE / casts /unstuck (not while it clears the monsters off itself first). */
+	boolean isReadingEscape()
 	{
 		return _escapeUntil > 0;
 	}
@@ -1879,9 +2080,22 @@ public class AiBot
 	/** "" or what the bot is reading, for the STATE line and the chat persona. */
 	String escapeText()
 	{
+		if (_clearing)
+		{
+			return "сначала отбивается / отрывается от мобов, потом " + (_escapeScroll ? "Scroll of Escape" : "/unstuck");
+		}
 		final long until = _escapeUntil;
 		return until <= 0 ? "" : (_escapeScroll ? "читает Scroll of Escape" : "читает /unstuck") + " (" + Math.max(0, (until - System.currentTimeMillis()) / 1000) + " с)";
 	}
+
+	/**
+	 * Core 04.12 (user quiz 04.12 "by the odds": "a monster hits the bot, it reads /unstuck, runs two steps and reads again"): an escape
+	 * asked with monsters on the bot - it first kills the one it can or runs until they give up ({@link AiHunt#clearChasers}), at most
+	 * {@value #CLEAR_RUN_MS} ms of running (then it fights whatever is on it), and reads with nobody on it. Drowning reads at once.
+	 */
+	private volatile boolean _clearing;
+	private volatile long _clearSince;
+	static final long CLEAR_RUN_MS = 60_000;
 
 	/**
 	 * Starts reading a Scroll of Escape ({@value #SOE_CAST_MS} ms) or /unstuck ({@value #UNSTUCK_CAST_MS} ms): the bot stops and
@@ -1900,6 +2114,30 @@ public class AiBot
 			return true;
 		}
 		if (scroll && !hasEscapeScroll())
+		{
+			return false;
+		}
+		final int on = why.startsWith("drowning") || p.isInsideZone(ZoneId.PEACE) ? 0 : AiHunt.chasers(p);
+		if (on > 0)
+		{
+			_escapeScroll = scroll;
+			_escapeWhy = why;
+			_clearing = true;
+			_clearSince = System.currentTimeMillis();
+			if (dbg())
+			{
+				dbg("TELEPORT", "wants " + (scroll ? "a Scroll of Escape" : "/unstuck") + " (" + why + ") but " + on + " monster(s) on it - kills / runs off first, reads with nobody on it");
+			}
+			return true;
+		}
+		return beginReading(scroll, why);
+	}
+
+	/** Core 04.12: the reading itself ({@link #startEscape} with nobody on the bot). */
+	private boolean beginReading(boolean scroll, String why)
+	{
+		final Player p = _player;
+		if ((p == null) || p.isDead() || p.isTeleporting())
 		{
 			return false;
 		}
@@ -1945,8 +2183,10 @@ public class AiBot
 		{
 			return;
 		}
+		final boolean reading = _escapeUntil > 0;
 		_escapeUntil = 0;
-		if (p != null)
+		_clearing = false; // Core 04.12: a fight of its own (AiCombat) takes over the clearing too.
+		if ((p != null) && reading)
 		{
 			p.broadcastPacket(new org.l2jmobius.gameserver.network.serverpackets.MagicSkillCanceled(p.getObjectId()));
 		}
@@ -1960,6 +2200,11 @@ public class AiBot
 	/** While escaping: stand still; at the end - the scroll is used up and the bot is in town. */
 	private void escapeTick(Player p)
 	{
+		if (_clearing)
+		{
+			clearTick(p);
+			return;
+		}
 		final long until = _escapeUntil;
 		if (until <= 0)
 		{
@@ -1999,12 +2244,42 @@ public class AiBot
 		event("teleport", "/unstuck - перенёсся в ближайший город");
 	}
 
+	/** Core 04.12: one tick of clearing the monsters off the bot before the reading ({@link #startEscape}). */
+	private void clearTick(Player p)
+	{
+		if ((p == null) || p.isDead() || p.isTeleporting())
+		{
+			_clearing = false;
+			return;
+		}
+		final long now = System.currentTimeMillis();
+		final boolean runOut = (now - _clearSince) > CLEAR_RUN_MS;
+		final int left = _hunt.clearChasers(p, runOut);
+		if (left > 0)
+		{
+			return;
+		}
+		_clearing = false;
+		_hunt.setHunting(false);
+		final boolean scroll = _escapeScroll && hasEscapeScroll();
+		if (dbg())
+		{
+			dbg("TELEPORT", "nobody on it after " + ((now - _clearSince) / 1000) + " s - reads " + (scroll ? "a Scroll of Escape" : "/unstuck") + " now (" + _escapeWhy + ")");
+		}
+		beginReading(scroll, _escapeWhy + (scroll || !_escapeScroll ? "" : " - the scroll is gone, /unstuck"));
+	}
+
 	/** Instant teleport to the nearest town (the end of SoE / /unstuck, a revive in town). */
 	void teleportToTownNow(String why)
 	{
 		final Player player = _player;
 		if ((player != null) && !player.isDead())
 		{
+			if (_hunt.dungeonUntil() > 0)
+			{
+				AiSignsDungeon.endOuting(this, player, AiSignsDungeon.endOf(why), why); // Core 01.12b: out of the dungeon by SoE / unstuck (panic, a trip) - over now.
+			}
+			AiSignsDungeon.dropPrep(this, "escape to town: " + why); // Core 01.12b: the town of the roll is left.
 			final String from = pos(player);
 			player.teleToLocation(TeleportWhereType.TOWN);
 			finishTeleport(player);

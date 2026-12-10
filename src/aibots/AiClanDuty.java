@@ -77,9 +77,9 @@ final class AiClanDuty
 	static boolean give(AiBot bot, Duty duty)
 	{
 		final Player p = bot.getPlayer();
-		if ((p == null) || p.isDead() || p.isInOlympiadMode() || p.isOnEvent() || AiSiege.busy(bot) || AiRaid.busy(bot) || AiCraftLab.isLab(bot.getName()))
+		if ((p == null) || p.isDead() || p.isInOlympiadMode() || p.isOnEvent() || AiSiege.busy(bot) || AiRaid.busy(bot) || AiCraftLab.isLab(bot.getName()) || AiCompanion.serving(bot))
 		{
-			return false; // Core 26.11c (user quiz 26.11): a craft lab bot flies to no help call and no revenge - it fights back where it stands.
+			return false; // Core 26.11c (user quiz 26.11): a craft lab bot flies to no help call and no revenge - it fights back where it stands. Companion (09.12, owner quiz): on service she takes no clan duty.
 		}
 		final Duty old = of(bot);
 		if ((old != null) && (old.kind.ordinal() <= duty.kind.ordinal()) && (old.until > System.currentTimeMillis()))
@@ -134,6 +134,11 @@ final class AiClanDuty
 			end(bot, "цель мертва");
 			return false;
 		}
+		if (AiConflict.yields(bot, t))
+		{
+			end(bot, "уступил этой стороне - первым не трогает"); // Core 30.11 (user quiz 30.11): gave way to that side meanwhile.
+			return false;
+		}
 		final String siege = AiSiege.outsider(me, t);
 		if (siege != null)
 		{
@@ -156,6 +161,12 @@ final class AiClanDuty
 				}
 				bot.go(t.getX(), t.getY(), t.getZ(), ARRIVE, "ждёт " + t.getName() + " у города");
 				return true;
+			}
+			if (bot.getCombat().leftWhite(t))
+			{
+				// Core 03.12 (user quiz 03.12 "white"): he did not answer the first hit and has no flag - a kill would give karma.
+				end(bot, "цель не ответила на удар и без флага - дальше бить нельзя, будет карма");
+				return false;
 			}
 			if ((d.kind == Kind.PRESSURE) && !d.said && !d.demand.isEmpty())
 			{

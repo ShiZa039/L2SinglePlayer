@@ -8,6 +8,9 @@
  */
 package org.l2jmobius.gameserver.aibots;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -16,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.l2jmobius.gameserver.data.xml.ItemData;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
@@ -131,6 +135,339 @@ final class AiBag
 	static int freeSlots(Player p)
 	{
 		return p.getInventoryLimit() - p.getInventory().getNonQuestSize();
+	}
+
+	// ---------------------------------------------------------------- Core 01.12c: a free slot before every item the module gives
+
+	/**
+	 * Core 01.12c (bug report 01.12 #1, "the bots throw the loot on the ground"): the share of the bag's slots (%) from which the bag is
+	 * unloaded now - the town trip does not wait for the hourly pause (AiTrip), the outgrown gear does not wait for its Market lot in it.
+	 */
+	static final int UNLOAD_PCT = 80;
+
+	/**
+	 * The stacks the core counts against the bag's limit (PlayerInventory#getNonQuestSize - every stack of the bag, the worn ones too;
+	 * PlayerInventory#validateCapacity: stacks + new slots <= Player#getInventoryLimit).
+	 */
+	static int stacks(Player p)
+	{
+		return p.getInventory().getNonQuestSize();
+	}
+
+	/**
+	 * Core 03.12 (user quiz 03.12: "keep at least 20 free slots: short of them the bot does not spoil and does not pick up, it goes to unload
+	 * at once"): the free slots the bag always keeps - the core drops every new stack of a full bag on the ground (Player#addItem: the sweep,
+	 * a quest reward, a craft).
+	 */
+	static final int RESERVE = 20;
+
+	/** Core 03.12: fewer than {@value #RESERVE} free slots - no spoil, no pick-up (AiHunt, AiReflex), the unload now ({@link #mustUnload}). */
+	static boolean lowRoom(Player p)
+	{
+		return freeSlots(p) < RESERVE;
+	}
+
+	/** Core 01.12c: the bag holds {@value #UNLOAD_PCT} % of its slots or more. Core 03.12: or fewer than {@value #RESERVE} slots are free. */
+	static boolean mustUnload(int stacks, int limit)
+	{
+		return ((stacks * 100L) >= ((long) limit * UNLOAD_PCT)) || ((limit - stacks) < RESERVE);
+	}
+
+	// ---------------------------------------------------------------- Core 03.12: the dear items (never to a merchant)
+
+	/** The item ids the user marked dear (the map's tab «Дорогие», {@code data\aibots\keep_items.json}): never sold to a merchant. */
+	static final Path KEEP_FILE = Path.of("data", "aibots", "keep_items.json");
+	private static volatile Set<Integer> _keep = Set.of();
+	private static volatile long _keepMtime = -1;
+	private static volatile long _keepChecked;
+
+	/** The dear item ids (the file read again when it changed, at most every 10 s). */
+	static Set<Integer> keepIds()
+	{
+		final long now = System.currentTimeMillis();
+		if ((now - _keepChecked) > 10_000)
+		{
+			_keepChecked = now;
+			try
+			{
+				final long m = Files.exists(KEEP_FILE) ? Files.getLastModifiedTime(KEEP_FILE).toMillis() : 0;
+				if (m != _keepMtime)
+				{
+					_keepMtime = m;
+					_keep = m == 0 ? Set.of() : parseIds(Files.readString(KEEP_FILE, StandardCharsets.UTF_8));
+				}
+			}
+			catch (Exception e)
+			{
+				java.util.logging.Logger.getLogger(AiBag.class.getName()).warning("AiBag: cannot read " + KEEP_FILE + ": " + e.getMessage());
+			}
+		}
+		return _keep;
+	}
+
+	/** Core 03.12: the user marked the item dear - the Market, the warehouse, never a merchant. */
+	static boolean expensive(int itemId)
+	{
+		return keepIds().contains(itemId);
+	}
+
+	/** Pure: the item ids of a text - every number in it ("57, 1234;5678" -> 57, 1234, 5678), 1 and up. */
+	static Set<Integer> parseIds(String text)
+	{
+		final Set<Integer> out = new java.util.TreeSet<>();
+		final java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d{1,6}").matcher(text == null ? "" : text);
+		while (m.find())
+		{
+			final int id = Integer.parseInt(m.group());
+			if (id > 0)
+			{
+				out.add(id);
+			}
+		}
+		return out;
+	}
+
+	/** The map's tab: {@code {"ids":[...],"items":[{"id":N,"name":"..."}]}}. */
+	static String keepJson()
+	{
+		final StringBuilder sb = new StringBuilder("{\"ids\":[");
+		final StringBuilder items = new StringBuilder();
+		boolean first = true;
+		for (int id : new java.util.TreeSet<>(keepIds()))
+		{
+			final ItemTemplate t = ItemData.getInstance().getTemplate(id);
+			sb.append(first ? "" : ",").append(id);
+			items.append(first ? "" : ",").append("{\"id\":").append(id).append(",\"name\":").append(AiLlm.jsonString(t == null ? "? (нет такого предмета)" : t.getName())).append('}');
+			first = false;
+		}
+		return sb.append("],\"items\":[").append(items).append("]}").toString();
+	}
+
+	/** The map's tab saves the list ({@code {"ids":"57, 1234"}}): written at once, the bots take it within 10 s. */
+	static String saveKeep(Object body)
+	{
+		final Object ids = body instanceof Map<?, ?> m ? m.get("ids") : null;
+		final Set<Integer> set = parseIds(ids == null ? "" : String.valueOf(ids));
+		try
+		{
+			Files.createDirectories(KEEP_FILE.getParent());
+			final StringBuilder sb = new StringBuilder("{\"ids\": [");
+			boolean first = true;
+			for (int id : set)
+			{
+				sb.append(first ? "" : ", ").append(id);
+				first = false;
+			}
+			Files.writeString(KEEP_FILE, sb.append("]}\n").toString(), StandardCharsets.UTF_8);
+		}
+		catch (Exception e)
+		{
+			return "{\"error\":" + AiLlm.jsonString("cannot write " + KEEP_FILE + ": " + e.getMessage()) + "}";
+		}
+		_keep = Set.copyOf(set);
+		_keepMtime = -1;
+		_keepChecked = 0;
+		return keepJson();
+	}
+
+	/**
+	 * Core 03.12 (user quiz 03.12: "the resources with no room in the warehouse and not needed for its craft - to the merchant, but not the
+	 * parts and recipes of B / A / S"): a STORE item that goes to the merchant once the warehouse has no slot for it - not a dear one
+	 * ({@link #expensive}), not one of the bot's goals ({@code wish}); a part / recipe only below B and not top (AiBrain.cheapGood, Core 16.11),
+	 * a resource (material, ore, crystal, gem) when not top.
+	 */
+	static boolean npcWhenFull(int itemId, Set<Integer> wish)
+	{
+		if (expensive(itemId) || wish.contains(itemId))
+		{
+			return false;
+		}
+		final AiData.Good good = AiData.getGood(itemId);
+		if (good == null)
+		{
+			return false;
+		}
+		return ("part".equals(good.cls()) || "recipe".equals(good.cls())) ? AiBrain.cheapGood(itemId) : !good.top();
+	}
+
+	/**
+	 * Core 01.12c: the bag's unload goes now (no hourly pause of own trips) - {@link #mustUnload}, unless the last trip could not bring the
+	 * bag below it (only kept items) and its retry time ({@code retryUntil}, AiTrip FULL_RETRY_MS after that trip) is not over yet.
+	 */
+	static boolean unloadNow(int stacks, int limit, long now, long retryUntil)
+	{
+		return mustUnload(stacks, limit) && (now >= retryUntil);
+	}
+
+	/**
+	 * Core 01.12c: the new slots an item takes in the bag - a stackable one already there none (the core adds to its stack and never drops
+	 * it, Player#addItem: lastChange MODIFIED), a new stack one, a not stackable item one a piece.
+	 */
+	static int newSlots(boolean stackable, boolean inBag, int count)
+	{
+		if (stackable)
+		{
+			return inBag ? 0 : 1;
+		}
+		return Math.max(1, count);
+	}
+
+	/**
+	 * Core 01.12c: the item fits without the core dropping it - Player#addItem drops a new stack / a not stackable item when the bag has more
+	 * stacks than its limit after the add (PlayerInventory#validateCapacity(0, ...)). {@code freed} - the stacks the same operation takes out of
+	 * the bag first (the item crystallized, the coupon exchanged, the crop sold).
+	 */
+	static boolean roomFor(int newSlots, int stacks, int limit, int freed)
+	{
+		return (newSlots == 0) || (((stacks - freed) + newSlots) <= limit);
+	}
+
+	/** The new slots {@code count} of the item take in this bag now. */
+	static int newSlots(Player p, int itemId, int count)
+	{
+		final ItemTemplate t = ItemData.getInstance().getTemplate(itemId);
+		final boolean stackable = (t != null) && t.isStackable();
+		return newSlots(stackable, stackable && (p.getInventory().getItemByItemId(itemId) != null), count);
+	}
+
+	/** The new slots a list of items (item id -> count) takes in this bag now. */
+	static int newSlots(Player p, Map<Integer, Integer> items)
+	{
+		int n = 0;
+		for (Map.Entry<Integer, Integer> e : items.entrySet())
+		{
+			n += newSlots(p, e.getKey(), e.getValue());
+		}
+		return n;
+	}
+
+	/** Core 01.12c: one more of the item fits the bag now. */
+	static boolean roomFor(Player p, int itemId)
+	{
+		return roomFor(p, itemId, 1, 0, null);
+	}
+
+	/**
+	 * Core 01.12c: {@code count} of the item fit the bag now ({@code freed} stacks taken out by the same operation first). No room and
+	 * {@code what} given - the debug line of the postponed item.
+	 */
+	static boolean roomFor(Player p, int itemId, int count, int freed, String what)
+	{
+		final int stacks = stacks(p);
+		final int limit = p.getInventoryLimit();
+		if (roomFor(newSlots(p, itemId, count), stacks, limit, freed))
+		{
+			return true;
+		}
+		if ((what != null) && AiDebugLog.on(p.getName()))
+		{
+			final ItemTemplate t = ItemData.getInstance().getTemplate(itemId);
+			AiDebugLog.log(p.getName(), "WH", "BAG no slot for " + (t == null ? "item " + itemId : t.getName()) + " (" + what + ") - postponed, bag " + stacks + "/" + limit);
+		}
+		return false;
+	}
+
+	/**
+	 * Core 01.12c: an item out of the warehouse (ItemContainer#transferItem never drops, it fills the bag over its limit - every later new
+	 * stack is dropped then). What is spent at once on this trip (the craft's materials, the adena) needs a real slot only; anything else is
+	 * not taken when the bag would hold {@value #UNLOAD_PCT} % of its slots after it.
+	 */
+	static boolean roomToTake(int newSlots, int stacks, int limit, boolean spendNow)
+	{
+		if (newSlots == 0)
+		{
+			return true;
+		}
+		return roomFor(newSlots, stacks, limit, 0) && (spendNow || !mustUnload(stacks + newSlots, limit));
+	}
+
+	/** Core 01.12c: {@link #roomToTake} for this bag; no room - the debug line of the postponed withdrawal. */
+	static boolean roomToTake(Player p, int itemId, int count, boolean spendNow)
+	{
+		final int stacks = stacks(p);
+		final int limit = p.getInventoryLimit();
+		if (roomToTake(newSlots(p, itemId, count), stacks, limit, spendNow))
+		{
+			return true;
+		}
+		if (AiDebugLog.on(p.getName()))
+		{
+			final ItemTemplate t = ItemData.getInstance().getTemplate(itemId);
+			AiDebugLog.log(p.getName(), "WH", "BAG no slot for " + (t == null ? "item " + itemId : t.getName()) + " (warehouse withdrawal" + (spendNow ? ", spent at once" : ", kept under " + UNLOAD_PCT + "%") + ") - postponed, bag " + stacks + "/" + limit);
+		}
+		return false;
+	}
+
+	/** Core 01.12c: all the items (item id -> count) fit the bag together; no room - one debug line of the postponed items. */
+	static boolean roomForAll(Player p, Map<Integer, Integer> items, String what)
+	{
+		final int stacks = stacks(p);
+		final int limit = p.getInventoryLimit();
+		final int need = newSlots(p, items);
+		if (roomFor(need, stacks, limit, 0))
+		{
+			return true;
+		}
+		if (AiDebugLog.on(p.getName()))
+		{
+			final List<String> names = new ArrayList<>();
+			for (int id : items.keySet())
+			{
+				final ItemTemplate t = ItemData.getInstance().getTemplate(id);
+				names.add(t == null ? "item " + id : t.getName());
+			}
+			AiDebugLog.log(p.getName(), "WH", "BAG no slot for " + String.join(", ", names) + " (" + what + ", " + need + " new slots) - postponed, bag " + stacks + "/" + limit);
+		}
+		return false;
+	}
+
+	/**
+	 * Core 01.12c: outgrown gear waits in the bag for its Market lot (AiBazaarBot.holdForMarket) only while the bag has room
+	 * ({@link #ROOM_HOLD} free slots, or its lot is up) and is not to be unloaded ({@link #mustUnload}) - then it goes to the merchant.
+	 */
+	static boolean mayHold(boolean roomy, boolean listed, boolean unloading)
+	{
+		return !unloading && (roomy || listed);
+	}
+
+	/**
+	 * Core 01.12c (the user's quiz 01.12, bug #1: "junk to the merchant, resources and the good ones to the warehouse; the warehouse full -
+	 * the cheap ones to the merchant, the good ones to the Market; what nobody takes stays"): where an item of the bag goes when the bag is
+	 * unloaded (AiSocial.sortBag, the town trip's SHOP and WAREHOUSE_IN steps):
+	 * <ul>
+	 * <li>SELL - the merchant; one it will not buy - the warehouse while it has a slot for it, else it stays (Core 08.11);</li>
+	 * <li>STORE - a cheap part / recipe (AiBrain.cheapGood) the merchant once the warehouse is (nearly) full (Core 16.11); the rest the
+	 * warehouse while it has a slot for it, else it stays;</li>
+	 * <li>TRADE - the warehouse while it has a slot, else it stays in the bag for the Market (AiBazaarBot lists the bag's TRADE gear);</li>
+	 * <li>KEEP - stays.</li>
+	 * </ul>
+	 * @param sellable a merchant buys it (not a quest item, sellable)
+	 * @param depositable the warehouse takes it
+	 * @param whRoom the warehouse has a slot for it (it adds to a stack there, or a free slot is left after this pass's other items)
+	 * @param whFull the warehouse is nearly full (AiSocial WH_FREE_SLOTS) - for a new stack of it
+	 * @param cheap AiBrain.cheapGood
+	 */
+	static AiBrain.Use unloadTo(AiBrain.Use use, boolean sellable, boolean depositable, boolean whRoom, boolean whFull, boolean cheap)
+	{
+		switch (use)
+		{
+			case SELL:
+			{
+				return sellable ? AiBrain.Use.SELL : (depositable && whRoom) ? AiBrain.Use.STORE : AiBrain.Use.KEEP;
+			}
+			case STORE:
+			{
+				if (cheap && whFull && sellable)
+				{
+					return AiBrain.Use.SELL;
+				}
+				return depositable && whRoom ? AiBrain.Use.STORE : AiBrain.Use.KEEP;
+			}
+			default:
+			{
+				return use;
+			}
+		}
 	}
 
 	static boolean isLifeStone(int itemId)

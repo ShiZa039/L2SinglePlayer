@@ -42,6 +42,8 @@ final class AiClanRecruit
 	static final String REVENGE = "revenge:";
 	private static final String OFFERED = "offered:";
 	private static final String LEFT = "left:";
+	/** Core 30.11: when the clan sent its last revenge squad (ms since the epoch). */
+	private static final String SQUAD_AT = "squadAt";
 	private static final long RECRUIT_GAP_MS = 50 * 60_000L;
 	private static final long PRESS_GAP_MS = 40 * 60_000L;
 	private static final long TRIAL_MS = 10 * 60_000L;
@@ -367,9 +369,9 @@ final class AiClanRecruit
 		double bestScore = 0;
 		for (Player t : AiClanCore.players())
 		{
-			if ((t.getClanId() == clan.getId()) || (t.getLevel() < 30) || t.isDead() || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())) || (clan.isAtWarWith(t.getClanId())) || ((System.currentTimeMillis() - s.num(OFFERED + t.getName(), 0)) < 6 * 3_600_000L) || AiCraftLab.isLab(t.getName()))
+			if ((t.getClanId() == clan.getId()) || (t.getLevel() < 30) || t.isDead() || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())) || (clan.isAtWarWith(t.getClanId())) || ((System.currentTimeMillis() - s.num(OFFERED + t.getName(), 0)) < 6 * 3_600_000L) || AiCraftLab.isLab(t.getName()) || AiCompanion.serving(t.getName()))
 			{
-				continue;
+				continue; // Companion (09.12, owner quiz): on service she is not recruited.
 			}
 			if (t.isClanLeader())
 			{
@@ -471,7 +473,7 @@ final class AiClanRecruit
 			}
 			final long score = AiBrain.score(g, profile, t.getLevel());
 			final int slot = AiBrain.worstSlot(g.slot(), worn);
-			if ((score > 0) && (slot >= 0) && (score > (worn[slot] * 1.1)))
+			if ((score > 0) && (slot >= 0) && (score > (worn[slot] * 1.1)) && AiBrain.slotOpen(profile, g))
 			{
 				return new String[]
 				{
@@ -568,9 +570,9 @@ final class AiClanRecruit
 		final int avg = (int) mine.stream().mapToInt(b -> b.getPlayer().getLevel()).average().orElse(40);
 		for (Player t : AiClanCore.players())
 		{
-			if ((t.getClanId() == clan.getId()) || t.isClanLeader() || (t.getLevel() > (avg + 3)) || (t.getLevel() < (avg - 10)) || ((t.getClanId() > 0) && (clan.isAtWarWith(t.getClanId()) || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())))) || PRESS.containsKey(key(t.getName())) || AiCraftLab.isLab(t.getName()))
+			if ((t.getClanId() == clan.getId()) || t.isClanLeader() || (t.getLevel() > (avg + 3)) || (t.getLevel() < (avg - 10)) || ((t.getClanId() > 0) && (clan.isAtWarWith(t.getClanId()) || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())))) || PRESS.containsKey(key(t.getName())) || AiCraftLab.isLab(t.getName()) || AiCompanion.serving(t.getName()))
 			{
-				continue;
+				continue; // Companion (09.12, owner quiz): on service she is not pressed into a clan.
 			}
 			boolean kin = false;
 			for (AiBot b : mine)
@@ -755,11 +757,22 @@ final class AiClanRecruit
 		}
 		if (killer.getClanId() > 0)
 		{
-			AiClanWar.grievance(s, killer.getClanId(), clan.isAtWarWith(killer.getClanId()) ? 0 : 6, killer.getName() + " убил " + victim.getName());
+			// Core 30.11 (user quiz 30.11): a death in a fight over a hunting place weighs half - three of them are not a war yet.
+			AiClanWar.grievance(s, killer.getClanId(), clan.isAtWarWith(killer.getClanId()) ? 0 : AiRival.enemies(vp, killer) ? 3 : 6, killer.getName() + " убил " + victim.getName());
 		}
 		if (clan.isAtWarWith(killer.getClanId()) || AiSiege.busy(victim))
 		{
 			return; // A war death - the war's own count; a siege - the siege.
+		}
+		if (AiRival.enemies(vp, killer))
+		{
+			return; // Core 04.12 (user quiz 04.12): a fight over a place - the fallen calls its free clanmates itself (AiFeud).
+		}
+		// Core 30.11 (user quiz 30.11): a clan mostly below Lv 70 / A-grade sends a revenge squad at most once an hour.
+		final long squadNow = System.currentTimeMillis();
+		if (AiConflict.weakClan(clan) && ((squadNow - s.num(SQUAD_AT, 0)) < AiConflict.SQUAD_GAP_MS))
+		{
+			return;
 		}
 		double chance = 0.35 + ((s.style == AiClan.Style.WAR) || (s.style == AiClan.Style.CRUEL) ? 0.2 : 0) + (s.isOfficer(victim.getName()) ? 0.2 : 0);
 		if (PRESS.containsKey(key(victim.getName())))
@@ -773,7 +786,7 @@ final class AiClanRecruit
 		final List<AiBot> squad = new ArrayList<>();
 		for (AiBot b : AiClan.bots(clan))
 		{
-			if ((b != victim) && (squad.size() < 4) && !AiClanDuty.busy(b) && (b.getPlayer().getLevel() >= (killer.getLevel() - 5)) && (((b.getPersona().traits().aggression() + b.getPersona().traits().bravery()) / 2) + (AiClan.isKin(b.getPersona(), victim.getName()) ? 0.3 : 0) >= 0.5))
+			if ((b != victim) && (squad.size() < 4) && !AiClanDuty.busy(b) && !AiConflict.yields(b, killer) && (b.getPlayer().getLevel() >= (killer.getLevel() - 5)) && (((b.getPersona().traits().aggression() + b.getPersona().traits().bravery()) / 2) + (AiClan.isKin(b.getPersona(), victim.getName()) ? 0.3 : 0) >= 0.5))
 			{
 				squad.add(b);
 			}
@@ -781,7 +794,7 @@ final class AiClanRecruit
 		// User 18.11: sometimes clanless friends of the victim join the squad.
 		for (AiBot b : AiBotManager.getInstance().getBots())
 		{
-			if ((squad.size() < 5) && (b.getPlayer() != null) && (b.getPlayer().getClan() == null) && (b.getPersona().affinity(victim.getName()) >= 40) && (b.getPlayer().getLevel() >= (killer.getLevel() - 5)) && !AiClanDuty.busy(b))
+			if ((squad.size() < 5) && (b.getPlayer() != null) && (b.getPlayer().getClan() == null) && (b.getPersona().affinity(victim.getName()) >= 40) && (b.getPlayer().getLevel() >= (killer.getLevel() - 5)) && !AiClanDuty.busy(b) && !AiCompanion.serving(b)) // Companion (09.12, owner quiz): on service she joins no revenge squad.
 			{
 				squad.add(b);
 			}
@@ -801,6 +814,7 @@ final class AiClanRecruit
 		}
 		if (sent > 0)
 		{
+			s.set(SQUAD_AT, squadNow);
 			s.log("отряд мести (" + sent + ") идёт за " + killer.getName() + " — он убил " + victim.getName());
 			AiClanTalk.event(s, clan, squad.get(0), killer.getName() + " убил твоего соклана " + victim.getName() + ". Ты собираешь отряд мести (" + sent + " человек) — скажи это клану, по характеру.", killer.getName() + " убил " + victim.getName() + ". Идём мстить, кто со мной — за мной.");
 		}
