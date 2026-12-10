@@ -7,7 +7,10 @@
 #  - checks .claude\litany-install.json before any action in every mode (install, -Propose, -Undo): format 1, every target
 #    a path inside .claude, docs\litany or tools\litany and listed once, the kinds (generated - only the module map), the
 #    payload paths, the copies only in .claude\litany-base\ and backup\litany\ - a damaged file changes nothing;
-#  - needs Python 3.10+ (the hooks run "python"; the Microsoft Store alias does not count); git is optional: it merges
+#  - needs Python 3.10+ (the hooks run "python"; the Microsoft Store alias does not count); none (an install only, after every
+#    refusal that does not need Python: payload, state, plan, links; before the check that every file opens for writing) and
+#    setup\26_python.ps1 next to it - runs step 26 (Python 3.15.3 for this user), takes PATH of a new window into this process
+#    only (never written) and checks again; then the log says to reopen VS Code; git is optional: it merges
 #    edited files (git merge-file, no repository needed) and writes the block into .git\info\exclude (a repository needed);
 #    files of the three folders tracked by git are a WARNING in the log (git ls-files; the exclude does not hide them);
 #  - a file that was there before and was not put by this step is not touched without -Force; with -Force it goes to
@@ -345,18 +348,67 @@ function Read-LitManifest {
   Log "Payload: $($listed.Count) files match setup\litany\MANIFEST.json (built $($data.built), layer $($data.source_commit))"
   return $data
 }
+# The command python checked without a throw: Exe and Version when it is Python 3.10+; else Reason (short, for the log line of
+# step 26) and Refusal (the refusal text of a run without step 26). The Microsoft Store alias does not count.
+function Get-LitPythonCheck {
+  param()
+  $pyCheck = @{ Exe = $null; Version = $null; Reason = $null; Refusal = $null }
+  $found = Get-Command $PythonExe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $found) {
+    $pyCheck.Reason = "command '$PythonExe' not found"
+    $pyCheck.Refusal = "Python 3.10+ not found (command '$PythonExe'): install it from python.org with 'Add python.exe to PATH', open a new window (setup\litany\README.md, installation, point 3)"
+    return $pyCheck
+  }
+  $exe = $found.Source
+  if ($exe -match '\\WindowsApps\\') {
+    $pyCheck.Reason = "'$exe' is the Microsoft Store alias, not Python"
+    $pyCheck.Refusal = "'$exe' is the Microsoft Store alias, not Python: turn off the app execution aliases python.exe and python3.exe, install Python 3.10+ from python.org (setup\litany\README.md, installation, point 3)"
+    return $pyCheck
+  }
+  $run = $null
+  try { $run = Invoke-LitProcess $exe @('-c', 'import sys; print("%d.%d" % sys.version_info[:2])') $Root } catch { $pyCheck.Reason = "Python '$exe' does not start: $($_.Exception.Message)" }
+  if (-not $run) { $pyCheck.Refusal = $pyCheck.Reason; return $pyCheck }
+  $version = $Utf8.GetString($run.Out).Trim()
+  if (($run.Code -ne 0) -or ($version -notmatch '^(\d+)\.(\d+)$')) {
+    $pyCheck.Reason = "Python '$exe' does not start (exit code $($run.Code))"
+    $pyCheck.Refusal = "Python '$exe' does not start (exit code $($run.Code)): $($run.Err.Trim())"
+    return $pyCheck
+  }
+  if (([int]$Matches[1] -lt 3) -or (([int]$Matches[1] -eq 3) -and ([int]$Matches[2] -lt 10))) {
+    $pyCheck.Reason = "Python $version at '$exe' is too old"
+    $pyCheck.Refusal = "Python $version at '$exe' is too old: the hooks need Python 3.10+ (setup\litany\README.md, installation, point 3)"
+    return $pyCheck
+  }
+  $pyCheck.Exe = $exe
+  $pyCheck.Version = $version
+  return $pyCheck
+}
+# Sets $script:PyPath. Python not fit and setup\26_python.ps1 next to this step: runs step 26 (it installs Python 3.15.3 for this
+# user with PrependPath=1), takes PATH of a new window into this process only (machine + user, read - never written) and checks again.
+# Called as a statement, never assigned: then the stdout of step 26 is not captured and this step does not wait for a child the
+# installer leaves behind (as step 12, no pipe).
 function Find-LitPython {
   param()
-  $found = Get-Command $PythonExe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $found) { throw "Python 3.10+ not found (command '$PythonExe'): install it from python.org with 'Add python.exe to PATH', open a new window (setup\litany\README.md, installation, point 3)" }
-  $exe = $found.Source
-  if ($exe -match '\\WindowsApps\\') { throw "'$exe' is the Microsoft Store alias, not Python: turn off the app execution aliases python.exe and python3.exe, install Python 3.10+ from python.org (setup\litany\README.md, installation, point 3)" }
-  try { $run = Invoke-LitProcess $exe @('-c', 'import sys; print("%d.%d" % sys.version_info[:2])') $Root } catch { throw "Python '$exe' does not start: $($_.Exception.Message)" }
-  $version = $Utf8.GetString($run.Out).Trim()
-  if (($run.Code -ne 0) -or ($version -notmatch '^(\d+)\.(\d+)$')) { throw "Python '$exe' does not start (exit code $($run.Code)): $($run.Err.Trim())" }
-  if (([int]$Matches[1] -lt 3) -or (([int]$Matches[1] -eq 3) -and ([int]$Matches[2] -lt 10))) { throw "Python $version at '$exe' is too old: the hooks need Python 3.10+ (setup\litany\README.md, installation, point 3)" }
-  Log "Python $version - $exe"
-  return $exe
+  $pyCheck = Get-LitPythonCheck
+  $pyByStep26 = $false
+  if (-not $pyCheck.Exe) {
+    $pyStep26 = Join-Path $PSScriptRoot '26_python.ps1'
+    if (-not (Test-Path -LiteralPath $pyStep26 -PathType Leaf)) { throw $pyCheck.Refusal }
+    Log "Python 3.10+ not found ($($pyCheck.Reason)) - running step 26 (setup\26_python.ps1, its log setup\logs\26_python.log)"
+    $pyKeepPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $pyStep26
+    $pyCode26 = $LASTEXITCODE
+    $ErrorActionPreference = $pyKeepPref
+    if ($pyCode26 -ne 0) { throw "$($pyCheck.Reason); step 26 did not install Python 3.10+ - see setup\logs\26_python.log, or install Python 3.10+ from python.org yourself (setup\litany\README.md, installation, point 3) and run this step again" }
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+    $pyCheck = Get-LitPythonCheck
+    if (-not $pyCheck.Exe) { throw "step 26 finished, but the command python of a new window is still not Python 3.10+ ($($pyCheck.Reason)) - see setup\logs\26_python.log" }
+    $pyByStep26 = $true
+  }
+  Log "Python $($pyCheck.Version) - $($pyCheck.Exe)"
+  if ($pyByStep26) { Log 'Python 3.10+ is found in PATH of a new window after step 26: close every VS Code window and open VS Code again - the hooks start python with the PATH VS Code got at its start' }
+  $script:PyPath = $pyCheck.Exe
 }
 function Find-LitGit {
   param()
@@ -506,7 +558,6 @@ function Invoke-LitInstall {
   $script:GitPath = Find-LitGit
   Test-LitSourceTree
   $manifest = Read-LitManifest
-  $script:PyPath = Find-LitPython
   $repo = Get-LitGitInfo
   $state = Read-LitState
   $prevByTarget = @{}
@@ -593,6 +644,8 @@ function Invoke-LitInstall {
   $installWays = @($rows | Where-Object { $_.Action -in @('install', 'replace', 'force', 'merged', 'delete') } | ForEach-Object { $_.Target })
   $installWays += @($rows | Where-Object { ($_.Action -in @('install', 'replace', 'keep', 'merged', 'force', 'delete')) -and $_.Path } | ForEach-Object { Get-LitRelative (Get-LitBasePath $_.Path) })
   Assert-LitNoLink ($installWays + @($MapTarget, '.claude/litany-install.json', '.claude/litany-base/-')) 'nothing installed'
+  # Python (and step 26 when there is none) after every refusal that does not need it, before the check that every file opens for writing.
+  Find-LitPython
   $writeRows = @($rows | Where-Object { $_.Action -in @('install', 'replace', 'force', 'merged', 'delete') })
   $toWrite = @($writeRows | ForEach-Object { Get-LitDisk $_.Target }) + @($writeRows | Where-Object { $_.Path } | ForEach-Object { Get-LitBasePath $_.Path }) + @((Get-LitDisk $MapTarget), $InstallFile)
   if ($repo.Exclude) { $toWrite += $repo.Exclude }

@@ -32,6 +32,8 @@ L2_Bot_Build/
 ├── docs/
 │   ├── ARCHITECTURE.md           этот файл (меняется редко)
 │   ├── STATUS.md                 прогресс, задачи, проверенные API, решения (меняется каждую сессию)
+│   ├── layer_guide.html / .pdf   гайд установки слоя правил для Claude Code в VS Code (10.12, ADR-0042): по шагам, схемы, неполадки;
+│   │                             короткая памятка — setup\litany\README.md; печать — как companion_guide (msedge --print-to-pdf, 18zzh)
 │   └── market_mockup.html        Core 15.11f: кликабельный макет нового Рынка (Alt+B); в игре сделан по нему в Core 15.11g
 ├── setup/                        скрипты установки NN_*.bat/.ps1 (запускает пользователь) + logs/
 │   ├── 00_version.ps1            номер VERSION (подключается точкой; 04.12, ADR-0025): разбор первой строки, сравнение четвёркой целых,
@@ -65,7 +67,9 @@ L2_Bot_Build/
 │   ├── 24_litany.ps1 / .bat / _undo.bat   слой правил для Claude Code в VS Code (05.12, ADR-0029): ставит из litany\ папки .claude\, docs\litany\,
 │   │                             tools\litany\ (вне git — блок в .git\info\exclude, в git worktree не пишется), подставляет корень проекта, правленое
 │   │                             сливает (git merge-file), гоняет самотест охранника и чеки слоя; -Propose — правки автора в litany\proposals\;
-│   │                             что поставлено — .claude\litany-install.json, по нему откат
+│   │                             что поставлено — .claude\litany-install.json, по нему откат; 10.12 (ADR-0042): нет Python 3.10+ (нет,
+│   │                             заглушка Store, старый, не запускается) — сам запускает шаг 26 перед первой записью (после отказов, которым Python
+│   │                             не нужен), PATH процесса — как у нового окна (не пишет)
 │   ├── 26_python.ps1 / .bat / _undo.bat   Python 3.15.3 с python.org для этого пользователя Windows (10.12, ADR-0040): нужен шагу 12, годится шагу 24;
 │   │                             закреплённые версия, размер и SHA-256; установщик — backup\python\, тихо, PrependPath=1, без py launcher;
 │   │                             запись «ставил шаг 26» — logs\26_python_state.json до запуска установщика;

@@ -20,7 +20,9 @@
 #  25 links on the way of a removed file, the folders an undo leaves, links in .claude\litany-base (3, 4)
 #  26 -Propose: templates are no secrets, a modified file with a token (5, 6, 8)   27 a closed stdin of child processes (7)
 #  28 layer files tracked by git: a WARNING (10)   29 a link on the way of what an install writes: .claude\litany-base, .claude
-#  (the review of the invariants, finding 4). A fix is proven by a "mutant": a step copy with that fix taken back
+#  (the review of the invariants, finding 4)   11 (step 26 a-g): a stand-in setup\26_python.ps1 in the case (the real step 26
+#  downloads Python from python.org - never run here): it fails; it puts a python; it puts none; the Store alias; -Undo and -Propose
+#  do not run it; nor a spoiled payload or the source tree; no environment variable or registry write in the step. A fix is proven by a "mutant": a step copy with that fix taken back
 #  (Set-Mutant) - the check that passes on the step must fail on it ("proof").
 #  Case 1 takes the payload with CRLF (as git hands it out), the others as it is in this tree.
 # -Generator <clone_build.py of the layer owner>: case 7 also runs "python <Generator> proposals --out <case>"; without it those
@@ -753,6 +755,114 @@ $run = Invoke-Step $caseG @('-PythonExe', $storeExe)
 Check "11: the Store alias - exit 1, SETUP 24 FAILED: ... Microsoft Store alias (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED:*Microsoft Store alias*'))
 Test-NothingWritten $caseG $before '11' @('setup/logs/')
 
+"== 11 (step 26). No Python and setup\26_python.ps1 next to the step: it runs step 26 (a stand-in) and checks again"
+$realPython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+# A stand-in of step 26 in a case: appends a line to setup\logs\26_stub_ran.txt of the case (the proof it ran), puts the python
+# stand-in $MakePython when given (a .cmd that runs the real python with the arguments), exits with $ExitCode.
+function Set-Step26Stub {
+  param([string]$CaseDir, [int]$ExitCode, [string]$MakePython)
+  $stubText = "Add-Content -LiteralPath (Join-Path `$PSScriptRoot 'logs\26_stub_ran.txt') -Value 'ran'`n"
+  if ($MakePython) {
+    $quotedPy = $MakePython.Replace("'", "''")
+    $stubText += "[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName('$quotedPy'))`n"
+    $stubText += "[IO.File]::WriteAllText('$quotedPy', ('@`"$($realPython.Replace("'", "''"))`" %*' + [char]13 + [char]10))`n"
+  }
+  $stubText += "exit $ExitCode`n"
+  Set-TextCrlf (Join-Path $CaseDir 'setup\26_python.ps1') $stubText
+}
+function Get-Step26Runs {
+  param([string]$CaseDir)
+  $markerFile = Join-Path $CaseDir 'setup\logs\26_stub_ran.txt'
+  if (-not [IO.File]::Exists($markerFile)) { return 0 }
+  return @((Get-TextLf $markerFile).Split("`n") | Where-Object { $_ -eq 'ran' }).Count
+}
+function Clear-Step26Runs { param([string]$CaseDir) [IO.File]::Delete((Join-Path $CaseDir 'setup\logs\26_stub_ran.txt')) }
+$nopePython = Join-Path $TempRoot 'nope\python.exe'
+$caseY = New-Case 'case11_step26' $false
+Set-Step26Stub $caseY 1 ''
+$before = Get-Snapshot $caseY @('setup/logs/')
+$watch26 = [Diagnostics.Stopwatch]::StartNew()
+$run = Invoke-Step $caseY @('-PythonExe', $nopePython)
+Check "11 (step 26 a): no Python, step 26 exits 1 - exit 1, SETUP 24 FAILED: ...; step 26 did not install ..., step 26 ran once (code $($run.Code), runs $(Get-Step26Runs $caseY), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 24 FAILED: command '*' not found; step 26 did not install Python 3.10+ - see setup\logs\26_python.log, or install Python 3.10+ from python.org yourself*") -and ((Get-Step26Runs $caseY) -eq 1))
+Check '11 (step 26 a): the log says Python 3.10+ not found (<reason>) - running step 26 (setup\26_python.ps1, its log setup\logs\26_python.log)' ($run.Log -match "(?m)^Python 3\.10\+ not found \(command '.*' not found\) - running step 26 \(setup\\26_python\.ps1, its log setup\\logs\\26_python\.log\)$")
+Test-NothingWritten $caseY $before '11 (step 26 a)' @('setup/logs/')
+Clear-Step26Runs $caseY
+Set-Step26Stub $caseY 0 ''
+$before = Get-Snapshot $caseY @('setup/logs/')
+$run = Invoke-Step $caseY @('-PythonExe', $nopePython)
+Check "11 (step 26 c): step 26 exits 0 but puts no python - exit 1, SETUP 24 FAILED: step 26 finished, but ... (code $($run.Code), runs $(Get-Step26Runs $caseY), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 24 FAILED: step 26 finished, but the command python of a new window is still not Python 3.10+ (command '*' not found) - see setup\logs\26_python.log") -and ((Get-Step26Runs $caseY) -eq 1))
+Test-NothingWritten $caseY $before '11 (step 26 c)' @('setup/logs/')
+Clear-Step26Runs $caseY
+Set-Step26Stub $caseY 1 ''
+$before = Get-Snapshot $caseY @('setup/logs/')
+$run = Invoke-Step $caseY @('-PythonExe', $storeExe)
+Check "11 (step 26 d): the Store alias - step 26 ran, exit 1, the end names the alias and step 26 (code $($run.Code), runs $(Get-Step26Runs $caseY), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED:*Microsoft Store alias*; step 26 did not install*') -and ((Get-Step26Runs $caseY) -eq 1))
+Test-NothingWritten $caseY $before '11 (step 26 d)' @('setup/logs/')
+Clear-Step26Runs $caseY
+# (f) a spoiled MANIFEST.json, then the layer owner's source tree: the refusal comes first, step 26 never runs.
+$manifestY = Join-Path $caseY 'setup\litany\MANIFEST.json'
+$manifestBytesY = [IO.File]::ReadAllBytes($manifestY)
+[IO.File]::WriteAllBytes($manifestY, $Utf8.GetBytes('{'))
+$run = Invoke-Step $caseY @('-PythonExe', $nopePython)
+Check "11 (step 26 f): a spoiled MANIFEST.json, no Python - FAILED: payload ..., step 26 did not run (code $($run.Code), runs $(Get-Step26Runs $caseY), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: payload setup\litany does not match MANIFEST*') -and ((Get-Step26Runs $caseY) -eq 0))
+[IO.File]::WriteAllBytes($manifestY, $manifestBytesY)
+$ownerGenY = Get-Disk $caseY 'tools/litany/clone_build.py'
+Set-TextCrlf $ownerGenY "print('generator')`n"
+$run = Invoke-Step $caseY @('-PythonExe', $nopePython)
+Check "11 (step 26 f): the layer owner's source tree, no Python - FAILED: ... source tree, step 26 did not run (code $($run.Code), runs $(Get-Step26Runs $caseY), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 24 FAILED: this is the layer owner's source tree*") -and ((Get-Step26Runs $caseY) -eq 0))
+[IO.File]::Delete($ownerGenY)
+# (b) step 26 puts a python where -PythonExe points (a full path: Get-Command does not depend on PATH) and exits 0.
+$caseZ = New-Case 'case11_step26_ok' $false
+$py26 = Join-Path $TempRoot 'py26\python.cmd'
+Set-Step26Stub $caseZ 0 $py26
+$run = Invoke-Step $caseZ @('-PythonExe', $py26)
+Test-Installed $run '11 (step 26 b): no Python, step 26 puts one'
+Check "11 (step 26 b): step 26 ran once, the log has 'running step 26', 'Python X.Y - <the new python>' and 'close every VS Code window' (runs $(Get-Step26Runs $caseZ))" (((Get-Step26Runs $caseZ) -eq 1) -and ($run.Log -match '(?m)^Python 3\.10\+ not found \(.*\) - running step 26 ') -and ($run.Log -match ('(?m)^Python \d+\.\d+ - ' + [regex]::Escape($py26) + '$')) -and ($run.Log -match '(?m)^Python 3\.10\+ is found in PATH of a new window after step 26: close every VS Code window and open VS Code again - the hooks start python with the PATH VS Code got at its start$'))
+$stateZ = Read-Install $caseZ
+Check '11 (step 26 b): litany-install.json written, the layer installed (.claude\rules\litany.md there)' ($stateZ -and [IO.File]::Exists((Get-Disk $caseZ $litanyTarget)))
+# (e) -Propose and -Undo need no Python: step 26 never runs (the stand-in would exit 1).
+Clear-Step26Runs $caseZ
+Set-Step26Stub $caseZ 1 ''
+$run = Invoke-Step $caseZ @('-Propose', '-PythonExe', $nopePython)
+Check "11 (step 26 e): -Propose without Python - exit 0, FINISHED, step 26 did not run (code $($run.Code), runs $(Get-Step26Runs $caseZ), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 24 FINISHED*') -and ((Get-Step26Runs $caseZ) -eq 0))
+$run = Invoke-Step $caseZ @('-Undo', '-PythonExe', $nopePython)
+Check "11 (step 26 e): -Undo without Python - exit 0, UNDO FINISHED, step 26 did not run (code $($run.Code), runs $(Get-Step26Runs $caseZ), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 24 UNDO FINISHED*') -and ((Get-Step26Runs $caseZ) -eq 0))
+# (g) the step never writes an environment variable or the registry (it only reads PATH of the machine and the user).
+$stepTextY = [IO.File]::ReadAllText($StepFile)
+$writesY = @('SetEnvironmentVariable', 'Set-ItemProperty', 'New-ItemProperty', 'Remove-ItemProperty', 'reg add', 'reg.exe add', 'Registry]::', 'OpenSubKey', 'CreateSubKey', 'HKCU:', 'HKLM:', 'setx') | Where-Object { $stepTextY.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }
+Check "11 (step 26 g): 24_litany.ps1 has no SetEnvironmentVariable, Set-ItemProperty, New-ItemProperty, reg add, setx, registry key$(if ($writesY) { ': ' + ($writesY -join ', ') })" (@($writesY).Count -eq 0)
+Check '11 (step 26 g): 24_litany.ps1 reads PATH of the machine and the user into $env:Path of its process' ($stepTextY.Contains("`$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')"))
+# (h-j) the review of the invariants, finding 3: Python is looked for (and step 26 run) after every refusal that does not need it -
+# a damaged install file, a file that needs a decision, links - and before the check that every file opens for writing.
+$caseS26h = New-Case 'case11_step26_state' $false
+Set-Step26Stub $caseS26h 0 (Join-Path $TempRoot 'py26h\python.cmd')
+Set-TextCrlf (Join-Path $caseS26h '.claude\litany-install.json') "{`"format`": 2, `"files`": [], `"backups`": []}`n"
+$before = Get-Snapshot $caseS26h @('setup/logs/')
+$run = Invoke-Step $caseS26h @('-PythonExe', (Join-Path $TempRoot 'py26h\python.cmd'))
+Check "11 (step 26 h): a damaged litany-install.json, no Python - FAILED: ... is damaged, step 26 did not run (code $($run.Code), runs $(Get-Step26Runs $caseS26h), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: .claude\litany-install.json is damaged*') -and ((Get-Step26Runs $caseS26h) -eq 0) -and ($run.Log -notmatch 'running step 26'))
+Test-NothingWritten $caseS26h $before '11 (step 26 h)' @('setup/logs/')
+$caseS26i = New-Case 'case11_step26_foreign' $false
+Set-Step26Stub $caseS26i 0 (Join-Path $TempRoot 'py26i\python.cmd')
+Set-TextCrlf (Get-Disk $caseS26i $litanyTarget) "MY OWN RULES I`n"
+$before = Get-Snapshot $caseS26i @('setup/logs/')
+$run = Invoke-Step $caseS26i @('-PythonExe', (Join-Path $TempRoot 'py26i\python.cmd'))
+Check "11 (step 26 i): a file not put by the step on a layer place, no -Force, no Python - FAILED: nothing installed - ... need a decision, step 26 did not run (code $($run.Code), runs $(Get-Step26Runs $caseS26i), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: nothing installed - 1 file(s) need a decision*') -and $run.End.Contains('.claude/rules/litany.md (blocked)') -and ((Get-Step26Runs $caseS26i) -eq 0))
+Test-NothingWritten $caseS26i $before '11 (step 26 i)' @('setup/logs/')
+$caseS26j = New-Case 'case11_step26_locked' $false
+$run = Invoke-Step $caseS26j @()
+Test-Installed $run '11 (step 26 j) (install with the python of this PC)'
+$py26j = Join-Path $TempRoot 'py26j\python.cmd'
+Set-Step26Stub $caseS26j 0 $py26j
+$before = Get-Snapshot $caseS26j @('setup/logs/')
+$held = Lock-File (Get-Disk $caseS26j 'tools/litany/team_check.py')
+try { $run = Invoke-Step $caseS26j @('-PythonExe', $py26j) } finally { $held.Dispose() }
+Check "11 (step 26 j): no Python, step 26 puts one, a target held - step 26 ran, then FAILED: nothing installed - 1 file(s) cannot be written (code $($run.Code), runs $(Get-Step26Runs $caseS26j), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: nothing installed - 1 file(s) cannot be written*') -and $run.End.Contains('tools/litany/team_check.py') -and ((Get-Step26Runs $caseS26j) -eq 1) -and ($run.Log -match ('(?m)^Python \d+\.\d+ - ' + [regex]::Escape($py26j) + '$')))
+Test-NothingWritten $caseS26j $before '11 (step 26 j)' @('setup/logs/')
+Set-Mutant $caseS26h 'Python before the install file and the plan' @('  $manifest = Read-LitManifest', '  $manifest = Read-LitManifest; Find-LitPython', '  Find-LitPython', '  # Find-LitPython moved up')
+$run = Invoke-Step $caseS26h @('-PythonExe', (Join-Path $TempRoot 'py26h\python.cmd'))
+Check "11 (step 26 h, proof): with Python looked for right after the payload check step 26 runs before the damaged install file is refused (runs $(Get-Step26Runs $caseS26h))" ((Get-Step26Runs $caseS26h) -ge 1)
+"   step 26 cases: $([int]$watch26.Elapsed.TotalSeconds) s"
+
 "== 12. No .git; no git + an edit + a new build"
 $caseH = New-Case 'case12_nogit' $false
 $run = Invoke-Step $caseH @()
@@ -1133,13 +1243,14 @@ if ($caseP -match '^[A-Za-z]:\\Users\\') {
 } else { Skip '26 (review 6, proof): a scan before the root is put back drops litany.md' 'the -TempRoot is not under X:\Users' }
 
 "== 27. Child processes get a closed stdin (review 7)"
+# Python is looked for after every refusal that does not need it (review of the invariants, finding 3): a clean case reaches it;
+# the stand-in answers 3.9 after reading stdin - the step stops on 'too old' (no step 26 in the case).
 $caseT = New-Case 'case27_stdin' $false
-Set-TextCrlf (Join-Path $caseT '.claude\litany-install.json') "{`"format`": 2, `"files`": [], `"backups`": []}`n"
 $realPython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $stdinPython = Join-Path $TempRoot 'stdin_python\python.cmd'
-Set-TextCrlf $stdinPython ("@`"$realPython`" -c `"import sys; sys.stdin.read(); print('3.12')`"`n")
+Set-TextCrlf $stdinPython ("@`"$realPython`" -c `"import sys; sys.stdin.read(); print('3.9')`"`n")
 $run = Invoke-StepOpenStdin $caseT @('-PythonExe', $stdinPython) 40
-Check "27 (review 7): a python that reads stdin, the stdin of the run open - the step does not wait, it stops on the damaged state (hung $($run.Hung), code $($run.Code), end '$($run.End)')" ((-not $run.Hung) -and ($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: .claude\litany-install.json is damaged*'))
+Check "27 (review 7): a python that reads stdin, the stdin of the run open - the step does not wait, it stops on Python 3.9 too old (hung $($run.Hung), code $($run.Code), end '$($run.End)')" ((-not $run.Hung) -and ($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: Python 3.9 at * is too old*'))
 Set-Mutant $caseT 'stdin of child processes' @('  $info.RedirectStandardInput = $true', '  # stdin not redirected', '  $proc.StandardInput.Close()', '  # stdin not closed')
 $run = Invoke-StepOpenStdin $caseT @('-PythonExe', $stdinPython) 15
 Check "27 (review 7, proof): without the closed stdin the run waits for input (hung $($run.Hung), then code $($run.Code))" $run.Hung

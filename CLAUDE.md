@@ -312,7 +312,8 @@
   `client\system\interface.xdat`, 1000 × 760, проверка смещений, откат `13_board_window_undo`; ARCHITECTURE 18p). Вылет в Forgotten Temple (`Fire.dll` требует отсутствующий
   `nosleep.dll`) лечит `setup\22_client_fire_dll` (убирает этот импорт, бэкап `client\backups\fire_dll`, откат `_undo`, `-Check` — только проверить; ADR-0007).
 - У Claude нет терминала на компьютере пользователя: собирать и запускать сервер может только пользователь.
-  Исключение — Claude Code в VS Code (05.12, ADR-0029): слой правил ставит `setup\24_litany` из `setup\litany\` (памятка — `setup\litany\README.md`,
+  Исключение — Claude Code в VS Code (05.12, ADR-0029): слой правил ставит `setup\24_litany` из `setup\litany\` (памятка — `setup\litany\README.md`, гайд — `docs\layer_guide.pdf`;
+  нет Python 3.10+ — шаг 24 сам зовёт шаг 26, 10.12, ADR-0042;
   откат `24_litany_undo`); на такой машине терминал есть, пункты этого раздела про облако и стейджинг к ней не относятся (`.claude\rules\litany.md`).
 - Сборка в облаке: распаковать исходники ядра из git-паков (см. ниже), `javac --release 21 --enable-preview` против `java/` + `dist/libs/*.jar` (без `*-sources.jar` — иначе javac компилирует их и падает на HikariCP)
   (GameServer.jar собран JDK 27 — class 71, javac 21 его не читает). Логику без игры проверять харнессами (KB на реальных `kb\*.json`, имитация llama-server на :8080).
