@@ -4,7 +4,8 @@ Reads the hook JSON from stdin as UTF-8 bytes (never as locale text) and answers
   deny - secret files, direct edits of the Mobius tree, owner-only scripts;
   ask  - dangerous or outward-facing shell commands (one "yes" = one call);
   (no output) - everything else.
-Fail-closed on unreadable input; the self-test is .claude/hooks/test_guard.py.
+Fail-closed on unreadable input and on a check that crashes (quiz 10.12); a guard that cannot start at all (no Python, a broken
+path) is blocked by "onFailure": "block" in .claude/settings.json (Claude Code v2.1.295+). The self-test is .claude/hooks/test_guard.py.
 """
 import json
 import re
@@ -90,12 +91,15 @@ def main() -> None:
             raise ValueError("tool_input is not an object")
     except Exception as error:  # fail-closed: an unreadable event is not an allowed one
         answer("deny", f"guard.py could not read the hook input ({type(error).__name__}); run .claude/hooks/test_guard.py.")
-    if tool in ("Read", "Edit", "Write", "NotebookEdit"):
-        check_path_tool(tool, tool_input)
-    elif tool in ("Grep", "Glob"):
-        check_search_tool(tool, tool_input)
-    elif tool in ("Bash", "PowerShell"):
-        check_command(tool_input)
+    try:  # fail-closed: a check that crashed is not an allowed call (any exit but 2 lets the call through)
+        if tool in ("Read", "Edit", "Write", "NotebookEdit"):
+            check_path_tool(tool, tool_input)
+        elif tool in ("Grep", "Glob"):
+            check_search_tool(tool, tool_input)
+        elif tool in ("Bash", "PowerShell"):
+            check_command(tool_input)
+    except Exception as error:
+        answer("deny", f"guard.py failed inside its check ({type(error).__name__}); run .claude/hooks/test_guard.py.")
 
 
 if __name__ == "__main__":

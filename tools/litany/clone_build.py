@@ -27,6 +27,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = "tools/litany/clone_build.py"
 PLACEHOLDER = "{{PROJECT_ROOT}}"
+# Step 24 reads every file of the build as UTF-8 text, turns its line ends into CRLF and fills the placeholder with a raw
+# path (D:\Work\Proj): only these kinds survive it, and only .md may hold the placeholder (JSON and Python strings break).
+PAYLOAD_SUFFIXES = (".md", ".py", ".json")
+PLACEHOLDER_SUFFIX = ".md"
+UTF8_BOM = b"\xef\xbb\xbf"
 # The owner's project root in any letter case, as D:\X, D:/X or D:\\X (inside JSON).
 ROOT_RE = re.compile(r"D:(?:\\\\|\\|/)L2Offline", re.I)
 MANIFEST = "MANIFEST.json"
@@ -127,15 +132,27 @@ def lf_hash(data: bytes) -> str:
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
-def lf_text(path: Path) -> str:
-    return path.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+def lf_text(path: Path, name: str | None = None) -> str:
+    """The text with LF ends; raises BuildError naming the file when it is not strict UTF-8 (a BOM is allowed) or holds NUL."""
+    data = path.read_bytes()
+    label = name or path.as_posix()
+    skip = len(UTF8_BOM) if data.startswith(UTF8_BOM) else 0
+    try:
+        text = data[skip:].decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise BuildError(f"{label}: not UTF-8 at byte {error.start + skip} ({error.reason});"
+                         " step 24 reads every file of the build as UTF-8 text")
+    if "\0" in text:
+        raise BuildError(f"{label}: contains NUL at byte {data.index(bytes(1))};"
+                         " a binary file can not go into the build")
+    return text.replace("\r\n", "\n")
 
 
 def read_text(rel: str) -> str:
     path = ROOT / rel
     if not path.is_file():
         raise BuildError(f"source missing: {rel}")
-    return lf_text(path)
+    return lf_text(path, rel)
 
 
 def read_json(path: Path) -> dict:
@@ -271,6 +288,13 @@ def check_payload(items: list[Entry]) -> list[str]:
     problems = []
     rules = privacy_rules()
     for entry in items:
+        suffix = Path(entry.payload).suffix
+        if suffix not in PAYLOAD_SUFFIXES:
+            problems.append(f"{entry.payload}: extension {suffix or '(none)'} is not one of {', '.join(PAYLOAD_SUFFIXES)};"
+                            " step 24 reads every file of the build as UTF-8 text with CRLF")
+        if PLACEHOLDER in entry.text and suffix != PLACEHOLDER_SUFFIX:
+            problems.append(f"{entry.payload}: placeholder {PLACEHOLDER} in a non-{PLACEHOLDER_SUFFIX} file - use"
+                            " ${CLAUDE_PROJECT_DIR} in settings and hooks; step 24 fills a raw path")
         for token in sorted(set(TEMPLATE_TOKEN.findall(entry.text)) - {PLACEHOLDER}):
             problems.append(f"{entry.payload}: template token {token} left")
         if entry.payload not in ROOT_ALLOWED and ROOT_RE.search(entry.text):

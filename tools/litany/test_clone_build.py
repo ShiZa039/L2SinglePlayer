@@ -60,15 +60,20 @@ def hook(root: Path) -> tuple[int, str]:
 
 
 # The generator runs on a copy of the layer (LAYER), so its record .claude/litany-clone.json never lands in the real
-# project; git is stubbed there (the copy is no repository): commit abc1234, sources clean.
+# project; git is stubbed there (the copy is no repository): commit abc1234, sources clean. CLONE_TEST_EXTRA (JSON list of
+# [source, payload, target, transform]) appends entries to the file table: a file kind the real table does not have yet.
 WRAPPER = (
-    "import sys\n"
+    "import json, os, sys\n"
     "from pathlib import Path\n"
     "layer = Path(sys.argv[1])\n"
     "sys.path.insert(0, str(layer / 'tools' / 'litany'))\n"
     "import clone_build as cb\n"
     "cb.ROOT = layer\n"
     "cb.git = lambda *args: 'abc1234' if args[0] == 'rev-parse' else ''\n"
+    "extra = json.loads(os.environ.get('CLONE_TEST_EXTRA', '[]'))\n"
+    "if extra:\n"
+    "    table = cb.entries\n"
+    "    cb.entries = lambda: [*table(), *(cb.Entry(*item) for item in extra)]\n"
     "sys.argv = ['clone_build.py', *sys.argv[2:]]\n"
     "cb.main()\n"
 )
@@ -88,8 +93,12 @@ def copy_layer(target: Path) -> Path:
     return target
 
 
-def gen(*args: str) -> tuple[int, str]:
-    done = subprocess.run([sys.executable, "-c", WRAPPER, str(LAYER), *args], capture_output=True, timeout=600, env=env())
+def gen(*args: str, layer: Path | None = None, extra: list[list] | None = None) -> tuple[int, str]:
+    run_env = env()
+    run_env.pop("CLONE_TEST_EXTRA", None)
+    if extra:
+        run_env["CLONE_TEST_EXTRA"] = json.dumps(extra)
+    done = subprocess.run([sys.executable, "-c", WRAPPER, str(layer or LAYER), *args], capture_output=True, timeout=600, env=run_env)
     return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
 
 
@@ -302,6 +311,121 @@ def make_proposal(payload: Path) -> None:
     })
 
 
+def refuse_case(name: str, tmp: Path, wants: tuple[str, ...], extra: list[list] | None = None, into: Path | None = None) -> None:
+    """A build that step 24 would spoil silently: code 1, every want in the output, no traceback, nothing written.
+
+    into None = a fresh folder (no setup/ may appear); otherwise an existing build that must stay byte for byte.
+    """
+    record_path = LAYER / ".claude/litany-clone.json"
+    record = record_path.read_bytes() if record_path.is_file() else None
+    if into is None:
+        into = Path(tempfile.mkdtemp(prefix="refused_", dir=tmp))
+        before = None
+    else:
+        before = snapshot(into)
+    code, output = gen("build", "--out", str(into), extra=extra)
+    unchanged = not (into / "setup").exists() if before is None else snapshot(into) == before
+    record_kept = (record_path.read_bytes() if record_path.is_file() else None) == record
+    missing = [want for want in wants if want not in output]
+    expect(name, code == 1 and not missing and "Traceback" not in output and unchanged and record_kept,
+           f"exit {code}, missing {missing}, nothing written {unchanged}, record kept {record_kept}: {output.strip()[-400:]}")
+
+
+def swap(path: Path, data: bytes) -> bytes:
+    """Writes data to path; returns the old bytes for restore."""
+    original = path.read_bytes()
+    write(path, data)
+    return original
+
+
+def step24_cases(tmp: Path, out: Path) -> None:
+    """Step 24 reads each file as UTF-8, writes CRLF and fills {{PROJECT_ROOT}} with a raw path: the build refuses what it would spoil."""
+    settings = LAYER / ".claude/settings.json"
+    original = settings.read_bytes()
+    if b"${CLAUDE_PROJECT_DIR}" not in original:
+        raise AssertionError(f"no ${{CLAUDE_PROJECT_DIR}} in {settings}")
+    write(settings, original.replace(b"${CLAUDE_PROJECT_DIR}", b"{{PROJECT_ROOT}}"))
+    refuse_case("refuse: {{PROJECT_ROOT}} in settings.json - placeholder in a non-.md file, file named", tmp,
+                ("claude/settings.json: placeholder {{PROJECT_ROOT}} in a non-.md file", "${CLAUDE_PROJECT_DIR}", "raw path"))
+    write(settings, original)
+
+    hook_file = LAYER / ".claude/hooks/session_start.py"
+    original = swap(hook_file, hook_file.read_bytes() + b'PROJECT = r"{{PROJECT_ROOT}}"\n')
+    refuse_case("refuse: {{PROJECT_ROOT}} in a Python hook - file named", tmp,
+                ("claude/hooks/session_start.py: placeholder {{PROJECT_ROOT}} in a non-.md file",))
+    write(hook_file, original)
+
+    # The root transform turns a root literal into the placeholder: in a .json entry that is the same breakage.
+    write(LAYER / "tools/litany/clone_src/extra.json", '{"kb": "D:\\\\L2Offline\\\\kb"}\n')
+    refuse_case("refuse: root transform puts the placeholder into a .json entry - file named", tmp,
+                ("claude/extra.json: placeholder {{PROJECT_ROOT}} in a non-.md file",),
+                extra=[["tools/litany/clone_src/extra.json", "claude/extra.json", ".claude/extra.json", "root"]])
+    (LAYER / "tools/litany/clone_src/extra.json").unlink()
+
+    write(LAYER / "tools/litany/clone_src/run.sh", "echo hi\n")
+    refuse_case("refuse: a .sh file in the build - extension named", tmp, ("tools/run.sh: extension .sh is not one of .md, .py, .json",),
+                extra=[["tools/litany/clone_src/run.sh", "tools/run.sh", "tools/litany/run.sh", "asis"]])
+    refuse_case("refuse: a file without extension in the build - extension (none)", tmp,
+                ("tools/run: extension (none) is not one of",),
+                extra=[["tools/litany/clone_src/run.sh", "tools/run", "tools/litany/run", "asis"]])
+    (LAYER / "tools/litany/clone_src/run.sh").unlink()
+
+    write(LAYER / "tools/litany/clone_src/NOTES.txt", "notes\n")
+    refuse_case("refuse: a doc without target (like README.md) with extension .txt - named", tmp,
+                ("NOTES.txt: extension .txt is not one of",),
+                extra=[["tools/litany/clone_src/NOTES.txt", "NOTES.txt", None, "asis"]])
+    (LAYER / "tools/litany/clone_src/NOTES.txt").unlink()
+
+    agent = sorted((LAYER / ".claude/agents").glob("*.md"))[0]
+    rel = f".claude/agents/{agent.name}"
+    original = swap(agent, agent.read_bytes() + "\nстрока в cp1251\n".encode("cp1251"))
+    refuse_case("refuse: a source in cp1251 - BuildError naming the file, no traceback, the old build untouched", tmp,
+                (f"build FAILED: {rel}: not UTF-8 at byte", "step 24 reads every file of the build as UTF-8 text"), into=out)
+    write(agent, original)
+
+    module_map = LAYER / "tools/litany/module_map.py"
+    original = swap(module_map, module_map.read_bytes() + b"# \xed\xa0\x80 surrogate\n")
+    refuse_case("refuse: an encoded surrogate (not strict UTF-8) in a .py source - file named", tmp,
+                ("tools/litany/module_map.py: not UTF-8 at byte",))
+    write(module_map, original)
+
+    team = LAYER / "docs/litany/TEAM.md"
+    original = swap(team, team.read_bytes() + b"binary\x00tail\n")
+    refuse_case("refuse: NUL in a source - BuildError naming the file", tmp,
+                (f"docs/litany/TEAM.md: contains NUL at byte {len(original) + 6}", "binary file"))
+    write(team, original)
+
+    registry = LAYER / "docs/litany/README.md"
+    original = swap(registry, b"\x00" + registry.read_bytes())
+    refuse_case("refuse: NUL in the layer registry read for the index - file named", tmp, ("docs/litany/README.md: contains NUL at byte 0",))
+    write(registry, original)
+
+    plain = (out / "setup/litany/docs/TEAM.md").read_bytes()  # the same source built without a BOM
+    original = swap(team, b"\xef\xbb\xbf" + team.read_bytes())
+    bom_out = Path(tempfile.mkdtemp(prefix="bom_", dir=tmp))
+    code, output = gen("build", "--out", str(bom_out))
+    built = bom_out / "setup/litany/docs/TEAM.md"
+    data = built.read_bytes() if built.is_file() else b""
+    expect("build: a source with a UTF-8 BOM is accepted, the build file has no BOM", code == 0 and data == plain
+           and not data.startswith(b"\xef\xbb\xbf"), f"exit {code}: {output.strip()[-300:]}")
+    write(team, original)
+
+
+def clean_build_case(tmp: Path) -> None:
+    """The real tree as it is (an unedited copy): the build passes the step-24 checks, flags fit the extensions."""
+    layer = copy_layer(tmp / "layer_clean")
+    out = tmp / "gen_clean"
+    out.mkdir(parents=True, exist_ok=True)
+    code, output = gen("build", "--out", str(out), layer=layer)
+    manifest_path = out / "setup/litany/MANIFEST.json"
+    files = json.loads(manifest_path.read_bytes()).get("files", []) if code == 0 and manifest_path.is_file() else []
+    suffixes = sorted({Path(item["path"]).suffix for item in files})
+    flagged = sorted(item["path"] for item in files if item["placeholder"] and not item["path"].endswith(".md"))
+    expect(f"build: the real tree (unedited copy) builds - {len(files)} files, extensions {suffixes}", code == 0 and files
+           and set(suffixes) <= {".md", ".py", ".json"} and not flagged and "build OK" in output,
+           f"exit {code}, placeholder outside .md {flagged}: {output.strip()[-400:]}")
+
+
 def generator_cases(tmp: Path) -> None:
     out = tmp / "gen"
     out.mkdir(parents=True, exist_ok=True)
@@ -355,6 +479,8 @@ def generator_cases(tmp: Path) -> None:
            and "docs/prestart-litany.md: the owner's project root" in output and not (bad_out / "setup").exists(),
            f"exit {code}: {output.strip()[-300:]}")
     write(prestart, original)
+
+    step24_cases(tmp, out)
 
     code, output = gen("proposals", "--out", str(out))
     expect("proposals: none - code 0, 'no proposals'", code == 0 and "no proposals" in output, f"exit {code}: {output.strip()}")
@@ -412,10 +538,11 @@ def main() -> None:
     clone_cases(tmp)
     source_cases(tmp)
     generator_cases(tmp)
+    clean_build_case(tmp)
     failed = [result for result in RESULTS if not result[1]]
     for name, ok, detail in RESULTS:
         say(f"  {'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f" - {detail}"))
-    say(f"clone self-test: {len(RESULTS)} checked, failed {len(failed)}")
+    say(f"clone self-test: {len(RESULTS)} checked, failed {len(failed)}" + (" - ALL OK" if not failed and RESULTS else ""))
     if not failed and RESULTS:
         shutil.rmtree(tmp, ignore_errors=True)
     else:
