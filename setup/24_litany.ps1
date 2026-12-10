@@ -1,26 +1,43 @@
 # Step 24: the litany layer - the rules for Claude Code in VS Code (hooks, roles, checks), copied from setup\litany into
 # .claude\, docs\litany\ and tools\litany\ of this project (ADR-0029; what the author gets - setup\litany\README.md).
 # The payload setup\litany\ is built by the layer owner's script (it is not in this repo); never edit it by hand.
-#  - checks setup\litany\MANIFEST.json and every payload file: SHA-256 of the file bytes with every CRLF turned into LF;
+#  - checks setup\litany\MANIFEST.json and every payload file: SHA-256 of the file bytes with every CRLF turned into LF; a
+#    payload file is .md, .py or .json, strict UTF-8 without NUL bytes, and only a .md file may carry the placeholder (the
+#    raw root D:\X breaks JSON and Python strings);
+#  - checks .claude\litany-install.json before any action in every mode (install, -Propose, -Undo): format 1, every target
+#    a path inside .claude, docs\litany or tools\litany and listed once, the kinds (generated - only the module map), the
+#    payload paths, the copies only in .claude\litany-base\ and backup\litany\ - a damaged file changes nothing;
 #  - needs Python 3.10+ (the hooks run "python"; the Microsoft Store alias does not count); git is optional: it merges
 #    edited files (git merge-file, no repository needed) and writes the block into .git\info\exclude (a repository needed);
+#    files of the three folders tracked by git are a WARNING in the log (git ls-files; the exclude does not hide them);
 #  - a file that was there before and was not put by this step is not touched without -Force; with -Force it goes to
-#    backup\litany\<time>\ and the undo returns it;
+#    backup\litany\<time>\ and the undo returns it; for an own .claude\settings.json the refusal and the -Force log say to
+#    move the own settings to .claude\settings.local.json (Claude Code merges both files, this step never touches it);
 #  - a file edited since the last install is merged with the new version (base - the copy of the last install in
 #    .claude\litany-base\); a conflict installs nothing and leaves the marked file in backup\litany\merge_<time>\;
 #    -Force puts the new version over it and keeps the edited one in backup\litany\<time>\;
 #  - before the first write every file it writes must open for writing (else nothing is written), and
 #    .claude\litany-install.json is written with the planned hashes - an undo works after a break in the middle;
+#  - no file is written, removed or moved through a junction or a symbolic link: such a folder between the project root and
+#    the file refuses the run before its first change (install: every file it writes or deletes - the targets, their copies in
+#    .claude\litany-base, the module map, .claude\litany-install.json, and .claude, .claude\litany-base themselves; -Undo: every
+#    file it removes, moves or returns); a link deeper in .claude\litany-base, off the way of these files, is allowed;
 #  - writes the files with this project root instead of {{PROJECT_ROOT}}, builds the module map, adds the three folders to
 #    .git\info\exclude (not in a linked worktree: that file is shared by all worktrees), writes .claude\litany-install.json
 #    again (the hook of session start and the undo read it), then runs the guard self-test and the layer checks;
 #  - an installed file deleted by the author stays deleted while the build does not change it; changed - a conflict;
 #  - -Propose: the edited, new and deleted rule files to setup\litany\proposals\ for the layer owner (files\, PROPOSAL.json,
-#    changes.diff), the project root put back as {{PROJECT_ROOT}}; secrets, local folders, big and binary files are skipped
-#    (named in the log); an older proposal is moved to backup\litany\proposals_<time>\;
-#  - -Undo: removes the unedited files, moves the edited ones (and an author's file on the place of a file from before) to
-#    backup\litany\undo_<time>\, returns the files from before the install, removes the exclude block if this step wrote
-#    it; setup\litany\ is not touched.
+#    changes.diff without external diff programs and textconv), the project root put back as {{PROJECT_ROOT}}; skipped and
+#    named in the log: secret names, secrets in the text after the root is put back (a user profile path, an e-mail, token
+#    forms, a private key, a key / token / password assignment, a non-empty "env" of a .json - the line, never the value),
+#    local folders, big and binary files, new files other than .md / .py / .json; an older proposal is moved to
+#    backup\litany\proposals_<time>\;
+#  - -Undo: removes the unedited files (unchecked only the module map), moves the edited ones (and an author's file on the
+#    place of a file from before) to backup\litany\undo_<time>\, returns the files from before the install, removes the
+#    exclude block if this step wrote it, then only the folders its removed and moved files left empty, up to .claude,
+#    docs\litany, tools\litany; a junction or a symbolic link is never entered, an empty one is not removed (inside
+#    .claude\litany-base it goes as a link); setup\litany\ is not touched.
+# Child processes (python, git) get a closed stdin: nothing waits for input.
 # -PythonExe and -GitExe are for the harness (tools\setup_test\LitanyStepTest.ps1): another python / git, or a missing one.
 # Log: setup\logs\24_litany.log.
 param([switch]$Undo, [switch]$Force, [switch]$Propose, [string]$PythonExe = 'python', [string]$GitExe = 'git')
@@ -47,6 +64,10 @@ $ProposeSkip = @('.claude/litany-install.json', '.claude/litany-base/**', '.clau
 $ProposeSecret = @('Database.ini', 'hexid.txt', 'agent.ini', '.env', '.env.*', '*.cnf', '*.key', '*.pem')
 $ProposeLocal = @('.claude/worktrees/', '.claude/projects/')
 $ProposeMaxBytes = 262144
+# The only file types of a build: step 24 reads each as UTF-8 text and writes it with CRLF.
+$PayloadExtensions = @('.md', '.py', '.json')
+$SettingsTarget = '.claude/settings.json'
+$SettingsAdvice = 'move your own settings to .claude\settings.local.json - Claude Code merges the hooks and the permission lists of both files, step 24 does not touch that file'
 $PayloadHint = 'take the branch again (git status, git switch) - setup\litany is rebuilt only by the layer owner'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $Utf8Strict = New-Object System.Text.UTF8Encoding($false, $true)
@@ -151,11 +172,65 @@ function Get-LitTmp {
   if (-not $script:TmpRoot) { $script:TmpRoot = New-LitFreeDir $BackupRoot ".tmp_$Stamp" }
   return $script:TmpRoot
 }
-function Remove-LitEmptyDirs {
+# A folder that is a junction or a symbolic link (FileAttributes.ReparsePoint).
+function Test-LitLink {
+  param([string]$Folder)
+  return ([IO.Directory]::Exists($Folder) -and (([IO.File]::GetAttributes($Folder) -band [IO.FileAttributes]::ReparsePoint) -ne 0))
+}
+# The first folder between the project root and the file of a relative path that is a link; $null when there is none.
+function Get-LitLinkFolder {
+  param([string]$RelPath)
+  $parts = $RelPath.Split('/')
+  $probe = $RootText
+  for ($i = 0; $i -lt ($parts.Count - 1); $i++) {
+    $probe = Join-Path $probe $parts[$i]
+    if (-not [IO.Directory]::Exists($probe)) { return $null }
+    if (Test-LitLink $probe) { return (Get-LitRelative $probe) }
+  }
+  return $null
+}
+# Before the first change: no file of the list is written, removed or moved through a link (it would hit the files the link points to).
+function Assert-LitNoLink {
+  param([string[]]$RelPaths, [string]$What)
+  foreach ($rel in @($RelPaths | Where-Object { $_ } | Sort-Object -Unique)) {
+    $link = Get-LitLinkFolder $rel
+    if ($link) { throw "$What - the folder $link on the way to $rel is a junction or a symbolic link; step 24 never writes, removes or moves a file through a link (make it a plain folder and run again)" }
+  }
+}
+# A folder with everything in it; a link inside is removed as a link, never entered.
+function Remove-LitTree {
   param([string]$Folder)
   if (-not [IO.Directory]::Exists($Folder)) { return }
+  if (-not (Test-LitLink $Folder)) {
+    foreach ($file in @([IO.Directory]::GetFiles($Folder))) { [IO.File]::Delete($file) }
+    foreach ($sub in @([IO.Directory]::GetDirectories($Folder))) { Remove-LitTree $sub }
+  }
+  [IO.Directory]::Delete($Folder)
+}
+function Remove-LitEmptyDirs {
+  param([string]$Folder)
+  if ((-not [IO.Directory]::Exists($Folder)) -or (Test-LitLink $Folder)) { return }
   foreach ($sub in @([IO.Directory]::GetDirectories($Folder))) { Remove-LitEmptyDirs $sub }
   if (@([IO.Directory]::GetFileSystemEntries($Folder)).Count -eq 0) { [IO.Directory]::Delete($Folder) }
+}
+# The folders the removed or moved files (relative paths) left empty: from the folder of each up to its layer root (.claude,
+# docs\litany, tools\litany) inclusive, never above; a link is neither removed nor entered.
+function Remove-LitCleared {
+  param([string[]]$RelPaths)
+  foreach ($rel in @($RelPaths | Where-Object { $_ } | Sort-Object -Unique)) {
+    $layer = @($LayerRoots | Where-Object { $rel.StartsWith("$_/", [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1
+    if (-not $layer) { continue }
+    $stop = Get-LitDisk $layer
+    $upDir = Split-Path -Parent (Get-LitDisk $rel)
+    while ($true) {
+      if ([IO.Directory]::Exists($upDir)) {
+        if ((Test-LitLink $upDir) -or (@([IO.Directory]::GetFileSystemEntries($upDir)).Count -gt 0)) { break }
+        [IO.Directory]::Delete($upDir)
+      }
+      if ($upDir -ieq $stop) { break }
+      $upDir = Split-Path -Parent $upDir
+    }
+  }
 }
 # The temporary folder of a run, then backup\litany and backup when this run left them empty.
 function Remove-LitTemp {
@@ -166,7 +241,7 @@ function Remove-LitTemp {
   if ([IO.Directory]::Exists($backupTop) -and (@([IO.Directory]::GetFileSystemEntries($backupTop)).Count -eq 0)) { [IO.Directory]::Delete($backupTop) }
 }
 
-# --- processes: python, git (arguments quoted by the rules of CommandLineToArgvW; stdout as bytes) ---
+# --- processes: python, git (arguments quoted by the rules of CommandLineToArgvW; stdin closed; stdout as bytes) ---
 function ConvertTo-LitArg {
   param([string]$Value)
   if ($Value -and ($Value -notmatch '[\s"]')) { return $Value }
@@ -185,6 +260,7 @@ function Invoke-LitProcess {
   $info.FileName = $FilePath
   $info.Arguments = (@($ArgList | ForEach-Object { ConvertTo-LitArg $_ }) -join ' ')
   $info.UseShellExecute = $false
+  $info.RedirectStandardInput = $true
   $info.RedirectStandardOutput = $true
   $info.RedirectStandardError = $true
   $info.StandardErrorEncoding = $Utf8
@@ -192,6 +268,7 @@ function Invoke-LitProcess {
   $info.WorkingDirectory = $WorkDir
   $info.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
   $proc = [Diagnostics.Process]::Start($info)
+  $proc.StandardInput.Close()
   $errTask = $proc.StandardError.ReadToEndAsync()
   $buffer = New-Object System.IO.MemoryStream
   $proc.StandardOutput.BaseStream.CopyTo($buffer)
@@ -215,6 +292,16 @@ function Test-LitSourceTree {
   if ($repo.Worktree -and [IO.File]::Exists((Join-Path $repo.MainTree 'tools\litany\clone_build.py'))) {
     throw "this is a worktree of the layer owner's source tree ($($repo.MainTree) has tools\litany\clone_build.py) - step 24 does not run here, not even with -Force"
   }
+}
+# Why a payload file cannot be installed as text, or $null: the extension, a NUL byte, not strict UTF-8, the placeholder outside .md.
+function Get-LitPayloadFileProblem {
+  param([string]$RelPath, [byte[]]$Bytes, [bool]$Fill)
+  $ext = [IO.Path]::GetExtension($RelPath).ToLowerInvariant()
+  if ($PayloadExtensions -notcontains $ext) { return "extension '$ext' - a build carries only $($PayloadExtensions -join ', ') (written as UTF-8 text with CRLF)" }
+  if ([Array]::IndexOf($Bytes, [byte]0) -ge 0) { return 'a NUL byte - not text' }
+  try { [void]$Utf8Strict.GetString($Bytes) } catch { return 'not strict UTF-8' }
+  if ($Fill -and ($ext -ne '.md')) { return "placeholder true in a $ext file - the raw root breaks JSON and Python strings; only .md files carry it" }
+  return $null
 }
 function Read-LitManifest {
   param()
@@ -240,8 +327,10 @@ function Read-LitManifest {
     }
     if ([string]$item.sha256 -notmatch '^[0-9a-f]{64}$') { $problems.Add("$rel (no sha256)"); continue }
     $file = Join-Path $Payload $rel.Replace('/', '\')
-    if (-not [IO.File]::Exists($file)) { $problems.Add("$rel (missing)") }
-    elseif ((Get-LitFileSha $file) -ne $item.sha256) { $problems.Add("$rel (differs from its sha256)") }
+    if (-not [IO.File]::Exists($file)) { $problems.Add("$rel (missing)"); continue }
+    if ((Get-LitFileSha $file) -ne $item.sha256) { $problems.Add("$rel (differs from its sha256)") }
+    $why = Get-LitPayloadFileProblem $rel ([IO.File]::ReadAllBytes($file)) ([bool]$item.placeholder)
+    if ($why) { $problems.Add("$rel ($why)") }
   }
   if ($listed.Count -eq 0) { $problems.Add('MANIFEST.json lists no files') }
   foreach ($present in @(Get-ChildItem -LiteralPath $Payload -Recurse -File -Force)) {
@@ -304,6 +393,16 @@ function Get-LitGitInfo {
   $script:GitInfo = $info
   return $info
 }
+# Files of the three folders tracked by git: info/exclude does not hide them - a WARNING in the log, not a refusal.
+function Write-LitTrackedWarning {
+  param($RepoInfo)
+  if (-not ($GitPath -and $RepoInfo.Repo)) { return }
+  $listed = Invoke-LitProcess $GitPath @('-C', $RootText, '-c', 'core.quotepath=false', 'ls-files', '--', '.claude', 'docs/litany', 'tools/litany') $RootText
+  if ($listed.Code -ne 0) { Log "git ls-files failed (exit code $($listed.Code)) - not known whether git tracks files of .claude, docs\litany, tools\litany"; return }
+  $tracked = @($Utf8.GetString($listed.Out).Replace("`r`n", "`n").Split("`n") | Where-Object { $_ })
+  if ($tracked.Count -eq 0) { return }
+  Log "WARNING: git tracks $($tracked.Count) file(s) in .claude, docs\litany, tools\litany (the first: $(@($tracked | Select-Object -First 5) -join ', ')) - edits of the layer and the project path in its files will show in git status and in commits; .git\info\exclude does not hide tracked files"
+}
 # Removes the block of this step; with $Add writes it again at the end. Returns $true when the file had the block.
 function Set-LitExclude {
   param([string]$Path, [bool]$Add)
@@ -322,10 +421,49 @@ function Set-LitExclude {
 }
 
 # --- .claude\litany-install.json ---
+# What is wrong in the install file (every path it names is removed, moved or written by the undo and the next install).
+function Get-LitStateProblems {
+  param($StateData)
+  $problems = New-Object 'System.Collections.Generic.List[string]'
+  if ($StateData -isnot [Management.Automation.PSCustomObject]) { $problems.Add('not a JSON object'); return ,$problems }
+  if ($StateData.format -ne 1) { $problems.Add("format '$($StateData.format)', 1 expected") }
+  $seen = @{}
+  foreach ($entry in @($StateData.files | Where-Object { $_ })) {
+    $target = [string]$entry.target
+    if ((-not (Test-LitRel $target)) -or (-not (Test-LitLayerPath $target))) { $problems.Add("files: target '$target' is not a path inside .claude, docs/litany or tools/litany"); continue }
+    if ($seen.ContainsKey($target)) { $problems.Add("files: target '$target' is listed twice"); continue }
+    $seen[$target] = $true
+    $entryKind = [string]$entry.kind
+    if ($entryKind -notin @('rules', 'state', 'generated')) { $problems.Add("files: $target has kind '$entryKind' (rules, state or generated expected)") }
+    elseif (($entryKind -eq 'generated') -ne ($target -eq $MapTarget)) { $problems.Add("files: $target has kind '$entryKind' (only $MapTarget is generated, and it always is)") }
+    if ($entryKind -eq 'generated') { if ($null -ne $entry.path) { $problems.Add("files: $target is generated and has a payload path '$($entry.path)'") } }
+    elseif (-not (Test-LitRel ([string]$entry.path))) { $problems.Add("files: $target has a payload path '$($entry.path)'") }
+    if (($null -ne $entry.base) -and (-not ((Test-LitRel ([string]$entry.base)) -and ([string]$entry.base).StartsWith('.claude/litany-base/', [StringComparison]::OrdinalIgnoreCase)))) {
+      $problems.Add("files: $target has a base '$($entry.base)' outside .claude/litany-base/")
+    }
+  }
+  $seenKept = @{}
+  foreach ($kept in @($StateData.backups | Where-Object { $_ })) {
+    $target = [string]$kept.target
+    if ((-not (Test-LitRel $target)) -or (-not (Test-LitLayerPath $target))) { $problems.Add("backups: target '$target' is not a path inside .claude, docs/litany or tools/litany"); continue }
+    if ($seenKept.ContainsKey($target)) { $problems.Add("backups: target '$target' is listed twice"); continue }
+    $seenKept[$target] = $true
+    $copy = [string]$kept.backup
+    if ((-not (Test-LitRel $copy)) -or (-not $copy.StartsWith('backup/litany/', [StringComparison]::OrdinalIgnoreCase))) { $problems.Add("backups: $target has a copy '$copy' outside backup/litany/") }
+  }
+  return ,$problems
+}
+# The install file checked whole before any action of every mode; $null when there is none.
 function Read-LitState {
   param()
   if (-not [IO.File]::Exists($InstallFile)) { return $null }
-  try { return (ConvertFrom-Json (ConvertFrom-LitBytes ([IO.File]::ReadAllBytes($InstallFile)))) } catch { throw ".claude\litany-install.json is unreadable ($($_.Exception.Message)) - the step does not know what it installed" }
+  try { $data = ConvertFrom-Json (ConvertFrom-LitBytes ([IO.File]::ReadAllBytes($InstallFile))) } catch { throw ".claude\litany-install.json is unreadable ($($_.Exception.Message)) - the step does not know what it installed" }
+  $problems = Get-LitStateProblems $data
+  if ($problems.Count -gt 0) {
+    foreach ($line in $problems) { Log "  litany-install.json: $line" }
+    throw ".claude\litany-install.json is damaged: $($problems[0]) - nothing was changed (step 24 acts only on a state it can trust: put the file back from a copy, or remove the layer folders by hand)"
+  }
+  return $data
 }
 function Save-LitState { param($StateData) Write-LitBytes $InstallFile $Utf8.GetBytes((ConvertTo-Json -InputObject $StateData -Depth 6)) }
 
@@ -374,6 +512,7 @@ function Invoke-LitInstall {
   $prevByTarget = @{}
   if ($state) { foreach ($entry in @($state.files | Where-Object { $_ })) { $prevByTarget[[string]$entry.target] = $entry } }
   Log $(if ($state) { "Installed before: $($state.installed) (build $($state.payload_built)), $($prevByTarget.Count) files" } else { 'Installed before: nothing (first install)' })
+  Write-LitTrackedWarning $repo
 
   $rows = New-Object 'System.Collections.Generic.List[object]'
   $newTargets = @{}
@@ -443,10 +582,17 @@ function Invoke-LitInstall {
       }
       if ($mergeDir) { $hint = " Conflicts: the marked files are in $(Get-LitRelative $mergeDir)\ - move what you need into your file and run again." }
     }
+    if (@($stuck | Where-Object { $_.Target -eq $SettingsTarget }).Count -gt 0) { $hint += " .claude/settings.json: $SettingsAdvice." }
     throw "nothing installed - $($stuck.Count) file(s) need a decision: $(($stuck | ForEach-Object { "$($_.Target) ($($_.Action)$(if ($_.Note -like 'deleted here*') { ', deleted here' }))" }) -join ', ').$hint -Force puts the new version over them and keeps the old one in backup\litany\<time>\."
   }
 
-  # Before the first write: every file this run writes or deletes must open for writing.
+  # Before the first write: no file this run writes or deletes is reached through a link - the targets, their copies in
+  # .claude\litany-base (written, or removed as stale), the module map, the install file; ".claude/litany-base/-" stands for the
+  # folder of the copies itself (.claude and .claude\litany-base are checked: the stale copies are looked for in all of it).
+  # A link deeper inside .claude\litany-base, off the way of these files, stays allowed. Then every file opens for writing.
+  $installWays = @($rows | Where-Object { $_.Action -in @('install', 'replace', 'force', 'merged', 'delete') } | ForEach-Object { $_.Target })
+  $installWays += @($rows | Where-Object { ($_.Action -in @('install', 'replace', 'keep', 'merged', 'force', 'delete')) -and $_.Path } | ForEach-Object { Get-LitRelative (Get-LitBasePath $_.Path) })
+  Assert-LitNoLink ($installWays + @($MapTarget, '.claude/litany-install.json', '.claude/litany-base/-')) 'nothing installed'
   $writeRows = @($rows | Where-Object { $_.Action -in @('install', 'replace', 'force', 'merged', 'delete') })
   $toWrite = @($writeRows | ForEach-Object { Get-LitDisk $_.Target }) + @($writeRows | Where-Object { $_.Path } | ForEach-Object { Get-LitBasePath $_.Path }) + @((Get-LitDisk $MapTarget), $InstallFile)
   if ($repo.Exclude) { $toWrite += $repo.Exclude }
@@ -469,6 +615,7 @@ function Invoke-LitInstall {
     $saved = Join-Path $forceDir $row.Target.Replace('/', '\')
     Copy-LitFile (Get-LitDisk $row.Target) $saved
     Log "Saved before -Force: $($row.Target) -> $(Get-LitRelative $saved)"
+    if ($row.Target -eq $SettingsTarget) { Log "  your settings.json is replaced whole - its copy is $(Get-LitRelative $saved); $SettingsAdvice" }
     if (-not $row.Foreign) { continue }
     if (@($backups | Where-Object { $_.target -ieq $row.Target }).Count -gt 0) { Log "  an earlier copy of $($row.Target) is recorded for the undo - kept, this one is not recorded"; continue }
     $backups.Add([ordered]@{ target = $row.Target; backup = (Get-LitRelative $saved) })
@@ -548,7 +695,42 @@ function Test-LitSkip {
   }
   return $false
 }
-# Why a file on disk is never proposed (named in the log), or $null: a secret name, a local folder of the client, too big, not UTF-8 text.
+# A secret in the text of a file to propose (the root already put back as the placeholder): what and the line, never the value;
+# $null when there is none. A user profile path (the generator: USERS_DIR), an e-mail (EMAIL), token forms, a private key, an
+# assignment of a key / token / password to 8+ characters that are not a template, a non-empty "env" object of a .json file.
+function Find-LitSecret {
+  param([string]$FileText, [string]$RelPath)
+  $body = $FileText.Replace("`r`n", "`n")
+  $rules = @(
+    @('a user profile path', '(?i)(?<![A-Za-z])[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s"''<>|*?:]+'),
+    @('an e-mail address', '[\w.+-]+@[\w-]+\.[a-z]{2,}'),
+    @('a key of the form sk-', '(?<![\w-])sk-[A-Za-z0-9_-]{20,}'),
+    @('a GitHub token', '(?<![\w-])(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})'),
+    @('a Slack token', '(?<![\w-])xox[abprs]-[A-Za-z0-9-]{10,}'),
+    @('an AWS access key', '(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![0-9A-Z])'),
+    @('a private key', '-----BEGIN [A-Z ]*PRIVATE KEY-----')
+  )
+  foreach ($rule in $rules) {
+    $hit = [regex]::Match($body, $rule[1])
+    if ($hit.Success) { return "a secret in the text: $($rule[0]), line $($body.Substring(0, $hit.Index).Split("`n").Count)" }
+  }
+  # The value: 8+ characters, not a template ({{X}}, <x>, ${X}, %X%, `x`, (x), [x]) and not code (a call, a dotted name).
+  $assign = '(?i)(?<![A-Za-z0-9])(?:api_key|apikey|key|token|secret|password|passwd)["'']?\s*[:=]\s*["'']?(?![{<$%`(\[])(?<value>(?>[^\s"''`,;()\[\]{}<>]{8,}))(?<call>\()?'
+  foreach ($hit in [regex]::Matches($body, $assign)) {
+    if ($hit.Groups['call'].Success -or ($hit.Groups['value'].Value -match '^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$')) { continue }
+    return "a secret in the text: a key, token or password assignment, line $($body.Substring(0, $hit.Index).Split("`n").Count)"
+  }
+  if ([IO.Path]::GetExtension($RelPath) -ieq '.json') {
+    try { $data = ConvertFrom-Json $body } catch { $data = $null }
+    if (($data -is [Management.Automation.PSCustomObject]) -and ($data.env -is [Management.Automation.PSCustomObject]) -and (@($data.env.PSObject.Properties).Count -gt 0)) {
+      $hit = [regex]::Match($body, '"env"\s*:')
+      return "a secret in the text: a non-empty env object, line $($body.Substring(0, [Math]::Max(0, $hit.Index)).Split("`n").Count)"
+    }
+  }
+  return $null
+}
+# Why a file on disk is never proposed (named in the log), or $null: a secret name, a local folder of the client, too big,
+# not UTF-8 text, a secret in the text (checked after the root is put back: a root under C:\Users is not a finding).
 function Get-LitProposeSkip {
   param([string]$RelPath)
   $leaf = [IO.Path]::GetFileName($RelPath)
@@ -559,6 +741,8 @@ function Get-LitProposeSkip {
   $content = [IO.File]::ReadAllBytes($disk)
   if ([Array]::IndexOf($content, [byte]0) -ge 0) { return 'not UTF-8 text (binary)' }
   try { [void]$Utf8Strict.GetString($content) } catch { return 'not UTF-8 text' }
+  $secret = Find-LitSecret (ConvertFrom-LitBytes (Get-LitProposed $content)) $RelPath
+  if ($secret) { return $secret }
   return $null
 }
 function ConvertTo-LitPayloadPath {
@@ -601,6 +785,7 @@ function Invoke-LitPropose {
       $rel = Get-LitRelative $file.FullName
       if ((Test-LitSkip $rel) -or $byTarget.ContainsKey($rel)) { continue }
       $why = Get-LitProposeSkip $rel
+      if ((-not $why) -and ($PayloadExtensions -notcontains [IO.Path]::GetExtension($rel).ToLowerInvariant())) { $why = "not a $($PayloadExtensions -join ', ') file - a build carries no other" }
       if ($why) { Log "not proposed: $rel ($why)"; continue }
       $found.Add([pscustomobject]@{ Path = (ConvertTo-LitPayloadPath $rel); Target = $rel; Kind = 'rules'; Status = 'new'; Entry = $null })
     }
@@ -641,7 +826,7 @@ function Invoke-LitPropose {
     payload_built = $state.payload_built; payload_commit = $state.payload_commit; payload_digest = $state.payload_digest; placeholder = $Placeholder; files = $records.ToArray() })))
   if ($GitPath) {
     foreach ($side in 'a', 'b') { [void][IO.Directory]::CreateDirectory((Join-Path $diffDir $side)) }
-    $diff = Invoke-LitProcess $GitPath @('-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', 'diff', '--no-index', '--no-color', '--no-prefix', '--', 'a', 'b') $diffDir
+    $diff = Invoke-LitProcess $GitPath @('-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', 'diff', '--no-index', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--', 'a', 'b') $diffDir
     if ($diff.Code -in @(0, 1)) { Write-LitBytes (Join-Path $propDir 'changes.diff') $diff.Out; Log 'Written: setup\litany\proposals\changes.diff' }
     else { Log "changes.diff not written: git diff exit code $($diff.Code) $($diff.Err.Trim())" }
   } else { Log 'changes.diff not written: no git' }
@@ -662,11 +847,17 @@ function Invoke-LitUndo {
   $state = Read-LitState
   if (-not $state) { throw 'nothing to undo: .claude\litany-install.json is missing (step 24 was not run, or was undone already)' }
   $script:GitPath = Find-LitGit
+  # Before the first change: no file this undo removes, moves or returns (and no copy it returns) is reached through a link;
+  # ".claude/litany-base/-" stands for the folder of the copies itself (.claude and .claude\litany-base are checked).
+  $ways = @($state.files | Where-Object { $_ } | ForEach-Object { [string]$_.target }) + @($state.backups | Where-Object { $_ } | ForEach-Object { [string]$_.target; [string]$_.backup })
+  Assert-LitNoLink ($ways + @('.claude/litany-install.json', '.claude/litany-base/-')) 'nothing was undone, nothing was changed'
+  $cleared = New-Object 'System.Collections.Generic.List[string]'
   $undoDir = $null
   foreach ($entry in @($state.files | Where-Object { $_ })) {
     $disk = Get-LitDisk ([string]$entry.target)
     if (-not [IO.File]::Exists($disk)) { continue }
-    if (($entry.kind -eq 'generated') -or ((Get-LitFileSha $disk) -eq $entry.installed_sha256)) { [IO.File]::Delete($disk); Log "Removed: $($entry.target)"; continue }
+    $cleared.Add([string]$entry.target)
+    if (([string]$entry.target -eq $MapTarget) -or ((Get-LitFileSha $disk) -eq $entry.installed_sha256)) { [IO.File]::Delete($disk); Log "Removed: $($entry.target)"; continue }
     if (-not $undoDir) { $undoDir = New-LitFreeDir $BackupRoot "undo_$Stamp" }
     $moved = Join-Path $undoDir ([string]$entry.target).Replace('/', '\')
     Copy-LitFile $disk $moved
@@ -688,15 +879,17 @@ function Invoke-LitUndo {
     Copy-LitFile $saved $place
     Log "Returned (it was there before the install): $($kept.target) <- $($kept.backup)"
   }
-  if ([IO.Directory]::Exists($BaseRoot)) { [IO.Directory]::Delete($BaseRoot, $true) }
+  Remove-LitTree $BaseRoot
   [IO.File]::Delete($InstallFile)
+  $cleared.Add('.claude/litany-base')
+  $cleared.Add('.claude/litany-install.json')
   if ($state.exclude_added -eq $true) {
     $repo = Get-LitGitInfo
     $excludeFile = $repo.Exclude
     if ((-not $excludeFile) -and (-not $repo.Worktree) -and [IO.File]::Exists((Join-Path $RootText '.git\info\exclude'))) { $excludeFile = Join-Path $RootText '.git\info\exclude' }
     if ($excludeFile -and (Set-LitExclude $excludeFile $false)) { Log "Exclude: the block removed from $excludeFile" } else { Log 'Exclude: no block of this step found' }
   } else { Log 'Exclude: this install did not write the block (exclude_added false) - .git\info\exclude not touched' }
-  foreach ($layer in $LayerRoots) { Remove-LitEmptyDirs (Get-LitDisk $layer) }
+  Remove-LitCleared $cleared.ToArray()
 }
 
 New-Item -ItemType Directory -Force -Path (Split-Path $LogFile) | Out-Null

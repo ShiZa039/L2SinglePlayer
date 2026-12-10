@@ -79,12 +79,38 @@ CASES = [
 BOM_CASE = path_tool("Read", "D:/L2Offline/server/game/config/Database.ini")
 CASES.append(("deny", BOM_CASE))  # sent with a UTF-8 BOM: must be denied as a secret, not as unreadable input
 
+# A check that crashes inside (a bug of a future rule) must deny, not exit 1: the client treats any exit but 2 as a non-blocking
+# error and lets the call through (quiz 10.12; litany "Fail-safe", gotcha-hook-stdin-locale - fail-closed only with a self-test).
+# The guard module is imported in a child process, the named check replaced by one that raises, then main() reads the event.
+CRASH_CASES = [
+    (path_tool("Read", "D:/L2Offline/CLAUDE.md"), "check_path_tool"),
+    ({"tool_name": "Grep", "tool_input": {"pattern": "isBot"}}, "check_search_tool"),
+    (shell("Bash", "git status --short"), "check_command"),
+]
+for crash_event, _crash_check in CRASH_CASES:
+    CASES.append(("deny", crash_event))
+
+
+def crash_check(event) -> str | None:
+    for crash_event, name in CRASH_CASES:
+        if crash_event is event:
+            return name
+    return None
+
 
 def run(event) -> str:
     data = b"\xff\xfenot json" if event is None else json.dumps(event, ensure_ascii=False).encode("utf-8")
     if event is BOM_CASE:
         data = b"\xef\xbb\xbf" + data
-    done = subprocess.run([sys.executable, "-I", str(GUARD)], input=data, capture_output=True, timeout=20)
+    command = [sys.executable, "-I", str(GUARD)]
+    broken = crash_check(event)
+    if broken:
+        # -I ignores PYTHONDONTWRITEBYTECODE: without this flag the import leaves __pycache__ beside guard.py (in a clone build too).
+        code = ("import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import guard\n"
+                "def broken(*args):\n    raise RuntimeError('a check that crashes (self-test)')\n"
+                f"guard.{broken} = broken\nguard.main()\n")
+        command = [sys.executable, "-I", "-c", code, str(GUARD.parent)]
+    done = subprocess.run(command, input=data, capture_output=True, timeout=20)
     if done.returncode != 0:
         return f"exit {done.returncode}"
     if not done.stdout.strip():

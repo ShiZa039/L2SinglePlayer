@@ -10,12 +10,14 @@
 # before any change; a link on the way to a copy (backup\, its folder, aibots_data) makes the copy unusable.
 # The parts of the world (every data\aibots path of src\aibots is in one of them - tools\setup_test\WorldTest.ps1 checks it):
 #   soul   - memory\*.json (merged: the files of the copy go over, the file of a bot the copy has not stays), chronicle.json, legacy.json;
-#   roads  - learned_routes.json, route_problems.json, route_edits.json, siege_posts.json, learned_skills.json;
+#   roads  - learned_routes.json, route_problems.json, route_edits.json, siege_posts.json, learned_skills.json, route_disputed.json
+#            (10.12, owner's quiz: the disputed traps and dead ends of Core 07.12 - one picture of the roads with the two files above);
 #   ledger - only with -Ledger: active.txt, retired.txt, debts.json, clans.json, market.json, gear_gift.json, mana_gift.json,
 #            siege_smiths.json, craftlab.json;
 #   never  - the settings (life.ini, debug.ini, agent.ini, synonyms.txt, door_packet.txt, crest_format.json, keep_items.json - 04.12:
 #            the dear items of the map tab, Core 03.12) and the derived data (kb\,
-#            map\, map_cache\, web_cache.txt, archive\).
+#            map\, map_cache\, web_cache.txt, archive\, route_disputed.json.bad - 10.12: a broken file the server set aside, copied as
+#            evidence, never put back).
 # A file the copy has not stays as it is; nothing is deleted. The database is never touched.
 # backup\world_<time>\world.txt (key=value): format=1, op=world, time, from (the copy, relative to the project folder), ledger=yes|no,
 # head_sha (none - no commit, unknown - no git), copied=no|yes (yes - aibots_data beside it is the whole world from before the return),
@@ -28,10 +30,10 @@ function Get-L2WorldParts {
   param()
   return @{
     Soul = @('chronicle.json', 'legacy.json'); SoulDir = 'memory'
-    Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json')
+    Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json')
     Ledger = @('active.txt', 'retired.txt', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'craftlab.json')
     Settings = @('life.ini', 'debug.ini', 'agent.ini', 'synonyms.txt', 'door_packet.txt', 'crest_format.json', 'keep_items.json')
-    Derived = @('kb', 'map', 'map_cache', 'web_cache.txt', 'archive')
+    Derived = @('kb', 'map', 'map_cache', 'web_cache.txt', 'archive', 'route_disputed.json.bad')
     NotCopied = @('kb', 'map', 'map_cache', 'agent.ini')
   }
 }

@@ -14,9 +14,18 @@
 #  15 a linked worktree (git worktree add): no exclude; its main tree as the source tree   16 -Undo and exclude_added false
 #  17-19 backups[]: leave drops the record, the earliest stays, -Undo never writes over the author   20 a locked target / exclude
 #  21 a break in the middle of the writes, -Undo after it   22 an installed file deleted by the author   23 a bad -TempRoot
+#  The review of 10.12 ("review N"): 1 - the text scan of -Propose finds nothing in setup\litany\** and the installed layer (6);
+#  7 - secrets in the text, a new .ps1, diff.external + textconv (5, 6, 8); 8 - the settings.local.json advice (9);
+#  10 - payload files that are no installable text (8, 1)   24 a damaged litany-install.json in every mode (3)
+#  25 links on the way of a removed file, the folders an undo leaves, links in .claude\litany-base (3, 4)
+#  26 -Propose: templates are no secrets, a modified file with a token (5, 6, 8)   27 a closed stdin of child processes (7)
+#  28 layer files tracked by git: a WARNING (10)   29 a link on the way of what an install writes: .claude\litany-base, .claude
+#  (the review of the invariants, finding 4). A fix is proven by a "mutant": a step copy with that fix taken back
+#  (Set-Mutant) - the check that passes on the step must fail on it ("proof").
 #  Case 1 takes the payload with CRLF (as git hands it out), the others as it is in this tree.
 # -Generator <clone_build.py of the layer owner>: case 7 also runs "python <Generator> proposals --out <case>"; without it those
-# checks are SKIPPED (not OK). Result: ALL OK, N (exit 0); FAILED k of N (exit 1); SKIPPED s (exit 2) when nothing failed.
+# checks are SKIPPED (not OK); so are the two checks of the root as a user profile path when -TempRoot is not under X:\Users\.
+# Result: ALL OK, N (exit 0); FAILED k of N (exit 1); SKIPPED s (exit 2) when nothing failed. Needs python and git.
 # A case root with a model or vendor word (a team_check.py of the payload without without_root() rejects it) turns the check "exit 0, FINISHED"
 # of an install into SKIPPED when team_check.py is the only failure - the step itself still runs and every other check counts.
 # -TempRoot must be absent or empty and outside any project tree (no CLAUDE.md in it or above); when nothing failed only what
@@ -62,9 +71,9 @@ function Check {
   if ($Ok) { "  ok    $Title" } else { $script:Failed++; "  FAIL  $Title" }
 }
 function Skip {
-  param([string]$Title, [string]$Why)
+  param([string]$Title, [string]$SkipReason)
   $script:Skipped++
-  "  SKIP  $Title - $Why"
+  "  SKIP  $Title - $SkipReason"
 }
 function Get-LfBytes { param([byte[]]$Bytes) return ,$Latin.GetBytes($Latin.GetString($Bytes).Replace("`r`n", "`n")) }
 function Get-RawHash {
@@ -85,9 +94,9 @@ function Get-TextLf {
   return $text.Replace("`r`n", "`n")
 }
 function Set-TextCrlf {
-  param([string]$FilePath, [string]$Content)
+  param([string]$FilePath, [string]$CrlfText)
   [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($FilePath))
-  [IO.File]::WriteAllBytes($FilePath, $Utf8.GetBytes($Content.Replace("`r`n", "`n").Replace("`n", "`r`n")))
+  [IO.File]::WriteAllBytes($FilePath, $Utf8.GetBytes($CrlfText.Replace("`r`n", "`n").Replace("`n", "`r`n")))
 }
 function Get-Disk { param([string]$CaseDir, [string]$RelPath) return (Join-Path $CaseDir $RelPath.Replace('/', '\')) }
 function Test-SameBytes {
@@ -232,6 +241,65 @@ function Test-NothingWritten {
   $diff = Compare-Snapshot $Earlier (Get-Snapshot $CaseDir $SkipDirs)
   Check "${What}: the tree did not change$(if ($diff.Count) { ' - ' + ($diff[0..([Math]::Min(4, $diff.Count - 1))] -join ', ') })" ($diff.Count -eq 0)
 }
+# A step copy of a case with fixes taken back: $Pairs - old text, new text, ...; every old text must be in the step exactly once
+# (else the harness is out of date - a FAIL). A check that passes on the step must fail on such a copy: the proof it catches the break.
+function Set-Mutant {
+  param([string]$CaseDir, [string]$Title, [string[]]$Pairs)
+  $mutantText = [IO.File]::ReadAllText($StepFile)
+  $notFound = @()
+  for ($i = 0; $i -lt $Pairs.Count; $i += 2) {
+    if ($mutantText.Split([string[]]@($Pairs[$i]), 'None').Count -ne 2) { $notFound += $Pairs[$i] } else { $mutantText = $mutantText.Replace($Pairs[$i], $Pairs[$i + 1]) }
+  }
+  [IO.File]::WriteAllBytes((Join-Path $CaseDir 'setup\24_litany.ps1'), $Utf8.GetBytes($mutantText))
+  Check "mutant '$Title': the fix is taken back in the step copy$(if ($notFound) { '; not found: ' + ($notFound -join ' | ') })" ($notFound.Count -eq 0)
+}
+function Restore-Step { param([string]$CaseDir) Copy-Item -LiteralPath $StepFile -Destination (Join-Path $CaseDir 'setup\24_litany.ps1') -Force }
+# A junction made by the harness (removed as a link before the cleanup at the end).
+$script:Links = New-Object 'System.Collections.Generic.List[string]'
+function New-Link {
+  param([string]$LinkPath, [string]$TargetDir)
+  [void][IO.Directory]::CreateDirectory($TargetDir)
+  [void][IO.Directory]::CreateDirectory((Split-Path $LinkPath))
+  $null = New-Item -ItemType Junction -Path $LinkPath -Value $TargetDir
+  $script:Links.Add($LinkPath)
+}
+function Test-Link { param([string]$LinkPath) return ([IO.Directory]::Exists($LinkPath) -and (([IO.File]::GetAttributes($LinkPath) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) }
+function Remove-Link { param([string]$LinkPath) if (Test-Link $LinkPath) { [IO.Directory]::Delete($LinkPath) } }
+# The install file of a case rewritten from a saved JSON text by a change ($Change gets the parsed state).
+function Set-State {
+  param([string]$CaseDir, [string]$JsonText, [scriptblock]$Change)
+  $parsedState = ConvertFrom-Json $JsonText
+  & $Change $parsedState
+  [IO.File]::WriteAllBytes((Join-Path $CaseDir '.claude\litany-install.json'), $Utf8.GetBytes((ConvertTo-Json -InputObject $parsedState -Depth 8)))
+}
+function New-StateEntry {
+  param([string]$TargetRel, $PayloadPath, [string]$Kind, $InstalledSha, $BaseRel)
+  return [pscustomobject][ordered]@{ target = $TargetRel; path = $PayloadPath; kind = $Kind; payload_sha256 = $InstalledSha; installed_sha256 = $InstalledSha; proposed_sha256 = $null; base = $BaseRel }
+}
+# The step run with a stdin pipe that stays open for $Seconds (a console nobody types into): Hung when it did not end by then;
+# then the pipe is closed (a child waiting for input gets EOF) and the run is waited for.
+function Invoke-StepOpenStdin {
+  param([string]$CaseDir, [string[]]$StepArgs, [int]$Seconds)
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = 'powershell.exe'
+  $startInfo.Arguments = ((@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $CaseDir 'setup\24_litany.ps1')) + $StepArgs) | ForEach-Object { '"' + $_ + '"' }) -join ' '
+  $startInfo.UseShellExecute = $false
+  $startInfo.RedirectStandardInput = $true
+  $startInfo.RedirectStandardOutput = $true
+  $startInfo.RedirectStandardError = $true
+  $startInfo.CreateNoWindow = $true
+  $stepProc = [Diagnostics.Process]::Start($startInfo)
+  $null = $stepProc.StandardOutput.ReadToEndAsync()
+  $null = $stepProc.StandardError.ReadToEndAsync()
+  $hung = -not $stepProc.WaitForExit($Seconds * 1000)
+  $stepProc.StandardInput.Close()
+  if (-not $stepProc.WaitForExit(60000)) { $stepProc.Kill() }
+  $stepProc.WaitForExit()
+  $stepLog = Join-Path $CaseDir 'setup\logs\24_litany.log'
+  $logText = if ([IO.File]::Exists($stepLog)) { (Get-TextLf $stepLog) } else { '' }
+  $endLine = @($logText.Split("`n") | Where-Object { $_ -match '^SETUP 24 ' }) | Select-Object -Last 1
+  return @{ Hung = $hung; Code = $stepProc.ExitCode; End = "$endLine" }
+}
 
 if (-not [IO.File]::Exists($StepFile)) { throw "No $StepFile" }
 [void][IO.Directory]::CreateDirectory($TempRoot)
@@ -251,8 +319,9 @@ foreach ($scriptFile in @($StepFile, $PSCommandPath)) {
     if (-not $groups.ContainsKey($low)) { $groups[$low] = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal) }
     [void]$groups[$low].Add($hit.Groups[1].Value)
   }
-  $twice = @($groups.Keys | Where-Object { $groups[$_].Count -gt 1 } | ForEach-Object { ($groups[$_] | Sort-Object) -join '/' })
-  Check "$(Split-Path -Leaf $scriptFile): no variable name in two spellings$(if ($twice) { ': ' + ($twice -join ', ') })" ($twice.Count -eq 0)
+  # get_Keys(): $groups.Keys would be the entry of the name "keys" (a script with $keys) - the check would see nothing.
+  $twice = @($groups.get_Keys() | Where-Object { $groups[$_].Count -gt 1 } | ForEach-Object { ($groups[$_] | Sort-Object) -join '/' })
+  Check "$(Split-Path -Leaf $scriptFile): no variable name in two spellings ($($groups.get_Count()) names)$(if ($twice) { ': ' + ($twice -join ', ') })" (($groups.get_Count() -gt 0) -and ($twice.Count -eq 0))
 }
 foreach ($batName in '24_litany.bat', '24_litany_undo.bat') {
   $batFile = Join-Path $Root "setup\$batName"
@@ -275,6 +344,7 @@ $excludeFile = Join-Path $caseA '.git\info\exclude'
 $excludeBefore = if ([IO.File]::Exists($excludeFile)) { [IO.File]::ReadAllBytes($excludeFile) } else { [byte[]]@() }
 $run = Invoke-Step $caseA @()
 Test-Installed $run '1'
+Check '1 (review 10): git tracks nothing in the layer folders - no WARNING: git tracks line' ($run.Log -notmatch 'WARNING: git tracks')
 $manifest = Read-Manifest $caseA
 $state = Read-Install $caseA
 $installable = @($manifest.files | Where-Object { $null -ne $_.target })
@@ -320,6 +390,30 @@ $teamOut = & python (Join-Path $caseA 'setup\litany\tools\team_check.py') --root
 $teamCode = $LASTEXITCODE
 $ErrorActionPreference = $keepPref
 Check "1: team_check.py of the payload is green on its profiles with the root X:\Project (exit $teamCode`: $($teamOut.Trim().Split("`n")[-1].Trim()))" ($teamCode -eq 0)
+# Review 6: Find-LitSecret of the step (taken by parsing) on every file of the build and on the installed layer with the root put back.
+$secretAst = [System.Management.Automation.Language.Parser]::ParseFile($StepFile, [ref]$null, [ref]$null)
+$secretFn = $secretAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Find-LitSecret') }, $true)
+Check '1 (review 6): the step has Find-LitSecret' ($null -ne $secretFn)
+if ($secretFn) { . ([scriptblock]::Create($secretFn.Extent.Text)) }
+$scanHits = @()
+$scanCount = 0
+foreach ($one in @(Get-ChildItem -LiteralPath $PayloadSrc -Recurse -File -Force)) {
+  $scanCount++
+  $finding = Find-LitSecret (Get-TextLf $one.FullName) $one.Name
+  if ($finding) { $scanHits += "setup/litany/$($one.FullName.Substring($PayloadSrc.Length + 1).Replace('\', '/')): $finding" }
+}
+$rootForms = @($caseA.Replace('\', '\\'), $caseA, $caseA.Replace('\', '/'))
+foreach ($one in @(@($installable | ForEach-Object { $_.target }) + @('docs/litany/module-map.md'))) {
+  $scanCount++
+  $text = Get-TextLf (Get-Disk $caseA $one)
+  foreach ($form in $rootForms) { $text = [regex]::Replace($text, [regex]::Escape($form), $Placeholder.Replace('$', '$$'), 'IgnoreCase') }
+  $finding = Find-LitSecret $text $one
+  if ($finding) { $scanHits += "$($one): $finding" }
+}
+Check "1 (review 6): no secret found in $scanCount files - setup\litany\** of this tree and the installed layer, the root put back$(if ($scanHits) { '; found: ' + ($scanHits -join '; ') })" (($scanCount -gt 20) -and ($scanHits.Count -eq 0))
+if ($caseA -match '^[A-Za-z]:\\Users\\') {
+  Check "1 (review 6): with the root still in it (under X:\Users) .claude/rules/litany.md is a finding - the scan must run after the root is put back" ((Find-LitSecret (Get-TextLf (Get-Disk $caseA $litanyTarget)) $litanyTarget) -like 'a secret in the text: a user profile path*')
+} else { Skip '1 (review 6): the root in the text is a finding before it is put back' 'the -TempRoot is not under X:\Users' }
 
 "== 2. The same run again"
 $before = Get-Snapshot $caseA @('setup/logs/', '.claude/litany-install.json')
@@ -451,6 +545,29 @@ foreach ($rel in $neverProposed) { Set-TextCrlf (Get-Disk $caseC $rel) "secret o
 Set-TextCrlf (Get-Disk $caseC 'docs/litany/big.md') ('a' * 300000)
 [IO.File]::WriteAllBytes((Get-Disk $caseC 'tools/litany/blob.dat'), [byte[]](80, 0, 255, 254))
 Set-TextCrlf (Join-Path $caseC 'setup\litany\proposals\OLD.txt') "an older proposal`n"
+# Review 6: secrets in the text of new files (each on line 3; the forms are glued at run time - none stands in this file);
+# review 8: a new file of another type; review 5: git diff with an external diff program and textconv configured in the repo.
+$fakeSecrets = [ordered]@{
+  '.claude/rules/s_profile.md' = @('a user profile path', ('see C:' + '\Users\someone\notes'), 'someone\notes')
+  '.claude/rules/s_mail.md' = @('an e-mail address', ('write to someone' + '@' + 'example.org'), ('someone' + '@'))
+  '.claude/rules/s_sk.md' = @('a key of the form sk-', ('s' + 'k-' + ('Ab3' * 8)), ('Ab3' * 8))
+  '.claude/rules/s_github.md' = @('a GitHub token', ('gh' + 'p_' + ('Cd4' * 8)), ('Cd4' * 8))
+  '.claude/rules/s_pat.md' = @('a GitHub token', ('github' + '_pat_' + ('Ef5' * 8)), ('Ef5' * 8))
+  '.claude/rules/s_slack.md' = @('a Slack token', ('xo' + 'xb-' + '1234567890-ghijk'), '1234567890-ghijk')
+  '.claude/rules/s_aws.md' = @('an AWS access key', ('AK' + 'IA' + ('QRST6789' * 2)), ('QRST6789' * 2))
+  '.claude/rules/s_pem.md' = @('a private key', ('-----BEGIN ' + 'RSA PRIVATE KEY-----'), 'RSA PRIVATE')
+  '.claude/rules/s_pass.md' = @('a key, token or password assignment', ('pass' + 'word = "' + 'Hunter2Hunter2' + '"'), 'Hunter2Hunter2')
+  'tools/litany/s_env.json' = @('a non-empty env object', ('"env": {"API_HOST": "' + 'h.example' + '"}'), 'API_HOST')
+}
+foreach ($rel in $fakeSecrets.Keys) {
+  if ($rel.EndsWith('.json')) { Set-TextCrlf (Get-Disk $caseC $rel) ("{`n  `"x`": 1,`n  " + $fakeSecrets[$rel][1] + "`n}`n") }
+  else { Set-TextCrlf (Get-Disk $caseC $rel) ("# a note`n`n" + $fakeSecrets[$rel][1] + "`n") }
+}
+Set-TextCrlf (Get-Disk $caseC '.claude/rules/run.ps1') "Write-Host 'a script'`n"
+$spyAttributes = Join-Path $TempRoot 'spy_attributes'
+Set-TextCrlf $spyAttributes "* diff=spy`n"
+$spyConfig = @(@('diff.external', 'echo EXTERNAL-DIFF-SPY'), @('core.attributesFile', $spyAttributes.Replace('\', '/')), @('diff.spy.textconv', 'echo TEXTCONV-SPY'))
+foreach ($spySet in $spyConfig) { [void](Invoke-Git @('-C', $caseC, 'config', $spySet[0], $spySet[1])) }
 $hook = Invoke-Hook $caseC
 Check "7: before -Propose the hook says 'you edited 2' (litany.md modified, run-analyst.md deleted; the state file README.md is not counted)" (@((Get-CloneLines $hook) -match 'you edited 2 installed rule file').Count -eq 1)
 $run = Invoke-Step $caseC @('-Propose')
@@ -486,11 +603,18 @@ Check "7: files\ holds only the two texts (settings.local.json, HANDOFF.md, .pyc
 $missingSkip = @(($neverProposed + @('docs/litany/big.md', 'tools/litany/blob.dat')) | Where-Object { $run.Log -notmatch ('(?m)^not proposed: ' + [regex]::Escape($_) + ' \(') })
 Check "7 (item 6): never proposed and named in the log 'not proposed: <path> (<reason>)' - guard names, *.key, *.pem, .claude/worktrees, .claude/projects, > 256 KB, binary$(if ($missingSkip) { '; not named: ' + ($missingSkip -join ', ') })" ($missingSkip.Count -eq 0)
 Check '7 (item 6): the reasons - larger than 256 KB, not UTF-8 text, a secret name, a local folder' (($run.Log -match 'not proposed: docs/litany/big\.md \(larger than 256 KB\)') -and ($run.Log -match 'not proposed: tools/litany/blob\.dat \(not UTF-8 text') -and ($run.Log -match 'not proposed: \.claude/Database\.ini \(a secret name') -and ($run.Log -match 'not proposed: \.claude/projects/p1/notes\.md \(a local folder'))
+$secretMissing = @($fakeSecrets.Keys | Where-Object { $run.Log -notmatch ('(?m)^not proposed: ' + [regex]::Escape($_) + ' \(a secret in the text: ' + [regex]::Escape($fakeSecrets[$_][0]) + ', line 3\)$') })
+Check "7 (review 6): $($fakeSecrets.Count) new files with a secret in the text are not proposed, the log says what and 'line 3'$(if ($secretMissing) { '; not named: ' + ($secretMissing -join ', ') })" ($secretMissing.Count -eq 0)
+$secretShown = @($fakeSecrets.Keys | Where-Object { $run.Log.Contains($fakeSecrets[$_][2]) -or $run.Out.Contains($fakeSecrets[$_][2]) })
+Check "7 (review 6): no secret value in the log or the output$(if ($secretShown) { '; shown: ' + ($secretShown -join ', ') })" ($secretShown.Count -eq 0)
+Check '7 (review 8): a new .ps1 file is not proposed - not a .md, .py, .json file (log)' ($run.Log -match '(?m)^not proposed: \.claude/rules/run\.ps1 \(not a \.md, \.py, \.json file')
+foreach ($spySet in $spyConfig) { [void](Invoke-Git @('-C', $caseC, 'config', '--unset', $spySet[0])) }
 $oldMoved = @(Get-ChildItem -LiteralPath (Join-Path $caseC 'backup\litany') -Directory -Filter 'proposals_*' -ErrorAction SilentlyContinue)
 Check '7 (item 7): the old proposals folder moved to backup\litany\proposals_*\ (OLD.txt there, not in the new proposals)' (($oldMoved.Count -eq 1) -and [IO.File]::Exists((Join-Path $oldMoved[0].FullName 'OLD.txt')) -and (-not [IO.File]::Exists((Join-Path $propDir 'OLD.txt'))))
 Check '7 (item 8): the root in upper case and JSON-escaped (\\) is the placeholder too; no form of the root left in any letter case' ($modText.Contains("UPPER: $Placeholder\docs") -and $modText.Contains("JSON: `"$Placeholder\\docs`"") -and ($modText.IndexOf($caseC, [StringComparison]::OrdinalIgnoreCase) -lt 0) -and ($modText.IndexOf($jsonRoot, [StringComparison]::OrdinalIgnoreCase) -lt 0) -and ($modText.IndexOf($caseC.Replace('\', '/'), [StringComparison]::OrdinalIgnoreCase) -lt 0))
 $diffText = if ([IO.File]::Exists((Join-Path $propDir 'changes.diff'))) { Get-TextLf (Join-Path $propDir 'changes.diff') } else { '' }
 Check '7: changes.diff names the four paths, the added line, the placeholder and not the case root' (($diffText -match 'claude/rules/litany\.md') -and ($diffText -match 'claude/rules/extra\.md') -and ($diffText -match 'docs/README\.md') -and ($diffText -match 'claude/agents/run-analyst\.md') -and ($diffText -match ('(?m)^\+AUTHOR RULE: see ' + [regex]::Escape($Placeholder))) -and (-not $diffText.Contains($caseC)) -and (-not ($diffText -match "(?m)^[-+].*`r$")))
+Check '7 (review 5): diff.external and a textconv set in the repo - changes.diff is the plain diff (no EXTERNAL-DIFF-SPY, no TEXTCONV-SPY)' (($diffText -match '(?m)^\+AUTHOR RULE') -and ($diffText -notmatch 'EXTERNAL-DIFF-SPY|TEXTCONV-SPY'))
 $entryC = Get-Entry $stateC $litanyTarget
 Check '7: litany-install.json - proposed_sha256: litany.md = its current LF hash, run-analyst.md and README.md = deleted, the other entries null' (($entryC.proposed_sha256 -eq (Get-LfHash $litanyC)) -and ((Get-Entry $stateC $agentTarget).proposed_sha256 -eq 'deleted') -and ((Get-Entry $stateC 'docs/litany/README.md').proposed_sha256 -eq 'deleted') -and (@($stateC.files | Where-Object { ($_.target -notin @($litanyTarget, $agentTarget, 'docs/litany/README.md')) -and ($null -ne $_.proposed_sha256) }).Count -eq 0))
 $hook = Invoke-Hook $caseC
@@ -523,15 +647,27 @@ $before = Get-Snapshot $caseD @('setup/logs/')
 $run = Invoke-Step $caseD @()
 Check "8: without -Force - exit 1, SETUP 24 FAILED: nothing installed, names .claude/settings.json (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: nothing installed*') -and $run.End.Contains('.claude/settings.json (blocked)'))
 Test-NothingWritten $caseD $before '8 without -Force' @('setup/logs/')
+$adviceText = 'move your own settings to .claude\settings.local.json - Claude Code merges the hooks and the permission lists of both files, step 24 does not touch that file'
+Check '8 (review 9): the refusal says to move the own settings to .claude\settings.local.json (merged by Claude Code, not touched by step 24)' $run.End.Contains(".claude/settings.json: $adviceText.")
 $run = Invoke-Step $caseD @('-Force')
 Test-Installed $run '8 with -Force'
 $stateD = Read-Install $caseD
 $backupD = @($stateD.backups | Where-Object { $_ })
 $savedD = if ($backupD.Count -eq 1) { Get-Disk $caseD $backupD[0].backup } else { '' }
+Check '8 (review 9): -Force logs the same advice with the path of the copy' (($backupD.Count -eq 1) -and $run.Log.Contains("your settings.json is replaced whole - its copy is $($backupD[0].backup); $adviceText"))
 Check '8: backups[] has the file from before; its copy in backup\litany\<time>\ is byte for byte' (($backupD.Count -eq 1) -and ($backupD[0].target -eq '.claude/settings.json') -and ($backupD[0].backup -match '^backup/litany/\d{8}_\d{6}(_\d+)?/\.claude/settings\.json$') -and [IO.File]::Exists($savedD) -and ((Get-RawHash ([IO.File]::ReadAllBytes($savedD))) -eq (Get-RawHash $foreignBytes)))
 Check '8: the payload settings.json is installed' ((Get-LfHash $foreignFile) -eq (@((Read-Manifest $caseD).files | Where-Object { $_.path -eq 'claude/settings.json' })[0]).sha256)
 $run = Invoke-Step $caseD @('-Undo')
 Check "8: -Undo - exit 0, UNDO FINISHED, the file from before is back byte for byte (code $($run.Code))" (($run.Code -eq 0) -and ($run.End -like 'SETUP 24 UNDO FINISHED*') -and [IO.File]::Exists($foreignFile) -and ((Get-RawHash ([IO.File]::ReadAllBytes($foreignFile))) -eq (Get-RawHash $foreignBytes)))
+$caseDm = New-Case 'case08m_settings' $false
+[void][IO.Directory]::CreateDirectory((Split-Path (Get-Disk $caseDm '.claude/settings.json')))
+[IO.File]::WriteAllBytes((Get-Disk $caseDm '.claude/settings.json'), $foreignBytes)
+Set-Mutant $caseDm 'the settings.local.json advice' @('    if (@($stuck | Where-Object { $_.Target -eq $SettingsTarget }).Count -gt 0) { $hint += " .claude/settings.json: $SettingsAdvice." }', '    # no advice',
+  '    if ($row.Target -eq $SettingsTarget) { Log "  your settings.json is replaced whole - its copy is $(Get-LitRelative $saved); $SettingsAdvice" }', '    # no advice')
+$run = Invoke-Step $caseDm @()
+Check "8 (review 9, proof): without the advice the refusal does not name settings.local.json (code $($run.Code))" (($run.Code -eq 1) -and (-not $run.End.Contains(".claude/settings.json: $adviceText.")))
+$run = Invoke-Step $caseDm @('-Force')
+Check "8 (review 9, proof): without the advice -Force logs no line about the copy (code $($run.Code))" (-not $run.Log.Contains('your settings.json is replaced whole'))
 
 "== 9. The layer owner's source tree"
 $caseE = New-Case 'case09_source' $true
@@ -562,6 +698,48 @@ Check "10: a file not in MANIFEST.json - exit 1, payload ... does not match MANI
 $run = Invoke-Step $caseF @()
 Check "10: a payload file missing - exit 1, payload ... does not match MANIFEST (code $($run.Code))" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: payload setup\litany does not match MANIFEST*') -and $run.Log.Contains('docs/TEAM.md (missing)'))
 Test-NothingWritten $caseF $beforeOut '10 (all three)' @('setup/logs/', 'setup/litany/')
+"   Review 8 and 1: payload files that are not installable text"
+[IO.File]::WriteAllBytes($teamPayload, $teamBytes)
+$manifestFileF = Join-Path $caseF 'setup\litany\MANIFEST.json'
+$manifestBytesF = [IO.File]::ReadAllBytes($manifestFileF)
+# A payload file added with a right manifest entry (sha256 of its bytes), on top of the saved MANIFEST.json bytes.
+function Add-PayloadFile {
+  param([string]$CaseDir, [hashtable]$Spec, [byte[]]$ManifestBase)
+  $payloadFile = Get-Disk (Join-Path $CaseDir 'setup\litany') $Spec.Path
+  [void][IO.Directory]::CreateDirectory((Split-Path $payloadFile))
+  [IO.File]::WriteAllBytes($payloadFile, $Spec.Bytes)
+  $manifest = ConvertFrom-Json ($Utf8.GetString($ManifestBase).TrimStart([char]0xFEFF))
+  $manifest.files = @($manifest.files) + @([pscustomobject][ordered]@{ path = $Spec.Path; target = $Spec.Target; kind = 'rules'; sha256 = (Get-RawHash (Get-LfBytes $Spec.Bytes)); placeholder = $Spec.Fill })
+  [IO.File]::WriteAllBytes((Join-Path $CaseDir 'setup\litany\MANIFEST.json'), $Utf8.GetBytes((ConvertTo-Json -InputObject $manifest -Depth 8)))
+  return $payloadFile
+}
+$rootJson = @{ Path = 'claude/hooks/root.json'; Target = '.claude/hooks/root.json'; Bytes = $Utf8.GetBytes("{`"root`": `"$Placeholder`"}`r`n"); Fill = $true; Reason = 'claude/hooks/root.json (placeholder true in a .json file' }
+$badPayloads = @(
+  @{ Path = 'claude/rules/x.txt'; Target = '.claude/rules/x.txt'; Bytes = $Utf8.GetBytes("text`r`n"); Fill = $false; Reason = "claude/rules/x.txt (extension '.txt'" },
+  @{ Path = 'claude/rules/nul.md'; Target = '.claude/rules/nul.md'; Bytes = [byte[]](65, 0, 66, 13, 10); Fill = $false; Reason = 'claude/rules/nul.md (a NUL byte' },
+  @{ Path = 'claude/rules/bad.md'; Target = '.claude/rules/bad.md'; Bytes = [byte[]](65, 0xC3, 0x28, 13, 10); Fill = $false; Reason = 'claude/rules/bad.md (not strict UTF-8' },
+  $rootJson
+)
+foreach ($badFile in $badPayloads) {
+  $addedFile = Add-PayloadFile $caseF $badFile $manifestBytesF
+  $before = Get-Snapshot $caseF @('setup/logs/')
+  $run = Invoke-Step $caseF @()
+  Check "10 (review 8): $($badFile.Path) - exit 1, payload ... does not match MANIFEST, the log says '$($badFile.Reason)...' (code $($run.Code))" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: payload setup\litany does not match MANIFEST*') -and $run.Log.Contains($badFile.Reason))
+  Test-NothingWritten $caseF $before "10 (review 8, $($badFile.Path))" @('setup/logs/')
+  [IO.File]::Delete($addedFile)
+  [IO.File]::WriteAllBytes($manifestFileF, $manifestBytesF)
+}
+Set-Mutant $caseF 'payload text checks' @('    $why = Get-LitPayloadFileProblem $rel ([IO.File]::ReadAllBytes($file)) ([bool]$item.placeholder)', '    $why = $null')
+$null = Add-PayloadFile $caseF $rootJson $manifestBytesF
+$run = Invoke-Step $caseF @()
+Check "10 (review 8, proof): without the checks the placeholder in a .json is not refused (code $($run.Code))" (-not $run.Log.Contains($rootJson.Reason))
+$rootInstalled = Get-Disk $caseF $rootJson.Target
+$keepPref = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$null = & python -c "import json, sys; json.load(open(sys.argv[1], encoding='utf-8'))" $rootInstalled 2>&1
+$jsonCode = $LASTEXITCODE
+$ErrorActionPreference = $keepPref
+Check "10 (review 1, proof): and the installed .claude\hooks\root.json with the raw root is not JSON (python json.load exit $jsonCode)" ([IO.File]::Exists($rootInstalled) -and ($jsonCode -ne 0))
 
 "== 11. No Python; the Microsoft Store alias"
 $caseG = New-Case 'case11_python' $false
@@ -769,6 +947,262 @@ $run = Invoke-Step $caseO @('-Force')
 Test-Installed $run '22 (-Force)'
 Check '22 (item 5): with -Force the new version is put' ((Get-TextLf $litO) -ceq $payO.Replace($Placeholder, $caseO))
 
+"== 24. A damaged .claude\litany-install.json (review 3): refused in every mode, nothing changed, a file outside stays"
+$caseS = New-Case 'case24_state' $false
+$run = Invoke-Step $caseS @()
+Test-Installed $run '24 (install)'
+$litanyS = Get-Disk $caseS $litanyTarget
+Set-TextCrlf $litanyS ((Get-TextLf $litanyS) + "AUTHOR EDIT S`n")
+$editedS = Get-TextLf $litanyS
+$stateFileS = Join-Path $caseS '.claude\litany-install.json'
+$stateJsonS = $Utf8.GetString([IO.File]::ReadAllBytes($stateFileS)).TrimStart([char]0xFEFF)
+$outsideS = Join-Path $TempRoot 'case24_outside.txt'
+Set-TextCrlf $outsideS "OUTSIDE THE PROJECT`n"
+$outsideSha = Get-LfHash $outsideS
+$addOutside = { param($st) $st.files = @($st.files) + @(New-StateEntry '../case24_outside.txt' 'claude/rules/outside.md' 'rules' $outsideSha $null) }
+$litanyGenerated = { param($st) foreach ($one in @($st.files)) { if ($one.target -eq '.claude/rules/litany.md') { $one.kind = 'generated'; $one.path = $null; $one.base = $null } } }
+$damagedStates = @(
+  @{ Name = 'a target ../case24_outside.txt'; Modes = @('', '-Propose', '-Undo'); Problem = "files: target '../case24_outside.txt' is not a path inside"; Change = $addOutside },
+  @{ Name = 'a backup copy outside backup/litany/'; Modes = @('', '-Propose', '-Undo'); Problem = "backups: .claude/rules/litany.md has a copy 'setup/litany/README.md' outside backup/litany/"
+    Change = { param($st) $st.backups = @([pscustomobject][ordered]@{ target = '.claude/rules/litany.md'; backup = 'setup/litany/README.md' }) } },
+  @{ Name = 'kind generated on another target'; Modes = @('-Undo'); Problem = "files: .claude/rules/litany.md has kind 'generated' (only docs/litany/module-map.md is generated"; Change = $litanyGenerated },
+  @{ Name = 'the module map not generated'; Modes = @('-Undo'); Problem = "files: docs/litany/module-map.md has kind 'rules' (only docs/litany/module-map.md is generated"
+    Change = { param($st) foreach ($one in @($st.files)) { if ($one.target -eq 'docs/litany/module-map.md') { $one.kind = 'rules'; $one.path = 'docs/module-map.md' } } } },
+  @{ Name = 'format 2'; Modes = @('-Undo'); Problem = "format '2', 1 expected"; Change = { param($st) $st.format = 2 } },
+  @{ Name = 'a target twice'; Modes = @('-Undo'); Problem = 'is listed twice'; Change = { param($st) $st.files = @($st.files) + @(@($st.files)[0]) } },
+  @{ Name = 'a target outside the three folders'; Modes = @('-Undo'); Problem = "files: target 'setup/24_litany.ps1' is not a path inside"
+    Change = { param($st) foreach ($one in @($st.files)) { if ($one.target -eq '.claude/rules/litany.md') { $one.target = 'setup/24_litany.ps1' } } } },
+  @{ Name = 'a payload path ../x.md'; Modes = @('-Undo'); Problem = "files: .claude/rules/litany.md has a payload path '../x.md'"
+    Change = { param($st) foreach ($one in @($st.files)) { if ($one.target -eq '.claude/rules/litany.md') { $one.path = '../x.md' } } } },
+  @{ Name = 'a base outside .claude/litany-base/'; Modes = @('-Undo'); Problem = "files: .claude/rules/litany.md has a base 'backup/litany/x.base' outside .claude/litany-base/"
+    Change = { param($st) foreach ($one in @($st.files)) { if ($one.target -eq '.claude/rules/litany.md') { $one.base = 'backup/litany/x.base' } } } },
+  @{ Name = 'a backup target outside'; Modes = @('-Undo'); Problem = "backups: target '../case24_outside.txt' is not a path inside"
+    Change = { param($st) $st.backups = @([pscustomobject][ordered]@{ target = '../case24_outside.txt'; backup = 'backup/litany/1/x.txt' }) } },
+  @{ Name = 'not a JSON object'; Modes = @('-Undo'); Problem = 'not a JSON object'; Change = $null }
+)
+foreach ($bad in $damagedStates) {
+  if ($bad.Change) { Set-State $caseS $stateJsonS $bad.Change } else { [IO.File]::WriteAllBytes($stateFileS, $Utf8.GetBytes("[]`r`n")) }
+  foreach ($mode in $bad.Modes) {
+    $before = Get-Snapshot $caseS @('setup/logs/')
+    $run = Invoke-Step $caseS @($mode | Where-Object { $_ })
+    $modeName = if ($mode) { $mode } else { 'install' }
+    Check "24 (review 3): $($bad.Name), $modeName - exit 1, FAILED: .claude\litany-install.json is damaged: $($bad.Problem)... - nothing was changed (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24*FAILED: .claude\litany-install.json is damaged: *nothing was changed*') -and $run.End.Contains($bad.Problem))
+    Test-NothingWritten $caseS $before "24 ($($bad.Name), $modeName)" @('setup/logs/')
+  }
+}
+Check '24 (review 3): the file outside the project is intact' ((Get-LfHash $outsideS) -eq $outsideSha)
+Set-Mutant $caseS 'state checks' @('  $problems = Get-LitStateProblems $data', '  $problems = @()')
+Set-State $caseS $stateJsonS { param($st) & $addOutside $st; & $litanyGenerated $st }
+$run = Invoke-Step $caseS @('-Undo')
+Check "24 (review 3, proof): without the checks -Undo deletes the file outside the project (code $($run.Code))" (-not [IO.File]::Exists($outsideS))
+$undoS = @(Get-ChildItem -LiteralPath (Join-Path $caseS 'backup\litany') -Directory -Filter 'undo_*' -ErrorAction SilentlyContinue)
+Check '24 (review 3): even then the edited file marked generated is moved to undo_*, not deleted unchecked (only the module map is)' (($undoS.Count -eq 1) -and ((Get-TextLf (Get-Disk $undoS[0].FullName $litanyTarget)) -ceq $editedS))
+
+"== 25. Links on the way (review 3), the folders an undo leaves (review 4)"
+# Junctions in .claude and in .claude\litany-base, empty folders of the author: what the step must leave alone.
+function Add-LinkFixture {
+  param([string]$CaseDir, [string]$Tag)
+  $fixture = @{ MineClaude = (Join-Path $CaseDir '.claude\mine_empty'); MineTools = (Join-Path $CaseDir 'tools\litany\mine_empty')
+    Out2 = (Join-Path $TempRoot "${Tag}_out2"); Out3 = (Join-Path $TempRoot "${Tag}_out3"); Out5 = (Join-Path $TempRoot "${Tag}_out5")
+    Link2 = (Join-Path $CaseDir '.claude\lnk'); Link3 = (Join-Path $CaseDir '.claude\litany-base\lnk'); Link5 = (Join-Path $CaseDir '.claude\litany-base\elink') }
+  [void][IO.Directory]::CreateDirectory($fixture.MineClaude)
+  [void][IO.Directory]::CreateDirectory($fixture.MineTools)
+  Set-TextCrlf (Join-Path $fixture.Out2 'keep.txt') "keep`n"
+  [void][IO.Directory]::CreateDirectory((Join-Path $fixture.Out2 'sub'))
+  Set-TextCrlf (Join-Path $fixture.Out3 'keep.md.base') "keep`n"
+  [void][IO.Directory]::CreateDirectory((Join-Path $fixture.Out3 'sub'))
+  New-Link $fixture.Link2 $fixture.Out2
+  New-Link $fixture.Link3 $fixture.Out3
+  New-Link $fixture.Link5 $fixture.Out5
+  return $fixture
+}
+$caseQ = New-Case 'case25_links' $false
+$run = Invoke-Step $caseQ @()
+Test-Installed $run '25 (install)'
+$docsQ = Join-Path $caseQ 'docs\litany'
+$outDocs = Join-Path $TempRoot 'case25_docs_outside'
+[IO.Directory]::Move($docsQ, $outDocs)
+New-Link $docsQ $outDocs
+$outBefore = Get-Snapshot $outDocs @()
+$before = Get-Snapshot $caseQ @('setup/logs/')
+$run = Invoke-Step $caseQ @('-Undo')
+Check "25 (review 3): docs\litany is a junction - -Undo exit 1, UNDO FAILED: nothing was undone, nothing was changed - docs/litany named as a link (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 UNDO FAILED: nothing was undone, nothing was changed - the folder docs/litany on the way to docs/litany/* is a junction or a symbolic link*'))
+Test-NothingWritten $caseQ $before '25 (-Undo through a link)' @('setup/logs/')
+Check "25 (review 3): the files behind the link are all there ($($outBefore.Count))" (($outBefore.Count -gt 0) -and ((Compare-Snapshot $outBefore (Get-Snapshot $outDocs @())).Count -eq 0))
+Update-Build $caseQ @{} @($prestartMd)
+$before = Get-Snapshot $caseQ @('setup/logs/')
+$run = Invoke-Step $caseQ @()
+Check "25 (review 3): a dropped file behind the link - install exit 1, FAILED: nothing installed - docs/litany named as a link (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: nothing installed - the folder docs/litany on the way to docs/litany/* is a junction or a symbolic link*'))
+Test-NothingWritten $caseQ $before '25 (install through a link)' @('setup/logs/')
+Check '25 (review 3): the dropped file behind the link is still there' ((Compare-Snapshot $outBefore (Get-Snapshot $outDocs @())).Count -eq 0)
+Remove-Link $docsQ
+[IO.Directory]::Move($outDocs, $docsQ)
+$run = Invoke-Step $caseQ @()
+Test-Installed $run '25 (a plain folder again, the dropped file removed)'
+$fixQ = Add-LinkFixture $caseQ 'case25'
+$run = Invoke-Step $caseQ @()
+Test-Installed $run '25 (install with links in .claude\litany-base)'
+Check '25 (review 4): the install leaves the links in .claude\litany-base and what is behind them (a file, an empty folder; a link to an empty folder)' ((Test-Link $fixQ.Link3) -and (Test-Link $fixQ.Link5) -and [IO.File]::Exists((Join-Path $fixQ.Out3 'keep.md.base')) -and [IO.Directory]::Exists((Join-Path $fixQ.Out3 'sub')) -and [IO.Directory]::Exists($fixQ.Out5))
+$run = Invoke-Step $caseQ @('-Undo')
+Check "25 (review 4): -Undo with links - exit 0, UNDO FINISHED (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 24 UNDO FINISHED*'))
+Check '25 (review 4): .claude\litany-base is gone, behind its links all stays (keep.md.base, sub, the empty folder)' ((-not [IO.Directory]::Exists((Join-Path $caseQ '.claude\litany-base'))) -and [IO.File]::Exists((Join-Path $fixQ.Out3 'keep.md.base')) -and [IO.Directory]::Exists((Join-Path $fixQ.Out3 'sub')) -and [IO.Directory]::Exists($fixQ.Out5))
+Check '25 (review 4): the junction .claude\lnk stays, behind it keep.txt and the empty sub stay' ((Test-Link $fixQ.Link2) -and [IO.File]::Exists((Join-Path $fixQ.Out2 'keep.txt')) -and [IO.Directory]::Exists((Join-Path $fixQ.Out2 'sub')))
+Check '25 (review 4): empty folders the undo did not empty stay (.claude\mine_empty, tools\litany\mine_empty)' ([IO.Directory]::Exists($fixQ.MineClaude) -and [IO.Directory]::Exists($fixQ.MineTools))
+Check '25 (review 4): docs\litany (emptied by the undo) is removed up to the layer root, docs above it stays' ((-not [IO.Directory]::Exists($docsQ)) -and [IO.Directory]::Exists((Join-Path $caseQ 'docs')))
+"   The proofs on a step copy with the fix taken back"
+$caseR = New-Case 'case25m_links' $false
+$run = Invoke-Step $caseR @()
+Test-Installed $run '25m (install)'
+$docsR = Join-Path $caseR 'docs\litany'
+$outDocsR = Join-Path $TempRoot 'case25m_docs_outside'
+[IO.Directory]::Move($docsR, $outDocsR)
+New-Link $docsR $outDocsR
+$outBeforeR = Get-Snapshot $outDocsR @()
+Set-Mutant $caseR 'links on the way' @('    $link = Get-LitLinkFolder $rel', '    $link = $null')
+$run = Invoke-Step $caseR @('-Undo')
+Check "25 (review 3, proof): without the link check -Undo deletes the files behind the link (code $($run.Code))" ((Compare-Snapshot $outBeforeR (Get-Snapshot $outDocsR @())).Count -gt 0)
+Remove-Link $docsR
+Restore-Step $caseR
+$run = Invoke-Step $caseR @()
+Test-Installed $run '25m (installed again)'
+$fixR = Add-LinkFixture $caseR 'case25m'
+Set-Mutant $caseR 'Remove-LitEmptyDirs enters links' @('  if ((-not [IO.Directory]::Exists($Folder)) -or (Test-LitLink $Folder)) { return }', '  if (-not [IO.Directory]::Exists($Folder)) { return }')
+$run = Invoke-Step $caseR @()
+Check '25 (review 4, proof): Remove-LitEmptyDirs entering links - the install removes the empty folder behind a link or the link to an empty folder' ((-not [IO.Directory]::Exists((Join-Path $fixR.Out3 'sub'))) -or (-not (Test-Link $fixR.Link5)))
+[void][IO.Directory]::CreateDirectory((Join-Path $fixR.Out3 'sub'))
+if (-not (Test-Link $fixR.Link5)) { New-Link $fixR.Link5 $fixR.Out5 }
+Set-Mutant $caseR 'whole delete of .claude\litany-base' @('  Remove-LitTree $BaseRoot', '  if ([IO.Directory]::Exists($BaseRoot)) { [IO.Directory]::Delete($BaseRoot, $true) }')
+$run = Invoke-Step $caseR @('-Undo')
+Check "25 (review 4, proof): [IO.Directory]::Delete(.claude\litany-base, true) with a junction inside - the undo fails (code $($run.Code), end '$($run.End)')" (-not (($run.Code -eq 0) -and ($run.End -like 'SETUP 24 UNDO FINISHED*')))
+Check '25 (review 4): that delete removed the links, not what is behind them' ([IO.File]::Exists((Join-Path $fixR.Out3 'keep.md.base')) -and [IO.Directory]::Exists($fixR.Out5))
+Set-Mutant $caseR 'the undo cleans the whole layer folders' @('  Remove-LitCleared $cleared.ToArray()', '  foreach ($layer in $LayerRoots) { Remove-LitEmptyDirs (Get-LitDisk $layer) }', '  if ((-not [IO.Directory]::Exists($Folder)) -or (Test-LitLink $Folder)) { return }', '  if (-not [IO.Directory]::Exists($Folder)) { return }')
+$run = Invoke-Step $caseR @('-Undo')
+Check "25 (review 4, proof): the old cleanup removes the empty folders of the author and the empty folder behind .claude\lnk (code $($run.Code))" ((-not [IO.Directory]::Exists($fixR.MineClaude)) -and (-not [IO.Directory]::Exists($fixR.MineTools)) -and (-not [IO.Directory]::Exists((Join-Path $fixR.Out2 'sub'))))
+
+"== 26. -Propose: the proofs for the text scan, the root put back first, the file types, changes.diff (reviews 5, 6, 8)"
+$caseP = New-Case 'case26_propose' $true
+$run = Invoke-Step $caseP @()
+Test-Installed $run '26 (install)'
+$litanyP = Get-Disk $caseP $litanyTarget
+Set-TextCrlf $litanyP ((Get-TextLf $litanyP) + "AUTHOR P: $caseP\docs`n")
+$secretP = '.claude/rules/p_secret.md'
+Set-TextCrlf (Get-Disk $caseP $secretP) ("# p`n`n" + 'pass' + 'word: ' + 'Swordfish42xyz' + "`n")
+$templateP = '.claude/rules/p_template.md'
+Set-TextCrlf (Get-Disk $caseP $templateP) ((@('# templates are not secrets', '', 'token: <your-token-here>', 'password: {{PASSWORD}}', 'api_key = ${API_KEY_VALUE}', 'secret: %SECRET_VALUE%', 'items.sort(key=str.lower)', 'token = self.next_token') -join "`n") + "`n")
+$teamP = Get-Disk $caseP 'docs/litany/TEAM.md'
+Set-TextCrlf $teamP ((Get-TextLf $teamP) + 'gh' + 'p_' + ('Gh7' * 8) + "`n")
+$teamLine = (Get-TextLf $teamP).TrimEnd("`n").Split("`n").Count
+$runP = '.claude/rules/p_run.cmd'
+Set-TextCrlf (Get-Disk $caseP $runP) "@echo a script`n"
+foreach ($spySet in $spyConfig) { [void](Invoke-Git @('-C', $caseP, 'config', $spySet[0], $spySet[1])) }
+$propP = Join-Path $caseP 'setup\litany\proposals'
+# The properties of a -Propose run of case 26: $true when each holds.
+function Get-ProposeFacts {
+  param($StepRun)
+  $diffFile = Join-Path $propP 'changes.diff'
+  $diffBody = if ([IO.File]::Exists($diffFile)) { Get-TextLf $diffFile } else { '' }
+  return @{
+    SecretKept = (-not [IO.File]::Exists((Join-Path $propP 'files\claude\rules\p_secret.md'))) -and ($StepRun.Log -match '(?m)^not proposed: \.claude/rules/p_secret\.md \(a secret in the text: a key, token or password assignment, line 3\)$')
+    TeamKept = (-not [IO.File]::Exists((Join-Path $propP 'files\docs\TEAM.md'))) -and ($StepRun.Log -match ('(?m)^not proposed: docs/litany/TEAM\.md \(a secret in the text: a GitHub token, line ' + $teamLine + '\)$'))
+    TemplateIn = [IO.File]::Exists((Join-Path $propP 'files\claude\rules\p_template.md'))
+    LitanyIn = [IO.File]::Exists((Join-Path $propP 'files\claude\rules\litany.md'))
+    TypeKept = (-not [IO.File]::Exists((Join-Path $propP 'files\claude\rules\p_run.cmd'))) -and ($StepRun.Log -match '(?m)^not proposed: \.claude/rules/p_run\.cmd \(not a \.md, \.py, \.json file')
+    PlainDiff = ($diffBody -match '(?m)^\+AUTHOR P: ') -and ($diffBody -notmatch 'EXTERNAL-DIFF-SPY|TEXTCONV-SPY')
+  }
+}
+$run = Invoke-Step $caseP @('-Propose')
+$facts = Get-ProposeFacts $run
+Check "26: -Propose exit 0, FINISHED (code $($run.Code))" (($run.Code -eq 0) -and ($run.End -like 'SETUP 24 FINISHED*'))
+Check '26 (review 6): a new file with password: <value> is not proposed (line 3); a modified TEAM.md with a token is not proposed (its line)' ($facts.SecretKept -and $facts.TeamKept)
+Check '26 (review 6): templates and code are not secrets - p_template.md is proposed; litany.md with the root under the temporary folder is proposed' ($facts.TemplateIn -and $facts.LitanyIn)
+Check '26 (review 8): a new .cmd file is not proposed' $facts.TypeKept
+Check '26 (review 5): changes.diff is the plain diff with diff.external and textconv set' $facts.PlainDiff
+Set-Mutant $caseP 'text scan, file types, plain diff' @('  $secret = Find-LitSecret (ConvertFrom-LitBytes (Get-LitProposed $content)) $RelPath', '  $secret = $null',
+  "'diff', '--no-index', '--no-ext-diff', '--no-textconv', '--no-color'", "'diff', '--no-index', '--no-color'",
+  '      if ((-not $why) -and ($PayloadExtensions -notcontains', '      if ($false -and ($PayloadExtensions -notcontains')
+$run = Invoke-Step $caseP @('-Propose')
+$facts = Get-ProposeFacts $run
+Check '26 (review 6, proof): without the text scan the secrets are proposed' ((-not $facts.SecretKept) -and (-not $facts.TeamKept))
+Check '26 (review 8, proof): without the type check the .cmd file is proposed' (-not $facts.TypeKept)
+Check '26 (review 5, proof): without --no-ext-diff --no-textconv changes.diff is not the plain diff' (-not $facts.PlainDiff)
+if ($caseP -match '^[A-Za-z]:\\Users\\') {
+  Set-Mutant $caseP 'the scan before the root is put back' @('(ConvertFrom-LitBytes (Get-LitProposed $content))', '(ConvertFrom-LitBytes $content)')
+  $run = Invoke-Step $caseP @('-Propose')
+  $facts = Get-ProposeFacts $run
+  Check '26 (review 6, proof): a scan before the root is put back drops litany.md (the root under X:\Users is a profile path)' ((-not $facts.LitanyIn) -and ($run.Log -match '(?m)^not proposed: \.claude/rules/litany\.md \(a secret in the text: a user profile path'))
+} else { Skip '26 (review 6, proof): a scan before the root is put back drops litany.md' 'the -TempRoot is not under X:\Users' }
+
+"== 27. Child processes get a closed stdin (review 7)"
+$caseT = New-Case 'case27_stdin' $false
+Set-TextCrlf (Join-Path $caseT '.claude\litany-install.json') "{`"format`": 2, `"files`": [], `"backups`": []}`n"
+$realPython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+$stdinPython = Join-Path $TempRoot 'stdin_python\python.cmd'
+Set-TextCrlf $stdinPython ("@`"$realPython`" -c `"import sys; sys.stdin.read(); print('3.12')`"`n")
+$run = Invoke-StepOpenStdin $caseT @('-PythonExe', $stdinPython) 40
+Check "27 (review 7): a python that reads stdin, the stdin of the run open - the step does not wait, it stops on the damaged state (hung $($run.Hung), code $($run.Code), end '$($run.End)')" ((-not $run.Hung) -and ($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: .claude\litany-install.json is damaged*'))
+Set-Mutant $caseT 'stdin of child processes' @('  $info.RedirectStandardInput = $true', '  # stdin not redirected', '  $proc.StandardInput.Close()', '  # stdin not closed')
+$run = Invoke-StepOpenStdin $caseT @('-PythonExe', $stdinPython) 15
+Check "27 (review 7, proof): without the closed stdin the run waits for input (hung $($run.Hung), then code $($run.Code))" $run.Hung
+
+"== 28. Layer files tracked by git: a WARNING, not a refusal (review 10)"
+$caseU = New-Case 'case28_tracked' $true
+Set-TextCrlf (Get-Disk $caseU '.claude/notes.md') "my notes`n"
+[void](Invoke-Git @('-C', $caseU, 'add', '--', '.claude/notes.md'))
+$run = Invoke-Step $caseU @()
+Test-Installed $run '28 (a tracked file in .claude)'
+Check "28 (review 10): WARNING: git tracks 1 file(s) ... (the first: .claude/notes.md) ... .git\info\exclude does not hide tracked files" ($run.Log -match '(?m)^WARNING: git tracks 1 file\(s\) in \.claude, docs\\litany, tools\\litany \(the first: \.claude/notes\.md\) - .*\.git\\info\\exclude does not hide tracked files$')
+Set-Mutant $caseU 'tracked files warning' @('  Write-LitTrackedWarning $repo', '  # no warning')
+$run = Invoke-Step $caseU @()
+Check '28 (review 10, proof): without the warning call the log has no WARNING line' ($run.Log -notmatch 'WARNING: git tracks')
+
+"== 29. A link on the way of what an install writes: .claude\litany-base, .claude (the review of the invariants, finding 4)"
+# The install writes the copies into .claude\litany-base and removes every other file there as stale: through a junction it would
+# remove the files of someone else. A folder outside the case with a stranger's file and an empty folder stands behind the link.
+$caseV = New-Case 'case29_write_links' $false
+$run = Invoke-Step $caseV @()
+Test-Installed $run '29 (install)'
+$baseV = Join-Path $caseV '.claude\litany-base'
+$keptBaseV = Join-Path $TempRoot 'case29_base_kept'
+$outBaseV = Join-Path $TempRoot 'case29_base_outside'
+Set-TextCrlf (Join-Path $outBaseV 'stranger.md.base') "a file of someone else`n"
+[void][IO.Directory]::CreateDirectory((Join-Path $outBaseV 'sub'))
+[IO.Directory]::Move($baseV, $keptBaseV)
+New-Link $baseV $outBaseV
+$outBeforeV = Get-Snapshot $outBaseV @()
+$before = Get-Snapshot $caseV @('setup/logs/')
+$run = Invoke-Step $caseV @()
+Check "29 (a): .claude\litany-base is a junction - install exit 1, FAILED: nothing installed - .claude/litany-base named as a link (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: nothing installed - the folder .claude/litany-base on the way to .claude/litany-base/* is a junction or a symbolic link*'))
+Test-NothingWritten $caseV $before '29 (a) (install with .claude\litany-base a link)' @('setup/logs/')
+Check "29 (a): behind the link stranger.md.base and the empty sub are as they were ($($outBeforeV.Count) file)" (($outBeforeV.Count -eq 1) -and ((Compare-Snapshot $outBeforeV (Get-Snapshot $outBaseV @())).Count -eq 0) -and [IO.Directory]::Exists((Join-Path $outBaseV 'sub')))
+Remove-Link $baseV
+[IO.Directory]::Move($keptBaseV, $baseV)
+# (b) .claude itself a junction to the layer moved out of the case, a stranger's file and an empty folder in its litany-base.
+$claudeV = Join-Path $caseV '.claude'
+$outClaudeV = Join-Path $TempRoot 'case29_claude_outside'
+[IO.Directory]::Move($claudeV, $outClaudeV)
+Set-TextCrlf (Join-Path $outClaudeV 'litany-base\stranger.md.base') "a file of someone else`n"
+[void][IO.Directory]::CreateDirectory((Join-Path $outClaudeV 'litany-base\sub'))
+New-Link $claudeV $outClaudeV
+$outClaudeBefore = Get-Snapshot $outClaudeV @()
+$before = Get-Snapshot $caseV @('setup/logs/')
+$run = Invoke-Step $caseV @()
+Check "29 (b): .claude is a junction - install exit 1, FAILED: nothing installed - .claude named as a link (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 24 FAILED: nothing installed - the folder .claude on the way to .claude/* is a junction or a symbolic link*'))
+Test-NothingWritten $caseV $before '29 (b) (install with .claude a link)' @('setup/logs/')
+Check "29 (b): behind the link the layer, stranger.md.base and the empty sub are as they were ($($outClaudeBefore.Count) files)" (($outClaudeBefore.Count -gt 1) -and ((Compare-Snapshot $outClaudeBefore (Get-Snapshot $outClaudeV @())).Count -eq 0) -and [IO.Directory]::Exists((Join-Path $outClaudeV 'litany-base\sub')))
+Remove-Link $claudeV
+[IO.Directory]::Move($outClaudeV, $claudeV)
+[IO.File]::Delete((Join-Path $claudeV 'litany-base\stranger.md.base'))
+[IO.Directory]::Delete((Join-Path $claudeV 'litany-base\sub'))
+# (c) the proof: the old check (only the files the install deletes) on the setup of (a).
+$keptBaseV2 = Join-Path $TempRoot 'case29_base_kept2'
+[IO.Directory]::Move($baseV, $keptBaseV2)
+New-Link $baseV $outBaseV
+Set-Mutant $caseV 'links on the way of the writes of an install' @('  Assert-LitNoLink ($installWays + @($MapTarget, ''.claude/litany-install.json'', ''.claude/litany-base/-'')) ''nothing installed''', '  Assert-LitNoLink @($rows | Where-Object { $_.Action -eq ''delete'' } | ForEach-Object { $_.Target }) ''nothing installed''')
+$run = Invoke-Step $caseV @()
+$diffV = Compare-Snapshot $outBeforeV (Get-Snapshot $outBaseV @())
+Check "29 (proof): with the old check the install writes and deletes behind the link .claude\litany-base (code $($run.Code); $($diffV.Count) change(s), stranger.md.base $(if ([IO.File]::Exists((Join-Path $outBaseV 'stranger.md.base'))) { 'still there' } else { 'deleted' }))" ($diffV.Count -gt 0)
+Restore-Step $caseV
+
 "== 23. The harness refuses a bad -TempRoot (item 2)"
 $guardNonEmpty = Join-Path $TempRoot 'guard_nonempty'
 Set-TextCrlf (Join-Path $guardNonEmpty 'keep.txt') "keep`n"
@@ -788,7 +1222,9 @@ Check '23: after the refusals keep.txt is alone in its folder; sub\run and the f
 
 ""
 if ($script:Failed -eq 0) {
-  # Only what this run made: everything inside -TempRoot (it was absent or empty), then the folders of the path it created.
+  # Only what this run made: everything inside -TempRoot (it was absent or empty), then the folders of the path it created;
+  # the junctions of the cases are removed as links first.
+  foreach ($madeLink in $script:Links) { Remove-Link $madeLink }
   foreach ($made in @([IO.Directory]::GetFileSystemEntries($TempRoot))) { Remove-Item -LiteralPath $made -Recurse -Force }
   if ($CreatedTop) {
     $probe = $TempRoot
