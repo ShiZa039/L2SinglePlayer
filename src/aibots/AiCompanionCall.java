@@ -3,6 +3,7 @@ package org.l2jmobius.gameserver.aibots;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.l2jmobius.gameserver.entity.Location;
 import org.l2jmobius.gameserver.entity.actor.Player;
@@ -39,6 +40,18 @@ final class AiCompanionCall
 	 */
 	static final int CARRY_SPEED = 300;
 	static final long STILL_MS = 7_000L;
+	/** Owner 10.12: the fan behind the owner by the number of companions - {degrees from straight behind, units} per place, the middle closer, 50+ apart. */
+	private static final int[][][] FAN = { { { 0, 70 } }, { { -30, 80 }, { 30, 80 } }, { { 0, 60 }, { -40, 85 }, { 40, 85 } }, //
+		{ { -25, 70 }, { 25, 70 }, { -65, 100 }, { 65, 100 } }, { { 0, 60 }, { -40, 85 }, { 40, 85 }, { -75, 100 }, { 75, 100 } } };
+	/** Owner 10.12, units: a new point when she stands farther than this from hers or the owner went farther than {@link #OWNER_MOVED} from its anchor. */
+	static final int OFF_POINT = 50;
+	static final int OWNER_MOVED = 100;
+	/** At her point within this, units. */
+	static final int AT_POINT = 40;
+	/** Farther than this from her point she runs even when the owner walks (catching up), units. */
+	static final int CATCH_UP = 600;
+	/** The follow not looked at for this long (a call, a wait, the buffer, an order) - she runs again, ms (the tick is 3 s). */
+	static final long FOLLOW_GAP_MS = 4_500L;
 
 	enum Phase
 	{
@@ -205,6 +218,48 @@ final class AiCompanionCall
 			_home = false;
 			_missed = false;
 			_backAt = 0;
+		}
+	}
+
+	/**
+	 * Owner 10.12 (quiz: "a train on one line, the textures inside each other"): the follow, held by the service run - her point of the fan
+	 * ({@link #slotOffset}), its anchor (where he stood, {@link #repoint}), the last look ({@link #runsAgain}). The tick - {@code AiCompanion.follow}.
+	 */
+	static final class Follow
+	{
+		/** {x, y, z, arrive} of her point, {@code null} - none yet. */
+		private int[] _point;
+		private int _ax;
+		private int _ay;
+		private volatile long _at;
+
+		synchronized int[] point()
+		{
+			return _point;
+		}
+
+		/** @return {dx, dy} of the owner from the anchor of her point, {0, 0} without one */
+		synchronized int[] shift(int x, int y)
+		{
+			return _point == null ? new int[] { 0, 0 } : new int[] { x - _ax, y - _ay };
+		}
+
+		synchronized void set(int[] point, int ax, int ay)
+		{
+			_point = point;
+			_ax = ax;
+			_ay = ay;
+		}
+
+		/** The follow was looked at now (the pace stays as it set). */
+		void looked(long now)
+		{
+			_at = now;
+		}
+
+		long lookedAt()
+		{
+			return _at;
 		}
 	}
 
@@ -451,6 +506,68 @@ final class AiCompanionCall
 		return new int[] { ox, oy, oz, 0, -1 };
 	}
 
+	// ---------------------------------------------------------------- Owner 10.12: the fan behind the owner (pure rules)
+
+	/** Her number among the owner's companions ({@code AiCompanion.companionsOf}, any case; the order of the state file - stable), 0 when absent. */
+	static int slotIndex(List<String> names, String name)
+	{
+		return names == null ? 0 : Math.max(0, names.stream().map(n -> n.toLowerCase(Locale.ROOT)).toList().indexOf(String.valueOf(name).toLowerCase(Locale.ROOT)));
+	}
+
+	/** Place {@code index} of {@code total} in {@link #FAN}; more than the fan has - the next rows 60 further behind. @return {degrees, distance} */
+	static int[] place(int index, int total)
+	{
+		final int[][] fan = FAN[Math.min(Math.max(total, 1), FAN.length) - 1];
+		final int i = Math.max(0, index);
+		final int[] p = fan[i % fan.length];
+		return new int[] { p[0], p[1] + (60 * (i / fan.length)) };
+	}
+
+	/** The owner's {@code heading} (core units, as {@link #candidates}) turned by the angle of her place: her own "behind" for the fan and the jump. */
+	static int slotHeading(int index, int total, int heading)
+	{
+		return (heading + (int) Math.round((place(index, total)[0] * 65536.0) / 360)) & 0xFFFF;
+	}
+
+	/** Her place behind the owner facing {@code heading}: {@link #place} on her own "behind" ({@link #slotHeading}). @return {dx, dy} from him */
+	static int[] slotOffset(int index, int total, int heading)
+	{
+		final double back = (slotHeading(index, total, heading) * ((2 * Math.PI) / 65536.0)) + Math.PI;
+		final int r = place(index, total)[1];
+		return new int[] { (int) Math.round(Math.cos(back) * r), (int) Math.round(Math.sin(back) * r) };
+	}
+
+	/** The way the fan looks along: moving and gone {@code dx, dy} of at least {@value #OFF_POINT} since the anchor - his way; else his heading. */
+	static int followHeading(int heading, boolean moving, int dx, int dy)
+	{
+		if (!moving || (Math.hypot(dx, dy) < OFF_POINT))
+		{
+			return heading & 0xFFFF;
+		}
+		return (int) Math.round((Math.atan2(dy, dx) * 65536.0) / (2 * Math.PI)) & 0xFFFF;
+	}
+
+	/**
+	 * A new point only when needed (no new move order every tick - the old twitching "as with a ping"): none yet; the owner went farther than
+	 * {@value #OWNER_MOVED} from its anchor; she stands (not on the way) farther than {@code off} from it. On the way, or at it while he stands - no.
+	 */
+	static boolean repoint(boolean has, double toPoint, int off, double ownerMoved, boolean moving)
+	{
+		return !has || (ownerMoved > OWNER_MOVED) || (!moving && (toPoint > off));
+	}
+
+	/** Runs like the owner; in a fight or farther than {@value #CATCH_UP} from her point - runs anyway. */
+	static boolean runs(boolean ownerRuns, boolean fight, double toPoint)
+	{
+		return ownerRuns || fight || (toPoint > CATCH_UP);
+	}
+
+	/** The tick of the service: the follow not looked at for {@value #FOLLOW_GAP_MS} ms, or a fight - she runs again. */
+	static boolean runsAgain(long sinceFollowMs, boolean fight)
+	{
+		return fight || (sinceFollowMs > FOLLOW_GAP_MS);
+	}
+
 	// ---------------------------------------------------------------- the run
 
 	/** One tick of the bot. @return the phase after the tick (DONE / FAILED - over) */
@@ -504,6 +621,7 @@ final class AiCompanionCall
 					bot.halt();
 					return set(bot, Phase.JUMP, (int) dist + " away, dz " + (tz - me.getZ()) + (_forced ? " - a jump (forced)" : " - a jump"));
 				}
+				bot.pace(true); // Owner 10.12: a call is run, never walked (she may have walked after a walking owner).
 				final AiMove.Result r = bot.go(tx, ty, tz, ARRIVE, _player != null ? "иду на зов " + _player : "возвращаюсь на место");
 				if (r == AiMove.Result.ARRIVED)
 				{
@@ -615,7 +733,9 @@ final class AiCompanionCall
 		else
 		{
 			final int instanceId = target.getInstanceId();
-			spot = nearSpot(tx, ty, tz, target.getHeading(), AiMove::groundZ, (x, y, z, sx, sy, sz) -> "direct".equals(AiMove.reach(x, y, z, sx, sy, sz, instanceId)));
+			final List<String> fan = AiCompanion.companionsOf(_player); // Owner 10.12: each one from her own "behind" - jumping together, not onto one spot.
+			final int heading = slotHeading(slotIndex(fan, bot.getName()), fan.size(), target.getHeading());
+			spot = nearSpot(tx, ty, tz, heading, AiMove::groundZ, (x, y, z, sx, sy, sz) -> "direct".equals(AiMove.reach(x, y, z, sx, sy, sz, instanceId)));
 			how = spot[4] < 0 ? "the owner's own spot (no spot of the rings walked to straight)" : "ring " + spot[3] + ", rank " + spot[4] + ", direct";
 		}
 		if (!bot.jumpTo(new Location(spot[0], spot[1], spot[2]), _player != null ? "companion: to " + _player : "companion: back to the spot"))

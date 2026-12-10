@@ -111,6 +111,7 @@ public class AiBotManager
 		AiDebugLog.init();
 		AiData.loadKb();
 		plugAutoPlayTarget(); // Core 04.12c: the socket of core hook H17 - the bots' choice of the autoplay's new target.
+		plugTradeRange(); // Core 10.12 (owner quiz 10.12): the socket of core hook H19 - the trade distance x2.
 		// Core 19.11 (user 19.11: "the healer killed in focus lies and waits for the allies' resurrection"): an offline-play player (a bot) is
 		// no longer logged out 10 s after death (Custom\OfflinePlay.ini OfflinePlayLogoutOnDeath - set here at run time, the ini stays).
 		org.l2jmobius.gameserver.config.custom.OfflinePlayConfig.OFFLINE_PLAY_LOGOUT_ON_DEATH = false;
@@ -123,6 +124,7 @@ public class AiBotManager
 		AiWorldHealth.start(() -> (int) _bots.values().stream().filter(AiBot::isSpawned).count(), AiBotManager::coreStopping); // Core 07.12: deadlock / frozen bots / shutdown detector (own daemon thread).
 		AiMap.start(AiLife.mapPort()); // U4: the route map editor at http://127.0.0.1:<MapPort>/ (life.ini; 0 = off).
 		AiClan.init(); // Core 18.11c: clans, wars, alliances, raids, halls, sieges (clans.json).
+		AiClanTrial.init(); // Core 10.12 (owner quiz 10.12): a live player's trial for a bot clan (war kills, the fight with the leader).
 		AiFestival.init(); // Core 19.11b: the Festival of Darkness teams of the bots (the coordinator, every minute).
 		AiManor.init(); // Core 19.11b: the manor of the castles without an owner, the lords' manor by character.
 		AiCraftLab.init(); // Core 26.11b: a running craft lab goes on after a restart (craftlab.json).
@@ -214,7 +216,9 @@ public class AiBotManager
 		{
 			final Player victim = target.asPlayer();
 			final Player killer = event.getAttacker().asPlayer();
-			if ((killer != null) && (killer != victim) && !victim.isInDuel() && !victim.isOnEvent())
+			// Core 10.12 (owner quiz 10.12): a death in the trial fight of a clan leader and a live player on the arena is the trial's
+			// outcome only - no revenge, feud, conflict count, war count or war boast follows it.
+			if ((killer != null) && (killer != victim) && !victim.isInDuel() && !victim.isOnEvent() && !AiClanTrial.arenaDeath(killer, victim))
 			{
 				if (isBot(killer))
 				{
@@ -229,6 +233,7 @@ public class AiBotManager
 					AiConflict.onKilled(_bots.get(victim.getName().toLowerCase()), killer); // Core 30.11: the count of the conflict - is it worth going on.
 				}
 				AiClanWar.onWarKill(killer, victim); // Core 18.11c: the war count, boasts.
+				AiClanTrial.onKill(killer, victim); // Core 10.12 (owner quiz 10.12): a live player's kill of a war enemy of a bot clan - his trial for it.
 			}
 		}
 		if (((target instanceof org.l2jmobius.gameserver.entity.actor.instance.RaidBoss) || (target instanceof org.l2jmobius.gameserver.entity.actor.instance.GrandBoss)) && (event.getAttacker() != null) && event.getAttacker().isPlayable())
@@ -698,6 +703,32 @@ public class AiBotManager
 		catch (Exception e)
 		{
 			LOGGER.log(Level.WARNING, "AiBotManager: the autoplay target socket (core hook H17) could not be plugged in", e);
+		}
+		return false;
+	}
+
+	/**
+	 * Core 10.12 (owner quiz 10.12: "the trade distance x2"): core hook H19 is a socket like H17 - the field
+	 * {@code TradeRequest.AIBOTS_TRADE_RANGE} (H19a) that TradeRequest (H19b) and TradeDone (H19c) read when it is set. The module plugs
+	 * {@link AiSocial#TRADE_RANGE} into it here, by reflection: a core without the hook (setup 09 not run yet) keeps its own 150.
+	 * @return {@code true} if plugged in
+	 */
+	static boolean plugTradeRange()
+	{
+		try
+		{
+			final java.util.function.IntSupplier range = () -> AiSocial.TRADE_RANGE;
+			Class.forName("org.l2jmobius.gameserver.network.clientpackets.TradeRequest").getField("AIBOTS_TRADE_RANGE").set(null, range);
+			LOGGER.info("AiBotManager: the trade distance socket (core hook H19) is plugged in - a trade works within " + AiSocial.TRADE_RANGE + ".");
+			return true;
+		}
+		catch (NoSuchFieldException e)
+		{
+			LOGGER.warning("AiBotManager: the core has no hook H19 (TradeRequest.AIBOTS_TRADE_RANGE) - run setup 09; until then a trade works within the core's 150.");
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: the trade distance socket (core hook H19) could not be plugged in - a trade works within the core's 150", e);
 		}
 		return false;
 	}
@@ -1197,6 +1228,10 @@ public class AiBotManager
 				{
 					break; // Core 18.11c: "согласен" to a recruiter's offer - the clan invitation.
 				}
+				if (isBot(target) && AiClanTrial.onWord(_bots.get(target.getName().toLowerCase()), sender, text, true))
+				{
+					break; // Core 10.12 (owner quiz 10.12): the clan trial - "испытание клана", "готов", "прими в клан" to a leader / officer (code, not the model; after the recruiter's offer).
+				}
 				if (isBot(target) && AiRaid.onWhisper(_bots.get(target.getName().toLowerCase()), sender, text))
 				{
 					break; // Core 18.11d: "иду" of a live player asked to a clan raid.
@@ -1243,6 +1278,10 @@ public class AiBotManager
 				if (AiDebugLog.on())
 				{
 					AiDebugLog.log("-", "CHAT", "  heard by " + listeners.stream().map(AiBot::getName).toList() + (party ? " (party)" : " (within " + HEAR_RANGE + ")") + ", named " + named.stream().map(AiBot::getName).toList() + ", conversation participants " + listeners.stream().filter(b -> room.isParticipant(b.getName())).map(AiBot::getName).toList() + (named.isEmpty() && listeners.stream().noneMatch(b -> room.isParticipant(b.getName())) ? " -> NOBODY ANSWERS (no bot named, none in the conversation)" : ""));
+				}
+				if (!party && AiClanTrial.onNear(sender, text, named))
+				{
+					break; // Core 10.12 (owner quiz 10.12): the answer to the leader's "Готов?" nearby, or a trial / join request to a named leader / officer.
 				}
 				if (!party)
 				{

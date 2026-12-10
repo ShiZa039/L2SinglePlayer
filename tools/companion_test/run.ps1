@@ -2,7 +2,8 @@
 # the code phrases (service and modes), the state file format 2 (moving format 1, the copy .v1-, newer format, broken, read error),
 # many companions (limit, release one / all, gifted, the hunt order), the modes (powers in memory, cloud in the file), the pure rules
 # of coming to the call, "free = neutral" of the hooks, and the static check that the other files of the module call the companion
-# files only through the hooks.
+# files only through the hooks. Owner 10.12: CompanionFollowTest (called by CompanionTest) - the fan behind the owner, a new point only
+# when needed, the pace of the owner, the jump spots apart.
 # Compiles the module (src\aibots) with JDK 27 against server\libs into a temp folder, then the test, and runs it.
 # -Exclude: file names of src\aibots left out of the compile (a file of another work in progress that does not compile yet).
 # Writes nothing into the project: everything goes to %TEMP%\l2bot_companion_test. Exit code 0 = ALL OK.

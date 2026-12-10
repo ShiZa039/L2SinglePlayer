@@ -48,7 +48,7 @@ final class AiClanRecruit
 	private static final long PRESS_GAP_MS = 40 * 60_000L;
 	private static final long TRIAL_MS = 10 * 60_000L;
 	private static final Random RND = new Random();
-	private static final Pattern AGREE = Pattern.compile("(?iu)\\b(согласен|согласна|soglasen|soglasna|давай|davai|davaj|ок|ok|ладно|ladno|вступлю|vstuplu|da|да|yes|beru|беру)\\b");
+	private static final Pattern AGREE = Pattern.compile("(?iuU)\\b(согласен|согласна|soglasen|soglasna|давай|davai|davaj|ок|ok|ладно|ladno|вступлю|vstuplu|da|да|yes|beru|беру)\\b"); // 10.12: UNICODE_CHARACTER_CLASS - since JDK 19 a bare \b is ASCII-only and missed the Cyrillic words.
 
 	/** A recruiter's offer to a live player, waiting for his "согласен". */
 	record Offer(int clanId, String recruiter, String bribe, int amount, int itemObjectId, long until)
