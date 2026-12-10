@@ -22,6 +22,11 @@
 #    before the loading and the first view; Test-L2WizardStale; Get-L2Steps of a stale window (no buttons, wizard_stale first); the
 #    smoke test shows the stale view in both languages at two sizes (the short status line fits its label); the click of a step
 #    button asks Test-L2WizardStale before it starts anything (parsed). Spoiled copies of each must fail.
+#  - 10.12 (owner's quiz): step 4 "Bot module" - the l2db.ru help button and the Python line on made-up states (Py ok / old / store /
+#    none x L2db 111 / 343 / no file x every status: the status never changes, run / confirm), its log; Get-L2L2dbCount on temporary json
+#    files, Get-L2PyView (memo) with a stand-in, the real Get-L2PythonState of setup\25_python_find.ps1 on stand-ins (a fake python in
+#    PATH, in a Store folder, in a venv); 25_python_find.ps1 dot-sourced and in the print; no function name in two files loaded together;
+#    the worst set of step 4 and a too wide l2db.ru button in the smoke test. Spoiled copies of each must fail.
 # The hints of the log view on the real logs of step 23: tools\setup_test\UpdateTest.ps1.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateWizardTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -402,7 +407,8 @@ try {
   function Get-TestStep { param($made, $stepId, $stepsFn = 'Get-L2Steps') return @(& $stepsFn $made | Where-Object { $_.Id -eq $stepId })[0] }
   $five = @('kb\a.json', 'setup\10_server_rules.ps1', 'src\aibots\AiA.java', 'src\aibots\AiB.java', 'src\datapack\new.xml')
   $step4 = Get-TestStep (Get-TestState @{ State = 'same'; Changed = @(); Why = '' }) 'bots'
-  Check 'step 4, the record same: done (bots_done), no button' (($step4.Status -eq 'done') -and (@($step4.Lines) -contains 'bots_done') -and ($step4.Actions.Count -eq 0))
+  # 10.12: the l2db.ru button is in every status of step 4 - "no button" is "no build button, only a_l2db".
+  Check 'step 4, the record same: done (bots_done), no build button (only a_l2db)' (($step4.Status -eq 'done') -and (@($step4.Lines) -contains 'bots_done') -and ((@($step4.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_l2db'))
   $step4 = Get-TestStep (Get-TestState @{ State = 'none'; Changed = @(); Why = '' }) 'bots'
   Check 'step 4, no record (an older step 09): ready, bots_norecord, the build button' (($step4.Status -eq 'ready') -and (@($step4.Lines) -contains 'bots_norecord') -and (@($step4.Actions | Where-Object { $_.Label -eq 'a_bots' }).Count -eq 1))
   $changedState = Get-TestState @{ State = 'changed'; Changed = $five; Why = '' }
@@ -418,7 +424,7 @@ try {
   $runState = Get-TestState @{ State = 'changed'; Changed = $five; Why = '' }
   $runState.ServerRunning = $true
   $step4 = Get-TestStep $runState 'bots'
-  Check 'step 4, files changed while the server runs: blocked, server_running, no button' (($step4.Status -eq 'blocked') -and (@($step4.Lines) -contains 'server_running') -and ($step4.Actions.Count -eq 0))
+  Check 'step 4, files changed while the server runs: blocked, server_running, no build button (only a_l2db)' (($step4.Status -eq 'blocked') -and (@($step4.Lines) -contains 'server_running') -and ((@($step4.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_l2db'))
   $step7 = Get-TestStep (Get-TestState @{ State = 'same'; Changed = @(); Why = '' }) 'play'
   Check 'step 7, the record same: no play_stale' (($step7.Status -eq 'info') -and (-not (@($step7.Lines) -contains 'play_stale')))
   $step7 = Get-TestStep $changedState 'play'
@@ -891,6 +897,317 @@ try {
   Set-Item function:Get-SpoiledGameSteps (New-SpoiledBlock $stepsText ($gameLine + "`r`n      else {") 'if ($false) { } else {')
   Check 'spoil caught: the a_fire button while the game runs' (@((Get-TestStep (Get-FireTestState $needFire $true $true) 'client' 'Get-SpoiledGameSteps').Actions | Where-Object { $_.Label -eq 'a_fire' }).Count -eq 1)
 
+  "== 10.12 (owner's quiz): step 4 - the quest help of l2db.ru and Python (made-up states; the real Get-L2L2dbCount, Get-L2PyView, Get-L2PythonState)"
+  $PyFindScript = Join-Path $Setup '25_python_find.ps1'
+  $pyCases = [ordered]@{
+    ok = @{ Seen = [pscustomobject]@{ State = 'ok'; Version = '3.12.1'; Path = 'C:\Py312\python.exe' }; Line = 'bots_py_yes|3.12.1'; Kind = 'run' }
+    old = @{ Seen = [pscustomobject]@{ State = 'old'; Version = '3.8.10'; Path = 'C:\Py38\python.exe' }; Line = 'bots_py_old|3.8.10'; Kind = 'run' }
+    store = @{ Seen = [pscustomobject]@{ State = 'store'; Version = ''; Path = 'C:\Users\u\AppData\Local\Microsoft\WindowsApps\python.exe' }; Line = 'bots_py_no'; Kind = 'confirm' }
+    none = @{ Seen = [pscustomobject]@{ State = 'none'; Version = ''; Path = '' }; Line = 'bots_py_no'; Kind = 'confirm' }
+  }
+  $sameBuild = @{ State = 'same'; Changed = @(); Why = '' }
+  $changedBuild = @{ State = 'changed'; Changed = $five; Why = '' }
+  $botsBases = [ordered]@{
+    'done' = @{ Build = $sameBuild; Running = $false; Zip = $true; Status = 'done' }
+    'ready (files changed)' = @{ Build = $changedBuild; Running = $false; Zip = $true; Status = 'ready' }
+    'blocked (the server runs)' = @{ Build = $changedBuild; Running = $true; Zip = $true; Status = 'blocked' }
+    'blocked (no build of step 1)' = @{ Build = $sameBuild; Running = $false; Zip = $false; Status = 'blocked' }
+  }
+  # Every status of step 4 x Py ok / old / store / none x L2db 111 / 343 / 0 (no file): 'status: ...', 'button: ...', 'line: ...'.
+  function Get-BotsProblems {
+    param($stepsFn)
+    $found = @()
+    foreach ($baseName in $botsBases.Keys) {
+      $base = $botsBases[$baseName]
+      foreach ($pyName in $pyCases.Keys) {
+        $want = $pyCases[$pyName]
+        foreach ($questCount in 111, 343, 0) {
+          $made = Get-TestState $base.Build
+          $made.ServerRunning = $base.Running; $made.Zip = $base.Zip; $made.Py = $want.Seen; $made.L2db = $questCount
+          $step = Get-TestStep $made 'bots' $stepsFn
+          $where = "$baseName, Py $pyName, L2db $questCount"
+          if ($step.Status -ne $base.Status) { $found += "status: $($step.Status) ($where)" }
+          $labels = @($step.Actions | ForEach-Object { $_.Label })
+          $wantLabels = $(if ($base.Status -eq 'ready') { 'a_bots,a_l2db' } else { 'a_l2db' })
+          if (($labels -join ',') -ne $wantLabels) { $found += "button: $($labels -join ',') ($where)" }
+          $l2dbAct = @($step.Actions | Where-Object { $_.Label -eq 'a_l2db' }) | Select-Object -First 1
+          if ($l2dbAct) {
+            $wantQuestion = $(if ($want.Kind -eq 'confirm') { 'q_l2db_python' } else { '' })
+            if (($l2dbAct.Kind -ne $want.Kind) -or ("$($l2dbAct.Question)" -ne $wantQuestion) -or ("$($l2dbAct.File)" -notlike '*\setup\12_l2db_import.bat') -or ("$($l2dbAct.Args)" -ne '')) { $found += "button: a_l2db $($l2dbAct.Kind) '$($l2dbAct.Question)' $($l2dbAct.File) ($where)" }
+          }
+          $pyLines = @(@($step.Lines) | Where-Object { "$_" -like 'bots_py_*' })
+          $questLines = @(@($step.Lines) | Where-Object { "$_" -like 'bots_l2db*' })
+          if ((($pyLines -join ',') -ne $want.Line) -or (($questLines -join ',') -ne "bots_l2db|$questCount")) { $found += "line: $($questLines -join ',') / $($pyLines -join ',') ($where)" }
+        }
+      }
+    }
+    return $found
+  }
+  $botsProblems = @(Get-BotsProblems 'Get-L2Steps')
+  $botsCount = $botsBases.Count * $pyCases.Count * 3
+  foreach ($kindName in 'status', 'button', 'line') {
+    $kindProblems = @($botsProblems | Where-Object { $_.StartsWith("${kindName}:") })
+    $kindTitle = switch ($kindName) {
+      'status' { 'the status of step 4 is the same at any Py and L2db (done / ready / blocked x 2)' }
+      'button' { 'a_l2db in every status (12_l2db_import.bat; run at ok / old, confirm with q_l2db_python at store / none), a_bots only when ready, before it' }
+      'line' { 'bots_l2db with the count (0 - no file) and one bots_py_* line: yes / old with the version, no for store / none' }
+    }
+    Check "step 4, $botsCount made-up states: $kindTitle$(if ($kindProblems) { ': ' + (@($kindProblems | Select-Object -First 4) -join '; ') })" ($kindProblems.Count -eq 0)
+  }
+  $bareBots = $null; $threw = $false
+  try { $bareBots = Get-TestStep (Get-TestState $sameBuild) 'bots' } catch { $threw = $true }
+  $bareAct = @($bareBots.Actions | Where-Object { $_.Label -eq 'a_l2db' }) | Select-Object -First 1
+  Check 'step 4, a state without Py and L2db: no error, bots_l2db|0, bots_py_no, a_l2db asks (confirm)' ((-not $threw) -and (@($bareBots.Lines) -contains 'bots_l2db|0') -and (@($bareBots.Lines) -contains 'bots_py_no') -and $bareAct -and ($bareAct.Kind -eq 'confirm'))
+  # Spoiled copies: the status by Python, the button always run, the old Python called good, the help line not in a blocked step.
+  $botsStepLine = '$steps += (New-L2Step ''bots'' $status $lines $acts'
+  $askLine = '''confirm'' (T ''q_l2db_python'')'
+  $oldLine = 'elseif ($pyState -eq ''old'') { $lines += (T ''bots_py_old'''
+  $questLine = '$lines += (T ''bots_l2db'' ([int]$st.L2db))'
+  Check 'spoil: the lines of the l2db.ru help in step 4 are there' ($stepsText.Contains($botsStepLine) -and $stepsText.Contains($askLine) -and $stepsText.Contains($oldLine) -and $stepsText.Contains($questLine))
+  $botsSpoils = [ordered]@{
+    'the status of step 4 from Python (fix without one)' = @($botsStepLine, '$steps += (New-L2Step ''bots'' $(if ($pyState -in ''ok'', ''old'') { $status } else { ''fix'' }) $lines $acts', 'status')
+    'the button always run (no question before Python is installed)' = @($askLine, '''run''', 'button')
+    'an old Python called good (bots_py_yes)' = @($oldLine, 'elseif ($pyState -eq ''old'') { $lines += (T ''bots_py_yes''', 'line')
+    'the help line only when not blocked' = @($questLine, 'if ($status -ne ''blocked'') { $lines += (T ''bots_l2db'' ([int]$st.L2db)) }', 'line')
+  }
+  foreach ($spoilName in $botsSpoils.Keys) {
+    $spoil = $botsSpoils[$spoilName]
+    Set-Item function:Get-SpoiledBotsSteps (New-SpoiledBlock $stepsText $spoil[0] $spoil[1])
+    $spoiledProblems = @(Get-BotsProblems 'Get-SpoiledBotsSteps' | Where-Object { $_.StartsWith("$($spoil[2]):") })
+    Check "spoil caught ($spoilName): $($spoiledProblems.Count) of $botsCount states named by the $($spoil[2]) check" ($spoiledProblems.Count -gt 0)
+  }
+  # The log of step 4: the newer of 09_build_bots.log and 12_l2db_import.log.
+  $logState = Get-TestState $sameBuild
+  foreach ($logName in '09_build_bots.log', '12_l2db_import.log') { Remove-Item -LiteralPath (Join-Path $Logs $logName) -Force -ErrorAction SilentlyContinue }
+  $noBotsLogs = (Get-TestStep $logState 'bots').Log
+  [IO.File]::WriteAllText((Join-Path $Logs '12_l2db_import.log'), "12 only`r`n", $Utf8)
+  $only12 = (Get-TestStep $logState 'bots').Log
+  [IO.File]::WriteAllText((Join-Path $Logs '09_build_bots.log'), "09`r`n", $Utf8)
+  [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs '09_build_bots.log'), [DateTime]::UtcNow.AddMinutes(-10))
+  [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs '12_l2db_import.log'), [DateTime]::UtcNow.AddMinutes(-5))
+  $newer12 = (Get-TestStep $logState 'bots').Log
+  [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs '09_build_bots.log'), [DateTime]::UtcNow)
+  $newer09 = (Get-TestStep $logState 'bots').Log
+  Check "step 4 log: no logs - 09_build_bots.log; only 12 - 12; 12 newer - 12; 09 newer - 09 ($noBotsLogs, $only12, $newer12, $newer09)" (($noBotsLogs -eq '09_build_bots.log') -and ($only12 -eq '12_l2db_import.log') -and ($newer12 -eq '12_l2db_import.log') -and ($newer09 -eq '09_build_bots.log'))
+  foreach ($logName in '09_build_bots.log', '12_l2db_import.log') { Remove-Item -LiteralPath (Join-Path $Logs $logName) -Force -ErrorAction SilentlyContinue }
+
+  # Get-L2L2dbCount of the wizard on temporary json files: the keys of "quests", 0 without an exception for a missing / broken file.
+  Set-Item function:Get-L2L2dbCount (Get-Body $Wizard 'Get-L2L2dbCount')
+  $questDir = Join-Path $Work 'l2db'
+  New-Item -ItemType Directory -Force -Path $questDir | Out-Null
+  function Get-QuestJson { param([int]$count) return ('{"source": "l2db.ru", "quests": {' + (@(1..$count | ForEach-Object { """$_"": {""title"": ""Quest $_"", ""steps"": [""a"", ""b""]}" }) -join ', ') + '}}') }
+  $questFiles = [ordered]@{
+    '111 quests' = @((Get-QuestJson 111), 111)
+    '343 quests' = @((Get-QuestJson 343), 343)
+    'BOM + 5 quests' = @(([string][char]0xFEFF + (Get-QuestJson 5)), 5)
+    'no quests object' = @('{"source": "l2db.ru"}', 0)
+    'quests is a list' = @('{"quests": [1, 2, 3]}', 0)
+    'a list at the top' = @('[{"quests": {"1": 1}}]', 0)
+    'broken json' = @('{"quests": {"1": {"title": ', 0)
+    'empty file' = @('', 0)
+    'empty quests' = @('{"quests": {}}', 0)
+  }
+  $countBad = @()
+  $countThrew = $false
+  $script:L2dbMemo = @{}
+  foreach ($caseName in $questFiles.Keys) {
+    $caseFile = Join-Path $questDir (($caseName -replace '[^a-z0-9]+', '_') + '.json')
+    [IO.File]::WriteAllText($caseFile, $questFiles[$caseName][0], $Utf8)
+    $got = $null
+    try { $got = Get-L2L2dbCount $caseFile } catch { $countThrew = $true }
+    if ($got -ne $questFiles[$caseName][1]) { $countBad += "$caseName -> $got" }
+  }
+  $missingCount = $null
+  try { $missingCount = Get-L2L2dbCount (Join-Path $questDir 'none.json') } catch { $countThrew = $true }
+  Check "Get-L2L2dbCount: 111, 343, BOM 5; no quests object / a list / broken / empty file / empty quests - 0; no file - 0; no exception$(if ($countBad) { ': ' + ($countBad -join '; ') })" (($countBad.Count -eq 0) -and ($missingCount -eq 0) -and (-not $countThrew))
+  # The memo: the same file - the kept count (a stand-in value in the memo shows it is used); the file changed - counted again.
+  $memoFile = Join-Path $questDir '111_quests.json'
+  $memoItem = Get-Item -LiteralPath $memoFile
+  $memoKey = "$($memoItem.FullName)|$($memoItem.Length)|$($memoItem.LastWriteTimeUtc.Ticks)"
+  $wasKept = $script:L2dbMemo.ContainsKey($memoKey)
+  $script:L2dbMemo[$memoKey] = 999
+  $fromMemo = Get-L2L2dbCount $memoFile
+  [IO.File]::WriteAllText($memoFile, (Get-QuestJson 112), $Utf8)
+  $afterChange = Get-L2L2dbCount $memoFile
+  Check "Get-L2L2dbCount: kept by the length / time of the file ($fromMemo from the memo), a changed file counted again ($afterChange)" ($wasKept -and ($fromMemo -eq 999) -and ($afterChange -eq 112))
+  # A file held by step 12 writing it: 0 now, nothing kept; free again - the count.
+  $heldFile = Join-Path $questDir 'held.json'
+  [IO.File]::WriteAllText($heldFile, (Get-QuestJson 7), $Utf8)
+  $memoBefore = $script:L2dbMemo.Count
+  $questHold = New-Object IO.FileStream($heldFile, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  $heldCount = $null; $threw = $false
+  try { try { $heldCount = Get-L2L2dbCount $heldFile } catch { $threw = $true } } finally { $questHold.Dispose() }
+  $memoHeld = $script:L2dbMemo.Count
+  $freeCount = Get-L2L2dbCount $heldFile
+  Check "Get-L2L2dbCount: a file held exclusively - 0, no exception, not kept; free - 7 ($heldCount, $freeCount)" ((-not $threw) -and ($heldCount -eq 0) -and ($memoHeld -eq $memoBefore) -and ($freeCount -eq 7))
+  $countBody = (Get-FunctionAst $Wizard 'Get-L2L2dbCount').Body.Extent.Text
+  $questsCount = '@($parsed.quests.PSObject.Properties).Count'
+  Check 'spoil: the count of the keys of quests is there' $countBody.Contains($questsCount)
+  Set-Item function:Get-SpoiledCount (New-SpoiledBlock $countBody $questsCount '@($parsed.PSObject.Properties).Count')
+  $script:L2dbMemo = @{}
+  Check 'spoil caught: the keys of the whole file counted - 343 quests show as 2' ((Get-SpoiledCount (Join-Path $questDir '343_quests.json')) -eq 2)
+  $script:L2dbMemo = @{}
+  $realKb = Join-Path $Root 'kb\l2db_quests.json'
+  $realCount = Get-L2L2dbCount $realKb
+  Check "Get-L2L2dbCount on kb\l2db_quests.json of the project: $realCount quests (more than 0 when the file is there)" ((-not (Test-Path -LiteralPath $realKb)) -or ($realCount -gt 0))
+  $script:L2dbMemo = @{}
+
+  # Get-L2PyView of the wizard with a stand-in Get-L2PythonState (it counts its calls) in a temporary setup\: kept while the record of
+  # step 25 and the logs of steps 25 / 12 are the same, asked again when one changes, after 60 s, after the Check button; a failure -
+  # none, not kept.
+  Set-Item function:Get-L2PyView (Get-Body $Wizard 'Get-L2PyView')
+  Set-Item function:Get-L2PyStatePath (Get-Body $PyFindScript 'Get-L2PyStatePath')
+  $viewSetup = Join-Path $Work 'pyview\setup'
+  $viewLogs = Join-Path $viewSetup 'logs'
+  New-Item -ItemType Directory -Force -Path $viewLogs | Out-Null
+  $script:PyStateCalls = 0
+  $script:PyStateAnswer = $pyCases['old'].Seen
+  Set-Item function:Get-L2PythonState { param() $script:PyStateCalls++; if ($script:PyStateAnswer -eq 'throw') { throw 'probe failed' }; return $script:PyStateAnswer }
+  function Get-PyViewRuns {
+    param()
+    $Setup = $viewSetup
+    $Logs = $viewLogs
+    $runs = @()
+    $script:PyMemo = $null
+    $script:PyStateAnswer = $pyCases['old'].Seen
+    $firstSeen = Get-L2PyView
+    $runs += "$($firstSeen.State):$script:PyStateCalls"
+    $runs += "$((Get-L2PyView).State):$script:PyStateCalls"
+    [IO.File]::WriteAllText((Join-Path $Logs '12_l2db_import.log'), "12`r`n", $Utf8)
+    $script:PyStateAnswer = $pyCases['ok'].Seen
+    $runs += "$((Get-L2PyView).State):$script:PyStateCalls"
+    [IO.File]::WriteAllText((Join-Path $Logs '25_python_state.json'), '{"format": 1}', $Utf8)
+    $runs += "$((Get-L2PyView).State):$script:PyStateCalls"
+    [IO.File]::WriteAllText((Join-Path $Logs '25_python.log'), "25`r`n", $Utf8)
+    $runs += "$((Get-L2PyView).State):$script:PyStateCalls"
+    $runs += "$((Get-L2PyView).State):$script:PyStateCalls"
+    $script:PyMemo.At = (Get-Date).AddSeconds(-61)
+    $runs += "$((Get-L2PyView).State):$script:PyStateCalls"
+    $script:PyMemo = $null
+    $runs += "$((Get-L2PyView).State):$script:PyStateCalls"
+    [IO.File]::AppendAllText((Join-Path $Logs '12_l2db_import.log'), "12 again`r`n", $Utf8)
+    $script:PyStateAnswer = 'throw'
+    $threwHere = $false
+    try { $runs += "$((Get-L2PyView).State):$script:PyStateCalls" } catch { $threwHere = $true }
+    $script:PyStateAnswer = $pyCases['store'].Seen
+    $runs += "$((Get-L2PyView).State):$script:PyStateCalls"
+    Remove-Item -LiteralPath (Join-Path $Logs '12_l2db_import.log'), (Join-Path $Logs '25_python_state.json'), (Join-Path $Logs '25_python.log') -Force
+    $script:PyMemo = $null
+    return @{ Runs = ($runs -join ' '); Threw = $threwHere }
+  }
+  $viewRuns = Get-PyViewRuns
+  $wantRuns = 'old:1 old:1 ok:2 ok:3 ok:4 ok:4 ok:5 ok:6 none:7 store:8'
+  Check "Get-L2PyView: kept, asked again on the log of 12, the record and the log of 25, after 60 s, after the Check button; a failure - none, not kept ($($viewRuns.Runs))" (($viewRuns.Runs -ceq $wantRuns) -and (-not $viewRuns.Threw))
+  $viewBody = (Get-FunctionAst $Wizard 'Get-L2PyView').Body.Extent.Text
+  $stampLine = '$memoKey = $stamps -join ''|'''
+  Check 'spoil: the stamp line of Get-L2PyView is there' $viewBody.Contains($stampLine)
+  Set-Item function:Get-L2PyView (New-SpoiledBlock $viewBody $stampLine '$memoKey = ''''')
+  $spoiledRuns = Get-PyViewRuns
+  Set-Item function:Get-L2PyView (Get-Body $Wizard 'Get-L2PyView')
+  Check "spoil caught: a memo without the stamp - a run of step 12 or 25 is not seen ($($spoiledRuns.Runs))" ($spoiledRuns.Runs -cne $wantRuns)
+  $wizardNow = [IO.File]::ReadAllText($Wizard)
+  Check 'the Check button drops the memo of Python and the answers of the probed files before the view' ($wizardNow -match '(?m)^\$btnRefresh\.Add_Click\(\{[^\r\n]*\$script:PyMemo = \$null; \$script:L2PyMemo = \$null; Update-L2View \}\)')
+  Check 'Get-L2State asks Get-L2PyView and Get-L2L2dbCount of kb\l2db_quests.json' ((Get-FunctionAst $Steps 'Get-L2State').Body.Extent.Text -match "\`$st\.Py = Get-L2PyView\r?\n  \`$st\.L2db = Get-L2L2dbCount \(Join-Path \`$Root 'kb\\l2db_quests\.json'\)")
+  Remove-Item -LiteralPath function:Get-L2PythonState
+
+  # The real Get-L2PythonState (setup\25_python_find.ps1) on stand-ins - its parameters: a fake python in a PATH folder, the same in a
+  # Store folder (\WindowsApps\), in a venv; no launcher, no record of step 25, no registry - and step 4 on what it says.
+  $fakePySource = @'
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+public static class L2WizardFakePython {
+  public static int Main(string[] args) {
+    string self = Process.GetCurrentProcess().MainModule.FileName;
+    string cfg = self + ".cfg";
+    if (!File.Exists(cfg)) return 9;
+    byte[] b = new UTF8Encoding(false).GetBytes(File.ReadAllText(cfg).Trim() + "\n" + self + "\n");
+    Stream o = Console.OpenStandardOutput();
+    o.Write(b, 0, b.Length);
+    o.Flush();
+    return 0;
+  }
+}
+'@
+  $pyRoot = Join-Path $Work 'pyfind'
+  New-Item -ItemType Directory -Force -Path $pyRoot | Out-Null
+  $fakePyExe = Join-Path $pyRoot 'l2wizard_fake_python.exe'
+  Add-Type -TypeDefinition $fakePySource -OutputAssembly $fakePyExe -OutputType ConsoleApplication
+  function Set-WizardFakePython {
+    param($folder, $exeName, $versionText)
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $exeAt = Join-Path $folder $exeName
+    Copy-Item -LiteralPath $fakePyExe -Destination $exeAt -Force
+    [IO.File]::WriteAllText($exeAt + '.cfg', $versionText, $Utf8)
+    return $exeAt
+  }
+  $okDir = Join-Path $pyRoot 'path_ok'
+  $storeDir = Join-Path $pyRoot 'Local\Microsoft\WindowsApps'
+  $oldVenv = Join-Path $pyRoot 'venv_old'
+  $emptyVenv = Join-Path $pyRoot 'venv_none'
+  $okExe = Set-WizardFakePython $okDir 'l2wizpy.exe' '3 12 1'
+  [void](Set-WizardFakePython $storeDir 'l2wizpy.exe' '3 12 1')
+  $oldExe = Set-WizardFakePython (Join-Path $oldVenv 'Scripts') 'python.exe' '3 8 10'
+  $noRecord = Join-Path $pyRoot 'logs\25_python_state.json'
+  $pathKeep = $env:PATH
+  $realSeen = & {
+    . $PyFindScript
+    $seenNow = [ordered]@{}
+    try {
+      $env:PATH = "$okDir;$pathKeep"
+      $seenNow.ok = Get-L2PythonState -PythonCommand 'l2wizpy' -LauncherCommand 'l2wizpy_launcher' -StateFile $noRecord -VenvDir $emptyVenv -RegistryRoots 'none'
+      $env:PATH = $pathKeep
+      $seenNow.old = Get-L2PythonState -PythonCommand 'l2wizpy' -LauncherCommand 'l2wizpy_launcher' -StateFile $noRecord -VenvDir $oldVenv -RegistryRoots 'none'
+      $env:PATH = "$storeDir;$pathKeep"
+      $seenNow.store = Get-L2PythonState -PythonCommand 'l2wizpy' -LauncherCommand 'l2wizpy_launcher' -StateFile $noRecord -VenvDir $emptyVenv -RegistryRoots 'none'
+      $env:PATH = $pathKeep
+      $seenNow.none = Get-L2PythonState -PythonCommand 'l2wizpy' -LauncherCommand 'l2wizpy_launcher' -StateFile $noRecord -VenvDir $emptyVenv -RegistryRoots 'none'
+    } finally { $env:PATH = $pathKeep }
+    $seenNow
+  }
+  $realWant = [ordered]@{ ok = @('ok', '3.12.1', $okExe); old = @('old', '3.8.10', $oldExe); store = @('store', '', (Join-Path $storeDir 'l2wizpy.exe')); none = @('none', '', '') }
+  $realBad = @()
+  foreach ($pyName in $realWant.Keys) {
+    $seenOne = $realSeen[$pyName]
+    $wantOne = $realWant[$pyName]
+    if (("$($seenOne.State)" -ne $wantOne[0]) -or ("$($seenOne.Version)" -ne $wantOne[1]) -or ("$($seenOne.Path)" -ine $wantOne[2])) { $realBad += "$pyName -> $($seenOne.State) $($seenOne.Version) $($seenOne.Path)"; continue }
+    $made = Get-TestState $sameBuild
+    $made.Py = $seenOne; $made.L2db = 111
+    $realStep = Get-TestStep $made 'bots'
+    $realAct = @($realStep.Actions | Where-Object { $_.Label -eq 'a_l2db' }) | Select-Object -First 1
+    if ((@(@($realStep.Lines) | Where-Object { "$_" -like 'bots_py_*' }) -join ',') -ne $pyCases[$pyName].Line) { $realBad += "$pyName : the line" }
+    if ((-not $realAct) -or ($realAct.Kind -ne $pyCases[$pyName].Kind)) { $realBad += "$pyName : the button" }
+  }
+  Check "the real Get-L2PythonState on stand-ins (PATH, the Store alias, a venv; no launcher, record, registry): ok 3.12.1 / old 3.8.10 / store / none, step 4 - bots_py_yes / old / no, run / run / confirm / confirm$(if ($realBad) { ': ' + ($realBad -join '; ') })" ($realBad.Count -eq 0)
+
+  # setup\25_python_find.ps1 in the wizard: only functions, dot-sourced, in the print; no function name in two files loaded together.
+  $pyFindAst = [System.Management.Automation.Language.Parser]::ParseFile($PyFindScript, [ref]$null, [ref]$null)
+  $pyFindLoose = @($pyFindAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
+  $wizardPrintNames = Get-PrintNames (Get-L2WizardPrint $Setup)
+  Check '25_python_find.ps1: only functions; 00_wizard.ps1 dot-sources it and keeps it in the print of its files' (($pyFindLoose.Count -eq 0) -and (-not $pyFindAst.ParamBlock) -and ($wizardNow -match "(?m)^\. \(Join-Path \`$Setup '25_python_find\.ps1'\)") -and ($wizardPrintNames -contains '25_python_find.ps1'))
+  $loadedTogether = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '25_python_find.ps1')
+  function Get-FunctionClashes {
+    param($sources)
+    $owners = @{}
+    $clashes = @()
+    foreach ($sourceName in $sources.Keys) {
+      $tree = [System.Management.Automation.Language.Parser]::ParseInput($sources[$sourceName], [ref]$null, [ref]$null)
+      foreach ($fnAst in $tree.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
+        $low = $fnAst.Name.ToLowerInvariant()
+        if ($owners.ContainsKey($low) -and ($owners[$low] -ne $sourceName)) { $clashes += "$($fnAst.Name) ($($owners[$low]), $sourceName)" }
+        else { $owners[$low] = $sourceName }
+      }
+    }
+    return @($clashes)
+  }
+  $togetherSources = [ordered]@{}
+  foreach ($name in $loadedTogether) { $togetherSources[$name] = [IO.File]::ReadAllText((Join-Path $Setup $name)) }
+  $fnClashes = Get-FunctionClashes $togetherSources
+  Check "no function name in two of the $($loadedTogether.Count) files the wizard loads together$(if ($fnClashes) { ': ' + ($fnClashes -join '; ') })" ($fnClashes.Count -eq 0)
+  $togetherSources['25_python_find.ps1'] = $togetherSources['25_python_find.ps1'] + "`r`nfunction Read-L2Text {`r`n  param(`$file)`r`n  return ''`r`n}`r`n"
+  Check 'spoil caught: a copy of 25_python_find.ps1 with its own Read-L2Text' (@(@(Get-FunctionClashes $togetherSources) | Where-Object { $_ -like 'Read-L2Text (*' }).Count -gt 0)
+
   "== step 8: the branch in the list, the titles, the button of the current branch (03.12, the owner's quiz; made-up states)"
   $UpdateBranches = @('main', 'stage', 'dev')
   $tipHeads = @{ main = ('1' * 40); stage = ('2' * 40); dev = ('3' * 40) }
@@ -1325,7 +1642,7 @@ try {
   Check "the real pattern on the same logs: the copy with a space - the hint; the title of a return - none ($($titleHints -join ', '))" (($titleHints[0] -eq $true) -and ($titleHints[1] -eq $false))
 
   "== names of variables: no two spellings of one name across the files dot-sourced together (section 9)"
-  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
+  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '25_python_find.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
     Check "$($group -join ' + '): no script-scope name with another case anywhere, no two spellings inside one function$(if ($clashes) { ': ' + ($clashes -join '; ') })" ($clashes.Count -eq 0)
   }
@@ -1349,6 +1666,13 @@ try {
   # 04.12 (owner's quiz): wizard_stale names setup\{0} in both languages; wizard_updated and wizard_moved are gone - no file of setup\ asks for them.
   function Test-StaleText { param($set) return ((@('ru', 'en') | Where-Object { "$($set.$_.wizard_stale)" -match 'setup\\\{0\}' }).Count -eq 2) }
   Check 'wizard_stale names setup\{0} in both languages' (Test-StaleText $texts)
+  # 10.12 (owner's quiz): the keys of the l2db.ru help in step 4 are asked for; the count / the version as {0}; the question names
+  # Python 3.15.3, python.org, PATH and the undo setup\25_python_undo.bat (the file is there) in both languages.
+  $helpKeys = @('bots_l2db', 'bots_py_yes', 'bots_py_old', 'bots_py_no', 'a_l2db', 'q_l2db_python')
+  $helpMissing = @($helpKeys | Where-Object { -not $asked.Contains($_) })
+  $helpArgs = @(@('ru', 'en') | Where-Object { ("$($texts.$_.bots_l2db)" -match '\{0\}') -and ("$($texts.$_.bots_l2db)" -match '343') -and ("$($texts.$_.bots_py_yes)" -match '\{0\}') -and ("$($texts.$_.bots_py_old)" -match '\{0\}') -and ("$($texts.$_.bots_py_old)" -match '3\.10') -and (-not ("$($texts.$_.bots_py_no)$($texts.$_.q_l2db_python)$($texts.$_.a_l2db)" -match '[{}]')) })
+  $helpQuestion = @(@('ru', 'en') | Where-Object { $q = "$($texts.$_.q_l2db_python)"; $q.Contains('3.15.3') -and $q.Contains('python.org') -and $q.Contains('PATH') -and $q.Contains('setup\25_python_undo.bat') })
+  Check "the l2db.ru help: the keys asked for, {0} where a number goes, the question in ru and en names 3.15.3 / python.org / PATH / the undo$(if ($helpMissing) { ': not asked ' + ($helpMissing -join ', ') })" (($helpMissing.Count -eq 0) -and ($helpArgs.Count -eq 2) -and ($helpQuestion.Count -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '25_python_undo.bat')))
   $rawTexts = [IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8)
   $enStaleEnd = 'open the wizard again: setup\\{0}.'
   Check 'spoil: the end of the English wizard_stale is there' $rawTexts.Contains($enStaleEnd)
@@ -1394,7 +1718,7 @@ try {
   foreach ($old in '20_wizard.bat', '20_wizard.ps1', '20_wizard_text.json') { Check "setup\$old is gone" (-not (Test-Path -LiteralPath (Join-Path $Setup $old))) }
   $callers = @(Get-ChildItem -LiteralPath $Setup -File | Where-Object { $_.Extension -in '.bat', '.ps1', '.json' } | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '20_wizard(\.bat|\.ps1|_text)' } | ForEach-Object { $_.Name })
   Check "no file of setup\ calls the old 20_wizard$(if ($callers) { ': ' + ($callers -join ', ') })" ($callers.Count -eq 0)
-  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
+  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '25_python_find.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $Setup $name))
     Check "$name is ASCII only" (-not ($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1))
   }
@@ -1431,7 +1755,7 @@ try {
   # Spoiled copy: the strip of buttons keeps its old fixed height - the smoke test must name the cut buttons and exit 1.
   $smokeSetup = Join-Path $Work 'smoke\setup'
   New-Item -ItemType Directory -Force -Path $smokeSetup | Out-Null
-  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
+  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '25_python_find.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
   $rowsLine = '$panel.Height = [math]::Max(42, $wanted.Height)'
   $wizardBody = [IO.File]::ReadAllText($Wizard)
   Check 'spoil: the height line of Set-L2ButtonRows is there' $wizardBody.Contains($rowsLine)
@@ -1460,6 +1784,14 @@ try {
       @{ Got = $updateLabels; Want = $wantLabels }
     }
     Check "the worst set of step 8 ($code): '$($worstLabels.Got -join "' | '")'" ((($worstLabels.Got -join '|') -ceq ($worstLabels.Want -join '|')) -and ($worstLabels.Got.Count -eq 5))
+    # 10.12 (owner's quiz): the worst set of step 4 - the build and the l2db.ru help (the smoke test checks it at two sizes).
+    $botsLabels = & {
+      New-Item -Path function:local:T -Value $realT | Out-Null
+      $AllText = $texts
+      $script:Lang = $code
+      @{ Got = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'bots' })[0].Acts | ForEach-Object { $_.Label }); Want = @((T 'a_bots'), (T 'a_l2db')) }
+    }
+    Check "the worst set of step 4 ($code): '$($botsLabels.Got -join "' | '")'" ((($botsLabels.Got -join '|') -ceq ($botsLabels.Want -join '|')) -and ($botsLabels.Got.Count -eq 2) -and (-not ($botsLabels.Got -match '^a_')))
   }
   # 03.12 (owner's quiz): the warning of a less stable branch with the real texts - its own paragraph right after the first line of every
   # kind of the question (main -> dev), the label of the target in it; the worst window of the smoke test is the switch to dev with it.
@@ -1553,6 +1885,14 @@ try {
   $tallSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
   Copy-Item -LiteralPath $TextFile -Destination $smokeSetup -Force
   Check 'spoil caught: wizard_stale longer than the text of the step - SMOKE TEST FAILED: cut stale line (... en, <size>), exit code 1' (($tallSmoke.Code -eq 1) -and ("$($tallSmoke.Out)" -match "(?m)^SMOKE TEST FAILED: cut stale line \(\d+ px, the text of the step \d+ px; en, \d+x\d+\)") -and (-not ("$($tallSmoke.Out)" -match 'SMOKE TEST OK')))
+  # Spoiled copy (10.12): the English label of the l2db.ru button far too long for the strip - the smoke test must name it hidden.
+  $helpLabel = '"a_l2db": "Quest help from l2db.ru",'
+  Check 'spoil: the English a_l2db is there (smoke)' $smokeTexts.Contains($helpLabel)
+  $wideLabel = (@('Quest help from l2db.ru') * 12) -join ' '
+  [IO.File]::WriteAllText((Join-Path $smokeSetup '00_wizard_text.json'), $smokeTexts.Replace($helpLabel, """a_l2db"": ""$wideLabel"","), $Utf8)
+  $wideSmoke = Invoke-Smoke (Join-Path $smokeSetup '00_wizard.ps1')
+  Copy-Item -LiteralPath $TextFile -Destination $smokeSetup -Force
+  Check 'spoil caught: a_l2db wider than the strip - SMOKE TEST FAILED: hidden button ''Quest help from l2db.ru ...'' (en, <size>), exit code 1' (($wideSmoke.Code -eq 1) -and ("$($wideSmoke.Out)" -match ("(?m)^SMOKE TEST FAILED: hidden button '" + [regex]::Escape($wideLabel) + "' \(en, \d+x\d+\)")) -and (-not ("$($wideSmoke.Out)" -match 'SMOKE TEST OK')))
   # Spoiled copy (03.12): the return window may shrink to 660 x 300 - its parts do not fit over the buttons at the smallest size.
   $worldUiBody = [IO.File]::ReadAllText($WorldUi)
   $restoreSizeLine = "New-L2Dialog (T 'b_restore') 720 500 660 480"

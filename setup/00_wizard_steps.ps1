@@ -1,7 +1,7 @@
 # The setup wizard, part 2 (ADR-0010 section 8, round 6): what is on the PC and the steps - dot-sourced by setup\00_wizard.ps1 (the
 # window and its buttons). Only functions here, no top-level code; they use the variables of the wizard: $Setup, $Root, $Logs,
 # $UpdateRepo, $UpdateBranches, $AllText, $script:Lang, $script:RemoteHeads / RemoteAt, $script:HashMemo, $script:FireMemo, and its
-# Read-L2Text (04.12: and Test-L2WizardStale, Get-L2WizardName - the files of the window changed on disk).
+# Read-L2Text (04.12: and Test-L2WizardStale, Get-L2WizardName - the files of the window changed on disk; 10.12: Get-L2PyView, Get-L2L2dbCount).
 #  T                    a text of setup\00_wizard_text.json in the language of the window
 #  Get-L2State          read-only checks: files of the project, MariaDB (step 19), hosts, the URL port, java, the chat model, git,
 #                       the project against the record of the last build (Compare-L2BuildRecord, setup\09_build_record.ps1, 03.12)
@@ -283,6 +283,9 @@ function Get-L2State {
   # 03.12: the project against the record of the last build (setup\09_build_record.ps1) - by content, not by the time of the files
   # (a ZIP gives them the time of the commit); a file is hashed only when its time differs, once (the memo of the window).
   $st.Build = Compare-L2BuildRecord $Root (Join-Path $Root 'server\setup_state\bots_built.txt') $script:HashMemo
+  # 10.12 (owner's quiz): Python of this PC and the quests of the l2db.ru help for step 4 (Get-L2PyView / Get-L2L2dbCount, both memo).
+  $st.Py = Get-L2PyView
+  $st.L2db = Get-L2L2dbCount (Join-Path $Root 'kb\l2db_quests.json')
   $st.LlmBin = Test-Path -LiteralPath (Join-Path $Root 'llm\bin\llama-server.exe')
   $model4 = Join-Path $Root 'llm\models\Qwen3-4B-Q4_K_M.gguf'
   $st.Model4 = [bool]((Test-Path -LiteralPath $model4) -and ((Get-Item -LiteralPath $model4).Length -gt 2000000000))
@@ -479,7 +482,14 @@ function Get-L2Steps {
     if ($st.ServerRunning) { $status = 'blocked'; $lines += (T 'server_running') }
     else { $status = 'ready'; $acts += (New-L2Action (T 'a_bots') (Join-Path $Setup '09_build_bots.bat') '' 'run') }
   }
-  $steps += (New-L2Step 'bots' $status $lines $acts '09_build_bots.log')
+  # 10.12 (owner's quiz): the quest help of l2db.ru (step 12) and Python for it - in every status, the status does not depend on them;
+  # no Python 3 (or only the Microsoft Store alias): step 12 installs one by step 25, so the button asks first.
+  $lines += (T 'bots_l2db' ([int]$st.L2db))
+  $pyState = if ($st.Py) { "$($st.Py.State)" } else { 'none' }
+  if ($pyState -eq 'ok') { $lines += (T 'bots_py_yes' $st.Py.Version) } elseif ($pyState -eq 'old') { $lines += (T 'bots_py_old' $st.Py.Version) } else { $lines += (T 'bots_py_no') }
+  if ($pyState -in 'ok', 'old') { $acts += (New-L2Action (T 'a_l2db') (Join-Path $Setup '12_l2db_import.bat') '' 'run') }
+  else { $acts += (New-L2Action (T 'a_l2db') (Join-Path $Setup '12_l2db_import.bat') '' 'confirm' (T 'q_l2db_python')) }
+  $steps += (New-L2Step 'bots' $status $lines $acts (Get-L2NewerLog '09_build_bots.log' '12_l2db_import.log'))
 
   # 5. Language model
   $lines = @(); $acts = @()

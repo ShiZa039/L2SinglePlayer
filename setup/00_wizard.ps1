@@ -37,6 +37,10 @@ $script:FireMemo = @{}
 # 03.12: whether a downloaded tip of a branch is ahead of HEAD or not ("<head>|<tip>" -> Age, Behind; Get-L2UpdateState) - two commits
 # never change their relation, git is asked once per pair.
 $script:AgeMemo = @{}
+# 10.12 (owner's quiz): Python of this PC for step 4 (Get-L2PyView: @{ Key; At; View }, dropped by the Check button) and the count of
+# the quests of kb\l2db_quests.json by its length / time ("<full path>|<length>|<ticks>" -> count; Get-L2L2dbCount).
+$script:PyMemo = $null
+$script:L2dbMemo = @{}
 
 # 04.12 (owner's quiz): the print of the files this window loads at its start - this file and the ones dot-sourced or read below
 # (UpdateWizardTest checks that the list matches them). A step may replace them (step 23: an update, a switch to another branch, an
@@ -50,7 +54,7 @@ function Get-L2WizardPrint {
   $printParts = @()
   try {
     # In the order of loading, this file last.
-    foreach ($partName in '19_find_mariadb.ps1', '00_wizard_text.json', '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard.ps1') {
+    foreach ($partName in '19_find_mariadb.ps1', '00_wizard_text.json', '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '25_python_find.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard.ps1') {
       $partFile = Join-Path $SetupDir $partName
       $mark = 'none'
       if (Test-Path -LiteralPath $partFile -PathType Leaf) {
@@ -126,12 +130,55 @@ function Read-L2Text {
   return $null
 }
 
+# 10.12 (owner's quiz): Python of this PC for step 4 (Get-L2PythonState of setup\25_python_find.ps1): @{ State = ok | old | store |
+# none; Version; Path }. The window builds its view many times (the smoke test more than ten) - the answer is kept in $script:PyMemo
+# while its stamp is the same: the length / time of the record of step 25 and of the logs of steps 25 and 12 (a run of step 12 or 25,
+# from this window or not, changes them - the view after it asks again). Asked again after 60 s anyway (a Python installed by hand)
+# and after the Check button (it drops the memo and the answers of the probed files). Never throws: a failure is 'none', not kept.
+function Get-L2PyView {
+  param()
+  $stamps = foreach ($partPath in (Get-L2PyStatePath $Setup), (Join-Path $Logs '25_python.log'), (Join-Path $Logs '12_l2db_import.log')) {
+    if (Test-Path -LiteralPath $partPath -PathType Leaf) { $partItem = Get-Item -LiteralPath $partPath; "$($partItem.Length)/$($partItem.LastWriteTimeUtc.Ticks)" }
+    else { 'none' }
+  }
+  $memoKey = $stamps -join '|'
+  $kept = $script:PyMemo
+  if (($kept -is [hashtable]) -and ($kept.Key -ceq $memoKey) -and (((Get-Date) - $kept.At).TotalSeconds -lt 60)) { return $kept.View }
+  try { $seen = Get-L2PythonState } catch { return [pscustomobject]@{ State = 'none'; Version = ''; Path = '' } }
+  $script:PyMemo = @{ Key = $memoKey; At = (Get-Date); View = $seen }
+  return $seen
+}
+
+# 10.12 (owner's quiz): how many quests the quest help of step 12 holds - the keys of "quests" in kb\l2db_quests.json; 0 when there
+# is no file, it is not JSON or has no "quests" object. Kept in $script:L2dbMemo by the length / time of the file; a file that could
+# not be read (held by step 12 writing it) is not kept. Never throws.
+function Get-L2L2dbCount {
+  param($JsonFile)
+  try {
+    if (-not (Test-Path -LiteralPath $JsonFile -PathType Leaf)) { return 0 }
+    $fileItem = Get-Item -LiteralPath $JsonFile
+    $memoKey = "$($fileItem.FullName)|$($fileItem.Length)|$($fileItem.LastWriteTimeUtc.Ticks)"
+    if (($script:L2dbMemo -is [hashtable]) -and $script:L2dbMemo.ContainsKey($memoKey)) { return $script:L2dbMemo[$memoKey] }
+    $jsonText = Read-L2Text $JsonFile
+    if ($null -eq $jsonText) { return 0 }
+    $questCount = 0
+    try {
+      $parsed = ConvertFrom-Json $jsonText
+      if (($parsed -is [Management.Automation.PSCustomObject]) -and ($parsed.quests -is [Management.Automation.PSCustomObject])) { $questCount = @($parsed.quests.PSObject.Properties).Count }
+    } catch { $questCount = 0 }
+    if ($script:L2dbMemo -is [hashtable]) { $script:L2dbMemo[$memoKey] = $questCount }
+    return $questCount
+  } catch { return 0 }
+}
+
 # ---------------------------------------------------------------- the state of the PC and the steps (setup\00_wizard_steps.ps1)
 . (Join-Path $Setup '00_wizard_steps.ps1')
 # 03.12: the record of the last build of step 09 (Compare-L2BuildRecord - step 4 "Bot module").
 . (Join-Path $Setup '09_build_record.ps1')
 # 03.12: the PE functions of step 22 (Get-L2FireState, Test-L2GameRunning - step 6 "Client").
 . (Join-Path $Setup '22_client_fire_pe.ps1')
+# 10.12 (owner's quiz): where Python 3 is (setup\25_python_find.ps1 - Get-L2PythonState, step 4 "Bot module": the l2db.ru button).
+. (Join-Path $Setup '25_python_find.ps1')
 # 03.12 (owner's quiz): the copies of the bots' world (setup\23_world.ps1 - Get-L2WorldCopies, Get-L2LeaveCopy) and the windows of
 # the switch to an older branch and of the return of the bots' data (setup\00_wizard_world.ps1).
 . (Join-Path $Setup '23_world.ps1')
@@ -411,7 +458,7 @@ function Get-L2CutHeadings {
 
 # -SmokeTest: the longest sets of buttons whatever the PC has - step 8: the three "Switch", the undo or the put-back of a stopped
 # run (never both - the longer label of the two in this language) and the return of the bots' data; step 7: every button of it;
-# 03.12: step 6 - hosts and Fire.dll.
+# 03.12: step 6 - hosts and Fire.dll; 10.12: step 4 - the build and the l2db.ru help.
 function Get-L2WorstButtons {
   param()
   $updateSet = @()
@@ -435,7 +482,9 @@ function Get-L2WorstButtons {
   $fireUndoLabel = T 'a_fire_undo'
   if ($fireUndoLabel.Length -gt $fireLabel.Length) { $fireLabel = $fireUndoLabel }
   $clientSet = @((New-L2Action (T 'a_client') $Setup '' 'run'), (New-L2Action $fireLabel $Setup '' 'run'))
-  return @(@{ Name = 'update'; Acts = $updateSet }, @{ Name = 'play'; Acts = $playSet }, @{ Name = 'client'; Acts = $clientSet })
+  # 10.12 (owner's quiz): step 4 - the build and the quest help of l2db.ru.
+  $botsSet = @((New-L2Action (T 'a_bots') $Setup '' 'run'), (New-L2Action (T 'a_l2db') $Setup '' 'confirm' ''))
+  return @(@{ Name = 'update'; Acts = $updateSet }, @{ Name = 'play'; Acts = $playSet }, @{ Name = 'client'; Acts = $clientSet }, @{ Name = 'bots'; Acts = $botsSet })
 }
 
 # -SmokeTest (04.12, owner's quiz): the stale view of the step shown now - no button, the first paragraph is wizard_stale and the whole
@@ -529,7 +578,8 @@ function Set-L2Language {
 $list.Add_SelectedIndexChanged({ if ($list.SelectedIndices.Count -gt 0) { Show-L2Step $list.SelectedIndices[0] } })
 # The anchors have moved the controls already when Resize comes: the rows of the strip at its new width.
 $form.Add_Resize({ Set-L2ButtonRows })
-$btnRefresh.Add_Click({ $lblStatus.Text = ''; $script:RemoteAt = $null; Update-L2View })
+# 10.12: the Check button asks about Python again too - the memo of the view and the answers of the probed files (25_python_find.ps1).
+$btnRefresh.Add_Click({ $lblStatus.Text = ''; $script:RemoteAt = $null; $script:PyMemo = $null; $script:L2PyMemo = $null; Update-L2View })
 $btnRu.Add_Click({ Set-L2Language 'ru' })
 $btnEn.Add_Click({ Set-L2Language 'en' })
 $btnLog.Add_Click({ if ($script:LogFile -and (Test-Path -LiteralPath $script:LogFile)) { Start-Process -FilePath 'notepad.exe' -ArgumentList "`"$($script:LogFile)`"" } })

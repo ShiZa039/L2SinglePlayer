@@ -323,6 +323,10 @@
   импортируют `gen_sa.py` (страницы «Soul Crystals» 9100402 и «Crystals D/C/B» 9100403, те же цены в `supplies.json`). Полный `gen_economy.py` перезаписывает gear.json/travel.json — после него
   обязательно `kb_class_gear.py` и `teleport_fees.py`; для одной правки цен брать из его вывода только `supplies.json`.
 - Прохождения l2db.ru `kb\l2db_quests.json` (R5-K, 10b): только на ПК пользователя — `setup\12_l2db_import.bat` (Python 3, кэш страниц в `kb\source\l2db`).
+  10.12 (ADR-0036): Python нет — шаг 12 сам запускает `setup\25_python` (Python 3.15.3 с python.org для пользователя Windows, закреплённые версия,
+  размер и SHA-256, откат `25_python_undo` — только своё); поиск Python — `setup\25_python_find.ps1` (его подключает и мастер, кнопка в шаге «Боты»).
+  Проверка без установки: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\PythonStepTest.ps1 -TempRoot <пустая папка вне проекта>` —
+  поддельные установщик и `python.exe` (`Add-Type`), адрес `http(s)` харнесс не запускает; 10.12: ALL OK, 172 (~2 мин).
 - План квестов `kb\quest_plan.json` (R3, ARCHITECTURE 17b; 07.11c `NOT_FOR_BOTS`, 07.11d `probe`): `python kb\tools\kb_quest_plan.py --kb kb --src kb\source\datapack.zip --out kb`
   (нужны quests.json, quest_journal.json, npcs.json, items.json). Пересобирать после пересборки KB или клиента.
 - Метрика релиза: `python kb\tools\scorecard.py --log server\game\log\aibots\debug.log --kb kb` (застейджить debug.log и kb\npcs.json); цифры — в STATUS.
@@ -385,6 +389,8 @@
   05.12 (ADR-0027): + временные файлы 02 / 02a / 05 в `setup\tmp\<шаг>_<PID>_<старт>` (очистка — только каталоги завершившихся
   `powershell`, имя и время старта процесса, PID 4), версия клиента и `TooOld` ниже 5.5.3 на поддельных exe (`Add-Type`, зависший
   на `--version`), utf8mb4, тексты стопа, порядок разбором AST, имена переменных без учёта регистра — ALL OK, 539.
+  05.12 (ADR-0029): + `.bat` шага 24 — 549. 10.12 (ADR-0036): + `.bat` шага 25; шаг 12 — копия с `25_python_find.ps1` и подставным шагом 25
+  (настоящий в копию не кладётся), Python копии — тот же — ALL OK, 560.
 - Проверка обновления из git без его запуска (02.12, ADR-0010): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateTest.ps1` — шаг
   `setup\23_update.ps1` + движок `23_update_tree.ps1` настоящими запусками на временных git-репо (bare «основной репо», `-RepoUrl`, `-SkipBuild`; запущенный сервер —
   подменой `Get-CimInstance`, занятый jar — `FileShare.None`): ветка `main` / `stage` / `dev`, ZIP → git-копия, снимок и возврат, столкновения «файл ↔ папка», занятые
@@ -410,6 +416,8 @@
   04.12 (ADR-0021, дополнение): + отпечаток файлов мастера (SHA-256 с LF, повторный снимок только при непрочитанном файле), страж кнопки и
   повторная сверка перед запуском, файлы отпечатка ничего не подключают, совет про `23_update_undo.bat`; `-SmokeTest` — устаревший вид (32 шага
   без кнопок, строка видна целиком) — ALL OK, 370. 05.12 (ADR-0027): + строка «найденные слишком старые» только при всех старых — ALL OK, 380.
+  10.12 (ADR-0036): + шаг «Боты» — кнопка шага 12 и строка о Python на 48 поддельных состояниях (статус не зависит от Python, `confirm` при `none` /
+  `store`), счёт квестов `kb\l2db_quests.json`, `25_python_find.ps1` в отпечатке, имена функций восьми подключаемых файлов не повторяются — ALL OK, 412.
 - Проверка номера версии (04.12, ADR-0025): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\VersionTest.ps1` — функции
   `setup\00_version.ps1` разбором (номер, сравнение четвёркой, следующий номер, номер из коммита) с порчами; помощник GitHub `tools\version_bump.ps1`
   настоящими запусками на временных git-репо (bare «origin»): первый номер, `.2`, следующий день, номер до push выше нынешнего, битый номер,
