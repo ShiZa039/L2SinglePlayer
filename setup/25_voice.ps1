@@ -14,7 +14,9 @@ $LogFile = Join-Path $PSScriptRoot 'logs\25_voice.log'
 $WhisperZipUrl = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip'
 $PiperZipUrl = 'https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip'
 $ModelUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin'
-$VoicesUrl = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU'
+# Voices are pinned to the v1.0.0 revision of rhasspy/piper-voices: the main branch replaced
+# ru_RU-ruslan-medium.onnx on 10.12.2026 and every install started to fail the SHA-256 check (ADR-0041).
+$VoicesUrl = 'https://huggingface.co/rhasspy/piper-voices/resolve/375a0fe641dea077c2a47b4e9a056d6da521eed3/ru/ru_RU'
 $VoiceNames = @('irina', 'ruslan')
 # Reference SHA-256 of the files (path under voice\). The two .exe are checked after their archive is unpacked.
 $Reference = @(
