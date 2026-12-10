@@ -751,9 +751,9 @@ final class AiBazaarBot
 		for (org.l2jmobius.gameserver.entity.clan.ClanMember m : p.getClan().getMembers())
 		{
 			final Player c = m.getPlayer();
-			if ((c == null) || (c == p) || !c.isOnline())
+			if ((c == null) || (c == p) || !c.isOnline() || AiCompanion.serving(c.getName()))
 			{
-				continue;
+				continue; // Companion (09.12, owner quiz): on service she buys no gear from clanmates - she asks her master.
 			}
 			final AiBrain.Profile cp = AiSocial.profile(c);
 			final long sc = AiBrain.score(g, cp, c.getLevel());
