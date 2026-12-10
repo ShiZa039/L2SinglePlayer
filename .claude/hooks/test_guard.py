@@ -31,6 +31,13 @@ CASES = [
     ("deny", shell("Bash", "cat server/game/config/Database.ini | head")),
     ("deny", {"tool_name": "Grep", "tool_input": {"pattern": "Password", "path": r"D:\L2Offline\server\game\config"}}),
     ("deny", {"tool_name": "Grep", "tool_input": {"pattern": "Password", "path": "D:/L2Offline/server"}}),
+    # --- deny: the key of the companion's cloud model (AiCloudKey, quiz 10.12)
+    ("deny", path_tool("Read", r"C:\Users\Имя Фамилия\AppData\Local\L2SinglePlayer\cloud_key.bin")),
+    ("deny", path_tool("Read", "C:/Users/u/AppData/Local/L2SinglePlayer/CLOUD_KEY.URL")),
+    ("deny", shell("PowerShell", r"Get-Content $env:LOCALAPPDATA\L2SinglePlayer\cloud_key.url")),
+    ("deny", shell("Bash", "xxd /c/Users/u/AppData/Local/L2SinglePlayer/cloud_key.bin")),
+    ("deny", {"tool_name": "Grep", "tool_input": {"pattern": "http", "path": r"C:\Users\u\AppData\Local\L2SinglePlayer"}}),
+    ("deny", {"tool_name": "Glob", "tool_input": {"pattern": "*", "path": "C:/Users/u/AppData/Local/L2SinglePlayer/"}}),
     # --- deny: generated Mobius tree, owner-only scripts
     ("deny", path_tool("Edit", r"D:\L2Offline\L2J_Mobius\L2J_Mobius_CT_0_Interlude\java\org\l2jmobius\gameserver\GameServer.java")),
     ("deny", path_tool("Write", "D:/L2Offline/L2J_Mobius/x.java")),
@@ -73,6 +80,9 @@ CASES = [
     ("allow", shell("PowerShell", "python .claude/hooks/test_guard.py")),
     ("allow", shell("Bash", "git commit -m 'docs: описание каркаса'")),
     ("allow", {"tool_name": "Agent", "tool_input": {"prompt": "rm -rf is only text here"}}),
+    ("allow", path_tool("Read", r"D:\L2Offline\src\aibots\AiCloudKey.java")),
+    ("allow", shell("PowerShell", r"powershell -NoProfile -ExecutionPolicy Bypass -File tools\cloud_test\run.ps1")),
+    ("allow", {"tool_name": "Glob", "tool_input": {"pattern": "*.log", "path": "C:/Users/u/AppData/Local/Temp"}}),
 ]
 
 
