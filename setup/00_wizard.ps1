@@ -54,7 +54,7 @@ function Get-L2WizardPrint {
   $printParts = @()
   try {
     # In the order of loading, this file last.
-    foreach ($partName in '19_find_mariadb.ps1', '00_wizard_text.json', '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '25_python_find.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard.ps1') {
+    foreach ($partName in '19_find_mariadb.ps1', '00_wizard_text.json', '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_python_find.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard.ps1') {
       $partFile = Join-Path $SetupDir $partName
       $mark = 'none'
       if (Test-Path -LiteralPath $partFile -PathType Leaf) {
@@ -130,14 +130,14 @@ function Read-L2Text {
   return $null
 }
 
-# 10.12 (owner's quiz): Python of this PC for step 4 (Get-L2PythonState of setup\25_python_find.ps1): @{ State = ok | old | store |
+# 10.12 (owner's quiz): Python of this PC for step 4 (Get-L2PythonState of setup\26_python_find.ps1): @{ State = ok | old | store |
 # none; Version; Path }. The window builds its view many times (the smoke test more than ten) - the answer is kept in $script:PyMemo
-# while its stamp is the same: the length / time of the record of step 25 and of the logs of steps 25 and 12 (a run of step 12 or 25,
+# while its stamp is the same: the length / time of the record of step 26 and of the logs of steps 26 and 12 (a run of step 12 or 26,
 # from this window or not, changes them - the view after it asks again). Asked again after 60 s anyway (a Python installed by hand)
 # and after the Check button (it drops the memo and the answers of the probed files). Never throws: a failure is 'none', not kept.
 function Get-L2PyView {
   param()
-  $stamps = foreach ($partPath in (Get-L2PyStatePath $Setup), (Join-Path $Logs '25_python.log'), (Join-Path $Logs '12_l2db_import.log')) {
+  $stamps = foreach ($partPath in (Get-L2PyStatePath $Setup), (Join-Path $Logs '26_python.log'), (Join-Path $Logs '12_l2db_import.log')) {
     if (Test-Path -LiteralPath $partPath -PathType Leaf) { $partItem = Get-Item -LiteralPath $partPath; "$($partItem.Length)/$($partItem.LastWriteTimeUtc.Ticks)" }
     else { 'none' }
   }
@@ -177,8 +177,8 @@ function Get-L2L2dbCount {
 . (Join-Path $Setup '09_build_record.ps1')
 # 03.12: the PE functions of step 22 (Get-L2FireState, Test-L2GameRunning - step 6 "Client").
 . (Join-Path $Setup '22_client_fire_pe.ps1')
-# 10.12 (owner's quiz): where Python 3 is (setup\25_python_find.ps1 - Get-L2PythonState, step 4 "Bot module": the l2db.ru button).
-. (Join-Path $Setup '25_python_find.ps1')
+# 10.12 (owner's quiz): where Python 3 is (setup\26_python_find.ps1 - Get-L2PythonState, step 4 "Bot module": the l2db.ru button).
+. (Join-Path $Setup '26_python_find.ps1')
 # 03.12 (owner's quiz): the copies of the bots' world (setup\23_world.ps1 - Get-L2WorldCopies, Get-L2LeaveCopy) and the windows of
 # the switch to an older branch and of the return of the bots' data (setup\00_wizard_world.ps1).
 . (Join-Path $Setup '23_world.ps1')
@@ -578,7 +578,7 @@ function Set-L2Language {
 $list.Add_SelectedIndexChanged({ if ($list.SelectedIndices.Count -gt 0) { Show-L2Step $list.SelectedIndices[0] } })
 # The anchors have moved the controls already when Resize comes: the rows of the strip at its new width.
 $form.Add_Resize({ Set-L2ButtonRows })
-# 10.12: the Check button asks about Python again too - the memo of the view and the answers of the probed files (25_python_find.ps1).
+# 10.12: the Check button asks about Python again too - the memo of the view and the answers of the probed files (26_python_find.ps1).
 $btnRefresh.Add_Click({ $lblStatus.Text = ''; $script:RemoteAt = $null; $script:PyMemo = $null; $script:L2PyMemo = $null; Update-L2View })
 $btnRu.Add_Click({ Set-L2Language 'ru' })
 $btnEn.Add_Click({ Set-L2Language 'en' })

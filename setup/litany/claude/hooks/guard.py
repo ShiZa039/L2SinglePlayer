@@ -11,10 +11,12 @@ import json
 import re
 import sys
 
-SECRET_NAMES = r"database\.ini|hexid\.txt|agent\.ini"
+# cloud_key.bin / cloud_key.url - the key of the companion's cloud model (src/aibots/AiCloudKey.java, ADR-0037; quiz 10.12)
+SECRET_NAMES = r"database\.ini|hexid\.txt|agent\.ini|cloud_key\.(?:bin|url)"
 SECRET_PATH = re.compile(rf"(?:^|/)(?:{SECRET_NAMES})$|(?:^|/)\.env(?:\.[^/]*)?$|\.cnf$")
 SECRET_IN_COMMAND = re.compile(rf"{SECRET_NAMES}|\.cnf\b|(?:^|[\s/\"'=])\.env\b")
 SERVER_CONFIG_DIR = re.compile(r"(?:^|/)server(?:/(?:login|game)(?:/config)?)?/?$")
+CLOUD_KEY_DIR = re.compile(r"(?:^|/)appdata/local/l2singleplayer(?:/|$)")
 MOBIUS_TREE = re.compile(r"(?:^|/)l2j_mobius/")
 OWNER_ONLY = re.compile(r"setup/(?:02a?|03b?|05)_\w+\.(?:bat|ps1)|start_server\.bat")
 
@@ -66,13 +68,15 @@ def check_search_tool(tool: str, tool_input: dict) -> None:
     path = norm(str(tool_input.get("path") or ""))
     if SECRET_PATH.search(path) or (tool == "Grep" and SERVER_CONFIG_DIR.search(path)):
         answer("deny", "Content search over server config would print Database.ini (CLAUDE.md 4a.1). Search a narrower path.")
+    if CLOUD_KEY_DIR.search(path):
+        answer("deny", "The folder of the cloud model key (cloud_key.bin / cloud_key.url, AiCloudKey) is never searched or listed.")
 
 
 def check_command(tool_input: dict) -> None:
     raw = str(tool_input.get("command") or "")
     command = norm(raw)
     if SECRET_IN_COMMAND.search(command):
-        answer("deny", "The command names a secret file (Database.ini / hexid.txt / agent.ini / .env / *.cnf) - CLAUDE.md 4a.1.")
+        answer("deny", "The command names a secret file (Database.ini / hexid.txt / agent.ini / cloud_key.bin / cloud_key.url / .env / *.cnf) - CLAUDE.md 4a.1.")
     if OWNER_ONLY.search(command):
         answer("deny", "Owner-only step (database, hosts, admin rights, server start): give the command to the owner, do not run it.")
     if FORCE_DELETE_BRANCH.search(raw.replace("\\", "/")):

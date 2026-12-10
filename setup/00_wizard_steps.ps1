@@ -483,7 +483,7 @@ function Get-L2Steps {
     else { $status = 'ready'; $acts += (New-L2Action (T 'a_bots') (Join-Path $Setup '09_build_bots.bat') '' 'run') }
   }
   # 10.12 (owner's quiz): the quest help of l2db.ru (step 12) and Python for it - in every status, the status does not depend on them;
-  # no Python 3 (or only the Microsoft Store alias): step 12 installs one by step 25, so the button asks first.
+  # no Python 3 (or only the Microsoft Store alias): step 12 installs one by step 26, so the button asks first.
   $lines += (T 'bots_l2db' ([int]$st.L2db))
   $pyState = if ($st.Py) { "$($st.Py.State)" } else { 'none' }
   if ($pyState -eq 'ok') { $lines += (T 'bots_py_yes' $st.Py.Version) } elseif ($pyState -eq 'old') { $lines += (T 'bots_py_old' $st.Py.Version) } else { $lines += (T 'bots_py_no') }

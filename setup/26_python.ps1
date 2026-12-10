@@ -1,7 +1,7 @@
-# Step 25 (10.12, owner's quiz and the architect's note): Python 3.15.3 from python.org for this Windows user - step 12 needs a
-# Python 3, step 24 a Python 3.10+ that the command python starts. The finding of Python is setup\25_python_find.ps1 (dot-sourced).
+# Step 26 (10.12, owner's quiz and the architect's note): Python 3.15.3 from python.org for this Windows user - step 12 needs a
+# Python 3, step 24 a Python 3.10+ that the command python starts. The finding of Python is setup\26_python_find.ps1 (dot-sourced).
 #  What is found decides (before anything is downloaded):
-#   - the record of this step (setup\logs\25_python_state.json) and its python.exe answers 3.15.3 with the print the step wrote
+#   - the record of this step (setup\logs\26_python_state.json) and its python.exe answers 3.15.3 with the print the step wrote
 #     (python_exe_print: size | CreationTimeUtc ticks | LastWriteTimeUtc ticks) - FINISHED; another print - a refusal (that Python was
 #     reinstalled or replaced, not by this step); an 'installing' record without a print becomes 'installed' with the print of now (the
 #     installer of an earlier run ended after its timeout); its installer still runs - a refusal;
@@ -29,8 +29,8 @@
 #  This step never sets an environment variable and never writes the registry.
 # For the harness (tools\setup_test\PythonStepTest.ps1): -InstallerUrl / -InstallerSha256 / -InstallerBytes, -TargetDir, -StateFile,
 # -InstallerDir, -LogFile, -TimeoutSec, -PythonCommand, -LauncherCommand, -VenvDir, -RegistryRoots (none - no registry; a folder - a
-# stand-in registry, see 25_python_find.ps1).
-# Logs: setup\logs\25_python.log; the installer: setup\logs\25_python_install.log, 25_python_uninstall.log.
+# stand-in registry, see 26_python_find.ps1).
+# Logs: setup\logs\26_python.log; the installer: setup\logs\26_python_install.log, 26_python_uninstall.log.
 param([switch]$Undo, [switch]$BesideOld,
   [string]$InstallerUrl = 'https://www.python.org/ftp/python/3.15.3/python-3.15.3-amd64.exe',
   [string]$InstallerSha256 = 'fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403',
@@ -40,14 +40,14 @@ $ErrorActionPreference = 'Stop'
 # The log starts anew before anything else (as steps 12 and 24): a step that stops later never leaves the end line of an earlier run.
 # A log that cannot be started - the end line on the screen only, exit 1.
 if (-not $LogFile) {
-  $LogFile = Join-Path $PSScriptRoot 'logs\25_python.log'
+  $LogFile = Join-Path $PSScriptRoot 'logs\26_python.log'
 }
 try {
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogFile) | Out-Null
-  Set-Content -LiteralPath $LogFile -Value "25_python $(Get-Date)" -Encoding UTF8
+  Set-Content -LiteralPath $LogFile -Value "26_python $(Get-Date)" -Encoding UTF8
 } catch {
   $reason = "the log $LogFile cannot be started - $($_.Exception.Message)"
-  if ($Undo) { Write-Host "`nSETUP 25 UNDO FAILED: $reason" } else { Write-Host "`nSETUP 25 FAILED: $reason" }
+  if ($Undo) { Write-Host "`nSETUP 26 UNDO FAILED: $reason" } else { Write-Host "`nSETUP 26 FAILED: $reason" }
   exit 1
 }
 
@@ -184,7 +184,7 @@ function Test-L2PyInstallerField {
   return $recordedFull.StartsWith($InstallerDir + '\', [StringComparison]::OrdinalIgnoreCase)
 }
 
-# The record of step 25 (Read-L2PyRecord: @{ Why; Data }) with the fields this step relies on checked; a bad one is "damaged".
+# The record of step 26 (Read-L2PyRecord: @{ Why; Data }) with the fields this step relies on checked; a bad one is "damaged".
 function Read-L2PyOwnRecord {
   param()
   $record = Read-L2PyRecord $StateFile
@@ -214,7 +214,7 @@ function Get-L2PyPrintRefusal {
   param($RecordData, [string]$Folder)
   $recordPrint = [string]$RecordData.python_exe_print
   if ($recordPrint -and ((Get-L2PyExePrint $Folder) -ceq $recordPrint)) { return '' }
-  return "the Python in $Folder is not the one step 25 installed (it was reinstalled or replaced) - remove it via Windows Settings - Apps if you want; nothing was changed"
+  return "the Python in $Folder is not the one step 26 installed (it was reinstalled or replaced) - remove it via Windows Settings - Apps if you want; nothing was changed"
 }
 
 # What a new window starts for the command python (PATH of the machine and of the user, read only).
@@ -231,18 +231,18 @@ function Invoke-L2PyInstall {
   param()
   $shownState = Get-L2PyShown $StateFile
   $record = Read-L2PyOwnRecord
-  if ($record.Why -and ($record.Why -ne 'none')) { throw "the record of step 25 ($shownState) cannot be used: $($record.Why). Nothing was changed - if step 25 installed no Python here, remove that file and run this step again." }
+  if ($record.Why -and ($record.Why -ne 'none')) { throw "the record of step 26 ($shownState) cannot be used: $($record.Why). Nothing was changed - if step 26 installed no Python here, remove that file and run this step again." }
   $ours = $null
   if (-not $record.Why) {
     $ours = $record.Data
-    if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 25 ($shownState) was made by another Windows user (SID $($ours.user_sid)) - this step installs Python only for the user who runs it and leaves that record alone. Nothing was changed." }
+    if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 26 ($shownState) was made by another Windows user (SID $($ours.user_sid)) - this step installs Python only for the user who runs it and leaves that record alone. Nothing was changed." }
     $ourDir = ([string]$ours.target_dir).TrimEnd('\')
     $ourCheck = Get-L2PyCheck $ourDir ([string]$ours.version)
     if ($ourCheck.Ok) {
       $doneData = ConvertTo-L2PyRecordData $ours
       if (($ours.state -eq 'installing') -and (-not [string]$ours.python_exe_print)) {
         $doneData.python_exe_print = Get-L2PyExePrint $ourDir
-        Log "The record of step 25 said installing without a print of python.exe (the installer of that run ended after its timeout) - the print now: $($doneData.python_exe_print)"
+        Log "The record of step 26 said installing without a print of python.exe (the installer of that run ended after its timeout) - the print now: $($doneData.python_exe_print)"
       } else {
         $printRefusal = Get-L2PyPrintRefusal $ours $ourDir
         if ($printRefusal) { throw $printRefusal }
@@ -251,7 +251,7 @@ function Invoke-L2PyInstall {
         $doneData.state = 'installed'
         if (-not $doneData.finished_utc) { $doneData.finished_utc = & $NowUtc }
         Save-L2PyRecord $doneData
-        Log "The record of step 25 said installing; $ourDir\python.exe answers $($ourCheck.Answer.Version) - the record is set to installed."
+        Log "The record of step 26 said installing; $ourDir\python.exe answers $($ourCheck.Answer.Version) - the record is set to installed."
       }
       Write-L2PyNewWindow $ourDir
       return "Python $($ourCheck.Answer.Version) installed by this step answers ($ourDir\python.exe) - nothing to install"
@@ -259,8 +259,8 @@ function Invoke-L2PyInstall {
     if (($ours.state -eq 'installing') -and $ours.installer_pid -and (Test-L2PyInstallerAlive ([long]$ours.installer_pid) $InstallerFile)) {
       throw "the Python installer of an earlier run still runs (PID $($ours.installer_pid)) - wait until it ends, then run this step again: it reads the result. Nothing was changed."
     }
-    if ($ourDir -ine $TargetDir) { throw "the record of step 25 ($shownState) is for the folder $ourDir, not $TargetDir. Nothing was changed - run this step with -TargetDir ""$ourDir"", or 25_python_undo.bat first." }
-    Log "The record of step 25 ($($ours.state)): $ourDir\python.exe $($ourCheck.Why) - the install runs again."
+    if ($ourDir -ine $TargetDir) { throw "the record of step 26 ($shownState) is for the folder $ourDir, not $TargetDir. Nothing was changed - run this step with -TargetDir ""$ourDir"", or 26_python_undo.bat first." }
+    Log "The record of step 26 ($($ours.state)): $ourDir\python.exe $($ourCheck.Why) - the install runs again."
   }
 
   $candidates = @(Get-L2PyCandidates $PythonCommand $LauncherCommand $StateFile $VenvDir $CheckRoots)
@@ -280,11 +280,11 @@ function Invoke-L2PyInstall {
       foreach ($sign in $signs) { Log "Python 3.15 found: $($sign.What)$(if ($sign.Dir) { " ($($sign.Dir))" })" }
       $signDir = @($signs | Where-Object { $_.Dir } | ForEach-Object { $_.Dir }) | Select-Object -First 1
       if (-not $signDir) { $signDir = $signs[0].What }
-      throw "Python 3.15 is already installed on this PC ($signDir), not by this step, but the command python does not start it. Step 25 does not change your Python: Windows Settings - Apps - Python 3.15 - Modify - ""Add Python to environment variables"". Nothing was changed."
+      throw "Python 3.15 is already installed on this PC ($signDir), not by this step, but the command python does not start it. Step 26 does not change your Python: Windows Settings - Apps - Python 3.15 - Modify - ""Add Python to environment variables"". Nothing was changed."
     }
   }
   if ($pathAnswer -and ($pathAnswer.Major -eq 3)) {
-    if (-not $BesideOld) { throw "Python $($pathAnswer.Version) is in PATH ($($pathFirst.File)): enough for step 12, too old for step 24 (3.10+). Run ""25_python.bat -BesideOld"" to install Python 3.15.3 next to it (undo: 25_python_undo.bat). Nothing was changed." }
+    if (-not $BesideOld) { throw "Python $($pathAnswer.Version) is in PATH ($($pathFirst.File)): enough for step 12, too old for step 24 (3.10+). Run ""26_python.bat -BesideOld"" to install Python 3.15.3 next to it (undo: 26_python_undo.bat). Nothing was changed." }
     Log "Python $($pathAnswer.Version) is in PATH ($($pathFirst.File)) - -BesideOld: installing Python 3.15.3 next to it."
   }
   if ($storeAlias -and (-not $pathFirst)) { Log "python in PATH is the Microsoft Store alias ($($storeAlias.File)), not Python - installing Python 3.15.3." }
@@ -331,7 +331,7 @@ function Invoke-L2PyInstall {
   } else {
     $recordData.python_exe_print = Get-L2PyExePrint $TargetDir
     Save-L2PyRecord $recordData
-    $endNote = 'A part may be installed: run 25_python_undo.bat, then this step again.'
+    $endNote = 'A part may be installed: run 26_python_undo.bat, then this step again.'
   }
   $butPart = if ($meaning.Ok) { ", but $TargetDir\python.exe $($check.Why)" } else { '' }
   throw "the Python installer ended with code $($meaning.Code) ($($meaning.Text))$butPart, its log is $(Get-L2PyShown $InstallLog). $endNote"
@@ -341,22 +341,22 @@ function Invoke-L2PyUndo {
   param()
   $shownState = Get-L2PyShown $StateFile
   $record = Read-L2PyOwnRecord
-  if ($record.Why -eq 'none') { return 'step 25 installed no Python here - nothing to undo. A Python you installed yourself is never removed by this step.' }
-  if ($record.Why) { throw "the record of step 25 ($shownState) cannot be used: $($record.Why). Nothing was changed." }
+  if ($record.Why -eq 'none') { return 'step 26 installed no Python here - nothing to undo. A Python you installed yourself is never removed by this step.' }
+  if ($record.Why) { throw "the record of step 26 ($shownState) cannot be used: $($record.Why). Nothing was changed." }
   $ours = $record.Data
-  if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 25 ($shownState) was made by another Windows user (SID $($ours.user_sid)), not by you (SID $UserSid) - step 25 removes only a Python it installed for you. Nothing was changed." }
+  if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 26 ($shownState) was made by another Windows user (SID $($ours.user_sid)), not by you (SID $UserSid) - step 26 removes only a Python it installed for you. Nothing was changed." }
   $ourDir = ([string]$ours.target_dir).TrimEnd('\')
   $ourVersion = [string]$ours.version
   $ourCheck = Get-L2PyCheck $ourDir $ourVersion
-  if (-not $ourCheck.Ok) { throw "$ourDir\python.exe $($ourCheck.Why), not the Python $ourVersion step 25 installed - the step removes only a Python it recognizes. Nothing was changed (the record stays); to remove a Python 3.15 use Windows Settings - Apps." }
-  if (($ours.state -eq 'installing') -and (-not [string]$ours.python_exe_print)) { throw "the record of step 25 ($shownState) says installing and has no print of $ourDir\python.exe yet (the installer of that run ended after its timeout) - run 25_python.bat first, it reads the result of that install; then the undo. Nothing was changed." }
+  if (-not $ourCheck.Ok) { throw "$ourDir\python.exe $($ourCheck.Why), not the Python $ourVersion step 26 installed - the step removes only a Python it recognizes. Nothing was changed (the record stays); to remove a Python 3.15 use Windows Settings - Apps." }
+  if (($ours.state -eq 'installing') -and (-not [string]$ours.python_exe_print)) { throw "the record of step 26 ($shownState) says installing and has no print of $ourDir\python.exe yet (the installer of that run ended after its timeout) - run 26_python.bat first, it reads the result of that install; then the undo. Nothing was changed." }
   $undoRefusal = Get-L2PyPrintRefusal $ours $ourDir
   if ($undoRefusal) { throw $undoRefusal }
   $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $procPath = $null; try { $procPath = $_.Path } catch { }; $procPath -and $procPath.StartsWith($ourDir + '\', [StringComparison]::OrdinalIgnoreCase) })
   if ($busy.Count -gt 0) { throw "a program from $ourDir runs ($(($busy | ForEach-Object { "$($_.ProcessName) PID $($_.Id)" }) -join ', ')) - close it and run the undo again. Nothing was changed." }
   # The pinned installer only: its place, URL, SHA-256 and size are the parameters of the step, never the fields of the record.
   if (-not [IO.File]::Exists($InstallerFile)) { Log "The installer $(Get-L2PyShown $InstallerFile) is gone - downloading it again (the uninstall needs it)." }
-  $noNet = 'Nothing was removed. Without the installer step 25 cannot remove Python: remove it in Windows Settings - Apps - Python 3.15 - Uninstall.'
+  $noNet = 'Nothing was removed. Without the installer step 26 cannot remove Python: remove it in Windows Settings - Apps - Python 3.15 - Uninstall.'
   $installer = Get-L2PyInstaller $InstallerUrl $InstallerSha256 $InstallerBytes $InstallerFile $true 'nothing was removed' $noNet
   Write-L2PySignature $installer
   $undoArgs = '/uninstall /quiet /log "' + $UninstallLog + '"'
@@ -393,10 +393,10 @@ try {
   $PinnedVersion = '3.15.3'
   $InstallerName = 'python-3.15.3-amd64.exe'
   $LogDir = Split-Path -Parent $LogFile
-  $InstallLog = Join-Path $LogDir '25_python_install.log'
-  $UninstallLog = Join-Path $LogDir '25_python_uninstall.log'
-  $findScript = Join-Path $PSScriptRoot '25_python_find.ps1'
-  if (-not [IO.File]::Exists($findScript)) { throw "setup\25_python_find.ps1 is not next to this step - the setup folder is incomplete; take the whole folder again (setup\23_update.bat). Nothing was changed." }
+  $InstallLog = Join-Path $LogDir '26_python_install.log'
+  $UninstallLog = Join-Path $LogDir '26_python_uninstall.log'
+  $findScript = Join-Path $PSScriptRoot '26_python_find.ps1'
+  if (-not [IO.File]::Exists($findScript)) { throw "setup\26_python_find.ps1 is not next to this step - the setup folder is incomplete; take the whole folder again (setup\23_update.bat). Nothing was changed." }
   . $findScript
   if (-not $TargetDir) { $TargetDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Python\Python315' }
   try { $TargetDir = [IO.Path]::GetFullPath($TargetDir).TrimEnd('\') } catch { throw "-TargetDir '$TargetDir' is not a folder path - $($_.Exception.GetBaseException().Message) Nothing was changed." }
@@ -410,13 +410,13 @@ try {
   Log "Target folder: $TargetDir"
   if ($Undo) {
     $done = Invoke-L2PyUndo
-    Log "`nSETUP 25 UNDO FINISHED: $done"
+    Log "`nSETUP 26 UNDO FINISHED: $done"
   } else {
     $done = Invoke-L2PyInstall
-    Log "`nSETUP 25 FINISHED: $done"
+    Log "`nSETUP 26 FINISHED: $done"
   }
 } catch {
   $reason = $_.Exception.Message
-  if ($Undo) { Log "`nSETUP 25 UNDO FAILED: $reason" } else { Log "`nSETUP 25 FAILED: $reason" }
+  if ($Undo) { Log "`nSETUP 26 UNDO FAILED: $reason" } else { Log "`nSETUP 26 FAILED: $reason" }
   exit 1
 }

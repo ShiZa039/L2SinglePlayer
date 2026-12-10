@@ -1,8 +1,8 @@
-# Harness of step 25 (setup\25_python.ps1, setup\25_python_find.ps1) and of the Python part of step 12 (10.12, owner's quiz and the
+# Harness of step 26 (setup\26_python.ps1, setup\26_python_find.ps1) and of the Python part of step 12 (10.12, owner's quiz and the
 # architect's note): real runs of the steps on temporary folders, never with the real installer and never on this project.
 #  - Fakes built here with Add-Type -OutputAssembly (ConsoleApplication):
 #      fake_installer.exe - writes its command line (fake_calls.txt) and its arguments (fake_args.txt) next to itself, the file of /log,
-#        the record of step 25 as it saw it at its start (fake_seen_state.txt); by fake_mode.txt next to it: ok, ok:<code>,
+#        the record of step 26 as it saw it at its start (fake_seen_state.txt); by fake_mode.txt next to it: ok, ok:<code>,
 #        part:<code>, code:<code>, hang (sleeps fake_hang_ms.txt ms, then ok, then fake_done.txt), ok_no_python, wrong_version,
 #        child (starts itself as "/linger <fake_child_ms.txt>" - a child that inherits its handles, the stdout pipe too, and lives
 #        longer than it; its pid in fake_child_pid.txt - then ok at once);
@@ -14,7 +14,7 @@
 #    Neither touches the registry or PATH.
 #  - Every step run gets all the substitutes (-InstallerUrl a local path or file://, -InstallerSha256 / -InstallerBytes of the fake,
 #    -TargetDir with a space and Cyrillic letters, -StateFile, -InstallerDir, -LogFile, -VenvDir, -RegistryRoots a stand-in folder)
-#    and PATH of its process = the folders of the case + System32; the harness refuses to start step 25 with an http(s) / ftp address.
+#    and PATH of its process = the folders of the case + System32; the harness refuses to start step 26 with an http(s) / ftp address.
 #  - A fix is proven by a "mutant": a step copy with that fix taken back - the check that passes on the step must fail on it.
 # -TempRoot must be absent or empty and outside any project tree (no CLAUDE.md in it or above); when nothing failed only what this
 # run made is removed, otherwise everything is kept for a look.
@@ -23,8 +23,8 @@
 param([Parameter(Mandatory)][string]$TempRoot)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$StepSrc = Join-Path $Root 'setup\25_python.ps1'
-$FindSrc = Join-Path $Root 'setup\25_python_find.ps1'
+$StepSrc = Join-Path $Root 'setup\26_python.ps1'
+$FindSrc = Join-Path $Root 'setup\26_python_find.ps1'
 $Step12Src = Join-Path $Root 'setup\12_l2db_import.ps1'
 $RecordSrc = Join-Path $Root 'setup\09_build_record.ps1'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -218,34 +218,34 @@ function Set-FakePython {
   return $exeAt
 }
 
-# A case: a project copy (setup\25_python.ps1, 25_python_find.ps1), the installer folder with the payload and the mode, the target.
+# A case: a project copy (setup\26_python.ps1, 26_python_find.ps1), the installer folder with the payload and the mode, the target.
 function New-PyCase {
   param([string]$Name, [string]$Mode = 'ok')
   $caseDir = Join-Path $TempRoot $Name
   $setupDir = Join-Path $caseDir 'proj\setup'
   [void][IO.Directory]::CreateDirectory($setupDir)
-  Copy-Item -LiteralPath $StepSrc -Destination (Join-Path $setupDir '25_python.ps1')
-  Copy-Item -LiteralPath $FindSrc -Destination (Join-Path $setupDir '25_python_find.ps1')
+  Copy-Item -LiteralPath $StepSrc -Destination (Join-Path $setupDir '26_python.ps1')
+  Copy-Item -LiteralPath $FindSrc -Destination (Join-Path $setupDir '26_python_find.ps1')
   $instDir = Join-Path $caseDir 'inst'
   [void][IO.Directory]::CreateDirectory($instDir)
   Copy-Item -LiteralPath $FakePython -Destination (Join-Path $instDir 'payload_python.exe')
-  $stateAt = Join-Path $caseDir 'state\25_python_state.json'
+  $stateAt = Join-Path $caseDir 'state\26_python_state.json'
   Write-Text (Join-Path $instDir 'fake_mode.txt') $Mode
   Write-Text (Join-Path $instDir 'fake_state_path.txt') $stateAt
   $pathDir = Join-Path $caseDir 'path'
   [void][IO.Directory]::CreateDirectory($pathDir)
   $regDir = Join-Path $caseDir 'reg'
   [void][IO.Directory]::CreateDirectory($regDir)
-  return [pscustomobject]@{ Dir = $caseDir; Step = (Join-Path $setupDir '25_python.ps1'); Find = (Join-Path $setupDir '25_python_find.ps1'); Inst = $instDir
-    Target = (Join-Path $caseDir "Program Files $CyrA\Python315"); State = $stateAt; Log = (Join-Path $caseDir 'logs\25_python.log'); LogDir = (Join-Path $caseDir 'logs')
+  return [pscustomobject]@{ Dir = $caseDir; Step = (Join-Path $setupDir '26_python.ps1'); Find = (Join-Path $setupDir '26_python_find.ps1'); Inst = $instDir
+    Target = (Join-Path $caseDir "Program Files $CyrA\Python315"); State = $stateAt; Log = (Join-Path $caseDir 'logs\26_python.log'); LogDir = (Join-Path $caseDir 'logs')
     Venv = (Join-Path $caseDir 'venv'); Reg = $regDir; PathDirs = @($pathDir); PathDir = $pathDir; Timeout = 60
     Installer = (Join-Path $instDir 'python-3.15.3-amd64.exe') }
 }
-# Refuses a real download: only a local path or file:// goes to step 25.
+# Refuses a real download: only a local path or file:// goes to step 26.
 function Assert-LocalUrl {
   param([string]$Url)
-  if ($Url -match '^\s*(?i)(https?|ftp)://') { throw "REFUSED: the harness never starts step 25 with the address $Url (a real download)" }
-  if (-not $Url) { throw 'REFUSED: no -InstallerUrl - step 25 would take the python.org address' }
+  if ($Url -match '^\s*(?i)(https?|ftp)://') { throw "REFUSED: the harness never starts step 26 with the address $Url (a real download)" }
+  if (-not $Url) { throw 'REFUSED: no -InstallerUrl - step 26 would take the python.org address' }
 }
 # Runs a script in powershell.exe as the .bat does, no window, PATH of the process = $PathDirs + System32; the exit code.
 function Invoke-Ps {
@@ -279,19 +279,19 @@ function Invoke-PsOut {
   if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($outTask, $errTask), 20000)) { return @{ Code = $proc.ExitCode; Out = '' } }
   return @{ Code = $proc.ExitCode; Out = ($outTask.Result + $errTask.Result) }
 }
-function Get-Step25Args {
+function Get-Step26Args {
   param($Case, [string[]]$Extra, [string]$Url, [string]$Sha, [long]$Bytes)
   Assert-LocalUrl $Url
   return (@('-InstallerUrl', $Url, '-InstallerSha256', $Sha, '-InstallerBytes', "$Bytes", '-TargetDir', $Case.Target, '-StateFile', $Case.State,
     '-InstallerDir', $Case.Inst, '-LogFile', $Case.Log, '-TimeoutSec', "$($Case.Timeout)", '-PythonCommand', 'python', '-LauncherCommand', 'py',
     '-VenvDir', $Case.Venv, '-RegistryRoots', $Case.Reg) + @($Extra))
 }
-function Invoke-Step25 {
+function Invoke-Step26 {
   param($Case, [string[]]$Extra = @(), [string]$Url = $FakeInstaller, [string]$Sha = $FakeSha, [long]$Bytes = $FakeBytes)
-  $stepArgs = Get-Step25Args $Case $Extra $Url $Sha $Bytes
+  $stepArgs = Get-Step26Args $Case $Extra $Url $Sha $Bytes
   $stepCode = Invoke-Ps $Case.Step $stepArgs $Case.PathDirs
   $logText = Read-Text $Case.Log
-  $endLine = @($logText.Split("`n") | Where-Object { $_ -match '^SETUP 25 ' }) | Select-Object -Last 1
+  $endLine = @($logText.Split("`n") | Where-Object { $_ -match '^SETUP 26 ' }) | Select-Object -Last 1
   return @{ Code = $stepCode; End = "$endLine"; Log = $logText }
 }
 function Get-Calls { param($Case) return ,@((Read-Text (Join-Path $Case.Inst 'fake_calls.txt')).Split("`n") | Where-Object { $_ }) }
@@ -327,7 +327,7 @@ function Wait-Gone {
   return $false
 }
 function Get-Pid { param($Case) $pidText = Read-Text (Join-Path $Case.Inst 'fake_pid.txt'); if ($pidText -match '^\d+') { return [int]$pidText } return 0 }
-# The print step 25 keeps of <Folder>\python.exe: length | CreationTimeUtc ticks | LastWriteTimeUtc ticks; '' - no file.
+# The print step 26 keeps of <Folder>\python.exe: length | CreationTimeUtc ticks | LastWriteTimeUtc ticks; '' - no file.
 function Get-ExePrint {
   param([string]$Folder)
   $exeInfo = New-Object IO.FileInfo((Join-Path $Folder 'python.exe'))
@@ -344,7 +344,7 @@ function Stop-FakeChild {
 }
 
 try {
-  "== Static: step 25, its find file and step 12 never set an environment variable and never write the registry"
+  "== Static: step 26, its find file and step 12 never set an environment variable and never write the registry"
   $forbidden = '(?i)SetEnvironmentVariable|HKCU:\\Environment|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Rename-ItemProperty|\.SetValue\(|\.DeleteValue\(|CreateSubKey|DeleteSubKey|\breg(\.exe)?\s+(add|delete|import)\b|New-Item\b[^\r\n]*\bHK(CU|LM)|Remove-Item\b[^\r\n]*\bHK(CU|LM)|setx\b'
   foreach ($scanned in @($StepSrc, $FindSrc, $Step12Src)) {
     $hits = @([regex]::Matches([IO.File]::ReadAllText($scanned), $forbidden) | ForEach-Object { $_.Value })
@@ -353,8 +353,8 @@ try {
   $spoiledScan = [IO.File]::ReadAllText($StepSrc).Replace('function Write-L2PyNewWindow {', "function Write-L2PyNewWindow {`r`n  [Environment]::SetEnvironmentVariable('Path', 'x', 'User')")
   Check 'static (proof): a SetEnvironmentVariable put into the step is found' ([regex]::IsMatch($spoiledScan, $forbidden))
   $stepText = [IO.File]::ReadAllText($StepSrc)
-  Check 'step 25: $LogFile = Join-Path $PSScriptRoot ''logs\25_python.log'' (the form SetupFilesTest reads)' ($stepText -match "(?m)^\s*\`$LogFile\s*=\s*Join-Path \`$PSScriptRoot 'logs\\25_python\.log'\r?$")
-  Check 'step 25: the four end lines FINISHED / FAILED / UNDO FINISHED / UNDO FAILED' ($stepText.Contains('SETUP 25 FINISHED: ') -and $stepText.Contains('SETUP 25 FAILED: ') -and $stepText.Contains('SETUP 25 UNDO FINISHED: ') -and $stepText.Contains('SETUP 25 UNDO FAILED: '))
+  Check 'step 26: $LogFile = Join-Path $PSScriptRoot ''logs\26_python.log'' (the form SetupFilesTest reads)' ($stepText -match "(?m)^\s*\`$LogFile\s*=\s*Join-Path \`$PSScriptRoot 'logs\\26_python\.log'\r?$")
+  Check 'step 26: the four end lines FINISHED / FAILED / UNDO FINISHED / UNDO FAILED' ($stepText.Contains('SETUP 26 FINISHED: ') -and $stepText.Contains('SETUP 26 FAILED: ') -and $stepText.Contains('SETUP 26 UNDO FINISHED: ') -and $stepText.Contains('SETUP 26 UNDO FAILED: '))
   # The order of the install (parsed): the Windows check, then the installer, then the record 'installing', then the start.
   $orderOk = {
     param([string]$ScriptText)
@@ -369,13 +369,13 @@ try {
     $startAt = & $firstOf 'Start-L2PyProcess' 0
     return (($osAt -ge 0) -and ($getAt -gt $osAt) -and ($saveAt -gt $getAt) -and ($startAt -gt $saveAt))
   }
-  Check 'step 25 (parsed): Windows 10 / 64-bit check -> Get-L2PyInstaller -> Save-L2PyRecord (installing) -> Start-L2PyProcess' (& $orderOk $stepText)
+  Check 'step 26 (parsed): Windows 10 / 64-bit check -> Get-L2PyInstaller -> Save-L2PyRecord (installing) -> Start-L2PyProcess' (& $orderOk $stepText)
   $lateSave = $stepText.Replace("  Save-L2PyRecord `$recordData`r`n  Log ""Written before the installer", "  Log ""Written before the installer").Replace("  `$recordData.installer_pid = `$started.Proc.Id`r`n  Save-L2PyRecord `$recordData", "  `$recordData.installer_pid = `$started.Proc.Id")
-  Check 'step 25 order (proof): without the saves before the start the parsed order fails' (($lateSave -ne $stepText) -and (-not (& $orderOk $lateSave)))
+  Check 'step 26 order (proof): without the saves before the start the parsed order fails' (($lateSave -ne $stepText) -and (-not (& $orderOk $lateSave)))
   $noOs = $stepText.Replace('if (($osVersion.Major -lt 10) -or (-not [Environment]::Is64BitOperatingSystem)) {', 'if ($false) {')
-  Check 'step 25 order (proof): without the Windows check the parsed order fails' (($noOs -ne $stepText) -and (-not (& $orderOk $noOs)))
+  Check 'step 26 order (proof): without the Windows check the parsed order fails' (($noOs -ne $stepText) -and (-not (& $orderOk $noOs)))
 
-  "== The functions of 25_python_find.ps1 (dot-sourced) and of step 25 (parsed)"
+  "== The functions of 26_python_find.ps1 (dot-sourced) and of step 26 (parsed)"
   . $FindSrc
   $pf = Join-Path $TempRoot 'pure'
   $py312 = Set-FakePython (Join-Path $pf 'a312') '3 12 1'
@@ -479,18 +479,18 @@ try {
   "== Guards of the harness"
   $guardCase = New-PyCase 'guard'
   $guardText = ''
-  try { [void](Invoke-Step25 $guardCase @() 'https://www.python.org/ftp/python/3.15.3/python-3.15.3-amd64.exe') } catch { $guardText = $_.Exception.Message }
-  Check "the harness refuses step 25 with an https address, before any process ($guardText)" ($guardText.StartsWith('REFUSED') -and (-not [IO.File]::Exists($guardCase.Log)))
+  try { [void](Invoke-Step26 $guardCase @() 'https://www.python.org/ftp/python/3.15.3/python-3.15.3-amd64.exe') } catch { $guardText = $_.Exception.Message }
+  Check "the harness refuses step 26 with an https address, before any process ($guardText)" ($guardText.StartsWith('REFUSED') -and (-not [IO.File]::Exists($guardCase.Log)))
   $guardText = ''
-  try { [void](Invoke-Step25 $guardCase @() 'HTTP://example.invalid/x.exe') } catch { $guardText = $_.Exception.Message }
+  try { [void](Invoke-Step26 $guardCase @() 'HTTP://example.invalid/x.exe') } catch { $guardText = $_.Exception.Message }
   Check 'the harness refuses an HTTP address in capitals too' ($guardText.StartsWith('REFUSED') -and (-not [IO.File]::Exists($guardCase.Log)))
 
   "== 1. A fresh install: TargetDir with a space and Cyrillic letters"
   $c1 = New-PyCase 'fresh'
-  $run = Invoke-Step25 $c1
-  Check "1: exit 0, SETUP 25 FINISHED: Python 3.15.3 is installed in <target> (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -eq "SETUP 25 FINISHED: Python 3.15.3 is installed in $($c1.Target) - open a new window for the command python"))
+  $run = Invoke-Step26 $c1
+  Check "1: exit 0, SETUP 26 FINISHED: Python 3.15.3 is installed in <target> (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -eq "SETUP 26 FINISHED: Python 3.15.3 is installed in $($c1.Target) - open a new window for the command python"))
   $calls1 = Get-Calls $c1
-  $installLog1 = Join-Path $c1.LogDir '25_python_install.log'
+  $installLog1 = Join-Path $c1.LogDir '26_python_install.log'
   $wantCmd = '"' + $c1.Installer + '" /quiet /log "' + $installLog1 + '" InstallAllUsers=0 PrependPath=1 Include_launcher=0 InstallLauncherAllUsers=0 Shortcuts=0 AssociateFiles=0 Include_test=0 Include_doc=0 "TargetDir=' + $c1.Target + '"'
   Check "1: one installer call, the command line exactly ($($calls1.Count) call(s))" (($calls1.Count -eq 1) -and ($calls1[0] -ceq $wantCmd))
   if (($calls1.Count -ge 1) -and ($calls1[0] -cne $wantCmd)) { "        got:  $($calls1[0])"; "        want: $wantCmd" }
@@ -498,7 +498,7 @@ try {
   $wantArgs = @('/quiet', '/log', $installLog1, 'InstallAllUsers=0', 'PrependPath=1', 'Include_launcher=0', 'InstallLauncherAllUsers=0', 'Shortcuts=0', 'AssociateFiles=0', 'Include_test=0', 'Include_doc=0', "TargetDir=$($c1.Target)")
   $argMiss = @(for ($i = 0; $i -lt $wantArgs.Count; $i++) { if (($i -ge $args1.Count) -or ($args1[$i] -cne $wantArgs[$i])) { $wantArgs[$i] } })
   Check "1: the installer gets each parameter as one argument ($($args1.Count) of $($wantArgs.Count))$(if ($argMiss) { '; wrong: ' + ($argMiss -join ', ') })" (($argMiss.Count -eq 0) -and ($args1.Count -eq $wantArgs.Count))
-  Check '1: the installer wrote the file of /log (setup\logs\25_python_install.log of the case)' ([IO.File]::Exists($installLog1))
+  Check '1: the installer wrote the file of /log (setup\logs\26_python_install.log of the case)' ([IO.File]::Exists($installLog1))
   $seen1 = Read-Text (Join-Path $c1.Inst 'fake_seen_state.txt')
   Check '1: the record was there with state installing when the installer started (by fact)' ($seen1 -match '"state":\s*"installing"')
   $state1 = Read-State $c1
@@ -513,66 +513,66 @@ try {
   Check '1: the log - the record written before the installer' ($run.Log -match '(?m)^Written before the installer: ')
 
   "== 2. The same run again: the record answers, nothing is installed"
-  $run = Invoke-Step25 $c1
-  Check "2: exit 0, FINISHED installed by this step answers, no second installer call (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 installed by this step answers*') -and ((Get-Calls $c1).Count -eq 1))
+  $run = Invoke-Step26 $c1
+  Check "2: exit 0, FINISHED installed by this step answers, no second installer call (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 installed by this step answers*') -and ((Get-Calls $c1).Count -eq 1))
 
   "== 3. Mutants of the command line"
   $c3 = New-PyCase 'mut_prepend'
   Set-Mutant $StepSrc $c3.Step 'PrependPath=1 dropped' @(' PrependPath=1 Include_launcher=0', ' Include_launcher=0')
-  [void](Invoke-Step25 $c3)
+  [void](Invoke-Step26 $c3)
   $calls3 = Get-Calls $c3
-  $want3 = '"' + $c3.Installer + '" /quiet /log "' + (Join-Path $c3.LogDir '25_python_install.log') + '" InstallAllUsers=0 PrependPath=1 Include_launcher=0 InstallLauncherAllUsers=0 Shortcuts=0 AssociateFiles=0 Include_test=0 Include_doc=0 "TargetDir=' + $c3.Target + '"'
+  $want3 = '"' + $c3.Installer + '" /quiet /log "' + (Join-Path $c3.LogDir '26_python_install.log') + '" InstallAllUsers=0 PrependPath=1 Include_launcher=0 InstallLauncherAllUsers=0 Shortcuts=0 AssociateFiles=0 Include_test=0 Include_doc=0 "TargetDir=' + $c3.Target + '"'
   Check '3 (proof): without PrependPath=1 the exact command line check fails' (($calls3.Count -eq 1) -and ($calls3[0] -cne $want3))
   $c3b = New-PyCase 'mut_quotes'
   Set-Mutant $StepSrc $c3b.Step 'TargetDir without quotes' @('Include_doc=0 "TargetDir='' + $TargetDir + ''"''', 'Include_doc=0 TargetDir='' + $TargetDir + ''''')
-  [void](Invoke-Step25 $c3b)
+  [void](Invoke-Step26 $c3b)
   $args3b = @((Read-Text (Join-Path $c3b.Inst 'fake_args.txt')).Split("`n"))
   Check "3 (proof): without the quotes the target with a space is split ($($args3b.Count) arguments, the last '$($args3b[$args3b.Count - 1])')" (($args3b.Count -gt 12) -and ($args3b -notcontains "TargetDir=$($c3b.Target)"))
 
   "== 4. The pinned file: SHA-256, size, a wrong file already there"
   $c4 = New-PyCase 'badsha'
-  $run = Invoke-Step25 $c4 @() $FakeInstaller ('0' * 64)
+  $run = Invoke-Step26 $c4 @() $FakeInstaller ('0' * 64)
   $leftInst4 = @(Get-ChildItem -LiteralPath $c4.Inst -Filter 'python-3.15.3-amd64.exe*' -File)
-  Check "4: a wrong SHA-256 - exit 1, FAILED is not the pinned file (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 25 FAILED: the downloaded file is not the pinned python-3.15.3-amd64.exe (SHA-256 $FakeSha, expected $('0' * 64); $FakeBytes bytes, expected $FakeBytes). The file was deleted, nothing was installed.*"))
+  Check "4: a wrong SHA-256 - exit 1, FAILED is not the pinned file (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 26 FAILED: the downloaded file is not the pinned python-3.15.3-amd64.exe (SHA-256 $FakeSha, expected $('0' * 64); $FakeBytes bytes, expected $FakeBytes). The file was deleted, nothing was installed.*"))
   Check "4: the file deleted (no .exe, no .part: $($leftInst4.Count)), the installer not run, no record" (($leftInst4.Count -eq 0) -and ((Get-Calls $c4).Count -eq 0) -and (-not [IO.File]::Exists($c4.State)))
   $c4b = New-PyCase 'badsize'
-  $run = Invoke-Step25 $c4b @() $FakeInstaller $FakeSha ($FakeBytes + 1)
+  $run = Invoke-Step26 $c4b @() $FakeInstaller $FakeSha ($FakeBytes + 1)
   Check "4: a wrong size with the right SHA-256 - FAILED, deleted, not run, no record (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "*$FakeBytes bytes, expected $($FakeBytes + 1)*") -and (@(Get-ChildItem -LiteralPath $c4b.Inst -Filter 'python-3.15.3-amd64.exe*' -File).Count -eq 0) -and ((Get-Calls $c4b).Count -eq 0) -and (-not [IO.File]::Exists($c4b.State)))
   $c4c = New-PyCase 'badfile'
   Write-Text $c4c.Installer 'not the installer'
-  $run = Invoke-Step25 $c4c
-  Check "4: a wrong file already in the installer folder - checked again, deleted, FAILED, not run (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 FAILED: the downloaded file is not the pinned*') -and (-not [IO.File]::Exists($c4c.Installer)) -and ((Get-Calls $c4c).Count -eq 0))
-  $run = Invoke-Step25 $c4c
-  Check "4: the second run downloads the pinned file and installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 is installed*'))
+  $run = Invoke-Step26 $c4c
+  Check "4: a wrong file already in the installer folder - checked again, deleted, FAILED, not run (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 FAILED: the downloaded file is not the pinned*') -and (-not [IO.File]::Exists($c4c.Installer)) -and ((Get-Calls $c4c).Count -eq 0))
+  $run = Invoke-Step26 $c4c
+  Check "4: the second run downloads the pinned file and installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 is installed*'))
   $c4d = New-PyCase 'mut_sha'
   Set-Mutant $StepSrc $c4d.Step 'the check of the download off' @('  if (($gotSha -ne $WantSha) -or (($WantBytes -ge 0) -and ($gotBytes -ne $WantBytes))) {', '  if ($false) {')
-  [void](Invoke-Step25 $c4d @() $FakeInstaller ('0' * 64))
+  [void](Invoke-Step26 $c4d @() $FakeInstaller ('0' * 64))
   Check '4 (proof): without the check a wrong SHA-256 reaches the installer' ((Get-Calls $c4d).Count -gt 0)
 
   "== 5. The download: a missing source, a file:// address"
   $c5 = New-PyCase 'nosource'
-  $run = Invoke-Step25 $c5 @() (Join-Path $c5.Dir 'nowhere\python.exe')
-  Check "5: a source that is not there - exit 1, FAILED cannot download ... Nothing was installed, no record, not run (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 FAILED: cannot download *: *. Nothing was installed. Check the internet connection and run this step again, or install Python 3.10+ from python.org yourself with "Add python.exe to PATH".') -and (-not [IO.File]::Exists($c5.State)) -and ((Get-Calls $c5).Count -eq 0) -and (@(Get-ChildItem -LiteralPath $c5.Inst -Filter 'python-3.15.3-amd64.exe*' -File).Count -eq 0))
+  $run = Invoke-Step26 $c5 @() (Join-Path $c5.Dir 'nowhere\python.exe')
+  Check "5: a source that is not there - exit 1, FAILED cannot download ... Nothing was installed, no record, not run (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 FAILED: cannot download *: *. Nothing was installed. Check the internet connection and run this step again, or install Python 3.10+ from python.org yourself with "Add python.exe to PATH".') -and (-not [IO.File]::Exists($c5.State)) -and ((Get-Calls $c5).Count -eq 0) -and (@(Get-ChildItem -LiteralPath $c5.Inst -Filter 'python-3.15.3-amd64.exe*' -File).Count -eq 0))
   $c5b = New-PyCase 'fileuri'
-  $run = Invoke-Step25 $c5b @() ([Uri]$FakeInstaller).AbsoluteUri
-  Check "5: a file:// address downloads and installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 is installed*') -and ((Read-State $c5b).url -like 'file:///*'))
+  $run = Invoke-Step26 $c5b @() ([Uri]$FakeInstaller).AbsoluteUri
+  Check "5: a file:// address downloads and installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 is installed*') -and ((Read-State $c5b).url -like 'file:///*'))
 
   "== 6. Exit codes of the installer"
   $codeCases = @(
-    @{ Name = 'c3010'; Mode = 'ok:3010'; Exit = 0; End = 'SETUP 25 FINISHED: Python 3.15.3 is installed*'; LogHas = 'Windows asks for a restart'; State = 'installed' },
-    @{ Name = 'c1641'; Mode = 'ok:1641'; Exit = 0; End = 'SETUP 25 FINISHED: Python 3.15.3 is installed*'; LogHas = 'Windows asks for a restart'; State = 'installed' },
-    @{ Name = 'c1603'; Mode = 'code:1603'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 1603 (a fatal error during the installation), its log is *25_python_install.log. Nothing was installed.'; LogHas = ''; State = $null },
-    @{ Name = 'c1603p'; Mode = 'part:1603'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 1603 (a fatal error during the installation), its log is *25_python_install.log. A part may be installed: run 25_python_undo.bat, then this step again.'; LogHas = ''; State = 'installing' },
-    @{ Name = 'c1602'; Mode = 'code:1602'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 1602 (cancelled)*Nothing was installed.'; LogHas = ''; State = $null },
-    @{ Name = 'c1618'; Mode = 'code:1618'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 1618 (Windows Installer is busy*'; LogHas = ''; State = $null },
-    @{ Name = 'c1638'; Mode = 'code:1638'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 1638 (another build of Python 3.15 is installed already)*'; LogHas = ''; State = $null },
-    @{ Name = 'c0642'; Mode = 'code:-2147023294'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 1602 (cancelled)*'; LogHas = ''; State = $null },
-    @{ Name = 'c5'; Mode = 'code:5'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 5 (an unknown code, hex 0x00000005)*'; LogHas = ''; State = $null },
-    @{ Name = 'cnopy'; Mode = 'ok_no_python'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 0 (success), but *\python.exe is not there, its log is *Nothing was installed.'; LogHas = ''; State = $null },
-    @{ Name = 'cwrong'; Mode = 'wrong_version'; Exit = 1; End = 'SETUP 25 FAILED: the Python installer ended with code 0 (success), but *\python.exe answers Python 3.15.2, its log is *A part may be installed*'; LogHas = ''; State = 'installing' })
+    @{ Name = 'c3010'; Mode = 'ok:3010'; Exit = 0; End = 'SETUP 26 FINISHED: Python 3.15.3 is installed*'; LogHas = 'Windows asks for a restart'; State = 'installed' },
+    @{ Name = 'c1641'; Mode = 'ok:1641'; Exit = 0; End = 'SETUP 26 FINISHED: Python 3.15.3 is installed*'; LogHas = 'Windows asks for a restart'; State = 'installed' },
+    @{ Name = 'c1603'; Mode = 'code:1603'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 1603 (a fatal error during the installation), its log is *26_python_install.log. Nothing was installed.'; LogHas = ''; State = $null },
+    @{ Name = 'c1603p'; Mode = 'part:1603'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 1603 (a fatal error during the installation), its log is *26_python_install.log. A part may be installed: run 26_python_undo.bat, then this step again.'; LogHas = ''; State = 'installing' },
+    @{ Name = 'c1602'; Mode = 'code:1602'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 1602 (cancelled)*Nothing was installed.'; LogHas = ''; State = $null },
+    @{ Name = 'c1618'; Mode = 'code:1618'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 1618 (Windows Installer is busy*'; LogHas = ''; State = $null },
+    @{ Name = 'c1638'; Mode = 'code:1638'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 1638 (another build of Python 3.15 is installed already)*'; LogHas = ''; State = $null },
+    @{ Name = 'c0642'; Mode = 'code:-2147023294'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 1602 (cancelled)*'; LogHas = ''; State = $null },
+    @{ Name = 'c5'; Mode = 'code:5'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 5 (an unknown code, hex 0x00000005)*'; LogHas = ''; State = $null },
+    @{ Name = 'cnopy'; Mode = 'ok_no_python'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 0 (success), but *\python.exe is not there, its log is *Nothing was installed.'; LogHas = ''; State = $null },
+    @{ Name = 'cwrong'; Mode = 'wrong_version'; Exit = 1; End = 'SETUP 26 FAILED: the Python installer ended with code 0 (success), but *\python.exe answers Python 3.15.2, its log is *A part may be installed*'; LogHas = ''; State = 'installing' })
   foreach ($codeCase in $codeCases) {
     $cc = New-PyCase $codeCase.Name $codeCase.Mode
-    $run = Invoke-Step25 $cc
+    $run = Invoke-Step26 $cc
     $ccState = Read-State $cc
     $stateOkHere = if ($null -eq $codeCase.State) { $null -eq $ccState } else { $ccState -and ($ccState.state -eq $codeCase.State) }
     $logOkHere = (-not $codeCase.LogHas) -or $run.Log.Contains($codeCase.LogHas)
@@ -580,7 +580,7 @@ try {
   }
   $c6m = New-PyCase 'mut_success' 'ok_no_python'
   Set-Mutant $StepSrc $c6m.Step 'success by the code alone' @('  if ($meaning.Ok -and $check.Ok) {', '  if ($meaning.Ok) {')
-  $run = Invoke-Step25 $c6m
+  $run = Invoke-Step26 $c6m
   Check "6 (proof): with success by the code alone a missing python.exe FINISHES (code $($run.Code))" ($run.Code -eq 0)
 
   "== 7. A timeout: the installer is not killed, the next run reads the result"
@@ -588,25 +588,25 @@ try {
   $c7.Timeout = 2
   Write-Text (Join-Path $c7.Inst 'fake_hang_ms.txt') '9000'
   $hangWatch = [Diagnostics.Stopwatch]::StartNew()
-  $run = Invoke-Step25 $c7
+  $run = Invoke-Step26 $c7
   $hangMs = $hangWatch.ElapsedMilliseconds
   $pid7 = Get-Pid $c7
   $state7 = Read-State $c7
-  Check "7: exit 1 in $hangMs ms, FAILED did not end in 2 s, record installing with the pid of the installer ($pid7) (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 25 FAILED: the Python installer did not end in 2 s (PID $pid7); it was not stopped*") -and $state7 -and ($state7.state -eq 'installing') -and ($state7.installer_pid -eq $pid7) -and ($hangMs -lt 8500))
+  Check "7: exit 1 in $hangMs ms, FAILED did not end in 2 s, record installing with the pid of the installer ($pid7) (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 26 FAILED: the Python installer did not end in 2 s (PID $pid7); it was not stopped*") -and $state7 -and ($state7.state -eq 'installing') -and ($state7.installer_pid -eq $pid7) -and ($hangMs -lt 8500))
   $alive7 = [bool](Get-Process -Id $pid7 -ErrorAction SilentlyContinue)
-  $run = Invoke-Step25 $c7
-  Check "7: a run while the installer still runs (alive $alive7) - FAILED still runs, nothing changed (end '$($run.End)')" ($alive7 -and ($run.Code -eq 1) -and ($run.End -like "SETUP 25 FAILED: the Python installer of an earlier run still runs (PID $pid7)*") -and ((Get-Calls $c7).Count -eq 1))
+  $run = Invoke-Step26 $c7
+  Check "7: a run while the installer still runs (alive $alive7) - FAILED still runs, nothing changed (end '$($run.End)')" ($alive7 -and ($run.Code -eq 1) -and ($run.End -like "SETUP 26 FAILED: the Python installer of an earlier run still runs (PID $pid7)*") -and ((Get-Calls $c7).Count -eq 1))
   $gone7 = Wait-Gone $pid7 30000
   Check "7: the installer was not killed - it ended by itself and finished its work (fake_done.txt; gone $gone7)" ($gone7 -and [IO.File]::Exists((Join-Path $c7.Inst 'fake_done.txt')))
-  $run = Invoke-Step25 $c7
+  $run = Invoke-Step26 $c7
   $state7 = Read-State $c7
-  Check "7: the next run - FINISHED, the record set to installed, no new installer call (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 installed by this step answers*') -and ($state7.state -eq 'installed') -and $run.Log.Contains('the record is set to installed') -and ((Get-Calls $c7).Count -eq 1))
+  Check "7: the next run - FINISHED, the record set to installed, no new installer call (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 installed by this step answers*') -and ($state7.state -eq 'installed') -and $run.Log.Contains('the record is set to installed') -and ((Get-Calls $c7).Count -eq 1))
   Check "7: the record 'installing' without a print got the print of python.exe on the move to installed ($($state7.python_exe_print))" ($state7.python_exe_print -and ($state7.python_exe_print -ceq (Get-ExePrint $c7.Target)))
   $c7m = New-PyCase 'mut_kill' 'hang'
   $c7m.Timeout = 2
   Write-Text (Join-Path $c7m.Inst 'fake_hang_ms.txt') '6000'
   Set-Mutant $StepSrc $c7m.Step 'kill on the timeout' @('  $run = Wait-L2PyProcess $started ($TimeoutSec * 1000) $false', '  $run = Wait-L2PyProcess $started ($TimeoutSec * 1000) $true')
-  [void](Invoke-Step25 $c7m)
+  [void](Invoke-Step26 $c7m)
   $pid7m = Get-Pid $c7m
   [void](Wait-Gone $pid7m 15000)
   Start-Sleep -Milliseconds 300
@@ -615,126 +615,126 @@ try {
   "== 8. What is found decides"
   $c8a = New-PyCase 'path312'
   $p8a = Set-FakePython $c8a.PathDir '3 12 1'
-  $run = Invoke-Step25 $c8a
-  Check "8: python 3.12 in PATH - exit 0, FINISHED nothing to install, no record, nothing downloaded or run (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -eq "SETUP 25 FINISHED: Python 3.12.1 in PATH ($p8a) - nothing to install") -and (-not [IO.File]::Exists($c8a.State)) -and (-not [IO.File]::Exists($c8a.Installer)) -and ((Get-Calls $c8a).Count -eq 0))
+  $run = Invoke-Step26 $c8a
+  Check "8: python 3.12 in PATH - exit 0, FINISHED nothing to install, no record, nothing downloaded or run (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -eq "SETUP 26 FINISHED: Python 3.12.1 in PATH ($p8a) - nothing to install") -and (-not [IO.File]::Exists($c8a.State)) -and (-not [IO.File]::Exists($c8a.Installer)) -and ((Get-Calls $c8a).Count -eq 0))
   $c8b = New-PyCase 'path39'
   $p8b = Set-FakePython $c8b.PathDir '3 9 7'
-  $run = Invoke-Step25 $c8b
-  Check "8: python 3.9 in PATH, no -BesideOld - FAILED with the text, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -eq "SETUP 25 FAILED: Python 3.9.7 is in PATH ($p8b): enough for step 12, too old for step 24 (3.10+). Run ""25_python.bat -BesideOld"" to install Python 3.15.3 next to it (undo: 25_python_undo.bat). Nothing was changed.") -and (-not [IO.File]::Exists($c8b.State)) -and (-not [IO.File]::Exists($c8b.Installer)) -and ((Get-Calls $c8b).Count -eq 0))
-  $run = Invoke-Step25 $c8b @('-BesideOld')
-  Check "8: the same with -BesideOld - installs next to it (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 is installed*') -and $run.Log.Contains('-BesideOld: installing Python 3.15.3 next to it') -and ((Read-State $c8b).state -eq 'installed'))
+  $run = Invoke-Step26 $c8b
+  Check "8: python 3.9 in PATH, no -BesideOld - FAILED with the text, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -eq "SETUP 26 FAILED: Python 3.9.7 is in PATH ($p8b): enough for step 12, too old for step 24 (3.10+). Run ""26_python.bat -BesideOld"" to install Python 3.15.3 next to it (undo: 26_python_undo.bat). Nothing was changed.") -and (-not [IO.File]::Exists($c8b.State)) -and (-not [IO.File]::Exists($c8b.Installer)) -and ((Get-Calls $c8b).Count -eq 0))
+  $run = Invoke-Step26 $c8b @('-BesideOld')
+  Check "8: the same with -BesideOld - installs next to it (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 is installed*') -and $run.Log.Contains('-BesideOld: installing Python 3.15.3 next to it') -and ((Read-State $c8b).state -eq 'installed'))
   $c8c = New-PyCase 'store'
   $storeDir = Join-Path $c8c.Dir 'Microsoft\WindowsApps'
   $p8c = Set-FakePython $storeDir '3 12 1'
   $c8c.PathDirs = @($storeDir)
-  $run = Invoke-Step25 $c8c
-  Check "8: only the Store alias in PATH - never run, the log line, installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 is installed*') -and $run.Log.Contains("python in PATH is the Microsoft Store alias ($p8c), not Python - installing Python 3.15.3.") -and (-not [IO.File]::Exists($p8c + '.runs')))
+  $run = Invoke-Step26 $c8c
+  Check "8: only the Store alias in PATH - never run, the log line, installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 is installed*') -and $run.Log.Contains("python in PATH is the Microsoft Store alias ($p8c), not Python - installing Python 3.15.3.") -and (-not [IO.File]::Exists($p8c + '.runs')))
   $c8cm = New-PyCase 'mut_store'
   $storeDirM = Join-Path $c8cm.Dir 'Microsoft\WindowsApps'
   [void](Set-FakePython $storeDirM '3 12 1')
   $c8cm.PathDirs = @($storeDirM)
   Set-Mutant $FindSrc $c8cm.Find 'the Store alias counted' @("Store = (`$cmdPath -match '\\WindowsApps\\') }", 'Store = $false }')
-  $run = Invoke-Step25 $c8cm
+  $run = Invoke-Step26 $c8cm
   Check "8 (proof): with the alias counted the step says nothing to install (end '$($run.End)')" ($run.End -like '*in PATH*nothing to install')
   $c8d = New-PyCase 'pyonly'
   [void](Set-FakePython $c8d.PathDir '3 12 1' 'py.exe')
-  $run = Invoke-Step25 $c8d
-  Check "8: only py -3 (3.12) - installs, py seen (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 is installed*') -and ($run.Log -match '(?m)^Found \(py\): .*Python 3\.12\.1'))
+  $run = Invoke-Step26 $c8d
+  Check "8: only py -3 (3.12) - installs, py seen (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 is installed*') -and ($run.Log -match '(?m)^Found \(py\): .*Python 3\.12\.1'))
   $c8e = New-PyCase 'venvonly'
   [void](Set-FakePython (Join-Path $c8e.Venv 'Scripts') '3 12 1')
-  $run = Invoke-Step25 $c8e
-  Check "8: only a venv 3.12 - installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 is installed*') -and ($run.Log -match '(?m)^Found \(venv\): .*Python 3\.12\.1'))
+  $run = Invoke-Step26 $c8e
+  Check "8: only a venv 3.12 - installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 is installed*') -and ($run.Log -match '(?m)^Found \(venv\): .*Python 3\.12\.1'))
   $c8f = New-PyCase 'reg311'
   $p8f = Set-FakePython (Join-Path $c8f.Dir 'Python311') '3 11 2'
   Write-Text (Join-Path $c8f.Reg 'Python\PythonCore\3.11\InstallPath\(default).value') (Split-Path -Parent $p8f)
-  $run = Invoke-Step25 $c8f
-  Check "8: only a registered 3.11 - installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 is installed*') -and ($run.Log -match '(?m)^Found \(registry\): .*Python 3\.11\.2'))
-  $foreignText = 'not by this step, but the command python does not start it. Step 25 does not change your Python: Windows Settings - Apps - Python 3.15 - Modify - "Add Python to environment variables". Nothing was changed.'
+  $run = Invoke-Step26 $c8f
+  Check "8: only a registered 3.11 - installs (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 is installed*') -and ($run.Log -match '(?m)^Found \(registry\): .*Python 3\.11\.2'))
+  $foreignText = 'not by this step, but the command python does not start it. Step 26 does not change your Python: Windows Settings - Apps - Python 3.15 - Modify - "Add Python to environment variables". Nothing was changed.'
   $c8g = New-PyCase 'foreign_tag'
   Write-Text (Join-Path $c8g.Reg 'Python\PythonCore\3.15\InstallPath\(default).value') 'C:\Other\Python315\'
-  $run = Invoke-Step25 $c8g
-  Check "8: a PEP 514 tag 3.15 - FAILED already installed (C:\Other\Python315), nothing downloaded, not run, no record (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -eq "SETUP 25 FAILED: Python 3.15 is already installed on this PC (C:\Other\Python315), $foreignText") -and (-not [IO.File]::Exists($c8g.Installer)) -and ((Get-Calls $c8g).Count -eq 0) -and (-not [IO.File]::Exists($c8g.State)))
+  $run = Invoke-Step26 $c8g
+  Check "8: a PEP 514 tag 3.15 - FAILED already installed (C:\Other\Python315), nothing downloaded, not run, no record (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -eq "SETUP 26 FAILED: Python 3.15 is already installed on this PC (C:\Other\Python315), $foreignText") -and (-not [IO.File]::Exists($c8g.Installer)) -and ((Get-Calls $c8g).Count -eq 0) -and (-not [IO.File]::Exists($c8g.State)))
   $c8h = New-PyCase 'foreign_uninstall'
   Write-Text (Join-Path $c8h.Reg 'Microsoft\Windows\CurrentVersion\Uninstall\{L2-PY315}\DisplayName.value') 'Python 3.15.1 (64-bit)'
   Write-Text (Join-Path $c8h.Reg 'Microsoft\Windows\CurrentVersion\Uninstall\{L2-PY315}\InstallLocation.value') 'D:\Py315'
-  $run = Invoke-Step25 $c8h
-  Check "8: an Uninstall entry Python 3.15.1 - FAILED already installed (D:\Py315), not run, no record (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -eq "SETUP 25 FAILED: Python 3.15 is already installed on this PC (D:\Py315), $foreignText") -and ((Get-Calls $c8h).Count -eq 0) -and (-not [IO.File]::Exists($c8h.State)))
+  $run = Invoke-Step26 $c8h
+  Check "8: an Uninstall entry Python 3.15.1 - FAILED already installed (D:\Py315), not run, no record (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -eq "SETUP 26 FAILED: Python 3.15 is already installed on this PC (D:\Py315), $foreignText") -and ((Get-Calls $c8h).Count -eq 0) -and (-not [IO.File]::Exists($c8h.State)))
   $c8i = New-PyCase 'foreign_exe'
   [void](Set-FakePython $c8i.Target '3 15 3')
-  $run = Invoke-Step25 $c8i
-  Check "8: a python.exe in TargetDir without a record - FAILED already installed, the installer not run, no record (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -eq "SETUP 25 FAILED: Python 3.15 is already installed on this PC ($($c8i.Target)), $foreignText") -and ((Get-Calls $c8i).Count -eq 0) -and (-not [IO.File]::Exists($c8i.State)) -and (-not [IO.File]::Exists($c8i.Installer)))
+  $run = Invoke-Step26 $c8i
+  Check "8: a python.exe in TargetDir without a record - FAILED already installed, the installer not run, no record (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -eq "SETUP 26 FAILED: Python 3.15 is already installed on this PC ($($c8i.Target)), $foreignText") -and ((Get-Calls $c8i).Count -eq 0) -and (-not [IO.File]::Exists($c8i.State)) -and (-not [IO.File]::Exists($c8i.Installer)))
   $c8j = New-PyCase 'record_installing'
   [void](Set-FakePython $c8j.Target '3 15 3')
   Write-State $c8j 'installing' $MySid
-  $run = Invoke-Step25 $c8j
-  Check "8: our record installing and its python.exe answers 3.15.3 - FINISHED, the record set to installed, not run (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 installed by this step answers*') -and ((Read-State $c8j).state -eq 'installed') -and ((Get-Calls $c8j).Count -eq 0))
+  $run = Invoke-Step26 $c8j
+  Check "8: our record installing and its python.exe answers 3.15.3 - FINISHED, the record set to installed, not run (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 installed by this step answers*') -and ((Read-State $c8j).state -eq 'installed') -and ((Get-Calls $c8j).Count -eq 0))
   Check '8: ... and the record got the print of that python.exe' ((Read-State $c8j).python_exe_print -ceq (Get-ExePrint $c8j.Target))
   $c8k = New-PyCase 'record_other_sid'
   Write-State $c8k 'installed' 'S-1-5-21-1-2-3-1001'
   $before8k = Get-Sha $c8k.State
-  $run = Invoke-Step25 $c8k
-  Check "8: a record of another Windows user - FAILED, the record unchanged, not run (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 FAILED: the record of step 25 * was made by another Windows user*') -and ((Get-Sha $c8k.State) -eq $before8k) -and ((Get-Calls $c8k).Count -eq 0))
+  $run = Invoke-Step26 $c8k
+  Check "8: a record of another Windows user - FAILED, the record unchanged, not run (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 FAILED: the record of step 26 * was made by another Windows user*') -and ((Get-Sha $c8k.State) -eq $before8k) -and ((Get-Calls $c8k).Count -eq 0))
 
   "== 9. The undo"
   $c9a = New-PyCase 'undo_none'
-  $run = Invoke-Step25 $c9a @('-Undo')
-  Check "9: no record - exit 0, the end line exactly (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -ceq 'SETUP 25 UNDO FINISHED: step 25 installed no Python here - nothing to undo. A Python you installed yourself is never removed by this step.'))
+  $run = Invoke-Step26 $c9a @('-Undo')
+  Check "9: no record - exit 0, the end line exactly (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -ceq 'SETUP 26 UNDO FINISHED: step 26 installed no Python here - nothing to undo. A Python you installed yourself is never removed by this step.'))
   $c9b = New-PyCase 'undo_ok'
-  [void](Invoke-Step25 $c9b)
+  [void](Invoke-Step26 $c9b)
   Write-Text (Join-Path $c9b.Target 'Lib\site-packages\pkg.py') "x = 1`n"
-  $run = Invoke-Step25 $c9b @('-Undo')
+  $run = Invoke-Step26 $c9b @('-Undo')
   $calls9b = Get-Calls $c9b
-  $wantUndo = '"' + $c9b.Installer + '" /uninstall /quiet /log "' + (Join-Path $c9b.LogDir '25_python_uninstall.log') + '"'
-  Check "9: after an install - exit 0, UNDO FINISHED removed (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -eq "SETUP 25 UNDO FINISHED: Python 3.15.3 removed from $($c9b.Target)"))
+  $wantUndo = '"' + $c9b.Installer + '" /uninstall /quiet /log "' + (Join-Path $c9b.LogDir '26_python_uninstall.log') + '"'
+  Check "9: after an install - exit 0, UNDO FINISHED removed (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -eq "SETUP 26 UNDO FINISHED: Python 3.15.3 removed from $($c9b.Target)"))
   Check '9: the uninstall command line exactly' (($calls9b.Count -eq 2) -and ($calls9b[1] -ceq $wantUndo))
   Check '9: the record, the installer and python.exe gone; the folder with pip files stays, the log counts 1 file' ((-not [IO.File]::Exists($c9b.State)) -and (-not [IO.File]::Exists($c9b.Installer)) -and (-not [IO.File]::Exists((Join-Path $c9b.Target 'python.exe'))) -and [IO.File]::Exists((Join-Path $c9b.Target 'Lib\site-packages\pkg.py')) -and $run.Log.Contains('is not empty: 1 file(s) left'))
   $c9c = New-PyCase 'undo_empty'
-  [void](Invoke-Step25 $c9c)
-  $run = Invoke-Step25 $c9c @('-Undo')
+  [void](Invoke-Step26 $c9c)
+  $run = Invoke-Step26 $c9c @('-Undo')
   Check "9: an empty target folder after the uninstall is removed (end '$($run.End)')" (($run.Code -eq 0) -and (-not [IO.Directory]::Exists($c9c.Target)))
   $c9d = New-PyCase 'undo_sid'
-  [void](Invoke-Step25 $c9d)
+  [void](Invoke-Step26 $c9d)
   $sidText = (Read-Text $c9d.State).Replace($MySid, 'S-1-5-21-1-2-3-1001')
   Write-Text $c9d.State $sidText
   $before9d = Get-Sha $c9d.State
-  $run = Invoke-Step25 $c9d @('-Undo')
-  Check "9: a record of another SID - UNDO FAILED, the record and python.exe stay, no uninstall (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 UNDO FAILED: the record of step 25 * was made by another Windows user*') -and ((Get-Sha $c9d.State) -eq $before9d) -and [IO.File]::Exists((Join-Path $c9d.Target 'python.exe')) -and ((Get-Calls $c9d).Count -eq 1))
+  $run = Invoke-Step26 $c9d @('-Undo')
+  Check "9: a record of another SID - UNDO FAILED, the record and python.exe stay, no uninstall (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 UNDO FAILED: the record of step 26 * was made by another Windows user*') -and ((Get-Sha $c9d.State) -eq $before9d) -and [IO.File]::Exists((Join-Path $c9d.Target 'python.exe')) -and ((Get-Calls $c9d).Count -eq 1))
   $c9dm = New-PyCase 'mut_undo_sid'
-  [void](Invoke-Step25 $c9dm)
+  [void](Invoke-Step26 $c9dm)
   Write-Text $c9dm.State ((Read-Text $c9dm.State).Replace($MySid, 'S-1-5-21-1-2-3-1001'))
-  Set-Mutant $StepSrc $c9dm.Step 'the SID check of the undo off' @('  if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 25 ($shownState) was made by another Windows user (SID $($ours.user_sid)), not by you', '  if ($false) { throw "the record of step 25 ($shownState) was made by another Windows user (SID $($ours.user_sid)), not by you')
-  $run = Invoke-Step25 $c9dm @('-Undo')
+  Set-Mutant $StepSrc $c9dm.Step 'the SID check of the undo off' @('  if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 26 ($shownState) was made by another Windows user (SID $($ours.user_sid)), not by you', '  if ($false) { throw "the record of step 26 ($shownState) was made by another Windows user (SID $($ours.user_sid)), not by you')
+  $run = Invoke-Step26 $c9dm @('-Undo')
   Check "9 (proof): without the SID check the undo removes the Python of another user (code $($run.Code))" (($run.Code -eq 0) -and (-not [IO.File]::Exists((Join-Path $c9dm.Target 'python.exe'))))
   $c9e = New-PyCase 'undo_version'
-  [void](Invoke-Step25 $c9e)
+  [void](Invoke-Step26 $c9e)
   Write-Text (Join-Path $c9e.Target 'python.exe.cfg') "version=3 15 2`n"
-  $run = Invoke-Step25 $c9e @('-Undo')
-  Check "9: python.exe answers another version - UNDO FAILED, the record stays, no uninstall (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 UNDO FAILED: *\python.exe answers Python 3.15.2, not the Python 3.15.3 step 25 installed*') -and [IO.File]::Exists($c9e.State) -and ((Get-Calls $c9e).Count -eq 1))
+  $run = Invoke-Step26 $c9e @('-Undo')
+  Check "9: python.exe answers another version - UNDO FAILED, the record stays, no uninstall (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 UNDO FAILED: *\python.exe answers Python 3.15.2, not the Python 3.15.3 step 26 installed*') -and [IO.File]::Exists($c9e.State) -and ((Get-Calls $c9e).Count -eq 1))
   $c9f = New-PyCase 'undo_refetch'
-  [void](Invoke-Step25 $c9f)
+  [void](Invoke-Step26 $c9f)
   [IO.File]::Delete($c9f.Installer)
-  $run = Invoke-Step25 $c9f @('-Undo')
+  $run = Invoke-Step26 $c9f @('-Undo')
   $calls9f = Get-Calls $c9f
-  Check "9: the installer gone - downloaded again, the uninstall runs, UNDO FINISHED (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 UNDO FINISHED: Python 3.15.3 removed*') -and $run.Log.Contains('is gone - downloading it again') -and ($calls9f.Count -eq 2) -and ($calls9f[1] -like '*/uninstall /quiet /log *') -and (-not [IO.File]::Exists($c9f.State)))
+  Check "9: the installer gone - downloaded again, the uninstall runs, UNDO FINISHED (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 UNDO FINISHED: Python 3.15.3 removed*') -and $run.Log.Contains('is gone - downloading it again') -and ($calls9f.Count -eq 2) -and ($calls9f[1] -like '*/uninstall /quiet /log *') -and (-not [IO.File]::Exists($c9f.State)))
   $c9g = New-PyCase 'undo_nonet'
-  [void](Invoke-Step25 $c9g)
+  [void](Invoke-Step26 $c9g)
   [IO.File]::Delete($c9g.Installer)
-  $run = Invoke-Step25 $c9g @('-Undo') (Join-Path $c9g.Dir 'gone\installer.exe')
-  Check "9: the installer gone and no download - UNDO FAILED with the advice of Settings - Apps, the record stays (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 UNDO FAILED: cannot download *Nothing was removed.*Windows Settings - Apps*') -and [IO.File]::Exists($c9g.State) -and [IO.File]::Exists((Join-Path $c9g.Target 'python.exe')))
+  $run = Invoke-Step26 $c9g @('-Undo') (Join-Path $c9g.Dir 'gone\installer.exe')
+  Check "9: the installer gone and no download - UNDO FAILED with the advice of Settings - Apps, the record stays (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 UNDO FAILED: cannot download *Nothing was removed.*Windows Settings - Apps*') -and [IO.File]::Exists($c9g.State) -and [IO.File]::Exists((Join-Path $c9g.Target 'python.exe')))
   $c9h = New-PyCase 'undo_busy'
-  [void](Invoke-Step25 $c9h)
+  [void](Invoke-Step26 $c9h)
   $sleeper = Set-FakePython $c9h.Target '3 15 3' 'sleeper.exe' "sleep_ms=60000`n"
   $sleepProc = Start-Process -FilePath $sleeper -ArgumentList '-c', 'x' -WindowStyle Hidden -PassThru
   $script:Started.Add($sleepProc)
   Start-Sleep -Milliseconds 500
-  $run = Invoke-Step25 $c9h @('-Undo')
-  Check "9: a program runs from the target folder - UNDO FAILED, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 25 UNDO FAILED: a program from $($c9h.Target) runs (sleeper PID $($sleepProc.Id))*") -and [IO.File]::Exists($c9h.State) -and ((Get-Calls $c9h).Count -eq 1))
+  $run = Invoke-Step26 $c9h @('-Undo')
+  Check "9: a program runs from the target folder - UNDO FAILED, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 26 UNDO FAILED: a program from $($c9h.Target) runs (sleeper PID $($sleepProc.Id))*") -and [IO.File]::Exists($c9h.State) -and ((Get-Calls $c9h).Count -eq 1))
   try { $sleepProc.Kill(); [void]$sleepProc.WaitForExit(5000) } catch { }
   $c9i = New-PyCase 'undo_code'
-  [void](Invoke-Step25 $c9i)
+  [void](Invoke-Step26 $c9i)
   Write-Text (Join-Path $c9i.Inst 'fake_uninstall_mode.txt') '1603'
-  $run = Invoke-Step25 $c9i @('-Undo')
-  Check "9: the uninstaller ends with 1603 - UNDO FAILED with the code, the record stays (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 UNDO FAILED: the Python uninstaller ended with code 1603 (a fatal error during the installation)*The record stays.') -and [IO.File]::Exists($c9i.State))
+  $run = Invoke-Step26 $c9i @('-Undo')
+  Check "9: the uninstaller ends with 1603 - UNDO FAILED with the code, the record stays (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 UNDO FAILED: the Python uninstaller ended with code 1603 (a fatal error during the installation)*The record stays.') -and [IO.File]::Exists($c9i.State))
 
   "== 10. Step 12 on a temporary project"
   . $RecordSrc
@@ -742,14 +742,14 @@ try {
   $s12 = Join-Path $p12 'setup'
   [void][IO.Directory]::CreateDirectory($s12)
   Copy-Item -LiteralPath $Step12Src -Destination (Join-Path $s12 '12_l2db_import.ps1')
-  Copy-Item -LiteralPath $FindSrc -Destination (Join-Path $s12 '25_python_find.ps1')
+  Copy-Item -LiteralPath $FindSrc -Destination (Join-Path $s12 '26_python_find.ps1')
   Copy-Item -LiteralPath $RecordSrc -Destination (Join-Path $s12 '09_build_record.ps1')
-  $standIn = "# A stand-in of step 25 (PythonStepTest): says it ran, puts the record of the case, exits with stand_code.txt.`r`n" +
+  $standIn = "# A stand-in of step 26 (PythonStepTest): says it ran, puts the record of the case, exits with stand_code.txt.`r`n" +
     "Set-Content -LiteralPath (Join-Path `$PSScriptRoot 'stand_ran.txt') -Value `$args.Count`r`n" +
     "`$standCode = [int](Get-Content -LiteralPath (Join-Path `$PSScriptRoot 'stand_code.txt'))`r`n" +
-    "if (`$standCode -eq 0) { New-Item -ItemType Directory -Force -Path (Join-Path `$PSScriptRoot 'logs') | Out-Null; Copy-Item -LiteralPath (Join-Path `$PSScriptRoot 'stand_record.json') -Destination (Join-Path `$PSScriptRoot 'logs\25_python_state.json') -Force }`r`n" +
+    "if (`$standCode -eq 0) { New-Item -ItemType Directory -Force -Path (Join-Path `$PSScriptRoot 'logs') | Out-Null; Copy-Item -LiteralPath (Join-Path `$PSScriptRoot 'stand_record.json') -Destination (Join-Path `$PSScriptRoot 'logs\26_python_state.json') -Force }`r`n" +
     "exit `$standCode`r`n"
-  [IO.File]::WriteAllText((Join-Path $s12 '25_python.ps1'), $standIn, [Text.Encoding]::ASCII)
+  [IO.File]::WriteAllText((Join-Path $s12 '26_python.ps1'), $standIn, [Text.Encoding]::ASCII)
   Write-Text (Join-Path $p12 'kb\tools\l2db_import.py') "# stand-in, the fake python plays it`n"
   Write-Text (Join-Path $p12 'kb\other.json') '{"other": 1}'
   $kbJson = Join-Path $p12 'kb\l2db_quests.json'
@@ -774,7 +774,7 @@ try {
   $wantRun12 = (Join-Path $p12 'kb\tools\l2db_import.py') + '|--kb|' + (Join-Path $p12 'kb') + '|--delay|2'
   Check "12: a Python in PATH under a folder with a space and Cyrillic - exit 0, SETUP 12 FINISHED (code $code12, end '$(& $readEnd12)')" (($code12 -eq 0) -and ((& $readEnd12) -like 'SETUP 12 FINISHED*') -and $text12.Contains("Python 3.12.1 (path): $py12"))
   Check "12: the python got the script and its arguments one by one ($($runs12.Count) runs, the last '$($runs12[$runs12.Count - 1])')" ($runs12[$runs12.Count - 1] -ceq $wantRun12)
-  Check '12: the json written and copied to the server, step 25 not started' (([IO.File]::ReadAllText((Join-Path $srvKb 'l2db_quests.json')) -eq '{"exit": 0}') -and (-not [IO.File]::Exists((Join-Path $s12 'stand_ran.txt'))))
+  Check '12: the json written and copied to the server, step 26 not started' (([IO.File]::ReadAllText((Join-Path $srvKb 'l2db_quests.json')) -eq '{"exit": 0}') -and (-not [IO.File]::Exists((Join-Path $s12 'stand_ran.txt'))))
   $recordAfter = (Read-Text $buildRecord).Split("`n")
   $kbItem = Get-Item -LiteralPath $kbJson
   $wantRow = "file`tkb\l2db_quests.json`t$($kbItem.Length)`t$($kbItem.LastWriteTimeUtc.Ticks)`t$(Get-L2BuildHash $kbJson)"
@@ -857,7 +857,7 @@ try {
   Remove-Item -LiteralPath (Join-Path $m12 'server\game\data\aibots\kb\l2db_quests.json') -Force
   $codeM = Invoke-Ps (Join-Path $m12 'setup\12_l2db_import.ps1') @('-LauncherCommand', 'l2py-no-launcher', '-VenvDir', (Join-Path $m12 'venv'), '-RegistryRoots', (Join-Path $m12 'reg')) @($pyDirM) $Home12
   Check "12 (proof): through cmd /c the python under a folder with a space does not run the import (code $codeM)" (($codeM -ne 0) -and (-not [IO.File]::Exists((Join-Path $m12 'server\game\data\aibots\kb\l2db_quests.json'))))
-  # No Python anywhere: the stand-in of step 25 puts a record whose target has a python, step 12 finds it.
+  # No Python anywhere: the stand-in of step 26 puts a record whose target has a python, step 12 finds it.
   $t12 = Join-Path $p12 "Target $CyrA\Python315"
   [void](Set-FakePython $t12 '3 15 3')
   $standRecord = [ordered]@{ format = 1; state = 'installed'; version = '3.15.3'; target_dir = $t12; installer = 'backup\python\python-3.15.3-amd64.exe'; sha256 = $FakeSha; url = 'stand-in'
@@ -866,47 +866,47 @@ try {
   Write-Text (Join-Path $s12 'stand_code.txt') '0'
   $code12 = Invoke-Ps (Join-Path $s12 '12_l2db_import.ps1') $args12 @() $Home12
   $text12 = Read-Text $log12
-  Check "12: no Python - step 25 started (no arguments), its record gives the Python, FINISHED (code $code12, end '$(& $readEnd12)')" (($code12 -eq 0) -and ((& $readEnd12) -like 'SETUP 12 FINISHED*') -and ((Read-Text (Join-Path $s12 'stand_ran.txt')).Trim() -eq '0') -and $text12.Contains('Python 3 not found - running step 25') -and $text12.Contains("Python 3.15.3 (step25): $(Join-Path $t12 'python.exe')"))
-  [IO.File]::Delete((Join-Path $s12 'logs\25_python_state.json'))
+  Check "12: no Python - step 26 started (no arguments), its record gives the Python, FINISHED (code $code12, end '$(& $readEnd12)')" (($code12 -eq 0) -and ((& $readEnd12) -like 'SETUP 12 FINISHED*') -and ((Read-Text (Join-Path $s12 'stand_ran.txt')).Trim() -eq '0') -and $text12.Contains('Python 3 not found - running step 26') -and $text12.Contains("Python 3.15.3 (step26): $(Join-Path $t12 'python.exe')"))
+  [IO.File]::Delete((Join-Path $s12 'logs\26_python_state.json'))
   [IO.File]::Delete((Join-Path $s12 'stand_ran.txt'))
   Write-Text (Join-Path $s12 'stand_code.txt') '1'
   $code12 = Invoke-Ps (Join-Path $s12 '12_l2db_import.ps1') $args12 @() $Home12
-  Check "12: no Python and step 25 exits 1 - exit 1, SETUP 12 FAILED with the text (code $code12, end '$(& $readEnd12)')" (($code12 -eq 1) -and ((& $readEnd12) -ceq 'SETUP 12 FAILED: Python 3 was not found and step 25 did not install it - see setup\logs\25_python.log; or install Python 3 from python.org yourself and run this step again') -and [IO.File]::Exists((Join-Path $s12 'stand_ran.txt')))
-  # Without 25_python_find.ps1 next to it: the three old candidates (python of PATH here), step 25 not started.
-  [IO.File]::Delete((Join-Path $s12 '25_python_find.ps1'))
+  Check "12: no Python and step 26 exits 1 - exit 1, SETUP 12 FAILED with the text (code $code12, end '$(& $readEnd12)')" (($code12 -eq 1) -and ((& $readEnd12) -ceq 'SETUP 12 FAILED: Python 3 was not found and step 26 did not install it - see setup\logs\26_python.log; or install Python 3 from python.org yourself and run this step again') -and [IO.File]::Exists((Join-Path $s12 'stand_ran.txt')))
+  # Without 26_python_find.ps1 next to it: the three old candidates (python of PATH here), step 26 not started.
+  [IO.File]::Delete((Join-Path $s12 '26_python_find.ps1'))
   [IO.File]::Delete((Join-Path $s12 'stand_ran.txt'))
   $code12 = Invoke-Ps (Join-Path $s12 '12_l2db_import.ps1') $args12 @($pyDir12) $Home12
   $text12 = Read-Text $log12
-  Check "12: without 25_python_find.ps1 - the old candidates (python), FINISHED, step 25 not started (code $code12, end '$(& $readEnd12)')" (($code12 -eq 0) -and ((& $readEnd12) -like 'SETUP 12 FINISHED*') -and $text12.Contains('Python: python') -and (-not [IO.File]::Exists((Join-Path $s12 'stand_ran.txt'))))
+  Check "12: without 26_python_find.ps1 - the old candidates (python), FINISHED, step 26 not started (code $code12, end '$(& $readEnd12)')" (($code12 -eq 0) -and ((& $readEnd12) -like 'SETUP 12 FINISHED*') -and $text12.Contains('Python: python') -and (-not [IO.File]::Exists((Join-Path $s12 'stand_ran.txt'))))
   $code12 = Invoke-Ps (Join-Path $s12 '12_l2db_import.ps1') $args12 @() $Home12
-  Check "12: without 25_python_find.ps1 and without a Python - the old refusal text (code $code12, end '$(& $readEnd12)')" (($code12 -eq 1) -and ((& $readEnd12) -ceq 'SETUP 12 FAILED: Python 3 not found (py / python / %USERPROFILE%\.venv). Install Python 3 and run again.') -and (-not [IO.File]::Exists((Join-Path $s12 'stand_ran.txt'))))
+  Check "12: without 26_python_find.ps1 and without a Python - the old refusal text (code $code12, end '$(& $readEnd12)')" (($code12 -eq 1) -and ((& $readEnd12) -ceq 'SETUP 12 FAILED: Python 3 not found (py / python / %USERPROFILE%\.venv). Install Python 3 and run again.') -and (-not [IO.File]::Exists((Join-Path $s12 'stand_ran.txt'))))
 
   "== 16. The start: the log first, the find file and the parameters inside the try (finding 2)"
-  $earlier = "25_python earlier`r`nSETUP 25 FINISHED: Python 3.15.3 is installed (an earlier run)`r`n"
+  $earlier = "26_python earlier`r`nSETUP 26 FINISHED: Python 3.15.3 is installed (an earlier run)`r`n"
   $c12a = New-PyCase 'nofind'
   [IO.File]::Delete($c12a.Find)
   Write-Text $c12a.Log $earlier
-  $run = Invoke-Step25 $c12a
-  $noFindOk = { param($runNow) ($runNow.Code -eq 1) -and ($runNow.End -like 'SETUP 25 FAILED: setup\25_python_find.ps1 is not next to this step*') -and (-not $runNow.Log.Contains('an earlier run')) }
-  Check "16: no 25_python_find.ps1 next to the step - exit 1, SETUP 25 FAILED in a new log, not the FINISHED of the earlier run (code $($run.Code), end '$($run.End)')" (& $noFindOk $run)
+  $run = Invoke-Step26 $c12a
+  $noFindOk = { param($runNow) ($runNow.Code -eq 1) -and ($runNow.End -like 'SETUP 26 FAILED: setup\26_python_find.ps1 is not next to this step*') -and (-not $runNow.Log.Contains('an earlier run')) }
+  Check "16: no 26_python_find.ps1 next to the step - exit 1, SETUP 26 FAILED in a new log, not the FINISHED of the earlier run (code $($run.Code), end '$($run.End)')" (& $noFindOk $run)
   $c12m = New-PyCase 'mut_find_outside'
   [IO.File]::Delete($c12m.Find)
   Write-Text $c12m.Log $earlier
-  Set-Mutant $StepSrc $c12m.Step 'the find file dot-sourced before the log, outside the try' @("  . `$findScript`r`n", '', "`$ErrorActionPreference = 'Stop'`r`n", "`$ErrorActionPreference = 'Stop'`r`n. (Join-Path `$PSScriptRoot '25_python_find.ps1')`r`n")
-  $run = Invoke-Step25 $c12m
+  Set-Mutant $StepSrc $c12m.Step 'the find file dot-sourced before the log, outside the try' @("  . `$findScript`r`n", '', "`$ErrorActionPreference = 'Stop'`r`n", "`$ErrorActionPreference = 'Stop'`r`n. (Join-Path `$PSScriptRoot '26_python_find.ps1')`r`n")
+  $run = Invoke-Step26 $c12m
   Check "16 (proof): dot-sourced outside the try the log keeps the earlier FINISHED (code $($run.Code), end '$($run.End)')" (-not (& $noFindOk $run))
   $c12b = New-PyCase 'badtarget'
   $c12b.Target = 'C:\l2py|bad'
   Write-Text $c12b.Log $earlier
-  $run = Invoke-Step25 $c12b
-  Check "16: a -TargetDir that is not a path - exit 1, SETUP 25 FAILED in a new log (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 25 FAILED: -TargetDir '$($c12b.Target)' is not a folder path - *Nothing was changed.") -and (-not $run.Log.Contains('an earlier run')) -and ((Get-Calls $c12b).Count -eq 0))
+  $run = Invoke-Step26 $c12b
+  Check "16: a -TargetDir that is not a path - exit 1, SETUP 26 FAILED in a new log (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 26 FAILED: -TargetDir '$($c12b.Target)' is not a folder path - *Nothing was changed.") -and (-not $run.Log.Contains('an earlier run')) -and ((Get-Calls $c12b).Count -eq 0))
   $c12c = New-PyCase 'nolog'
   Write-Text (Join-Path $c12c.Dir 'blocker') "a file where the log folder should be`n"
-  $c12c.Log = Join-Path $c12c.Dir 'blocker\logs\25_python.log'
-  $outRun = Invoke-PsOut $c12c.Step (Get-Step25Args $c12c @() $FakeInstaller $FakeSha $FakeBytes) $c12c.PathDirs
-  Check "16: the log cannot be started - exit 1, SETUP 25 FAILED: the log ... on the screen, nothing else done (code $($outRun.Code))" (($outRun.Code -eq 1) -and ($outRun.Out -match 'SETUP 25 FAILED: the log .* cannot be started') -and ((Get-Calls $c12c).Count -eq 0) -and (-not [IO.File]::Exists($c12c.State)))
-  $outRun = Invoke-PsOut $c12c.Step (Get-Step25Args $c12c @('-Undo') $FakeInstaller $FakeSha $FakeBytes) $c12c.PathDirs
-  Check "16: the same for the undo - SETUP 25 UNDO FAILED on the screen (code $($outRun.Code))" (($outRun.Code -eq 1) -and ($outRun.Out -match 'SETUP 25 UNDO FAILED: the log .* cannot be started'))
+  $c12c.Log = Join-Path $c12c.Dir 'blocker\logs\26_python.log'
+  $outRun = Invoke-PsOut $c12c.Step (Get-Step26Args $c12c @() $FakeInstaller $FakeSha $FakeBytes) $c12c.PathDirs
+  Check "16: the log cannot be started - exit 1, SETUP 26 FAILED: the log ... on the screen, nothing else done (code $($outRun.Code))" (($outRun.Code -eq 1) -and ($outRun.Out -match 'SETUP 26 FAILED: the log .* cannot be started') -and ((Get-Calls $c12c).Count -eq 0) -and (-not [IO.File]::Exists($c12c.State)))
+  $outRun = Invoke-PsOut $c12c.Step (Get-Step26Args $c12c @('-Undo') $FakeInstaller $FakeSha $FakeBytes) $c12c.PathDirs
+  Check "16: the same for the undo - SETUP 26 UNDO FAILED on the screen (code $($outRun.Code))" (($outRun.Code -eq 1) -and ($outRun.Out -match 'SETUP 26 UNDO FAILED: the log .* cannot be started'))
   $n12 = Join-Path $TempRoot 'step12_nolog'
   [void][IO.Directory]::CreateDirectory((Join-Path $n12 'setup'))
   Copy-Item -LiteralPath $Step12Src -Destination (Join-Path $n12 'setup\12_l2db_import.ps1')
@@ -914,8 +914,8 @@ try {
   $outRun = Invoke-PsOut (Join-Path $n12 'setup\12_l2db_import.ps1') @('-LauncherCommand', 'l2py-no-launcher') @()
   Check "16: step 12 whose log cannot be started - exit 1, SETUP 12 FAILED: the log ... on the screen (code $($outRun.Code))" (($outRun.Code -eq 1) -and ($outRun.Out -match 'SETUP 12 FAILED: the log .* cannot be started'))
 
-  "== 13. The print of python.exe: a Python put there again is not the one step 25 installed (finding 1)"
-  $notOurs = 'the Python in {0} is not the one step 25 installed (it was reinstalled or replaced) - remove it via Windows Settings - Apps if you want; nothing was changed'
+  "== 13. The print of python.exe: a Python put there again is not the one step 26 installed (finding 1)"
+  $notOurs = 'the Python in {0} is not the one step 26 installed (it was reinstalled or replaced) - remove it via Windows Settings - Apps if you want; nothing was changed'
   $reinstall = {
     param($Case)
     $exeAt = Join-Path $Case.Target 'python.exe'
@@ -926,119 +926,119 @@ try {
     (New-Object IO.FileInfo($exeAt)).CreationTimeUtc = $wasCreated.AddSeconds(20)
   }
   $c13 = New-PyCase 'reinstalled'
-  [void](Invoke-Step25 $c13)
+  [void](Invoke-Step26 $c13)
   $print13 = (Read-State $c13).python_exe_print
   & $reinstall $c13
   $nowPrint13 = Get-ExePrint $c13.Target
   $before13 = Get-Sha $c13.State
   Check "13: the Python put again - same length and write time, another creation time ($print13 -> $nowPrint13)" ((($print13 -split '\|')[0] -eq ($nowPrint13 -split '\|')[0]) -and (($print13 -split '\|')[2] -eq ($nowPrint13 -split '\|')[2]) -and ($print13 -cne $nowPrint13))
-  $run = Invoke-Step25 $c13 @('-Undo')
-  Check "13: the undo - exit 1, UNDO FAILED with the text exactly, python.exe and the record stay, no uninstall (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -ceq ('SETUP 25 UNDO FAILED: ' + ($notOurs -f $c13.Target))) -and [IO.File]::Exists((Join-Path $c13.Target 'python.exe')) -and ((Get-Sha $c13.State) -eq $before13) -and ((Get-Calls $c13).Count -eq 1))
-  $run = Invoke-Step25 $c13
-  Check "13: the install - exit 1, FAILED with the same text, nothing installed, the record stays (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -ceq ('SETUP 25 FAILED: ' + ($notOurs -f $c13.Target))) -and ((Get-Sha $c13.State) -eq $before13) -and ((Get-Calls $c13).Count -eq 1))
+  $run = Invoke-Step26 $c13 @('-Undo')
+  Check "13: the undo - exit 1, UNDO FAILED with the text exactly, python.exe and the record stay, no uninstall (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -ceq ('SETUP 26 UNDO FAILED: ' + ($notOurs -f $c13.Target))) -and [IO.File]::Exists((Join-Path $c13.Target 'python.exe')) -and ((Get-Sha $c13.State) -eq $before13) -and ((Get-Calls $c13).Count -eq 1))
+  $run = Invoke-Step26 $c13
+  Check "13: the install - exit 1, FAILED with the same text, nothing installed, the record stays (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -ceq ('SETUP 26 FAILED: ' + ($notOurs -f $c13.Target))) -and ((Get-Sha $c13.State) -eq $before13) -and ((Get-Calls $c13).Count -eq 1))
   $c13m = New-PyCase 'mut_print_undo'
-  [void](Invoke-Step25 $c13m)
+  [void](Invoke-Step26 $c13m)
   & $reinstall $c13m
   Set-Mutant $StepSrc $c13m.Step 'the print check of the undo off' @('  if ($undoRefusal) { throw $undoRefusal }', '')
-  $run = Invoke-Step25 $c13m @('-Undo')
+  $run = Invoke-Step26 $c13m @('-Undo')
   Check "13 (proof): without the print check the undo removes the Python put there again (code $($run.Code))" (($run.Code -eq 0) -and (-not [IO.File]::Exists((Join-Path $c13m.Target 'python.exe'))))
   $c13n = New-PyCase 'mut_print_install'
-  [void](Invoke-Step25 $c13n)
+  [void](Invoke-Step26 $c13n)
   & $reinstall $c13n
   Set-Mutant $StepSrc $c13n.Step 'the print check of the install off' @('        if ($printRefusal) { throw $printRefusal }', '')
-  $run = Invoke-Step25 $c13n
-  Check "13 (proof): without the print check the install says installed by this step (end '$($run.End)')" ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 installed by this step answers*')
+  $run = Invoke-Step26 $c13n
+  Check "13 (proof): without the print check the install says installed by this step (end '$($run.End)')" ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 installed by this step answers*')
   $c13b = New-PyCase 'installing_noprint'
-  [void](Invoke-Step25 $c13b)
+  [void](Invoke-Step26 $c13b)
   $noPrint = Read-State $c13b
   $noPrint.state = 'installing'
   $noPrint.python_exe_print = $null
   Write-Text $c13b.State (ConvertTo-Json -InputObject $noPrint)
   $before13b = Get-Sha $c13b.State
-  $run = Invoke-Step25 $c13b @('-Undo')
-  Check "13: the undo of a record 'installing' without a print - UNDO FAILED run 25_python.bat first, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 UNDO FAILED: the record of step 25 * says installing and has no print of *run 25_python.bat first*Nothing was changed.') -and ((Get-Sha $c13b.State) -eq $before13b) -and ((Get-Calls $c13b).Count -eq 1))
-  $run = Invoke-Step25 $c13b
+  $run = Invoke-Step26 $c13b @('-Undo')
+  Check "13: the undo of a record 'installing' without a print - UNDO FAILED run 26_python.bat first, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 UNDO FAILED: the record of step 26 * says installing and has no print of *run 26_python.bat first*Nothing was changed.') -and ((Get-Sha $c13b.State) -eq $before13b) -and ((Get-Calls $c13b).Count -eq 1))
+  $run = Invoke-Step26 $c13b
   $state13b = Read-State $c13b
   Check "13: then the install run - installed, with the print of now (end '$($run.End)')" (($run.Code -eq 0) -and ($state13b.state -eq 'installed') -and ($state13b.python_exe_print -ceq (Get-ExePrint $c13b.Target)))
-  $run = Invoke-Step25 $c13b @('-Undo')
-  Check "13: then the undo - UNDO FINISHED (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 UNDO FINISHED: Python 3.15.3 removed*'))
+  $run = Invoke-Step26 $c13b @('-Undo')
+  Check "13: then the undo - UNDO FINISHED (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 UNDO FINISHED: Python 3.15.3 removed*'))
   $c13p = New-PyCase 'part_undo' 'part:1603'
-  $run = Invoke-Step25 $c13p
+  $run = Invoke-Step26 $c13p
   $state13p = Read-State $c13p
   Check "13: a failed install that left python.exe - the record installing keeps its print (end '$($run.End)')" (($run.Code -eq 1) -and ($state13p.state -eq 'installing') -and ($state13p.python_exe_print -ceq (Get-ExePrint $c13p.Target)))
-  $run = Invoke-Step25 $c13p @('-Undo')
-  Check "13: its undo, as the FAILED line advises - UNDO FINISHED (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 UNDO FINISHED: Python 3.15.3 removed*'))
+  $run = Invoke-Step26 $c13p @('-Undo')
+  Check "13: its undo, as the FAILED line advises - UNDO FINISHED (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 UNDO FINISHED: Python 3.15.3 removed*'))
 
   "== 14. The record is checked; the undo takes the installer, URL and SHA-256 only from the step (finding 5)"
   $c14 = New-PyCase 'record_outside'
-  [void](Invoke-Step25 $c14)
+  [void](Invoke-Step26 $c14)
   $victim = Join-Path $c14.Dir "outside $CyrA\python-3.15.3-amd64.exe"
   Write-Text $victim "victim`n"
   $outside = Read-State $c14
   $outside.installer = $victim
   Write-Text $c14.State (ConvertTo-Json -InputObject $outside)
   $before14 = Get-Sha $c14.State
-  $run = Invoke-Step25 $c14 @('-Undo')
-  Check "14: installer of the record outside the installer folder - UNDO FAILED damaged, that file whole, python.exe and the record stay, no uninstall (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 25 UNDO FAILED: the record of step 25 * cannot be used: it is damaged: installer '*' is not inside *. Nothing was changed.") -and ((Read-Text $victim) -eq "victim`n") -and [IO.File]::Exists((Join-Path $c14.Target 'python.exe')) -and ((Get-Sha $c14.State) -eq $before14) -and ((Get-Calls $c14).Count -eq 1))
-  $run = Invoke-Step25 $c14
-  Check "14: the same record and the install - FAILED damaged, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 25 FAILED: the record of step 25 * cannot be used: it is damaged: installer*') -and ((Read-Text $victim) -eq "victim`n") -and ((Get-Sha $c14.State) -eq $before14) -and ((Get-Calls $c14).Count -eq 1))
+  $run = Invoke-Step26 $c14 @('-Undo')
+  Check "14: installer of the record outside the installer folder - UNDO FAILED damaged, that file whole, python.exe and the record stay, no uninstall (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 26 UNDO FAILED: the record of step 26 * cannot be used: it is damaged: installer '*' is not inside *. Nothing was changed.") -and ((Read-Text $victim) -eq "victim`n") -and [IO.File]::Exists((Join-Path $c14.Target 'python.exe')) -and ((Get-Sha $c14.State) -eq $before14) -and ((Get-Calls $c14).Count -eq 1))
+  $run = Invoke-Step26 $c14
+  Check "14: the same record and the install - FAILED damaged, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 26 FAILED: the record of step 26 * cannot be used: it is damaged: installer*') -and ((Read-Text $victim) -eq "victim`n") -and ((Get-Sha $c14.State) -eq $before14) -and ((Get-Calls $c14).Count -eq 1))
   $c14m = New-PyCase 'mut_record_installer'
-  [void](Invoke-Step25 $c14m)
+  [void](Invoke-Step26 $c14m)
   $victimM = Join-Path $c14m.Dir 'outside\python-3.15.3-amd64.exe'
   Write-Text $victimM "victim`n"
   $outsideM = Read-State $c14m
   $outsideM.installer = $victimM
   Write-Text $c14m.State (ConvertTo-Json -InputObject $outsideM)
   Set-Mutant $StepSrc $c14m.Step 'the installer field trusted' @('  elseif (-not (Test-L2PyInstallerField ([string]$data.installer))) {', '  elseif ($false) {', '  $installer = Get-L2PyInstaller $InstallerUrl $InstallerSha256 $InstallerBytes $InstallerFile $true ''nothing was removed'' $noNet', '  $installer = Get-L2PyInstaller $InstallerUrl $InstallerSha256 $InstallerBytes ([string]$ours.installer) $true ''nothing was removed'' $noNet')
-  [void](Invoke-Step25 $c14m @('-Undo'))
+  [void](Invoke-Step26 $c14m @('-Undo'))
   Check '14 (proof): with the field trusted the undo deletes and replaces the file outside the installer folder' ((Read-Text $victimM) -ne "victim`n")
   $c14u = New-PyCase 'record_url'
-  [void](Invoke-Step25 $c14u)
+  [void](Invoke-Step26 $c14u)
   [IO.File]::Delete($c14u.Installer)
   $otherUrl = Read-State $c14u
   $otherUrl.url = Join-Path $c14u.Dir 'elsewhere\python-3.15.3-amd64.exe'
   Write-Text $c14u.State (ConvertTo-Json -InputObject $otherUrl)
-  $run = Invoke-Step25 $c14u @('-Undo')
+  $run = Invoke-Step26 $c14u @('-Undo')
   $calls14u = Get-Calls $c14u
-  Check "14: url of the record another (not there) - not used: the installer downloaded from the address of the step, UNDO FINISHED (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 UNDO FINISHED: Python 3.15.3 removed*') -and $run.Log.Contains("Downloading $FakeInstaller ") -and (-not $run.Log.Contains('elsewhere')) -and ($calls14u.Count -eq 2))
+  Check "14: url of the record another (not there) - not used: the installer downloaded from the address of the step, UNDO FINISHED (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 UNDO FINISHED: Python 3.15.3 removed*') -and $run.Log.Contains("Downloading $FakeInstaller ") -and (-not $run.Log.Contains('elsewhere')) -and ($calls14u.Count -eq 2))
   $c14um = New-PyCase 'mut_record_url'
-  [void](Invoke-Step25 $c14um)
+  [void](Invoke-Step26 $c14um)
   [IO.File]::Delete($c14um.Installer)
   $otherUrlM = Read-State $c14um
   $otherUrlM.url = Join-Path $c14um.Dir 'elsewhere\python-3.15.3-amd64.exe'
   Write-Text $c14um.State (ConvertTo-Json -InputObject $otherUrlM)
   Set-Mutant $StepSrc $c14um.Step 'the url of the record used' @('  $installer = Get-L2PyInstaller $InstallerUrl $InstallerSha256 $InstallerBytes $InstallerFile $true ''nothing was removed'' $noNet', '  $installer = Get-L2PyInstaller ([string]$ours.url) $InstallerSha256 $InstallerBytes $InstallerFile $true ''nothing was removed'' $noNet')
-  $run = Invoke-Step25 $c14um @('-Undo')
+  $run = Invoke-Step26 $c14um @('-Undo')
   Check "14 (proof): with the url of the record the undo downloads from it (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like '*cannot download*elsewhere*'))
   $c14v = New-PyCase 'record_version'
-  [void](Invoke-Step25 $c14v)
+  [void](Invoke-Step26 $c14v)
   $otherVersion = Read-State $c14v
   $otherVersion.version = '3.15.2'
   Write-Text $c14v.State (ConvertTo-Json -InputObject $otherVersion)
-  $run = Invoke-Step25 $c14v @('-Undo')
-  Check "14: version of the record not the pinned one - UNDO FAILED damaged, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 25 UNDO FAILED: the record of step 25 * cannot be used: it is damaged: version '3.15.2', this step installs 3.15.3. Nothing was changed.") -and [IO.File]::Exists((Join-Path $c14v.Target 'python.exe')) -and ((Get-Calls $c14v).Count -eq 1))
+  $run = Invoke-Step26 $c14v @('-Undo')
+  Check "14: version of the record not the pinned one - UNDO FAILED damaged, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 26 UNDO FAILED: the record of step 26 * cannot be used: it is damaged: version '3.15.2', this step installs 3.15.3. Nothing was changed.") -and [IO.File]::Exists((Join-Path $c14v.Target 'python.exe')) -and ((Get-Calls $c14v).Count -eq 1))
   $c14t = New-PyCase 'record_dotdot'
-  [void](Invoke-Step25 $c14t)
+  [void](Invoke-Step26 $c14t)
   $dotdot = Read-State $c14t
   $dotdot.target_dir = (Join-Path $c14t.Dir 'x\..') + '\' + (Split-Path -Leaf (Split-Path -Parent $c14t.Target)) + '\Python315'
   Write-Text $c14t.State (ConvertTo-Json -InputObject $dotdot)
-  $run = Invoke-Step25 $c14t @('-Undo')
-  Check "14: target_dir of the record with '..' - UNDO FAILED, not a full path, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 25 UNDO FAILED: the record of step 25 * cannot be used: target_dir '*' is not a full path. Nothing was changed.") -and [IO.File]::Exists((Join-Path $c14t.Target 'python.exe')) -and ((Get-Calls $c14t).Count -eq 1))
+  $run = Invoke-Step26 $c14t @('-Undo')
+  Check "14: target_dir of the record with '..' - UNDO FAILED, not a full path, nothing changed (end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like "SETUP 26 UNDO FAILED: the record of step 26 * cannot be used: target_dir '*' is not a full path. Nothing was changed.") -and [IO.File]::Exists((Join-Path $c14t.Target 'python.exe')) -and ((Get-Calls $c14t).Count -eq 1))
 
   "== 15. An installer that leaves a child with its handles: the step does not wait for it (finding 4)"
   $c15 = New-PyCase 'child' 'child'
   Write-Text (Join-Path $c15.Inst 'fake_child_ms.txt') '20000'
   $childWatch = [Diagnostics.Stopwatch]::StartNew()
-  $run = Invoke-Step25 $c15
+  $run = Invoke-Step26 $c15
   $childMs = $childWatch.ElapsedMilliseconds
   $childAlive = [bool](Get-Process -Id ([int](Read-Text (Join-Path $c15.Inst 'fake_child_pid.txt'))) -ErrorAction SilentlyContinue)
   Stop-FakeChild $c15.Inst
-  Check "15: the installer ends, its child lives 20 s - FINISHED in $childMs ms while the child still ran ($childAlive) (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 FINISHED: Python 3.15.3 is installed*') -and $childAlive -and ($childMs -lt 15000))
+  Check "15: the installer ends, its child lives 20 s - FINISHED in $childMs ms while the child still ran ($childAlive) (end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 26 FINISHED: Python 3.15.3 is installed*') -and $childAlive -and ($childMs -lt 15000))
   $c15m = New-PyCase 'mut_child' 'child'
   Write-Text (Join-Path $c15m.Inst 'fake_child_ms.txt') '20000'
   Set-Mutant $StepSrc $c15m.Step 'the output of the installer read' @('  $started = Start-L2PyProcess $installer $installArgs $false', '  $started = Start-L2PyProcess $installer $installArgs $true')
   $childWatch = [Diagnostics.Stopwatch]::StartNew()
-  [void](Invoke-Step25 $c15m)
+  [void](Invoke-Step26 $c15m)
   $childMsM = $childWatch.ElapsedMilliseconds
   Stop-FakeChild $c15m.Inst
   Check "15 (proof): reading the output of the installer the step waits for its child ($childMsM ms)" ($childMsM -ge 18000)
