@@ -53,8 +53,11 @@ final class AiGearGift
 	private static final int BSPS_S = 3952;
 	private static final int ARROW_A = 1344; // Mithril Arrow
 	private static final int ARROW_S = 1345; // Shining Arrow
-	/** The epic jewels in the plans' jewel lists - never given (Antharas, Valakas, Baium, Zaken, Queen Ant, Orfen, Core, Frintezza). */
-	private static final Set<Integer> EPIC = Set.of(6656, 6657, 6658, 6659, 6660, 6661, 6662, 8191);
+	/**
+	 * The epic jewels in the plans' jewel lists - never given (Antharas, Valakas, Baium, Zaken, Queen Ant, Orfen, Core, Frintezza). Core 06.12c
+	 * (owner quiz 06.12): never a craft goal either (AiCraft), worth more than any jewel of their grade (AiBrain.score) - bought on the Market.
+	 */
+	static final Set<Integer> EPIC = Set.of(6656, 6657, 6658, 6659, 6660, 6661, 6662, 8191);
 	/** The slots emptied into the warehouse (the gift dresses them anew); underwear, cloak, hair and face stay. */
 	private static final int[] SLOTS =
 	{
@@ -158,7 +161,9 @@ final class AiGearGift
 				break;
 			}
 		}
-		final AiData.GearPlan plan = AiData.gearPlan(role, grade);
+		// Core 08.12 (owner quiz 08.12): the bot's own choice of the class table - set 1 and the weapon of its variant; no choice - the role's.
+		final AiBrain.Profile profile = AiSocial.profile(me);
+		final AiData.GearPlan plan = profile.outfit() != null ? profile.plan(grade) : AiData.gearPlan(role, grade);
 		final AiData.RoleSpec spec = AiData.roleSpec(role);
 		final List<String> got = new ArrayList<>();
 		final List<Integer> wear = new ArrayList<>();

@@ -87,8 +87,11 @@ public final class AiData
 	 */
 	public record Gear(int id, String name, int grade, String slot, boolean full, String kind, String atype, int price, boolean gmShop, List<Integer> recipes, boolean sealed, int coupon, int temp)
 	{
-		/** R4-fix2b (user): the GM shop sells No grade - C gear at half the reference price (multisells by kb\tools\gen_gmshop.py). */
-		public static final double GM_PRICE_FACTOR = 0.5;
+		/**
+		 * R4-fix2b (user): the GM shop sells No grade - C gear (multisells by kb\tools\gen_gmshop.py) - Core 05.12 (user quiz 05.12: "remove
+		 * every discount of the GM shop"): at the reference price, for the bots and the players (was half of it).
+		 */
+		public static final double GM_PRICE_FACTOR = 1.0;
 
 		/** Price in the GM shop (what the bot pays there); {@link #price} stays the value for scoring and selling. */
 		public int gmPrice()
@@ -659,6 +662,7 @@ public final class AiData
 		final Object root = readKb("class_gear.json");
 		if (root == null)
 		{
+			AiOutfit.reset(); // Core 08.12: no class table either.
 			return; // Old KB: AiBrain falls back to its built-in profiles.
 		}
 		final Map<String, RoleSpec> roles = new HashMap<>();
@@ -723,6 +727,7 @@ public final class AiData
 		_plans = Collections.unmodifiableMap(plans);
 		loadCoupons(root);
 		LOGGER.info("AiData: class gear plan - " + roles.size() + " roles, " + classes.size() + " classes, " + _coupons.size() + " coupons, " + _couponGivers.size() + " coupon givers.");
+		AiOutfit.load(root); // Core 08.12: the class table of the same file (//aibot reload reads it again).
 	}
 
 	private static List<Integer> idList(List<?> list)

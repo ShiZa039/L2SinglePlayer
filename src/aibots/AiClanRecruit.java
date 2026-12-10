@@ -473,7 +473,7 @@ final class AiClanRecruit
 			}
 			final long score = AiBrain.score(g, profile, t.getLevel());
 			final int slot = AiBrain.worstSlot(g.slot(), worn);
-			if ((score > 0) && (slot >= 0) && (score > (worn[slot] * 1.1)))
+			if ((score > 0) && (slot >= 0) && (score > (worn[slot] * 1.1)) && AiBrain.slotOpen(profile, g))
 			{
 				return new String[]
 				{

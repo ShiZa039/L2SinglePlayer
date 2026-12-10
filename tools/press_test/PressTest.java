@@ -1,12 +1,14 @@
 package org.l2jmobius.gameserver.aibots;
 
 import java.util.List;
+import java.util.function.BiFunction;
 
 /**
  * Core 04.12b harness (user 04.12, quiz 04.12b): the pure rules of "the monsters on us first" - which pressing monster a bot fights
  * (AiHunt.choosePress: the leader's target for a member, the kept one, the tiers of a member, the lowest HP share of the leader / a solo bot,
- * the nearest on a tie) and when a target out of reach is let go (AiHunt.pressStuck: 30 s with no HP lost - 2 min not counted). No game, no
- * database, no KB.
+ * the nearest on a tie) and when a target out of reach is let go (AiHunt.pressStuck: 30 s with no HP lost - 2 min not counted). Core 04.12c
+ * (user quiz 05.12): the socket of core hook H17 - the field AutoPlayTaskManager.AIBOTS_TARGET exists (the core built with setup 09's hooks),
+ * is empty before the module plugs itself in, and a non-bot keeps the core's choice. No game, no database, no KB.
  * <p>
  * Run: {@code javac -d <out> -cp <module classes>;<core classes> PressTest.java}, {@code java -cp <out>;<module classes>;<core classes>
  * org.l2jmobius.gameserver.aibots.PressTest}.
@@ -70,6 +72,29 @@ public class PressTest
 		check(AiHunt.pressStuck(t0, t0 + 40_000, 1000, 1010), "30 s and the HP grew (regeneration) - out of reach");
 		check(!AiHunt.pressStuck(t0, t0 + 60_000, 1000, 990), "the HP went down - it is being killed, kept");
 		check(!AiHunt.pressStuck(0, t0, 1000, 1000), "not kept yet - nothing to judge");
+
+		// ---- Core 04.12c: the socket of core hook H17 (the core classes must be built with setup 09's hooks).
+		try
+		{
+			final java.lang.reflect.Field socket = org.l2jmobius.gameserver.taskmanagers.AutoPlayTaskManager.class.getField("AIBOTS_TARGET");
+			check(java.lang.reflect.Modifier.isStatic(socket.getModifiers()) && java.lang.reflect.Modifier.isVolatile(socket.getModifiers()), "H17a: the socket is a static volatile field of the core");
+			check(socket.getType() == BiFunction.class, "H17a: the socket is a BiFunction (no class of the module in the core)");
+			check(socket.get(null) == null, "before the module starts the socket is empty - the core's choice");
+			check(AiBotManager.plugAutoPlayTarget(), "the module plugs itself in");
+			@SuppressWarnings("unchecked")
+			final BiFunction<Object, Object, Object> plugged = (BiFunction<Object, Object, Object>) socket.get(null);
+			check(plugged != null, "after the start the socket is set");
+			final Object marker = null;
+			check(plugged.apply(null, marker) == marker, "a player that is not a bot keeps the core's choice");
+		}
+		catch (NoSuchFieldException e)
+		{
+			check(false, "H17a: the core has no AutoPlayTaskManager.AIBOTS_TARGET - build the core with setup 09 (hooks) first");
+		}
+		catch (Exception e)
+		{
+			check(false, "the socket test failed: " + e);
+		}
 
 		System.out.println((bad == 0 ? "ALL OK, " : "FAILED " + bad + " of ") + (ok + bad));
 		System.exit(bad == 0 ? 0 : 1);
