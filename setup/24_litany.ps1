@@ -9,7 +9,7 @@
 #    payload paths, the copies only in .claude\litany-base\ and backup\litany\ - a damaged file changes nothing;
 #  - needs Python 3.10+ (the hooks run "python"; the Microsoft Store alias does not count); none (an install only, after every
 #    refusal that does not need Python: payload, state, plan, links; before the check that every file opens for writing) and
-#    setup\26_python.ps1 next to it - runs step 26 (Python 3.15.3 for this user), takes PATH of a new window into this process
+#    setup\27_python.ps1 next to it - runs step 27 (Python 3.15.3 for this user), takes PATH of a new window into this process
 #    only (never written) and checks again; then the log says to reopen VS Code; git is optional: it merges
 #    edited files (git merge-file, no repository needed) and writes the block into .git\info\exclude (a repository needed);
 #    files of the three folders tracked by git are a WARNING in the log (git ls-files; the exclude does not hide them);
@@ -349,7 +349,7 @@ function Read-LitManifest {
   return $data
 }
 # The command python checked without a throw: Exe and Version when it is Python 3.10+; else Reason (short, for the log line of
-# step 26) and Refusal (the refusal text of a run without step 26). The Microsoft Store alias does not count.
+# step 27) and Refusal (the refusal text of a run without step 27). The Microsoft Store alias does not count.
 function Get-LitPythonCheck {
   param()
   $pyCheck = @{ Exe = $null; Version = $null; Reason = $null; Refusal = $null }
@@ -383,31 +383,31 @@ function Get-LitPythonCheck {
   $pyCheck.Version = $version
   return $pyCheck
 }
-# Sets $script:PyPath. Python not fit and setup\26_python.ps1 next to this step: runs step 26 (it installs Python 3.15.3 for this
+# Sets $script:PyPath. Python not fit and setup\27_python.ps1 next to this step: runs step 27 (it installs Python 3.15.3 for this
 # user with PrependPath=1), takes PATH of a new window into this process only (machine + user, read - never written) and checks again.
-# Called as a statement, never assigned: then the stdout of step 26 is not captured and this step does not wait for a child the
+# Called as a statement, never assigned: then the stdout of step 27 is not captured and this step does not wait for a child the
 # installer leaves behind (as step 12, no pipe).
 function Find-LitPython {
   param()
   $pyCheck = Get-LitPythonCheck
-  $pyByStep26 = $false
+  $pyByStep27 = $false
   if (-not $pyCheck.Exe) {
-    $pyStep26 = Join-Path $PSScriptRoot '26_python.ps1'
-    if (-not (Test-Path -LiteralPath $pyStep26 -PathType Leaf)) { throw $pyCheck.Refusal }
-    Log "Python 3.10+ not found ($($pyCheck.Reason)) - running step 26 (setup\26_python.ps1, its log setup\logs\26_python.log)"
+    $pyStep27 = Join-Path $PSScriptRoot '27_python.ps1'
+    if (-not (Test-Path -LiteralPath $pyStep27 -PathType Leaf)) { throw $pyCheck.Refusal }
+    Log "Python 3.10+ not found ($($pyCheck.Reason)) - running step 27 (setup\27_python.ps1, its log setup\logs\27_python.log)"
     $pyKeepPref = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $pyStep26
-    $pyCode26 = $LASTEXITCODE
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $pyStep27
+    $pyCode27 = $LASTEXITCODE
     $ErrorActionPreference = $pyKeepPref
-    if ($pyCode26 -ne 0) { throw "$($pyCheck.Reason); step 26 did not install Python 3.10+ - see setup\logs\26_python.log, or install Python 3.10+ from python.org yourself (setup\litany\README.md, installation, point 3) and run this step again" }
+    if ($pyCode27 -ne 0) { throw "$($pyCheck.Reason); step 27 did not install Python 3.10+ - see setup\logs\27_python.log, or install Python 3.10+ from python.org yourself (setup\litany\README.md, installation, point 3) and run this step again" }
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
     $pyCheck = Get-LitPythonCheck
-    if (-not $pyCheck.Exe) { throw "step 26 finished, but the command python of a new window is still not Python 3.10+ ($($pyCheck.Reason)) - see setup\logs\26_python.log" }
-    $pyByStep26 = $true
+    if (-not $pyCheck.Exe) { throw "step 27 finished, but the command python of a new window is still not Python 3.10+ ($($pyCheck.Reason)) - see setup\logs\27_python.log" }
+    $pyByStep27 = $true
   }
   Log "Python $($pyCheck.Version) - $($pyCheck.Exe)"
-  if ($pyByStep26) { Log 'Python 3.10+ is found in PATH of a new window after step 26: close every VS Code window and open VS Code again - the hooks start python with the PATH VS Code got at its start' }
+  if ($pyByStep27) { Log 'Python 3.10+ is found in PATH of a new window after step 27: close every VS Code window and open VS Code again - the hooks start python with the PATH VS Code got at its start' }
   $script:PyPath = $pyCheck.Exe
 }
 function Find-LitGit {
@@ -644,7 +644,7 @@ function Invoke-LitInstall {
   $installWays = @($rows | Where-Object { $_.Action -in @('install', 'replace', 'force', 'merged', 'delete') } | ForEach-Object { $_.Target })
   $installWays += @($rows | Where-Object { ($_.Action -in @('install', 'replace', 'keep', 'merged', 'force', 'delete')) -and $_.Path } | ForEach-Object { Get-LitRelative (Get-LitBasePath $_.Path) })
   Assert-LitNoLink ($installWays + @($MapTarget, '.claude/litany-install.json', '.claude/litany-base/-')) 'nothing installed'
-  # Python (and step 26 when there is none) after every refusal that does not need it, before the check that every file opens for writing.
+  # Python (and step 27 when there is none) after every refusal that does not need it, before the check that every file opens for writing.
   Find-LitPython
   $writeRows = @($rows | Where-Object { $_.Action -in @('install', 'replace', 'force', 'merged', 'delete') })
   $toWrite = @($writeRows | ForEach-Object { Get-LitDisk $_.Target }) + @($writeRows | Where-Object { $_.Path } | ForEach-Object { Get-LitBasePath $_.Path }) + @((Get-LitDisk $MapTarget), $InstallFile)

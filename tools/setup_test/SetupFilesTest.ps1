@@ -1770,9 +1770,9 @@ public static class L2FakeDbClient {
   Check "06, one .l2j in the region range: exit code 0, SETUP 06 FINISHED, the file copied (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 06 FINISHED*') -and (Test-Path -LiteralPath $geoDst) -and (Same ([IO.File]::ReadAllBytes($geoDst)) ([byte[]](7, 8, 9))))
 
   "== Step 12 on a temporary project (a copy of the step, a stand-in l2db_import.py)"
-  # 10.12: the Python the step copy finds (setup\26_python_find.ps1 - the path of the exe, no split on a space). The copy gets that
-  # file and a stand-in 26_python.ps1 (never the real one: it would install Python) that only says it ran and exits 1.
-  . (Join-Path $Root 'setup\26_python_find.ps1')
+  # 10.12: the Python the step copy finds (setup\27_python_find.ps1 - the path of the exe, no split on a space). The copy gets that
+  # file and a stand-in 27_python.ps1 (never the real one: it would install Python) that only says it ran and exits 1.
+  . (Join-Path $Root 'setup\27_python_find.ps1')
   $pyFound = Find-L2Python -MinMinor 0
   if (-not $pyFound) {
     "  SKIPPED (no Python 3) - step 12 is not checked on a temporary project"
@@ -1780,8 +1780,8 @@ public static class L2FakeDbClient {
     "  Python $($pyFound.Version) ($($pyFound.Source)): $($pyFound.Exe)"
     $dbRoot = Join-Path $Work 'l2db'
     $dbStep = New-StepCopy $dbRoot '12_l2db_import.ps1'
-    Copy-Item -LiteralPath (Join-Path $Root 'setup\26_python_find.ps1') -Destination (Join-Path $dbRoot 'setup\26_python_find.ps1') -Force
-    [IO.File]::WriteAllText((Join-Path $dbRoot 'setup\26_python.ps1'), "# A stand-in of step 26 (SetupFilesTest): the copy of step 12 found a Python 3, this must not run.`r`n'stand-in 26_python.ps1 ran'`r`nexit 1`r`n", $ascii)
+    Copy-Item -LiteralPath (Join-Path $Root 'setup\27_python_find.ps1') -Destination (Join-Path $dbRoot 'setup\27_python_find.ps1') -Force
+    [IO.File]::WriteAllText((Join-Path $dbRoot 'setup\27_python.ps1'), "# A stand-in of step 27 (SetupFilesTest): the copy of step 12 found a Python 3, this must not run.`r`n'stand-in 27_python.ps1 ran'`r`nexit 1`r`n", $ascii)
     $dbTools = Join-Path $dbRoot 'kb\tools'
     $dbServerKb = Join-Path $dbRoot 'server\game\data\aibots\kb'
     New-Item -ItemType Directory -Force -Path $dbTools, $dbServerKb | Out-Null
@@ -1796,7 +1796,7 @@ public static class L2FakeDbClient {
         Check "12, the import exits 1: exit code 1, SETUP 12 FAILED ... run this step again, the json copied anyway (code $($run.Code), end '$($run.End)')" (($run.Code -eq 1) -and ($run.End -like 'SETUP 12 FAILED: *') -and $run.End.Contains('run this step again') -and $jsonOk)
       } else {
         Check "12, the import exits 0: exit code 0, SETUP 12 FINISHED, the json copied (code $($run.Code), end '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 12 FINISHED*') -and $jsonOk)
-        Check "12: the Python of the copy is the one found here ($($pyFound.Exe)), step 26 not started" ($run.Text.Contains("): $($pyFound.Exe)") -and (-not $run.Text.Contains('running step 26')))
+        Check "12: the Python of the copy is the one found here ($($pyFound.Exe)), step 27 not started" ($run.Text.Contains("): $($pyFound.Exe)") -and (-not $run.Text.Contains('running step 27')))
       }
     }
     # Review 02.12: the import breaks before writing - the json of an earlier run stays in kb\ and must not go to the server.

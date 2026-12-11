@@ -1,19 +1,19 @@
-# Step 26 (10.12, owner's quiz and the architect's note): where Python 3 is on this PC - shared by setup\26_python.ps1,
+# Step 27 (10.12, owner's quiz and the architect's note): where Python 3 is on this PC - shared by setup\27_python.ps1,
 # setup\12_l2db_import.ps1 and the wizard (dot-sourced; functions only, no top-level code; nothing here writes a file or the registry).
 #  The candidates, in this order (Get-L2PyCandidates):
 #   1. python in PATH of this process (Get-Command -All, PATH order); a path with \WindowsApps\ is the Microsoft Store alias - it is
 #      never run and never counted;
 #   2. py -3 (the Python launcher) - the python it starts is its sys.executable;
-#   3. python.exe in target_dir of the record of step 26 (setup\logs\26_python_state.json);
+#   3. python.exe in target_dir of the record of step 27 (setup\logs\27_python_state.json);
 #   4. %USERPROFILE%\.venv\Scripts\python.exe;
 #   5. PEP 514: HKCU / HKLM Software\Python\PythonCore\<tag> - ExecutablePath, else InstallPath\python.exe.
 #  Each candidate is run (Test-L2PyExe): -c "...print(version_info); print(sys.executable)", no window, stdin closed, 10 s for the run
 #  and the reading of its output together; the answer is kept per "path | size | time of the file | arguments" (the memo of this run).
-#  The installer of step 26 runs with its output not redirected (Start-L2PyProcess, $ReadOutput $false): a child it leaves behind
+#  The installer of step 27 runs with its output not redirected (Start-L2PyProcess, $ReadOutput $false): a child it leaves behind
 #  with the inherited pipe would hold the reading without end; the installer writes its own /log.
 #  Find-L2Python -MinMinor n: the first candidate 3.x not lower than 3.n -> @{ Exe; Version; Source } ($null: none).
 #  Get-L2PythonState: @{ State = ok (a 3.10+ found) | old (only 3.0 - 3.9) | store (PATH has only the Store alias) | none; Version; Path }.
-#  The record of step 26: Get-L2PyStatePath (the default place), Read-L2PyRecord (read and checked).
+#  The record of step 27: Get-L2PyStatePath (the default place), Read-L2PyRecord (read and checked).
 #  Every place can be replaced by a parameter (tools\setup_test\PythonStepTest.ps1): the command names (PATH of the process decides
 #  where they are found), the record file, the venv folder, the registry roots. An empty list of roots reads no registry; a root that
 #  is a folder is read as a stand-in registry: a key is a folder, a value is a file <name>.value (the default value: (default).value).
@@ -24,10 +24,10 @@ function Get-L2PyDefaultRoots {
   return @('HKCU:\Software', 'HKLM:\Software', 'HKLM:\Software\WOW6432Node')
 }
 
-# The record of step 26 next to its log: setup\logs\26_python_state.json.
+# The record of step 27 next to its log: setup\logs\27_python_state.json.
 function Get-L2PyStatePath {
   param([string]$SetupDir = $PSScriptRoot)
-  return (Join-Path $SetupDir 'logs\26_python_state.json')
+  return (Join-Path $SetupDir 'logs\27_python_state.json')
 }
 
 # An argument quoted by the rules of CommandLineToArgvW.
@@ -215,7 +215,7 @@ function Get-L2PyInstalled315 {
   return $signs
 }
 
-# The record of step 26: @{ Why; Data }. Why '' - read and checked; 'none' - no file; otherwise why it cannot be used.
+# The record of step 27: @{ Why; Data }. Why '' - read and checked; 'none' - no file; otherwise why it cannot be used.
 function Read-L2PyRecord {
   param([string]$StateFile)
   $read = @{ Why = ''; Data = $null }
@@ -238,7 +238,7 @@ function Read-L2PyRecord {
   return $read
 }
 
-# The places to try, in order, without running them: @{ Source = path | py | step26 | venv | registry; File; Pre; Store }.
+# The places to try, in order, without running them: @{ Source = path | py | step27 | venv | registry; File; Pre; Store }.
 function Get-L2PyCandidates {
   param([string]$PythonCommand = 'python', [string]$LauncherCommand = 'py', [string]$StateFile = '', [string]$VenvDir = '', [string[]]$RegistryRoots = $null)
   if (-not $StateFile) { $StateFile = Get-L2PyStatePath }
@@ -256,7 +256,7 @@ function Get-L2PyCandidates {
   $record = Read-L2PyRecord $StateFile
   if (-not $record.Why) {
     $recordExe = Join-Path ([string]$record.Data.target_dir) 'python.exe'
-    if (-not $seen.ContainsKey($recordExe.ToLowerInvariant())) { $seen[$recordExe.ToLowerInvariant()] = $true; $list += [pscustomobject]@{ Source = 'step26'; File = $recordExe; Pre = @(); Store = $false } }
+    if (-not $seen.ContainsKey($recordExe.ToLowerInvariant())) { $seen[$recordExe.ToLowerInvariant()] = $true; $list += [pscustomobject]@{ Source = 'step27'; File = $recordExe; Pre = @(); Store = $false } }
   }
   $venvExe = Join-Path $VenvDir 'Scripts\python.exe'
   if (-not $seen.ContainsKey($venvExe.ToLowerInvariant())) { $seen[$venvExe.ToLowerInvariant()] = $true; $list += [pscustomobject]@{ Source = 'venv'; File = $venvExe; Pre = @(); Store = $false } }

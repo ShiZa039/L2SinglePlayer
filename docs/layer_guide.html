@@ -85,10 +85,10 @@
 <h2>2. Что понадобится</h2>
 <table>
 	<tr><th style="width:24%">Что</th><th style="width:22%">Версия</th><th>Откуда и зачем</th></tr>
-	<tr><td>Windows</td><td>10 или 11, 64-бит</td><td>Python 3.15, который ставит шаг 26, требует Windows 10+ 64-бит</td></tr>
+	<tr><td>Windows</td><td>10 или 11, 64-бит</td><td>Python 3.15, который ставит шаг 27, требует Windows 10+ 64-бит</td></tr>
 	<tr><td>VS Code</td><td>любая свежая</td><td>code.visualstudio.com</td></tr>
 	<tr><td>Расширение Claude Code (издатель Anthropic)</td><td><b>2.1.295 или новее</b></td><td>Панель расширений VS Code; вход своим аккаунтом Claude. Версия нужна охраннику (шаг 2)</td></tr>
-	<tr><td>Python</td><td>3.10 или новее</td><td>Хуки слоя запускаются командой <code>python</code>. Своего нет — шаг 24 сам поставит его шагом 26 (шаг 4)</td></tr>
+	<tr><td>Python</td><td>3.10 или новее</td><td>Хуки слоя запускаются командой <code>python</code>. Своего нет — шаг 24 сам поставит его шагом 27 (шаг 4)</td></tr>
 	<tr><td>git</td><td>любая</td><td>Сливает правленые тобой файлы правил с новой сборкой и прячет папки слоя от коммитов (<code>.git\info\exclude</code>). Без git шаг 24 работает, но правленое не сливает и <code>.git\info\exclude</code> не пишет</td></tr>
 	<tr><td>Проект</td><td>git-копия</td><td>Ветка со сборкой слоя: <code>dev</code> после вливания, до него — <code>feature/return-to-older-branch</code></td></tr>
 </table>
@@ -142,7 +142,7 @@ git switch feature/return-to-older-branch   <span class="dim"># пока сбо�
 <ul>
 	<li>сверяет сборку со списком <code>setup\litany\MANIFEST.json</code> (хэш каждого файла);</li>
 	<li>проверяет всё, что может остановить установку без Python: прошлую установку (<code>.claude\litany-install.json</code>), чужие и правленые файлы, ссылки на пути;</li>
-	<li>находит Python 3.10+ — или ставит его шагом 26 (схема ниже); так Python не ставится зря, если шаг всё равно откажет;</li>
+	<li>находит Python 3.10+ — или ставит его шагом 27 (схема ниже); так Python не ставится зря, если шаг всё равно откажет;</li>
 	<li>кладёт <code>.claude\</code>, <code>docs\litany\</code>, <code>tools\litany\</code> в корень проекта и подставляет в правила твой путь к проекту;</li>
 	<li>прописывает эти три папки в <code>.git\info\exclude</code> — в коммиты они не попадут;</li>
 	<li>сразу гоняет самотест охранника и чеки слоя.</li>
@@ -169,11 +169,11 @@ git switch feature/return-to-older-branch   <span class="dim"># пока сбо�
 		<text x="86" y="37" font-weight="600">Проверки прошли</text><text x="86" y="55" font-size="10.5">сборка, план, ссылки</text>
 		<text x="290" y="37" font-weight="600">python в PATH —</text><text x="290" y="55" font-size="10.5">Python 3.10+?</text>
 		<text x="567" y="37" font-weight="600">ставит слой</text><text x="567" y="55" font-size="10.5">самотест охранника, чеки → FINISHED</text>
-		<text x="290" y="135" font-weight="600">шаг 26</text><text x="290" y="153" font-size="10.5">Python 3.15.3 для тебя</text>
+		<text x="290" y="135" font-weight="600">шаг 27</text><text x="290" y="153" font-size="10.5">Python 3.15.3 для тебя</text>
 		<text x="567" y="135" font-weight="600">PATH как у нового окна —</text><text x="567" y="153" font-size="10.5">python теперь 3.10+?</text>
-		<text x="290" y="220" font-weight="600">FAILED</text><text x="290" y="238" font-size="10.5">причина — 26_python.log</text>
+		<text x="290" y="220" font-weight="600">FAILED</text><text x="290" y="238" font-size="10.5">причина — 27_python.log</text>
 		<text x="567" y="220" font-weight="600">FAILED: python нового окна — не тот</text><text x="567" y="238" font-size="10.5">что именно — в скобках и WARNING лога 26</text>
-		<text x="86" y="135" font-weight="600" fill="#8a5a00">после шага 26:</text><text x="86" y="153" font-size="10.5" fill="#8a5a00">закрыть все окна VS Code</text>
+		<text x="86" y="135" font-weight="600" fill="#8a5a00">после шага 27:</text><text x="86" y="153" font-size="10.5" fill="#8a5a00">закрыть все окна VS Code</text>
 	</g>
 	<g stroke="#2f4f6f" stroke-width="1.4" fill="none" marker-end="url(#arrP)">
 		<line x1="166" y1="42" x2="204" y2="42"/>
@@ -192,11 +192,11 @@ git switch feature/return-to-older-branch   <span class="dim"># пока сбо�
 <figcaption>Python в шаге 24 — перед первой записью. «Нет» — это и «не найден», и заглушка Microsoft Store, и Python старше 3.10, и Python, который не запускается.</figcaption>
 </figure>
 <ul>
-	<li><b>Свой Python 3.10+ уже есть</b> — шаг 24 берёт его, шаг 26 не запускается.</li>
-	<li><b>Python нет или вместо него заглушка Microsoft Store</b> — шаг 24 запускает шаг 26. Тот ставит Python 3.15.3 с python.org только для твоего пользователя Windows: версия, размер и SHA-256 установщика закреплены, лог — <code>setup\logs\26_python.log</code>, откат — <code>setup\26_python_undo.bat</code>. Нужен интернет: установщик около 35 МБ.</li>
-	<li><b>В PATH Python 3.0–3.9</b> — шаг 26 его не трогает и отказывает. Обнови свой Python или запусти <code>setup\26_python.bat -BesideOld</code> (поставит 3.15.3 рядом), затем снова шаг 24.</li>
+	<li><b>Свой Python 3.10+ уже есть</b> — шаг 24 берёт его, шаг 27 не запускается.</li>
+	<li><b>Python нет или вместо него заглушка Microsoft Store</b> — шаг 24 запускает шаг 27. Тот ставит Python 3.15.3 с python.org только для твоего пользователя Windows: версия, размер и SHA-256 установщика закреплены, лог — <code>setup\logs\27_python.log</code>, откат — <code>setup\27_python_undo.bat</code>. Нужен интернет: установщик около 35 МБ.</li>
+	<li><b>В PATH Python 3.0–3.9</b> — шаг 27 его не трогает и отказывает. Обнови свой Python или запусти <code>setup\27_python.bat -BesideOld</code> (поставит 3.15.3 рядом), затем снова шаг 24.</li>
 </ul>
-<div class="note"><b>Если шаг 24 запускал шаг 26</b>, в логе шага 24 есть строка <code>… after step 26: close every VS Code window …</code>. Закрой <b>все</b> окна VS Code и открой его заново: хуки получают PATH, с которым VS Code запустился, и до перезапуска не найдут новый Python.</div>
+<div class="note"><b>Если шаг 24 запускал шаг 27</b>, в логе шага 24 есть строка <code>… after step 27: close every VS Code window …</code>. Закрой <b>все</b> окна VS Code и открой его заново: хуки получают PATH, с которым VS Code запустился, и до перезапуска не найдут новый Python.</div>
 
 <h3>Шаг 5. Перезапуск и папка проекта</h3>
 <p>Закрыть все окна VS Code (если шаг 24 ставил Python — обязательно). Открыть VS Code: <b>File → Open Folder</b> → <b>корень проекта</b> — папка, где лежит <code>CLAUDE.md</code>. Не <code>setup</code>, не <code>server</code> и не папку выше: хуки и правила ищутся в корне открытой папки.</p>
@@ -300,16 +300,16 @@ git switch feature/return-to-older-branch   <span class="dim"># пока сбо�
 
 <h2>6. Удаление</h2>
 <p><code>setup\24_litany_undo.bat</code> снимает слой: удаляет поставленные файлы, копию прошлой установки и строки из <code>.git\info\exclude</code> и возвращает то, что лежало на их месте до установки. Файлы, которые ты правил после установки, он не удаляет, а переносит в <code>backup\litany\</code>. Сборку <code>setup\litany\</code> не трогает.</p>
-<p>Python, поставленный шагом 26, остаётся. Убрать его — <code>setup\26_python_undo.bat</code>: он удаляет только тот Python, который поставил сам шаг 26.</p>
+<p>Python, поставленный шагом 27, остаётся. Убрать его — <code>setup\27_python_undo.bat</code>: он удаляет только тот Python, который поставил сам шаг 27.</p>
 
 <h2>7. Если что-то не так</h2>
 <table>
 	<tr><th style="width:27%">Симптом</th><th style="width:33%">Причина</th><th>Что делать</th></tr>
-	<tr><td>Нет строк <code>[litany]</code> в начале сессии</td><td>VS Code открыт не на корне проекта; <code>python</code> не находится (VS Code не перезапущен после шага 26); Claude Code старше 2.1.295</td><td>Open Folder на корень; закрыть все окна VS Code и открыть заново; <code>python --version</code> в новом окне PowerShell; версия — шаг 2</td></tr>
-	<tr><td>Шаг 24: <code>step 26 did not install Python 3.10+</code></td><td>шаг 26 отказал или его установщик упал</td><td>причина — в конце <code>setup\logs\26_python.log</code>; исправить и запустить шаг 24 снова</td></tr>
-	<tr><td>Шаг 26: <code>Python 3.x is in PATH … too old for step 24</code></td><td>в PATH Python 3.0–3.9, шаг 26 его не меняет</td><td>обновить свой Python или <code>setup\26_python.bat -BesideOld</code>, затем шаг 24</td></tr>
-	<tr><td>Шаг 24: <code>step 26 finished, but the command python of a new window is still not Python 3.10+ (…)</code></td><td>команда <code>python</code> нового окна — не тот Python: впереди в PATH заглушка Store, другой <code>python.exe</code> (чаще — в PATH компьютера) или в PATH нет <code>python.exe</code>; что именно — в скобках отказа и в строках <code>WARNING</code> конца <code>setup\logs\26_python.log</code></td><td>заглушка Store — выключить псевдонимы (строка ниже); другой Python — обновить, убрать (Параметры → Приложения) или поднять папку Python 3.15 выше в «Переменных среды»; нет <code>python.exe</code> — Параметры → Приложения → Python 3.15 → Изменить → «Add Python to environment variables»</td></tr>
-	<tr><td>Шаг 24: <code>Python … not found</code> или <code>Microsoft Store</code></td><td>рядом нет <code>setup\26_python.ps1</code> (неполная папка <code>setup</code>), <code>python</code> не в PATH или это заглушка Store</td><td>взять папку <code>setup</code> целиком; иначе — Python 3.10+ с python.org с галкой «Add python.exe to PATH», заглушки выключить: Параметры → «Псевдонимы выполнения приложений» → <code>python.exe</code>, <code>python3.exe</code></td></tr>
+	<tr><td>Нет строк <code>[litany]</code> в начале сессии</td><td>VS Code открыт не на корне проекта; <code>python</code> не находится (VS Code не перезапущен после шага 27); Claude Code старше 2.1.295</td><td>Open Folder на корень; закрыть все окна VS Code и открыть заново; <code>python --version</code> в новом окне PowerShell; версия — шаг 2</td></tr>
+	<tr><td>Шаг 24: <code>step 27 did not install Python 3.10+</code></td><td>шаг 27 отказал или его установщик упал</td><td>причина — в конце <code>setup\logs\27_python.log</code>; исправить и запустить шаг 24 снова</td></tr>
+	<tr><td>Шаг 27: <code>Python 3.x is in PATH … too old for step 24</code></td><td>в PATH Python 3.0–3.9, шаг 27 его не меняет</td><td>обновить свой Python или <code>setup\27_python.bat -BesideOld</code>, затем шаг 24</td></tr>
+	<tr><td>Шаг 24: <code>step 27 finished, but the command python of a new window is still not Python 3.10+ (…)</code></td><td>команда <code>python</code> нового окна — не тот Python: впереди в PATH заглушка Store, другой <code>python.exe</code> (чаще — в PATH компьютера) или в PATH нет <code>python.exe</code>; что именно — в скобках отказа и в строках <code>WARNING</code> конца <code>setup\logs\27_python.log</code></td><td>заглушка Store — выключить псевдонимы (строка ниже); другой Python — обновить, убрать (Параметры → Приложения) или поднять папку Python 3.15 выше в «Переменных среды»; нет <code>python.exe</code> — Параметры → Приложения → Python 3.15 → Изменить → «Add Python to environment variables»</td></tr>
+	<tr><td>Шаг 24: <code>Python … not found</code> или <code>Microsoft Store</code></td><td>рядом нет <code>setup\27_python.ps1</code> (неполная папка <code>setup</code>), <code>python</code> не в PATH или это заглушка Store</td><td>взять папку <code>setup</code> целиком; иначе — Python 3.10+ с python.org с галкой «Add python.exe to PATH», заглушки выключить: Параметры → «Псевдонимы выполнения приложений» → <code>python.exe</code>, <code>python3.exe</code></td></tr>
 	<tr><td>Шаг 24 остановился на чужом файле</td><td>в <code>.claude\</code> уже есть файл с тем же именем, поставленный не этим шагом</td><td>посмотреть файл; <code>setup\24_litany.bat -Force</code> поставит поверх, старый сохранит в <code>backup\litany\</code></td></tr>
 	<tr><td>Шаг 24 остановился на твоём <code>.claude\settings.json</code></td><td>шаг кладёт свой <code>settings.json</code> целиком и не сливает его с твоим</td><td>свои настройки перенеси в <code>.claude\settings.local.json</code> (Claude Code объединяет хуки и списки разрешений из обоих файлов, шаг 24 его не трогает), свой <code>settings.json</code> убери и запусти шаг снова</td></tr>
 	<tr><td>Любое действие агента отклонено с ошибкой хука <code>PreToolUse</code></td><td>охранник не запустился: <code>python</code> не находится или охранник упал до проверки (<code>onFailure: block</code>)</td><td><code>python --version</code> в новом окне; <code>python .claude\hooks\test_guard.py</code> — самотест назовёт упавшую проверку</td></tr>

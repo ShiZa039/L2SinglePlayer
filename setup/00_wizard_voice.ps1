@@ -1,4 +1,4 @@
-# The setup wizard, part 4 (10.12 (owner's quiz), ADR-0041): step 9 "Voice and companions" - the voice helper of the companions
+# The setup wizard, part 4 (10.12 (owner's quiz), ADR-0045): step 9 "Voice and companions" - the voice helper of the companions
 # (start_voice.bat in the root; its engines - setup\25_voice.bat, the undo setup\25_voice_undo.bat), the page "AI and companions" of
 # the game server and the guide of the companions (docs\companion_guide.pdf). Dot-sourced by setup\00_wizard.ps1 after
 # 00_wizard_world.ps1. Only functions here, no top-level code; they use T, New-L2Action, New-L2Step, Get-L2NewerLog and
