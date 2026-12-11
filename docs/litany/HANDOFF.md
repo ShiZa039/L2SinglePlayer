@@ -13,10 +13,10 @@
 
 | Папка | Ветка | Коммит | Где |
 |---|---|---|---|
-| `_worktrees\launcher` | `feature/return-to-older-branch` | коммит закрытия 11.12 (STATUS «Следующая сессия») поверх `a4bd040` | `origin` и `fork` — на `a4bd040`, закрытие ждёт push; `origin/dev` влит целиком; в `dev` не влита |
+| `_worktrees\launcher` | `feature/return-to-older-branch` | `9298cf4` (клон пересобран из `e9b7048`) ← `f1cc3ee` (STATUS «Следующая сессия») поверх `a4bd040` | `origin` и `fork` — на `a4bd040`, два коммита закрытия ждут push; `origin/dev` влит целиком; в `dev` не влита |
 | `_worktrees\proto` | `feature/launcher` | `77d131b` — свежий `dev` влит 11.12 | только `fork`, отправлено |
 | `_worktrees\dbroot` | `fix/db-root-password` | `ba9b628` — свежий `dev` влит 11.12 | только `fork`, отправлено; конфликт с ADR-0027 в шаге 3 файла 02 и `CLAUDE.md` 4а.2 — как раньше |
-| рабочая папка | `feature/integration-2026-11-30` | коммит закрытия 11.12 поверх `9d1f28d` | `fork` — на `9d1f28d`, закрытие ждёт push (ветка слоя в `origin` не идёт); чисто, кроме `.claude/litany-clone.json` — не коммитить |
+| рабочая папка | `feature/integration-2026-11-30` | коммиты закрытия 11.12 (`e9b7048` и следующий — эта передача) поверх `9d1f28d` | `fork` — на `9d1f28d`, закрытие ждёт push (ветка слоя в `origin` не идёт); чисто, кроме `.claude/litany-clone.json` — не коммитить |
 | — | `litany/scaffold` | `7701c4c` — свежий `dev` влит 11.12 | только `fork`; рабочая ветка слоя впереди на 72 коммита — как и раньше |
 
 - `origin/dev` — `32d095c` (`version: 2026.12.10.5`), при закрытии не сдвинулся. Наши номера свободны: ADR-0044…0046, шаг 27. В `dev` —
