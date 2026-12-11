@@ -13,6 +13,8 @@
 
 0. Один диалог = одна задача из `docs/STATUS.md` (номер вида `0.5`, `1.2`). Контекст прошлых диалогов недоступен —
    источник правды только файлы проекта. Если пользователь не назвал задачу — взять первую невыполненную из STATUS.
+0а. Claude Code в VS Code: нет `.claude\rules\litany.md` и `.claude\litany-install.json`, есть `setup\litany\MANIFEST.json` — до задачи
+   предложить поставить слой правил (раздел 7, «11.12 (ADR-0029, дополнение)»: что поставится, команда, итог). Отказ — до конца сессии не повторять.
 1. Прочитать `docs/STATUS.md` — текущий этап, задача, проверенные API, решения.
 2. Прочитать в `docs/ARCHITECTURE.md` только раздел(ы), относящиеся к задаче.
 3. Открывать только те исходники, что нужны для задачи. Не читать дерево сервера целиком.
@@ -323,7 +325,8 @@
   Исключение — Claude Code в VS Code (05.12, ADR-0029): слой правил ставит `setup\24_litany` из `setup\litany\` (памятка — `setup\litany\README.md`, гайд — `docs\layer_guide.pdf`;
   нет Python 3.10+ — шаг 24 сам зовёт шаг 27, 10.12, ADR-0046;
   откат `24_litany_undo`); на такой машине терминал есть, пункты этого раздела про облако и стейджинг к ней не относятся (`.claude\rules\litany.md`).
-  11.12 (ADR-0029, дополнение): слоя нет (нет `.claude\litany-install.json`, есть `setup\litany\MANIFEST.json`) — Claude Code в VS Code раз за сессию
+  11.12 (ADR-0029, дополнение; триггер — раздел 1, п. 0а): слоя нет (нет `.claude\rules\litany.md` и `.claude\litany-install.json`, есть
+  `setup\litany\MANIFEST.json`; у владельца копии правила слоя лежат исходником — условие ложно) — Claude Code в VS Code раз за сессию
   предлагает поставить слой и после «да» запускает `powershell -NoProfile -ExecutionPolicy Bypass -File setup\24_litany.ps1` с закрытым вводом; в вопросе —
   что поставится (слой; без Python 3.10+ — ещё Python 3.15.3 шагом 27); итог — конец `setup\logs\24_litany.log`; после установки — новая сессия.
 - Сборка в облаке: распаковать исходники ядра из git-паков (см. ниже), `javac --release 21 --enable-preview` против `java/` + `dist/libs/*.jar` (без `*-sources.jar` — иначе javac компилирует их и падает на HikariCP)
