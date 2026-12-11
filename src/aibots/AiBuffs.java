@@ -2567,7 +2567,7 @@ final class AiBuffs
 		if ((d.paid > 0) && (b != null) && (s != null) && (done < d.skills.size()))
 		{
 			final int refund = round50((d.paid * (d.skills.size() - Math.max(0, done))) / (double) d.skills.size());
-			if ((refund > 0) && (b.calculateDistance3D(s) <= 150))
+			if ((refund > 0) && (b.calculateDistance3D(s) <= AiSocial.TRADE_RANGE))
 			{
 				AiSocial.giveAdena(s, b, refund);
 				d.paid -= refund;

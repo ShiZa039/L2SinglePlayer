@@ -815,6 +815,13 @@ public class AiBot
 				escapeTick(p);
 				return; // Reading SoE / /unstuck: the bot stands and waits for the teleport.
 			}
+			if ((p != null) && AiSignsDungeon.riftTick(this, p))
+			{
+				// Core 06.12 (owner quiz 06.12): out of the Dimensional Rift - TEMPORARY until the rift is implemented.
+				// Owner 10.12: above the fight - rift rooms respawn aggressive monsters, a bot fighting them never reached this.
+				_wdSince = 0;
+				return;
+			}
 			if ((p != null) && !_combat.isFleeing() && AiLimits.tick(this, p))
 			{
 				_wdSince = 0; // Core 26.11c: a Destroyer being drained under the limits / its drainer - holds still for it.
@@ -844,11 +851,6 @@ public class AiBot
 					_goals.tick();
 				}
 				_wdSince = 0;
-				return;
-			}
-			if ((p != null) && AiSignsDungeon.riftTick(this, p))
-			{
-				_wdSince = 0; // Core 06.12 (owner quiz 06.12): out of the Dimensional Rift - TEMPORARY until the rift is implemented.
 				return;
 			}
 			if ((p != null) && AiCursed.tick(this, p))
@@ -2298,6 +2300,32 @@ public class AiBot
 		{
 			_move.reset();
 			player.getAI().setIntentionActive();
+		}
+	}
+
+	/**
+	 * Owner 10.12 (companions follow the owner in a fan): run or walk, as a player's run / walk toggle - changed only when it differs (the
+	 * core broadcasts ChangeMoveType and the UserInfo; {@link #syncLook} sends the CharInfo of the new speed at the next pump). The module
+	 * walks only a companion following a walking owner (the pace rule of the companion call); every other bot runs (set at the spawn).
+	 */
+	void pace(boolean run)
+	{
+		final Player player = _player;
+		if ((player == null) || (player.isRunning() == run))
+		{
+			return;
+		}
+		if (run)
+		{
+			player.setRunning();
+		}
+		else
+		{
+			player.setWalking();
+		}
+		if (dbg())
+		{
+			dbg("MOVE", "pace: " + (run ? "runs" : "walks") + " now");
 		}
 	}
 
