@@ -100,6 +100,15 @@ SKILL_PATCHES = (
         "Журнал нужен второму участнику проекта и тебе самому через месяц: что и почему менялось и чем проверено.",
     ),
     Patch("S3", "что проверить автору.", "что проверить второму участнику."),
+    # Owner quiz 11.12: checking ADR / step numbers against a fresh dev before a PR is this copy's chore, not the author's.
+    Patch(
+        "S4",
+        "- Номера ADR и шагов `setup\\NN_*`, заведённые в ветке, которая ещё не влита в `dev`, сверь со свежим `origin/dev`\n"
+        "  (`git fetch origin`, затем `git ls-tree --name-only origin/dev docs/adr/ setup/`): номер занят автором — сдвинь свой на\n"
+        "  следующий свободный во всех ссылках, отдельным коммитом до слияния `dev`. У автора номера не резервируем (решение\n"
+        "  владельца 11.12).\n",
+        "",
+    ),
 )
 TEAM_PATCHES = (
     Patch(
