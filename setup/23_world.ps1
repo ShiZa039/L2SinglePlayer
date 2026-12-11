@@ -12,10 +12,12 @@
 #   soul   - memory\*.json (merged: the files of the copy go over, the file of a bot the copy has not stays), chronicle.json, legacy.json;
 #   roads  - learned_routes.json, route_problems.json, route_edits.json, siege_posts.json, learned_skills.json, route_disputed.json
 #            (10.12, owner's quiz: the disputed traps and dead ends of Core 07.12 - one picture of the roads with the two files above);
-#   ledger - only with -Ledger: active.txt, retired.txt, debts.json, clans.json, market.json, gear_gift.json, mana_gift.json,
+#   ledger - only with -Ledger: active.txt, retired.txt, companion.json (11.12, owner's quiz: who serves whom - it names characters
+#            of the database, like active.txt), debts.json, clans.json, market.json, gear_gift.json, mana_gift.json,
 #            siege_smiths.json, craftlab.json;
 #   never  - the settings (life.ini, debug.ini, agent.ini, synonyms.txt, door_packet.txt, crest_format.json, keep_items.json - 04.12:
-#            the dear items of the map tab, Core 03.12) and the derived data (kb\,
+#            the dear items of the map tab, Core 03.12; cloud_usage.json - 11.12, owner's quiz: the spending of the cloud model,
+#            an old count would hide real money from its limits) and the derived data (kb\,
 #            map\, map_cache\, web_cache.txt, archive\, route_disputed.json.bad - 10.12: a broken file the server set aside, copied as
 #            evidence, never put back).
 # A file the copy has not stays as it is; nothing is deleted. The database is never touched.
@@ -31,8 +33,8 @@ function Get-L2WorldParts {
   return @{
     Soul = @('chronicle.json', 'legacy.json'); SoulDir = 'memory'
     Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json')
-    Ledger = @('active.txt', 'retired.txt', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'craftlab.json')
-    Settings = @('life.ini', 'debug.ini', 'agent.ini', 'synonyms.txt', 'door_packet.txt', 'crest_format.json', 'keep_items.json')
+    Ledger = @('active.txt', 'retired.txt', 'companion.json', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'craftlab.json')
+    Settings = @('life.ini', 'debug.ini', 'agent.ini', 'synonyms.txt', 'door_packet.txt', 'crest_format.json', 'keep_items.json', 'cloud_usage.json')
     Derived = @('kb', 'map', 'map_cache', 'web_cache.txt', 'archive', 'route_disputed.json.bad')
     NotCopied = @('kb', 'map', 'map_cache', 'agent.ini')
   }

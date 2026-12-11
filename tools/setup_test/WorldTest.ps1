@@ -83,6 +83,8 @@ try {
     $javaText = [IO.File]::ReadAllText($javaFile.FullName)
     foreach ($m in [regex]::Matches($javaText, 'Path\.of\("data",\s*"aibots",\s*"([^"]+)"')) { [void]$named.Add($m.Groups[1].Value) }
     foreach ($m in [regex]::Matches($javaText, 'new File\("data/aibots/([^"/]+)')) { [void]$named.Add($m.Groups[1].Value) }
+    # 11.12 (owner's quiz): a name kept apart from its folder - Path.of("data", "aibots") and FILE_NAME = "companion.json" (AiCompanionState).
+    if ($javaText -match 'Path\.of\("data",\s*"aibots"\)') { foreach ($m in [regex]::Matches($javaText, 'static final String [A-Z_]*FILE[A-Z_]* = "([^"]+)"')) { [void]$named.Add($m.Groups[1].Value) } }
   }
   function Test-PartsCover {
     $parts = Get-L2WorldParts
@@ -94,14 +96,15 @@ try {
   }
   $cover = Test-PartsCover
   Check "every data\aibots path of the module ($($named.Count)) is in exactly one part, no part names a path the module has not$(if (-not $cover.Ok) { ': twice ' + ($cover.Twice -join ',') + '; in no part ' + ($cover.Outside -join ',') + '; not in the module ' + ($cover.Stale -join ',') })" (($named.Count -ge 25) -and $cover.Ok)
-  Check 'the module names the files of the quiz (memory, chronicle.json, market.json, crest_format.json, map_cache, archive)' (-not (@('memory', 'chronicle.json', 'market.json', 'crest_format.json', 'map_cache', 'archive') | Where-Object { -not $named.Contains($_) }))
+  Check 'the module names the files of the quiz (memory, chronicle.json, market.json, crest_format.json, map_cache, archive, cloud_usage.json, companion.json)' (-not (@('memory', 'chronicle.json', 'market.json', 'crest_format.json', 'map_cache', 'archive', 'cloud_usage.json', 'companion.json') | Where-Object { -not $named.Contains($_) }))
   $spoiled = Use-Spoiled 'Get-L2WorldParts' "'siege_smiths.json', 'craftlab.json')" "'siege_smiths.json')" { (Test-PartsCover).Ok }
   Check 'spoil caught (craftlab.json left out of the ledger): a path in no part' ($spoiled -eq $false)
   $spoiled = Use-Spoiled 'Get-L2WorldParts' "'learned_skills.json', 'route_disputed.json')" "'learned_skills.json', 'route_disputed.json', 'life.ini')" { (Test-PartsCover).Ok }
   Check 'spoil caught (life.ini in the roads too): a path in two parts' ($spoiled -eq $false)
   $parts = Get-L2WorldParts
   # 04.12 (owner's quiz): keep_items.json (Core 03.12, the dear items of the map tab) is a setting - never comes back from a copy.
-  Check 'the parts of the quiz: soul, roads, ledger, never (settings + derived, keep_items.json in the settings), not copied = kb, map, map_cache, agent.ini' ((($parts.Soul -join ',') -eq 'chronicle.json,legacy.json') -and ($parts.SoulDir -eq 'memory') -and (($parts.Roads -join ',') -eq 'learned_routes.json,route_problems.json,route_edits.json,siege_posts.json,learned_skills.json,route_disputed.json') -and (($parts.Ledger -join ',') -eq 'active.txt,retired.txt,debts.json,clans.json,market.json,gear_gift.json,mana_gift.json,siege_smiths.json,craftlab.json') -and (($parts.Settings -join ',') -eq 'life.ini,debug.ini,agent.ini,synonyms.txt,door_packet.txt,crest_format.json,keep_items.json') -and (($parts.Derived -join ',') -eq 'kb,map,map_cache,web_cache.txt,archive,route_disputed.json.bad') -and (($parts.NotCopied -join ',') -eq 'kb,map,map_cache,agent.ini'))
+  # 11.12 (owner's quiz): cloud_usage.json (the spending of the cloud model) is a setting too; companion.json (who serves whom) is in the ledger.
+  Check 'the parts of the quiz: soul, roads, ledger (companion.json in it), never (settings + derived, keep_items.json and cloud_usage.json in the settings), not copied = kb, map, map_cache, agent.ini' ((($parts.Soul -join ',') -eq 'chronicle.json,legacy.json') -and ($parts.SoulDir -eq 'memory') -and (($parts.Roads -join ',') -eq 'learned_routes.json,route_problems.json,route_edits.json,siege_posts.json,learned_skills.json,route_disputed.json') -and (($parts.Ledger -join ',') -eq 'active.txt,retired.txt,companion.json,debts.json,clans.json,market.json,gear_gift.json,mana_gift.json,siege_smiths.json,craftlab.json') -and (($parts.Settings -join ',') -eq 'life.ini,debug.ini,agent.ini,synonyms.txt,door_packet.txt,crest_format.json,keep_items.json,cloud_usage.json') -and (($parts.Derived -join ',') -eq 'kb,map,map_cache,web_cache.txt,archive,route_disputed.json.bad') -and (($parts.NotCopied -join ',') -eq 'kb,map,map_cache,agent.ini'))
 
   "== Copy-L2WorldData"
   $src = Join-Path $Work 'copy_src'
