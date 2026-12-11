@@ -139,6 +139,9 @@ final class AiLife
 		"# ADR-0038: a live player's Russian written in Latin letters (\"skol'ko adeny?\") reaches the model in Cyrillic (True / False, default True);", //
 		"# commands, code phrases and \"yes\" / \"no\" are always read from the line as it was written.", //
 		"TranslitToCyrillic = True", //
+		"# Step 26 (client russification): bot chat shown to the client - Cyrillic -> Latin transliteration (True / False, default True).", //
+		"# After setup\\26_client_ru.bat (Russian glyphs in the client fonts) set False; //aibot translit on|off switches it until a restart.", //
+		"ChatTranslitToLatin = True", //
 		"# ADR-0038: the companions' tempers may swear (True / False, default True); False - the swearing tempers are not given.", //
 		"CompanionSwearing = True", //
 		"# ADR-0038: the companions of one owner chat among themselves after this many minutes of his silence - a random pause between", //
@@ -184,10 +187,13 @@ final class AiLife
 	private static volatile boolean _clanAnnounce = true;
 	/** ADR-0038: translit -> Cyrillic for the model, swearing tempers, the pause of the companions' banter (minutes; max 0 - none). */
 	static final boolean TRANSLIT_DEFAULT = true;
+	/** Step 26 (client russification): bot output Cyrillic -> Latin; False once the client fonts carry Cyrillic. */
+	static final boolean CHAT_TRANSLIT_DEFAULT = true;
 	static final boolean SWEARING_DEFAULT = true;
 	static final int BANTER_MIN_DEFAULT = 3;
 	static final int BANTER_MAX_DEFAULT = 6;
 	private static volatile boolean _translit = TRANSLIT_DEFAULT;
+	private static volatile boolean _chatTranslit = CHAT_TRANSLIT_DEFAULT;
 	private static volatile boolean _swearing = SWEARING_DEFAULT;
 	private static volatile int _banterMin = BANTER_MIN_DEFAULT;
 	private static volatile int _banterMax = BANTER_MAX_DEFAULT;
@@ -295,6 +301,7 @@ final class AiLife
 			appendMissing();
 			// ADR-0038: the defaults count only for a key that is missing (0 / False are values).
 			_translit = TRANSLIT_DEFAULT;
+			_chatTranslit = CHAT_TRANSLIT_DEFAULT;
 			_swearing = SWEARING_DEFAULT;
 			_banterMin = BANTER_MIN_DEFAULT;
 			_banterMax = BANTER_MAX_DEFAULT;
@@ -345,6 +352,7 @@ final class AiLife
 					case "clanannounce" -> _clanAnnounce = !value.equalsIgnoreCase("false");
 					case "panelwidth" -> _panelWidth = Math.max(AiPanel.NARROW, Math.min(1880, (int) num(value, AiPanel.WIDE)));
 					case "translittocyrillic" -> _translit = !value.equalsIgnoreCase("false");
+					case "chattranslittolatin" -> _chatTranslit = !value.equalsIgnoreCase("false");
 					case "companionswearing" -> _swearing = !value.equalsIgnoreCase("false");
 					case "banterminminutes" -> _banterMin = Math.max(0, Math.min(240, (int) num(value, BANTER_MIN_DEFAULT)));
 					case "bantermaxminutes" -> _banterMax = Math.max(0, Math.min(240, (int) num(value, BANTER_MAX_DEFAULT)));
@@ -357,9 +365,10 @@ final class AiLife
 			LOGGER.log(Level.WARNING, "AiLife: cannot read " + CONFIG.toAbsolutePath() + ": " + e.getMessage());
 		}
 		AiTranslit.setEnabled(_translit);
+		AiSocial.setTranslit(_chatTranslit); // step 26: bot output to the client; //aibot translit on|off until a restart
 		AiTemper.setSwearing(_swearing);
 		AiBanter.setMinutes(_banterMin, _banterMax); // ADR-0038: max 0 - no banter (a legal value).
-		LOGGER.info("AiLife: translit to Cyrillic for the model " + (_translit ? "on" : "off") + ", swearing tempers " + (_swearing ? "on" : "off") + ", companions' banter " + (_banterMax == 0 ? "off" : "after " + _banterMin + ".." + _banterMax + " min of the owner's silence") + ".");
+		LOGGER.info("AiLife: translit to Cyrillic for the model " + (_translit ? "on" : "off") + ", bot chat to Latin " + (_chatTranslit ? "on" : "off") + ", swearing tempers " + (_swearing ? "on" : "off") + ", companions' banter " + (_banterMax == 0 ? "off" : "after " + _banterMin + ".." + _banterMax + " min of the owner's silence") + ".");
 		LOGGER.info("AiLife: chat model " + _chatUrl + " (timeout " + _timeout + " s), background model " + (_lifeUrl.isEmpty() ? "none (shares chat)" : _lifeUrl + " (timeout " + _lifeTimeout + " s)") + ", strategy every " + (_strategyMs / 60_000) + " min, chapter at weight " + _chronicleWeight + ", not sooner than " + (_chronicleMs / 60_000) + " min after the last one, ambient talk " + (_ambientMs / 60_000) + " min, PK " + _pkPerHour + "/h (players: " + _pkPlayers + "), duel " + _duelPerHour + "/h, PvP " + _pvpPerHour + "/h, Class Manager players " + PROFESSION_FEES[0][0] + " / " + PROFESSION_FEES[0][1] + " / " + PROFESSION_FEES[0][2] + ", bots " + PROFESSION_FEES[1][0] + " / " + PROFESSION_FEES[1][1] + " / " + PROFESSION_FEES[1][2] + " adena, bots pay " + _botCraftFeePercent + "% of the crafters' fee, consumables " + _supplyHoursMin + " / " + _supplyHoursBase + " / " + _supplyHoursMax + " h, at most " + _supplySharePercent + "% of the bag a trip, on the chat model: " + (_chatLaneJobs.isEmpty() ? "none" : String.join(", ", new java.util.TreeSet<>(_chatLaneJobs)) + " (" + _chatJobsPerMinute + "/min, quiet " + (_chatJobQuietMs / 1000) + " s after a player)") + ".");
 	}
 

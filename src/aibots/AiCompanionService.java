@@ -32,6 +32,7 @@ final class AiCompanionService
 		volatile boolean buffAsked;
 		final AiCompanionCall.Jumps jumps = new AiCompanionCall.Jumps();
 		final AiCompanionCall.Absence absence = new AiCompanionCall.Absence();
+		final AiCompanionCall.Follow follow = new AiCompanionCall.Follow(); // Owner 10.12: her place of the fan behind the owner.
 		volatile boolean homePending;
 		volatile long roundAt;
 		volatile long lastBuff;
@@ -218,6 +219,7 @@ final class AiCompanionService
 			run.strong.clear();
 			run.strongPlan = false;
 		}
+		bot.pace(true); // Owner 10.12: an ordinary bot runs (she may have walked after a walking owner).
 		bot.getGoals().setMode(AiGoals.Mode.HUNT, null);
 	}
 
