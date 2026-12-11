@@ -1,8 +1,8 @@
 {
   "format": 1,
   "generator": "tools/litany/clone_build.py",
-  "built": "2026-12-11T08:42:31Z",
-  "source_commit": "edd2aad",
+  "built": "2026-12-11T12:52:23Z",
+  "source_commit": "9d1f28d",
   "source_dirty": false,
   "placeholder": "{{PROJECT_ROOT}}",
   "files": [
@@ -10,13 +10,13 @@
       "path": "README.md",
       "target": null,
       "kind": "doc",
-      "sha256": "d9253edaeae72ebdd9d873e0d25e6fa7b7ab2abd772902b741e0b40f19eca1dc",
+      "sha256": "456247984c031c8cb79298a5d27afd49dd82b502f049cb4a5828c0dd6ea0201b",
       "placeholder": false,
       "source": "tools/litany/clone_src/README.md",
       "tracks": [
         {
           "path": "tools/litany/clone_src/README.md",
-          "sha256": "7cb4a82863b31549368f0501944e870d23412ee4bb1784639e21c07161e3aa5f"
+          "sha256": "c87b66a9bf3680cb9991aa97ca41d2ca2eb4b1edc68c350c95a0fb70505faf07"
         }
       ]
     },
@@ -150,13 +150,13 @@
       "path": "claude/rules/litany.md",
       "target": ".claude/rules/litany.md",
       "kind": "rules",
-      "sha256": "8bad248d54fc1843013c49ad308f1fb1e7b03cf4ee90e7db2d4d6e418cb20672",
+      "sha256": "61bc53c007086f6908bda948b79a16131da0b87f5ee06684e669edfd3b67c91f",
       "placeholder": true,
       "source": "tools/litany/clone_src/litany.md",
       "tracks": [
         {
           "path": "tools/litany/clone_src/litany.md",
-          "sha256": "8bad248d54fc1843013c49ad308f1fb1e7b03cf4ee90e7db2d4d6e418cb20672"
+          "sha256": "61bc53c007086f6908bda948b79a16131da0b87f5ee06684e669edfd3b67c91f"
         },
         {
           "path": ".claude/rules/litany.md",
@@ -182,13 +182,13 @@
       "path": "claude/skills/close-session/SKILL.md",
       "target": ".claude/skills/close-session/SKILL.md",
       "kind": "rules",
-      "sha256": "d271357eb3140d27aea8b0624f0adf9d9a7834139eede2108ac5578dafae820d",
+      "sha256": "b6abcadf312a02168311b782c9807f14f57409a8f1b06d4171bdac31156f1c3f",
       "placeholder": true,
       "source": ".claude/skills/close-session/SKILL.md",
       "tracks": [
         {
           "path": ".claude/skills/close-session/SKILL.md",
-          "sha256": "b1fa0ffb50f40ea7f88b2989cf1d677bcc6fbf5ebe39b7a0d0ef85785d349d96"
+          "sha256": "8b4cc79e37e3499e48d18fe60f293dc44e34f35f238e3c0733f9748e16bc0d60"
         }
       ]
     },
@@ -224,7 +224,7 @@
       "path": "docs/README.md",
       "target": "docs/litany/README.md",
       "kind": "state",
-      "sha256": "7dac21ad9edd7cc8c650552762e9d188f3ae010da4108f50d34373558a460605",
+      "sha256": "b8d0c719e5c2fef7f5cddf06c20d901aa47fbd9b534e9844d19bc8361dcabdfb",
       "placeholder": true,
       "source": "tools/litany/clone_src/layer_index.md",
       "tracks": [
@@ -234,7 +234,7 @@
         },
         {
           "path": "docs/litany/README.md",
-          "sha256": "4ceff811e4b4fb17f905f28f82d4ba43ca19397ec3c193badd655552c71053f7"
+          "sha256": "4e3a7106a1d33349c2f67dd57d306e66f9755cda8e447b6e322fa4a53b163f45"
         }
       ]
     },
