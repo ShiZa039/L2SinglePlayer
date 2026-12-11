@@ -109,6 +109,24 @@ SKILL_PATCHES = (
         "  владельца 11.12).\n",
         "",
     ),
+    # Owner quiz 11.12 (incoming 18): this copy rebuilds the clone at session close; the author's close sends his rule edits back.
+    Patch(
+        "S5",
+        "Клон слоя для автора (решение владельца 11.12): запусти `python .claude/hooks/session_start.py` и найди строки `[litany] clone:`.\n"
+        "\n"
+        "- `… layer source file(s) changed since the clone build …` — после коммита слоя (сборка из незакоммиченных исходников\n"
+        "  помечается «с незакоммиченными правками») пересобери клон: `python tools/litany/clone_build.py build --out <корень>`, где\n"
+        "  корень — поле `out` в `.claude/litany-clone.json`, затем `check --out <корень>`. Правился генератор — ещё\n"
+        "  `python tools/litany/test_clone_build.py --tmp <пустая временная папка>`. Покажи владельцу `git -C <корень> status --short`\n"
+        "  и `git -C <корень> diff --stat` и предложи коммит в ветке клона — по тем же правилам коммита.\n"
+        "- `… proposals from the author …` — покажи их (`python tools/litany/clone_build.py proposals --out <корень>`) и разбери с\n"
+        "  владельцем квизом; в слой сам не переноси. Перенесено — сборка с `--proposals-done`.\n",
+        "Правки правил слоя — владельцу копии (решение владельца копии 11.12): запусти `python .claude/hooks/session_start.py`.\n"
+        "Есть строка `[litany] clone: you edited N installed rule file(s)` — до коммита закрытия запусти\n"
+        "`powershell -NoProfile -ExecutionPolicy Bypass -File setup\\24_litany.ps1 -Propose` с закрытым вводом (итог и причина\n"
+        "отказа — в конце `setup\\logs\\24_litany.log`), покажи `setup\\litany\\proposals\\changes.diff` и включи папку\n"
+        "`setup\\litany\\proposals\\` в коммит. Секреты, чужие и большие файлы шаг не берёт — они названы в логе.\n",
+    ),
 )
 TEAM_PATCHES = (
     Patch(
