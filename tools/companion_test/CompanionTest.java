@@ -105,6 +105,7 @@ public class CompanionTest
 		rules();
 		comeHome(src);
 		jumpRules(src);
+		CompanionFollowTest.run(src);
 		serviceRules();
 		neutral(temp);
 		powersRight();
@@ -1052,7 +1053,9 @@ public class CompanionTest
 			return false;
 		}
 		final int limiter = body.indexOf("_jumps.mayJump(now, limited)");
-		final int spot = body.indexOf("nearSpot(tx, ty, tz, target.getHeading(), AiMove::groundZ, ");
+		// Owner 10.12: from her own "behind" (the owner's heading turned by her place of the fan) - companions jumping together do not share a spot.
+		final int own = body.indexOf("final int heading = slotHeading(slotIndex(fan, bot.getName()), fan.size(), target.getHeading());");
+		final int spot = own < 0 ? -1 : body.indexOf("nearSpot(tx, ty, tz, heading, AiMove::groundZ, ", own);
 		final int reach = body.indexOf("\"direct\".equals(AiMove.reach(");
 		final int jumpTo = body.indexOf("bot.jumpTo(");
 		final int counted = body.indexOf("_jumps.jumped(now, limited)");
