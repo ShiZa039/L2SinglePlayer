@@ -714,6 +714,8 @@
   `CancelReturn = False` (`config\Custom\CancelReturn.ini`) → `Creature#stopAllEffects()` → `EffectList#stopAllEffects()` (бафы, сонги / денсы, тогглы, дебафы), броска
   нет (`AbstractEffect#calcSuccess` :171 → true); урон по мане `Formulas#calcManaDam` = `√M.Atk × power × (макс. MP цели / 97) / M.Def`, крит ×3, спиритшот моба ×2 M.Atk
   (`<shots spiritChance>`, `Npc` :1661).
+- 12.12 (подбор дальников, ADR-0057): `WorldObject#calculateDistance2D(int x, int y, int z)` — `entity/WorldObject.java` :903; автоплей ядра подбирает
+  только в 200 и до выбора цели (`taskmanagers/AutoPlayTaskManager.java` :231–264, `World.getFirstVisibleObjectInRange(player, Item.class, 200, …)`).
 - Core 03.12 (ядро сборки 03.12, сверено по исходникам `L2J_Mobius\…\java` и `javap` GameServer.jar): `Player#dropItem(ItemProcessType, Item, WorldObject, boolean,
   boolean protectItem)` — `entity/actor/Player.java` :3745 (`dropMe(this, …)`; `DestroyPlayerDroppedItem` — в таймер ядра и `setProtected(экипировка && !DestroyEquipableItem)`,
   иначе `setProtected(true)`); `Player#onKillUpdatePvPKarma(Creature)` :5341 (олимпиада, дуэль, оба в SIEGE, PVP-зона — без кармы; флаг жертвы — PvP; вар в обе стороны — PvP;
@@ -932,6 +934,10 @@
 - Орк-мистик (StartingClass/OrcMystic.xml): первые атакующие заклинания (Chill Flame 1100 и др.) — с 7 ур.; до этого бьёт рукой.
 
 ## Журнал решений
+- 2026-12-12 (ночь) — Дальники подбирают дроп (ADR-0057, квиз 12.12: «окно подбора после убийства» и «соло + ведущий охоты пати») —
+  автоплей ядра берёт предметы только в 200, дальник убивает с 600–900: после дальнего убийства 15 с автоплей без новой цели
+  (как свип), бот идёт к трупу и подбирает `AiHunt.loot/farLoot`; рядовой член пати ассистирует как раньше. Продажа мусора NPC
+  уже была (`Use.SELL`). Запуск: НЕ ПРОВЕРЕНО — в игре за владельцем.
 - 2026-12-12 (вечер) — «Свежий мир» (ADR-0056, квиз 12.12 в три захода: квесты — «выяснить причину… и фиксить причину, а не
   блочить квесты»; дальник без заклинания — «бьёт оружием»; умения — «по оружию в руках»; меч на земле — «трое ближайших 20+»;
   маг с петом — «пет первым»; пауза квеста — «не дольше 30 минут»; множитель квестовых предметов — «вернуть ×1»; переполненный
