@@ -617,6 +617,20 @@ public final class AiJourney
 	 * @param soe where a Scroll of Escape / an /unstuck would take the bot (AiBot.escapeArrival: [x, y, z, 1 = scroll / 0 =
 	 *            /unstuck]), {@code null} if it may not (in town, dead); the walking is costed for the start field's level band
 	 */
+	/** ADR-0056: a teleport that lands this close to where the bot stands is a round trip, not a way. */
+	static final int ROUND_TRIP = 1500;
+	private static final int ROUND_TRIP_HEIGHT = 1000;
+
+	/**
+	 * ADR-0056 (run 12.12, quest 260: Aneeth, Aelros, Galarin in the Elven Village - "fly to Talking Island and back to the Elven
+	 * Village, then walk" was costed cheaper than the walk from where they stood, they went to the gatekeeper, the walk won there,
+	 * they went back - 326-412 turns each, 26-31 min): a teleport does not lead to the place the bot is at.
+	 */
+	static boolean roundTrip(int fromX, int fromY, int fromZ, int toX, int toY, int toZ)
+	{
+		return (Math.hypot(toX - fromX, toY - fromY) <= ROUND_TRIP) && (Math.abs(toZ - fromZ) <= ROUND_TRIP_HEIGHT);
+	}
+
 	public static Reach reach(AiRoutes.Field start, long budget, int[] soe)
 	{
 		final List<Arrival> arrivals = new ArrayList<>();
@@ -678,6 +692,10 @@ public final class AiJourney
 			for (Dest d : tp.dests())
 			{
 				if (((long) fee[u] + d.fee()) > budget)
+				{
+					continue;
+				}
+				if (roundTrip(start.x, start.y, start.z, d.x(), d.y(), d.z()))
 				{
 					continue;
 				}

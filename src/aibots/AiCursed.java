@@ -158,6 +158,18 @@ final class AiCursed
 	/** Owner 10.12: lower-case bot name -> its walk around a holder in a peace zone. */
 	private static final Map<String, PeaceWalk> WALKS = new ConcurrentHashMap<>();
 	private static volatile long _nextDispatch;
+	/** ADR-0056 (owner 12.12): this many bots travel to a cursed weapon that lies on the ground, from anywhere in the world. */
+	static final int FETCHERS = 3;
+	/** A fetcher gives up after this long (a new one is sent by the next dispatch). */
+	static final long FETCH_MS = 20 * 60_000L;
+
+	/** A bot sent to a cursed weapon on the ground: the weapon and until when. */
+	private record Fetch(int weaponId, long until)
+	{
+	}
+
+	/** Bot name (lower case) -> its trip to a cursed weapon on the ground. */
+	private static final Map<String, Fetch> FETCHES = new ConcurrentHashMap<>();
 
 	private AiCursed()
 	{
@@ -191,6 +203,36 @@ final class AiCursed
 	static boolean strongEnough(int level, int holderLevel)
 	{
 		return (level >= MIN_LEVEL) && (level >= (holderLevel - HUNTER_LEVEL_GAP));
+	}
+
+	/**
+	 * ADR-0056 (the run 12.12: Norlyn of level 13 took Zariche by the ordinary loot of the hunt and made 30 kills without a death - the
+	 * core lets nobody attack a holder of level 20 or lower): the ordinary loot leaves a cursed weapon to those who may hold it.
+	 */
+	static boolean mayLoot(Player me, Item item)
+	{
+		return (me == null) || (item == null) || !CursedWeaponsManager.getInstance().isCursed(item.getId()) || mayPickup(me.getLevel());
+	}
+
+	/** The core's own autoplay pick-up is switched off for a bot that may not hold the sword while one lies this near ({@link #swordNear}). */
+	static final int KEEP_OFF_RANGE = 1500;
+
+	/** ADR-0056: a cursed weapon lies within {@value #KEEP_OFF_RANGE} of a bot that may not hold it - the autoplay picks nothing up meanwhile. */
+	static boolean swordNear(Player me)
+	{
+		if ((me == null) || mayPickup(me.getLevel()))
+		{
+			return false;
+		}
+		for (CursedWeapon cw : CursedWeaponsManager.getInstance().getCursedWeapons())
+		{
+			final Location at = cw.isDropped() && !cw.isActivated() ? cw.getWorldPosition() : null;
+			if ((at != null) && (Math.hypot(at.getX() - me.getX(), at.getY() - me.getY()) <= KEEP_OFF_RANGE))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Owner 10.12: a bot of {@code level} may pick a cursed weapon up - level {@value #MIN_LEVEL}+ (live players - the core decides). */
@@ -311,7 +353,7 @@ final class AiCursed
 			ORDERS.remove(key(bot.getName()));
 			return holderTick(bot, me);
 		}
-		if (pickupTick(bot, me))
+		if (fetchTick(bot, me, now) || pickupTick(bot, me))
 		{
 			return true;
 		}
@@ -322,7 +364,12 @@ final class AiCursed
 	static boolean hunting(AiBot bot)
 	{
 		final Order o = ORDERS.get(key(bot.getName()));
-		return (o != null) && (o.until() > System.currentTimeMillis());
+		if ((o != null) && (o.until() > System.currentTimeMillis()))
+		{
+			return true;
+		}
+		final Fetch f = FETCHES.get(key(bot.getName()));
+		return (f != null) && (f.until() > System.currentTimeMillis()); // ADR-0056: on the way to a sword on the ground.
 	}
 
 	// ---------------------------------------------------------------- the holder
@@ -409,6 +456,154 @@ final class AiCursed
 		return false;
 	}
 
+	/**
+	 * ADR-0056 (owner report 12.12: "a dropped Zariche lay on the ground and nobody came - somebody of 20+ must fly there and pick it
+	 * up, Akamanah too"; quiz 12.12: the three nearest): the {@value #FETCHERS} nearest free bots that may pick the sword up
+	 * ({@link #mayPickup}) are sent to it from anywhere - on foot within 6 000, else by the gatekeepers (AiJourney, as a hunter goes to
+	 * the holder). The first one there picks it up; the others' trips end with the sword off the ground.
+	 * @return the indexes of {@code distances} (a negative one - the bot does not fit) of the bots to send, the nearest first
+	 */
+	static List<Integer> pickFetchers(double[] distances, int alreadySent)
+	{
+		final List<Integer> idx = new ArrayList<>();
+		for (int i = 0; i < distances.length; i++)
+		{
+			if (distances[i] >= 0)
+			{
+				idx.add(i);
+			}
+		}
+		idx.sort(Comparator.comparingDouble(i -> distances[i]));
+		final int want = Math.max(0, FETCHERS - alreadySent);
+		return idx.size() > want ? new ArrayList<>(idx.subList(0, want)) : idx;
+	}
+
+	/** dispatch: fetchers for every cursed weapon that lies on the ground. */
+	private static void sendFetchers(long now)
+	{
+		FETCHES.values().removeIf(f -> f.until() < now);
+		for (CursedWeapon cw : CursedWeaponsManager.getInstance().getCursedWeapons())
+		{
+			final Location at = cw.isDropped() && !cw.isActivated() ? cw.getWorldPosition() : null;
+			if (at == null)
+			{
+				FETCHES.values().removeIf(f -> f.weaponId() == cw.getItemId());
+				continue;
+			}
+			int sent = 0;
+			for (Fetch f : FETCHES.values())
+			{
+				if (f.weaponId() == cw.getItemId())
+				{
+					sent++;
+				}
+			}
+			if (sent >= FETCHERS)
+			{
+				continue;
+			}
+			final List<AiBot> bots = new ArrayList<>(AiBotManager.getInstance().getBots());
+			final double[] distances = new double[bots.size()];
+			for (int i = 0; i < distances.length; i++)
+			{
+				final AiBot b = bots.get(i);
+				final Player p = b.getPlayer();
+				final boolean fits = (p != null) && b.isSpawned() && !p.isDead() && mayPickup(p.getLevel()) && free(b, p) && (p.getKarma() == 0) && !ORDERS.containsKey(key(b.getName())) && !FETCHES.containsKey(key(b.getName()));
+				distances[i] = fits ? Math.hypot(at.getX() - p.getX(), at.getY() - p.getY()) : -1;
+			}
+			final List<String> names = new ArrayList<>();
+			for (int i : pickFetchers(distances, sent))
+			{
+				final AiBot b = bots.get(i);
+				FETCHES.put(key(b.getName()), new Fetch(cw.getItemId(), now + FETCH_MS));
+				names.add(b.getName());
+				b.event("cursed", cw.getName() + " лежит на земле (" + AiRoutes.areaName(at.getX(), at.getY()) + ") - спешу поднять его первым");
+				dbg(b, "CURSED FETCH: " + cw.getName() + " lies at " + at.getX() + "," + at.getY() + "," + at.getZ() + " (" + (int) distances[i] + " away) - goes to pick it up");
+			}
+			if (!names.isEmpty())
+			{
+				LOGGER.info("AiCursed: " + cw.getName() + " lies on the ground at " + at.getX() + "," + at.getY() + "," + at.getZ() + " (" + AiRoutes.areaName(at.getX(), at.getY()) + ") - " + names + " go to pick it up.");
+			}
+		}
+	}
+
+	/** A fetcher: travels to the sword on the ground and picks it up; the sword is taken / gone / the time is out - back to its business. */
+	private static boolean fetchTick(AiBot bot, Player me, long now)
+	{
+		final String key = key(bot.getName());
+		final Fetch f = FETCHES.get(key);
+		if (f == null)
+		{
+			return false;
+		}
+		final CursedWeapon cw = CursedWeaponsManager.getInstance().getCursedWeapon(f.weaponId());
+		final Location at = (cw != null) && cw.isDropped() && !cw.isActivated() ? cw.getWorldPosition() : null;
+		if ((at == null) || (now > f.until()) || !mayPickup(me.getLevel()))
+		{
+			FETCHES.remove(key);
+			dbg(bot, "CURSED FETCH over: " + (at == null ? "the sword is off the ground" : "the time is out"));
+			bot.getMove().reset();
+			return false;
+		}
+		if (!free(bot, me))
+		{
+			return false;
+		}
+		bot.setHunting(false);
+		final double d = Math.hypot(at.getX() - me.getX(), at.getY() - me.getY());
+		if (d <= PICKUP_RANGE)
+		{
+			final Item item = World.getVisibleObjectsInRange(me, Item.class, PICKUP_RANGE, i -> (i.getId() == cw.getItemId()) && i.isSpawned()).stream().findFirst().orElse(null);
+			if ((item != null) && (me.calculateDistance2D(item) <= 40))
+			{
+				me.doPickupItem(item);
+				if (me.isCursedWeaponEquipped())
+				{
+					FETCHES.remove(key);
+					bot.event("cursed", "поднял" + bot.getPersona().g("", "а") + " " + cw.getName() + " - теперь все вокруг враги");
+					LOGGER.info("AiCursed: " + bot.getName() + " (Lv " + me.getLevel() + ") came for " + cw.getName() + " and picked it up at " + AiBot.pos(me) + ".");
+				}
+				return true;
+			}
+		}
+		if (d <= 6000)
+		{
+			final AiMove.Result r = bot.go(at.getX(), at.getY(), at.getZ(), 30, "идёт поднять " + cw.getName());
+			if (r == AiMove.Result.BLOCKED)
+			{
+				if (d <= PICKUP_RANGE)
+				{
+					me.getAI().setIntentionMoveTo(new Location(at.getX(), at.getY(), at.getZ()));
+					return true;
+				}
+				FETCHES.remove(key);
+				dbg(bot, "CURSED FETCH over: no way to the sword at " + at.getX() + "," + at.getY() + "," + at.getZ());
+				return false;
+			}
+			return true;
+		}
+		final AiRoutes.Field field = AiRoutes.field(me.getX(), me.getY(), me.getZ(), me.getLevel());
+		final AiJourney.Plan plan = AiJourney.toPoint(AiJourney.reach(field, AiJourney.budget(me.getAdena()), bot.escapeArrival()), at.getX(), at.getY(), at.getZ());
+		if (!plan.exists() || plan.walkOnly())
+		{
+			final AiMove.Result r = bot.go(at.getX(), at.getY(), at.getZ(), 30, "идёт поднять " + cw.getName());
+			if ((r == AiMove.Result.BLOCKED) && !plan.exists())
+			{
+				FETCHES.remove(key);
+				dbg(bot, "CURSED FETCH over: no way to the sword at " + at.getX() + "," + at.getY() + "," + at.getZ());
+				return false;
+			}
+			return true;
+		}
+		if (AiJourney.advance(bot, me, plan, "к проклятому мечу " + cw.getName()) == AiJourney.Step.FAILED)
+		{
+			FETCHES.remove(key);
+			dbg(bot, "CURSED FETCH over: the way to the sword failed: " + AiJourney.lastFailure(bot));
+			return false;
+		}
+		return true;
+	}
+
 	/** Not busy with something that may not be dropped (siege, raid, festival, a meeting, reading SoE). */
 	private static boolean free(AiBot bot, Player me)
 	{
@@ -488,6 +683,7 @@ final class AiCursed
 		auraSync(); // Core 12.12: life.ini CursedAura changed on the settings page - told within DISPATCH_MS.
 		ORDERS.values().removeIf(o -> o.until() < now);
 		WALKS.keySet().removeIf(k -> !ORDERS.containsKey(k));
+		sendFetchers(now); // ADR-0056: a sword on the ground - the three nearest go for it.
 		for (CursedWeapon cw : CursedWeaponsManager.getInstance().getCursedWeapons())
 		{
 			final Player holder = cw.isActivated() ? cw.getPlayer() : null;
