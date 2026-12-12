@@ -464,6 +464,10 @@ final class AiAct
 			final Item worn = findBagItem(me, what, i -> i.isEquipable() && i.isEquipped());
 			return worn != null ? worn.getName() + " уже на мне" : "не надел «" + what + "»: в сумке нет такой вещи, которую можно надеть";
 		}
+		if (!AiSocial.mayChange(me, item))
+		{
+			return "не надел " + item.getName() + ": в руках проклятое оружие, его не сменить"; // ADR-0055: the core's UseItem rule.
+		}
 		me.useEquippableItem(item, true);
 		bot.manualGear();
 		return item.isEquipped() ? "надел " + item.getName() : "не смог надеть " + item.getName() + " (игра не дала: класс, грейд или вес)";
@@ -480,6 +484,10 @@ final class AiAct
 		if (item == null)
 		{
 			return "не снял «" + what + "»: на мне такого нет";
+		}
+		if (!AiSocial.mayChange(me, item))
+		{
+			return "не снял " + item.getName() + ": в руках проклятое оружие, его не снять"; // ADR-0055: the core's UseItem rule.
 		}
 		me.useEquippableItem(item, true);
 		bot.manualGear();

@@ -96,7 +96,8 @@ final class AiEnchant
 		for (int slot = 0; slot < Inventory.PAPERDOLL_TOTALSLOTS; slot++)
 		{
 			final Item it = p.getInventory().getPaperdollItem(slot);
-			if ((it == null) || (it.getEnchantLevel() >= MAX_ENCHANT) || it.isShadowItem() || it.isHeroItem() || it.isTimeLimitedItem() || !t.isValid(it))
+			// ADR-0055: the hands of a cursed weapon holder are locked - a failed scroll takes the piece off and puts it on again.
+			if ((it == null) || (it.getEnchantLevel() >= MAX_ENCHANT) || it.isShadowItem() || it.isHeroItem() || it.isTimeLimitedItem() || !t.isValid(it) || !AiSocial.mayChange(p, it))
 			{
 				continue;
 			}
@@ -255,7 +256,7 @@ final class AiEnchant
 	static boolean wantsStone(Player p)
 	{
 		final Item w = p.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
-		return augmentable(w) && (!w.isAugmented() || (usefulSkill(w.getAugmentation(), mage(p), lsOf(p)) == null));
+		return !AiSocial.handsLocked(p) && augmentable(w) && (!w.isAugmented() || (usefulSkill(w.getAugmentation(), mage(p), lsOf(p)) == null)); // ADR-0055
 	}
 
 	private static boolean mage(Player p)
@@ -368,7 +369,7 @@ final class AiEnchant
 		for (int roll = 0; roll < ROLLS_PER_VISIT; roll++)
 		{
 			final Item w = p.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
-			if (!augmentable(w))
+			if (AiSocial.handsLocked(p) || !augmentable(w)) // ADR-0055: a cursed weapon stays in the hand, the smith does not touch it.
 			{
 				out.add("no weapon to augment");
 				break;

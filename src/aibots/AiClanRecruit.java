@@ -48,7 +48,11 @@ final class AiClanRecruit
 	private static final long PRESS_GAP_MS = 40 * 60_000L;
 	private static final long TRIAL_MS = 10 * 60_000L;
 	private static final Random RND = new Random();
-	private static final Pattern AGREE = Pattern.compile("(?iuU)\\b(согласен|согласна|soglasen|soglasna|давай|davai|davaj|ок|ok|ладно|ladno|вступлю|vstuplu|da|да|yes|beru|беру)\\b"); // 10.12: UNICODE_CHARACTER_CLASS - since JDK 19 a bare \b is ASCII-only and missed the Cyrillic words.
+	private static final Pattern AGREE = Pattern.compile("(?iuU)\\b(согласен|согласна|soglasen|soglasna|давай|davai|davaj|ок|ok|ладно|ladno|вступлю|vstuplu|вступаю|vstupayu|vstupaju|принимаю|prinimayu|хочу|ho4u|hochu|го|go|da|да|yes|beru|беру)\\b|^\\s*\\+\\s*$"); // 10.12: UNICODE_CHARACTER_CLASS - since JDK 19 a bare \b is ASCII-only and missed the Cyrillic words.
+	/** ADR-0055: said aloud, only the words that cannot be about anything else ("да", "ок", "го" are said for a hundred reasons). */
+	private static final Pattern AGREE_ALOUD = Pattern.compile("(?iuU)\\b(согласен|согласна|soglasen|soglasna|вступлю|vstuplu|вступаю|vstupayu|vstupaju)\\b");
+	/** ADR-0055: game units - a consent said aloud counts with the recruiter this near (the hearing of the general chat). */
+	static final int ALOUD_RANGE = 1250;
 
 	/** A recruiter's offer to a live player, waiting for his "согласен". */
 	record Offer(int clanId, String recruiter, String bribe, int amount, int itemObjectId, long until)
@@ -289,22 +293,74 @@ final class AiClanRecruit
 		}
 	}
 
-	/** A live player's private message to a bot: "согласен" to an offer of its clan. @return {@code true} if handled */
-	static boolean onWhisper(AiBot bot, Player sender, String text)
+	/**
+	 * ADR-0055 (pure, harness): is the line a consent to a clan's offer. In a whisper to a bot of that clan - any word of consent
+	 * ("да", "ок", "го", "+"); said aloud - only the words that mean nothing else ("согласен", "вступаю").
+	 */
+	static boolean consent(String text, boolean whisperToClan)
+	{
+		// The word joins the player at once now - so a refusal that holds a word of consent ("не хочу", "да нет", "давай потом") and a
+		// question ("да, а что дадите?") are not a consent: the model answers them as any other line.
+		return (text != null) && (text.indexOf('?') < 0) && !NOT_NOW.matcher(text).find() && (whisperToClan ? AGREE : AGREE_ALOUD).matcher(text).find();
+	}
+
+	private static final Pattern NOT_NOW = Pattern.compile("(?iuU)\\b(не|нет|неа|ни|никогда|потом|позже|подумаю|отказ\\w*|ne|net|nea|no|not|nope|later|potom|pozhe)\\b");
+
+	/**
+	 * ADR-0055 (pure, harness): does a line of the player reach the offer - a whisper to a bot of the offering clan (the recruiter or
+	 * any other member), or a line said aloud with the recruiter within {@value #ALOUD_RANGE}.
+	 * @param whisperClanId the clan of the bot whispered to, or -1 for a line said aloud
+	 * @param recruiterDistance how far the recruiter is from the player, or a negative number if he is not in the world
+	 */
+	static boolean reaches(int offerClanId, int whisperClanId, double recruiterDistance)
+	{
+		return whisperClanId >= 0 ? (whisperClanId == offerClanId) : ((recruiterDistance >= 0) && (recruiterDistance <= ALOUD_RANGE));
+	}
+
+	/**
+	 * A live player's line that may be his "согласен" to a recruiter's offer. ADR-0055 (owner report and quiz 12.12: "the invitation is
+	 * not sent, or the confirmation does not work, or it says the offer expired at once; from another location it never works"): his
+	 * word is the consent - he is in the clan at once by the code ({@link AiClanCore#invite} with the agreed target), without the
+	 * client's invitation window: the core keeps a join request for 15 s only and drops the answer after that without a word, and the
+	 * window needs the inviter in the player's sight. The offer lives 2 hours.
+	 * @param heardBy the bot whispered to, or {@code null} for a line said aloud
+	 * @return {@code true} if handled
+	 */
+	static boolean onWord(AiBot heardBy, Player sender, String text)
 	{
 		final Offer o = OFFERS.get(key(sender.getName()));
-		if ((o == null) || !o.recruiter().equalsIgnoreCase(bot.getName()) || (System.currentTimeMillis() > o.until()) || !AGREE.matcher(text).find())
+		if ((o == null) || (System.currentTimeMillis() > o.until()))
 		{
 			return false;
 		}
-		final Player me = bot.getPlayer();
+		final AiBot recruiter = AiClan.bot(o.recruiter());
+		final Player rp = recruiter == null ? null : recruiter.getPlayer();
+		final Player hp = heardBy == null ? null : heardBy.getPlayer();
+		if ((heardBy != null) && (hp == null))
+		{
+			return false;
+		}
+		if (!reaches(o.clanId(), hp == null ? -1 : hp.getClanId(), rp == null ? -1 : rp.calculateDistance3D(sender)) || !consent(text, hp != null))
+		{
+			return false;
+		}
+		final Player me = hp != null ? hp : rp;
+		final Clan clan = AiClanCore.clan(o.clanId());
+		if ((clan == null) || (me.getClan() != clan))
+		{
+			return false; // The clan is gone, or the bot left it meanwhile - the model answers.
+		}
 		if (sender.getClan() != null)
 		{
-			AiSocial.whisper(me, sender, "Сначала выйди из своего клана, потом пиши.");
+			AiSocial.whisper(me, sender, sender.getClan() == clan ? "Ты уже с нами." : "Сначала выйди из своего клана, потом пиши.");
 			return true;
 		}
 		final String why = AiClanCore.invite(me, sender, true);
-		AiSocial.whisper(me, sender, why == null ? "Лови приглашение." : "Не выходит: " + why);
+		AiSocial.whisper(me, sender, why == null ? "Добро пожаловать в " + clan.getName() + "." : "Не выходит: " + why);
+		if (AiDebugLog.on(me.getName()))
+		{
+			AiDebugLog.log(me.getName(), "CLAN", "CONSENT of " + sender.getName() + " (" + (hp != null ? "whisper" : "aloud") + ") to the offer of " + o.recruiter() + ": " + (why == null ? "JOINED " + clan.getName() : "refused - " + why));
+		}
 		return true;
 	}
 

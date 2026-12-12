@@ -1505,11 +1505,31 @@ final class AiHunt
 		_reflex.stop();
 	}
 
+	/**
+	 * ADR-0055 (owner quiz 12.12): the autoplay is never started while the bot reads a Scroll of Escape / casts /unstuck - whoever asks
+	 * (a mode applied again, a goal, a late task). Stopping it is always allowed; the clearing of monsters before a reading
+	 * (AiBot#isEscaping without the reading) fights on.
+	 */
+	static boolean mayStart(boolean hunting, boolean readingEscape)
+	{
+		return !(hunting && readingEscape);
+	}
+
 	void setHunting(boolean hunting)
 	{
 		final Player player = _bot.getPlayer();
 		if (player == null)
 		{
+			return;
+		}
+		if (!mayStart(hunting, _bot.isReadingEscape()))
+		{
+			// ADR-0055 (log 12.12, Torina: /unstuck started 13:06:42.8, the mode applied again 0.6 s later - AiCombat.endFight re-applies it
+			// 1.5 s after a fight - and the autoplay ran the bot to the monsters while it "read"; the reading broke, the trip gave up).
+			if (dbg())
+			{
+				dbg("HUNT", "autoplay NOT started: the bot reads " + _bot.escapeText());
+			}
 			return;
 		}
 		if (hunting && !player.isAutoPlaying())
@@ -1597,7 +1617,7 @@ final class AiHunt
 	 */
 	AiMana.Step manaStep(Player player)
 	{
-		final boolean mystic = AiGroup.isMystic(player);
+		final boolean mystic = AiMana.mysticOnMana(player); // ADR-0055: not while it holds a cursed weapon - it fights by hand, the mana means nothing.
 		final double mp = AiMana.share(player.getCurrentMp(), player.getMaxMp());
 		final int cost = AiMana.cheapestCast(player);
 		final boolean armed = cost >= 0;
@@ -2361,7 +2381,7 @@ final class AiHunt
 			}
 			return false;
 		}
-		if ((d > 8000) && _bot.hasEscapeScroll())
+		if ((d > 8000) && _bot.hasEscapeScroll() && _bot.escapeLandsInTown()) // ADR-0055: not where the scroll returns to this same ground.
 		{
 			_bot.useEscapeScroll("second try at the quest place from town");
 			return true;
@@ -2789,7 +2809,10 @@ final class AiHunt
 			_bot.event("teleport", "так и не " + _bot.getPersona().g("дошёл", "дошла") + " до города - /unstuck");
 			return;
 		}
-		if ((d > 2500) && !_townReplanEscaped)
+		// ADR-0055 (owner report 12.12: new bots cast /unstuck inside the gremlin ground again and again; quiz 12.12: "by where it lands,
+		// every location"): the escape is read only where it lands in a town (AiBot.escapeLandsInTown) - on a starter ground it returns to
+		// this same ground, "moved 2 500" never came true and the cast was repeated for the whole re-plan. There the bot walks out first.
+		if ((d > 2500) && !_townReplanEscaped && _bot.escapeLandsInTown())
 		{
 			// Core 06.11b (user): to town by SoE (10 s), without one by /unstuck (20 s) - not on foot.
 			// Core 07.12b: once per re-plan (a broken cast counts once the bot has moved 2 500) - after it the bot walks.
@@ -3195,8 +3218,9 @@ final class AiHunt
 
 	private boolean rest(Player player, boolean road)
 	{
-		final boolean caster = AiSocial.profile(player).mage(); // The road rest (unchanged).
-		final boolean mystic = AiGroup.isMystic(player); // Core 07.12b: the field rest for MP (AiMana).
+		// ADR-0055 (owner report 12.12): the holder of a cursed weapon fights by hand - it rests for its HP only, never for the mana.
+		final boolean caster = !player.isCursedWeaponEquipped() && AiSocial.profile(player).mage(); // The road rest (unchanged).
+		final boolean mystic = AiMana.mysticOnMana(player); // Core 07.12b: the field rest for MP (AiMana).
 		final boolean lesson = "1".equals(_bot.getPersona().career("lever.rest", ""));
 		final double until = lesson ? LESSON_REST_UNTIL : ROAD_REST_UNTIL;
 		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
