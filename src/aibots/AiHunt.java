@@ -385,7 +385,7 @@ final class AiHunt
 	boolean atQuestPlace(Player player)
 	{
 		final AiData.Zone zone = _questZone;
-		return (zone != null) && zone.near(player.getX(), player.getY(), AiRoutes.IN_SPOT);
+		return (zone != null) && zone.near(player.getX(), player.getY(), player.getZ(), AiRoutes.IN_SPOT);
 	}
 
 	boolean isInZone()
@@ -1067,6 +1067,53 @@ final class AiHunt
 	 * nearest monster ({@link #assistPick}).
 	 * @return the target the autoplay takes
 	 */
+	/** ADR-0056 (owner quiz 12.12): a mystic waits this long for its pet to take a new monster before the first spell, ms. */
+	static final long PET_FIRST_MS = 4000;
+	private int _petFirstId;
+	private long _petFirstSince;
+
+	/** ADR-0056: the owner still waits - the monster has not turned to anybody / lost HP and the wait is not over. */
+	static boolean petFirstWait(long heldMs, boolean engaged)
+	{
+		return !engaged && (heldMs < PET_FIRST_MS);
+	}
+
+	/**
+	 * ADR-0056 (owner quiz 12.12 "the pet first"; run 12.12, Yaznyr: the first spell took every monster on the wizard, the servitor came
+	 * after): a mystic with a live fighting pet sends the pet at the new monster and takes it as its own target only when the monster
+	 * fights already or {@value #PET_FIRST_MS} ms passed. No pet / a dead one - the core's choice at once.
+	 */
+	private Creature petFirst(Player me, Creature picked)
+	{
+		if (!(picked instanceof Monster) || (AiTactics.shieldPet(me) == null))
+		{
+			return picked;
+		}
+		Monster mob = (Monster) picked;
+		// The monster the pet was sent at stays the one (the core offers the nearest every 700 ms).
+		if ((_petFirstId != 0) && (_petFirstId != mob.getObjectId()) && (me.getSummon().getTarget() instanceof Monster sent) && (sent.getObjectId() == _petFirstId) && !sent.isAlikeDead())
+		{
+			mob = sent;
+		}
+		final long now = System.currentTimeMillis();
+		if (_petFirstId != mob.getObjectId())
+		{
+			_petFirstId = mob.getObjectId();
+			_petFirstSince = now;
+			if (dbg())
+			{
+				dbg("COMBAT", "PET FIRST: sends the pet at " + AiBot.describeObject(me, mob) + ", the first spell after it turns to the pet or " + (PET_FIRST_MS / 1000) + " s");
+			}
+		}
+		final boolean engaged = (AiBot.victimOf(mob) != null) || (mob.getCurrentHp() < mob.getMaxHp());
+		if (!petFirstWait(now - _petFirstSince, engaged))
+		{
+			return mob;
+		}
+		AiTactics.petAttack(_bot, me, mob);
+		return null;
+	}
+
 	Creature autoPlayTarget(Player me, Creature core)
 	{
 		if ((me == null) || me.isDead() || me.isCursedWeaponEquipped())
@@ -1085,7 +1132,7 @@ final class AiHunt
 		final List<Monster> press = pressing(me);
 		if (press.isEmpty())
 		{
-			return picked;
+			return petFirst(me, picked);
 		}
 		final Monster best = pressTarget(me, press, me.getTarget());
 		if ((best == null) || (best == picked))
@@ -1740,7 +1787,7 @@ final class AiHunt
 			{
 				return; // Core 01.12b: to the next spot of the dungeon by the geodata, not by the roads (travel).
 			}
-			if ((zone != null) && !zone.near(player.getX(), player.getY(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
+			if ((zone != null) && !zone.near(player.getX(), player.getY(), player.getZ(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
 			{
 				travel(player, zone);
 				return;
@@ -1891,7 +1938,7 @@ final class AiHunt
 	 */
 	private boolean dungeonWalk(Player player, AiData.Zone zone)
 	{
-		if (!_dungeonWalk && zone.near(player.getX(), player.getY(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
+		if (!_dungeonWalk && zone.near(player.getX(), player.getY(), player.getZ(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
 		{
 			return false; // At a spot: the hunt.
 		}
@@ -3390,16 +3437,17 @@ final class AiHunt
 	{
 		// Core 03.12 (user quiz 03.12): fewer than AiBag.RESERVE free slots - no pick-up (the autoplay's neither); the trip unloads the bag.
 		final boolean low = AiBag.lowRoom(player);
-		if (player.getAutoPlaySettings().doPickup() == low)
+		final boolean off = low || AiCursed.swordNear(player); // ADR-0056: a cursed sword near a bot below the level - the autoplay picks nothing up.
+		if (player.getAutoPlaySettings().doPickup() == off)
 		{
-			player.getAutoPlaySettings().setPickup(!low);
+			player.getAutoPlaySettings().setPickup(!off);
 		}
 		if (low || _bot.isUnderAttack() || !player.isInventoryUnder90(false) || player.isSitting())
 		{
 			return false;
 		}
 		// Core 03.12 (bug report 29.11 item 3): free items by owner and drop protection (AiPkDrop.free) - a player's death drop too.
-		final Item item = World.getFirstVisibleObjectInRange(player, Item.class, LOOT_RANGE, i -> i.isSpawned() && AiPkDrop.free(i, player) && GeoEngine.getInstance().canMoveToTarget(player.getX(), player.getY(), player.getZ(), i.getX(), i.getY(), i.getZ(), player.getInstanceId()));
+		final Item item = World.getFirstVisibleObjectInRange(player, Item.class, LOOT_RANGE, i -> i.isSpawned() && AiPkDrop.free(i, player) && AiCursed.mayLoot(player, i) && GeoEngine.getInstance().canMoveToTarget(player.getX(), player.getY(), player.getZ(), i.getX(), i.getY(), i.getZ(), player.getInstanceId()));
 		if (item == null)
 		{
 			return false;

@@ -879,6 +879,14 @@ public class AiBot
 				_wdSince = 0;
 				return;
 			}
+			if ((p != null) && !p.isDead() && p.isInDuel() && _pvp.tick(p))
+			{
+				// ADR-0056 (a player's report 12.12: "the bot offered a duel and did not fight in it" while its party gathered for a raid):
+				// a duel that has started comes before the clan duties, the festival, the meetings - they returned from the tick first and
+				// the duel step below was never reached.
+				_wdSince = 0;
+				return;
+			}
 			if ((p != null) && AiCursed.tick(this, p))
 			{
 				_wdSince = 0; // Core 04.12 (user quiz 04.12): the holder of a cursed weapon hunts players, the hunters go for him, the sword is picked up.
@@ -1173,6 +1181,12 @@ public class AiBot
 		if (dbg())
 		{
 			dbg("WATER", "in water for " + (inWater / 1000) + " s at " + pos(p) + ", HP " + (int) p.getCurrentHp() + "/" + p.getMaxHp() + " - escapes before drowning");
+		}
+		// ADR-0056 (run 12.12: 53 escapes from water, 41 of them in the lake on the road to Thalia - the same bots walked the same road
+		// into it again and again, quest 408 passed by nobody): the place is remembered as a trap, the roads over it are avoided.
+		if (AiLearned.addTrap(p.getX(), p.getY(), p.getZ(), _name) && dbg())
+		{
+			dbg("WATER", "TRAP saved at " + pos(p) + " - the roads through this water are avoided by every bot");
 		}
 		_move.reset();
 		_hunt.replan("drowning in water");
@@ -2727,6 +2741,7 @@ public class AiBot
 	void onKill(Attackable mob)
 	{
 		_hunt.onKill(mob);
+		_quest.onKill(mob.getId()); // ADR-0056: kills by monster kind - the quest engine's probe and the source of quest items.
 		_group.onKill(mob);
 		AiManor.onKill(this, _player, mob); // Core 19.11b: the Harvester on a monster it sowed; the seeds it buys are for these monsters.
 	}
