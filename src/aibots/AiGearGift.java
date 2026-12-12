@@ -137,6 +137,10 @@ final class AiGearGift
 			GIVEN.add(k);
 			return null; // Below 61 now - no gift (the user's "61+ now").
 		}
+		if (AiSocial.handsLocked(me))
+		{
+			return null; // ADR-0055: the gift changes the weapon - it waits on the list while the bot holds a cursed weapon.
+		}
 		final String done = dress(me);
 		if (done == null)
 		{

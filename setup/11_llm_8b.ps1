@@ -3,7 +3,8 @@
 #  2. measures speed with llama-bench for several numbers of layers on the GPU (-ngl), the rest runs on the CPU;
 #     the fastest setting that fits is reduced by 4 layers (room for the game client's video memory) and saved to llm\ngl_8b.txt;
 #  3. sets MaxLookups = 1 in server\game\data\aibots\agent.ini (each tool call is one more slow generation).
-# llm\start_llm.bat then starts the 8B model automatically (the 4B model stays as a fallback: llm\start_llm_4b.bat).
+# ADR-0054 (12.12): llm\start_llm.bat starts the 8B only when llm\use_8b.txt exists - the stories run on the 4B by default. This step
+# downloads and measures the model; it does not create that file.
 $ErrorActionPreference = 'Continue'
 $Root    = Split-Path -Parent $PSScriptRoot
 $Llm     = Join-Path $Root 'llm'
@@ -77,7 +78,7 @@ try {
   } else {
     Log "  $ini not created yet (first server start creates it) - set MaxLookups = 1 there later"
   }
-  Log "`nSETUP 11 FINISHED - start llm\start_llm.bat (it picks the 8B model), then the server."
+  Log "`nSETUP 11 FINISHED - the 8B is off by default: create llm\use_8b.txt to let llm\start_llm.bat start it, then the server."
 } catch {
   Log "`nSETUP 11 FAILED: $($_.Exception.Message)"
   exit 1

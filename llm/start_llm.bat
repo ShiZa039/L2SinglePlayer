@@ -1,11 +1,13 @@
 @echo off
 setlocal
 title L2 LLM launcher
-rem Starts the two local models, EACH IN ITS OWN VISIBLE WINDOW, then checks that both answer:
-rem  1. "L2 LLM chat 4B (GPU :8080)"        - llm\run_4b.bat: players' lines and bots talking (every request shows up there);
-rem  2. "L2 LLM background 8B (CPU :8081)"  - llm\run_8b.bat: biographies, memories, chronicle, legends, death analysis (slow).
+rem Starts the local models, EACH IN ITS OWN VISIBLE WINDOW, then checks that they answer:
+rem  1. "L2 LLM chat 4B (GPU :8080)"        - llm\run_4b.bat: players' lines, bots talking, decisions and, when it is free,
+rem     the stories too - biographies, memories, chronicle, legends, death analysis (a player's line interrupts them);
+rem  2. "L2 LLM background 8B (CPU :8081)"  - llm\run_8b.bat: the stories on the CPU. OFF by default since 12.12 (ADR-0054: it took
+rem     a quarter of the whole CPU and wrote 21 stories an hour; the 4B writes one in seconds). To turn it on create the file
+rem     llm\use_8b.txt (any content) next to this script; the model file comes from setup\11_llm_8b.bat.
 rem A model that already runs (its port is busy) is not started twice. Logs: llm\logs\llm_4b.log, llm\logs\llm_8b.log.
-rem Without models\Qwen3-8B-Q4_K_M.gguf only the chat model starts and the background jobs share it.
 rem GPU layers of the 4B: llm\ngl_4b.txt (default 99); CPU threads: llm\threads_4b.txt (default 2), llm\threads_8b.txt (default 3).
 cd /d "%~dp0"
 if not exist "%~dp0logs" mkdir "%~dp0logs"
@@ -20,10 +22,10 @@ if "%START4%"=="1" (
 )
 
 set HAS8=0
-if exist "%~dp0models\Qwen3-8B-Q4_K_M.gguf" set HAS8=1
+if exist "%~dp0use_8b.txt" if exist "%~dp0models\Qwen3-8B-Q4_K_M.gguf" set HAS8=1
 set START8=%HAS8%
 netstat -ano | findstr /c:":8081 " | findstr /c:"LISTENING" >nul && set START8=0
-if "%HAS8%"=="0" echo No models\Qwen3-8B-Q4_K_M.gguf - the background jobs share the chat model (download: setup\11_llm_8b.bat).
+if "%HAS8%"=="0" echo The background model 8B is off - the chat model writes the stories too. To turn it on: llm\use_8b.txt and the model file of setup\11_llm_8b.bat.
 if "%START8%"=="1" (
   echo Starting the background model 8B in its own window...
   start "L2 LLM background 8B (CPU :8081)" "%~dp0run_8b.bat"
@@ -57,7 +59,7 @@ if "%C4%"=="200" (echo   chat 4B        :8080  OK) else (echo   chat 4B        :
 if "%HAS8%"=="1" (
   if "%C8%"=="200" (echo   background 8B  :8081  OK) else (echo   background 8B  :8081  NOT READY [%C8%] - see its window and llm\logs\llm_8b.log)
 ) else (
-  echo   background 8B  :8081  not installed - background shares the chat model
+  echo   background 8B  :8081  off - the chat model writes the stories too
 )
 echo.
 echo This window can be closed; the model windows must stay open while you play.

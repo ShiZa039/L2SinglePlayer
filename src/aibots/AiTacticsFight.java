@@ -738,6 +738,10 @@ final class AiTacticsFight
 		{
 			return false;
 		}
+		if (AiSocial.handsLocked(me))
+		{
+			return false; // ADR-0055: the holder of a cursed weapon hits by hand - no step back from a monster, no skills (the core refuses them).
+		}
 		final State st = state(bot);
 		final long now = System.currentTimeMillis();
 		final Profile pr = profile(me);

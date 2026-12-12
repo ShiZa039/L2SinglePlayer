@@ -176,6 +176,10 @@ final class AiFeud
 		{
 			return;
 		}
+		if (!AiRival.dividesPlace(me.getLevel(), killer.getLevel()))
+		{
+			return; // ADR-0055 (owner quiz 12.12): below level 12 nobody fights over a hunting place - no feud of rounds either.
+		}
 		if ((me.isInParty() && ((me.getParty().getLeader() == null) || (AiBotManager.getInstance().getBot(me.getParty().getLeader().getName()) == null))) || AiConflict.yields(victim, killer))
 		{
 			return;

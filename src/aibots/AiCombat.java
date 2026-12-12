@@ -795,6 +795,12 @@ final class AiCombat
 		engage(enemy, reason, false);
 	}
 
+	/** ADR-0055, the rule (pure): a fight with a player (or its pet) cannot go on while the bot itself stands in a peace zone; a monster is still fought. */
+	static boolean peaceBars(boolean enemyPlayable, boolean mePeace)
+	{
+		return enemyPlayable && mePeace;
+	}
+
 	/** @param pk the PREDATOR's own PK decision ({@link #huntRedOrPk}) - the only fight that goes on against a white target (Core 03.12) */
 	private synchronized void engage(Creature enemy, String reason, boolean pk)
 	{
@@ -1001,7 +1007,9 @@ final class AiCombat
 					return;
 				}
 			}
-			if ((me.calculateDistance3D(enemy) > LOSE_RANGE) || !enemy.isVisibleFor(me) || enemy.isInsideZone(ZoneId.PEACE) || ((System.currentTimeMillis() - _fightStarted) > (_feud ? FEUD_FIGHT_MS : MAX_FIGHT_MS)))
+			// ADR-0055 (owner quiz 12.12: "they try to fight in a peace zone"): the bot itself inside a peace zone ends a fight with a
+			// player too (it was only the enemy's zone: the bot stood in town and "hit" someone outside - the core refuses every blow).
+			if ((me.calculateDistance3D(enemy) > LOSE_RANGE) || !enemy.isVisibleFor(me) || enemy.isInsideZone(ZoneId.PEACE) || peaceBars(enemy.isPlayable() && !_duel, me.isInsideZone(ZoneId.PEACE)) || ((System.currentTimeMillis() - _fightStarted) > (_feud ? FEUD_FIGHT_MS : MAX_FIGHT_MS)))
 			{
 				endFight("lost the enemy (distance " + (int) me.calculateDistance3D(enemy) + ", peace " + enemy.isInsideZone(ZoneId.PEACE) + ")", false);
 				return;
@@ -1070,6 +1078,13 @@ final class AiCombat
 				{
 					AiRaid.drinkMana(me);
 				}
+			}
+			// ADR-0055 (owner quiz 12.12: "hits with the sword"): the holder of a cursed weapon - any class - fights with it. The core
+			// refuses its skills (Player#useMagic: only Void Burst / Void Flow) and a caster "stays back while it has mana" below.
+			if (AiSocial.handsLocked(me))
+			{
+				enemy.onForcedAttack(me);
+				return;
 			}
 			// 1. Low HP (lost more than 35%): heal self, but not heal after heal - hit back in between (Core 06.11b, user). Core 19.11c: the
 			// class's fast heal (Greater Battle Heal...) - not the most MP-hungry one (Greater Group Heal, Vitalize - Oros / Lorek 19.11).

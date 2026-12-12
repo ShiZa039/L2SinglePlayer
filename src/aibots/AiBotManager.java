@@ -1297,9 +1297,9 @@ public class AiBotManager
 		{
 			case WHISPER:
 			{
-				if (isBot(target) && AiClanRecruit.onWhisper(_bots.get(target.getName().toLowerCase()), sender, text))
+				if (isBot(target) && AiClanRecruit.onWord(_bots.get(target.getName().toLowerCase()), sender, text))
 				{
-					break; // Core 18.11c: "согласен" to a recruiter's offer - the clan invitation.
+					break; // Core 18.11c: "согласен" to a recruiter's offer. ADR-0055: to any bot of that clan, and he is in at once.
 				}
 				if (isBot(target) && AiClanTrial.onWord(_bots.get(target.getName().toLowerCase()), sender, text, true))
 				{
@@ -1351,6 +1351,10 @@ public class AiBotManager
 				if (AiDebugLog.on())
 				{
 					AiDebugLog.log("-", "CHAT", "  heard by " + listeners.stream().map(AiBot::getName).toList() + (party ? " (party)" : " (within " + HEAR_RANGE + ")") + ", named " + named.stream().map(AiBot::getName).toList() + ", conversation participants " + listeners.stream().filter(b -> room.isParticipant(b.getName())).map(AiBot::getName).toList() + (named.isEmpty() && listeners.stream().noneMatch(b -> room.isParticipant(b.getName())) ? " -> NOBODY ANSWERS (no bot named, none in the conversation)" : ""));
+				}
+				if (!party && AiClanRecruit.onWord(null, sender, text))
+				{
+					break; // ADR-0055 (owner quiz 12.12): "согласен" said aloud next to the recruiter counts too.
 				}
 				if (!party && AiClanTrial.onNear(sender, text, named))
 				{

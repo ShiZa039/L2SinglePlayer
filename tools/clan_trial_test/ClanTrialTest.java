@@ -565,7 +565,7 @@ public class ClanTrialTest
 			check((at > guard) && (at < kill), "a consequence of a death by a player is behind the guard: " + call);
 		}
 		final int whisper = man.indexOf("AiClanTrial.onWord(");
-		final int recruit = man.indexOf("AiClanRecruit.onWhisper(");
+		final int recruit = man.indexOf("AiClanRecruit.onWord(_bots.get("); // ADR-0055: was onWhisper - the word to any bot of the offering clan.
 		check((recruit > 0) && (whisper > recruit), "whisper: the recruiter's \"вступлю\" / \"согласен\" first, the trial words after it");
 		check((whisper > 0) && (whisper < man.indexOf("AiRaid.onWhisper(")) && (count(man, "AiClanTrial.onWord(") == 1), "whisper: the trial words once, before the raid call and the model");
 		final int near = man.indexOf("AiClanTrial.onNear(sender, text, named)");

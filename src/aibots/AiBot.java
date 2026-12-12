@@ -148,6 +148,17 @@ public class AiBot
 	/** Core 07.11c: after a journey escape no other one for this long (the planner walks or takes a gatekeeper). */
 	static final long ESCAPE_COOLDOWN_MS = 10 * 60_000L;
 	private volatile long _journeyEscapeAt;
+	/**
+	 * ADR-0055 (owner report 12.12: "new bots cast /unstuck right inside the gremlin ground - it returns them to the same ground";
+	 * quiz 12.12: "judge SoE / unstuck by where it lands - for every location"): the core picks the landing by the RespawnZone the
+	 * player stands in (MapRegionData#getNearestTownRespawn: the zone wins over the map tile), and the starter grounds - Cedric's
+	 * Training Hall, Einhovant's School of Magic, Mothertree Glade, the temples of Shilen and Paagrio, the Quarry - restart in
+	 * themselves. Measured on the datapack and kb\travel.json (tools\hunt_fixes_test): a restart point of every town lies within 5 180
+	 * of the module's town point, of every other restart region - 7 596 or farther.
+	 */
+	static final int LANDING_TOWN = 6400;
+	/** ADR-0055: the last reading of SoE / /unstuck was broken by a fight (not finished) - AiTrip reads again. */
+	private volatile boolean _escapeBroken;
 	private final AiMemory _memory = new AiMemory(this);
 	// Debug log state (AiDebugLog): used only while the debug log is on.
 	private int _dbgTicks;
@@ -688,6 +699,10 @@ public class AiBot
 				return;
 			}
 			_goals.behaviorPump(); // Core 06.11b: a behaviour skill reacts every 0.6 s.
+			if (AiTacticsPos.huntSpread(this, p))
+			{
+				return; // ADR-0055 (owner quiz 12.12): a hunting bot outside a party steps out of a heap / runs to the monster by its own way.
+			}
 			_move.pump(p);
 		}
 		catch (Exception e)
@@ -2078,6 +2093,45 @@ public class AiBot
 		}
 	}
 
+	/** ADR-0055, the rule (pure): a landing point this far from the nearest town point of the module is a town. */
+	static boolean landsInTown(double landingToTown)
+	{
+		return landingToTown <= LANDING_TOWN;
+	}
+	
+	/**
+	 * ADR-0055: a Scroll of Escape / /unstuck read here and now would put the bot into a town ({@link #LANDING_TOWN}). {@code false} -
+	 * it lands on this same ground (a starter ground, the Colosseum, a festival oracle...): who wants a town walks towards it first and
+	 * reads where the escape works ({@code AiTrip.escapeStep}, {@code AiHunt.townReplan}, {@code AiErrand.toTown}). The landing is the
+	 * core's own choice (Creature#teleToLocation(TOWN) asks the same method). A red name is not judged: it is thrown outside any town.
+	 */
+	boolean escapeLandsInTown()
+	{
+		final Player p = _player;
+		if ((p == null) || (p.getKarma() > 0))
+		{
+			return true;
+		}
+		final Location loc = MapRegionData.getInstance().getTeleToLocation(p, TeleportWhereType.TOWN);
+		if (loc == null)
+		{
+			return true;
+		}
+		final int t = AiRoutes.nearestTownAnyDistance(loc.getX(), loc.getY());
+		if (t < 0)
+		{
+			return true;
+		}
+		final AiData.Town town = AiData.getTowns().get(t);
+		return landsInTown(Math.hypot(town.x() - loc.getX(), town.y() - loc.getY()));
+	}
+	
+	/** ADR-0055: the last reading was broken by a fight and nothing was read since ({@code AiTrip.escapeStep} reads again). */
+	boolean escapeBroken()
+	{
+		return _escapeBroken;
+	}
+	
 	/** @return {@code true} while the bot reads SoE / casts /unstuck, or clears the monsters off itself to read (Core 04.12) */
 	boolean isEscaping()
 	{
@@ -2169,6 +2223,7 @@ public class AiBot
 		p.getAI().setIntentionActive();
 		_escapeScroll = scroll;
 		_escapeWhy = why;
+		_escapeBroken = false;
 		_escapeFirm = why.startsWith("PANIC") || why.startsWith("drowning") || (p.getCurrentHp() < (p.getMaxHp() * ESCAPE_FIRM_HP));
 		_escapeUntil = System.currentTimeMillis() + ms;
 		p.broadcastPacket(new org.l2jmobius.gameserver.network.serverpackets.MagicSkillUse(p, p, scroll ? 2013 : 1050, 1, (int) ms, 0));
@@ -2203,6 +2258,7 @@ public class AiBot
 		final boolean reading = _escapeUntil > 0;
 		_escapeUntil = 0;
 		_clearing = false; // Core 04.12: a fight of its own (AiCombat) takes over the clearing too.
+		_escapeBroken = true; // ADR-0055: the town trip reads again (AiTrip.readAgain).
 		if ((p != null) && reading)
 		{
 			p.broadcastPacket(new org.l2jmobius.gameserver.network.serverpackets.MagicSkillCanceled(p.getObjectId()));

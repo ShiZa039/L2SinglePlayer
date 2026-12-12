@@ -116,6 +116,25 @@ final class AiMana
 		return !mystic || olympiad || lastResort;
 	}
 
+	/**
+	 * ADR-0055 (owner report 12.12: "the mages with a cursed weapon do not hit monsters by hand"): the holder of a cursed weapon hits
+	 * with it whatever its class - the core lets it cast nothing but the sword's own skills (Player#useMagic: Void Burst / Void Flow),
+	 * so a mystic without the hand stood with a target and did nothing.
+	 */
+	static boolean hand(boolean mystic, boolean olympiad, boolean lastResort, boolean cursed)
+	{
+		return cursed || hand(mystic, olympiad, lastResort);
+	}
+
+	/**
+	 * ADR-0055: the mana of a mystic means nothing while it holds a cursed weapon (it fights by hand) - not "out of mana", no rest
+	 * for the mana, no mana potion, no last resort.
+	 */
+	static boolean manaMatters(boolean mystic, boolean cursed)
+	{
+		return mystic && !cursed;
+	}
+
 	/** MP share of a creature (0 with no max). */
 	static double share(double current, double max)
 	{
@@ -319,7 +338,13 @@ final class AiMana
 	 */
 	boolean hand(Player p, boolean armed)
 	{
-		return hand(AiGroup.isMystic(p), p.isInOlympiadMode(), _lastResort || !armed);
+		return hand(AiGroup.isMystic(p), p.isInOlympiadMode(), _lastResort || !armed, p.isCursedWeaponEquipped());
+	}
+
+	/** ADR-0055: a mystic whose mana counts now ({@link #manaMatters}: not while it holds a cursed weapon). */
+	static boolean mysticOnMana(Player p)
+	{
+		return manaMatters(AiGroup.isMystic(p), p.isCursedWeaponEquipped());
 	}
 
 	/** The MP share a player stands up at: a bot - its rest's threshold, a live player {@value #NOT_A_BOT_STAND}. */
@@ -369,14 +394,14 @@ final class AiMana
 	static boolean lowOnMana(Player p)
 	{
 		final int cost = cheapestCast(p);
-		return out(AiGroup.isMystic(p), share(p.getCurrentMp(), p.getMaxMp()), cost >= 0, (cost >= 0) && (p.getCurrentMp() >= cost));
+		return out(mysticOnMana(p), share(p.getCurrentMp(), p.getMaxMp()), cost >= 0, (cost >= 0) && (p.getCurrentMp() >= cost));
 	}
 
 	/** Rested for the mana ({@link #rested}): not a mystic, or MP at its stand threshold and enough for one of its attack skills. */
 	static boolean manaRested(Player p)
 	{
 		final int cost = cheapestCast(p);
-		return rested(AiGroup.isMystic(p), share(p.getCurrentMp(), p.getMaxMp()), standAt(p), cost >= 0, (cost >= 0) && (p.getCurrentMp() >= cost));
+		return rested(mysticOnMana(p), share(p.getCurrentMp(), p.getMaxMp()), standAt(p), cost >= 0, (cost >= 0) && (p.getCurrentMp() >= cost));
 	}
 
 	/** The {@link Hit} of a monster pressing {@code me} or its party (AiHunt.pressing). */

@@ -360,6 +360,7 @@ public final class AiData
 				towns.add(new Town(getInt(t, "gk"), getInt(t, "x"), getInt(t, "y"), getInt(t, "z"), hops));
 			}
 			_towns = Collections.unmodifiableList(towns);
+			AiRoutes.townsChanged(); // ADR-0054: a cached walking field keeps its costs to the towns.
 		}
 		AiJourney.load(readKb("teleports.json")); // R5-W: every teleporter a player may use (after the towns: the fallback uses them).
 		loadRouteLinks(KB_DIR.resolve("route_links.json")); // 11.12 (owner quiz 11.12c): the NPC entrances over the built-in ones.

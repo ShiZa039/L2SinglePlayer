@@ -200,7 +200,8 @@ final class AiErrand
 		}
 		final AiData.Town t = AiData.getTowns().get(town);
 		final double d = Math.hypot(me.getX() - t.x(), me.getY() - t.y());
-		if (!_escapeTried && (d > SOE_DISTANCE))
+		// ADR-0055 (owner quiz 12.12): the escape only where it lands in a town - from a ground it returns to the bot walks out first.
+		if (!_escapeTried && (d > SOE_DISTANCE) && _bot.escapeLandsInTown())
 		{
 			_escapeTried = true;
 			if (_bot.useEscapeScroll("errand " + _kind))
