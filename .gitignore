@@ -43,6 +43,9 @@ __pycache__/
 # Ставка старого генератора шрифтов (шаг 26 её больше не строит)
 tools/client_ru_font/out/
 tools/reach_test/out/
+tools/coverage_test/out/
+tools/coverage_test/build/
+tools/quest_audit_test/out/
 # Классы, собранные прогонами харнессов (run.ps1 собирает заново)
 tools/*_test/build/
 tools/reach_test/build_check/

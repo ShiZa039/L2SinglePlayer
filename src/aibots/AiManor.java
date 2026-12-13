@@ -22,14 +22,11 @@ import java.util.logging.Logger;
 import org.l2jmobius.commons.threads.ThreadPool;
 import org.l2jmobius.gameserver.data.xml.ItemData;
 import org.l2jmobius.gameserver.data.xml.MapRegionData;
-import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Attackable;
-import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.clan.Clan;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
-import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.handler.IItemHandler;
 import org.l2jmobius.gameserver.handler.ItemHandler;
@@ -39,12 +36,14 @@ import org.l2jmobius.gameserver.mechanics.siege.Castle;
 import org.l2jmobius.gameserver.mechanics.siege.manor.CropProcure;
 import org.l2jmobius.gameserver.mechanics.siege.manor.Seed;
 import org.l2jmobius.gameserver.mechanics.siege.manor.SeedProduction;
-import org.l2jmobius.gameserver.entity.zone.ZoneId;
 
 /**
  * Castles every {@value #CASTLE_TICK_MS} ms ({@link #castleTick}); a bot's sowing in its reflexes ({@link #sowReflex}, the seed before
  * the first hit), the harvest at its kill ({@link #onKill}); the town job at the Manor Manager ({@link #pick}: crops sold, seeds and a
- * Harvester bought) through AiSigns' jobs.
+ * Harvester bought) through AiSigns' jobs. ADR-0058 (owner quiz 13.12, run 12.12: 221 Harvesters and ~20 000 seeds bought again - the bag
+ * stored them as unknown, the manager counted only the bag): the needed seeds ({@link #seedNeeded}), one Harvester and the crops stay in the
+ * bag ({@link #bagUse}); the bag and the warehouse are counted before buying, the own ones come out of the warehouse first (AiManorTown);
+ * the spare seeds go to the Market ({@link #marketSeeds}, {@link #seedAsk}), the Market's seeds are bought before the castle's.
  */
 final class AiManor
 {
@@ -52,21 +51,25 @@ final class AiManor
 
 	static final int HARVESTER = 5125;
 	private static final long CASTLE_TICK_MS = 5 * 60_000L;
-	/** Castle id -> its Manor Managers (kb npcs.json, "Manor Manager" by castle). */
-	private static final Map<Integer, Set<Integer>> MANAGERS = Map.of(1, Set.of(35103), 2, Set.of(35145), 3, Set.of(35187), 4, Set.of(35229, 35230, 35231), 5, Set.of(35277), 6, Set.of(35319), 7, Set.of(35366), 8, Set.of(35512), 9, Set.of(35558, 35644, 35645));
-	private static final int SEEDS_BUY = 20;
-	private static final int SEEDS_KEEP = 5;
-	private static final long JOB_GAP_MS = 30 * 60_000L;
-	/** Monsters the bot fought lately (npc ids) - the seeds it buys are for them. */
-	private static final Map<String, Set<Integer>> FOUGHT = new ConcurrentHashMap<>();
-	private static final Map<String, Long> NEXT_JOB = new ConcurrentHashMap<>();
+	/** Seeds of one kind bought at once (pieces). */
+	static final int SEEDS_BUY = 20;
+	/** Below this many seeds of a needed kind (pieces) the bot takes them out of the warehouse, then buys. */
+	static final int SEEDS_KEEP = 5;
+	/** ADR-0058 (owner quiz 13.12): the seeds of a needed kind the bot holds at most (bag + warehouse, pieces) - the rest is spare. */
+	static final int SEEDS_NORM = SEEDS_KEEP + SEEDS_BUY;
+	/** ADR-0058: a spare seed on the Market at this share of the seed item's reference price (percent). */
+	static final int SEED_ASK_PERCENT = 70;
+	/** The level gap of a seed and its monster (levels; Sow.java +-5). */
+	private static final int SOW_LEVEL_GAP = 5;
+	/** Monsters the bot fought lately: npc id -> the castle of the land it fought in (ADR-0058: the seeds it needs are for them). */
+	private static final Map<String, Map<Integer, Integer>> FOUGHT = new ConcurrentHashMap<>();
+	/** The crop ids of all the castles' seeds (filled once - the manor's seeds do not change while the server runs). */
+	private static volatile Set<Integer> _cropIds = Set.of();
 	private static final Map<String, Long> SOWN_AT = new ConcurrentHashMap<>();
 	/** Castle id -> the day of the year its standard manor was filled (the castles without an owner). */
 	private static final Map<Integer, Integer> FILLED = new ConcurrentHashMap<>();
 	/** Castle id -> the day of the year a bot lord set the next period. */
 	private static final Map<Integer, Integer> LORD_SET = new ConcurrentHashMap<>();
-	/** Seed ids of the castles' production without an item template (logged once each, then skipped quietly). */
-	private static final Set<Integer> NO_TEMPLATE_SEEDS = ConcurrentHashMap.newKeySet();
 
 	private AiManor()
 	{
@@ -77,12 +80,12 @@ final class AiManor
 		ThreadPool.scheduleAtFixedRate(AiManor::castleTick, 90_000, CASTLE_TICK_MS);
 	}
 
-	private static boolean dbg(Player p)
+	static boolean dbg(Player p)
 	{
 		return AiDebugLog.on(p.getName());
 	}
 
-	private static void dbg(Player p, String text)
+	static void dbg(Player p, String text)
 	{
 		AiDebugLog.log(p.getName(), "MANOR", text);
 	}
@@ -242,7 +245,7 @@ final class AiManor
 		}
 		for (Seed s : CastleManorManager.getInstance().getSeedsForCastle(castle))
 		{
-			if (Math.abs(s.getLevel() - mob.getLevel()) > 5)
+			if (!seedFits(s.getCastleId(), s.getLevel(), castle, mob.getLevel())) // ADR-0058 (owner quiz 13.12): the one rule of a needed seed.
 			{
 				continue;
 			}
@@ -301,11 +304,11 @@ final class AiManor
 		{
 			return;
 		}
-		final Set<Integer> fought = FOUGHT.computeIfAbsent(me.getName(), k -> ConcurrentHashMap.newKeySet());
-		fought.add(mob.getId());
+		final Map<Integer, Integer> fought = FOUGHT.computeIfAbsent(me.getName(), k -> new ConcurrentHashMap<>());
+		fought.put(mob.getId(), MapRegionData.getInstance().getAreaCastle(mob)); // ADR-0058: the land of the fight - its castle's seeds.
 		if (fought.size() > 40)
 		{
-			fought.remove(fought.iterator().next());
+			fought.remove(fought.keySet().iterator().next());
 		}
 		if (!(mob instanceof Monster m) || !m.isSeeded() || (m.getSeederId() != me.getObjectId()))
 		{
@@ -342,241 +345,255 @@ final class AiManor
 
 	// ---------------------------------------------------------------- the Manor Manager (a town job of AiSigns)
 
-	/** The crops, the seeds and a Harvester at the Manor Manager of this town's castle, as a job; {@code null} if nothing to do. */
+	/** The crops, the seeds and a Harvester at the Manor Manager of this town's castle, as a job; the town job lives in AiManorTown. */
 	static AiSigns.Job pick(AiBot bot, Player me)
 	{
-		final long now = System.currentTimeMillis();
-		if ((now < NEXT_JOB.getOrDefault(me.getName(), 0L)) || !me.isInsideZone(ZoneId.PEACE))
-		{
-			return null;
-		}
-		final Npc manager = AiSocial.findNpc(me, AiSigns.TOWN_RANGE, n -> MANAGERS.values().stream().anyMatch(s -> s.contains(n.getId())));
-		if (manager == null)
-		{
-			return null;
-		}
-		final int castle = castleOf(manager.getId());
-		final boolean crops = !cropsToSell(me, castle).isEmpty();
-		final List<Seed> seeds = seedsToBuy(me, castle);
-		if (!crops && seeds.isEmpty())
-		{
-			return null;
-		}
-		NEXT_JOB.put(me.getName(), now + JOB_GAP_MS);
-		final AiSigns.Job j = new AiSigns.Job("манор: урожай и семена");
-		final int managerId = manager.getId();
-		j.stops.add(new AiSigns.Stop("Manor Manager", n -> n.getId() == managerId, (p, npc) -> managerVisit(bot, p, npc, castle)));
-		return j;
+		return AiManorTown.pick(bot, me);
 	}
 
-	private static int castleOf(int managerId)
-	{
-		for (Map.Entry<Integer, Set<Integer>> e : MANAGERS.entrySet())
-		{
-			if (e.getValue().contains(managerId))
-			{
-				return e.getKey();
-			}
-		}
-		return 0;
-	}
+	// ---------------------------------------------------------------- ADR-0058 (owner quiz 13.12): the manor's tools, the warehouse, the Market
 
-	/** The crops in the bag this castle buys now (its current procure with amount left). */
-	private static List<CropProcure> cropsToSell(Player me, int castle)
+	/** A seed suits a fight: a seed of the castle of the land the monster was fought in, its level within {@value #SOW_LEVEL_GAP} of the monster's (Sow.java). */
+	static boolean seedFits(int seedCastle, int seedLevel, int fightCastle, int mobLevel)
 	{
-		final List<CropProcure> out = new ArrayList<>();
-		final CastleManorManager manor = CastleManorManager.getInstance();
-		if (!manor.isManorApproved() && !manor.isModifiablePeriod())
-		{
-			return out;
-		}
-		for (CropProcure cp : manor.getCropProcure(castle, false))
-		{
-			if ((cp.getAmount() > 0) && (me.getInventory().getInventoryItemCount(cp.getId(), -1) > 0))
-			{
-				out.add(cp);
-			}
-		}
-		return out;
-	}
-
-	/** Seeds of this castle for the monsters the bot fought lately, on sale now, the bot has fewer than {@value #SEEDS_KEEP} of. */
-	private static List<Seed> seedsToBuy(Player me, int castle)
-	{
-		final List<Seed> out = new ArrayList<>();
-		final Set<Integer> fought = FOUGHT.getOrDefault(me.getName(), Set.of());
-		if (fought.isEmpty())
-		{
-			return out;
-		}
-		final Set<Integer> levels = new HashSet<>();
-		for (int npcId : fought)
-		{
-			final AiKb.Npc n = AiKb.getNpc(npcId);
-			if (n != null)
-			{
-				levels.add(n.level());
-			}
-		}
-		final CastleManorManager manor = CastleManorManager.getInstance();
-		for (Seed s : manor.getSeedsForCastle(castle))
-		{
-			if (ItemData.getInstance().getTemplate(s.getSeedId()) == null)
-			{
-				if (NO_TEMPLATE_SEEDS.add(s.getSeedId()))
-				{
-					LOGGER.warning("AiManor: seed " + s.getSeedId() + " of castle #" + castle + " has no item template, skipped.");
-					if (dbg(me))
-					{
-						dbg(me, "seed " + s.getSeedId() + " of castle #" + castle + " has no item template, skipped");
-					}
-				}
-				continue;
-			}
-			final SeedProduction sp = manor.getSeedProduct(castle, s.getSeedId(), false);
-			if ((sp == null) || (sp.getAmount() <= 0) || s.isAlternative() || (me.getInventory().getInventoryItemCount(s.getSeedId(), -1) >= SEEDS_KEEP))
-			{
-				continue;
-			}
-			if (levels.stream().anyMatch(l -> Math.abs(l - s.getLevel()) <= 5))
-			{
-				out.add(s);
-			}
-		}
-		return out;
+		return (seedCastle > 0) && (seedCastle == fightCastle) && (Math.abs(seedLevel - mobLevel) <= SOW_LEVEL_GAP);
 	}
 
 	/**
-	 * At the Manor Manager: the crops sold to the castle's procure for its reward (the same as RequestProcureCropList: the crops taken, the
-	 * reward items given, the procure's amount down), the rest of the crops to the Market, the reward materials to a crafter of the clan
-	 * next to the bot; then a Harvester (the manager's shop) and the seeds (RequestBuySeed: the adena to the castle's treasury).
+	 * The bot needs a seed it holds: it suits one of the fights the bot remembers; a bot with no fight remembered (a restart of the server)
+	 * throws nothing away - its seeds are kept, none of them spare. Taking out of the warehouse and buying need a fight ({@link #fitsFight}).
 	 */
-	private static String managerVisit(AiBot bot, Player me, Npc npc, int castleId)
+	static boolean seedNeeded(boolean fightsKnown, boolean fitsAFight)
 	{
-		final List<String> done = new ArrayList<>();
-		final CastleManorManager manor = CastleManorManager.getInstance();
-		final Castle castle = CastleManager.getInstance().getCastleById(castleId);
-		final Map<Integer, Integer> rewards = new HashMap<>();
-		for (CropProcure cp : cropsToSell(me, castleId))
-		{
-			final Seed seed = manor.getSeedByCrop(cp.getId(), castleId);
-			final ItemTemplate reward = seed == null ? null : ItemData.getInstance().getTemplate(seed.getReward(cp.getReward()));
-			final int have = me.getInventory().getInventoryItemCount(cp.getId(), -1);
-			final int n = Math.min(have, cp.getAmount());
-			if ((reward == null) || (n <= 0) || (reward.getReferencePrice() <= 0))
-			{
-				continue;
-			}
-			final int count = (int) Math.max(1, ((long) cp.getPrice() * n) / reward.getReferencePrice());
-			if (!AiBag.roomFor(me, reward.getId(), count, have == n ? 1 : 0, "manor reward for " + AiMultisell.name(cp.getId())))
-			{
-				continue; // Core 01.12c: no bag slot for the reward - the crop stays, sold at the next visit.
-			}
-			if (!cp.decreaseAmount(n) || !me.destroyItemByItemId(ItemProcessType.SELL, cp.getId(), n, npc, false))
-			{
-				continue;
-			}
-			me.addItem(ItemProcessType.REWARD, reward.getId(), count, npc, false);
-			rewards.merge(reward.getId(), count, Integer::sum);
-			done.add("сдал урожай " + AiMultisell.name(cp.getId()) + " x" + n + " замку за " + reward.getName() + " x" + count);
-		}
-		if (!rewards.isEmpty())
-		{
-			manor.updateCurrentProcure(castleId, manor.getCropProcure(castleId, false));
-			final Player crafter = clanCrafter(me);
-			if (crafter != null)
-			{
-				for (Map.Entry<Integer, Integer> e : rewards.entrySet())
-				{
-					if (AiSocial.giveItem(me, crafter, e.getKey(), e.getValue()) > 0)
-					{
-						done.add("отдал " + crafter.getName() + " (крафтер клана) " + AiMultisell.name(e.getKey()) + " x" + e.getValue());
-					}
-				}
-			}
-		}
-		// The crops the castle does not buy: the Market at x1.3 of the reference price.
-		listLeftCrops(bot, me, done);
-		// A Harvester, then the seeds.
-		final List<Seed> seeds = seedsToBuy(me, castleId);
-		if (!seeds.isEmpty() && (me.getInventory().getItemByItemId(HARVESTER) == null))
-		{
-			final ItemTemplate h = ItemData.getInstance().getTemplate(HARVESTER);
-			if ((h != null) && AiSocial.buyFromNpc(me, HARVESTER, 1, Math.max(1, h.getReferencePrice()), npc))
-			{
-				done.add("купил Harvester");
-			}
-		}
-		for (Seed s : seeds)
-		{
-			final SeedProduction sp = manor.getSeedProduct(castleId, s.getSeedId(), false);
-			if ((sp == null) || (castle == null))
-			{
-				continue;
-			}
-			final int n = Math.min(SEEDS_BUY, sp.getAmount());
-			final long price = (long) sp.getPrice() * n;
-			if ((n <= 0) || (price > (me.getAdena() / 4)) || !AiBag.roomFor(me, s.getSeedId(), n, 0, "manor seeds")) // Core 01.12c
-			{
-				continue;
-			}
-			if (!sp.decreaseAmount(n) || !me.reduceAdena(ItemProcessType.BUY, (int) price, npc, false))
-			{
-				continue;
-			}
-			castle.addToTreasuryNoTax(price);
-			me.addItem(ItemProcessType.BUY, s.getSeedId(), n, npc, false);
-			manor.updateCurrentProduction(castleId, manor.getSeedProduction(castleId, false));
-			done.add("купил семена " + AiMultisell.name(s.getSeedId()) + " x" + n + " (" + price + " адены в казну замка)");
-		}
-		return done.isEmpty() ? null : String.join("; ", done);
+		return !fightsKnown || fitsAFight;
 	}
 
-	/** A bot of the clan who crafts (a dwarf with Create Item) within 2000 of the bot. */
-	private static Player clanCrafter(Player me)
+	/** The spare seeds of a kind (bag + warehouse): all of a kind not needed, those above {@code norm} of a needed one. */
+	static int seedSurplus(boolean needed, int inBag, int inWh, int norm)
 	{
-		if (me.getClan() == null)
-		{
-			return null;
-		}
-		final Player[] found = new Player[1];
-		World.forEachVisibleObjectInRange(me, Player.class, 2000, p ->
-		{
-			if ((found[0] == null) && (p.getClanId() == me.getClanId()) && (p != me) && (p.getKnownSkill(172) != null) && AiBotManager.getInstance().isBot(p))
-			{
-				found[0] = p; // 172 Create Item: the craftsmen.
-			}
-		});
-		return found[0];
+		final long have = (long) Math.max(0, inBag) + Math.max(0, inWh);
+		return (int) Math.min(Integer.MAX_VALUE, needed ? Math.max(0, have - Math.max(0, norm)) : have);
 	}
 
-	/** The crops left in the bag (no castle buys them now) - one lot on the Market at x1.3 of the reference price, a piece. */
-	private static void listLeftCrops(AiBot bot, Player me, List<String> done)
+	/** Needed seeds taken out of the warehouse: when the bag holds fewer than {@code keep}, up to {@code norm} in the bag. */
+	static int seedsTakeCount(int inBag, int inWh, int keep, int norm)
 	{
-		final Set<Integer> cropIds = CastleManorManager.getInstance().getCropIds();
-		final List<AiBazaar.Line> lines = new ArrayList<>();
-		final Set<Integer> listed = new HashSet<>();
-		for (AiBazaar.Lot lot : AiBazaar.lotsOf(me.getObjectId()))
+		if ((inWh <= 0) || (inBag >= keep))
 		{
-			for (AiBazaar.Line l : lot.lines)
+			return 0;
+		}
+		return Math.min(inWh, Math.max(0, norm - Math.max(0, inBag)));
+	}
+
+	/**
+	 * Needed seeds bought: only when the bag and the warehouse together hold fewer than {@code keep} - {@code buy} at once, never above
+	 * {@code keep + buy} held, at most what the castle has on sale.
+	 */
+	static int seedsBuyCount(int inBag, int inWh, int keep, int buy, int onSale)
+	{
+		final long have = (long) Math.max(0, inBag) + Math.max(0, inWh);
+		if ((have >= keep) || (onSale <= 0) || (buy <= 0))
+		{
+			return 0;
+		}
+		return (int) Math.max(0, Math.min(Math.min(buy, onSale), (keep + buy) - have));
+	}
+
+	/** A Harvester is bought only when the bot has seeds to sow and none is in the bag nor in the warehouse. */
+	static boolean harvesterToBuy(boolean sows, int inBag, int inWh)
+	{
+		return sows && (inBag <= 0) && (inWh <= 0);
+	}
+
+	/** The Harvesters above the one the bot keeps (bag + warehouse) - the merchant's. */
+	static int harvestersExtra(int inBag, int inWh)
+	{
+		return Math.max(0, (Math.max(0, inBag) + Math.max(0, inWh)) - 1);
+	}
+
+	/** The price of a spare seed on the Market: {@value #SEED_ASK_PERCENT} % of its reference price, at least 1 adena. */
+	static long seedAskFor(long referencePrice)
+	{
+		return Math.max(1L, (Math.max(0L, referencePrice) * SEED_ASK_PERCENT) / 100);
+	}
+
+	/** The Market's seeds before the castle's: an adena lot whose piece costs no more than the castle's (0 - a lot priced in items, not taken). */
+	static boolean marketFirst(long marketUnit, long castleUnit)
+	{
+		return (marketUnit > 0) && (marketUnit <= castleUnit);
+	}
+
+	/** A seed in the bag: KEEP when needed (the manor's tool), TRADE (the Market, like a Moonstone Shard) when spare - never a merchant's. */
+	static AiBrain.Use seedUse(boolean needed)
+	{
+		return needed ? AiBrain.Use.KEEP : AiBrain.Use.TRADE;
+	}
+
+	/** A Harvester in the bag: the kept one stays, an extra one goes to the merchant. */
+	static AiBrain.Use harvesterUse(boolean kept)
+	{
+		return kept ? AiBrain.Use.KEEP : AiBrain.Use.SELL;
+	}
+
+	/** A manor item: a seed or a crop of the castles' seeds, the Harvester. */
+	static boolean isManorItem(int itemId)
+	{
+		return (itemId == HARVESTER) || CastleManorManager.getInstance().getSeedIds().contains(itemId) || cropIds().contains(itemId);
+	}
+
+	static Set<Integer> cropIds()
+	{
+		Set<Integer> ids = _cropIds;
+		if (ids.isEmpty())
+		{
+			ids = Set.copyOf(CastleManorManager.getInstance().getCropIds());
+			_cropIds = ids;
+		}
+		return ids;
+	}
+
+	/** The bot remembers at least one fight (none after a restart of the server). */
+	static boolean fightsKnown(Player p)
+	{
+		return !FOUGHT.getOrDefault(p.getName(), Map.of()).isEmpty();
+	}
+
+	/** The seed suits one of the fights the bot remembers (none remembered - {@code false}). */
+	static boolean fitsFight(Player p, Seed s)
+	{
+		for (Map.Entry<Integer, Integer> e : FOUGHT.getOrDefault(p.getName(), Map.of()).entrySet())
+		{
+			final AiKb.Npc n = AiKb.getNpc(e.getKey());
+			if ((n != null) && seedFits(s.getCastleId(), s.getLevel(), e.getValue(), n.level()))
 			{
-				listed.add(l.itemId);
+				return true;
 			}
 		}
+		return false;
+	}
+
+	static boolean fitsFight(Player p, int seedId)
+	{
+		final Seed s = CastleManorManager.getInstance().getSeed(seedId);
+		return (s != null) && fitsFight(p, s);
+	}
+
+	/** The one rule of the needed seed (sowing, buying, the bag, the Market): {@link #seedNeeded(boolean, boolean)} on the bot's fights. */
+	static boolean seedNeeded(Player p, int seedId)
+	{
+		return seedNeeded(!FOUGHT.getOrDefault(p.getName(), Map.of()).isEmpty(), fitsFight(p, seedId));
+	}
+
+	/** The bag holds a seed the bot would sow (it suits a fight). */
+	static boolean sows(Player me)
+	{
+		final Set<Integer> seedIds = CastleManorManager.getInstance().getSeedIds();
 		for (Item it : me.getInventory().getItems())
 		{
-			if (!cropIds.contains(it.getId()) || listed.contains(it.getId()) || (lines.size() >= AiBazaar.MAX_LINES))
+			if (seedIds.contains(it.getId()) && fitsFight(me, it.getId()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Harvesters in the bag (not stackable - one item each). */
+	static int harvesters(Player me)
+	{
+		int n = 0;
+		for (Item it : me.getInventory().getItems())
+		{
+			if (it.getId() == HARVESTER)
+			{
+				n++;
+			}
+		}
+		return n;
+	}
+
+	/** The object id of the Harvester the bag keeps - the lowest one (0 = none in the bag). */
+	static int keptHarvester(Player me)
+	{
+		int kept = 0;
+		for (Item it : me.getInventory().getItems())
+		{
+			if ((it.getId() == HARVESTER) && ((kept == 0) || (it.getObjectId() < kept)))
+			{
+				kept = it.getObjectId();
+			}
+		}
+		return kept;
+	}
+
+	/**
+	 * Where a manor item of the bag goes when the bag is sorted (AiBag.refine): the crops stay (sold to a castle here, the rest to the
+	 * Market), a needed seed stays and a spare one waits for the Market, one Harvester stays and the extra ones go to the merchant.
+	 */
+	static AiBrain.Use bagUse(Player p, Item item)
+	{
+		final int id = item.getId();
+		if (id == HARVESTER)
+		{
+			return harvesterUse(keptHarvester(p) == item.getObjectId());
+		}
+		if (cropIds().contains(id))
+		{
+			return AiBrain.Use.KEEP;
+		}
+		return seedUse(seedNeeded(p, id));
+	}
+
+	/**
+	 * The spare seeds of the bot for the Market (AiBazaarBot.list): seed id -> pieces of the bag and the warehouse above the norm of a
+	 * needed kind ({@value #SEEDS_NORM}), all of a kind not needed; only tradeable ones with an item template.
+	 */
+	static Map<Integer, Integer> marketSeeds(Player p)
+	{
+		final Map<Integer, Integer> out = new HashMap<>();
+		if (p == null)
+		{
+			return out;
+		}
+		final Set<Integer> seedIds = CastleManorManager.getInstance().getSeedIds();
+		final Map<Integer, Integer> bag = new HashMap<>();
+		final Map<Integer, Integer> wh = new HashMap<>();
+		for (Item it : p.getInventory().getItems())
+		{
+			if (seedIds.contains(it.getId()) && !it.isEquipped() && it.isTradeable())
+			{
+				bag.merge(it.getId(), it.getCount(), Integer::sum);
+			}
+		}
+		for (Item it : p.getWarehouse().getItems())
+		{
+			if (seedIds.contains(it.getId()) && it.isTradeable())
+			{
+				wh.merge(it.getId(), it.getCount(), Integer::sum);
+			}
+		}
+		final Set<Integer> ids = new HashSet<>(bag.keySet());
+		ids.addAll(wh.keySet());
+		for (int id : ids)
+		{
+			if (ItemData.getInstance().getTemplate(id) == null)
 			{
 				continue;
 			}
-			final AiBazaar.Line l = new AiBazaar.Line(it.getId(), it.getCount(), 0, 0, 0);
-			l.unitAdena = Math.max(1, Math.round(it.getTemplate().getReferencePrice() * 1.3));
-			lines.add(l);
+			final int spare = seedSurplus(seedNeeded(p, id), bag.getOrDefault(id, 0), wh.getOrDefault(id, 0), SEEDS_NORM);
+			if (spare > 0)
+			{
+				out.put(id, spare);
+			}
 		}
-		if (!lines.isEmpty() && AiBazaar.post(me, AiBazaar.Kind.SELL, true, lines, 0, List.of(), null).ok())
-		{
-			done.add("выставил урожай на Рынок (" + lines.size() + " вид(ов))");
-		}
+		return out;
+	}
+
+	/** The Market's price of a spare seed, a piece: {@link #seedAskFor} of the seed item's reference price (no template - 1). */
+	static long seedAsk(int itemId)
+	{
+		final ItemTemplate t = ItemData.getInstance().getTemplate(itemId);
+		return seedAskFor(t == null ? 0 : t.getReferencePrice());
 	}
 
 	/** For the debug: what the bot knows of the manor here. */

@@ -212,6 +212,8 @@ final class AiMove
 	private boolean _pumpBlocked;
 	private int _pumpBlockedX;
 	private int _pumpBlockedY;
+	/** ADR-0059: go() runs for {@link #pump} (between the caller's ticks) - the hot spot sampler takes one position per caller's tick only. */
+	private boolean _pumping;
 	/** [x, y, time] of the recent stuck points of this bot (any goal). */
 	private final Deque<long[]> _stuckPlaces = new ArrayDeque<>();
 	/** Set by {@link #frozen} when the freeze was the {@value #REPEAT_STUCK}th stuck at one place: go() answers BLOCKED. */
@@ -397,7 +399,17 @@ final class AiMove
 		}
 		final int gx = _gx;
 		final int gy = _gy;
-		if (go(_gx, _gy, _gz, _arrive, _why, _npc) == Result.BLOCKED)
+		_pumping = true;
+		final Result pumped;
+		try
+		{
+			pumped = go(_gx, _gy, _gz, _arrive, _why, _npc);
+		}
+		finally
+		{
+			_pumping = false;
+		}
+		if (pumped == Result.BLOCKED)
 		{
 			_pumpBlocked = true; // Core 08.11: the caller learns it at its next go() (was: lost - the caller walked the same way again).
 			_pumpBlockedX = gx;
@@ -585,6 +597,10 @@ final class AiMove
 		{
 			return Result.MOVING;
 		}
+		if (!_pumping && !player.isInCombat())
+		{
+			AiHotspots.sample(_bot.getName(), player.getX(), player.getY(), player.getZ(), x, y, now, why); // ADR-0059: the turn-back detector (a hint only).
+		}
 		final double left = remaining(player, dist);
 		if (left < (_best - PROGRESS_STEP))
 		{
@@ -665,6 +681,7 @@ final class AiMove
 			{
 				dbg("STUCK", why + ": BOUNCES within " + BOUNCE_RADIUS + " of " + _anchorX + "," + _anchorY + " for " + (BOUNCE_MS / 1000) + " s without progress, distance " + (int) dist + ", failure " + _failures + "/" + MAX_FAILURES + (_route != null ? ", " + roadText() : ""));
 			}
+			AiHotspots.note(_bot.getName(), AiHotspots.Why.BOUNCES, player.getX(), player.getY(), player.getZ(), why); // ADR-0059: a hint on the map.
 			if (repeatedStuck(player, now))
 			{
 				return Result.BLOCKED;
@@ -1221,6 +1238,7 @@ final class AiMove
 		{
 			dbg("STUCK", _why + ": FROZEN - wants to walk but has not moved " + FROZEN_MOVE + " in " + (FROZEN_MS / 1000) + " s at " + AiBot.pos(player) + " (moving " + player.isMoving() + ", intention " + player.getAI().getIntention() + (door != null ? ", in the closed door " + door.getName() + " " + door.getId() : "") + ", time " + _frozenCount + ")");
 		}
+		AiHotspots.note(_bot.getName(), AiHotspots.Why.FROZEN, player.getX(), player.getY(), player.getZ(), _why); // ADR-0059: a hint on the map.
 		if ((door == null) && (Math.hypot(_gx - player.getX(), _gy - player.getY()) > NEAR_GOAL) && repeatedStuck(player, now))
 		{
 			_frozenBlocked = true; // Core 07.11c: the 3rd time at this place - the goal is given up, not another /unstuck.
@@ -1247,7 +1265,7 @@ final class AiMove
 				final int tx = player.getX() + (int) (Math.cos(a) * len);
 				final int ty = player.getY() + (int) (Math.sin(a) * len);
 				final int tz = geo.hasGeo(tx, ty) ? geo.getHeight(tx, ty, player.getZ()) : player.getZ();
-				if (geo.canMoveToTarget(player.getX(), player.getY(), player.getZ(), tx, ty, tz, player.getInstanceId()))
+				if (walkStraight(geo, player.getX(), player.getY(), player.getZ(), tx, ty, tz, player.getInstanceId()))
 				{
 					dropRoad();
 					_geoSearches = 0;
@@ -1301,6 +1319,7 @@ final class AiMove
 		{
 			dbg("STUCK", _why + ": REPEATED - stuck within " + REPEAT_STUCK_RADIUS + " of " + AiBot.pos(player) + " " + times + " times in " + (REPEAT_STUCK_MS / 60_000) + " min (other goals, after teleports) - the way is closed here, BLOCKED");
 		}
+		AiHotspots.note(_bot.getName(), AiHotspots.Why.REPEATED, player.getX(), player.getY(), player.getZ(), _why); // ADR-0059: a hint on the map.
 		_bot.event("blocked", "уже " + times + " раза застреваю на одном и том же месте (" + _why + ") - туда этой дорогой не пройти, выбираю другое");
 		final boolean caught = ((now - _lastRepeatAt) < TRAPPED_REPEAT_MS) && (Math.hypot(player.getX() - _lastRepeatX, player.getY() - _lastRepeatY) <= WATCH_TRAP_RADIUS);
 		_lastRepeatAt = now;
@@ -1317,6 +1336,7 @@ final class AiMove
 			{
 				dbg("STUCK", _why + ": CAUGHT at " + AiBot.pos(player) + " - every goal blocked here within " + (TRAPPED_REPEAT_MS / 1000) + " s" + (noted ? ", TRAP saved" : "") + " - escapes to town");
 			}
+			AiHotspots.note(_bot.getName(), AiHotspots.Why.CAUGHT, player.getX(), player.getY(), player.getZ(), _why); // ADR-0059: a hint on the map.
 			_bot.event("blocked", "не могу сдвинуться с места у " + player.getX() + "," + player.getY() + " - запомнил" + _bot.getPersona().g("", "а") + " эту яму, ухожу в город");
 			_stuckPlaces.clear();
 			_bot.escapeTrap("caught at " + AiBot.pos(player) + " (" + _why + ")");
@@ -1741,7 +1761,7 @@ final class AiMove
 				target = ahead.get(skip);
 			}
 		}
-		if (_learnedRoad && !GeoEngine.getInstance().canMoveToTarget(player.getX(), player.getY(), player.getZ(), target[0], target[1], target[2], player.getInstanceId()) && (Math.hypot(target[0] - player.getX(), target[1] - player.getY()) <= HOP) && (reach(player.getX(), player.getY(), player.getZ(), target[0], target[1], target[2], player.getInstanceId()) == null))
+		if (_learnedRoad && !walkStraight(GeoEngine.getInstance(), player.getX(), player.getY(), player.getZ(), target[0], target[1], target[2], player.getInstanceId()) && (Math.hypot(target[0] - player.getX(), target[1] - player.getY()) <= HOP) && (reach(player.getX(), player.getY(), player.getZ(), target[0], target[1], target[2], player.getInstanceId()) == null))
 		{
 			dropLearned(player, "no way to point " + (_routeIdx + 1) + "/" + pts.size() + " of the learned route"); // 11.12 (walk quiz).
 			return false;
@@ -2005,7 +2025,7 @@ final class AiMove
 		{
 			return "no geodata";
 		}
-		if (geo.canMoveToTarget(x, y, z, tx, ty, tz, instanceId))
+		if (walkStraight(geo, x, y, z, tx, ty, tz, instanceId))
 		{
 			return "direct";
 		}
@@ -2015,12 +2035,14 @@ final class AiMove
 			return null;
 		}
 		// Core 06.11b: the core's path search does not know doors; a path through a closed door ends on the door line (frozen).
+		// ADR-0059: nor the walls of the map editor.
+		final boolean walls = AiWalls.any();
 		int px = x;
 		int py = y;
 		int pz = z;
 		for (GeoLocation node : path)
 		{
-			if (AiPath.doorBetween(px, py, pz, node.getX(), node.getY(), node.getZ(), instanceId))
+			if (AiPath.doorBetween(px, py, pz, node.getX(), node.getY(), node.getZ(), instanceId) || (walls && AiWalls.crosses(px, py, pz, node.getX(), node.getY(), node.getZ())))
 			{
 				return null;
 			}
@@ -2029,6 +2051,15 @@ final class AiMove
 			pz = node.getZ();
 		}
 		return "path " + path.size() + " nodes";
+	}
+
+	/**
+	 * ADR-0059: straight by the geodata ({@code GeoEngine#canMoveToTarget}) and not through a wall of the map editor ({@link AiWalls}).
+	 * Every decision of this file to walk straight to a point asks this, not the core's check alone; without walls - the core's answer.
+	 */
+	private static boolean walkStraight(GeoEngine geo, int x, int y, int z, int tx, int ty, int tz, int instanceId)
+	{
+		return geo.canMoveToTarget(x, y, z, tx, ty, tz, instanceId) && (!AiWalls.any() || !AiWalls.crosses(x, y, z, tx, ty, tz));
 	}
 
 	/**
@@ -2166,7 +2197,7 @@ final class AiMove
 			return p;
 		}
 		final int z = geo.getHeight(x, y, p[2]);
-		if ((Math.abs(z - p[2]) > LANE_DZ) || !geo.canMoveToTarget(prev[0], prev[1], prev[2], x, y, z, instanceId) || !geo.canMoveToTarget(x, y, z, next[0], next[1], next[2], instanceId))
+		if ((Math.abs(z - p[2]) > LANE_DZ) || !walkStraight(geo, prev[0], prev[1], prev[2], x, y, z, instanceId) || !walkStraight(geo, x, y, z, next[0], next[1], next[2], instanceId))
 		{
 			return p;
 		}
@@ -2216,7 +2247,7 @@ final class AiMove
 		for (int k = last; k >= 1; k--)
 		{
 			final int[] q = ahead.get(k);
-			if ((skipped[k] <= CUT_MAX_SKIPPED) && geo.hasGeo(q[0], q[1]) && geo.canMoveToTarget(px, py, pz, q[0], q[1], q[2], instanceId))
+			if ((skipped[k] <= CUT_MAX_SKIPPED) && geo.hasGeo(q[0], q[1]) && walkStraight(geo, px, py, pz, q[0], q[1], q[2], instanceId))
 			{
 				return k;
 			}
@@ -2284,7 +2315,7 @@ final class AiMove
 				continue;
 			}
 			final int z = geo.getHeight(x, y, lz);
-			if ((Math.abs(z - lz) <= FAN_DZ) && geo.canMoveToTarget(lx, ly, lz, x, y, z, instanceId))
+			if ((Math.abs(z - lz) <= FAN_DZ) && walkStraight(geo, lx, ly, lz, x, y, z, instanceId))
 			{
 				return new int[]
 				{
@@ -2362,7 +2393,7 @@ final class AiMove
 					continue;
 				}
 				final int z = geo.getHeight(x, y, pz);
-				if (!geo.canMoveToTarget(px, py, pz, x, y, z, instanceId))
+				if (!walkStraight(geo, px, py, pz, x, y, z, instanceId))
 				{
 					continue;
 				}

@@ -200,8 +200,17 @@ final class AiCraftLab
 		return labSide(a) == labSide(b);
 	}
 
-	/** A bot of the running lab. */
+	/**
+	 * A bot of the running lab - or of the quest lab (ADR-0059: the same isolation - no clan, no clan duty, no feud, the lab's own Market;
+	 * its rates are not the craft lab's: {@link #speed} and {@link #questItemBonus} ask {@link #isCraftLab}).
+	 */
 	static boolean isLab(String name)
+	{
+		return isCraftLab(name) || AiQuestLab.is(name);
+	}
+
+	/** A bot of the running craft lab only. */
+	static boolean isCraftLab(String name)
 	{
 		return (name != null) && !MEMBERS.isEmpty() && MEMBERS.containsKey(name.toLowerCase());
 	}
@@ -228,13 +237,19 @@ final class AiCraftLab
 	/** How many times as often the bot's market timers run ({@value #SPEED} in the lab, 1 elsewhere). */
 	static int speed(String name)
 	{
-		return isLab(name) ? SPEED : 1;
+		return isCraftLab(name) ? SPEED : 1;
 	}
 
 	/** Hook H12: the quest item multiplier of this player on top of the server's ({@value #QUEST_ITEM_BONUS} for a lab bot, 1 for all others). */
 	static float questItemBonus(Player p)
 	{
-		return (p != null) && isLab(p.getName()) ? QUEST_ITEM_BONUS : 1f;
+		return p == null ? 1f : questItemBonus(p.getName());
+	}
+
+	/** Hook H12 by name: {@value #QUEST_ITEM_BONUS} only for a craft lab bot - the quest lab's bots get 1 (ADR-0059: quest items as on the server). */
+	static float questItemBonus(String name)
+	{
+		return isCraftLab(name) ? QUEST_ITEM_BONUS : 1f;
 	}
 
 	// ---------------------------------------------------------------- the events other files report

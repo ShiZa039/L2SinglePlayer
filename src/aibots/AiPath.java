@@ -55,6 +55,8 @@ final class AiPath
 	private static final int DOOR_CLEARANCE = 30;
 	/** A cell centre this close to an avoided point (where the bot got stuck) is a wall for this search. */
 	private static final int AVOID_RADIUS = 40;
+	/** ADR-0059: a cell centre closer than this to a wall of the map editor ({@link AiWalls}) is a wall. */
+	private static final int WALL_CLEARANCE = 24;
 	/**
 	 * 06.11 22:09 (Iska ran through a camp of skeletons to Peros and died): circles of aggressive monsters (their aggro range) cost
 	 * this many extra cells per cell walked inside them (x the danger weight of the monster) - a path goes round a camp when the way
@@ -137,7 +139,8 @@ final class AiPath
 		}
 	}
 
-	private record Cached(List<int[]> pts, long time)
+	/** {@code walls} - the {@link AiWalls#stamp} the path was searched with: another one, and the path is not served. */
+	private record Cached(List<int[]> pts, long time, int walls)
 	{
 	}
 
@@ -192,7 +195,7 @@ final class AiPath
 		if (t.avoid.isEmpty() && t.danger.isEmpty())
 		{
 			final Cached c = CACHE.get(key(t));
-			if ((c != null) && ((System.currentTimeMillis() - c.time()) < CACHE_MS) && valid(c.pts(), x, y, z, instanceId))
+			if ((c != null) && ((System.currentTimeMillis() - c.time()) < CACHE_MS) && (c.walls() == AiWalls.stamp()) && valid(c.pts(), x, y, z, instanceId))
 			{
 				t.pts = c.pts();
 				t.why = "cached";
@@ -253,7 +256,7 @@ final class AiPath
 			return false;
 		}
 		final int[] p = pts.get(0);
-		return GeoEngine.getInstance().canMoveToTarget(x, y, z, p[0], p[1], p[2], instanceId);
+		return GeoEngine.getInstance().canMoveToTarget(x, y, z, p[0], p[1], p[2], instanceId) && (!AiWalls.any() || !AiWalls.crosses(x, y, z, p[0], p[1], p[2]));
 	}
 
 	private static synchronized void ensureWorker()
@@ -287,6 +290,7 @@ final class AiPath
 					continue;
 				}
 				final long start = System.currentTimeMillis();
+				final int walls = AiWalls.stamp(); // ADR-0059: taken BEFORE the search - a path found across a change of walls is not served.
 				final List<int[]> pts = search.find(t);
 				t.ms = System.currentTimeMillis() - start;
 				t.expanded = search.expanded;
@@ -298,7 +302,7 @@ final class AiPath
 					_found.incrementAndGet();
 					if (t.avoid.isEmpty() && t.danger.isEmpty() && !t.plan && t.pass.isEmpty())
 					{
-						CACHE.put(key(t), new Cached(pts, System.currentTimeMillis()));
+						CACHE.put(key(t), new Cached(pts, System.currentTimeMillis(), walls));
 					}
 				}
 				t.done = true;
@@ -533,10 +537,13 @@ final class AiPath
 		private final java.util.HashMap<Long, Float> _danger = new java.util.HashMap<>();
 		private int _sgx;
 		private int _sgy;
+		/** ADR-0059: the map editor has walls ({@link AiWalls#any}, read once per search) - only then are they checked. */
+		private boolean _walls;
 
 		List<int[]> find(Ticket t)
 		{
 			_geo = GeoEngine.getInstance();
+			_walls = AiWalls.any();
 			expanded = 0;
 			_index.clear();
 			_count = 0;
@@ -648,7 +655,7 @@ final class AiPath
 				t.z
 			} : hops.get(hops.size() - 1);
 			final int gz = _geo.hasGeo(t.tx, t.ty) ? _geo.getHeight(t.tx, t.ty, t.tz) : t.tz;
-			if (((last[0] != t.tx) || (last[1] != t.ty)) && (Math.hypot(t.tx - last[0], t.ty - last[1]) <= HOP) && _geo.canMoveToTarget(last[0], last[1], last[2], t.tx, t.ty, gz, t.instanceId))
+			if (((last[0] != t.tx) || (last[1] != t.ty)) && (Math.hypot(t.tx - last[0], t.ty - last[1]) <= HOP) && _geo.canMoveToTarget(last[0], last[1], last[2], t.tx, t.ty, gz, t.instanceId) && (!_walls || !AiWalls.crosses(last[0], last[1], last[2], t.tx, t.ty, gz)))
 			{
 				hops.add(new int[]
 				{
@@ -754,7 +761,7 @@ final class AiPath
 			return _geo.hasGeoPos(gx, gy) && (Math.abs(_geo.getNearestZ(gx, gy, z) - z) <= CONTINUITY);
 		}
 
-		/** A closed door or an avoided point is here. */
+		/** A closed door, an avoided point or (ADR-0059) a wall of the map editor is here. */
 		private boolean blocked(int wx, int wy, int z)
 		{
 			for (int i = 0; i < _doors.size(); i++)
@@ -773,7 +780,7 @@ final class AiPath
 					return true;
 				}
 			}
-			return false;
+			return _walls && AiWalls.near(wx, wy, z, WALL_CLEARANCE);
 		}
 
 		/** Danger circles -> buckets: each bucket keeps the highest weight of the circles covering its centre. */
@@ -886,7 +893,7 @@ final class AiPath
 					{
 						continue; // The straight hop would cut through a monster camp the cell path went round.
 					}
-					if (_geo.canMoveToTarget(cur[0], cur[1], cur[2], c[0], c[1], c[2], instanceId))
+					if (_geo.canMoveToTarget(cur[0], cur[1], cur[2], c[0], c[1], c[2], instanceId) && (!_walls || !AiWalls.crosses(cur[0], cur[1], cur[2], c[0], c[1], c[2])))
 					{
 						best = j;
 						break;

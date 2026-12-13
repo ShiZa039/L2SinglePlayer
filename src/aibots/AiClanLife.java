@@ -10,7 +10,9 @@ package org.l2jmobius.gameserver.aibots;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
@@ -36,6 +38,21 @@ final class AiClanLife
 	private static final int RESERVE_BASE = 30_000;
 	private static final int MANA_PER_BISHOP = 15;
 	private static final String MARK = "clanMark";
+	/** ADR-0058 (owner quiz 13.12): the 2nd profession - the core graduates an academy pupil at it (Player#setPlayerClass). */
+	static final int GRADUATION_CLASS_LEVEL = 2;
+	/**
+	 * ADR-0058: bot name (lower case) -> id of the clan whose academy it is in. Memory only: filled at joining the academy and on every
+	 * tick while the bot is a pupil, so after a server restart it is back from the first tick.
+	 */
+	private static final Map<String, Integer> ACADEMY = new ConcurrentHashMap<>();
+
+	/** ADR-0058: how a pupil left the academy, if he did. */
+	enum AcademyExit
+	{
+		NONE,
+		GRADUATED,
+		EXPELLED
+	}
 
 	private AiClanLife()
 	{
@@ -63,7 +80,85 @@ final class AiClanLife
 		{
 			AiClanWar.answerAllyInvite(bot, p, allyInviter);
 		}
+		academyWatch(bot, p);
+		if (!AiClanCore.may(p, AiClanCore.ClanPart.DUTY))
+		{
+			return false; // ADR-0058 (owner quiz 13.12): an academy pupil - no raid, siege, war or clan duty drives him; he levels like any bot.
+		}
 		return AiSiege.botTick(bot, p) || AiRaid.botTick(bot, p) || AiClanWar.botTick(bot, p) || AiClanRecruit.botTick(bot, p);
+	}
+
+	// ---------------------------------------------------------------- ADR-0058 (owner quiz 13.12): the academy
+
+	/**
+	 * ADR-0058 (pure, harness): how a pupil left the academy. The core graduates him itself at the 2nd profession (Player#setPlayerClass:
+	 * the clan's reputation, out of the clan); out of the clan before it - he was expelled.
+	 * @param wasPupil the bot was a pupil of an academy at the last look
+	 * @param inClan the bot is in a clan now
+	 * @param classLevel the level of its class now (0 base, 1 first profession, 2 second)
+	 */
+	static AcademyExit academyExit(boolean wasPupil, boolean inClan, int classLevel)
+	{
+		if (!wasPupil || inClan)
+		{
+			return AcademyExit.NONE;
+		}
+		return classLevel >= GRADUATION_CLASS_LEVEL ? AcademyExit.GRADUATED : AcademyExit.EXPELLED;
+	}
+
+	/**
+	 * ADR-0058: remembers a pupil and notices him out of the academy - graduated (the clan's log, the bot's event, no "the clan does
+	 * not take back for 2 h", and at once it asks back as a full member) or expelled (the usual leaving).
+	 */
+	static void academyWatch(AiBot bot, Player p)
+	{
+		final String key = bot.getName().toLowerCase(Locale.ROOT);
+		if (AiClanCore.isAcademy(p))
+		{
+			ACADEMY.put(key, p.getClanId());
+			return;
+		}
+		final Integer clanId = ACADEMY.remove(key);
+		if (clanId == null)
+		{
+			return;
+		}
+		final AcademyExit exit = academyExit(true, p.getClan() != null, p.getPlayerClass().level());
+		if (exit == AcademyExit.NONE)
+		{
+			return; // In a clan, not a pupil any more - nothing to notice.
+		}
+		final AiClan.State s = AiClan.state(clanId);
+		final Clan clan = AiClanCore.clan(clanId);
+		final String clanName = clan != null ? clan.getName() : (s != null ? s.name : "");
+		if (exit == AcademyExit.EXPELLED)
+		{
+			if ((s != null) && s.joined.containsKey(bot.getName()))
+			{
+				onLeft(s, bot.getName(), "исключили из академии клана");
+			}
+			return;
+		}
+		final String line = "выпустил" + bot.getPersona().g("ся", "ась") + " из академии клана " + clanName;
+		if ((p.getTitle() != null) && AiClan.isClanTitle(p.getTitle()))
+		{
+			AiClanCore.title(p, "");
+		}
+		if (s != null)
+		{
+			s.log(bot.getName() + " " + line);
+			forget(s, bot.getName());
+		}
+		bot.getPersona().setCareer(MARK, "");
+		bot.event("clan", line);
+		if (clan != null)
+		{
+			bot.getPersona().remember(line, AiClanCore.leaderName(clan));
+			if (s != null)
+			{
+				AiClanRecruit.askBack(bot, s);
+			}
+		}
 	}
 
 	/** While AiCombat drives the body: the raid roles' quick actions (re-aggro, Frenzy), the mana potions in a siege and at a raid. */
@@ -251,6 +346,10 @@ final class AiClanLife
 
 	private static void share(AiBot bot, Player me, AiClan.State s, Clan clan, Npc keeper, List<String> done)
 	{
+		if (!AiClanCore.may(me, AiClanCore.ClanPart.SHARE))
+		{
+			return; // ADR-0058 (owner quiz 13.12): an academy pupil pays neither the entry share nor the regular ones.
+		}
 		final long wealth = me.getAdena() + me.getWarehouse().getAdena();
 		final String raw = bot.getPersona().career(MARK, "");
 		long mark;
@@ -466,7 +565,7 @@ final class AiClanLife
 	/** A piece of D+ gear some clanmate of a fitting level could wear. @param profiles clanmate name -> profile, filled on the way */
 	private static boolean usefulForClan(AiClan.State s, Clan clan, AiData.Gear g, Map<String, AiBrain.Profile> profiles)
 	{
-		for (AiBot b : AiClan.bots(clan))
+		for (AiBot b : AiClan.everyBot(clan)) // ADR-0058: the academy pupils too - the clan's gear is the help they get.
 		{
 			final Player p = b.getPlayer();
 			if ((p != null) && (AiBrain.score(g, profiles.computeIfAbsent(p.getName(), k -> AiSocial.profile(p)), p.getLevel()) > 0))
@@ -499,9 +598,9 @@ final class AiClanLife
 	/** A loan for gear from the treasury: the clan's nature decides (kind / honest yes, greedy only with interest - more back). */
 	private static void loan(AiBot bot, Player me, AiClan.State s, Clan clan, Npc keeper, List<String> done)
 	{
-		if ((me.getLevel() < 40) || (me.getAdena() >= 100_000) || (s.loans.getOrDefault(bot.getName(), 0L) > 0) || (AiSocial.weaponGrade(me) >= AiBrain.gradeForLevel(me.getLevel())))
+		if ((me.getLevel() < 40) || (me.getAdena() >= 100_000) || (s.loans.getOrDefault(bot.getName(), 0L) > 0) || (AiSocial.weaponGrade(me) >= AiBrain.gradeForLevel(me.getLevel())) || !AiClanCore.may(me, AiClanCore.ClanPart.LOAN))
 		{
-			return;
+			return; // ADR-0058 (owner quiz 13.12): no loan to an academy pupil - he pays no shares to pay it back from.
 		}
 		final long treasury = AiClanCore.treasury(clan);
 		final boolean fund = s.goal.equals("GEAR");
@@ -649,6 +748,18 @@ final class AiClanLife
 	/** A member left / was expelled: lent gear stays in the clan warehouse, the share mark resets. */
 	static void onLeft(AiClan.State s, String name, String why)
 	{
+		forget(s, name);
+		final AiBot b = AiClan.bot(name);
+		if (b != null)
+		{
+			b.getPersona().setCareer(MARK, "");
+			b.event("clan", why + " (" + s.name + ")");
+		}
+	}
+
+	/** The clan forgets a member who is gone: officer, merits, discontent, the joining time. */
+	private static void forget(AiClan.State s, String name)
+	{
 		synchronized (s)
 		{
 			s.officers.remove(name);
@@ -657,12 +768,6 @@ final class AiClanLife
 			s.joined.remove(name);
 		}
 		s.dirty = true;
-		final AiBot b = AiClan.bot(name);
-		if (b != null)
-		{
-			b.getPersona().setCareer(MARK, "");
-			b.event("clan", why + " (" + s.name + ")");
-		}
 	}
 
 	/** A member joined: the share starts from now, a welcome in the clan chat. */

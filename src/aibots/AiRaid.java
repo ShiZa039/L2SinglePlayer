@@ -251,6 +251,8 @@ final class AiRaid
 		final Set<String> grieved = new LinkedHashSet<>();
 		final Set<Integer> strikeRolled = new LinkedHashSet<>();
 		final List<Transfer> transfers = new ArrayList<>();
+		/** ADR-0058 (owner quiz 13.12): the bosses this raid turned away from ("другой РБ") - in memory of this one raid only, never for all or for good. */
+		final Set<Integer> refused = new LinkedHashSet<>();
 		Phase phase = Phase.GATHER;
 		long phaseAt = System.currentTimeMillis();
 		String partyLeader = "";
@@ -259,6 +261,8 @@ final class AiRaid
 		boolean brawl;
 		boolean called;
 		String note = "";
+		/** P5 (ADR-0059): when the last RAID status line of this raid was written (debug log only, at most one a minute). */
+		long dbgStatusAt;
 
 		Raid(int clanId, Npc boss, int x, int y, int z, String caller, boolean playerLed, int epicId)
 		{
@@ -352,6 +356,31 @@ final class AiRaid
 	{
 	}
 
+	/** ADR-0058 (owner quiz 13.12): what an order to a raid (cancel, another boss) came to; the words are the caller's (Russian in the clan chat, English for the GM). */
+	enum OrderCode
+	{
+		OK,
+		NO_RAID,
+		TOO_LATE,
+		EPIC,
+		NO_OTHER,
+		NO_SUCH_BOSS
+	}
+
+	/**
+	 * ADR-0058: the result of an order.
+	 * @param boss the raid's boss after the order (the cancelled one, the new one or the kept one); "" without a raid
+	 * @param phase the phase the order met; {@code null} without a raid
+	 */
+	record OrderResult(OrderCode code, String boss, int level, Phase phase)
+	{
+	}
+
+	/** ADR-0058: a raid going now, for the GM's command and the board. */
+	record RaidRow(int clanId, String clan, String boss, int level, Phase phase, int squads, int members, int live, boolean helped, boolean epic)
+	{
+	}
+
 	private static final Map<Integer, Raid> RAIDS_OF = new ConcurrentHashMap<>();
 	private static final Map<String, Integer> MEMBER = new ConcurrentHashMap<>();
 	private static final Map<String, List<Integer>> LOOT = new ConcurrentHashMap<>();
@@ -364,6 +393,8 @@ final class AiRaid
 	private static final Map<String, Long> LIVE_ASKED = new ConcurrentHashMap<>();
 	private static final Map<Integer, BossInfo> INFO = new ConcurrentHashMap<>();
 	private static final Map<String, Long> NURSE_DUTY = new ConcurrentHashMap<>();
+	/** ADR-0058: one order (cancel / another boss) at a time - the clan chat and the GM come from different threads. */
+	private static final Object ORDERS = new Object();
 	private static long _last;
 
 	private AiRaid()
@@ -712,7 +743,7 @@ final class AiRaid
 	private static boolean free(AiBot b)
 	{
 		final Player p = b.getPlayer();
-		return (p != null) && b.isSpawned() && !p.isDead() && !busy(b) && !AiSiege.busy(b) && !AiClanDuty.busy(b) && !b.getCombat().isFighting() && (p.getKarma() == 0) && !AiCompanion.serving(b); // Companion (09.12, owner quiz): on service she goes to no raid.
+		return (p != null) && b.isSpawned() && !p.isDead() && !busy(b) && !AiSiege.busy(b) && !AiClanDuty.busy(b) && !b.getCombat().isFighting() && (p.getKarma() == 0) && !AiClanCore.isAcademy(p) && !AiQuestLab.is(b.getName()) && !AiCompanion.serving(b); // Companion (09.12, owner quiz): on service she goes to no raid. ADR-0059: nor a quest lab bot.
 	}
 
 	// ---------------------------------------------------------------- tick
@@ -889,11 +920,13 @@ final class AiRaid
 		if (allowHelp && (r.squads.size() < Math.min(wanted, 2)))
 		{
 			final Map<AiBot, Help> helpers = helpers(clan, willing);
+			dbg(r.caller, tag(r) + "squads short (" + r.squads.size() + " of " + wanted + "), helpers answered: " + helpers.size() + (helpers.isEmpty() ? "" : " " + helpers.values()));
 			if (!helpers.isEmpty())
 			{
 				final List<AiBot> mixed = new ArrayList<>(rest);
 				mixed.addAll(helpers.keySet());
 				final Map<String, Role> sq = compose(mixed, boss.getLevel(), seats(r));
+				dbg(r.caller, tag(r) + "helpers taken: " + helpers.keySet().stream().filter(h -> sq.containsKey(h.getName())).count() + " of " + helpers.size() + ", squad of " + sq.size());
 				if (!sq.isEmpty())
 				{
 					final Map<String, Help> kinds = new HashMap<>();
@@ -930,6 +963,8 @@ final class AiRaid
 	private static boolean call(AiClan.State s, Clan clan, AiBot chief, Player liveCaller, String wish, Epic epic)
 	{
 		final List<AiBot> willing = willing(s, clan, liveCaller);
+		final String by = chief != null ? chief.getName() : liveCaller != null ? liveCaller.getName() : "-";
+		dbg(by, "raid call in clan " + clan.getName() + " (" + clan.getId() + "): " + willing.size() + " willing" + (willing.size() < 3 ? " - fewer than 3, no raid" : "") + (wish.isEmpty() ? "" : ", wish '" + wish + "'") + (epic != null ? ", minor epic " + epic.bossId : ""));
 		if (willing.size() < 3)
 		{
 			return false;
@@ -959,6 +994,7 @@ final class AiRaid
 					}
 				}
 			}
+			dbg(by, "raid call in clan " + clan.getName() + " failed: no level group (" + groups.size() + ") makes a squad of roles and grade for any boss");
 			if (chief != null)
 			{
 				final List<Npc> any = new ArrayList<>();
@@ -1009,6 +1045,7 @@ final class AiRaid
 			start(r, s, clan, chief, boss);
 			return true;
 		}
+		dbg(by, "raid call in clan " + clan.getName() + " failed: " + (options.isEmpty() ? "no living boss for the wish / epic" : "no squad of roles and grade for " + options.get(0).getName()));
 		if ((chief != null) && (epic == null))
 		{
 			final int need = options.isEmpty() ? 0 : neededGrade(options.get(0).getLevel());
@@ -1048,6 +1085,8 @@ final class AiRaid
 			}
 		}
 		s.log("рейд на " + boss.getName() + " (" + boss.getLevel() + "): " + r.squads.size() + " пачк" + (r.squads.size() == 1 ? "а" : "и") + ", " + r.roles.size() + " человек" + (helpers.isEmpty() ? "" : ", помогают: " + String.join(", ", helpers)) + (r.epicId > 0 ? " - эпик всеми кланами" : ""));
+		dbg(r.caller, tag(r) + "raid called by " + (r.caller.isEmpty() ? "-" : r.caller) + (r.playerLed ? " (live player)" : "") + ", clan " + clan.getName() + ", boss " + boss.getName() + " lvl " + boss.getLevel() + " id " + boss.getId() + (r.epicId > 0 ? " (minor epic, all clans)" : "") + ": " + r.roles.size() + " bots taken in " + r.squads.size() + " squad(s), helpers " + helpers.size() + ", rally " + r.x + ", " + r.y + ", " + r.z);
+		dbgSquads(r);
 		final AiBot speaker = chief != null ? chief : AiClanTalk.officerBot(s, clan);
 		if (speaker != null)
 		{
@@ -1142,6 +1181,7 @@ final class AiRaid
 			final boolean mate = (pc != null) && (pc.getId() == clan.getId());
 			AiSocial.whisper(chief.getPlayer(), p, (mate ? "Клан идёт" : "Клан " + clan.getName() + " идёт") + " на " + boss.getName() + " (" + boss.getLevel() + " ур.), есть место в пачке. Доля дропа поровну, по жребию. Напиши «иду», если с нами.");
 		}
+		dbg(r.caller, tag(r) + "live players asked to come: " + asked + ", free seats " + free);
 	}
 
 	/** A live player's whisper to the bot who asked him (AiBotManager): "иду" - he is in. @return {@code true} if handled */
@@ -1161,6 +1201,7 @@ final class AiRaid
 		}
 		LIVE_OFFERS.remove(sender.getName().toLowerCase());
 		final Raid r = RAIDS_OF.get(clanId);
+		dbg(sender.getName(), "live helper answers " + (yes ? "yes" : "no") + " to the raid of clan " + clanId + ((r == null) || (r.phase.ordinal() > Phase.BUFF.ordinal()) ? " - too late, the squad is gone" : " on " + r.bossName + " in phase " + r.phase));
 		if ((r == null) || (r.phase.ordinal() > Phase.BUFF.ordinal()))
 		{
 			AiSocial.whisper(bot.getPlayer(), sender, "уже поздно - отряд ушёл");
@@ -1194,6 +1235,372 @@ final class AiRaid
 		{
 			AiClanCore.tell(caller, "Не собрать отряд: нужен танк, целитель и 7+ человек нужного уровня и грейда (РБ 40+ - полный C с бижутерией, 52+ - B, 62+ - A), или подходящего владыки нет.");
 		}
+	}
+
+	// ---------------------------------------------------------------- orders: cancel, another boss (ADR-0058, owner quiz 13.12)
+
+	/** ADR-0058 (owner quiz 13.12): a raid is cancelled before the boss dies - not at the loot or the share (the people would lose their share). */
+	static boolean mayCancel(Phase phase)
+	{
+		return (phase == Phase.GATHER) || (phase == Phase.BUFF) || (phase == Phase.FIGHT);
+	}
+
+	/** ADR-0058: another boss only before the fight and never on a minor epic (all clans gathered for that one). */
+	static boolean maySwitch(Phase phase, boolean epic)
+	{
+		return !epic && ((phase == Phase.GATHER) || (phase == Phase.BUFF));
+	}
+
+	/**
+	 * ADR-0058: the next boss of the candidates (best first) - not the current one and none this raid turned away from already.
+	 * @return the boss id, -1 if there is none
+	 */
+	static int nextBoss(List<Integer> candidateIds, int currentId, Set<Integer> skipped)
+	{
+		if (candidateIds == null)
+		{
+			return -1;
+		}
+		for (Integer id : candidateIds)
+		{
+			if ((id != null) && (id != currentId) && ((skipped == null) || !skipped.contains(id)))
+			{
+				return id;
+			}
+		}
+		return -1;
+	}
+
+	/** ADR-0058: the clan has a raid now (the soft "отбой" of a live chief works only then). */
+	static boolean hasRaid(int clanId)
+	{
+		return RAIDS_OF.containsKey(clanId);
+	}
+
+	/** ADR-0058: a clan by its name (any case) or its id; 0 if there is no such clan. */
+	static int clanIdOf(String word)
+	{
+		if ((word == null) || word.isBlank())
+		{
+			return 0;
+		}
+		final String w = word.trim();
+		for (Clan c : AiClanCore.clans())
+		{
+			if (c.getName().equalsIgnoreCase(w))
+			{
+				return c.getId();
+			}
+		}
+		try
+		{
+			final int id = Integer.parseInt(w);
+			return AiClanCore.clan(id) != null ? id : 0;
+		}
+		catch (NumberFormatException e)
+		{
+			return 0;
+		}
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): a live chief / officer ("отмена рейда", "отбой") or the GM cancels the clan's raid. The members go
+	 * their own way where they stand - nobody is sent to town (end with {@code cancelledBy}).
+	 * @param who who cancels, for the clan's log (a name, "ГМ")
+	 */
+	static OrderResult cancel(int clanId, String who)
+	{
+		synchronized (ORDERS)
+		{
+			final Raid r = RAIDS_OF.get(clanId);
+			if (r == null)
+			{
+				return new OrderResult(OrderCode.NO_RAID, "", 0, null);
+			}
+			final Phase phase = r.phase;
+			dbg(r.caller, tag(r) + "cancel ordered by " + who + " in phase " + phase + " (" + ((System.currentTimeMillis() - r.phaseAt) / 1000) + " s in it)" + (mayCancel(phase) ? "" : " - refused, too late"));
+			if (!mayCancel(phase))
+			{
+				return new OrderResult(OrderCode.TOO_LATE, r.bossName, r.bossLevel, phase);
+			}
+			if (!end(r, false, "отменён", (who == null) || who.isBlank() ? "?" : who))
+			{
+				return new OrderResult(OrderCode.NO_RAID, "", 0, null); // Ended by itself a moment ago.
+			}
+			return new OrderResult(OrderCode.OK, r.bossName, r.bossLevel, phase);
+		}
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): "другой РБ" of a live chief / officer or the GM - the raid goes to another boss with the same people
+	 * (the clan and the helpers who came; no new call for helpers). {@code wish} empty - the next fitting candidate for the members'
+	 * levels, none this raid turned away from; else the first living raid boss whose name has the word. No plan for any boss - the raid
+	 * stays as it was (NO_OTHER).
+	 * @param who who orders, for the clan's log
+	 */
+	static OrderResult switchBoss(int clanId, String wish, String who)
+	{
+		synchronized (ORDERS)
+		{
+			final Raid old = RAIDS_OF.get(clanId);
+			if (old == null)
+			{
+				return new OrderResult(OrderCode.NO_RAID, "", 0, null);
+			}
+			if (old.epicId > 0)
+			{
+				return new OrderResult(OrderCode.EPIC, old.bossName, old.bossLevel, old.phase);
+			}
+			final Phase phase = old.phase;
+			dbg(old.caller, tag(old) + "another boss ordered by " + who + " in phase " + phase + ((wish == null) || wish.isBlank() ? "" : ", wish '" + wish.trim() + "'") + (maySwitch(phase, false) ? "" : " - refused, too late"));
+			if (!maySwitch(phase, false))
+			{
+				return new OrderResult(OrderCode.TOO_LATE, old.bossName, old.bossLevel, phase);
+			}
+			final AiClan.State s = AiClan.state(clanId);
+			final Clan clan = AiClanCore.clan(clanId);
+			if ((s == null) || (clan == null))
+			{
+				return new OrderResult(OrderCode.NO_RAID, "", 0, null);
+			}
+			// The same people: every bot still in this raid (a member who gave up the road is out of MEMBER already).
+			final List<AiBot> people = new ArrayList<>();
+			for (String n : old.roles.keySet())
+			{
+				final AiBot b = anyBot(n);
+				final Integer in = MEMBER.get(n.toLowerCase());
+				if ((b != null) && (b.getPlayer() != null) && b.isSpawned() && (in != null) && (in == clanId))
+				{
+					people.add(b);
+				}
+			}
+			final String w = wish == null ? "" : wish.trim().toLowerCase();
+			final List<Npc> options = new ArrayList<>();
+			if (!w.isEmpty())
+			{
+				for (Npc b : bosses(false))
+				{
+					if ((b.getId() != old.bossId) && b.getName().toLowerCase().contains(w))
+					{
+						options.add(b);
+						break;
+					}
+				}
+				if (options.isEmpty())
+				{
+					dbg(old.caller, tag(old) + "another boss: no living raid boss named '" + w + "', the raid stays");
+					return new OrderResult(OrderCode.NO_SUCH_BOSS, old.bossName, old.bossLevel, phase);
+				}
+			}
+			else
+			{
+				final List<Player> squad = new ArrayList<>();
+				for (AiBot b : people)
+				{
+					squad.add(b.getPlayer());
+				}
+				final Map<Integer, Npc> byId = new LinkedHashMap<>();
+				for (Npc b : candidates(squad, clan.getLevel()))
+				{
+					byId.putIfAbsent(b.getId(), b);
+				}
+				final List<Integer> ids = new ArrayList<>(byId.keySet());
+				final Set<Integer> skip = new LinkedHashSet<>(old.refused);
+				for (int id = nextBoss(ids, old.bossId, skip); id >= 0; id = nextBoss(ids, old.bossId, skip))
+				{
+					options.add(byId.get(id));
+					skip.add(id);
+				}
+			}
+			for (Npc boss : options)
+			{
+				final int[] point = rally(boss);
+				final Raid nu = new Raid(clanId, boss, point[0], point[1], point[2], old.caller, old.playerLed, 0);
+				if (!plan(nu, boss, new ArrayList<>(people), clan, false))
+				{
+					continue;
+				}
+				carry(old, nu, boss);
+				// The raid's own tick does not wait for this lock: the phase may have gone on to the pull while the new raid was planned.
+				final Phase now = old.phase;
+				if (!maySwitch(now, false))
+				{
+					dbg(old.caller, tag(old) + "another boss: too late, the raid went on to " + now + " while the new one was planned");
+					return new OrderResult(OrderCode.TOO_LATE, old.bossName, old.bossLevel, now);
+				}
+				if (!RAIDS_OF.replace(clanId, old, nu))
+				{
+					return new OrderResult(OrderCode.NO_RAID, "", 0, null); // The old raid ended by itself a moment ago.
+				}
+				adopt(old, nu, s, clan, boss, (who == null) || who.isBlank() ? "?" : who);
+				dbg(nu.caller, tag(nu) + "boss switched by " + who + " in phase " + phase + ": " + old.bossName + " (" + old.bossLevel + ") -> " + nu.bossName + " lvl " + nu.bossLevel + " id " + nu.bossId + ", " + nu.roles.size() + " of " + people.size() + " kept in " + nu.squads.size() + " squad(s), rally " + nu.x + ", " + nu.y + ", " + nu.z);
+				dbgSquads(nu);
+				return new OrderResult(OrderCode.OK, nu.bossName, nu.bossLevel, phase);
+			}
+			dbg(old.caller, tag(old) + "another boss: none of " + options.size() + " option(s) makes a squad of these " + people.size() + ", the raid stays");
+			return new OrderResult(OrderCode.NO_OTHER, old.bossName, old.bossLevel, phase);
+		}
+	}
+
+	/** ADR-0058: what the new raid takes over from the old one before it replaces it - the helpers' marks, the live helpers, the bags before, the bosses turned away from. */
+	private static void carry(Raid old, Raid nu, Npc boss)
+	{
+		nu.refused.addAll(old.refused);
+		nu.refused.add(old.bossId);
+		for (String n : nu.roles.keySet())
+		{
+			nu.help.put(n, old.help.getOrDefault(n, Help.CLAN));
+			final Map<Integer, Integer> bag = old.before.get(n);
+			if (bag != null)
+			{
+				nu.before.put(n, bag);
+			}
+		}
+		nu.live.addAll(old.live);
+		for (String n : old.live)
+		{
+			nu.help.put(n, Help.LIVE);
+		}
+		nu.note = tacticNote(boss);
+		nu.phase = Phase.GATHER;
+		nu.phaseAt = System.currentTimeMillis();
+		if (sameSquads(old, nu))
+		{
+			// The parties already made stay whole - the command channel and its leader with them (BUFF of the new boss sees them done).
+			nu.partyLeader = old.partyLeader;
+			nu.ccDone = old.ccDone;
+		}
+	}
+
+	private static boolean sameSquads(Raid a, Raid b)
+	{
+		if (a.squads.size() != b.squads.size())
+		{
+			return false;
+		}
+		final Set<Set<String>> sa = new LinkedHashSet<>();
+		for (Squad q : a.squads)
+		{
+			sa.add(new LinkedHashSet<>(q.roles.keySet()));
+		}
+		final Set<Set<String>> sb = new LinkedHashSet<>();
+		for (Squad q : b.squads)
+		{
+			sb.add(new LinkedHashSet<>(q.roles.keySet()));
+		}
+		return sa.equals(sb);
+	}
+
+	/**
+	 * ADR-0058: the new raid is in the map - the members follow it: the ones the new plan did not take are let go as at a cancel (no town),
+	 * a party that no longer matches the new squads is left (the GATHER of the new boss makes the parties again, AiRaid.party), the clan
+	 * hears the new target, the live helpers get a whisper. The clan's raid count and time stay as they were.
+	 */
+	private static void adopt(Raid old, Raid nu, AiClan.State s, Clan clan, Npc boss, String who)
+	{
+		final Set<String> gaveAway = new LinkedHashSet<>();
+		final List<AiBot> leaveParty = new ArrayList<>();
+		for (String n : old.roles.keySet())
+		{
+			NURSE_DUTY.remove(n.toLowerCase());
+			if (nu.roles.containsKey(n))
+			{
+				continue;
+			}
+			release(old, n, s, clan, gaveAway, false, "клан меняет владыку " + old.bossName + " на " + boss.getName() + " (" + boss.getLevel() + ") - мне не по уровню или я не нужен в новом составе, иду по своим делам");
+			final AiBot b = anyBot(n);
+			if (b != null)
+			{
+				disperse(old, b, "клан меняет владыку на " + boss.getName());
+			}
+		}
+		for (String n : nu.roles.keySet())
+		{
+			MEMBER.put(n.toLowerCase(), clan.getId());
+			final AiBot b = anyBot(n);
+			if ((b == null) || (b.getPlayer() == null))
+			{
+				continue;
+			}
+			if (!nu.before.containsKey(n))
+			{
+				nu.before.put(n, bag(b.getPlayer()));
+			}
+			b.setHunting(false);
+			b.event("raid", "клан меняет цель: не " + old.bossName + ", а владыка " + boss.getName() + " (" + boss.getLevel() + "), моя роль: " + nu.roles.get(n) + (nu.squads.size() > 1 ? ", пачка " + (nu.squads.indexOf(nu.squadOf(n)) + 1) : ""));
+			// The party stays only if every raid bot in it is in this bot's new squad; else out of it - the new GATHER invites again.
+			final Player p = b.getPlayer();
+			if (p.isInParty() && raidParty(old, p))
+			{
+				final Squad q = nu.squadOf(n);
+				for (Player m : p.getParty().getMembers())
+				{
+					if ((m != p) && old.roles.containsKey(m.getName()) && ((q == null) || !q.roles.containsKey(m.getName())))
+					{
+						leaveParty.add(b);
+						break;
+					}
+				}
+			}
+		}
+		for (AiBot b : leaveParty)
+		{
+			if ((b.getPlayer() != null) && b.getPlayer().isInParty())
+			{
+				b.getGroup().leave("клан меняет владыку на " + boss.getName() + " - пачки заново", false);
+			}
+		}
+		s.log("рейд: меняем цель " + old.bossName + " -> " + boss.getName() + " (" + boss.getLevel() + "), " + who + "; " + nu.squads.size() + " пачк" + (nu.squads.size() == 1 ? "а" : "и") + ", " + nu.roles.size() + " человек");
+		final AiBot callerBot = anyBot(nu.caller);
+		final AiBot speaker = callerBot != null ? callerBot : AiClanTalk.officerBot(s, clan);
+		if (speaker != null)
+		{
+			final String people = String.join(", ", nu.roles.keySet());
+			AiClanTalk.event(s, clan, speaker, "Клан меняет цель рейда: не " + old.bossName + ", а владыка " + boss.getName() + " (" + boss.getLevel() + " ур.). Идут: " + people + ". Скажи клану новый сбор коротко. Тактика: " + nu.note, "Меняем цель: идём на " + boss.getName() + " (" + boss.getLevel() + " ур.)! Идут: " + people + ". Сбор у нового владыки. " + nu.note);
+			for (String n : nu.live)
+			{
+				final Player p = World.getPlayer(n);
+				if (p != null)
+				{
+					AiSocial.whisper(speaker.getPlayer(), p, "меняем цель: идём на " + boss.getName() + " (" + boss.getLevel() + " ур.), сбор - место " + nu.x + ", " + nu.y + ". Приглашу в пати там.");
+				}
+			}
+		}
+	}
+
+	/** ADR-0058: the GM's and the board's words for the result of an order (English - the board has no Cyrillic). */
+	static String orderText(OrderResult res, boolean cancel, int clanId, String wish)
+	{
+		final Clan c = AiClanCore.clan(clanId);
+		final String clan = c == null ? "clan #" + clanId : c.getName();
+		return switch (res.code())
+		{
+			case OK -> cancel ? "Raid of " + clan + " on " + res.boss() + " cancelled: the members go their own way where they stand." : "Raid of " + clan + " now goes to " + res.boss() + " (" + res.level() + ").";
+			case NO_RAID -> clan + " has no raid now.";
+			case TOO_LATE -> res.phase() == Phase.FIGHT ? "Too late: the fight with " + res.boss() + " is on - the boss is not switched." : "Too late: " + res.boss() + " is dead, the loot is being shared.";
+			case EPIC -> "A minor epic (" + res.boss() + ") is not switched.";
+			case NO_OTHER -> "No other fitting raid boss - " + clan + " stays on " + res.boss() + ".";
+			case NO_SUCH_BOSS -> "No living raid boss named '" + (wish == null ? "" : wish.trim()) + "'.";
+		};
+	}
+
+	/** ADR-0058: the raids going now (the GM's command, the board's buttons). */
+	static List<RaidRow> raids()
+	{
+		final List<RaidRow> list = new ArrayList<>();
+		for (Raid r : RAIDS_OF.values())
+		{
+			final Clan c = AiClanCore.clan(r.clanId);
+			list.add(new RaidRow(r.clanId, c == null ? "?" : c.getName(), r.bossName, r.bossLevel, r.phase, r.squads.size(), r.roles.size(), r.live.size(), r.helped(), r.epicId > 0));
+		}
+		list.sort(Comparator.comparing(RaidRow::clan));
+		return list;
+	}
+
+	/** ADR-0058: one raid in English (the GM's command, the board). */
+	static String rowText(RaidRow row)
+	{
+		return row.clan() + ": " + row.boss() + " (" + row.level() + ") - " + row.phase() + ", squads " + row.squads() + ", people " + row.members() + (row.live() > 0 ? " + live " + row.live() : "") + (row.helped() ? ", with helpers" : "") + (row.epic() ? ", epic" : "");
 	}
 
 	/** A rally point 1200 before the boss. */
@@ -1234,10 +1641,151 @@ final class AiRaid
 		return b != null ? b : AiBotManager.getInstance().getBot(name);
 	}
 
+	// ---------------------------------------------------------------- the RAID lines of the debug log (P5, ADR-0059)
+
+	/** One line of the category RAID. {@code who}: the bot the event is about; an event of the whole raid - its caller ("-" when none). */
+	private static void dbg(String who, String message)
+	{
+		if (AiDebugLog.on())
+		{
+			AiDebugLog.log((who == null) || who.isEmpty() ? "-" : who, "RAID", message);
+		}
+	}
+
+	/** The raid's mark at the head of its lines: boss, level, clan id. */
+	private static String tag(Raid r)
+	{
+		return "[" + r.bossName + " " + r.bossLevel + ", clan " + r.clanId + "] ";
+	}
+
+	/** One line per bot - the start of its road (the straight distance to the rally), then the squad with roles and helper marks. */
+	private static void dbgSquads(Raid r)
+	{
+		if (!AiDebugLog.on())
+		{
+			return;
+		}
+		final Location rally = new Location(r.x, r.y, r.z);
+		for (int i = 0; i < r.squads.size(); i++)
+		{
+			final List<String> seats = new ArrayList<>();
+			for (Map.Entry<String, Role> e : r.squads.get(i).roles.entrySet())
+			{
+				final Help h = r.help.getOrDefault(e.getKey(), Help.CLAN);
+				seats.add(e.getKey() + " " + e.getValue() + (h == Help.CLAN ? "" : " " + h));
+				final AiBot b = anyBot(e.getKey());
+				dbg(e.getKey(), tag(r) + "to the rally: " + ((b == null) || (b.getPlayer() == null) ? "not in the world" : (int) b.getPlayer().calculateDistance2D(rally) + " in a straight line") + ", role " + e.getValue() + ", squad " + (i + 1));
+			}
+			dbg(r.caller, tag(r) + "squad " + (i + 1) + " of " + r.squads.size() + ": " + String.join(", ", seats));
+		}
+	}
+
+	/** At most once a minute (Raid.dbgStatusAt): GATHER - at the rally / on the way / dead / gone; FIGHT - the same against the boss. */
+	private static void dbgStatus(Raid r, Npc boss, long now)
+	{
+		if (!AiDebugLog.on() || ((now - r.dbgStatusAt) < 60_000))
+		{
+			return;
+		}
+		r.dbgStatusAt = now;
+		final boolean fight = r.phase == Phase.FIGHT;
+		final Location rally = new Location(r.x, r.y, r.z);
+		final List<String> here = new ArrayList<>();
+		final List<String> road = new ArrayList<>();
+		final List<String> dead = new ArrayList<>();
+		final List<String> gone = new ArrayList<>();
+		for (String n : r.roles.keySet())
+		{
+			final AiBot b = anyBot(n);
+			final Integer in = MEMBER.get(n.toLowerCase());
+			if ((b == null) || (b.getPlayer() == null) || !b.isSpawned())
+			{
+				gone.add(n + " (offline)");
+				continue;
+			}
+			if ((in == null) || (in != r.clanId))
+			{
+				gone.add(n + " (out of the raid)");
+				continue;
+			}
+			final Player p = b.getPlayer();
+			final int d = (int) (fight && (boss != null) ? p.calculateDistance3D(boss) : p.calculateDistance2D(rally));
+			if (p.isDead())
+			{
+				dead.add(n);
+			}
+			else if (d < (fight ? 1500 : 700))
+			{
+				here.add(n);
+			}
+			else
+			{
+				road.add(n + " " + d);
+			}
+		}
+		dbg(r.caller, tag(r) + (fight ? "fighting " : "waiting ") + ((now - r.phaseAt) / 1000) + " s: " + here.size() + " of " + r.roles.size() + (fight ? " at the boss, " : " at the rally, ") + road.size() + (fight ? " away" : " on the way") + (road.isEmpty() ? "" : " (" + String.join(", ", road) + ")") + ", dead " + dead.size() + (dead.isEmpty() ? "" : " (" + String.join(", ", dead) + ")") + ", missing: " + (gone.isEmpty() ? "none" : String.join(", ", gone)) + (r.live.isEmpty() ? "" : ", live helpers " + r.live.size()));
+	}
+
+	/** Before the pull: who of each squad is in its leader's party (an invite not accepted shows here). */
+	private static void dbgParties(Raid r)
+	{
+		if (!AiDebugLog.on())
+		{
+			return;
+		}
+		for (int i = 0; i < r.squads.size(); i++)
+		{
+			final Squad q = r.squads.get(i);
+			final List<String> out = new ArrayList<>();
+			for (String n : q.roles.keySet())
+			{
+				final AiBot b = anyBot(n);
+				final Party party = (b == null) || (b.getPlayer() == null) ? null : b.getPlayer().getParty();
+				if ((party == null) || (party.getLeader() == null) || !party.getLeader().getName().equalsIgnoreCase(q.leader))
+				{
+					out.add(n);
+				}
+			}
+			dbg(r.caller, tag(r) + "squad " + (i + 1) + " party of " + (q.leader.isEmpty() ? "-" : q.leader) + ": " + (q.roles.size() - out.size()) + " of " + q.roles.size() + " in" + (out.isEmpty() ? "" : ", not in: " + String.join(", ", out)));
+		}
+	}
+
+	/** The last line of a raid: won / cancelled / failed and why, how long, who came, who died. */
+	private static void dbgEnd(Raid r, AiClan.State s, boolean won, String why, String cancelledBy)
+	{
+		if (!AiDebugLog.on())
+		{
+			return;
+		}
+		final long now = System.currentTimeMillis();
+		final long started = s == null ? 0 : s.num("raidAt", 0);
+		final Location rally = new Location(r.x, r.y, r.z);
+		final List<AiBot> members = members(r);
+		final List<String> dead = new ArrayList<>();
+		final List<String> away = new ArrayList<>();
+		for (AiBot b : members)
+		{
+			final Player p = b.getPlayer();
+			if (p.isDead())
+			{
+				dead.add(b.getName());
+			}
+			if (p.calculateDistance2D(rally) >= 1500)
+			{
+				away.add(b.getName() + " " + (int) p.calculateDistance2D(rally));
+			}
+		}
+		dbg(r.caller, tag(r) + "END " + (won ? "WON" : (cancelledBy != null) ? "CANCELLED by " + cancelledBy : "FAILED") + ", reason (clan log) '" + why + "'; " + r.phase + " for " + ((now - r.phaseAt) / 1000) + " s, raid " + (started > 0 ? ((now - started) / 60_000) + " min" : "? min") + "; within 1500 of the rally " + (members.size() - away.size()) + " of " + r.roles.size() + (away.isEmpty() ? "" : ", away: " + String.join(", ", away)) + (members.size() < r.roles.size() ? ", offline " + (r.roles.size() - members.size()) : "") + ", dead " + dead.size() + (dead.isEmpty() ? "" : " (" + String.join(", ", dead) + ")") + ", live helpers " + r.live.size());
+	}
+
 	// ---------------------------------------------------------------- phases
 
 	private static void phaseTick(Raid r, long now)
 	{
+		if (RAIDS_OF.get(r.clanId) != r)
+		{
+			return; // ADR-0058: cancelled or replaced by another boss (switchBoss) since the tick took its list.
+		}
 		final AiClan.State s = AiClan.state(r.clanId);
 		final Clan clan = AiClanCore.clan(r.clanId);
 		if ((s == null) || (clan == null))
@@ -1256,6 +1804,7 @@ final class AiRaid
 					end(r, false, boss == null ? "владыки нет" : "владыку убили до нас");
 					return;
 				}
+				dbgStatus(r, boss, now);
 				final long here = members.stream().filter(b -> b.getPlayer().calculateDistance2D(new Location(r.x, r.y, r.z)) < 700).count();
 				final Epic e = r.epicId > 0 ? EPICS.get(r.epicId) : null;
 				// Core 03.12 (user quiz 03.12): every bot of the squads at the boss - the parties go full or not at all.
@@ -1268,6 +1817,7 @@ final class AiRaid
 						end(r, false, "не собрали полную группу (" + here + " из " + full + ")");
 						return;
 					}
+					dbg(r.caller, tag(r) + "phase GATHER -> BUFF: " + here + " of " + full + " at the rally after " + ((now - r.phaseAt) / 1000) + " s, buffs and parties start");
 					party(r, members);
 					r.phase = Phase.BUFF;
 					r.phaseAt = now;
@@ -1284,6 +1834,8 @@ final class AiRaid
 				final Epic e = r.epicId > 0 ? EPICS.get(r.epicId) : null;
 				if (((now - r.phaseAt) > BUFF_MS) && ((e == null) || (e.callerClanId == r.clanId) || e.fighting || !RAIDS_OF.containsKey(e.callerClanId)))
 				{
+					dbg(r.caller, tag(r) + "phase BUFF -> FIGHT after " + ((now - r.phaseAt) / 1000) + " s, buffs done: alive " + members.stream().filter(b -> !b.getPlayer().isDead()).count() + " of " + r.roles.size() + ", average level " + (int) members.stream().mapToInt(b -> b.getPlayer().getLevel()).average().orElse(0) + ", party leader " + r.partyLeader + ", command channel " + ((r.squads.size() < 2) && (e == null) ? "not needed" : r.ccDone ? "settled (see the command channel line)" : "NOT complete"));
+					dbgParties(r);
 					r.phase = Phase.FIGHT;
 					r.phaseAt = now;
 					if (e != null)
@@ -1307,6 +1859,7 @@ final class AiRaid
 					}
 					return;
 				}
+				dbgStatus(r, boss, now);
 				final long dead = members.stream().filter(b -> b.getPlayer().isDead()).count();
 				if ((dead >= Math.ceil(members.size() * 0.6)) || ((now - r.phaseAt) > FIGHT_MS))
 				{
@@ -1365,6 +1918,7 @@ final class AiRaid
 			if (first && r.playerLed)
 			{
 				q.leader = r.caller; // The live caller invites the bots himself (they accept, AiBotManager.onPartyInvite).
+				dbg(r.caller, tag(r) + "squad 1: the live caller " + r.caller + " invites its " + q.roles.size() + " bots himself");
 				first = false;
 				if (r.partyLeader.isEmpty())
 				{
@@ -1396,6 +1950,7 @@ final class AiRaid
 				if ((b != head) && q.roles.containsKey(b.getName()))
 				{
 					AiSocial.invite(head.getPlayer(), b.getPlayer());
+					dbg(b.getName(), tag(r) + "party invite sent by " + head.getName() + " (squad " + (r.squads.indexOf(q) + 1) + ")");
 				}
 			}
 		}
@@ -1412,6 +1967,7 @@ final class AiRaid
 				if ((head != null) && (q.roles.size() < MAX_PARTY) && (head.getPlayer().calculateDistance3D(p) < 1500))
 				{
 					AiSocial.invite(head.getPlayer(), p);
+					dbg(name, tag(r) + "party invite sent to the live helper by " + head.getName());
 					break;
 				}
 			}
@@ -1440,6 +1996,7 @@ final class AiRaid
 				{
 					cc = new CommandChannel(p);
 					r.partyLeader = p.getName();
+					dbg(r.caller, tag(r) + "command channel made by " + p.getName() + " (" + (p.getSkillLevel(CLAN_IMPERIUM) > 0 ? "Clan Imperium" : "Strategy Guide") + ")");
 					if (e != null)
 					{
 						e.cc = cc;
@@ -1453,6 +2010,7 @@ final class AiRaid
 			if ((System.currentTimeMillis() - r.phaseAt) > 60_000)
 			{
 				r.ccDone = true; // No Clan Imperium and no Strategy Guide - the squads fight side by side.
+				dbg(r.caller, tag(r) + "no command channel: no squad head with Clan Imperium or a Strategy Guide leads a party, " + r.squads.size() + " squads fight side by side");
 				final AiClan.State s = AiClan.state(r.clanId);
 				if (s != null)
 				{
@@ -1477,6 +2035,10 @@ final class AiRaid
 			}
 		}
 		r.ccDone = all;
+		if (all)
+		{
+			dbg(r.caller, tag(r) + "command channel complete: " + r.squads.size() + " squad parties in it");
+		}
 	}
 
 	// ---------------------------------------------------------------- war enemies at a raid (user 18.11 #2)
@@ -1511,7 +2073,7 @@ final class AiRaid
 		for (Player o : World.getVisibleObjectsInRange(boss, Player.class, 1800))
 		{
 			final Clan oc = o.getClan();
-			if (!o.isDead() && (oc != null) && AiClanCore.mutualWar(clan, oc))
+			if (!o.isDead() && (oc != null) && AiClanCore.mutualWar(clan, oc) && !AiClanCore.isAcademy(o)) // ADR-0058: a pupil is no war enemy.
 			{
 				enemies++;
 				one = o;
@@ -1536,6 +2098,7 @@ final class AiRaid
 				AiClanTalk.event(s, clan, chief, "Во время боя с владыкой " + r.bossName + " на отряд напал клан " + one.getClan().getName() + " (вар). Позови своих, коротко и зло.", one.getClan().getName() + " лезут к нам на " + r.bossName + "! Кто рядом - сюда!");
 			}
 			s.log("на рейд " + r.bossName + " напали варовцы " + one.getClan().getName() + " (" + enemies + ")");
+			dbg(r.caller, tag(r) + "war enemies of " + one.getClan().getName() + " at the boss: " + enemies + " against " + alive + " alive (retreat at twice as many)");
 		}
 		if (enemies >= (alive * 2))
 		{
@@ -1963,11 +2526,27 @@ final class AiRaid
 
 	// ---------------------------------------------------------------- the end of a raid
 
-	private static void end(Raid r, boolean won, String why)
+	private static boolean end(Raid r, boolean won, String why)
 	{
-		RAIDS_OF.remove(r.clanId);
+		return end(r, won, why, null);
+	}
+
+	/**
+	 * The end of a raid: the members out of it, the loot into the clan warehouse later, merits, the clan's log and chat; a failure sends the
+	 * living to town. ADR-0058 (owner quiz 13.12): a cancel ({@code cancelledBy} - who said it) sends nobody to town - the members leave the
+	 * raid parties and go their own way where they stand.
+	 * @return {@code false} if this raid had ended already or was replaced by another boss (switchBoss) - then nothing is done
+	 */
+	private static boolean end(Raid r, boolean won, String why, String cancelledBy)
+	{
+		if (!RAIDS_OF.remove(r.clanId, r))
+		{
+			return false; // ADR-0058: ended already (another thread) or replaced by switchBoss - the members belong to the raid in the map.
+		}
+		final boolean cancelled = cancelledBy != null;
 		final AiClan.State s = AiClan.state(r.clanId);
 		final Clan clan = AiClanCore.clan(r.clanId);
+		dbgEnd(r, s, won, why, cancelledBy);
 		final Set<String> gaveAway = new LinkedHashSet<>();
 		for (Transfer t : r.transfers)
 		{
@@ -1975,55 +2554,46 @@ final class AiRaid
 		}
 		for (String n : r.roles.keySet())
 		{
-			MEMBER.remove(n.toLowerCase());
-			PREP.remove(n.toLowerCase());
-			NURSE_DUTY.remove(n.toLowerCase());
-			final AiBot b = anyBot(n);
-			if ((b == null) || (b.getPlayer() == null))
-			{
-				continue;
-			}
-			final boolean mine = (b.getPlayer().getClanId() == r.clanId);
-			// Loot of the raid goes to the clan warehouse (user 18.11: by need, the leader and officers decide); helpers keep their lot.
-			final Map<Integer, Integer> before = r.before.getOrDefault(n, Map.of());
-			final List<Integer> loot = new ArrayList<>();
-			for (Item i : b.getPlayer().getInventory().getItems())
-			{
-				if (mine && !before.containsKey(i.getObjectId()) && !gaveAway.contains(n + "#" + i.getObjectId()) && (i.getId() != AiClanCore.ADENA) && !i.isEquipped() && !AiBrain.isShot(i.getId()) && (i.getId() != RES_SCROLL) && ((AiData.getGear(i.getId()) != null) || isEgg(i.getId()) || (i.getTemplate().getReferencePrice() >= 10_000)))
-				{
-					loot.add(i.getObjectId());
-				}
-			}
-			if (!loot.isEmpty())
-			{
-				LOOT.put(n.toLowerCase(), loot);
-			}
-			if ((s != null) && won && mine)
-			{
-				AiClan.merit(s, n, 10, "рейд на " + r.bossName);
-				s.set(RAIDS + n, s.num(RAIDS + n, 0) + 1);
-			}
-			if (won && !mine)
-			{
-				b.getPersona().adjust(AiClanCore.leaderName(clan), 8, 6, "вместе убили владыку " + r.bossName);
-			}
-			b.event("raid", (won ? "убили владыку " : "рейд на владыку ") + r.bossName + (won ? "" : " не удался: " + why));
+			release(r, n, s, clan, gaveAway, won, (won ? "убили владыку " : "рейд на владыку ") + r.bossName + (won ? "" : cancelled ? " отменён" : " не удался: " + why));
 		}
 		for (String n : r.live)
 		{
 			LIVE_OFFERS.remove(n.toLowerCase());
 		}
+		if (cancelled)
+		{
+			for (AiBot b : members(r))
+			{
+				disperse(r, b, "рейд на " + r.bossName + " отменён");
+			}
+		}
 		if ((s == null) || (clan == null))
 		{
-			return;
+			return true;
 		}
-		s.log("рейд на " + r.bossName + ": " + (won ? "победа" : "неудача — " + why));
+		s.log("рейд на " + r.bossName + ": " + (won ? "победа" : cancelled ? "отменён — " + cancelledBy : "неудача — " + why));
 		final AiBot speaker = anyBot(r.partyLeader) != null ? anyBot(r.partyLeader) : AiClanTalk.officerBot(s, clan);
+		if (cancelled)
+		{
+			if (speaker != null)
+			{
+				AiClanTalk.event(s, clan, speaker, "Рейд на владыку " + r.bossName + " отменён (" + cancelledBy + "). Скажи клану коротко, по характеру: сбор отменён, расходимся по своим делам.", "Сбор на " + r.bossName + " отменён. Расходимся.");
+				for (String n : r.live)
+				{
+					final Player p = World.getPlayer(n);
+					if (p != null)
+					{
+						AiSocial.whisper(speaker.getPlayer(), p, "рейд на " + r.bossName + " отменён - расходимся. Спасибо, что откликнулся.");
+					}
+				}
+			}
+			return true;
+		}
 		if (speaker != null)
 		{
 			AiClanTalk.event(s, clan, speaker, won ? "Ваш отряд только что одолел владыку " + r.bossName + "! Порадуйся с кланом, добычу — в склад клана." : "Рейд на владыку " + r.bossName + " не удался: " + why + ". Скажи клану по характеру.", won ? r.bossName + " повержен! Добычу — в склад клана." : "Не вышло с " + r.bossName + ": " + why + ". Отходим.");
 		}
-		if (!won)
+		if (!won && !cancelled)
 		{
 			for (AiBot b : members(r))
 			{
@@ -2033,6 +2603,81 @@ final class AiRaid
 				}
 			}
 		}
+		return true;
+	}
+
+	/** One member out of a raid (its end, or ADR-0058: the new boss's plan did not take him): the maps, the loot for the clan warehouse, merits, the event. */
+	private static void release(Raid r, String n, AiClan.State s, Clan clan, Set<String> gaveAway, boolean won, String event)
+	{
+		MEMBER.remove(n.toLowerCase());
+		PREP.remove(n.toLowerCase());
+		NURSE_DUTY.remove(n.toLowerCase());
+		final AiBot b = anyBot(n);
+		if ((b == null) || (b.getPlayer() == null))
+		{
+			return;
+		}
+		final boolean mine = (b.getPlayer().getClanId() == r.clanId);
+		// Loot of the raid goes to the clan warehouse (user 18.11: by need, the leader and officers decide); helpers keep their lot.
+		final Map<Integer, Integer> before = r.before.getOrDefault(n, Map.of());
+		final List<Integer> loot = new ArrayList<>();
+		for (Item i : b.getPlayer().getInventory().getItems())
+		{
+			if (mine && !before.containsKey(i.getObjectId()) && !gaveAway.contains(n + "#" + i.getObjectId()) && (i.getId() != AiClanCore.ADENA) && !i.isEquipped() && !AiBrain.isShot(i.getId()) && (i.getId() != RES_SCROLL) && ((AiData.getGear(i.getId()) != null) || isEgg(i.getId()) || (i.getTemplate().getReferencePrice() >= 10_000)))
+			{
+				loot.add(i.getObjectId());
+			}
+		}
+		if (!loot.isEmpty())
+		{
+			LOOT.put(n.toLowerCase(), loot);
+		}
+		if ((s != null) && won && mine)
+		{
+			AiClan.merit(s, n, 10, "рейд на " + r.bossName);
+			s.set(RAIDS + n, s.num(RAIDS + n, 0) + 1);
+		}
+		if (won && !mine)
+		{
+			b.getPersona().adjust(AiClanCore.leaderName(clan), 8, 6, "вместе убили владыку " + r.bossName);
+		}
+		b.event("raid", event);
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): a member let go by an order goes his own way where he stands - no town, no escape: the fight with
+	 * the raid's boss dropped the usual way (AiCombat.dropFight), out of the raid's party; his own life (the hunt, the groups) takes him
+	 * again at his next tick, as after a won raid.
+	 */
+	private static void disperse(Raid r, AiBot b, String why)
+	{
+		final Player p = b.getPlayer();
+		if (p == null)
+		{
+			return;
+		}
+		final Npc boss = boss(r.bossId);
+		if (!p.isDead() && (boss != null) && (b.getCombat().enemy() == boss))
+		{
+			b.getCombat().dropFight(why);
+		}
+		if (p.isInParty() && raidParty(r, p))
+		{
+			b.getGroup().leave(why, false);
+		}
+	}
+
+	/** ADR-0058: the party of {@code p} is one of this raid's (its leader is a member, a live helper or the caller). */
+	private static boolean raidParty(Raid r, Player p)
+	{
+		final Party party = p.getParty();
+		final Player leader = party == null ? null : party.getLeader();
+		if (leader == null)
+		{
+			return false;
+		}
+		final String name = leader.getName();
+		return r.roles.containsKey(name) || r.live.contains(name) || name.equalsIgnoreCase(r.caller);
 	}
 
 	private static boolean isEgg(int itemId)
@@ -2058,6 +2703,7 @@ final class AiRaid
 		r.phaseAt = System.currentTimeMillis();
 		if (!r.helped())
 		{
+			dbg(r.caller, tag(r) + "phase LOOT -> SHARE: no helpers, no lot - the loot goes to the clan warehouse");
 			return; // The clan alone - the clan warehouse (end).
 		}
 		final List<String> people = new ArrayList<>(r.roles.keySet());
@@ -2104,6 +2750,7 @@ final class AiRaid
 		{
 			s.log("жребий по дропу " + r.bossName + ": " + String.join(", ", lines));
 		}
+		dbg(r.caller, tag(r) + "phase LOOT -> SHARE: lot among " + people.size() + " for " + lines.size() + " item(s), " + r.transfers.size() + " to hand over" + (lines.isEmpty() ? "" : ": " + String.join(", ", lines)));
 	}
 
 	/** A holder of a lot that is not his walks to the winner and gives it (a trade window, AiSocial.giveItem). */
@@ -2190,6 +2837,7 @@ final class AiRaid
 			}
 			if ((r == killers) || (r.epicId > 0) || ((clan != null) && (clan.getId() == r.clanId)))
 			{
+				dbg(r.caller, tag(r) + "boss dead, last hit " + (killer == null ? "?" : killer.getName()) + " after " + ((System.currentTimeMillis() - r.phaseAt) / 1000) + " s of " + r.phase + ", dead members " + members(r).stream().filter(b -> b.getPlayer().isDead()).count() + " of " + r.roles.size() + "; phase -> LOOT" + (r.epicId > 0 ? " (brawl for the drop)" : ""));
 				r.phase = Phase.LOOT;
 				r.phaseAt = System.currentTimeMillis();
 				r.brawl = r.epicId > 0;
@@ -2277,6 +2925,7 @@ final class AiRaid
 				final int t = AiClanDuty.travel(bot, me, r.x, r.y, r.z, 300, "место сбора рейда на " + r.bossName);
 				if (t < 0)
 				{
+					dbg(bot.getName(), tag(r) + "gave up the road to the rally: no way (" + (int) me.calculateDistance2D(new Location(r.x, r.y, r.z)) + " in a straight line, " + ((System.currentTimeMillis() - r.phaseAt) / 1000) + " s into GATHER) - out of the raid");
 					MEMBER.remove(bot.getName().toLowerCase());
 					return false;
 				}
@@ -2377,7 +3026,7 @@ final class AiRaid
 			{
 				continue;
 			}
-			final boolean war = (me.getClan() != null) && (o.getClan() != null) && AiClanCore.mutualWar(me.getClan(), o.getClan());
+			final boolean war = AiClanCore.warFoes(me, o); // ADR-0058: an academy pupil on either side is out of the war.
 			if (war || hot)
 			{
 				bot.getCombat().engage(o, "драка за дроп " + r.bossName + ": бьёт " + o.getName());
@@ -2502,7 +3151,7 @@ final class AiRaid
 		double bd = Double.MAX_VALUE;
 		for (Player o : World.getVisibleObjectsInRange(me, Player.class, range))
 		{
-			if (!o.isDead() && (o.getClan() != null) && AiClanCore.mutualWar(mine, o.getClan()) && !truce(me, o) && (me.calculateDistance3D(o) < bd))
+			if (!o.isDead() && AiClanCore.warFoes(me, o) && !truce(me, o) && (me.calculateDistance3D(o) < bd)) // ADR-0058: an academy pupil is out of the war.
 			{
 				bd = me.calculateDistance3D(o);
 				best = o;
@@ -2945,6 +3594,14 @@ final class AiRaid
 			final Clan c = AiClanCore.clan(r.clanId);
 			list.add((c == null ? "?" : c.getName()) + ": " + r.bossName + " (" + r.bossLevel + ") - " + r.phase + ", пачек " + r.squads.size() + ", людей " + r.roles.size() + (r.live.isEmpty() ? "" : " + живых " + r.live.size()) + (r.helped() ? ", с помощниками" : "") + (r.epicId > 0 ? ", эпик" : ""));
 		}
+		list.addAll(sideText());
+		return list;
+	}
+
+	/** For the board: the strikes of war enemies and the epics of all clans now (ADR-0058: the raids themselves are rows with buttons, raids()). */
+	static List<String> sideText()
+	{
+		final List<String> list = new ArrayList<>();
 		for (Strike st : STRIKES.values())
 		{
 			final Clan c = AiClanCore.clan(st.clanId);

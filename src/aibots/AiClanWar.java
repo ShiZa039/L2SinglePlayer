@@ -350,9 +350,9 @@ final class AiClanWar
 	static void scan(AiBot bot, Player p)
 	{
 		final Clan clan = p.getClan();
-		if ((clan == null) || AiClanCore.wars(clan).isEmpty() || bot.getCombat().isFighting() || p.isInsideZone(ZoneId.PEACE) || (p.getCurrentHpPercent() < 50) || AiRaid.busy(bot) || AiSiege.busy(bot))
+		if ((clan == null) || AiClanCore.wars(clan).isEmpty() || bot.getCombat().isFighting() || p.isInsideZone(ZoneId.PEACE) || (p.getCurrentHpPercent() < 50) || AiRaid.busy(bot) || AiSiege.busy(bot) || !AiClanCore.may(p, AiClanCore.ClanPart.WAR))
 		{
-			return;
+			return; // ADR-0058 (owner quiz 13.12): an academy pupil goes for no war enemy.
 		}
 		Player target = null;
 		int enemies = 0;
@@ -370,8 +370,9 @@ final class AiClanWar
 				continue;
 			}
 			final Clan oc = o.getClan();
-			if ((oc != null) && AiClanCore.mutualWar(clan, oc) && !AiRaid.truce(p, o) && (AiSiege.outsider(p, o) == null) && !AiConflict.yields(bot, o))
+			if ((oc != null) && AiClanCore.warFoes(p, o) && !AiRaid.truce(p, o) && (AiSiege.outsider(p, o) == null) && !AiConflict.yields(bot, o))
 			{
+				// ADR-0058 (owner quiz 13.12): a pupil of the enemy's academy is no war target - the core counts no war on him, his kill gives karma.
 				enemies++;
 				final double d = p.calculateDistance3D(o);
 				if (d < best)
@@ -419,9 +420,9 @@ final class AiClanWar
 	{
 		final Clan kc = killer.getClan();
 		final Clan vc = victim.getClan();
-		if ((kc == null) || (vc == null) || !AiClanCore.mutualWar(kc, vc))
+		if ((kc == null) || (vc == null) || !AiClanCore.warFoes(killer, victim))
 		{
-			return;
+			return; // ADR-0058 (owner quiz 13.12): a kill with an academy pupil on either side is no war kill (the core does not count it).
 		}
 		final AiClan.State ks = AiClan.state(kc.getId());
 		final AiClan.State vs = AiClan.state(vc.getId());
@@ -478,6 +479,7 @@ final class AiClanWar
 			s.set("chiefKilled:" + id, 0);
 			final List<Player> targets = AiClanCore.online(enemy);
 			targets.removeIf(Player::isDead);
+			targets.removeIf(AiClanCore::isAcademy); // ADR-0058 (owner quiz 13.12): the enemy's academy pupils are no war targets.
 			// Core 27.11d (user quiz 27.11): not into a siege this clan is not in.
 			targets.removeIf(t -> (AiSiege.siegeAt(t) != null) && (AiSiegeWar.side(AiSiege.siegeAt(t), clan) == 0));
 			if (targets.isEmpty())
@@ -660,7 +662,7 @@ final class AiClanWar
 				"выкуп " + AiClan.fmt(ransom) + " в нашу казну"
 			});
 		}
-		for (String m : AiClanCore.members(enemy))
+		for (String m : AiClanCore.members(enemy, false)) // ADR-0058: not an academy pupil - a peace never moves him.
 		{
 			if ((System.currentTimeMillis() - s.num("left:" + m, 0)) < 7 * 24 * 3_600_000L)
 			{
@@ -842,8 +844,9 @@ final class AiClanWar
 				case "RETURN" ->
 				{
 					final AiBot back = AiClan.bot(c[1]);
-					if ((back != null) && (back.getPlayer() != null) && (back.getPlayer().getClan() == payer) && !back.getPlayer().isClanLeader())
+					if ((back != null) && (back.getPlayer() != null) && (back.getPlayer().getClan() == payer) && !back.getPlayer().isClanLeader() && !AiClanCore.isAcademy(back.getPlayer()))
 					{
+						// ADR-0058 (owner quiz 13.12): an academy pupil is no part of a war's peace terms - he stays in his academy.
 						if ((AiClanCore.remove(payer, c[1], false) == null) && (AiClanCore.join(to, back.getPlayer()) == null))
 						{
 							AiClanLife.onLeft(ps, c[1], "возвращён по условиям мира");

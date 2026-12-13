@@ -18,7 +18,7 @@ import org.l2jmobius.gameserver.util.HtmlUtil;
 
 /**
  * Pages (latin labels - the NA client has no Cyrillic; Russian text goes through the transliteration). Players: {@code _bbsclans
- * [pvp|pk|clans|castles]}. GM: {@code admin_aibot panel clans [id | siege id | peace id | dissolve id]}.
+ * [pvp|pk|clans|castles]}. GM: {@code admin_aibot panel clans [id | siege id | peace id | dissolve id | raidcancel id | raidother id]}.
  */
 final class AiClanBoard
 {
@@ -252,6 +252,18 @@ final class AiClanBoard
 						show = 0;
 					}
 				}
+				case "raidcancel" ->
+				{
+					// ADR-0058 (owner quiz 13.12): the GM cancels a raid - the members go their own way where they stand; back to the list.
+					note = AiRaid.orderText(AiRaid.cancel(id, "ГМ"), true, id, "");
+					show = 0;
+				}
+				case "raidother" ->
+				{
+					// ADR-0058: the GM sends a raid to the next fitting boss (none it turned away from in this raid).
+					note = AiRaid.orderText(AiRaid.switchBoss(id, "", "ГМ"), false, id, "");
+					show = 0;
+				}
 				default ->
 				{
 				}
@@ -301,7 +313,7 @@ final class AiClanBoard
 
 	private static void adminList(StringBuilder sb, int w)
 	{
-		sb.append("<table width=").append(w).append("><tr><td width=140>Clan</td><td width=70>Nature</td><td width=30>Lv</td><td width=110>Leader</td><td width=50>Ppl</td><td width=90>Treasury</td><td width=60>Rep</td><td width=").append(Math.max(80, w - 630)).append(">Goal</td><td width=80></td></tr></table>");
+		sb.append("<table width=").append(w).append("><tr><td width=140>Clan</td><td width=70>Nature</td><td width=30>Lv</td><td width=110>Leader</td><td width=50>Ppl</td><td width=90>Treasury</td><td width=60>Rep</td><td width=").append(Math.max(80, w - 630)).append(">Goal</td><td width=80>&nbsp;</td></tr></table>");
 		for (AiClan.State s : AiClan.states())
 		{
 			final Clan c = s.clan();
@@ -309,18 +321,45 @@ final class AiClanBoard
 			{
 				continue;
 			}
-			sb.append("<table width=").append(w).append("><tr><td width=140>").append(c.getName()).append("</td><td width=70>").append(s.style).append("</td><td width=30>").append(c.getLevel()).append("</td><td width=110>").append(c.getLeaderName()).append("</td><td width=50>").append(c.getMembersCount()).append("</td><td width=90>").append(AiClan.fmt(AiClanCore.treasury(c))).append("</td><td width=60>").append(c.getReputationScore()).append("</td><td width=").append(Math.max(80, w - 630)).append("><font color=").append(GRAY).append('>').append(AiSocial.transliterate(AiChronicle.cut(AiClan.goalText(s), 60))).append("</font></td><td width=80>").append(abtn("Open", "clans " + s.id, 75)).append("</td></tr></table>");
+			sb.append("<table width=").append(w).append("><tr><td width=140>").append(c.getName()).append("</td><td width=70>").append(s.style).append("</td><td width=30>").append(c.getLevel()).append("</td><td width=110>").append(c.getLeaderName()).append("</td><td width=50>").append(people(c)).append("</td><td width=90>").append(AiClan.fmt(AiClanCore.treasury(c))).append("</td><td width=60>").append(c.getReputationScore()).append("</td><td width=").append(Math.max(80, w - 630)).append("><font color=").append(GRAY).append('>').append(AiSocial.transliterate(AiChronicle.cut(AiClan.goalText(s), 60))).append("</font></td><td width=80>").append(abtn("Open", "clans " + s.id, 75)).append("</td></tr></table>");
 		}
 		// Core 18.11d: raids now - squads, helpers, strikes of war enemies, the epics of all clans.
-		final List<String> raids = AiRaid.raidsText();
-		if (!raids.isEmpty())
+		// ADR-0058 (owner quiz 13.12): every raid is a row with Cancel (before the boss dies) and Other RB (before the fight, not an epic).
+		final List<AiRaid.RaidRow> raids = AiRaid.raids();
+		final List<String> side = AiRaid.sideText();
+		if (!raids.isEmpty() || !side.isEmpty())
 		{
 			sb.append("<br><table width=").append(w).append("><tr><td><font color=LEVEL>Raids now</font></td></tr></table>");
-			for (String line : raids)
+			for (AiRaid.RaidRow r : raids)
+			{
+				sb.append(raidRowHtml(w, AiRaid.rowText(r), r.clanId(), AiRaid.mayCancel(r.phase()), AiRaid.maySwitch(r.phase(), r.epic())));
+			}
+			for (String line : side)
 			{
 				sb.append("<table width=").append(w).append("><tr><td><font color=").append(GRAY).append('>').append(AiSocial.transliterate(AiChronicle.cut(line, 140))).append("</font></td></tr></table>");
 			}
 		}
+	}
+
+	/** ADR-0058: the people of a clan for the list - full members, and "+N" pupils of its academy when it has any ("12+3"). */
+	static String people(Clan c)
+	{
+		final int pupils = AiClanCore.academyCount(c);
+		return pupils > 0 ? (c.getMembersCount() - pupils) + "+" + pupils : String.valueOf(c.getMembersCount());
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): one raid of the GM's list - the text and two button cells (a cell without its button holds a space;
+	 * one table of one row, the cells not narrower than the 66 px buttons, their sum within the page). The text is English (AiRaid.rowText).
+	 */
+	static String raidRowHtml(int w, String text, int clanId, boolean cancel, boolean other)
+	{
+		final String shown = (text == null) || text.isBlank() ? "-" : text.length() > 120 ? text.substring(0, 117) + "..." : text;
+		final StringBuilder sb = new StringBuilder(600);
+		sb.append("<table width=").append(w).append("><tr><td width=").append(w - 170).append("><font color=").append(GRAY).append('>').append(shown).append("</font></td>");
+		sb.append("<td width=80>").append(cancel ? abtn("Cancel", "clans raidcancel " + clanId, 75) : "&nbsp;").append("</td>");
+		sb.append("<td width=80>").append(other ? abtn("Other RB", "clans raidother " + clanId, 75) : "&nbsp;").append("</td></tr></table>");
+		return sb.toString();
 	}
 
 	private static void adminClan(StringBuilder sb, int w, AiClan.State s)
@@ -335,6 +374,7 @@ final class AiClanBoard
 		line(sb, w, "Motto", s.motto);
 		line(sb, w, "Leader / founder", c.getLeaderName() + " / " + s.founder);
 		line(sb, w, "Officers", String.join(", ", s.officers));
+		line(sb, w, "Academy", String.join(", ", AiClanCore.academyNames(c))); // ADR-0058: the pupils, bots and live players both.
 		line(sb, w, "Goal", AiClan.goalText(s) + (s.errand == null ? "" : " - errand: " + s.errand.why));
 		line(sb, w, "Wars", AiClanWar.warsText(c));
 		line(sb, w, "Ally", c.getAllyId() > 0 ? c.getAllyName() : "-");

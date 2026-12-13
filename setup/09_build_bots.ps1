@@ -96,6 +96,8 @@ if ($UpdateLock.Held -and ((-not $UpdateLock.Token) -or ($UpdateLock.Token -ne "
   exit 1
 }
 $Started09 = Get-Date
+$corePinLoaded = $false
+$coreHeadNow = ''
 Set-Content -LiteralPath $LogFile -Value "09_build_bots $(Get-Date)" -Encoding UTF8
 try {
   # 1. Server must be stopped
@@ -117,6 +119,18 @@ try {
     catch { throw "Cannot remove the old build record server\setup_state\bots_built.txt - $($_.Exception.Message)" }
   }
   if (Test-Path -LiteralPath $buildRecord) { throw "The old build record server\setup_state\bots_built.txt is still there - remove it by hand, then run again." }
+  # 13.12 (core pin, setup\01_core_pin.ps1): a core other than the pinned one is built on as it is (a note); when its hooks or its Ant
+  # build fail, the catch below writes the mark setup\logs\09_core_unfit.txt and step 1 switches the core. Soft: without the file the
+  # build goes on, the core version unchecked.
+  $corePinFile = Join-Path $PSScriptRoot '01_core_pin.ps1'
+  if (Test-Path -LiteralPath $corePinFile -PathType Leaf) {
+    . $corePinFile
+    $corePinLoaded = $true
+    $coreHeadNow = Get-L2CoreHead -RepoDir $Repo
+    if ($coreHeadNow -and ($coreHeadNow -ne $L2CoreCommit)) { Log "  NOTE: the server core is $($coreHeadNow.Substring(0, 8)), this project is built for $($L2CoreCommit.Substring(0, 8)) - building on it" }
+  } else {
+    Log "  core pin file setup\01_core_pin.ps1 is missing - the core version is not checked"
+  }
 
   # 2. Sources
   Log "`n== 2. Copy bot sources =="
@@ -438,6 +452,13 @@ try {
     Log "  no $xdat - skipped"
   }
 
+  # 13.12 (core pin): this build went through - the mark "the core does not fit" of an earlier failed one goes (a failure only warns).
+  # Here and not right before FINISHED: only Log lines stand between the save of the build record and FINISHED (RulesKeepTest).
+  if ($corePinLoaded) {
+    try { Remove-L2CoreUnfit -LogsDir (Join-Path $PSScriptRoot 'logs') }
+    catch { Log "  WARNING: the mark setup\logs\09_core_unfit.txt could not be removed - $($_.Exception.Message)" }
+  }
+
   # 10. 03.12: the record of this build - the inputs as they were at its start (a file changed during the build shows as changed).
   Log "`n== 10. Build record =="
   try { Save-L2BuildRecord $buildRecord $buildSnapshot.Text }
@@ -446,6 +467,16 @@ try {
 
   Log "`nSETUP 09 FINISHED - start the server (start_server.bat); log must contain 'AiBotManager: initialized'."
 } catch {
+  # 13.12 (core pin): the hooks or Ant failed on a core other than the pinned one - the advice and the mark for step 1, before the end
+  # line (step 23 and the harnesses read the last line). Other refusals (server running, server\ not unpacked...) write no mark.
+  $coreFailText = "$($_.Exception.Message)"
+  if ($corePinLoaded -and $coreHeadNow -and ($coreHeadNow -ne $L2CoreCommit) -and (($coreFailText -match 'anchor not found') -or ($coreFailText -match 'Ant build failed'))) {
+    $coreUnfitReason = 'ant'
+    if ($coreFailText -match 'anchor not found') { $coreUnfitReason = 'anchor' }
+    Log "`nThe server core in L2J_Mobius is another version of the Mobius core ($($coreHeadNow.Substring(0, 8))) than the one this project is built for ($($L2CoreCommit.Substring(0, 8))). Run step 1 again (setup\01_setup.bat; in the wizard - step 1, `"Build the server`"): it takes the right core and builds it. Then run this step again."
+    try { Save-L2CoreUnfit -LogsDir (Join-Path $PSScriptRoot 'logs') -Head $coreHeadNow -Pinned $L2CoreCommit -Reason $coreUnfitReason }
+    catch { Log "  WARNING: the mark setup\logs\09_core_unfit.txt could not be written - $($_.Exception.Message)" }
+  }
   Log "`nSETUP 09 FAILED: $($_.Exception.Message)"
   # 02.12 (quiz): a failed step exits with code 1 (step 23 and the .bat read it); the lock is let go first.
   $StepLock.Dispose()
