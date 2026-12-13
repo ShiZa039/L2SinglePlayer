@@ -38,6 +38,10 @@ L2_Bot_Build/
 │   │                             следующий номер (сегодня или та же дата с .N), номер из коммита (present / missing / bad / unknown)
 │   ├── 00_wizard.bat / .ps1      мастер установки (окно WinForms, ru / en; до 02.12 — 20_wizard); тексты — 00_wizard_text.json
 │   ├── 00_wizard_steps.ps1       состояние ПК и шаги мастера (подключается точкой; ADR-0004, ADR-0009)
+│   ├── 01_core_pin.ps1           закреплённое ядро Mobius (подключается точкой шагами 01 и 09; 13.12, ADR-0060): единственное место с коммитом
+│   │                             и адресом ядра; шаг 01 ставит ровно этот коммит (не «последний master»), установленное другое ядро переключает
+│   │                             только по метке logs\09_core_unfit.txt упавшего шага 09: server\ чужого ядра без ботов — в backup\, метка
+│   │                             базы для шага 02; только функции и две константы
 │   ├── 09_build_record.ps1       запись сборки шага 09 (подключается точкой шагом 09 и мастером; ADR-0016): входы сборки (src\, kb\*.json,
 │   │                             скрипты 09 / 10) — путь, размер, время, SHA-256; мастер сверяет и просит пересборку только при другом содержимом
 │   ├── 10_rules_keep.ps1         память шагов 09 / 10 (подключается точкой; ADR-0011): что проект записал в конфиги и какие файлы поставил на сервер;
@@ -49,14 +53,18 @@ L2_Bot_Build/
 │   │                             постановка дерева переносами (git рабочую папку не пишет), сверка, журнал операции
 │   ├── 23_update_restore.ps1     возврат снимка шага 23 (подключается точкой; ADR-0010 §9): по манифесту и tx.txt, по частям, указатель незаконченной операции
 │   └── logs/                     логи шагов; 23_update_before.txt (точка отката), 23_update_pending.txt (незаконченная операция),
-│                                 23_update.lock и 09_build_bots.lock (замки шагов 23 и 09)
-├── backup/                       update_<время>\ и undo_<время>\ шага 23: tx.txt, manifest.txt, files\, aside\, aibots_data\ (не в git; чистит пользователь)
+│                                 23_update.lock и 09_build_bots.lock (замки шагов 23 и 09); 09_core_unfit.txt — метка «ядро не подошло»
+│                                 (ADR-0060: пишет шаг 09, упавший на крючках или сборке на незакреплённом ядре; снимают шаг 01 и удачный шаг 09)
+├── backup/                       update_<время>\ и undo_<время>\ шага 23: tx.txt, manifest.txt, files\, aside\, aibots_data\ (не в git; чистит пользователь);
+│                                 server_other_core_<время>\ — server\ чужого ядра, отложенный шагом 01 переименованием (ADR-0060)
 ├── tools/                        переносные JDK 27 и Ant (не в git, не трогаем руками); харнессы *_test (в git)
 │   ├── version_bump.ps1          подъём VERSION для GitHub (04.12, ADR-0025, CLAUDE.md 8): база — наибольший номер dev до push и сейчас, следующий
 │   │                             номер (дата UTC), коммит «version: N» без рабочего дерева, push без force с повтором; без -Push — сухой прогон
+│   ├── setup_test/CorePinTest.ps1  закрепление ядра (13.12, ADR-0060): шаги 01 и 09 настоящими запусками на временном «Mobius» (bare-репо
+│   │                               с двумя коммитами), без сети; переключение, отложенный server\, обрывы, порчи
 │   └── setup_test/VersionTest.ps1  номер VERSION: разбор, сравнение, следующий номер; помощник на временных git-репо; version.yml по тексту
 │                                   с порчами; ветка не меняет VERSION
-├── L2J_Mobius/                   sparse-клон Mobius: ТОЛЬКО L2J_Mobius_CT_0_Interlude/
+├── L2J_Mobius/                   sparse-клон Mobius на закреплённом коммите (setup\01_core_pin.ps1, ADR-0060): ТОЛЬКО L2J_Mobius_CT_0_Interlude/
 │   ├── L2J_Mobius_CT_0_Interlude/
 │   │   ├── java/org/l2jmobius/gameserver/aibots/   КОПИЯ нашего модуля (кладёт setup\09 из src\aibots\, руками не править)
 │   │   └── dist/game/data/aibots/                  НАШИ ДАННЫЕ (3 json + memory/, раздел 5)
@@ -127,14 +135,14 @@ L2_Bot_Build/
 | 17 | `AiLore.java` | Знания сверх datapack (R2, раздел 10a): сленг `glossary.json` (смысл + id, расширяет synonyms у AiKb), справка клиента `lore.json`, журнал квестов `quest_journal.json`, описания скиллов `skill_desc.json`, гайды `class_guides.json`; `lookup` = инструмент kb (сленг → AiKb → справка/журнал/скилл, ≤1000 знаков), `guide` = инструмент guide (выдержка ≤900 знаков на уровень) | нет |
 | 18 | `AiRoutes.java` | Дороги и пути (R1, раздел 17a): граф `kb\routes.json` (узлы: ГК городов, точки прибытия телепортов, стоянки мобов зон; рёбра — цепочки проверенных хопов), `Field` (Дейкстра от точки: стоимость ходьбы до любого места/зоны/ГК), `plan` (дорога для AiMove), `bestWay` (R5-W: путь AiJourney — пешком, цепочки телепортов, SoE; до R5-W — один телепорт ГК в 10000 пути), `chooseZone`, `travelReserve` (адена на ГК до следующей зоны), города (`route`, `nearestTown`, `giranTown`) | нет |
 | 20 | `AiQuest.java` | Квесты и профессии (R3, раздел 17b): выбор квеста (профа «квестом» или лучший по ценности/минуте рядом), шаги по cond (talk / hunt / kill / ask), диалог как клик игрока (`Quest#onTalk` → ссылки `bypass Script <квест> <событие>` → `Quest#onEvent`), охота за предметами через `AiHunt.setQuestTarget`, решение «заработать или купить профу» (`prefersQuest`), смена класса у мастера гильдии тем же событием, что клик игрока | **да** (Quest API, QuestState, ScriptManager) |
-| 20a | `AiQuestWork.java` | ADR-0056 (12.12): правила работы над квестом без ядра — прогресс по квестовым предметам (`signature`, `timedOut`), проходы шага против «закрыт для всех» (`notePassed` / `passedLately`), толпа у мобов квеста (`noteHunting` / `crowded`, слово журнала `CROWDED`), источник предмета по факту убийства (`learn` / `useful`), точки по спавнам с точкой каждому виду (`spots`), проба мобов скрипта (`Probe`), предел паузы после смертей (`pauseUntil` / `pauseLevel`). Раздел 18zzr | нет |
+| 20a | `AiQuestWork.java` | ADR-0056 (12.12): правила работы над квестом без ядра — прогресс по квестовым предметам (`signature`, `timedOut`), проходы шага (`notePassed` / `passedLately`) и сигнал разработчику `TROUBLE` вместо «закрыт для всех» (`noteStuck` / `troubleSignal`, ADR-0058 — квест для всех не закрывается), толпа у мобов квеста (`noteHunting` / `crowded`, слово журнала `CROWDED`), источник предмета по факту убийства (`learn` / `useful`), точки по спавнам с точкой каждому виду (`spots`), проба мобов скрипта (`Probe`), предел паузы после смертей (`pauseUntil` / `pauseLevel`). Раздел 18zzr | нет |
 | 21 | `AiQuestPlan.java` | Данные `kb\quest_plan.json`: записи `Plan/Step/Need/Change`, загрузка (из `AiData.loadKb`) | нет |
 | 16 | `AiErrand.java` | Поручение с аргументами (I9): BUY (ближайший продавец по KB → в город, если надо; SoE при >8000) / DEPOSIT / WITHDRAW / GO_TO (R5-W: игрок, NPC, город, место — любой путь AiJourney) / TELEPORT (R5-W: любой телепортист мира) / TALK (R5-S: дойти и заговорить с NPC) / GO_TOWN; отбивается по дороге; итог — правдивая фраза | нет (геттеры Player/Npc, как AiTrip) |
 | 22 | `AiPersona.java` | Личность (R4, раздел 18): черты 0..1 (агрессия, жадность, общительность, смелость, честь, любопытство) + мат 0..2 — от имени и расы; пол; зерно происхождения из канона; биография барда, главы, легенда; отношения к каждому (симпатия/доверие −100..100, встречи, убийства в обе стороны, обида, заметки, последние реплики); воспоминания; карьера (ключ-значение). Блок персонажа для промпта. Файл `data\aibots\memory\<бот>.json` | нет |
 | 23 | `AiChronicle.java` | Канон мира `kb\world_lore.json` и хроника `data\aibots\chronicle.json`: события с весом 1–5 (`note`), главы саги, состояния сюжетных нитей, `digest` для промптов | нет |
 | 24 | `AiCareer.java` | Призвание (роль + целевая 2-я профа по чертам), цели с прогрессом, 5 осей стратегии с действием в коде (route/risk/money/profession/stance), варианты и схема для LLM, `watch` — смена класса/уровня → события хроники | только чтение Player |
 | 25 | `AiCombat.java` | PvP (R4 «C»): свой слушатель ON_CREATURE_DAMAGE_RECEIVED на объекте бота, решение «драться/бежать» по чертам и шансам, крик и зов друзей, бой (хил себя, дебаф, дамаг-скилл, Ctrl-атака), рефлекс поддержки 1 с (хил союзников, защита друга, охота на красных, PK для PREDATOR), `isGroupBusy` (ивент/осада/РБ/бой → не в город), итоги убийств → память и хроника | **да** |
-| 27 | `AiLearned.java` | R4-fix (раздел 18a): выученные дороги `data\aibots\learned_routes.json` (след до цели: игрок вёл бота «иди за мной, покажу» … «вот он»; игрок сам дошёл до NPC, которого боты не достали; бот сам дошёл до NPC после неудач), общий бан недостижимого NPC/зоны для всех ботов на 3 ч (снимается выученной дорогой), отчёт о тупиках `data\aibots\route_problems.json` (цель не достигнута за 10 мин: бот, цель, откуда, путь, где стоял) | нет (координаты даёт тело) |
+| 27 | `AiLearned.java` | R4-fix (раздел 18a): выученные дороги `data\aibots\learned_routes.json` (след до цели: игрок вёл бота «иди за мной, покажу» … «вот он»; игрок сам дошёл до NPC, которого боты не достали; бот сам дошёл до NPC после неудач), общий бан недостижимого NPC/зоны для всех ботов на 3 ч (снимается выученной дорогой), отчёт о тупиках `data\aibots\route_problems.json` (цель не достигнута за 10 мин: бот, цель, откуда, путь, где стоял). ADR-0059 (13.12): потолка дорог нет, новая дорога пишется отложенно; файл — фасад семьи: тупики живут в `AiLearnedProblems` (51j), признак «потенциально мусорная» — в `AiLearnedJunk` (51i), вне семьи зовётся только `AiLearned.*` | нет (координаты даёт тело) |
 | 28 | `AiCoach.java` | R4-fix2b (раздел 18c): разбор неудач бота — факты смерти/побега (банки, заряды, сколько мобов, уровень убийцы, шмот, штраф), причины, лестница «исправить → подкачаться/подзаработать на мобах послабее → бросить место и просить помощи», анализ фоновой моделью только у бота, который не справляется (`DEATH ANALYSIS`), урок в память | нет (факты даёт AiHunt) |
 | 26 | `AiLife.java` | Фоновая «жизнь» через LLM (низкий приоритет, одна задача): биографии, память разговоров, главы хроники, легенды, стратегия карьеры, разговоры ботов между собой; `life.ini` | только чтение Player |
 | 29 | `AiJourney.java` | R5-W (раздел 17c): граф мира — все телепортисты обычного игрока из `kb\teleports.json` (20 ГК городов, ГК вне городов, Siff/Tiramisa Elven Ruins, этажи Cruma и Ivory Tower), Дейкстра по «стою у телепортиста»: пешком (граф дорог AiRoutes, любая дистанция) → телепорт → пешком → … и SoE с места; сумма платы ≤ адены бота. `reach` (всё достижимое из точки, один раз на много целей), `toZone`/`toPoint`, `describe` (честные слова для чата), `findPlace`/`findPlaces` (места по имени + русские формы «в круму», «эльфийские руины»), `offers` (кто летает в место), `advance` — первая нога плана (идти к телепортисту и заплатить / прочитать SoE), дальше план строится заново; 11.12 (ADR-0049) — NPC-входы: терминальная нога `Kind.ENTER` (вход у NPC в место без дорог — катакомбы/некрополи Семи Печатей; встроенные связи из `AiSignsRules.DUNGEONS` + рукописный `kb\route_links.json` «format 1» поверх), реестр условий `registerCond` и исполнитель-«розетка» `plugDoorman` (ставит `AiSignsDungeon`) | нет (геттеры Player/Npc; телепорт через AiBot) |
@@ -155,6 +163,18 @@ L2_Bot_Build/
 | 49 | `AiBazaar.java` | Core 15.11e (раздел 18u): Рынок — лоты SELL/BUY (комплект / поштучно, бартер с мин. заточкой), доступность, сделка под замком (`transferItem`, откат), оффлайн-сторона (`OfflineBox` — строки БД), H8 `loginGate`, история, извещения, `market.json`. Тело: ядро разрешено. |
 | 50 | `AiBazaarBoard.java` | Core 15.11e: страницы Рынка на доске (`_bbsmarket`): Sell / Buy / My lots / New lot, карточка лота, фильтры, поиск; вход — Alt+B Home игрока, кнопка панели ГМа, NPC 50103. Тело: ядро разрешено (пакеты доски). |
 | 51 | `AiBazaarBot.java` | Core 15.11e: бот на Рынке — покупка нужного цели, исполнение WTB, выставление излишков, WTB-заявки, объявления WTS/WTT/WTB в торговый чат, торг в личке о лоте (личный лот / трейд). Ядро не вызывает. |
+| 51a | `AiManorTown.java` | ADR-0058 (13.12, раздел 18zzs): дело города у Manor Manager, вынесено из `AiManor` по лимиту строк — `pick` (дело `AiSigns.Job`), своё со склада (`toTake` / `takeOut`), сдача урожая (`cropsToSell`), семена с Рынка раньше замковых (`seedsFromMarket`), покупка у замка (`seedsToBuy`), `managerVisit`. Вне семьи зовётся только `AiManor.*` (делегат `AiManor.pick`) | да |
+| 51b | `AiQuestLog.java` | ADR-0059 (13.12, раздел 18zzt): журнал квестов живых ботов — события (взят / шаг / сдан / брошен / проблема / отказ NPC / таймаут), счётчики по квестам, файл `data\aibots\quest_log.json`, JSON для страницы «Квесты», «розетка» приёмника лаборатории (`Sink`) | нет |
+| 51c | `AiQuestLab.java` | ADR-0059: лаборатория квестов, тело только для теста — создание, уровень, класс, шмот, расходники и адена тестового персонажа, телепорт в город стартового NPC, удаление персонажа; команда `//aibot questlab`; `init` после рестарта | да |
+| 51d | `AiQuestLabRun.java` | ADR-0059: матрица лаборатории — очередь, пачки по 10, предел 40 мин, вердикт PASS / FAIL и код причины, приём событий журнала квестов; состояние и замок матрицы живут только здесь; фасад семьи — делегаты к 51k (файл, страница, отчёт) и 51l (подбор, `casting`) | нет |
+| 51e | `AiWalls.java` | ADR-0059: стены (правка `wall` в `route_edits.json`) — неизменяемый снимок с клеточным индексом, пересечение отрезка, близость клетки, штамп; только JDK | нет |
+| 51f | `AiRouteEdits.java` | ADR-0059: новые типы правок графа — сдвиг узла `move`, `block` в одну сторону, срез рёбер стенами; чистые функции над `AiRoutes.Node / Edge` | нет |
+| 51g | `AiHotspots.java` | ADR-0059: горячие точки — места, где боты дёргаются и застревают (BOUNCES / FROZEN / REPEATED / CAUGHT / JITTER), счёт по клетке 256, файл `data\aibots\hotspots.json`, JSON для слоя карты; только подсказка, на ходьбу не влияет | нет |
+| 51h | `AiMapApi.java` | ADR-0059: ручки новых разделов редактора (`/api/quests`, `/api/questlab`, `/api/hotspots*`, `/api/reports/*`, массовые операции выученных дорог) — подключается одной строкой из `AiMap.handle`, как `AiConsole` | нет |
+| 51i | `AiLearnedJunk.java` | ADR-0059: признак «потенциально мусорная» выученной дороги для фильтра редактора — причина `SHORT` / `ON_GRAPH` / `WALL`, счётчики, индекс узлов и рёбер графа по клетке 300; вынесено из `AiLearned` по лимиту строк, дороги читает только через `AiLearned.routes()`, ничего не хранит и не удаляет. Вне семьи зовётся только `AiLearned.*` (делегаты `junkWhy`, `junkCounts`) | нет |
+| 51j | `AiLearnedProblems.java` | ADR-0059: тупики `data\aibots\route_problems.json` (раздел U3), вынесено из `AiLearned` по лимиту строк — отчёт о недостигнутой цели, спорные в больном мире, подтверждение и удаление редактором, потолок 200; формат файла прежний, замок — монитор `AiLearned.class`. Вне семьи зовётся только `AiLearned.*` (делегаты) | нет |
+| 51k | `AiQuestLabFile.java` | ADR-0059: файл `data\aibots\questlab.json` (чтение в запись `Loaded`, запись атомарно, битый файл — в сторону), JSON страницы `/api/questlab`, строки `status` / `report`; вынесено из `AiQuestLabRun` по лимиту строк; состояния и замка не имеет — получает вид `AiQuestLabRun.View` из-под монитора `AiQuestLabRun`. Вне семьи зовётся только `AiQuestLabRun.*` (делегаты) | нет |
+| 51l | `AiQuestLabCast.java` | ADR-0059: подбор тестового персонажа квеста — раса, класс, ступень профессии, уровень, имя (`casting`, `castWhy`, `tierFor`, `levelFor`, `villageRace`, `nameFor`); чистые функции над `AiQuestPlan` / `AiCareer` и таблицами классов `AiQuestLab`; вынесено из `AiQuestLabRun` по лимиту строк. Вне семьи зовётся только `AiQuestLabRun.*` (делегаты) | нет |
 | — | `web/` | U4: страница редактора (index.html, map.js, map.css, Leaflet 1.9.4 + LEAFLET_LICENSE.txt, images/) — копируется в `data\aibots\map` |
 
 Правило деления: если файл перерос ~800 строк, его делят по домену и обновляют эту таблицу. R1: из `AiBrain` (было ~1030) зоны, пути и
@@ -177,7 +197,11 @@ L2_Bot_Build/
 | `learned_routes.json` | R4-fix: выученные дороги (цель, след `[x,y,z]…`, кто показал, как) — раздел 18a | сервер; редактор карты U4 показывает и удаляет |
 | `route_problems.json` | R4-fix: тупики — цель не достигнута за 10 мин (бот, цель, откуда, путь, где стоял) | сервер; редактор карты U4 показывает и удаляет |
 | `route_disputed.json` | Core 07.12 (18zzd): спорные ловушки и тупики — записаны в «больном мире» (дедлок потоков JVM, разом застыло ≥ 20 % ботов и ≥ 10, выключение сервера); боты их не учитывают. `next` (счётчик id), `dropped`, `traps` (id, x, y, z, time, bot, why, n, last), `problems` (id, why, n, last + поля обычного тупика); до 300 / 200 записей | сервер (`AiDisputed`); редактор карты U4 подтверждает (→ `learned_routes.json` / `route_problems.json`) и удаляет |
-| `route_edits.json` | U4: правки дорог из редактора карты — `road` / `block` / `reshape`, точки `[x,y,z]`, `oneway`, заметка, время (раздел 18o) | редактор карты (пользователь) |
+| `route_edits.json` | U4: правки дорог из редактора карты — `road` / `block` / `reshape`, точки `[x,y,z]`, `oneway`, заметка, время (раздел 18o); ADR-0059 (18zzt): новые значения `type` — `wall` (стена: ломаная ≥ 2 точек), `move` (`pts` = старое и новое место узла), `block` + `"oneway": true` (закрыть только `pts[0] → pts[last]`); устройство файла прежнее | редактор карты (пользователь) |
+| `quest_log.json` | ADR-0059 (18zzt): журнал квестов живых ботов — `format` (1), `saved`, `quests` (по id: `name`, `taken`, `done`, `dropped`, `refused`, `lastFail` с ботом, шагом, кодом и местом), `events` (кольцо последних 2 000). Битый — `.bad-<время>` | сервер (`AiQuestLog`); страница «Квесты» читает |
+| `questlab.json` | ADR-0059 (18zzt): матрица лаборатории квестов — `format` (1), `run` (id, started, mode, batch, limitMin), `queue`, `active`, `remove` (боты, которых ещё надо удалить), `results` (по id квеста: вердикт, код, шаг, место, минуты, бот, класс, уровень, смерти) | сервер (`AiQuestLabRun` через `AiQuestLabFile`) |
+| `hotspots.json` | ADR-0059 (18zzt): горячие точки ходьбы — `format` (1), `spots` (id, x, y, z, count, bots, first, last, why по причинам, goal); до 2 000 точек | сервер (`AiHotspots`); владелец снимает точку в редакторе |
+| `reports/` | ADR-0059 (18zzt): отчёты оффлайн-харнессов этой машины — `coverage.json`, `edges.json`, `quest_audit.json` (в каждом `format` 1 и `made`); вне git | `tools\coverage_test`, `tools\quest_audit_test` с ключом `-Publish`; сервер только читает (`/api/reports/<имя>`) |
 | `map/` | U4: страница редактора карты (index.html, map.js, map.css, Leaflet 1.9.4) — копия `src\aibots\web` (setup\09 шаг 7b) | setup\09 |
 | `map_cache/v2/` | U4: кэш тайлов карты из геодаты (PNG по масштабам); удалять можно — нарисуются заново | сервер |
 | `learned_skills.json` | R5-S: выученные навыки (шаги); Core 06.11b: навыки ИИ — `program` {loop, max_loops, steps[{op, …}]}, `keys`, `explain` | сервер (AiSkills) |
@@ -213,6 +237,13 @@ L2_Bot_Build/
   не больше 1 запроса к модели одновременно.
 
 ## 7. Крючки в ядре (`// AIBOTS-HOOK`)
+
+**Версия ядра (13.12, ADR-0060).** Якоря всех крючков проверены на одном коммите Mobius — он закреплён в `setup\01_core_pin.ps1`
+(`$L2CoreCommit`, сейчас `a4c31517`, 27.10.2026), и шаг 01 ставит ровно его. До 13.12 шаг 01 брал последний `master`: в этот день Mobius
+изменил `RequestJoinParty.java`, и любая установка с нуля падала на H2 («anchor not found»). Установки, сделанные раньше, могут стоять на
+любом коммите между 27.10 и 12.12 — шаг 09 собирает на нём как есть (строка `NOTE` в логе); упал на крючках или на Ant — пишет совет
+«запустите шаг 1» и метку `setup\logs\09_core_unfit.txt`, по ней шаг 01 переводит дерево на закреплённый коммит. Переход на новый Mobius —
+одна задача: константа, якоря `Apply-Hook`, «Проверенные API» в STATUS, хэши стока в `tools\aggro_test`, база знаний из датапака.
 
 | # | Файл ядра | Место | Что вызывает | Этап |
 |---|---|---|---|---|
@@ -1397,6 +1428,8 @@ R.under области ниже мирных зон, те ниже кругов 
 вторым нажатием кнопки (без `confirm()`). Вид и слои — `localStorage` страницы (в try/catch). Для консоли F12 — `window.aimap`.
 Проверено в облаке: харнесс `MapTest` (KB + 3 региона геодаты, без мира) + Chrome через Playwright — выбор и проверка дороги, перерисовка + исправление + сохранение, закрытие, удаление правок,
 новая дорога кликами, A → B, карточка точки; боты / двери / GM — подменёнными ответами. Двери и живые NPC в харнессе пусты (нужны БД и зоны) — проверка в игре.
+ADR-0059 (13.12): страница «Квесты», слои «Покрытие» / «Битые рёбра» / «Горячие точки» / «Квесты», правка «Стена», сдвиг узла, запрет одного направления, фильтр «мусор» и
+массовое удаление выученных дорог, ручки `AiMapApi` — раздел 18zzt.
 
 ## 18p. Core 07.11f: окно Alt+B по размеру доски, HTML без вылета клиента (2026-11-07, по сообщению пользователя)
 **Почему.** Пользователь: панель Alt+B маленькая, элементы за краем, не растягивается; открытие инвентаря бота выбивает клиент (GPF в `NCHtmlTable::Align`, 3 уровня Align ← `AnalyzeHtml` ← `BoardWnd.HandleShowBoardPacket`).
@@ -1832,6 +1865,7 @@ GHP: `AiBrain.GHP` с 40 ур., `GHP_STOCK` 1000, срочно < 50, `isGmFree` 
 квест → {бот → время} + `STALLED_CONDS` (шаги). `rescueOrDrop(CONFUSED)` (тайм-аут шага 25 мин / квеста 90 мин, «всех NPC спросил») вызывает `noteStalled`; 3 разных бота за
 6 ч → `STALLED_UNTIL` = +24 ч, java-лог «got stuck at cond […] … (fix the plan)». `stalledToAll` — выбор квеста пропускает; `stalledAt` — бот на застрявшем шаге бросает квест
 сразу (`drop`, без `AiRescue`). В памяти, не в файле: рестарт сервера даёт квесту новый шанс (план мог быть исправлен).
+**ADR-0058 (13.12): стоп-лист убран целиком** (квиз: «не надо их закрывать») — `STALLED*`, `noteStalled`, `stalledToAll`, `stalledAt` в коде нет; что осталось — раздел 18zzs.
 План: `kb_quest_plan.py NOT_FOR_BOTS` + 115 (ветка скульптур: 32021 → Sculpture-04.htm, затем другая скульптура → Sculpture-04a.htm), 371 (мобы на этажах ToI); quest_plan.json — 241.
 
 **Пати без простоя (AiGoals.idleHunt → AiBot.idleTarget).** В `leaderTick` (ASSIST) после угрозы: держит выбранного моба (`_idlePrey`, пока жив и в 1300 от лидера); после
@@ -2141,7 +2175,7 @@ Shield, Barrier, Mental Shield). **Заряды игроку** (`AiShots.unitPri
 Новые: **AiSignsRules** (public, логика: 14 подземелий — имя, некрополь / катакомба, точка внутри из `teleporters/dungeon/311xx.xml`, уровни, файл спавна;
 `whyNot` / `canEnter` — проверка ГК Зиккурата: соревнование — все записанные, печати — победитель с печатью места, ничья — все; `periodLine`; общая для
 скрипта датапака и ботов), **AiSigns** (тело: городские дела и выходы в подземелья, смена периода ГМом), **AiSignsTrade** (тело: план трат AA, Рынок),
-**AiMultisell** (тело: мультиселл бота как MultiSellChoose), **AiFestival** (тело: команды фестиваля), **AiManor** (тело: манор замков и ботов).
+**AiMultisell** (тело: мультиселл бота как MultiSellChoose), **AiFestival** (тело: команды фестиваля), **AiManor** (тело: манор замков и ботов; ADR-0058 — дело города вынесено в тело **AiManorTown**, раздел 18zzs).
 Датапак (`src\datapack`, ставит setup 10): `stats\npcs\custom\LiveServer.xml` + 50130 Necropolis Guide / 50131 Catacomb Guide (вид 31095, Folk),
 `scripts\custom\SevenSignsGuides\SevenSignsGuides.java` (спавн 2 гидов у жреца Рассвета 11 городов и 31113 / 31126 / 31092 у жреца Гирана — точки
 по геодате как LiveServer; окно-список; `go N` — проверка `AiSignsRules.whyNot`, `teleToLocation`, `setIn7sDungeon(true)`). Хук ядра **H9** (09, мягкий):
@@ -2227,6 +2261,8 @@ Harvester и семя замка этой местности (`MapRegionData.get
 `updateCurrentProcure`), награда — крафтеру клана рядом (бот клана со скиллом 172 в 2000), остальной урожай — на Рынок поштучно ×1,3 эталона; Harvester
 (магазин менеджера) и семена земли под уровни мобов, которых бот бил (`FOUGHT`, не альтернативные, меньше 5 в сумке, по 20) — как `RequestBuySeed`
 (адена в казну замка, `decreaseAmount`, `updateCurrentProduction`).
+**ADR-0058 (13.12):** дело города живёт в `AiManorTown`; правило «меньше 5 в сумке, по 20» заменено — считаются сумка и склад вместе, своё
+сначала забирается со склада, семена берутся с Рынка раньше замковых, семя «нужно» по земле боя; Harvester — один, лишние торговцу. Раздел 18zzs.
 
 ## 18zh. Core 19.11c: бой по гайдам — шанс по формуле ядра, транс, хил к своим, кайт по дальности и скорости, фокус, отступление, осада (2026-11-19/20, квиз)
 
@@ -2893,7 +2929,7 @@ SMITH: выемка адены не удалась — работа снимае
 лимита (`validateCapacity(0, …)` при `AutoLootSlotLimit = True`); `transferItem`, `Inventory#addItem`, `Quest.giveItems` лимит не проверяют и переполняют молча. Модуль:
 `AiBag.roomFor(p, id[, count, freed, what])` / `roomForAll` — стакаемое, уже лежащее в сумке, проходит всегда, новый стак — только при stacks + новые − freed ≤ limit, без места
 — строка `BAG no slot for <item> (<what>) - postponed, bag N/limit` и выдача откладывается; стоит перед каждой выдачей модулем (`AiSocial` craft / crystallize / smithExchange /
-buyFromNpc / exchangeCoupon, `AiManor` урожай и семена, `AiRevive` свитки / заряды / мана, `AiSiege`, `AiSiegeWar`, `AiReflex` купоны профессии, `AiGearGift`, `AiPanel` выдача
+buyFromNpc / exchangeCoupon, `AiManorTown` (до ADR-0058 — `AiManor`) урожай и семена, `AiRevive` свитки / заряды / мана, `AiSiege`, `AiSiegeWar`, `AiReflex` купоны профессии, `AiGearGift`, `AiPanel` выдача
 ГМом — «The bag is full (N/limit) - not given.»). Склад → сумка (`AiSocial.withdraw`) — `AiBag.roomToTake`: новый стак — настоящая ячейка, а если не тратится в этом
 походе (`spendNow`: материалы крафта, адена) — сумка остаётся ниже 80 %. Разгрузка: `AiBag.mustUnload` — ≥ `UNLOAD_PCT` 80 % ячеек → поход срочный (`AiTrip` `bagUrgent`,
 без часового интервала; защита от петли — прежняя `FULL_RETRY_MS` 30 мин); `sortBag` по правилу `AiBag.unloadTo`: мусор — NPC, STORE — склад пока есть ячейки (дешёвое при
@@ -3164,7 +3200,8 @@ HP бота, HP слабейшего, на сколько выше)` — бой;
 движения; тогда `straightPoint` — прямой бег ядром на `STRAIGHT_RUN` 900 / 600 / 350 (`canMoveToTarget`), нет — новая точка. `AiCombat.support` — без хила, пока бежит.
 
 **Квесты профы** (`AiQuest`): `choose` — квест, закрытый для всех ботов (`stalledToAll`), как брошенный: пропуск; `proofPick` — тоже (не держит бота вне пати через
-`professionFocus`); все закрыты — `_profByQuest = false`, покупка.
+`professionFocus`); все закрыты — `_profByQuest = false`, покупка. ADR-0058 (13.12): «закрыт для всех» убран — квест профы выпадает
+только по собственному отказу бота (`_banned`); покупка — когда бот сам отказался от каждого.
 
 **Лог.** PVP: «CURSED HOLDER (id, kills K) attacks X», «CURSED HUNT: X holds … - goes for him for N min», «CURSED HUNT over: …», «FEUD STARTED by the death of …», «FEUD
 ROUND N starts: …», «FEUD ROUND N lost by […] (standing …, deaths …) - K in a row», «FEUD ROUND N - a draw …», «FEUD: fell, N enemies … - comes back alone / calls … to …»,
@@ -4276,7 +4313,8 @@ dressSet`, `AiAct.equip / unequip`, `AiEnchant.target / wantsStone / augment`, `
   только вместе с 12,5 минутами без предмета (`timedOut`).
 - Смена cond и сдача квеста — `passed(quest, cond)`: `AiQuestWork.notePassed` и снятие запрета `STALLED_UNTIL`, если этот cond
   был в `STALLED_CONDS`. Пока `passedLately` (6 ч), застрявший на шаге бот в `noteStalled` не считается и сам с шага не
-  снимается — идёт по лестнице `AiRescue`.
+  снимается — идёт по лестнице `AiRescue`. **ADR-0058 (13.12): запрета «для всех» больше нет** — `passed` только пишет проход
+  (он глушит строку `TROUBLE`), застрявший бот всегда идёт по лестнице `AiRescue` (раздел 18zzs).
 - `AiQuestWork.noteHunting` — из `huntFor` и пробы; `leftHunting` — из `end()`. В `choose` ещё не взятый квест, у которого
   `crowded(ботов на мобах, мобов в мире)` (≥ max(4, мобов × 2); мобы — `AiKb.spawnTotal` по первому hunt / kill-шагу),
   пропускается со строкой `QUEST #N … CROWDED` (раз в 10 мин на квест у бота); нет других — `QUESTS CROWDED`. Квесты на
@@ -4325,3 +4363,262 @@ dressSet`, `AiAct.equip / unequip`, `AiEnchant.target / wantsStone / augment`, `
 
 Харнесс — `tools\quest_work_test` (чистые правила, 94 проверки; `ThresholdTest` — порог на геодате `19_21`, 36). Долги: `AiQuest.java` 2 270 строк и `AiCursed.java` 908 — выше
 лимита; лавка Harmony (геодата `19_21`), дорога к Thalia в обход озера и спуск к Kirunak — редактор карты.
+
+## 18zzs. Итерация 1 плана 12.12e: академия, отмена рейда и «другой РБ», семена и лоты, квесты не закрываются (2026-12-13, квиз, ADR-0058)
+
+Крючков ядра нет, файлов состояния и ключей настроек нет, формат `market.json` и `clans.json` не менялся. Новый файл модуля —
+`AiManorTown.java` (тело; деление `AiManor` по лимиту строк, решение архитектора). Чёрного списка боссов нет (отказ владельца; вместо
+него задача E10 «пробивка дорог до каждой цели» в STATUS).
+
+**Академия** (`AiClanCore`, `AiClan`, `AiClanLife`, `AiClanRecruit`). Бот вступает в подразделение, названное в приглашении живого
+игрока: `AiClanCore.answerClanInvite` читает `RequestJoinPledge#getPledgeType` у запроса приглашающего, проверяет
+`Clan#checkClanJoinCondition(inviter, bot, type)` и зовёт `join(clan, bot, type)` — повтор `RequestAnswerJoinPledge`: `setPledgeType`,
+ранг `gradeFor(type)` (академия 9, иначе 5), академику `setLvlJoinedAcademy(уровень)` до `addClanMember`, лимит — по подразделению
+(`getSubPledgeMembersCount(type)` против `getMaxNrOfMembers(type)`), подразделения нет — отказ. `join(clan, p)` = тип 0 (старые вызовы).
+Боты-главы академий не создают и в академию не зовут.
+
+- Ученик — одна таблица `AiClanCore.partOpen(pledgeType, ClanPart)`: академику открыты только `CHAT` и `HELP`; `SHARE`, `LOAN`, `RAID`,
+  `SIEGE`, `WAR`, `VOTE`, `OFFICER`, `ERRAND`, `DUTY` закрыты. Обёртки: `may(Player, ClanPart)`, `isAcademy(Player)`,
+  `isAcademy(Clan, name)`, `academyCount` / `academyNames` (для вкладки Clans).
+- `AiClan.bots(clan)` — только полноправные члены (через него идут рейд, осада, вар, поручения, голоса, выбор офицеров);
+  `AiClan.everyBot(clan)` — вместе с учениками (клан-чат: фоновые реплики и ответ живому игроку в `AiClanTalk`). Новый перебор членов
+  клана выбирает один из двух осознанно. `AiClan.mayLead` — ученик не офицер и не глава (`promote`, команда живого главы отвечает
+  «в академии — офицером быть не может»); `AiClanCore.setGrade` ранг ученика не меняет.
+- `AiClanLife.tick`: приглашения → `academyWatch` → у ученика выход до `AiSiege` / `AiRaid` / `AiClanWar` / `AiClanRecruit.botTick`.
+  Взносы (`share`), займ (`loan`), поручения (`AiClanDuty.give`), переманивание и давление (`AiClanRecruit.poach / press`) ученика
+  не касаются.
+- Вар как в ядре: `AiClanCore.warFoes(a, b)` = взаимный вар кланов и ни один из двоих не ученик. Им пользуются `AiCombat.white`,
+  `AiClanWar.scan / huntTick / onWarKill`, `AiFeud`, `AiClanTrial.onKill`, `AiRaid` (цель-варовец, драка за дроп; счёт варовцев у
+  босса — без учеников). Новый выбор цели «по вару» — только через `warFoes`, не через `mutualWar(кланы)`.
+- Выпуск: ядро само исключает ученика в `Player#setPlayerClass` на 2-й профессии. `AiClanLife.academyWatch` помнит ученика в карте
+  `ACADEMY` (память: имя → клан; после перезапуска восстанавливается первым тиком), чистая `academyExit(wasPupil, inClan, classLevel)`
+  → `GRADUATED` (класс ≥ 2) / `EXPELLED` / `NONE`. Выпуск: журнал клана, событие и память бота, клановый титул снят, метка «не берёт
+  обратно» не ставится, `AiClanRecruit.askBack`: глава / офицер — бот → `askToJoin`; живой глава / офицер в сети → шёпот-просьба и
+  `ASKED` (следующее приглашение бот примет); мест нет / некого спросить — событие, бот свободен.
+
+**Рейд: отмена и «другой РБ»** (`AiRaid`, `AiClanTalk`, `AiClanBoard`, `AiBotManager`). Результат приказа —
+`AiRaid.OrderResult(code, boss, level, phase)`, `OrderCode` = OK / NO_RAID / TOO_LATE / EPIC / NO_OTHER / NO_SUCH_BOSS; текст —
+у вызывающего: `AiClanTalk.raidAnswer` (по-русски, живому главе), `AiRaid.orderText` (по-английски, ГМ и доска).
+
+- `AiRaid.cancel(clanId, who)`: чистая `mayCancel(phase)` (GATHER / BUFF / FIGHT; LOOT / SHARE — TOO_LATE) → `end(r, false, "отменён",
+  cancelledBy)`. `end` теперь возвращает boolean и начинается с `RAIDS_OF.remove(clanId, r)` (уже снятый или заменённый рейд —
+  ничего не делает); чистка участника вынесена в `release` (MEMBER, PREP, NURSE_DUTY, добыча для склада клана, заслуги, событие).
+  При отмене вместо `teleportToTown` — `disperse`: бой с боссом рейда бросается (`AiCombat.dropFight`), рейдовая пати покидается
+  (`raidParty` — лидер пати участник, живой помощник или созвавший), дальше бота ведут обычные `AiHunt` / `AiGoals`. Телепорт в
+  город остался только у настоящей неудачи.
+- `AiRaid.switchBoss(clanId, wish, who)`: чистая `maySwitch(phase, epic)` (GATHER / BUFF, не эпик). Кандидаты: слово — как в `call`
+  (`bosses(false)`, имя содержит слово, не текущий; нет — NO_SUCH_BOSS); без слова — `candidates(участники, уровень клана)` и
+  чистая `nextBoss(ids, currentId, skipped)` по кругу. Для кандидата — новый `Raid` (поля босса final) с точкой `rally(boss)`,
+  `plan(nu, boss, те же боты, clan, allowHelp=false)`; `carry` переносит `help`, `live`, `before`, `refused` (+ старый босс), при
+  тех же отрядах (`sameSquads`) — `partyLeader` и `ccDone`; затем `RAIDS_OF.replace(clanId, old, nu)` и `adopt`: не взятые в новый
+  состав — `release` + `disperse`, остальным — событие с новой ролью, пати с чужим теперь отрядом покидается (новый GATHER
+  соберёт `party`), объявление в клан-чат, шёпот живым помощникам с новой точкой. Нет плана ни для кого — NO_OTHER, рейд прежний.
+- `Raid.refused` — «от кого отказались в этом рейде»; живёт только в объекте рейда. Постоянного запрета босса нет.
+- Потоки: `cancel` и `switchBoss` — под замком `ORDERS`; тик, `onBossDeath`, `botTick` замок не берут. `phaseTick` начинается с
+  `RAIDS_OF.get(r.clanId) != r → return`. `switchBoss` перечитывает фазу прямо перед `replace` (рейд успел уйти в бой — TOO_LATE).
+- Помощник рейда из чужого клана — никогда не ученик академии (`AiRaid.free`: `!AiClanCore.isAcademy(p)`).
+- Слова: `AiClanTalk.raidOrder(text)` → `RaidOrder(kind, wish)`, `RaidOrderKind` = NONE / CANCEL / CANCEL_SOFT / OTHER / OTHER_SOFT;
+  наборы слов (русский, транслит, английский) — константы `RAID_WORDS`, `CANCEL_WORDS`, `SOFT_CANCEL`, `OTHER_WORDS`, `CHANGE_WORDS`,
+  `BOSS_WORDS`, `WEAK_BOSS_WORDS` («цель», «target», «cel», «tsel» — слова обычной речи), `NEGATIONS`, заполнители `SOFT_FILLER` /
+  `WISH_FILLER`; разбор целыми словами без регэкспа `\b`; «?» и отрицание перед приказом — NONE. В `command(...)` стоит перед
+  `RAID.matcher`; `CANCEL_SOFT` и `OTHER_SOFT` действуют только при `AiRaid.hasRaid(clanId)`, иначе строка идёт обычным путём.
+- ГМ: `//aibot raid` (список `AiRaid.raids()` → `RaidRow`, текст `rowText`), `raid cancel <clan>`, `raid other <clan> [boss]`
+  (`AiRaid.clanIdOf` — имя без учёта регистра или id). Доска: `AiClanBoard.admin` — команды `raidcancel <id>` / `raidother <id>`;
+  строка рейда — `raidRowHtml(w, text, clanId, cancel, other)`: одна таблица, ячейки `w − 170 / 80 / 80`, кнопки `abtn` (66 × 21)
+  либо `&nbsp;`; вылазки и эпики — строками `AiRaid.sideText()`.
+- Команды главы в `AiClanTalk` (RAID, COLLECT, WAR, PEACE, SIEGE, OFFICER, KICK, REPORT) — флаг `(?iuU)`: с JDK 19 `\b` у
+  кириллицы работает только с `UNICODE_CHARACTER_CLASS`. Новый шаблон с `\b` рядом с русскими словами — только с флагом `U`.
+  Тот же флаг `(?U)` — в двух шаблонах `AiBazaarBot` (слово покупателя «лот» / «трейд»).
+- Вкладка Clans: список — `AiClanBoard.people(c)`: «полноправные+ученики» («12+3»; `Clan#getMembersCount` считает всех, ученики —
+  `AiClanCore.academyCount`); страница клана — строка «Academy» (`AiClanCore.academyNames`).
+
+**Семена и Harvester** (`AiManor`, `AiManorTown`, `AiBag`, `AiBazaarBot`). Петля «купил у Manor Manager → сдал на склад как
+незнакомое → купил снова» закрыта правилом «инструмент манора».
+
+- `AiManor.isManorItem(id)` — семя или урожай семян замков (`CastleManorManager#getSeedIds / getCropIds`), Harvester 5125.
+  `AiBag.refine` для такого предмета отдаёт решение `AiManor.bagUse(player, item)` — раньше правил «незнакомое → склад».
+- «Нужное» семя: `onKill` запоминает в `FOUGHT` вид моба → замок земли боя (`MapRegionData#getAreaCastle`); `seedFits(seedCastle,
+  seedLevel, fightCastle, mobLevel)` — тот же замок и уровень ±5. Пустая память боёв (перезапуск) — всё семя «нужно»
+  (`seedNeeded(fightsKnown, fits)`), но забор со склада и покупка требуют запомненного боя.
+- Числа (константы `AiManor`): резерв `SEEDS_KEEP` 5, покупка `SEEDS_BUY` 20, норма `SEEDS_NORM` 25, цена лишнего на Рынке
+  `SEED_ASK_PERCENT` 70 % эталонной. Чистые правила: `seedSurplus`, `seedsTakeCount`, `seedsBuyCount`, `harvesterToBuy`,
+  `harvestersExtra`, `seedAskFor`, `marketFirst`, `seedUse` (нужное KEEP, лишнее TRADE), `harvesterUse` (один KEEP, лишние SELL).
+- Лишние семена — на Рынок: `AiBazaarBot.list` берёт `AiManor.marketSeeds(player)` (вид → штук) по цене `AiManor.seedAsk(id)`.
+- Дело города `AiManorTown.pick` → `managerVisit`: остановка у Warehouse Keeper (`toTake` / `takeOut` → `AiSocial.withdraw`: нужные
+  семена, урожай на сдачу, Harvester со склада) → Manor Manager: сдача урожая, как раньше; лишние Harvester — `AiSocial.sellToNpc`;
+  семена — сначала с лотов Рынка (`seedsFromMarket` → `AiBazaar.take`: штука не дороже замковой, бюджет — четверть адены), затем
+  у замка (`seedsToBuy`: только когда сумка + склад меньше резерва).
+- Деление: `AiManor` (615 строк) — замки, посев и сбор, правила, сумка, Рынок, фасад (`pick` — делегат); `AiManorTown` (470) — дело
+  города. `FOUGHT` закрыта, сосед читает её через `AiManor.fightsKnown / fitsFight`. Следующий шов (при ~750 строках): замки →
+  `AiManorCastle`, затем чистые правила → `AiManorRules` вместе с правкой харнесса.
+
+**Один лот на предмет** (`AiBazaar`, `AiBazaarBot`). `AiBazaarBot.list`: `AiBazaar.mergeStacks(p)` — свои поштучные SELL-лоты из
+одних стаков (не комплект, не бартер, не личный, без открытых предложений, не истёкший) отдают каждый предмет в его строку в самом
+раннем таком лоте (цена того лота остаётся), опустевшие лоты удаляются; план — чистая `planMerge(List<MergeRow>)` →
+`MergePlan(moves, emptied)`. Затем `homeLots` (предмет → его лот) и `placeStack`: предмет уже в лоте бота — `AiBazaar.topUp(owner,
+lotId, itemId, add)` (лот сохраняет номер, цену, предложения и срок; свободное = `countFree` − уже выставленное), иначе — строка
+нового лота (до 8 строк). Порога цены и потолка числа лотов нет (решение 16.11 в силе).
+
+**Квесты для всех не закрываются** (`AiQuest`, `AiQuestWork`). Стоп-лист Core 18.11 (18za) убран целиком: нет `STALLED*`,
+`noteStalled`, `stalledToAll`, `stalledAt`, массового сброса и запрета выбора. `rescueOrDrop(CONFUSED)` → `noteStuck(plan, cond)` (только
+журнал) → лестница `AiRescue` → `drop` и свой `_banned`. `AiQuestWork.noteStuck(questId, cond, bot, now)` копит застрявших по паре
+«квест + шаг»; `troubleSignal(stuckBots, passed, lastSignalAt, now)` — `TROUBLE_BOTS` 3 за `TROUBLE_WINDOW_MS` 6 ч, шаг никто не
+прошёл (`passedLately`), не чаще раза в 6 ч на квест → строка java-лога и debug `QUEST #id … TROUBLE at cond N: … (check the plan)`.
+Квест профы выпадает только по собственному `_banned`; `REFUSED` и `CROWDED` не тронуты.
+
+**Харнессы** (каждый `run.ps1` сам собирает модуль JDK 27 в свою `build`; числа — на 13.12):
+
+| Харнесс | Что проверяет | Итог |
+|---|---|---|
+| `tools\clan_academy_test` | подразделения и ранги, таблица ученика `partOpen`, исходы выпуска `academyExit`, врезки по тексту (вар, рейд, мир, шмот клана, вкладка Clans) | CLAN ACADEMY TEST ALL OK (146) |
+| `tools\raid_orders_test` | слова приказов (русский, транслит, английский, мягкие виды, «не приказы»), восемь старых команд главы кириллицей и латиницей, фазы отмены и смены, `nextBoss`, ответы, HTML строки рейда на 620 и 950, врезки | RAID ORDERS TEST ALL OK (552) |
+| `tools\manor_seed_test` | правила семян и Harvester на числах, врезки по тексту `AiManor` + `AiManorTown` + `AiBag` | MANOR SEED TEST ALL OK (123) |
+| `tools\lot_merge_test` | план склейки `planMerge`, долив, врезки в `AiBazaarBot`, слова покупателя «лот» / «трейд» кириллицей и латиницей | LOT MERGE TEST ALL OK (75) |
+| `tools\quest_work_test` | + сигнал `TROUBLE`, «общего запрета нет» по тексту | QUEST WORK TEST ALL OK (140), THRESHOLD TEST ALL OK (36) |
+
+В игре не проверено ничего из раздела: вступление окном клиента, выпуск, отмена и смена босса в мире, кнопки доски, склейка на
+живом Рынке — за владельцем.
+
+## 18zzt. Итерация 2 плана 12.12e: лаборатория и журнал квестов, покрытие графа, стены и правки редактора, горячие точки (2026-12-13, квиз, ADR-0059)
+
+Крючков ядра нет, ключей настроек нет. Новые файлы модуля — строки 51b–51l таблицы раздела 4 (одиннадцать: четыре сверх первого
+плана появились делением `AiQuestLabRun` и `AiLearned` по лимиту строк, решения архитектора). Новые файлы состояния сервера —
+`data\aibots\quest_log.json`, `questlab.json`, `hotspots.json` и папка `data\aibots\reports\` (отчёты оффлайн-харнессов); у каждого
+`"format": 1` первым ключом, запись tmp + move, битый файл уходит в `.bad-<время>`, формат новее известного — работа в памяти
+без записи. `route_edits.json` и `learned_routes.json` устройство не меняли (у первого — новые значения `type`). Сигнатуры —
+ADR-0059, раздел 2.
+
+**Журнал квестов живых ботов** (`AiQuestLog`, врезки в `AiQuest`). Событие — `Event(t, bot, quest, name, ev, cond, code, why, x, y, z)`,
+вид `Ev` = TAKEN / COND / DONE / DROPPED / PROBLEM / REFUSED / TIMEOUT. `AiQuest` зовёт `AiQuestLog.note(...)` в семи точках: квест
+взят у NPC, смена шага, сдача, вход в лестницу помощи, `drop`, отказ стартового NPC, таймаут шага или квеста. У каждого отказа —
+код причины из закрытого списка (`AiQuestLog.CODE_*`: TIMEOUT, NPC_REFUSED, NO_PATH, STUCK_STEP, NO_MONEY, PREREQ, DIED, CROWDED,
+GM, OTHER); отказ стартового NPC получает `PREREQ`, если уровень, класс и раса бота подходят плану и квест не сдан раньше, иначе
+`NPC_REFUSED` (`AiQuest.refusalCode`). Счётчики по квесту (взят / сдан / брошен / отказан, последний провал с местом) — навсегда;
+события — кольцо последних 2 000. Запись файла — признак «грязно», не чаще раза в 60 с из потока отметки, `flush` и хук
+остановки. События ботов лаборатории в журнал не идут: их забирает приёмник `AiQuestLog.Sink` (`labSink`).
+
+**Навязанный квест и команды ГМа** (`AiQuest`, `AiGoals`, `AiBotManager`). `force(id, strict)` из чужого потока ставит только
+заявку; её применяет следующий тик квеста самого бота (`requests()`), поэтому монитор квеста чужой поток не берёт. Строгое
+навязывание (лаборатория): бот делает только этот квест — мимо `choose`, «профессия важнее», паузы и «смертельного уровня»
+`AiCoach`; отказ NPC не пишется в общий `REFUSED`; после сдачи или отказа новый квест не выбирается. Нестрогое (ГМ): квест
+берётся следующим, его пауза снята; после сдачи или отказа бот живёт как обычно. `AiGoals`: пока `forced() > 0` и бот не
+служит спутником, тик идёт в квест (нет шага — `huntTick`) раньше `switch` режимов — поход в город и дела Семи Печатей ждут.
+Команды: `//aibot quest <бот> take <id> | drop | status | reset` (`gmDrop` — свой отказ с кодом `GM`, `resetBans` — паузы сняты).
+`AiQuestPlan.races(id)` — расы квеста боковой картой (запись `Plan` не менялась).
+
+**Лаборатория квестов** (`AiQuestLab` — тело только для теста; `AiQuestLabRun`, `AiQuestLabFile`, `AiQuestLabCast` — логика). Цель —
+узнать, проходим ли квест ботом, без выдачи квестовых предметов: «быстрый честный» бот.
+
+- Имя — префикс `Ql` + id квеста + класс; `AiQuestLab.is(name)` = вид имени И `AiQuestLabRun.knows(name)` (имя, которое
+  лаборатория сама завела и ещё не убрала). Удаление необратимо (`AiBotManager.deleteBot`), проверка `is` стоит в самой уборке
+  (`removeNow`).
+- Подбор (`AiQuestLabCast.casting`, наружу — `AiQuestLabRun.casting`): класс из `classes` плана, чья ступень профессии подходит
+  уровню, иначе базовый класс расы из `races`, иначе раса деревни стартового NPC, иначе человек-воин; уровень — `min + 2`, не
+  выше `max`. Не подобрать — SKIP `CAST`.
+- Создание (тело): `spawnBot` → класс и базовый класс → опыт до уровня → умения → набор (`kitFor`: по грейду
+  `AiBrain.gradeForLevel` первое оружие плана класса, весь `set1`, щит, бижутерия; банки HP × 50, свитки возврата × 2, заряды
+  × 1 000, лучнику стрелы × 2 000) и адена по грейду (`adenaFor`) → место у гейткипера города, ближайшего к стартовому NPC
+  (`placeFor`) → `equipBestNow` → `force(id, true)`. Боты создаются по одному с шагом 3 с; тик лаборатории — раз в 30 с.
+- Матрица (`AiQuestLabRun` — состояние и единственный замок): очередь, пачка 10 одновременно, предел 40 минут на квест. Вердикт:
+  `DONE` → PASS; `DROPPED` / `REFUSED` → FAIL с кодом журнала; 40 минут → FAIL `TIMEOUT` с шагом и местом бота; смерти считаются,
+  провалом не являются; квест не из плана — SKIP `NOT_IN_PLAN`; тело не отчиталось о создании 10 минут — FAIL `EXCEPTION`.
+- `questlab.json` (`AiQuestLabFile`, получает неизменяемый вид `AiQuestLabRun.View` из-под замка): прогон, очередь, идущие,
+  **`remove`** — боты, которых ещё надо удалить, результаты. После перезапуска квесты из `active` возвращаются в очередь, их боты
+  и записанный `remove` — в уборку. Неудачное удаление повторяется не чаще раза в 5 минут (`REMOVE_RETRY_MS`), строка журнала на
+  попытку; `clear` отказывает, пока список уборки не пуст, — имя остаётся «лабораторным» до подтверждённого удаления, иначе
+  персонаж с выданным шмотом стал бы обычным ботом. Текстом — `log\aibots\questlab.log`.
+- Команды: `//aibot questlab <id> | all | status | stop | end | clear | report` (`stop` — новые не начинать, `end` — закрыть идущие
+  как SKIP `GM` и убрать ботов, `report` — сводка по кодам). Те же слова принимает страница (`/api/questlab/command`).
+- Изоляция (тестовый бот не получает помощь и не меняет мир живых): `AiCraftLab.isLab` = «лаборатория крафта ИЛИ квестов» — без
+  клановых поручений, вербовки, вражды за место, свой Рынок; ускорение и множитель квестовых предметов H12 читают
+  `AiCraftLab.isCraftLab` — у бота `Ql…` они 1. Отдельными строками: в клан не вступает (`AiClanCore.join`), отказ в пати и
+  дуэли живому игроку (`AiBotManager`), нет пати с ботами в обе стороны (`AiSocial.acceptPartyInvite / invite`), адена и предметы
+  не ходят между лабораторным и обычным ботом (`AiSocial.giveAdena / giveItem`), не зовёт на дуэль и не цель дуэли и PvP ботов
+  (`AiPvp.slowTick`), не идёт в рейд (`AiRaid.free`), его неудача не ставит общий запрет NPC или зоны (`AiLearned.ban`).
+
+**Стены и новые правки графа** (`AiWalls`, `AiRouteEdits`, врезки `AiRoutes`, `AiPath`, `AiMove`). Стена — правка `wall` в
+`route_edits.json`: ломаная, высота в точке — z вдоль отрезка, действует в окне [z − 150, z + 250]. Геодата не меняется.
+
+- `AiWalls` — неизменяемый снимок в одном `volatile` с клеточным индексом (клетка 512): `set` (новый снимок, штамп + 1), `any`
+  (одно чтение — без стен горячий путь не дорожает), `near` (клетка A*), `crosses` (хоп), `crossesLine`, `stamp`.
+- `AiRoutes.applyEdits` — два прохода: обычные правки и новые `move` (сдвиг узла; узлы `town` и `arrival` не двигаются) и `block` с
+  `"oneway": true` (закрыть только `pts[0] → pts[last]`) — `AiRouteEdits.move / blockOneWay`; стены — последними: `AiWalls.set`,
+  затем `AiRouteEdits.cutByWalls` убирает каждое ребро, чья ломаная пересекает стену (и нарисованную дорогу тоже), в итог правки
+  пишется число закрытых рёбер. Старый код новые типы пропускает и при записи сохраняет.
+- `AiPath`: клетка закрыта ближе `WALL_CLEARANCE` (24) к отрезку — третье условие `blocked`; точное пересечение — в `chain`,
+  последнем хопе и годности кэша; запись кэша несёт штамп стен, взятый ДО поиска (путь, найденный поперёк смены стен, не отдаётся).
+- `AiMove`: все прямые проверки ходьбы идут через `walkStraight` (`canMoveToTarget` И не сквозь стену); стена учтена и в `reach`.
+- Стена действует на путешествие, а не на бой: `canMoveToTarget` в `AiHunt`, `AiCombat`, `AiTactics*`, `AiSiegeDefence` и погоня
+  автоплея ядра стен не знают. Новая прямая проверка ходьбы в `AiMove` / `AiPath` — только через `walkStraight` / `AiWalls.crosses`.
+
+**Выученные дороги** (`AiLearned` — фасад; `AiLearnedJunk`, `AiLearnedProblems`). Потолок дорог снят, авто-удаления нет (слово
+владельца); потолки тупиков (200) и ловушек (300) не тронуты.
+
+- Запись `learned_routes.json` — отложенная: поток бота только поднимает признак и запускает писателя; пишет поток-демон
+  `AiLearned-writer` не чаще раза в `ROUTES_WRITE_MS` (30 с) и хук остановки. `write` возвращает, удалась ли запись: при сбое
+  признак остаётся поднятым (повтор через интервал, предупреждение не чаще раза в минуту). Действия владельца (удаление, замена,
+  ловушки, массовое удаление) пишутся сразу.
+- Одно правило «дорога годна» `leadsTo`: конец рядом с целью и ни один пеший кусок не пересекает стену — его читают `wayTo`,
+  `entryTo`, `taughtBy`, `hasRouteTo` (дорога сквозь стену не удаляется, но и «дорогой есть» не считается).
+- «Потенциально мусорная» (`junk` / `junkWhy`, считается, не хранится): `SHORT` (не длиннее 3 точек или короче 800), `ON_GRAPH`
+  (оба конца ближе 300 к узлам одного ребра графа), `WALL`. Только признак для фильтра редактора. `key(Route)` = `time:x:y`,
+  `removeRoutes(keys)` — массовое удаление одним сохранением.
+- Тупики `route_problems.json` — в `AiLearnedProblems` под монитором `AiLearned.class`; формат прежний.
+
+**Горячие точки** (`AiHotspots`, вызовы из `AiMove`). Подсказка владельцу, где ставить стену; на ходьбу не влияет. Точка — клетка
+256 (`x >> 8 : y >> 8 : z >> 8`): число случаев, число ботов, причины, последняя цель. Источники — сигналы `AiMove` BOUNCES /
+FROZEN / REPEATED / CAUGHT (`note`) и детектор разворотов JITTER (`sample`: не меньше 4 разворотов больше 120° за 10 с в радиусе
+150 при продвижении к цели меньше 100; пробы — вне боя и вне «насоса»). Один случай на бота и клетку в 60 с; в «больном мире»
+случаи не пишутся; предел 2 000 точек. `hotspots.json` пишет поток-демон `AiHotspots-writer` не чаще раза в 60 с (поток бота —
+только признак); `dismiss` (владелец снял точку) — сразу.
+
+**Редактор** (`AiMapApi`, `AiMap`, `src\aibots\web`). `AiMap.handle` в ветке `default` сначала спрашивает `AiMapApi.handle(path, post,
+q, body)` (`null` — путь не его). Чтение (GET): `/api/quests`, `/api/questlab`, `/api/hotspots`, `/api/reports/<coverage | edges |
+quest_audit>` (белый список трёх имён; нет файла — `{"missing":true}`), `/api/learned/junk`. Запись — только POST с заголовком
+`X-AiMap`: `/api/questlab/command`, `/api/hotspots/dismiss`, `/api/learned/delete-many`. `/api/learned` отдаёт у дороги `key`, `junk`,
+`why`; `/api/edits/add` принимает `wall`, `move`, `block` + `oneway`.
+
+- Страница «Квесты» — `quests.html` + `quests.js` + `quests.css`: матрица лаборатории (вердикт, код, шаг, минуты, бот), журнал
+  живых ботов, аудит; клик по строке — место на карте, телепорт ГМа — прежний `/api/gm/teleport`. Отдаётся без регистрации:
+  шаг 09 копирует `src\aibots\web` целиком, `AiMap` отдаёт любой файл папки `map` по имени.
+- Карта — `map_tools.js` (`window.AiMapTools`, подключается к `window.AiMapPage` из `map.js`): слои «Покрытие», «Битые рёбра»,
+  «Горячие точки», «Квесты»; режим «Стена»; сдвиг узла; запрет одного направления; удаление вершины ломаной; «сделать дорогой»
+  (выученная → черновик правки `road`, исходная остаётся); фильтр «мусор»; Shift + клик — выбор многих и массовое удаление;
+  вкладка «Отчёты». `map.js` менялся только врезками (допуск клика 10, выбор не блокируется открытым черновиком без рисования).
+- Чистые функции страниц проверяются под Node: `node tools\map_page_test\quests_check.js`, `map_tools_check.js`.
+
+**Оффлайн-инструменты** (не часть модуля; пишут в `tools\<имя>\out\`, с ключом `-Publish` кладут копию в
+`server\game\data\aibots\reports\`; при работающем сервере не запускаются).
+
+- `tools\coverage_test` — покрытие мира графом: решётка проб 128, все слои клетки, связь мест — 4 соседа через `canMoveToTarget`
+  в каждую сторону; заливка от узлов главной компоненты графа и компонент, куда ведёт телепорт (есть узел `town` или `arrival` —
+  Talking Island); место `linked` (достижимо в обе стороны) и `near` (пешком не дальше 3 000 от такого узла). Причина дыры — первая подошедшая: WATER → DROPPED → ENTRANCE → ONEWAY → FLOOR → ISLAND → NOPATH → NO_GRID.
+  `coverage.json`: сводка, области (`kb\zone_names.json`, города, подземелья, `areas.json`), плитка 512 на квадрат карты, до 500
+  крупнейших дыр. Режим `edges` — каждая пара соседних точек каждого направленного ребра и выученной дороги: отказ
+  `canMoveToTarget` перепроверяется `AiPath` (обход — `DETOUR`, нет пути — `BROKEN`; шаг короче дистанции «прибыл» поиска, 100, —
+  `NEAR`: не судится, только счётчик) → `edges.json`. Двери не грузятся.
+- `tools\quest_audit_test` (Python) — аудит `quest_plan.json` против KB, скриптов квестов датапака и отчёта достижимости
+  `reach_test`: вердикт OK / WARN / FAIL / SKIP на квест и находки по кодам (нет спавна моба, id убийства не совпал со скриптом,
+  шаг недостижим, моб опасен по уровню, мало мобов и др.) → `quest_audit.json`.
+
+**Категория `RAID`** (`AiRaid`, `AiDebugLog`). Рядом с записями журнала клана — строки debug.log: созыв и состав, отряды, точка
+сбора и путь, смена фаз, пати, отмена, смена босса, исход (`dbg`, `dbgSquads`, `dbgStatus`, `dbgParties`, `dbgEnd`). Приход каждого
+бота на сбор и качели «баф ↔ сбор» не пишутся — для них нужно новое состояние (задача в STATUS).
+
+**Харнессы** (каждый `run.ps1` сам собирает модуль JDK 27 в свою `build`; числа — на 13.12):
+
+| Харнесс | Что проверяет | Итог |
+|---|---|---|
+| `tools\quest_lab_test` | подбор персонажа по плану каждого квеста, набор по уровню, матрица на своих часах (пачка, предел, вердикты, коды), `questlab.json` с перезапуском и списком уборки, повтор удаления, изоляция и врезки по тексту | QUEST LAB TEST ALL OK (2417) |
+| `tools\quest_log_test` | события и счётчики, кольцо, файл (битый, формат новее), JSON страницы, приёмник лаборатории, навязанный квест по тексту | QUEST LOG TEST ALL OK (82) |
+| `tools\walls_test` | геометрия стены и окно высоты, клеточный индекс, штамп, `move` / `block` в одну сторону / срез рёбер, врезки в `AiPath` / `AiMove` / `AiRoutes` | WALLS TEST ALL OK (185) |
+| `tools\hotspot_test` | горячие точки и детектор разворотов на своих часах, «мусор» дорог, массовое удаление, отложенная запись в обоих режимах, сбой записи, дорога сквозь стену | HOTSPOT TEST ALL OK (1105) |
+| `tools\map_api_test` | пути `AiMapApi`, «только POST», белый список отчётов, слова команды лаборатории, ошибки | MAP API TEST ALL OK (126) |
+| `tools\map_page_test` (Node) | чистые функции страниц «Квесты» и инструментов карты | QUESTS PAGE CHECK ALL OK (150), MAP TOOLS CHECK ALL OK (122) |
+| `tools\coverage_test -SelfTest` | сам инструмент покрытия на малом выдуманном мире | COVERAGE SELFTEST ALL OK (74) |
+| `tools\quest_audit_test -SelfTest` | сам аудит на выдуманных планах | QUEST AUDIT SELFTEST ALL OK (29) |
+| `tools\raid_orders_test` | + строки категории `RAID` по тексту | RAID ORDERS TEST ALL OK (567) |
+| `tools\quest_work_test` | + якоря после врезок журнала | QUEST WORK TEST ALL OK (141), THRESHOLD TEST ALL OK (36) |
+
+В игре не проверено ничего из раздела: матрица лаборатории в мире, страницы в браузере, стена и правки на живом сервере, слой
+горячих точек, строки `RAID` — за владельцем.
