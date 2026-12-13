@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -93,6 +94,8 @@ final class AiQuestPlan
 
 	private static volatile Map<Integer, Plan> _plans = Map.of();
 	private static volatile List<Change> _changes = List.of();
+	/** ADR-0059: quest id -> the races of {@code races[]} in quest_plan.json (a side map: the record {@link Plan} stays as it is). */
+	private static volatile Map<Integer, Set<String>> _races = Map.of();
 
 	private AiQuestPlan()
 	{
@@ -101,6 +104,12 @@ final class AiQuestPlan
 	static Plan get(int id)
 	{
 		return _plans.get(id);
+	}
+
+	/** ADR-0059: the race names of the quest ({@code "ELF"}, {@code "HUMAN"} - as in the file); empty = any race or no such quest. */
+	static Set<String> races(int questId)
+	{
+		return _races.getOrDefault(questId, Set.of());
 	}
 
 	static Collection<Plan> all()
@@ -122,6 +131,7 @@ final class AiQuestPlan
 			return;
 		}
 		final Map<Integer, Plan> plans = new HashMap<>();
+		final Map<Integer, Set<String>> races = new HashMap<>();
 		for (Object q : AiData.getList(root, "quests"))
 		{
 			final List<Step> steps = new ArrayList<>();
@@ -175,6 +185,18 @@ final class AiQuestPlan
 			}
 			final Plan plan = new Plan(AiData.getInt(q, "id"), AiData.getString(q, "name", "?"), AiData.getString(q, "script", ""), AiData.getInt(q, "min"), AiData.getInt(q, "max"), new HashSet<>(ints(AiData.getList(q, "classes"))), AiData.getBoolean(q, "repeatable", false), AiData.getInt(start, "npc"), AiData.getString(start, "name", "?"), toArray(ints(AiData.getList(start, "xyz"))), steps, events, npcs, kinds, new HashSet<>(ints(AiData.getList(q, "gives_marks"))), AiData.getDouble(q, "minutes"), value, AiData.getBoolean(q, "probe", false));
 			plans.put(plan.id(), plan);
+			final Set<String> questRaces = new LinkedHashSet<>();
+			for (Object r : AiData.getList(q, "races"))
+			{
+				if ((r instanceof String s) && !s.isBlank())
+				{
+					questRaces.add(s.trim());
+				}
+			}
+			if (!questRaces.isEmpty())
+			{
+				races.put(plan.id(), Collections.unmodifiableSet(questRaces));
+			}
 		}
 		final List<Change> changes = new ArrayList<>();
 		for (Object c : AiData.getList(root, "professions"))
@@ -201,6 +223,7 @@ final class AiQuestPlan
 			}
 			changes.add(new Change(AiData.getInt(c, "from"), AiData.getInt(c, "to"), AiData.getInt(c, "tier"), AiData.getInt(c, "level"), toArray(ints(AiData.getList(c, "items"))), AiData.getString(c, "script", ""), AiData.getString(c, "event", ""), masters, quests, AiData.getBoolean(c, "complete", false)));
 		}
+		_races = Collections.unmodifiableMap(races);
 		_plans = Collections.unmodifiableMap(plans);
 		_changes = Collections.unmodifiableList(changes);
 		LOGGER.info("AiQuestPlan: quest plan loaded - " + plans.size() + " quests, " + changes.size() + " class changes.");

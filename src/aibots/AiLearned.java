@@ -8,12 +8,16 @@ package org.l2jmobius.gameserver.aibots;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -33,12 +37,19 @@ import java.util.logging.Logger;
  * frozen at once, the shutdown) is <b>disputed</b> - it goes to {@link AiDisputed} (route_disputed.json), the bots do not use it; the user
  * confirms it in the map editor ({@link #confirmTrap}, {@link #confirmProblem}) or deletes it. A real trap can be deleted there too
  * ({@link #removeTrap}). In a healthy world the records are real at once.
+ * <p>
+ * ADR-0059 (owner quiz 13.12: "do not remove them and no caps, just mark the potential junk in a filter of its own"): learned routes
+ * have no cap and are never removed automatically (a route with the same end and start is still replaced by a new one). A new route
+ * is written at most every {@value #ROUTES_WRITE_MS} ms (a "dirty" flag, a background thread, and the JVM shutdown hook); a trap, an
+ * edit and a deletion in the map editor are written at once. "Potential junk" ({@link #junkWhy}) is computed, never stored.
+ * <p>
+ * ADR-0059 (file size limit): a family with this class as its facade - {@link AiLearnedJunk} (potential junk) and
+ * {@link AiLearnedProblems} (dead ends); outside the three files only {@code AiLearned.*} is called.
  */
 final class AiLearned
 {
 	private static final Logger LOGGER = Logger.getLogger(AiLearned.class.getName());
 	private static final Path ROUTES_FILE = Path.of("data", "aibots", "learned_routes.json");
-	private static final Path PROBLEMS_FILE = Path.of("data", "aibots", "route_problems.json");
 	static final int BAN_HOURS = 3;
 	static final int PROBLEM_MINUTES = 10;
 	/** A route counts as leading to a goal (and a dead end as being at a goal) when it ends this close to it. */
@@ -50,8 +61,20 @@ final class AiLearned
 	/** Trail points are kept this far apart. */
 	private static final int POINT_STEP = 250;
 	private static final int MAX_POINTS = 240;
-	private static final int MAX_ROUTES = 400;
-	private static final int MAX_PROBLEMS = 200;
+	/** ADR-0059: a new learned route reaches the file at most this often (ms), and at the shutdown. */
+	static final long ROUTES_WRITE_MS = 30_000;
+	/** The clock of the deferred write and of a new route's time, ms (the harness sets its own). */
+	static volatile LongSupplier _clock = System::currentTimeMillis;
+	/** The background writer and the shutdown hook may start (the harness switches them off and calls {@link #tick} itself). */
+	static volatile boolean _writer = true;
+	/** The disk write of learned_routes.json: the snapshot and the write under one lock, so an older snapshot never lands last. */
+	private static final Object WRITE = new Object();
+	private static volatile boolean _routesDirty;
+	private static volatile long _routesWritten;
+	private static volatile int _routeWrites;
+	private static volatile Thread _saver;
+	/** File -> when its last write failure was logged, ms (one warning a minute per file). */
+	private static final Map<Path, Long> WRITE_WARNED = new ConcurrentHashMap<>();
 
 	/** One learned route. {@code npcId} 0 = not an NPC (a monster or a place). */
 	record Route(String to, int npcId, int x, int y, int z, String by, String how, long time, List<int[]> pts)
@@ -68,7 +91,6 @@ final class AiLearned
 
 	private static final List<Route> ROUTES = new CopyOnWriteArrayList<>();
 	private static final Map<String, Ban> BANS = new ConcurrentHashMap<>();
-	private static final List<Map<String, Object>> PROBLEMS = new CopyOnWriteArrayList<>();
 	/** N1: places a bot could not walk out of (watchdog, then /unstuck): [x, y, z, time / 1000]; saved in learned_routes.json. */
 	private static final List<int[]> TRAPS = new CopyOnWriteArrayList<>();
 	private static final int MAX_TRAPS = 300;
@@ -95,8 +117,8 @@ final class AiLearned
 
 	static synchronized void load()
 	{
+		_routesDirty = false; // A reload reads the disk (//aibot routes reload after a hand edit): routes not yet written are dropped.
 		ROUTES.clear();
-		PROBLEMS.clear();
 		TRAPS.clear();
 		try
 		{
@@ -137,23 +159,11 @@ final class AiLearned
 					}
 				}
 			}
-			if (Files.exists(PROBLEMS_FILE))
-			{
-				final Object json = AiData.parseJson(Files.readString(PROBLEMS_FILE, StandardCharsets.UTF_8));
-				for (Object p : AiData.getList(json, "problems"))
-				{
-					if (p instanceof Map<?, ?> m)
-					{
-						final Map<String, Object> copy = new LinkedHashMap<>();
-						m.forEach((k, v) -> copy.put(String.valueOf(k), v));
-						PROBLEMS.add(copy);
-					}
-				}
-			}
+			AiLearnedProblems.read();
 		}
 		catch (Exception e)
 		{
-			LOGGER.log(Level.WARNING, "AiLearned: cannot read " + ROUTES_FILE.toAbsolutePath() + " / " + PROBLEMS_FILE + ": " + e.getMessage());
+			LOGGER.log(Level.WARNING, "AiLearned: cannot read " + ROUTES_FILE.toAbsolutePath() + " / " + AiLearnedProblems.PROBLEMS_FILE + ": " + e.getMessage());
 		}
 		for (int[] seed : SEED_TRAPS)
 		{
@@ -168,10 +178,10 @@ final class AiLearned
 			}
 		}
 		_loaded = true;
-		LOGGER.info("AiLearned: " + ROUTES.size() + " learned route(s), " + TRAPS.size() + " trap(s), " + PROBLEMS.size() + " dead-end report(s).");
+		LOGGER.info("AiLearned: " + ROUTES.size() + " learned route(s), " + TRAPS.size() + " trap(s), " + AiLearnedProblems.problemCount() + " dead-end report(s).");
 	}
 
-	private static void ensureLoaded()
+	static void ensureLoaded()
 	{
 		if (!_loaded)
 		{
@@ -179,7 +189,106 @@ final class AiLearned
 		}
 	}
 
+	/** Writes learned_routes.json now (a trap, an edit or a deletion by the user). */
 	private static void saveRoutes()
+	{
+		_routesDirty = true;
+		flush();
+		if (_routesDirty && _writer && (_saver == null))
+		{
+			startWriter(); // The write failed: the writer tries again.
+		}
+	}
+
+	/**
+	 * ADR-0059: a new route - the bot's thread only raises the flag; the writer thread writes ({@link #tick}, at most every
+	 * {@value #ROUTES_WRITE_MS} ms) and the shutdown hook. Without the writer (the harness) the caller ticks itself.
+	 */
+	private static void routesChanged()
+	{
+		_routesDirty = true;
+		if (!_writer)
+		{
+			tick(_clock.getAsLong());
+		}
+		else if (_saver == null)
+		{
+			startWriter();
+		}
+	}
+
+	/** Writes the routes when they changed and the last write is at least {@value #ROUTES_WRITE_MS} ms old (the writer thread, the harness). */
+	static void tick(long now)
+	{
+		if (_routesDirty && ((now - _routesWritten) >= ROUTES_WRITE_MS))
+		{
+			flush();
+		}
+	}
+
+	/**
+	 * Writes learned_routes.json if something is not written yet (the writer, the shutdown hook, the user's actions). A failed write keeps
+	 * the flag: the writer tries again after the usual interval.
+	 */
+	static void flush()
+	{
+		synchronized (WRITE)
+		{
+			if (!_routesDirty)
+			{
+				return;
+			}
+			_routesDirty = false;
+			final boolean ok = write(ROUTES_FILE, routesRoot());
+			_routesWritten = _clock.getAsLong();
+			if (ok)
+			{
+				_routeWrites++;
+			}
+			else
+			{
+				_routesDirty = true;
+			}
+		}
+	}
+
+	/** @return how many times learned_routes.json was written since the start (the harness) */
+	static int routeWrites()
+	{
+		return _routeWrites;
+	}
+
+	private static synchronized void startWriter()
+	{
+		if (!_writer || (_saver != null))
+		{
+			return;
+		}
+		Runtime.getRuntime().addShutdownHook(new Thread(AiLearned::flush, "AiLearned-shutdown"));
+		_saver = new Thread(() ->
+		{
+			while (true)
+			{
+				try
+				{
+					Thread.sleep(5_000);
+					tick(_clock.getAsLong());
+				}
+				catch (InterruptedException e)
+				{
+					return;
+				}
+				catch (Throwable e)
+				{
+					LOGGER.log(Level.WARNING, "AiLearned: deferred write failed: " + e);
+				}
+			}
+		}, "AiLearned-writer");
+		_saver.setDaemon(true);
+		_saver.start();
+	}
+
+	private static Map<String, Object> routesRoot()
 	{
 		final List<Object> list = new ArrayList<>();
 		for (Route r : ROUTES)
@@ -210,7 +319,7 @@ final class AiLearned
 		root.put("comment", "Learned routes of the AI bots (R4-fix): a trail [x,y,z]... that ends at the target. traps (N1): [x,y,z,unix time] - places a bot could not walk out of; road edges over them are avoided. Edited by the server; the route editor (U4) will read it.");
 		root.put("routes", list);
 		root.put("traps", traps);
-		write(ROUTES_FILE, root);
+		return root;
 	}
 
 	/** N1: the saved traps ([x, y, z, time]), for AiRoutes. */
@@ -314,16 +423,39 @@ final class AiLearned
 		return true;
 	}
 
-	private static void write(Path file, Map<String, Object> root)
+	/**
+	 * Writes a file through a temporary copy (if the move fails - straight, as AiChronicle.writeAtomic). A failure is logged at most once a
+	 * minute per file. @return {@code true} if the file was written
+	 */
+	static boolean write(Path file, Map<String, Object> root)
 	{
+		final String text = AiLlm.toJsonText(root);
 		try
 		{
 			Files.createDirectories(file.getParent());
-			AiChronicle.writeAtomic(file, AiLlm.toJsonText(root));
+			final Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+			Files.writeString(tmp, text, StandardCharsets.UTF_8);
+			Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			return true;
 		}
 		catch (Exception e)
 		{
-			LOGGER.log(Level.WARNING, "AiLearned: cannot write " + file.toAbsolutePath() + ": " + e.getMessage());
+			try
+			{
+				Files.writeString(file, text, StandardCharsets.UTF_8);
+				return true;
+			}
+			catch (Exception e2)
+			{
+				final long now = System.currentTimeMillis();
+				final Long before = WRITE_WARNED.get(file);
+				if ((before == null) || ((now - before) >= 60_000))
+				{
+					WRITE_WARNED.put(file, now);
+					LOGGER.log(Level.WARNING, "AiLearned: cannot write " + file.toAbsolutePath() + ": " + e2.getMessage());
+				}
+				return false;
+			}
 		}
 	}
 
@@ -370,23 +502,19 @@ final class AiLearned
 		{
 			return null;
 		}
-		final Route route = new Route(to, npcId, x, y, z, by, how, System.currentTimeMillis(), pts);
+		final Route route = new Route(to, npcId, x, y, z, by, how, _clock.getAsLong(), pts);
 		ROUTES.removeIf(r -> (Math.hypot(r.x() - x, r.y() - y) < END_NEAR) && (Math.hypot(r.start()[0] - route.start()[0], r.start()[1] - route.start()[1]) < 1500));
-		ROUTES.add(route);
-		while (ROUTES.size() > MAX_ROUTES)
-		{
-			ROUTES.remove(0);
-		}
+		ROUTES.add(route); // ADR-0059 (owner quiz 13.12): no cap, nothing is pushed out.
 		if (npcId > 0)
 		{
 			BANS.remove("npc:" + npcId);
 		}
-		saveRoutes();
+		routesChanged();
 		LOGGER.info("AiLearned: route to " + to + " learned (" + how + " by " + by + "): " + pts.size() + " points, " + (int) length(pts) + " long.");
 		return route;
 	}
 
-	private static double length(List<int[]> pts)
+	static double length(List<int[]> pts)
 	{
 		double len = 0;
 		for (int i = 1; i < pts.size(); i++)
@@ -405,9 +533,10 @@ final class AiLearned
 		ensureLoaded();
 		List<int[]> best = null;
 		double bestCost = Double.MAX_VALUE;
+		final boolean walls = AiWalls.any();
 		for (Route r : ROUTES)
 		{
-			if (Math.hypot(r.x() - gx, r.y() - gy) > END_NEAR)
+			if (!leadsTo(r, gx, gy, walls))
 			{
 				continue;
 			}
@@ -431,6 +560,16 @@ final class AiLearned
 		}
 		// A learned route helps only when it is not much longer than the straight line (otherwise it is from somewhere else).
 		return (best != null) && (bestCost < (Math.hypot(gx - px, gy - py) * 4 + 2000)) ? best : null;
+	}
+
+	/**
+	 * The one rule "this route is a way to the goal" (wayTo, entryTo, taughtBy, hasRouteTo): it ends within {@value #END_NEAR} of it and, when
+	 * the user drew walls ({@code walls} = {@link AiWalls#any()}, read once per search), no walked leg crosses one. ADR-0059: a route through a
+	 * wall is kept (junk WALL in the editor) but never counts as a way.
+	 */
+	private static boolean leadsTo(Route r, int gx, int gy, boolean walls)
+	{
+		return (Math.hypot(r.x() - gx, r.y() - gy) <= END_NEAR) && (!walls || !throughWall(r));
 	}
 
 	/** A jump between two trail points longer than this is a teleport (gatekeeper, SoE, a teleporting NPC). */
@@ -460,9 +599,10 @@ final class AiLearned
 	{
 		ensureLoaded();
 		int[] best = null;
+		final boolean walls = AiWalls.any();
 		for (Route r : ROUTES)
 		{
-			if ((Math.hypot(r.x() - gx, r.y() - gy) > END_NEAR) || r.pts().isEmpty())
+			if (!leadsTo(r, gx, gy, walls) || r.pts().isEmpty())
 			{
 				continue;
 			}
@@ -487,9 +627,10 @@ final class AiLearned
 	static String taughtBy(int gx, int gy)
 	{
 		ensureLoaded();
+		final boolean walls = AiWalls.any();
 		for (Route r : ROUTES)
 		{
-			if (Math.hypot(r.x() - gx, r.y() - gy) <= END_NEAR)
+			if (leadsTo(r, gx, gy, walls))
 			{
 				return r.by();
 			}
@@ -497,13 +638,14 @@ final class AiLearned
 		return null;
 	}
 
-	/** @return {@code true} if some learned route ends at this point */
+	/** @return {@code true} if some learned route ends at this point (and does not go through a wall) */
 	static boolean hasRouteTo(int x, int y)
 	{
 		ensureLoaded();
+		final boolean walls = AiWalls.any();
 		for (Route r : ROUTES)
 		{
-			if (Math.hypot(r.x() - x, r.y() - y) <= END_NEAR)
+			if (leadsTo(r, x, y, walls))
 			{
 				return true;
 			}
@@ -568,14 +710,85 @@ final class AiLearned
 		return out;
 	}
 
+	// ---------------------------------------------------------------- potential junk and bulk delete (ADR-0059, map editor)
+
+	/** @return the route's key for the map editor: {@code time:x:y} (its time, ms, and its end) */
+	static String key(Route r)
+	{
+		return r.time() + ":" + r.x() + ":" + r.y();
+	}
+
+	/** @return {@code true} if the route is potential junk ({@link #junkWhy} is not empty); computed, not stored */
+	static boolean junk(Route r)
+	{
+		return !junkWhy(r).isEmpty();
+	}
+
+	/** SHORT | ON_GRAPH | WALL | "" - see {@link AiLearnedJunk#why}. */
+	static String junkWhy(Route r)
+	{
+		return AiLearnedJunk.why(r);
+	}
+
+	/** {"total","junk","SHORT","ON_GRAPH","WALL"} - see {@link AiLearnedJunk#counts}. */
+	static Map<String, Integer> junkCounts()
+	{
+		return AiLearnedJunk.counts();
+	}
+
+	/**
+	 * Deletes the routes with these keys ({@link #key}) - the map editor's bulk delete; one write of the file. Unknown keys are skipped.
+	 * @return how many were deleted
+	 */
+	static synchronized int removeRoutes(List<String> keys)
+	{
+		ensureLoaded();
+		final Set<String> wanted = new HashSet<>(keys);
+		final List<Route> gone = new ArrayList<>();
+		for (Route r : ROUTES)
+		{
+			if (wanted.contains(key(r)))
+			{
+				gone.add(r);
+			}
+		}
+		if (gone.isEmpty())
+		{
+			return 0;
+		}
+		ROUTES.removeAll(gone);
+		saveRoutes();
+		LOGGER.info("AiLearned: " + gone.size() + " route(s) deleted in the map editor (" + (wanted.size() - gone.size()) + " key(s) not found).");
+		return gone.size();
+	}
+
+	/** @return {@code true} if a walked leg of the route (the points between teleport jumps) crosses a wall of the user */
+	static boolean throughWall(Route r)
+	{
+		final List<int[]> pts = r.pts();
+		int from = 0;
+		for (int i = 1; i <= pts.size(); i++)
+		{
+			if ((i == pts.size()) || (Math.hypot(pts.get(i)[0] - pts.get(i - 1)[0], pts.get(i)[1] - pts.get(i - 1)[1]) > JUMP))
+			{
+				if (((i - from) >= 2) && AiWalls.crossesLine(pts.subList(from, i)))
+				{
+					return true;
+				}
+				from = i;
+			}
+		}
+		return false;
+	}
+
 	// ---------------------------------------------------------------- shared bans (P2)
 
 	/** Every bot avoids this NPC / zone for {@value #BAN_HOURS} hours (unless a learned route leads there). */
 	static void ban(String key, String what, String bot, int x, int y)
 	{
-		if (hasRouteTo(x, y))
+		if (hasRouteTo(x, y) || AiQuestLab.is(bot))
 		{
-			return; // A learned way exists: the bot should take it, not give up for everyone.
+			return; // A learned way exists: the bot should take it, not give up for everyone. ADR-0059: a quest lab bot closes nothing for the live bots - its failure goes to the lab's report.
 		}
 		BANS.put(key, new Ban(what, System.currentTimeMillis() + (BAN_HOURS * 3_600_000L), bot));
 		LOGGER.info("AiLearned: " + what + " is unreachable (" + bot + ") - every bot avoids it for " + BAN_HOURS + " h.");
@@ -644,131 +857,35 @@ final class AiLearned
 	 */
 	static void reportProblem(String bot, String target, int tx, int ty, int tz, int[] from, List<int[]> path, List<int[]> stuckAt, long ms)
 	{
-		ensureLoaded();
-		final Map<String, Object> m = new LinkedHashMap<>();
-		m.put("time", java.time.LocalDateTime.now().withNano(0).toString());
-		m.put("bot", bot);
-		m.put("target", target);
-		m.put("x", (double) tx);
-		m.put("y", (double) ty);
-		m.put("z", (double) tz);
-		m.put("from", List.of((double) from[0], (double) from[1], (double) from[2]));
-		m.put("minutes", Math.round(ms / 6000.0) / 10.0);
-		final List<Object> walked = new ArrayList<>();
-		for (int[] p : path)
-		{
-			walked.add(List.of((double) p[0], (double) p[1], (double) p[2]));
-		}
-		m.put("path", walked);
-		final List<Object> stuck = new ArrayList<>();
-		for (int[] p : stuckAt)
-		{
-			stuck.add(List.of((double) p[0], (double) p[1], (double) p[2]));
-		}
-		m.put("stuck", stuck);
-		if (AiWorldHealth.sick())
-		{
-			// Core 07.12 (user quiz 07.12): noted in a sick world - disputed, not used until the user confirms it.
-			final String why = AiWorldHealth.why();
-			AiDisputed.problem(m, why);
-			LOGGER.info("AiLearned: dead end (disputed: " + why + ") - " + bot + " could not reach " + target + " at " + tx + "," + ty + "," + tz + " in " + (ms / 60_000) + " min (route_disputed.json).");
-			return;
-		}
-		PROBLEMS.add(m);
-		while (PROBLEMS.size() > MAX_PROBLEMS)
-		{
-			PROBLEMS.remove(0);
-		}
-		saveProblems();
-		LOGGER.info("AiLearned: dead end - " + bot + " could not reach " + target + " at " + tx + "," + ty + "," + tz + " in " + (ms / 60_000) + " min (route_problems.json).");
+		AiLearnedProblems.reportProblem(bot, target, tx, ty, tz, from, path, stuckAt, ms);
 	}
 
-	/**
-	 * Core 07.12 (user quiz 07.12): a disputed dead end confirmed in the map editor becomes a real record (without id, why, n, last).
-	 * @return {@code false} if the same record (time, bot, target point) is already real
-	 */
-	static synchronized boolean confirmProblem(Map<String, Object> disputed)
+	/** Core 07.12: a disputed dead end confirmed in the map editor becomes real. @return {@code false} if it is already real */
+	static boolean confirmProblem(Map<String, Object> disputed)
 	{
-		ensureLoaded();
-		final Map<String, Object> m = new LinkedHashMap<>(disputed);
-		m.remove("id");
-		m.remove("why");
-		m.remove("n");
-		m.remove("last");
-		for (Map<String, Object> p : PROBLEMS)
-		{
-			if (String.valueOf(p.get("time")).equals(String.valueOf(m.get("time"))) && String.valueOf(p.get("bot")).equals(String.valueOf(m.get("bot"))) && (AiData.getInt(p, "x") == AiData.getInt(m, "x")) && (AiData.getInt(p, "y") == AiData.getInt(m, "y")))
-			{
-				return false;
-			}
-		}
-		PROBLEMS.add(m);
-		while (PROBLEMS.size() > MAX_PROBLEMS)
-		{
-			PROBLEMS.remove(0);
-		}
-		saveProblems();
-		LOGGER.info("AiLearned: dead end of " + m.get("bot") + " at " + AiData.getInt(m, "x") + "," + AiData.getInt(m, "y") + " confirmed in the map editor.");
-		return true;
-	}
-
-	private static void saveProblems()
-	{
-		final Map<String, Object> root = new LinkedHashMap<>();
-		root.put("comment", "Dead ends of the AI bots (R4-fix U3): a goal not reached in " + PROBLEM_MINUTES + " min. Fix the way in the route editor or lead the bot there yourself (\"иди за мной, покажу\" ... \"вот он\").");
-		root.put("problems", new ArrayList<Object>(PROBLEMS));
-		write(PROBLEMS_FILE, root);
+		return AiLearnedProblems.confirmProblem(disputed);
 	}
 
 	/** @return {@code true} if some bot reported a dead end at this point (a player walking there teaches the way) */
 	static boolean isProblem(int x, int y)
 	{
-		ensureLoaded();
-		for (Map<String, Object> p : PROBLEMS)
-		{
-			if (Math.hypot(AiData.getInt(p, "x") - x, AiData.getInt(p, "y") - y) <= END_NEAR)
-			{
-				return true;
-			}
-		}
-		return false;
+		return AiLearnedProblems.isProblem(x, y);
 	}
 
 	static int problemCount()
 	{
-		ensureLoaded();
-		return PROBLEMS.size();
+		return AiLearnedProblems.problemCount();
 	}
 
 	/** U4 (map editor): the dead-end reports, oldest first (copies). */
 	static List<Map<String, Object>> problems()
 	{
-		ensureLoaded();
-		return new ArrayList<>(PROBLEMS);
+		return AiLearnedProblems.problems();
 	}
 
-	/**
-	 * U4 (map editor): the user fixed the way - the dead-end report at this target (its time and point) is removed from
-	 * route_problems.json. @return {@code true} if one was removed
-	 */
-	static synchronized boolean removeProblem(String time, int x, int y)
+	/** U4 (map editor): the dead-end report at this target (its time and point) is removed. @return {@code true} if one was removed */
+	static boolean removeProblem(String time, int x, int y)
 	{
-		ensureLoaded();
-		Map<String, Object> found = null;
-		for (Map<String, Object> p : PROBLEMS)
-		{
-			if (String.valueOf(p.get("time")).equals(time) && (AiData.getInt(p, "x") == x) && (AiData.getInt(p, "y") == y))
-			{
-				found = p;
-				break;
-			}
-		}
-		if ((found == null) || !PROBLEMS.remove(found))
-		{
-			return false;
-		}
-		saveProblems();
-		LOGGER.info("AiLearned: dead end at " + x + "," + y + " (" + time + ") removed in the map editor.");
-		return true;
+		return AiLearnedProblems.removeProblem(time, x, y);
 	}
 }

@@ -1,14 +1,24 @@
 package org.l2jmobius.gameserver.aibots;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
- * ADR-0056 (run 12.12, owner quizzes 12.12): the pure rules of the "fresh world" patch - quest progress and timeouts, passes against
- * "closed for everybody", the crowd, the monsters of the items still missing, spots by spawns, the probe of the script's monsters,
- * the pause cap, the fetchers of a dropped cursed sword, arrival by floor, the round-trip teleport, the pet first.
+ * ADR-0056 (run 12.12, owner quizzes 12.12): the pure rules of the "fresh world" patch - quest progress and timeouts, passes of a
+ * step, the crowd, the monsters of the items still missing, spots by spawns, the probe of the script's monsters, the pause cap, the
+ * fetchers of a dropped cursed sword, arrival by floor, the round-trip teleport, the pet first. ADR-0058 (owner quiz 13.12): no quest
+ * is closed for everybody - the TROUBLE log line of a stuck step (a pass silences it) and the wiring of AiQuest by the text of
+ * src\aibots (the project root is found upwards from the harness classes or the working folder; line endings do not matter).
  * No game, no database, no KB, no geodata. The last line: "QUEST WORK TEST ALL OK (N)" or "QUEST WORK TEST FAILED (...)".
  */
 public final class QuestWorkTest
@@ -36,6 +46,8 @@ public final class QuestWorkTest
 		{
 			progress();
 			passes();
+			trouble();
+			wiring();
 			crowd();
 			drops();
 			spots();
@@ -91,8 +103,162 @@ public final class QuestWorkTest
 		check(!AiQuestWork.passedLately(990_258, 2, now + 60_000), "another cond of the quest is not passed by it");
 		check(!AiQuestWork.passedLately(990_257, 1, now + 60_000), "another quest is not passed by it");
 		check(AiQuestWork.passedLately(990_258, 1, now + AiQuestWork.PASS_WINDOW_MS), "the pass counts for the whole window");
-		check(!AiQuestWork.passedLately(990_258, 1, now + AiQuestWork.PASS_WINDOW_MS + 1), "an old pass does not keep the quest open");
+		check(!AiQuestWork.passedLately(990_258, 1, now + AiQuestWork.PASS_WINDOW_MS + 1), "an old pass no longer silences the TROUBLE line");
 		check(AiQuestWork.PASS_WINDOW_MS == (6 * 60 * 60_000L), "the window is 6 h");
+	}
+
+	/** ADR-0058 (owner quiz 13.12): the developer's TROUBLE line - the pure rule and the counter of stuck bots. */
+	private static void trouble()
+	{
+		final long w = AiQuestWork.TROUBLE_WINDOW_MS;
+		final long now = 30_000_000_000L;
+		check(AiQuestWork.TROUBLE_BOTS == 3, "three different bots");
+		check(w == (6 * 60 * 60_000L), "the window is 6 h");
+		check(!AiQuestWork.troubleSignal(2, false, null, now), "two bots stuck - no line");
+		check(AiQuestWork.troubleSignal(3, false, null, now), "three bots stuck, nobody passed, no line before - the line");
+		check(AiQuestWork.troubleSignal(22, false, null, now), "run 12.12, quest 162: 22 bots stuck, nobody passed - the line");
+		check(!AiQuestWork.troubleSignal(3, true, null, now), "a bot passed the step lately - no line (the step works)");
+		check(!AiQuestWork.troubleSignal(50, true, null, now), "many stuck bots and a pass - still no line");
+		check(!AiQuestWork.troubleSignal(3, false, now - 60_000, now), "a line of the quest a minute ago - not again");
+		check(!AiQuestWork.troubleSignal(3, false, now - w, now), "a line exactly a window ago - not yet");
+		check(AiQuestWork.troubleSignal(3, false, now - w - 1, now), "a line over a window ago - again");
+		check(!AiQuestWork.troubleSignal(3, false, 0L, 1000L), "a line at clock 0 is a real time, not 'never'");
+		// The counter: one step of one quest, its own bots, once a window per quest.
+		final long t = 40_000_000_000L;
+		check(AiQuestWork.noteStuck(990_162, 1, "A", t) == null, "one stuck bot - no line");
+		check(AiQuestWork.noteStuck(990_162, 1, "B", t + 1) == null, "two stuck bots - no line");
+		check(AiQuestWork.noteStuck(990_162, 1, "A", t + 2) == null, "the same bot twice is one bot");
+		final Set<String> first = AiQuestWork.noteStuck(990_162, 1, "C", t + 3);
+		check((first != null) && first.equals(Set.of("A", "B", "C")), "the third bot - the line names all three: " + first);
+		check(AiQuestWork.noteStuck(990_162, 1, "D", t + 4) == null, "a fourth bot inside the window - no second line");
+		check(AiQuestWork.noteStuck(990_162, 2, "E", t + 5) == null, "another step of the quest: one bot - no line");
+		AiQuestWork.noteStuck(990_162, 2, "F", t + 6);
+		check(AiQuestWork.noteStuck(990_162, 2, "G", t + 7) == null, "three bots at another step of the same quest - not twice a window per quest");
+		check(AiQuestWork.noteStuck(990_165, 2, "E", t + 5) == null, "the bots of quest 162 are not counted at another quest");
+		final long later = t + w + 10;
+		check(AiQuestWork.noteStuck(990_162, 1, "H", later) == null, "a window later the old bots are forgotten - one bot, no line");
+		AiQuestWork.noteStuck(990_162, 1, "I", later);
+		final Set<String> second = AiQuestWork.noteStuck(990_162, 1, "J", later);
+		check((second != null) && second.equals(Set.of("H", "I", "J")), "a window later three new bots - the line again, only them: " + second);
+		AiQuestWork.notePassed(990_163, 1, t);
+		AiQuestWork.noteStuck(990_163, 1, "K", t + 1);
+		AiQuestWork.noteStuck(990_163, 1, "L", t + 2);
+		check(AiQuestWork.noteStuck(990_163, 1, "M", t + 3) == null, "run 12.12, quest 258: a bot passed the step - three slow bots give no line");
+		AiQuestWork.noteStuck(990_163, 2, "K", t + 1);
+		AiQuestWork.noteStuck(990_163, 2, "L", t + 2);
+		check(AiQuestWork.noteStuck(990_163, 2, "M", t + 3) != null, "the pass of cond 1 does not silence cond 2");
+	}
+
+	/** ADR-0058: the wiring of AiQuest by the text of the sources - no quest closed for everybody on any path. */
+	private static void wiring() throws IOException
+	{
+		final Path root = projectRoot();
+		check(root != null, "the project root (src\\aibots\\AiQuest.java) is found from the harness classes or the working folder");
+		if (root == null)
+		{
+			return;
+		}
+		final Path srcDir = root.resolve("src").resolve("aibots");
+		final String quest = read(srcDir.resolve("AiQuest.java"));
+		check(!quest.contains("closed for every bot"), "AiQuest: no 'closed for every bot'");
+		for (String gone : new String[] {"stalledToAll", "stalledAt(", "noteStalled", "STALLED_UNTIL", "STALLED_CONDS", "STALL_BAN_MS", "STALL_BOTS"})
+		{
+			check(!quest.contains(gone), "AiQuest: no " + gone);
+		}
+		check(!quest.contains("никому не даётся") && !quest.contains("застряли уже многие"), "AiQuest: the bots no longer say 'the quest is closed for everybody'");
+		final String choose = flat(body(quest, "private AiQuestPlan.Plan choose(Player player)"));
+		check(!choose.isEmpty(), "AiQuest.choose is found");
+		check(!choose.toLowerCase(Locale.ROOT).contains("stalled"), "the choice of a quest reads no shared ban");
+		check(choose.contains("allMatch(p -> _banned.containsKey(p.id()))"), "the profession is bought when every proof quest is given up by the bot itself");
+		check(choose.contains("refusedToAll(p.id(), level)"), "the start NPC's refusal (REFUSED) is kept");
+		check(choose.contains("AiQuestWork.crowded("), "the crowd (CROWDED) is kept");
+		final String proof = flat(body(quest, "AiQuestPlan.Plan proofPick(Player player)"));
+		check(!proof.isEmpty() && !proof.toLowerCase(Locale.ROOT).contains("stalled") && proof.contains("if (!_banned.containsKey(p.id()) && (level >= p.min())"), "proofPick: only the bot's own give-ups leave a proof quest out");
+		check(flat(quest).contains("progress(player, plan, now); if (AiQuestWork.timedOut("), "the step: nothing drops the quest between the progress and the bot's own timeout");
+		// ADR-0059: rescueOrDrop carries the reason code of the drop (AiQuestLog.CODES).
+		final String rescue = body(quest, "private void rescueOrDrop(AiRescue.Kind kind, String say, String why, String code)");
+		check(!rescue.isEmpty(), "AiQuest.rescueOrDrop (with the reason code) is found");
+		check(rescue.contains("noteStuck(plan, _cond);"), "rescueOrDrop counts a stuck bot for the TROUBLE line");
+		check(count(rescue, "drop(") == 1, "rescueOrDrop drops only after the rescue ladder (one drop): " + count(rescue, "drop("));
+		final String stuck = body(quest, "private void noteStuck(AiQuestPlan.Plan plan, int cond)");
+		check(stuck.contains("TROUBLE at cond") && stuck.contains("LOGGER.info(") && stuck.contains("timed out, nobody passed (check the plan)"), "noteStuck writes the TROUBLE line");
+		check(!stuck.contains("drop(") && !stuck.contains("_banned") && !stuck.contains("rescue") && !stuck.contains("return true"), "noteStuck changes nothing of the bot");
+		final List<String> left = new ArrayList<>();
+		final List<Path> sources;
+		try (Stream<Path> files = Files.list(srcDir))
+		{
+			sources = files.filter(f -> f.toString().endsWith(".java")).toList();
+		}
+		check(sources.size() > 100, "the module sources are read: " + sources.size());
+		for (Path p : sources)
+		{
+			final String text = read(p);
+			if (text.contains("stalledToAll") || text.contains("stalledAt(") || text.contains("noteStalled"))
+			{
+				left.add(p.getFileName().toString());
+			}
+		}
+		check(left.isEmpty(), "no file of src\\aibots calls the shared ban: " + left);
+	}
+
+	/** The project root: upwards from the harness classes, then from the working folder; {@code null} = not found. */
+	private static Path projectRoot()
+	{
+		final List<Path> starts = new ArrayList<>();
+		try
+		{
+			starts.add(Paths.get(QuestWorkTest.class.getProtectionDomain().getCodeSource().getLocation().toURI()));
+		}
+		catch (Exception e)
+		{
+			System.out.println("note: the harness classes have no file location (" + e + "), the working folder is tried");
+		}
+		starts.add(Paths.get(System.getProperty("user.dir")));
+		for (Path start : starts)
+		{
+			for (Path p = start.toAbsolutePath(); p != null; p = p.getParent())
+			{
+				if (Files.isRegularFile(p.resolve("src").resolve("aibots").resolve("AiQuest.java")))
+				{
+					return p;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** A source as text with "\n" line ends whatever the file has. */
+	private static String read(Path file) throws IOException
+	{
+		return new String(Files.readAllBytes(file), StandardCharsets.UTF_8).replace("\r\n", "\n").replace('\r', '\n');
+	}
+
+	/** The text of a method: from its signature to the first closing brace at one tab; "" when the signature is not found. */
+	private static String body(String text, String signature)
+	{
+		final int from = text.indexOf(signature);
+		if (from < 0)
+		{
+			return "";
+		}
+		final int to = text.indexOf("\n\t}\n", from);
+		return to < 0 ? text.substring(from) : text.substring(from, to);
+	}
+
+	/** Every run of whitespace as one space. */
+	private static String flat(String text)
+	{
+		return text.replaceAll("\\s+", " ");
+	}
+
+	private static int count(String text, String what)
+	{
+		int n = 0;
+		for (int i = text.indexOf(what); i >= 0; i = text.indexOf(what, i + what.length()))
+		{
+			n++;
+		}
+		return n;
 	}
 	
 	private static void crowd()

@@ -129,6 +129,7 @@ public class AiBotManager
 		AiFestival.init(); // Core 19.11b: the Festival of Darkness teams of the bots (the coordinator, every minute).
 		AiManor.init(); // Core 19.11b: the manor of the castles without an owner, the lords' manor by character.
 		AiCraftLab.init(); // Core 26.11b: a running craft lab goes on after a restart (craftlab.json).
+		AiQuestLab.init(); // ADR-0059: the quest lab (questlab.json: the active quests back in the queue, their bots deleted; the sink of AiQuestLog).
 		AiSiegeSmith.init(); // Core 27.11 (user quiz 27.11): a Warsmith for every bot clan without one (3 min after the start).
 		ThreadPool.scheduleAtFixedRate(() ->
 		{
@@ -911,6 +912,11 @@ public class AiBotManager
 			return false;
 		}
 		final AiBot bot = _bots.get(target.getName().toLowerCase());
+		if (AiQuestLab.is(target.getName()))
+		{
+			AiSocial.declinePartyInvite(requestor); // ADR-0059: a quest lab bot plays its quest alone - no party.
+			return true;
+		}
 		if (AiDebugLog.on(target.getName()))
 		{
 			AiDebugLog.log(target.getName(), "PARTY", "party invite from " + requestor.getName() + " Lv" + requestor.getLevel() + " (my Lv " + target.getLevel() + ", in party " + target.isInParty() + ")");
@@ -1175,6 +1181,11 @@ public class AiBotManager
 		if (bot == null)
 		{
 			return false;
+		}
+		if (AiQuestLab.is(target.getName()))
+		{
+			AiSocial.declineDuel(requester, target); // ADR-0059: a quest lab bot takes no duel.
+			return true;
 		}
 		bot.getPvp().onDuelRequest(requester);
 		return true;
@@ -2531,7 +2542,10 @@ public class AiBotManager
 	 * //aibot doorpacket classic|mobius how the doors are shown to the client
 	 * //aibot smiths                    delete the Warsmiths left by a test siege
 	 * //aibot craftlab ...              the craft lab: start | status | report | level &lt;bot&gt; &lt;lv&gt; | end confirm
+	 * //aibot questlab ...              ADR-0059: the quest lab: &lt;id&gt; | all | status | report | stop | end | clear
+	 * //aibot quest &lt;bot&gt; ...          ADR-0059: a bot's quests: take &lt;id&gt; | drop | status | reset
 	 * //aibot clanlevel &lt;0-8&gt;          the level of the GM's clan; //aibot crestref - the crest format of the client
+	 * //aibot raid [cancel|other] ...   ADR-0058: the clan raids now; cancel &lt;clan&gt; (no town); other &lt;clan&gt; [boss name]
 	 * //aibot reload                    the knowledge base and the settings again
 	 * //aibot translit on|off           bot chat in Latin letters
 	 * //aibot debug ...                 on | off | status | reload | bots &lt;names|*&gt; | cats &lt;names|*&gt;
@@ -2771,6 +2785,92 @@ public class AiBotManager
 					}
 					return true;
 				}
+				case "questlab":
+				{
+					// ADR-0059: //aibot questlab <id> | all | status | report | stop | end | clear (the quest lab; the map editor's "Quests" page).
+					final StringBuilder rest = new StringBuilder();
+					while (st.hasMoreTokens())
+					{
+						rest.append(rest.length() == 0 ? "" : " ").append(st.nextToken());
+					}
+					for (String line : AiQuestLab.command(gm, arg, rest.toString()))
+					{
+						gm.sendMessage(AiSocial.transliterate(line));
+					}
+					return true;
+				}
+				case "quest":
+				{
+					// ADR-0059: //aibot quest <bot> take <id> | drop | status | reset - the quests of a live bot (not of a quest lab bot: take / drop).
+					final AiBot qbot = arg == null ? null : getBot(arg);
+					if (qbot == null)
+					{
+						gm.sendMessage(arg == null ? "Usage: //aibot quest <bot> take <id> | drop | status | reset" : "No such bot: " + arg);
+						return false;
+					}
+					final String verb = st.hasMoreTokens() ? st.nextToken().toLowerCase() : "status";
+					final boolean lab = AiQuestLab.is(qbot.getName());
+					switch (verb)
+					{
+						case "take":
+						{
+							int questId = 0;
+							try
+							{
+								questId = st.hasMoreTokens() ? Integer.parseInt(st.nextToken()) : 0;
+							}
+							catch (NumberFormatException e)
+							{
+								questId = 0;
+							}
+							if (lab)
+							{
+								gm.sendMessage(qbot.getName() + " is a quest lab bot - its quest is the lab's (//aibot questlab).");
+							}
+							else if (questId <= 0)
+							{
+								gm.sendMessage("Usage: //aibot quest <bot> take <quest id>");
+							}
+							else
+							{
+								final String why = qbot.getQuest().force(questId, false);
+								gm.sendMessage(AiSocial.transliterate(why.isEmpty() ? qbot.getName() + " takes quest #" + questId + " next." : qbot.getName() + ": " + why));
+							}
+							return true;
+						}
+						case "drop":
+						{
+							if (lab)
+							{
+								gm.sendMessage(qbot.getName() + " is a quest lab bot - //aibot questlab end removes the lab's bots.");
+							}
+							else
+							{
+								final String why = qbot.getQuest().gmDrop("GM " + gm.getName());
+								gm.sendMessage(AiSocial.transliterate(why.isEmpty() ? qbot.getName() + " gives up its quest on the next quest tick (code GM)." : qbot.getName() + ": " + why));
+							}
+							return true;
+						}
+						case "reset":
+						{
+							qbot.getQuest().resetBans();
+							gm.sendMessage(qbot.getName() + ": the quest pauses are lifted, the choice runs now.");
+							return true;
+						}
+						default:
+						{
+							for (String line : qbot.getQuest().status())
+							{
+								gm.sendMessage(AiSocial.transliterate(qbot.getName() + " " + line));
+							}
+							for (String line : AiQuestLog.botLines(qbot.getName()))
+							{
+								gm.sendMessage(AiSocial.transliterate(line));
+							}
+							return true;
+						}
+					}
+				}
 				case "wipe":
 				{
 					if ((arg == null) || !arg.equalsIgnoreCase("confirm"))
@@ -3007,6 +3107,38 @@ public class AiBotManager
 					AiPanel.command(gm, "admin_aibot panel newskill " + command.replaceFirst("(?i)^\\s*admin_aibot\\s+skill\\s*", ""));
 					return true;
 				}
+				case "raid":
+				{
+					// ADR-0058 (owner quiz 13.12): //aibot raid - the clan raids now; raid cancel <clan> - the members go their own way where they
+					// stand (no town); raid other <clan> [boss name...] - the next fitting boss or the named one. <clan> - a name (any case) or an id.
+					final String action = arg == null ? "list" : arg.toLowerCase();
+					if (action.equals("list"))
+					{
+						final List<AiRaid.RaidRow> rows = AiRaid.raids();
+						gm.sendMessage("Clan raids now: " + rows.size());
+						for (AiRaid.RaidRow row : rows)
+						{
+							gm.sendMessage(AiRaid.rowText(row) + " [clan id " + row.clanId() + "]");
+						}
+						return true;
+					}
+					final String clanWord = st.hasMoreTokens() ? st.nextToken() : "";
+					final String bossWord = st.hasMoreTokens() ? st.nextToken("").trim() : "";
+					final int clanId = AiRaid.clanIdOf(clanWord);
+					if (!action.equals("cancel") && !action.equals("other"))
+					{
+						gm.sendMessage("Usage: //aibot raid | raid cancel <clan> | raid other <clan> [boss name]");
+						return false;
+					}
+					if (clanId <= 0)
+					{
+						gm.sendMessage("No clan '" + clanWord + "'. Usage: //aibot raid cancel <clan> | raid other <clan> [boss name] (a clan name or id)");
+						return false;
+					}
+					final boolean cancel = action.equals("cancel");
+					gm.sendMessage(AiRaid.orderText(cancel ? AiRaid.cancel(clanId, "ГМ") : AiRaid.switchBoss(clanId, bossWord, "ГМ"), cancel, clanId, bossWord));
+					return true;
+				}
 				case "classes":
 				{
 					gm.sendMessage("Base classes (//aibot spawn): 0 Human Fighter, 10 Human Mystic, 18 Elf Fighter, 25 Elf Mystic, 31 Dark Elf Fighter, 38 Dark Elf Mystic, 44 Orc Fighter, 49 Orc Mystic, 53 Dwarf Fighter");
@@ -3019,6 +3151,8 @@ public class AiBotManager
 					gm.sendMessage("//aibot - bots: spawn <name> [classId] | despawn <name>|all | add <2nd profession> [n] | roster [n] | populate <n> | classes | list | goto <name> | recall <name> | wipe confirm");
 					gm.sendMessage("//aibot - one bot: panel (GM window, Alt+B) | skill <bot> <skill in words> | bio <bot> | career <bot> | strategy <bot> | tactics <bot> | signs <bot> | guide <bot> [level] | talk <bot> <bot> | fight <bot> <player>");
 					gm.sendMessage("//aibot - world: chronicle [n] | ssq [next] | routes [reload|clearbans] | rdbg | map [reload] | doorpacket classic|mobius | smiths | craftlab start|status|report|level <bot> <lv>|end confirm | clanlevel <0-8> | crestref");
+					gm.sendMessage("//aibot - clan raids: raid | raid cancel <clan> | raid other <clan> [boss name]");
+					gm.sendMessage("//aibot - quests: quest <bot> take <id>|drop|status|reset | questlab <id>|all|status|report|stop|end|clear");
 					gm.sendMessage("//aibot - service: reload | translit on|off | debug on|off|status|reload|bots <names|*>|cats <names|*> | kb <text> | web <text>");
 					return true;
 				}

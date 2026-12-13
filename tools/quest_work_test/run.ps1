@@ -1,6 +1,8 @@
 # Quest work harness (ADR-0056, run 12.12, owner quizzes 12.12): the pure rules of the "fresh world" patch - quest progress and
-# timeouts, passes against "closed for everybody", the crowd, the monsters of the items still missing, spots by spawns, the probe of
-# the script's monsters, the pause cap, the fetchers of a dropped cursed sword, arrival by floor, the round-trip teleport, the pet first.
+# timeouts, passes of a step, the crowd, the monsters of the items still missing, spots by spawns, the probe of the script's monsters,
+# the pause cap, the fetchers of a dropped cursed sword, arrival by floor, the round-trip teleport, the pet first. ADR-0058 (owner
+# quiz 13.12): no quest is closed for everybody - the TROUBLE log line of a stuck step (a pass silences it) and the wiring of
+# AiQuest by the text of src\aibots (read only; the project root is found upwards from the harness classes).
 # Compiles the module (src\aibots) and QuestWorkTest.java with JDK 27 against server\libs into tools\quest_work_test\build and runs
 # it; no game, no database, no KB. ThresholdTest.java reads the server's geodata region 19_21 (the shop threshold in Gludio).
 # Writes nothing outside tools\quest_work_test\build.

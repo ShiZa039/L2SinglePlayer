@@ -351,7 +351,7 @@ public final class AiSocial
 	 */
 	static int giveAdena(Player donor, Player receiver, int amount)
 	{
-		if ((donor == null) || (receiver == null) || (amount <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE) || (donor.getAdena() < amount))
+		if ((donor == null) || (receiver == null) || (amount <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE) || (donor.getAdena() < amount) || (AiQuestLab.is(donor.getName()) != AiQuestLab.is(receiver.getName()))) // ADR-0059: what the quest lab gave stays with its bots, and nobody pays a test bot.
 		{
 			return 0;
 		}
@@ -568,6 +568,10 @@ public final class AiSocial
 		{
 			return bot.getName() + " is already in a party.";
 		}
+		if (AiQuestLab.is(bot.getName()) || AiQuestLab.is(requestor.getName()))
+		{
+			return "A quest lab bot plays its quest alone - no party."; // ADR-0059: the test of a quest is not helped and helps nobody.
+		}
 		if (hitBy(bot, requestor))
 		{
 			return bot.getName() + " was attacked by " + requestor.getName() + " lately - no party.";
@@ -626,6 +630,10 @@ public final class AiSocial
 		if (target.isInParty())
 		{
 			return (bot.getParty() == target.getParty()) ? null : "уже в другой пати";
+		}
+		if (AiQuestLab.is(bot.getName()) || AiQuestLab.is(target.getName()))
+		{
+			return "бот лаборатории квестов - без пати"; // ADR-0059: the test of a quest is not helped and helps nobody.
 		}
 		if (hitBy(bot, target) || hitBy(target, bot))
 		{
@@ -847,7 +855,7 @@ public final class AiSocial
 	 */
 	static int giveItem(Player donor, Player receiver, int itemId, int count)
 	{
-		if ((donor == null) || (receiver == null) || (count <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE))
+		if ((donor == null) || (receiver == null) || (count <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE) || (AiQuestLab.is(donor.getName()) != AiQuestLab.is(receiver.getName()))) // ADR-0059: the quest lab's items do not leave its bots, nor come to them.
 		{
 			return 0;
 		}

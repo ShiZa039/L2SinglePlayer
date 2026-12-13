@@ -10,6 +10,8 @@
 	const toXY = (latlng) => [Math.round(latlng.lng), Math.round(-latlng.lat)];
 	const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 	const fmt = (n) => (n === null || n === undefined ? '?' : Math.round(n).toLocaleString('ru-RU'));
+	// ADR-0059: the new layers and edit tools live in map_tools.js (loaded first); it reaches this page only through window.AiMapPage.
+	const T = window.AiMapTools || {};
 	const store = {
 		get(k, d) {
 			try {
@@ -135,7 +137,7 @@
 		level: store.get('level', 20),
 	};
 	const KIND_RU = { town: 'город (гейткипер)', arrival: 'прилёт телепорта', spot: 'точка охоты', edit: 'узел из правки', grid: 'узел сетки', quest: 'точка квеста' };
-	const EDIT_RU = { road: 'Новая дорога', block: 'Закрыта дорога', reshape: 'Перерисована дорога' };
+	const EDIT_RU = { road: 'Новая дорога', block: 'Закрыта дорога', reshape: 'Перерисована дорога', wall: '▮ Стена', move: '⇢ Сдвиг узла' };
 	const LAYERS = [
 		{ id: 'labels', name: 'Подписи (города, подземелья)', on: true },
 		{ id: 'mobs', name: 'Мобы зон охоты (подписи)', on: true },
@@ -143,13 +145,18 @@
 		{ id: 'peace', name: 'Мирные зоны', on: true },
 		{ id: 'roads', name: 'Граф дорог: рёбра', on: false },
 		{ id: 'nodes', name: 'Граф дорог: узлы', on: false, minZoom: -4 },
-		{ id: 'edits', name: 'Закрытые правкой дороги', on: true },
+		{ id: 'edits', name: 'Правки: закрытые дороги, стены, сдвиги', on: true },
 		{ id: 'tps', name: 'Телепорты (гейткиперы)', on: true },
 		{ id: 'zones', name: 'Зоны охоты (контуры)', on: true },
 		{ id: 'learned', name: 'Выученные пути', on: true },
 		{ id: 'traps', name: 'Ловушки (бот не выбрался)', on: true },
 		{ id: 'problems', name: 'Тупики ботов (не дошёл)', on: true },
 		{ id: 'disputed', name: 'Спорные (больной мир)', on: true },
+		// ADR-0059: map_tools.js loads these when switched on (and on "reload all"); the lists are on the "Отчёты" tab.
+		{ id: 'coverage', name: 'Покрытие графа (отчёт)', on: false },
+		{ id: 'badEdges', name: 'Битые рёбра (отчёт)', on: false },
+		{ id: 'hotspots', name: 'Горячие точки (боты дёргаются)', on: true },
+		{ id: 'questFails', name: 'Отказы квестов', on: false },
 		{ id: 'doors', name: 'Двери', on: true, minZoom: -2 },
 		{ id: 'siege', name: 'Осада (ворота, флаги, отряды)', on: true },
 		{ id: 'bots', name: 'Боты', on: true },
@@ -180,11 +187,13 @@
 		map.setMaxBounds(bounds.pad(0.1));
 		// One canvas takes the clicks (a canvas above another would swallow them): every clickable vector is on R.main, kept in
 		// layer order by restack(). The other canvases only draw (pointer-events: none). DOM markers sit above all of them.
+		// ADR-0059: how far from a line (screen px) a click still takes it - the one place of this setting.
+		const CLICK_TOLERANCE = 10;
 		const pane = (name, z, clicks) => {
 			const el = map.createPane(name);
 			el.style.zIndex = z;
 			if (!clicks) el.style.pointerEvents = 'none';
-			return L.canvas({ pane: name, tolerance: 6, padding: 0.3 });
+			return L.canvas({ pane: name, tolerance: CLICK_TOLERANCE, padding: 0.3 });
 		};
 		R.under = pane('p-under', 402, false);
 		R.main = pane('p-main', 406, true);
@@ -281,7 +290,7 @@
 	 * The clickable canvas draws in the order layers were added: put them back as zones < learned < roads < ... < players. With
 	 * {@code after} only the layers above that one (a layer drawn again lands on top of all).
 	 */
-	const STACK = ['learned', 'roads', 'edits', 'zones', 'nodes', 'doors', 'siege', 'npcs', 'bots', 'players'];
+	const STACK = ['learned', 'roads', 'badEdges', 'edits', 'zones', 'nodes', 'hotspots', 'doors', 'siege', 'npcs', 'bots', 'players'];
 	function restack(after) {
 		const from = after ? STACK.indexOf(after) + 1 : 0;
 		for (const id of STACK.slice(from)) {
@@ -314,6 +323,7 @@
 				if (!map) return;
 				applyLayers();
 				refreshView();
+				if (T.layerToggled) T.layerToggled(l.id, l.on);
 			});
 			const hint = l.minZoom !== undefined ? ' (крупнее ' + l.minZoom + ')' : '';
 			box.append(h('label', {}, cb, l.name + hint, h('span', { class: 'n', id: 'n-' + l.id }, '')));
@@ -548,14 +558,16 @@
 		restack('nodes');
 	}
 
-	/** A click on a map object: in the drawing / A-B modes it is a click on the map there. */
+	/**
+	 * A click on a map object: in the drawing / A-B modes it is a click on the map there. ADR-0059: an open draft that is not adding
+	 * points (finished, or a road being redrawn) no longer blocks choosing objects - the draft stays on the map.
+	 */
 	function pick(ev, select) {
 		L.DomEvent.stop(ev);
 		if (S.mode !== 'select' || (S.draft && S.draft.drawing)) {
 			mapClick(ev.latlng);
 			return;
 		}
-		if (S.draft) return;
 		select();
 	}
 
@@ -902,22 +914,50 @@
 
 	async function loadLearned() {
 		S.learned = await api('api/learned');
-		G.learned.clearLayers();
+		drawLearned();
 		G.traps.clearLayers();
-		for (const r of S.learned.routes) {
-			const parts = learnedParts(r);
-			if (!parts.length) continue;
-			const line = L.polyline(parts, { renderer: R.learned, color: '#4ade80', weight: 2, opacity: 0.75, bubblingMouseEvents: false });
-			line.on('click', (ev) => pick(ev, () => selectLearned(r)));
-			G.learned.addLayer(line);
-		}
 		for (const t of S.learned.traps) {
 			const m = L.marker(ll(t[0], t[1]), { icon: L.divIcon({ className: 'trap', html: '✕', iconSize: null }), bubblingMouseEvents: false });
 			m.on('click', (ev) => pick(ev, () => selectTrap(t)));
 			G.traps.addLayer(m);
 		}
-		setCount('learned', S.learned.routes.length);
 		setCount('traps', S.learned.traps.length);
+		if (T.learnedLoaded) T.learnedLoaded();
+	}
+
+	/** ADR-0059: the look of a learned road - green, or the junk / selected look of map_tools.js over it. */
+	function learnedStyle(r) {
+		return Object.assign({ color: '#4ade80', weight: 2, opacity: 0.75, dashArray: null }, T.learnedStyle ? T.learnedStyle(r) : null);
+	}
+
+	function restyleLearned(r) {
+		if (r.line) r.line.setStyle(learnedStyle(r));
+	}
+
+	/** The learned roads on the map (the junk filter of map_tools.js decides which); Shift + click puts a road into the selection. */
+	function drawLearned() {
+		G.learned.clearLayers();
+		let shown = 0;
+		for (const r of S.learned.routes) {
+			r.line = null;
+			if (T.learnedVisible && !T.learnedVisible(r)) continue;
+			const parts = learnedParts(r);
+			if (!parts.length) continue;
+			const line = L.polyline(parts, { renderer: R.learned, bubblingMouseEvents: false, ...learnedStyle(r) });
+			line.on('click', (ev) => {
+				if (ev.originalEvent && ev.originalEvent.shiftKey && T.learnedShift && S.mode === 'select' && !(S.draft && S.draft.drawing)) {
+					L.DomEvent.stop(ev);
+					T.learnedShift(r);
+					return;
+				}
+				pick(ev, () => selectLearned(r));
+			});
+			r.line = line;
+			G.learned.addLayer(line);
+			shown++;
+		}
+		setCount('learned', shown === S.learned.routes.length ? shown : shown + ' из ' + S.learned.routes.length);
+		if (map) restack('learned');
 	}
 
 	/** A learned trail cut where it jumps (a teleport or a Scroll of Escape on the way): no straight lines across the map. */
@@ -1058,6 +1098,7 @@
 		$('#editCount').textContent = S.edits.length || '';
 		G.edits.clearLayers();
 		for (const e of S.edits) {
+			if (T.drawEdit && T.drawEdit(e, G.edits)) continue; // ADR-0059: walls, moved nodes, one-way closings (with an arrow)
 			if (e.type !== 'block' || e.pts.length < 2) continue;
 			const a = e.pts[0];
 			const b = e.pts[e.pts.length - 1];
@@ -1066,7 +1107,7 @@
 			line.on('click', (ev) => pick(ev, () => showEdit(e)));
 			G.edits.addLayer(line);
 		}
-		setCount('edits', S.edits.filter((e) => e.type === 'block').length);
+		setCount('edits', S.edits.filter((e) => e.type === 'block' || e.type === 'wall' || e.type === 'move').length);
 		renderEditList();
 	}
 
@@ -1126,6 +1167,8 @@
 		if (e.flags & 4) flags.push('в одну сторону (' + (a ? a.id : '?') + ' → ' + (b ? b.id : '?') + ')');
 		const edit = e.flags & 2 ? editOfEdge(e) : null;
 		const out = h('div', { class: 'out muted' });
+		// ADR-0059: close only the way from a to b (the edit's first point to its last).
+		const oneway = h('input', { type: 'checkbox' });
 		card('Дорога', [
 			['от', '#' + e.a + ' ' + nodeLabel(a) + ' · ' + (KIND_RU[a && a.kind] || '')],
 			['до', '#' + e.b + ' ' + nodeLabel(b) + ' · ' + (KIND_RU[b && b.kind] || '')],
@@ -1136,7 +1179,8 @@
 		], [
 			btn('Перерисовать', () => startReshape(e), 'primary'),
 			btn('Проверить по геодате', () => checkEdge(e, out)),
-			btn('Закрыть дорогу', () => blockEdge(e), '', 'Точно закрыть?'),
+			btn('Закрыть дорогу', () => blockEdge(e, oneway.checked), '', 'Точно закрыть?'),
+			h('label', { class: 'chk', title: 'Закрыть только направление от первой точки к последней; обратно боты ходят' }, oneway, 'только в одну сторону: #' + e.a + ' → #' + e.b),
 			edit ? btn('Удалить правку', () => deleteEdit(edit), '', 'Удалить?') : null,
 			...gmButtons([['GM к началу', a.x, a.y, a.z], ['GM к середине', mid[0], mid[1], mid[2]], ['GM к концу', b.x, b.y, b.z]]),
 		], out);
@@ -1176,10 +1220,10 @@
 		}
 	}
 
-	async function blockEdge(e) {
+	async function blockEdge(e, oneway) {
 		const a = S.nodes.get(e.a);
 		const b = S.nodes.get(e.b);
-		const r = await api('api/edits/add', { type: 'block', pts: [[a.x, a.y, a.z], [b.x, b.y, b.z]], note: nodeLabel(a) + ' — ' + nodeLabel(b) });
+		const r = await api('api/edits/add', { type: 'block', pts: [[a.x, a.y, a.z], [b.x, b.y, b.z]], oneway: !!oneway, note: nodeLabel(a) + ' — ' + nodeLabel(b) });
 		if (!r.ok) throw new Error(r.why);
 		toast('Дорога закрыта: ' + r.edit.result);
 		closeCard();
@@ -1212,6 +1256,7 @@
 			btn('Новая дорога отсюда', () => startDraw([n.x, n.y, n.z]), 'primary'),
 			btn('A отсюда', () => setAB('a', n.x, n.y, n.z)),
 			btn('B сюда', () => setAB('b', n.x, n.y, n.z)),
+			...(T.nodeButtons ? T.nodeButtons(n) : []), // ADR-0059: "move the node"
 			...gmButtons([['GM сюда', n.x, n.y, n.z]]),
 		]);
 	}
@@ -1276,7 +1321,9 @@
 			['как', r.how],
 			['когда', when(r.time)],
 			['точек', pts.length],
+			...(T.learnedRows ? T.learnedRows(r) : []), // ADR-0059: the junk reason, the key
 		], [
+			...(T.learnedButtons ? T.learnedButtons(r) : []), // ADR-0059: "make it a road", into the selection
 			btn('Удалить путь', async () => {
 				const x = await api('api/learned/delete', { i: r.i, time: r.time });
 				if (!x.ok) throw new Error(x.why || 'не удалось');
@@ -1387,7 +1434,7 @@
 		closeCard();
 		S.sel = { kind: 'edit', e };
 		const pts = e.pts.map((p) => ll(p[0], p[1]));
-		highlight(pts, e.type === 'block' ? '#ef4444' : '#22d3ee', 6);
+		highlight(pts, e.type === 'block' || e.type === 'wall' ? '#ef4444' : '#22d3ee', 6);
 		if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 0 });
 		card(EDIT_RU[e.type] || e.type, [
 			['заметка', e.note || '—'],
@@ -1408,12 +1455,29 @@
 	}
 
 	// ------------------------------------------------------------------ the draft (a new or redrawn road)
-	function startDraw(first) {
+	/** A new road (type 'road') or, ADR-0059, a wall (type 'wall': a line of 2+ points the bots do not cross) drawn by clicks. */
+	function startDraw(first, type) {
 		cancelDraft();
 		closeCard();
-		S.draft = { type: 'road', pts: first ? [first] : [], drawing: true, lockEnds: false, oneway: false, note: '', check: null, msg: '', force: false };
-		setMode('draw', true);
+		const wall = type === 'wall';
+		S.draft = { type: wall ? 'wall' : 'road', pts: first ? [first] : [], drawing: true, lockEnds: false, oneway: false, note: '', check: null, msg: '', force: false };
+		setMode(wall ? 'wall' : 'draw', true);
 		drawDraft();
+	}
+
+	/** ADR-0059: a ready line put into the draft (a learned road made a road): not drawing, checked at once like a finished one. */
+	function startDraftWith(type, pts, note, msg) {
+		cancelDraft();
+		closeCard();
+		S.draft = { type, pts, drawing: false, lockEnds: false, oneway: false, note: note || '', check: null, msg: msg || '', force: false };
+		drawDraft();
+		const d = S.draft;
+		if (type === 'wall') return;
+		checkDraft().then(() => {
+			if (S.draft !== d || !msg) return; // the check writes its own words: the reason of this draft stays above them
+			d.msg = msg + '\n' + d.msg;
+			renderDraftBar();
+		}).catch((e) => toast(e.message, true));
 	}
 
 	function startReshape(e) {
@@ -1422,7 +1486,7 @@
 		const b = S.nodes.get(e.b);
 		const pts = edgeXY(e).map((p) => [p[0], p[1], p[2]]);
 		closeCard();
-		S.draft = { type: 'reshape', pts, drawing: false, lockEnds: true, oneway: !!(e.flags & 4), note: nodeLabel(a) + ' — ' + nodeLabel(b), check: null, msg: 'Тяните точки; клик по точке на середине отрезка — новая точка; правый клик — удалить точку.', force: false, edge: e };
+		S.draft = { type: 'reshape', pts, drawing: false, lockEnds: true, oneway: !!(e.flags & 4), note: nodeLabel(a) + ' — ' + nodeLabel(b), check: null, msg: 'Тяните точки; клик по точке на середине отрезка — новая точка; правый клик или Alt+клик — удалить точку.', force: false, edge: e };
 		if (e.line) e.line.setStyle({ opacity: 0.25 });
 		drawDraft();
 	}
@@ -1437,12 +1501,12 @@
 		S.draft = null;
 		G.draft.clearLayers();
 		$('#draftBar').classList.add('hidden');
-		if (S.mode === 'draw') setMode('select', true);
+		if (S.mode === 'draw' || S.mode === 'wall') setMode('select', true);
 	}
 
 	function addDraftPoint(x, y) {
 		const d = S.draft;
-		const near = nearestNode(x, y, null, 12 * upp());
+		const near = d.type === 'wall' ? null : nearestNode(x, y, null, 12 * upp()); // a wall does not snap to the graph nodes
 		const p = near ? [near.x, near.y, near.z] : [x, y, null];
 		const last = d.pts[d.pts.length - 1];
 		if (last && dist(last, p) < 3 * upp()) return; // the second click of a double click
@@ -1462,7 +1526,7 @@
 		d.drawing = false;
 		setMode('select', true);
 		drawDraft();
-		checkDraft().catch((e) => toast(e.message, true));
+		if (d.type !== 'wall') checkDraft().catch((e) => toast(e.message, true)); // a wall is not walked: no walking check
 	}
 
 	function draftLength(d) {
@@ -1486,6 +1550,7 @@
 		if (!d) return;
 		const lls = d.pts.map((p) => ll(p[0], p[1]));
 		if (d.check && d.check.segs.length === d.pts.length - 1) drawCheck(G.draft, d.check);
+		else if (lls.length > 1 && d.type === 'wall') G.draft.addLayer(L.polyline(lls, { renderer: R.draft, color: '#f43f5e', weight: 6, opacity: 0.9, lineCap: 'butt', interactive: false }));
 		else if (lls.length > 1) G.draft.addLayer(L.polyline(lls, { renderer: R.draft, color: '#ffffff', weight: 3, dashArray: '8 6', opacity: 0.95, interactive: false }));
 		if (d.type === 'road') {
 			for (const p of [d.pts[0], d.pts[d.pts.length - 1]]) {
@@ -1499,7 +1564,17 @@
 			const end = i === 0 || i === d.pts.length - 1;
 			const locked = d.lockEnds && end;
 			const m = L.marker(lls[i], { icon: L.divIcon({ className: 'vx' + (end ? ' end' : ''), iconSize: null }), draggable: !locked, zIndexOffset: 1000, keyboard: false });
-			m.bindTooltip(locked ? 'конец привязан к узлу' : 'тяните; правый клик — удалить', { className: 'lbl', direction: 'top', offset: [0, -8] });
+			m.bindTooltip(locked ? 'конец привязан к узлу' : 'тяните; правый клик или Alt+клик — удалить эту точку', { className: 'lbl', direction: 'top', offset: [0, -8] });
+			// ADR-0059: Alt + click takes out this very point (not the last one), as the right click does.
+			m.on('click', (ev) => {
+				if (!ev.originalEvent || !ev.originalEvent.altKey) return;
+				L.DomEvent.stop(ev);
+				if (locked || (!d.drawing && d.pts.length <= 2)) return;
+				d.pts.splice(i, 1);
+				d.check = null;
+				d.force = false;
+				drawDraft();
+			});
 			m.on('dragend', () => {
 				const q = toXY(m.getLatLng());
 				d.pts[i] = [q[0], q[1], null];
@@ -1546,16 +1621,17 @@
 			bar.classList.add('hidden');
 			return;
 		}
-		const title = d.type === 'road' ? 'Новая дорога' : 'Перерисовка дороги';
+		const wall = d.type === 'wall'; // ADR-0059: a wall is not walked - no one-way flag, no walking check, no geodata fix
+		const title = wall ? 'Стена' : d.type === 'road' ? 'Новая дорога' : 'Перерисовка дороги';
 		const oneway = h('input', { type: 'checkbox', checked: d.oneway });
 		oneway.addEventListener('change', () => (d.oneway = oneway.checked));
-		const note = h('input', { type: 'text', value: d.note, placeholder: 'заметка (что это за дорога)' });
+		const note = h('input', { type: 'text', value: d.note, placeholder: wall ? 'заметка (что за стена)' : 'заметка (что это за дорога)' });
 		note.addEventListener('input', () => (d.note = note.value));
 		const checked = d.check ? (d.check.bad === 0 ? 'проходима ✓' + (d.check.core ? ' (обходов ядром ' + d.check.core + ')' : '') : 'непроходимых отрезков: ' + d.check.bad) : 'не проверена';
 		bar.append(h('div', { class: 'row1' },
 			h('b', {}, title),
-			h('span', { class: 'muted' }, d.pts.length + ' точ., ' + fmt(draftLength(d)) + ' · ' + checked),
-			h('label', { class: 'chk', title: 'Только в сторону рисования (спрыгнуть с уступа)' }, oneway, 'в одну сторону'),
+			h('span', { class: 'muted' }, d.pts.length + ' точ., ' + fmt(draftLength(d)) + (wall ? '' : ' · ' + checked)),
+			wall ? null : h('label', { class: 'chk', title: 'Только в сторону рисования (спрыгнуть с уступа)' }, oneway, 'в одну сторону'),
 			note));
 		bar.append(h('div', { class: 'row1' },
 			d.drawing ? btn('Готово (Enter)', async () => finishDrawing(), 'primary') : null,
@@ -1564,14 +1640,14 @@
 				d.check = null;
 				drawDraft();
 			}) : null,
-			!d.drawing ? btn('Проверить', () => checkDraft()) : null,
-			!d.drawing ? btn('Исправить по геодате', () => fixBad()) : null,
-			!d.drawing && d.pts.length >= 2 && dist(d.pts[0], d.pts[d.pts.length - 1]) <= 14000 ? btn('Проложить целиком по геодате', () => fixWhole()) : null,
+			!d.drawing && !wall ? btn('Проверить', () => checkDraft()) : null,
+			!d.drawing && !wall ? btn('Исправить по геодате', () => fixBad()) : null,
+			!d.drawing && !wall && d.pts.length >= 2 && dist(d.pts[0], d.pts[d.pts.length - 1]) <= 14000 ? btn('Проложить целиком по геодате', () => fixWhole()) : null,
 			!d.drawing ? btn(d.force ? 'Сохранить всё равно' : 'Сохранить', () => saveDraft(), d.force ? 'danger' : 'primary') : null,
 			btn('Отмена (Esc)', async () => cancelDraft())));
 		const msg = [d.msg, endInfo(d)].filter(Boolean).join('\n');
 		if (msg) bar.append(h('div', { class: 'msg' }, msg));
-		if (d.drawing && d.pts.length === 0) bar.append(h('div', { class: 'msg' }, 'Кликайте по карте точки дороги по порядку. Клик рядом с узлом цепляет к узлу.'));
+		if (d.drawing && d.pts.length === 0) bar.append(h('div', { class: 'msg' }, wall ? 'Кликайте точки стены по порядку (от 2). Боты её не пересекут; рёбра графа сквозь неё закроются. Alt+клик по точке — убрать её.' : 'Кликайте по карте точки дороги по порядку. Клик рядом с узлом цепляет к узлу.'));
 		bar.classList.remove('hidden');
 	}
 
@@ -1642,14 +1718,14 @@
 	async function saveDraft() {
 		const d = S.draft;
 		if (d.pts.length < 2) throw new Error('Нужно хотя бы 2 точки');
-		if (!d.check) await checkDraft();
-		if (d.check && d.check.bad > 0 && !d.force) {
+		if (!d.check && d.type !== 'wall') await checkDraft(); // a wall: the server takes the heights from the geodata (points without z)
+		if (d.type !== 'wall' && d.check && d.check.bad > 0 && !d.force) {
 			d.force = true;
 			d.msg = 'Есть непроходимые отрезки (' + d.check.bad + '): боты на них застрянут. Исправьте или нажмите «Сохранить всё равно».';
 			renderDraftBar();
 			return;
 		}
-		const r = await api('api/edits/add', { type: d.type, pts: d.pts, oneway: d.oneway, note: d.note });
+		const r = await api('api/edits/add', { type: d.type, pts: d.pts, oneway: d.type !== 'wall' && d.oneway, note: d.note });
 		if (!r.ok) throw new Error(r.why);
 		toast('Сохранено: ' + r.edit.result);
 		cancelDraft();
@@ -2099,7 +2175,7 @@
 
 	// ------------------------------------------------------------------ modes, clicks, keys
 	function setMode(m, keepDraft) {
-		if (!keepDraft && S.draft && S.draft.drawing && m !== 'draw') cancelDraft();
+		if (!keepDraft && S.draft && S.draft.drawing && m !== 'draw' && m !== 'wall') cancelDraft();
 		S.mode = m;
 		for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.mode === m);
 		$('#map').classList.toggle('drawing', m !== 'select');
@@ -2111,6 +2187,7 @@
 			addDraftPoint(x, y);
 			return;
 		}
+		if (T.mapClick && T.mapClick(x, y)) return; // ADR-0059: the new place of a moved node
 		if (S.mode === 'spost') {
 			spPlace(x, y).catch((e) => toast(e.message, true));
 			return;
@@ -2144,6 +2221,7 @@
 		}
 		if (id === 'keep') loadKeep().catch((e) => toast(e.message, true));
 		if (id === 'disputed') loadDisputed().catch((e) => toast(e.message, true));
+		if (T.showTab) T.showTab(id); // ADR-0059: the "Отчёты" tab
 	}
 
 	// Core 03.12: the dear items (never sold to a merchant) - data\aibots\keep_items.json through /api/keepitems.
@@ -2185,6 +2263,7 @@
 			b.addEventListener('click', () => {
 				const m = b.dataset.mode;
 				if (m === 'draw') startDraw(null);
+				else if (m === 'wall') startDraw(null, 'wall');
 				else setMode(m);
 			});
 		}
@@ -2264,6 +2343,7 @@
 		await loadLabels(); // after the zones: their names are labels too
 		restack();
 		await refreshBots();
+		if (T.reloadAll) T.reloadAll(); // ADR-0059: the report layers that are on (each catches its own error)
 		status('готово · правок ' + S.edits.length + ' · выученных путей ' + S.learned.routes.length + ' · тупиков ' + S.problems.length);
 	}
 
@@ -2277,6 +2357,7 @@
 			return;
 		}
 		createMap(S.meta);
+		if (T.attach) T.attach(window.AiMapPage); // ADR-0059: map_tools.js gets the map (and goes to ?goto=x,y,z of the address)
 		try {
 			await loadAll();
 		} catch (e) {
@@ -2301,5 +2382,15 @@
 	window.aimap = { S, G, get map() {
 		return map;
 	} }; // for the browser console (F12): aimap.S.edges, aimap.map ...
+	// ADR-0059: the one object through which map_tools.js reaches this page - the state, the layer groups, the canvases and the helpers.
+	window.AiMapPage = {
+		S, G, R, store,
+		get map() {
+			return map;
+		},
+		ll, toXY, h, api, btn, toast, fmt, when, setCount, restack, pick, card, closeCard, highlight, gmButtons, setMode, showTab,
+		startDraw, startDraftWith, afterEdit, showEdit, selectLearned, loadLearned, drawLearned, restyleLearned,
+		layerOn: (id) => !!map && !!G[id] && map.hasLayer(G[id]),
+	};
 	main();
 })();

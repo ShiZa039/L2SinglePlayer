@@ -644,7 +644,7 @@ final class AiCombat
 		{
 			return false; // Core 04.12: a kill by the holder of a cursed weapon gives no karma (Player#onKillUpdatePvPKarma) - AiCursed.
 		}
-		final boolean war = (me.getClan() != null) && (foe.getClan() != null) && me.getClan().isAtWarWith(foe.getClanId()) && foe.getClan().isAtWarWith(me.getClanId());
+		final boolean war = AiClanCore.warFoes(me, foe); // ADR-0058 (owner quiz 13.12): as the core - no war with an academy pupil on either side.
 		final boolean zone = me.isInsideZone(ZoneId.PVP) || foe.isInsideZone(ZoneId.PVP) || (me.isInsideZone(ZoneId.SIEGE) && foe.isInsideZone(ZoneId.SIEGE));
 		return white(foe.getKarma(), foe.getPvpFlag(), war, zone);
 	}

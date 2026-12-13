@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -32,14 +33,49 @@ final class AiClanTalk
 	private static final AtomicLong LAST_MODEL = new AtomicLong();
 	private static final Random RND = new Random();
 
-	private static final Pattern RAID = Pattern.compile("(?iu)\\b(все|vse|идём|идем|idem|go|го)\\s+(на|na)\\s+(рб|rb|босса|bossa|boss|рейд|reid|raid)\\b(.*)");
-	private static final Pattern COLLECT = Pattern.compile("(?iu)\\b(скидываемся|skidyvaemsya|skidivaemsya|собираем|sobiraem|сбор|sbor)\\b\\s*(на|na)?\\s*(.*?)\\s*(\\d+(?:[.,]\\d+)?)?\\s*(кк|kk|к|k|млн|mln)?\\s*$");
-	private static final Pattern WAR = Pattern.compile("(?iu)\\b(объявляем|obyavlyaem|объявить|obyavit|вар|var|war|война|voina|vojna)\\b\\s*(вар|var|war|войну|voinu)?\\s*([A-Za-z0-9_]{2,16})");
-	private static final Pattern PEACE = Pattern.compile("(?iu)\\b(мир|mir|peace|перемирие|peremirie)\\b\\s*(с|s|with)?\\s*([A-Za-z0-9_]{2,16})");
-	private static final Pattern SIEGE = Pattern.compile("(?iu)\\b(на\\s+осаду|na\\s+osadu|осада|osada|siege)\\b\\s*([A-Za-z]{3,12})?");
-	private static final Pattern OFFICER = Pattern.compile("(?iu)\\b([A-Za-z][A-Za-z0-9]{2,15})\\s+(офицер|oficer|officer)\\b");
-	private static final Pattern KICK = Pattern.compile("(?iu)\\b(кик|kick|выгнать|vygnat|выгоняю|vygonyau)\\s+([A-Za-z][A-Za-z0-9]{2,15})");
-	private static final Pattern REPORT = Pattern.compile("(?iu)\\b(отч[её]т|otchet|казна|kazna|report|сколько\\s+в\\s+казне|skolko\\s+v\\s+kazne)\\b");
+	// ADR-0058: the flag U (UNICODE_CHARACTER_CLASS) - since JDK 19 a word boundary next to a Cyrillic letter is found only with it;
+	// without it the Cyrillic commands of a live chief never matched (the Latin ones did).
+	private static final Pattern RAID = Pattern.compile("(?iuU)\\b(все|vse|идём|идем|idem|go|го)\\s+(на|na)\\s+(рб|rb|босса|bossa|boss|рейд|reid|raid)\\b(.*)");
+	private static final Pattern COLLECT = Pattern.compile("(?iuU)\\b(скидываемся|skidyvaemsya|skidivaemsya|собираем|sobiraem|сбор|sbor)\\b\\s*(на|na)?\\s*(.*?)\\s*(\\d+(?:[.,]\\d+)?)?\\s*(кк|kk|к|k|млн|mln)?\\s*$");
+	private static final Pattern WAR = Pattern.compile("(?iuU)\\b(объявляем|obyavlyaem|объявить|obyavit|вар|var|war|война|voina|vojna)\\b\\s*(вар|var|war|войну|voinu)?\\s*([A-Za-z0-9_]{2,16})");
+	private static final Pattern PEACE = Pattern.compile("(?iuU)\\b(мир|mir|peace|перемирие|peremirie)\\b\\s*(с|s|with)?\\s*([A-Za-z0-9_]{2,16})");
+	private static final Pattern SIEGE = Pattern.compile("(?iuU)\\b(на\\s+осаду|na\\s+osadu|осада|osada|siege)\\b\\s*([A-Za-z]{3,12})?");
+	private static final Pattern OFFICER = Pattern.compile("(?iuU)\\b([A-Za-z][A-Za-z0-9]{2,15})\\s+(офицер|oficer|officer)\\b");
+	private static final Pattern KICK = Pattern.compile("(?iuU)\\b(кик|kick|выгнать|vygnat|выгоняю|vygonyau)\\s+([A-Za-z][A-Za-z0-9]{2,15})");
+	private static final Pattern REPORT = Pattern.compile("(?iuU)\\b(отч[её]т|otchet|казна|kazna|report|сколько\\s+в\\s+казне|skolko\\s+v\\s+kazne)\\b");
+
+	/** ADR-0058 (owner quiz 13.12): the orders of a live chief / officer to the clan's raid, read by the code from his own line (no model). */
+	enum RaidOrderKind
+	{
+		NONE,
+		/** "отмена рейда", "отбой рейда", "cancel raid"... */
+		CANCEL,
+		/** A lone "отбой" - only while the clan has a raid, else the line goes on as usual. */
+		CANCEL_SOFT,
+		/** "другой рб [имя]", "смени босса", "other rb"... */
+		OTHER,
+		/** "смени цель", "change target" - the words of ordinary speech too: an order only while the clan has a raid. */
+		OTHER_SOFT
+	}
+
+	/** @param wish the boss's name word(s) after "другой рб" (lower case), "" for the next fitting one */
+	record RaidOrder(RaidOrderKind kind, String wish)
+	{
+	}
+
+	private static final RaidOrder NO_ORDER = new RaidOrder(RaidOrderKind.NONE, "");
+	// The owner types in Latin letters (the NA client has no Cyrillic input) - every Russian word has its translit next to it.
+	private static final Set<String> RAID_WORDS = Set.of("рейд", "рейда", "рб", "raid", "rb", "reid", "reida", "reyd", "reyda");
+	private static final Set<String> CANCEL_WORDS = Set.of("отмена", "отмени", "отменяем", "отменить", "отменяй", "отменяю", "отменяется", "отменен", "отбой", "cancel", "otmena", "otmeni", "otmenyaem", "otmenit", "otmenyai", "otmenyay", "otmenyayu", "otmenyaetsya", "otmenen", "otboi", "otboy");
+	private static final Set<String> SOFT_CANCEL = Set.of("отбой", "otboi", "otboy");
+	private static final Set<String> OTHER_WORDS = Set.of("другой", "другого", "другую", "other", "another", "drugoi", "drugoy", "drugogo", "druguyu");
+	private static final Set<String> CHANGE_WORDS = Set.of("смени", "сменим", "меняем", "сменить", "меняй", "change", "switch", "smeni", "smenim", "menyaem", "smenit", "menyai", "menyay");
+	private static final Set<String> BOSS_WORDS = Set.of("рб", "босс", "босса", "владыка", "владыку", "rb", "boss", "bossa", "vladyka", "vladyku");
+	// "Смени цель" is said about a mob as well - with these words the order needs a raid in progress (OTHER_SOFT).
+	private static final Set<String> WEAK_BOSS_WORDS = Set.of("цель", "target", "cel", "tsel");
+	private static final Set<String> NEGATIONS = Set.of("не", "not", "dont", "don't", "don’t", "нельзя", "ne", "nelzya");
+	private static final Set<String> SOFT_FILLER = Set.of("ладно", "все", "всем", "народ", "ребята", "парни", "так", "ок", "ok", "короче", "итак", "ladno", "vse", "vsem", "narod", "rebyata", "parni", "tak", "koroche", "itak");
+	private static final Set<String> WISH_FILLER = Set.of("на", "давай", "давайте", "пошли", "идем", "го", "лучше", "тогда", "na", "on", "to", "go", "lets", "let's", "the", "davai", "davay", "davaite", "poshli", "idem", "luchshe", "togda");
 
 	private AiClanTalk()
 	{
@@ -162,7 +198,7 @@ final class AiClanTalk
 		{
 			return;
 		}
-		final List<AiBot> bots = new ArrayList<>(AiClan.bots(clan));
+		final List<AiBot> bots = new ArrayList<>(AiClan.everyBot(clan)); // ADR-0058: the academy pupils talk in the clan chat too.
 		bots.removeIf(b -> b.getPlayer().isDead() || b.getCombat().isFighting());
 		if (bots.isEmpty())
 		{
@@ -244,7 +280,7 @@ final class AiClanTalk
 			return;
 		}
 		final String lower = text.toLowerCase(Locale.ROOT);
-		final List<AiBot> bots = AiClan.bots(clan);
+		final List<AiBot> bots = AiClan.everyBot(clan); // ADR-0058: the academy pupils hear the clan chat and answer it.
 		final List<AiBot> named = bots.stream().filter(b -> lower.contains(b.getName().toLowerCase(Locale.ROOT))).toList();
 		final List<AiBot> answer = new ArrayList<>(named);
 		if (answer.isEmpty() && !bots.isEmpty() && (text.contains("?") || (RND.nextDouble() < 0.6)))
@@ -276,6 +312,26 @@ final class AiClanTalk
 			if (b != null)
 			{
 				say(s, b, "Казна " + AiClan.fmt(AiClanCore.treasury(clan)) + ", репутация " + AiClanCore.rep(clan) + ", клан " + clan.getLevel() + " ур., цель: " + AiClan.goalText(s) + ".");
+			}
+			return true;
+		}
+		// ADR-0058 (owner quiz 13.12): the orders to the raid before the raid call - "отмена рейда" and "другой рб" would call a raid there.
+		final RaidOrder order = raidOrder(text);
+		if ((order.kind() == RaidOrderKind.CANCEL) || ((order.kind() == RaidOrderKind.CANCEL_SOFT) && AiRaid.hasRaid(clan.getId())))
+		{
+			final AiRaid.OrderResult res = AiRaid.cancel(clan.getId(), sender.getName());
+			if (res.code() != AiRaid.OrderCode.OK)
+			{
+				AiClanCore.tell(sender, raidAnswer(res, ""));
+			}
+			return true;
+		}
+		if ((order.kind() == RaidOrderKind.OTHER) || ((order.kind() == RaidOrderKind.OTHER_SOFT) && AiRaid.hasRaid(clan.getId())))
+		{
+			final AiRaid.OrderResult res = AiRaid.switchBoss(clan.getId(), order.wish(), sender.getName());
+			if (res.code() != AiRaid.OrderCode.OK)
+			{
+				AiClanCore.tell(sender, raidAnswer(res, order.wish()));
 			}
 			return true;
 		}
@@ -326,7 +382,13 @@ final class AiClanTalk
 		m = OFFICER.matcher(text);
 		if (m.find() && leader && (clan.getClanMember(m.group(1)) != null))
 		{
-			AiClan.promote(s, clan, clan.getClanMember(m.group(1)).getName(), sender.getName());
+			final String who = clan.getClanMember(m.group(1)).getName();
+			if (!AiClan.mayLead(clan, who))
+			{
+				AiClanCore.tell(sender, who + " в академии — офицером быть не может."); // ADR-0058 (owner quiz 13.12)
+				return true;
+			}
+			AiClan.promote(s, clan, who, sender.getName());
 			return true;
 		}
 		m = KICK.matcher(text);
@@ -346,6 +408,95 @@ final class AiClanTalk
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): an order to the clan's raid in a live chief's / officer's line, by whole words (an "отбой" inside
+	 * another word is none); a question ("?") or a negation before the order is no order. The words after "другой рб" (without
+	 * "на", "давай", "пошли"...) are the boss's name. A lone "отбой" and "смени цель" are the SOFT kinds: the caller takes them
+	 * for an order only while the clan has a raid.
+	 */
+	static RaidOrder raidOrder(String text)
+	{
+		if ((text == null) || text.isBlank() || (text.indexOf('?') >= 0))
+		{
+			return NO_ORDER;
+		}
+		final List<String> words = words(text);
+		for (int i = 0; (i + 1) < words.size(); i++)
+		{
+			final boolean weak = WEAK_BOSS_WORDS.contains(words.get(i + 1));
+			if ((OTHER_WORDS.contains(words.get(i)) || CHANGE_WORDS.contains(words.get(i))) && (weak || BOSS_WORDS.contains(words.get(i + 1))))
+			{
+				if (negated(words, i))
+				{
+					return NO_ORDER;
+				}
+				final List<String> name = new ArrayList<>();
+				for (String w : words.subList(i + 2, words.size()))
+				{
+					if (!WISH_FILLER.contains(w))
+					{
+						name.add(w);
+					}
+				}
+				return new RaidOrder(weak ? RaidOrderKind.OTHER_SOFT : RaidOrderKind.OTHER, String.join(" ", name));
+			}
+		}
+		for (int i = 0; (i + 1) < words.size(); i++)
+		{
+			final String a = words.get(i);
+			final String b = words.get(i + 1);
+			if ((CANCEL_WORDS.contains(a) && RAID_WORDS.contains(b)) || (RAID_WORDS.contains(a) && CANCEL_WORDS.contains(b)))
+			{
+				return negated(words, i) ? NO_ORDER : new RaidOrder(RaidOrderKind.CANCEL, "");
+			}
+		}
+		final List<String> rest = new ArrayList<>(words);
+		rest.removeIf(SOFT_FILLER::contains);
+		return (rest.size() == 1) && SOFT_CANCEL.contains(rest.get(0)) ? new RaidOrder(RaidOrderKind.CANCEL_SOFT, "") : NO_ORDER;
+	}
+
+	/** The words of a line: lower case, "ё" as "е", split on everything but letters, digits, apostrophes and hyphens inside a word. */
+	private static List<String> words(String text)
+	{
+		final List<String> list = new ArrayList<>();
+		for (String w : text.toLowerCase(Locale.ROOT).replace('ё', 'е').split("[^\\p{L}\\p{N}'’\\-]+"))
+		{
+			final String t = w.replaceAll("^['’\\-]+|['’\\-]+$", "");
+			if (!t.isEmpty())
+			{
+				list.add(t);
+			}
+		}
+		return list;
+	}
+
+	/** A negation anywhere before the order ("не отменяй рейд"). */
+	private static boolean negated(List<String> words, int at)
+	{
+		for (int i = 0; i < at; i++)
+		{
+			if (NEGATIONS.contains(words.get(i)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** ADR-0058: the answer to a live chief when his order to the raid did not go through (OK - the clan chat says it, ""). */
+	static String raidAnswer(AiRaid.OrderResult res, String wish)
+	{
+		return switch (res.code())
+		{
+			case OK -> "";
+			case NO_RAID -> "Рейда сейчас нет.";
+			case TOO_LATE -> res.phase() == AiRaid.Phase.FIGHT ? "Поздно: бой с владыкой " + res.boss() + " уже идёт — владыку не меняем." : "Поздно: владыка уже убит, идёт делёж.";
+			case EPIC -> "Эпика не меняем.";
+			case NO_OTHER -> "Другого подходящего владыки нет — остаёмся на " + res.boss() + ".";
+			case NO_SUCH_BOSS -> "Не знаю владыку с именем «" + (wish == null ? "" : wish.trim()) + "».";
+		};
 	}
 
 	/** A few bots answer a command; the ones whose character says no say so (and grumble). */
