@@ -9,11 +9,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import org.l2jmobius.gameserver.aibots.AiData.Zone;
 
@@ -87,6 +90,68 @@ public final class AiRoutes
 	/** Dijkstra from a single node (towns, arrivals), cached until the KB is reloaded. */
 	private static final Map<Integer, double[]> NODE_FIELDS = new ConcurrentHashMap<>();
 	/**
+	 * ADR-0054 (profile of 12.12: half of the game server's CPU was the Dijkstra of {@link #bandField}): the stamp of the walking costs.
+	 * It grows whenever they change - a KB reload, a road edit, a new trap, the danger of the roads ({@link #costsChanged}). What the
+	 * caches below hold counts only with the stamp and the graph it was computed for, so a result computed across a change is never
+	 * served. A reader takes the stamp BEFORE the graph: the graph is replaced before the stamp grows.
+	 */
+	private static final AtomicInteger COSTS_STAMP = new AtomicInteger();
+
+	/**
+	 * ADR-0054: the graph as plain arrays for the search - the edges of node u are the positions [head[u], head[u + 1]), in the order
+	 * of {@code out().get(u)}; {@code to} - where the edge at a position leads. A graph is never changed after {@link #load}.
+	 */
+	private record Flat(Graph graph, int[] head, int[] to)
+	{
+	}
+
+	private static volatile Flat _flat = new Flat(null, new int[1], new int[0]);
+
+	/** ADR-0054: the cost of every edge for one level band, by its position in {@link Flat}. */
+	private record EdgeCosts(int stamp, Flat flat, double[] at)
+	{
+	}
+
+	/** One slot per band: -1 (no danger costs) .. MAX_BAND. */
+	private static final AtomicReferenceArray<EdgeCosts> EDGE_COSTS = new AtomicReferenceArray<>(AiRoutes.MAX_BAND + 2);
+
+	private record FieldKey(int x, int y, int z, int band)
+	{
+	}
+
+	private record CachedField(int stamp, Graph graph, Field field)
+	{
+	}
+
+	/**
+	 * ADR-0054: walking fields of the places asked more than once - a town (the travel reserve of every bot's snapshot), the arrival of
+	 * a Scroll of Escape, a bot that stands. The field is a pure function of (x, y, z, band) and the walking costs, so the cached one
+	 * is the same array the search would build again. A place asked for the first time is only remembered ({@link #FIELD_SEEN}): a
+	 * walking bot asks from a new point every tick and would push the towns out. {@value #FIELD_CACHE} fields of ~175 KB each at most.
+	 */
+	static final int FIELD_CACHE = 256;
+	static final int FIELD_SEEN_KEYS = 16384;
+	private static final Map<FieldKey, CachedField> FIELDS = Collections.synchronizedMap(lru(FIELD_CACHE));
+	private static final Map<FieldKey, Boolean> FIELD_SEEN = Collections.synchronizedMap(lru(FIELD_SEEN_KEYS));
+	/** ADR-0054: fields served from the cache / computed, since the start (the harness and //aibot list read them). */
+	private static final AtomicInteger FIELD_HITS = new AtomicInteger();
+	private static final AtomicInteger FIELD_BUILT = new AtomicInteger();
+
+	private static <K, V> Map<K, V> lru(int max)
+	{
+		return new LinkedHashMap<>(64, 0.75f, true)
+		{
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			protected boolean removeEldestEntry(Map.Entry<K, V> eldest)
+			{
+				return size() > max;
+			}
+		};
+	}
+
+	/**
 	 * N1: road edges that pass a trap (a pit / geodata hole a bot could not get out of, AiLearned.traps). They cost
 	 * {@value #TRAP_FACTOR} times their length plus {@value #TRAP_EXTRA}: used only when there is no other road at all.
 	 * 31.10: the Gludio lizardmen road runs over a pit at -18808,120152 - Ulion and Alex fell in and stood there 7 and 12 hours.
@@ -124,11 +189,11 @@ public final class AiRoutes
 	/** Called by AiData.loadKb with the parsed kb\routes.json ({@code null} if missing: straight-line ways as before R1). */
 	static void load(Object root)
 	{
-		NODE_FIELDS.clear();
-		AiJourney.clearCaches();
+		costsChanged();
 		if (root == null)
 		{
 			_graph = new Graph(new Node[0], List.of(), Map.of(), Map.of(), new int[0]);
+			costsChanged();
 			return;
 		}
 		final List<?> rawNodes = AiData.getList(root, "nodes");
@@ -194,16 +259,50 @@ public final class AiRoutes
 		_graph = new Graph(all, out, Collections.unmodifiableMap(zn), Collections.unmodifiableMap(spots), townNode);
 		_danger = new int[edgeId][]; // AiData.loadKb sets the danger after the hunting zones (setDanger).
 		TRAPPED.clear();
-		int marked = 0;
 		for (int[] t : AiLearned.traps())
 		{
-			marked += markEdges(t[0], t[1], t[2]);
+			markEdges(t[0], t[1], t[2]);
 		}
-		if (marked > 0)
-		{
-			NODE_FIELDS.clear();
-			AiJourney.clearCaches();
-		}
+		// ADR-0054: always, after the graph, the danger table and the traps are in place - what a search built meanwhile on the old
+		// graph or a half-loaded one carries the old stamp and is dropped.
+		costsChanged();
+	}
+
+	/**
+	 * ADR-0054: the walking costs changed (the graph, a trap, the danger of the roads) - a new stamp first, then the cached fields
+	 * are dropped. Call it AFTER the change is in place.
+	 */
+	private static void costsChanged()
+	{
+		COSTS_STAMP.incrementAndGet();
+		NODE_FIELDS.clear();
+		FIELDS.clear();
+		AiJourney.clearCaches();
+	}
+
+	/**
+	 * ADR-0054: the towns of the KB were replaced (AiData.loadKb reads travel.json after the roads). A cached field keeps its costs
+	 * to the towns ({@link Field#townCost}), so the fields counted on the old list are dropped.
+	 */
+	static void townsChanged()
+	{
+		costsChanged();
+	}
+
+	/** ADR-0054: "fields: N built, M from the cache (K kept)" for //aibot list and the harness. */
+	static String fieldStats()
+	{
+		return "walking fields: " + FIELD_BUILT.get() + " built, " + FIELD_HITS.get() + " from the cache (" + FIELDS.size() + " kept)";
+	}
+
+	static int fieldsBuilt()
+	{
+		return FIELD_BUILT.get();
+	}
+
+	static int fieldHits()
+	{
+		return FIELD_HITS.get();
 	}
 
 	// ---------------------------------------------------------------- U4: road edits of the map editor (AiMap)
@@ -491,10 +590,76 @@ public final class AiRoutes
 		final int marked = markEdges(x, y, z);
 		if (marked > 0)
 		{
-			NODE_FIELDS.clear();
-			AiJourney.clearCaches();
+			costsChanged();
 		}
 		return marked;
+	}
+
+	/** ADR-0054: the plain arrays of the graph ({@link Flat}), made once per graph. */
+	private static Flat flat(Graph g)
+	{
+		Flat f = _flat;
+		if (f.graph() != g)
+		{
+			final List<List<Edge>> out = g.out();
+			final int[] head = new int[out.size() + 1];
+			int n = 0;
+			for (int u = 0; u < out.size(); u++)
+			{
+				head[u] = n;
+				n += out.get(u).size();
+			}
+			head[out.size()] = n;
+			final int[] to = new int[n];
+			int k = 0;
+			for (List<Edge> list : out)
+			{
+				for (Edge e : list)
+				{
+					to[k++] = e.to();
+				}
+			}
+			f = new Flat(g, head, to);
+			_flat = f;
+		}
+		return f;
+	}
+
+	/**
+	 * ADR-0054: {@link #edgeCost} of every edge for the band, computed once per stamp of the costs. The search asked it per relaxed
+	 * edge - a lookup in the traps (a hash of the whole edge record) and the sum of its danger stretches, 7-8 % of the server's CPU.
+	 * @return the costs by position ({@link Flat}), or {@code null} for a band out of range - then the search asks {@link #edgeCost}
+	 *         as before
+	 */
+	private static EdgeCosts edgeCosts(Graph g, int band)
+	{
+		final int slot = band + 1;
+		if ((slot < 0) || (slot >= EDGE_COSTS.length()))
+		{
+			return null;
+		}
+		final int stamp = COSTS_STAMP.get();
+		EdgeCosts c = EDGE_COSTS.get(slot);
+		if ((c == null) || (c.stamp() != stamp) || (c.flat().graph() != g))
+		{
+			final Flat f = flat(g);
+			final double[] at = new double[f.to().length];
+			int k = 0;
+			for (List<Edge> list : g.out())
+			{
+				for (Edge e : list)
+				{
+					at[k++] = edgeCost(e, band);
+				}
+			}
+			c = new EdgeCosts(stamp, f, at);
+			// Kept only while nothing changed during the count: a table counted across a change must not outlive it.
+			if ((COSTS_STAMP.get() == stamp) && (_graph == g))
+			{
+				EDGE_COSTS.set(slot, c);
+			}
+		}
+		return c;
 	}
 
 	private static double edgeCost(Edge e, int band)
@@ -597,8 +762,7 @@ public final class AiRoutes
 		}
 		_danger = danger;
 		_dangerEdges = marked;
-		NODE_FIELDS.clear();
-		AiJourney.clearCaches();
+		costsChanged();
 	}
 
 	private static long cell(int x, int y)
@@ -709,6 +873,15 @@ public final class AiRoutes
 	 */
 	static boolean offroad(int x, int y, int z, int tx, int ty, int tz, double maxDistance)
 	{
+		// ADR-0054: the far points (nearly all of the 21 000 road nodes) are refused by whole-number arithmetic before the slow hypot.
+		// Farther than maxDistance + 1 in exact squares is farther than maxDistance for hypot too (its rounding is far below 1).
+		final long dx = (long) tx - x;
+		final long dy = (long) ty - y;
+		final double reach = maxDistance + 1;
+		if (((dx * dx) + (dy * dy)) > (reach * reach))
+		{
+			return false;
+		}
 		final double d = Math.hypot(tx - x, ty - y);
 		return (d <= maxDistance) && (Math.abs(tz - z) <= Math.max(OFFROAD_MIN_DZ, d * OFFROAD_SLOPE));
 	}
@@ -719,10 +892,11 @@ public final class AiRoutes
 		final int x;
 		final int y;
 		final int z;
+		/** Read only: ADR-0054 - one field serves many bots from the cache. */
 		final double[] dist;
 		/** Level band the walking was costed for ({@link AiRoutes#band}; -1 = no danger costs). */
 		final int band;
-		private double[] _towns;
+		private volatile double[] _towns;
 
 		Field(int x, int y, int z, double[] dist)
 		{
@@ -867,12 +1041,34 @@ public final class AiRoutes
 
 	static Field bandField(int x, int y, int z, int band)
 	{
+		final int stamp = COSTS_STAMP.get(); // ADR-0054: before the graph (see COSTS_STAMP).
 		final Graph g = _graph;
 		final Node[] nodes = g.nodes();
 		if (nodes.length == 0)
 		{
 			return new Field(x, y, z, null, band);
 		}
+		final FieldKey key = new FieldKey(x, y, z, band);
+		final CachedField kept = FIELDS.get(key);
+		if ((kept != null) && (kept.stamp() == stamp) && (kept.graph() == g))
+		{
+			FIELD_HITS.incrementAndGet();
+			return kept.field();
+		}
+		final Field field = buildField(g, x, y, z, band);
+		FIELD_BUILT.incrementAndGet();
+		// Kept from the second request of the place on, and only if nothing changed while it was built.
+		if ((FIELD_SEEN.put(key, Boolean.TRUE) != null) && (COSTS_STAMP.get() == stamp) && (_graph == g))
+		{
+			FIELDS.put(key, new CachedField(stamp, g, field));
+		}
+		return field;
+	}
+
+	/** The Dijkstra of {@link #bandField}: from the road nodes near the point over the whole graph. */
+	private static Field buildField(Graph g, int x, int y, int z, int band)
+	{
+		final Node[] nodes = g.nodes();
 		final double[] dist = new double[nodes.length];
 		Arrays.fill(dist, Double.MAX_VALUE);
 		final PriorityQueue<double[]> pq = new PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
@@ -949,9 +1145,24 @@ public final class AiRoutes
 		dijkstra(g, dist, pq, via, band, Set.of());
 	}
 
-	/** @param banned Core 03.12: nodes not entered (a red name's towns) */
+	/**
+	 * ADR-0054: the search itself. The costs come from the band's table ({@link #edgeCosts}) and an empty set of banned nodes is not
+	 * looked up (the probe of Set.of() alone was 13-14 % of the server's CPU). A field (no {@code via}, nothing banned) is searched
+	 * over plain arrays ({@link #searchFlat}); a road plan keeps the queue of before, so equal costs are settled in the same order
+	 * and the road is the same one.
+	 * @param banned Core 03.12: nodes not entered (a red name's towns)
+	 */
 	private static void dijkstra(Graph g, double[] dist, PriorityQueue<double[]> pq, Edge[] via, int band, Set<Integer> banned)
 	{
+		final EdgeCosts costs = edgeCosts(g, band);
+		final boolean bans = !banned.isEmpty();
+		if ((costs != null) && (via == null) && !bans)
+		{
+			searchFlat(costs, dist, pq);
+			return;
+		}
+		final int[] head = costs != null ? costs.flat().head() : null;
+		final double[] at = costs != null ? costs.at() : null;
 		while (!pq.isEmpty())
 		{
 			final double[] cur = pq.poll();
@@ -960,13 +1171,15 @@ public final class AiRoutes
 			{
 				continue;
 			}
-			for (Edge e : g.out().get(u))
+			final List<Edge> list = g.out().get(u);
+			for (int j = 0; j < list.size(); j++)
 			{
-				if (banned.contains(e.to()))
+				final Edge e = list.get(j);
+				if (bans && banned.contains(e.to()))
 				{
 					continue;
 				}
-				final double c = dist[u] + edgeCost(e, band);
+				final double c = dist[u] + (at != null ? at[head[u] + j] : edgeCost(e, band));
 				if (c < dist[e.to()])
 				{
 					dist[e.to()] = c;
@@ -981,6 +1194,130 @@ public final class AiRoutes
 					});
 				}
 			}
+		}
+	}
+
+	/**
+	 * ADR-0054: Dijkstra over the plain arrays of the graph with a heap of numbers - no object per queue entry, no list or record
+	 * read per edge. The distances are the same numbers as from {@link #dijkstra}: every sum is the same {@code dist[u] + cost}, and
+	 * the least cost of a node does not depend on the order equal costs are settled in.
+	 */
+	private static void searchFlat(EdgeCosts costs, double[] dist, PriorityQueue<double[]> starts)
+	{
+		final int[] head = costs.flat().head();
+		final int[] to = costs.flat().to();
+		final double[] at = costs.at();
+		final Heap heap = new Heap(Math.max(64, starts.size() * 2));
+		for (double[] s : starts)
+		{
+			heap.add(s[0], (int) s[1]);
+		}
+		starts.clear();
+		while (heap.size() > 0)
+		{
+			final double key = heap.key();
+			final int u = heap.node();
+			heap.poll();
+			if (key > dist[u])
+			{
+				continue;
+			}
+			final double du = dist[u];
+			for (int k = head[u], end = head[u + 1]; k < end; k++)
+			{
+				final double c = du + at[k];
+				final int v = to[k];
+				if (c < dist[v])
+				{
+					dist[v] = c;
+					heap.add(c, v);
+				}
+			}
+		}
+	}
+
+	/** ADR-0054: a binary heap of (cost, node), the cheapest first. */
+	private static final class Heap
+	{
+		private double[] _keys;
+		private int[] _nodes;
+		private int _size;
+
+		Heap(int capacity)
+		{
+			_keys = new double[capacity];
+			_nodes = new int[capacity];
+		}
+
+		int size()
+		{
+			return _size;
+		}
+
+		/** The cost of the cheapest entry. */
+		double key()
+		{
+			return _keys[0];
+		}
+
+		/** The node of the cheapest entry. */
+		int node()
+		{
+			return _nodes[0];
+		}
+
+		void add(double key, int node)
+		{
+			if (_size == _keys.length)
+			{
+				_keys = Arrays.copyOf(_keys, _size * 2);
+				_nodes = Arrays.copyOf(_nodes, _size * 2);
+			}
+			int i = _size++;
+			while (i > 0)
+			{
+				final int parent = (i - 1) >>> 1;
+				if (_keys[parent] <= key)
+				{
+					break;
+				}
+				_keys[i] = _keys[parent];
+				_nodes[i] = _nodes[parent];
+				i = parent;
+			}
+			_keys[i] = key;
+			_nodes[i] = node;
+		}
+
+		/** Removes the cheapest entry. */
+		void poll()
+		{
+			final double key = _keys[--_size];
+			final int node = _nodes[_size];
+			if (_size == 0)
+			{
+				return;
+			}
+			int i = 0;
+			final int half = _size >>> 1;
+			while (i < half)
+			{
+				int child = (i << 1) + 1;
+				final int right = child + 1;
+				if ((right < _size) && (_keys[right] < _keys[child]))
+				{
+					child = right;
+				}
+				if (key <= _keys[child])
+				{
+					break;
+				}
+				_keys[i] = _keys[child];
+				_nodes[i] = _nodes[child];
+				i = child;
+			}
+			_keys[i] = key;
+			_nodes[i] = node;
 		}
 	}
 

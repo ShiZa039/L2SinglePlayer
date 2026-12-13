@@ -120,6 +120,8 @@ final class AiTactics
 		long lastBehind;
 		long lastPetOrder;
 		int petTarget;
+		/** ADR-0056: the last step behind the pet. */
+		long petShieldAt;
 		boolean toggled;
 		long lastToggle;
 		long autoRefresh;
@@ -163,6 +165,7 @@ final class AiTactics
 	/** Reads kb\class_combat.json (AiData.loadKb, //aibot reload). */
 	static synchronized void load()
 	{
+		forgetUsing(); // ADR-0056: the skills may have been reloaded too.
 		final Object root = AiData.readKb("class_combat.json");
 		if (root == null)
 		{
@@ -340,13 +343,141 @@ final class AiTactics
 		return s.isMagic() || s.hasEffectType(EffectType.MAGICAL_ATTACK, EffectType.HP_DRAIN);
 	}
 
-	/** The power of the strongest damage skill of the kind the bot knows (magic: reuse up to 10 s, physical up to 30 s). */
+	/** Skill id and level -> the weapon / armor type conditions of the skill (the datapack's {@code <using kind="...">}). */
+	private static final Map<Long, org.l2jmobius.gameserver.mechanics.conditions.Condition[]> USING = new ConcurrentHashMap<>();
+	private static final org.l2jmobius.gameserver.mechanics.conditions.Condition[] NO_USING = new org.l2jmobius.gameserver.mechanics.conditions.Condition[0];
+	private static volatile java.lang.reflect.Field _preConditionField;
+	private static volatile boolean _preConditionFailed;
+
+	/**
+	 * ADR-0056 (owner report 12.12: two fighters of 15-16 traded plain hits for 6 minutes; the run: a Human Fighter with a sword had
+	 * the rotation [Mortal Blow, Power Shot] - a dagger and a bow skill - and Power Strike was dropped as "weak" against them): the core
+	 * lets the bot use the skill with what it wears now - only the {@code <using kind>} conditions of the skill are asked (weapon and
+	 * armor type), never the ones that change by the second (charges, HP, the target). A skill without such a condition fits.
+	 */
+	static boolean fitsWeapon(Player me, Skill s)
+	{
+		if ((me == null) || (s == null))
+		{
+			return false;
+		}
+		for (org.l2jmobius.gameserver.mechanics.conditions.Condition c : usingConditions(s))
+		{
+			if (!c.testImpl(me, null, s, null))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static org.l2jmobius.gameserver.mechanics.conditions.Condition[] usingConditions(Skill s)
+	{
+		final long key = ((long) s.getId() << 16) | (s.getLevel() & 0xFFFF);
+		final org.l2jmobius.gameserver.mechanics.conditions.Condition[] known = USING.get(key);
+		if (known != null)
+		{
+			return known;
+		}
+		org.l2jmobius.gameserver.mechanics.conditions.Condition[] out = NO_USING;
+		if (!_preConditionFailed)
+		{
+			try
+			{
+				java.lang.reflect.Field f = _preConditionField;
+				if (f == null)
+				{
+					f = Skill.class.getDeclaredField("_preCondition");
+					f.setAccessible(true);
+					_preConditionField = f;
+				}
+				final Object list = f.get(s);
+				if (list instanceof List<?> conditions)
+				{
+					final List<org.l2jmobius.gameserver.mechanics.conditions.Condition> found = new ArrayList<>();
+					for (Object o : conditions)
+					{
+						collectUsing(o, found);
+					}
+					out = found.toArray(NO_USING);
+				}
+			}
+			catch (ReflectiveOperationException | RuntimeException e)
+			{
+				_preConditionFailed = true; // The core changed: every skill fits, as before ADR-0056.
+				LOGGER.warning("AiTactics: the skill conditions cannot be read (" + e + ") - the weapon of a skill is not checked.");
+			}
+		}
+		USING.put(key, out);
+		return out;
+	}
+
+	private static void collectUsing(Object o, List<org.l2jmobius.gameserver.mechanics.conditions.Condition> found)
+	{
+		if (o instanceof org.l2jmobius.gameserver.mechanics.conditions.ConditionUsingItemType using)
+		{
+			found.add(using);
+		}
+		else if (o instanceof org.l2jmobius.gameserver.mechanics.conditions.ConditionLogicAnd and)
+		{
+			for (org.l2jmobius.gameserver.mechanics.conditions.Condition c : and.conditions)
+			{
+				collectUsing(c, found);
+			}
+		}
+	}
+
+	/** A damage skill reaches further than this - it is a ranged attack ({@link #hasRanged}). */
+	static final int RANGED_SKILL_REACH = 200;
+
+	/**
+	 * ADR-0056 (owner report 12.12: the Orc Mystic Garka of 5 "casts Spoil and runs away, does not even hit" - 55 minutes without a kill;
+	 * the four lowest bots of the world were all Orc Mystics): does the bot have anything to hit with from a distance - a bow in its
+	 * hands, a live servitor that fights for it, or a single target damage skill of more than {@value #RANGED_SKILL_REACH} reach it can
+	 * use with its weapon and pay for at full MP. Without one a "ranged" role does not keep its distance: it fights with the weapon in
+	 * its hands like a fighter (quiz 12.12) until the first attack spell is learned.
+	 */
+	static boolean hasRanged(Player me)
+	{
+		if (me == null)
+		{
+			return false;
+		}
+		if (me.getAttackType() == WeaponType.BOW)
+		{
+			return true;
+		}
+		final Summon pet = me.getSummon();
+		if ((pet != null) && !pet.isDead())
+		{
+			return true;
+		}
+		for (Skill s : me.getAllSkills())
+		{
+			if (s.isActive() && !s.isToggle() && s.isDamage() && (s.getCastRange() > RANGED_SKILL_REACH) && ((s.getMpConsume() + s.getMpInitialConsume()) <= me.getMaxMp()) && fitsWeapon(me, s))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** {@code //aibot reload} / a skill reload: the conditions are read again. */
+	static void forgetUsing()
+	{
+		USING.clear();
+	}
+
+	/**
+	 * The power of the strongest damage skill of the kind the bot knows (magic: reuse up to 10 s, physical up to 30 s) and can use with the
+	 * weapon in its hands (ADR-0056).
+	 */
 	private static double bestPower(Player me, boolean magic)
 	{
 		double best = 0;
 		for (Skill s : me.getAllSkills())
 		{
-			if (s.isActive() && !s.isToggle() && s.isDamage() && (magicKind(s) == magic) && (s.getReuseDelay() <= (magic ? 10_000 : 30_000)) && (s.getTargetType() == TargetType.ONE))
+			if (s.isActive() && !s.isToggle() && s.isDamage() && (magicKind(s) == magic) && (s.getReuseDelay() <= (magic ? 10_000 : 30_000)) && (s.getTargetType() == TargetType.ONE) && fitsWeapon(me, s))
 			{
 				best = Math.max(best, s.getPower());
 			}
@@ -399,7 +530,7 @@ final class AiTactics
 		final boolean magic = magicKind(never);
 		for (Skill s : me.getAllSkills())
 		{
-			if ((s != never) && s.isActive() && !s.isToggle() && s.isDamage() && (magicKind(s) == magic) && (s.getTargetType() == TargetType.ONE) && !pr.never.contains(s.getId()) && (s.getPower() >= never.getPower()))
+			if ((s != never) && s.isActive() && !s.isToggle() && s.isDamage() && (magicKind(s) == magic) && (s.getTargetType() == TargetType.ONE) && !pr.never.contains(s.getId()) && (s.getPower() >= never.getPower()) && fitsWeapon(me, s))
 			{
 				return true;
 			}
@@ -411,7 +542,7 @@ final class AiTactics
 	static Skill ready(Player me, Profile pr, int id)
 	{
 		final Skill s = me.getKnownSkill(id);
-		if ((s == null) || !s.isActive() || me.isSkillDisabled(s) || ((s.getMpConsume() + s.getMpInitialConsume()) > me.getCurrentMp()) || !AiBuffs.hasReagents(me, s))
+		if ((s == null) || !s.isActive() || me.isSkillDisabled(s) || ((s.getMpConsume() + s.getMpInitialConsume()) > me.getCurrentMp()) || !AiBuffs.hasReagents(me, s) || !fitsWeapon(me, s))
 		{
 			return null;
 		}
@@ -477,7 +608,7 @@ final class AiTactics
 				{
 					listed.add(id);
 					final Skill s = me.getKnownSkill(id);
-					if ((s != null) && s.isActive() && !s.isToggle() && !weak(me, pr, s) && (s.getReuseDelay() <= 60_000))
+					if ((s != null) && s.isActive() && !s.isToggle() && fitsWeapon(me, s) && !weak(me, pr, s) && (s.getReuseDelay() <= 60_000))
 					{
 						nukes.add(s);
 					}
@@ -487,7 +618,7 @@ final class AiTactics
 			{
 				for (Skill s : me.getAllSkills()) // No profile: the damage skills of one target by the power rule.
 				{
-					if (!listed.contains(s.getId()) && s.isActive() && !s.isToggle() && s.isDamage() && (s.getTargetType() == TargetType.ONE) && !weak(me, pr, s) && (s.getReuseDelay() <= 60_000) && (s.getCastRange() > 200))
+					if (!listed.contains(s.getId()) && s.isActive() && !s.isToggle() && s.isDamage() && (s.getTargetType() == TargetType.ONE) && fitsWeapon(me, s) && !weak(me, pr, s) && (s.getReuseDelay() <= 60_000) && (s.getCastRange() > 200))
 					{
 						nukes.add(s);
 					}
@@ -656,6 +787,40 @@ final class AiTactics
 	}
 
 	// ---------------------------------------------------------------- the pet
+
+	/** ADR-0056 (owner quiz 12.12): the owner stands this far behind its pet, and is "behind" within {@value #BEHIND_PET_OK} of that point. */
+	static final int BEHIND_PET = 200;
+	static final int BEHIND_PET_OK = 150;
+
+	/**
+	 * ADR-0056 (run 12.12, Yaznyr - a wizard with a servitor took 3-8 monsters on himself, 4 deaths): the point behind the pet as seen
+	 * from the monster - the pet between the monster and its owner.
+	 * @return {x, y}, or {@code null} when the owner is there already / the monster stands on the pet
+	 */
+	static double[] behindPet(double meX, double meY, double petX, double petY, double mobX, double mobY)
+	{
+		final double dx = petX - mobX;
+		final double dy = petY - mobY;
+		final double len = Math.hypot(dx, dy);
+		if (len < 1)
+		{
+			return null;
+		}
+		final double x = petX + ((dx / len) * BEHIND_PET);
+		final double y = petY + ((dy / len) * BEHIND_PET);
+		return Math.hypot(x - meX, y - meY) <= BEHIND_PET_OK ? null : new double[]
+		{
+			x,
+			y
+		};
+	}
+
+	/** ADR-0056: a mystic's live fighting pet next to it (a buffer pet - Feline Queen, Seraphim - is no shield). */
+	static Summon shieldPet(Player me)
+	{
+		final Summon pet = me.getSummon();
+		return (pet != null) && !pet.isDead() && AiGroup.isMystic(me) && (AiPet.typeOf(pet) != AiPet.Type.BUFFER) && (me.calculateDistance3D(pet) <= 900) ? pet : null;
+	}
 
 	/**
 	 * The pet first (quiz): a summoner's / necromancer's / Warsmith's servitor is sent at the enemy (the owner's command, as the action

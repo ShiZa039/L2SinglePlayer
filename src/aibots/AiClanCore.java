@@ -425,8 +425,9 @@ final class AiClanCore
 	}
 
 	/**
-	 * The bot (leader or officer) invites {@code target}: another bot joins at once by the caller's own decision; a live player
-	 * gets the game's clan invitation window (AskJoinPledge) and answers it himself.
+	 * The bot (leader or officer) invites {@code target}: another bot joins at once by the caller's own decision; a live player who
+	 * agreed in words joins at once too (ADR-0055); one who did not gets the game's clan invitation window (AskJoinPledge) and answers
+	 * it himself.
 	 * @return {@code null} when joined / asked, or why not
 	 */
 	static String invite(Player bot, Player target, boolean targetAgreed)
@@ -443,6 +444,13 @@ final class AiClanCore
 		if (AiBotManager.getInstance().isBot(target))
 		{
 			return targetAgreed ? join(clan, target) : "не согласился";
+		}
+		if (targetAgreed)
+		{
+			// ADR-0055 (owner report and quiz 12.12): a live player who agreed in words is in at once. The client's window failed him:
+			// the core forgets a join request after 15 s (RequestPartner.REQUEST_TIMEOUT) and then drops his "Yes" without a word, an
+			// older request's timer clears a newer one earlier still, and the window needs the inviter in his sight.
+			return join(clan, target);
 		}
 		if (bot.getRequest().isProcessingRequest() || target.getRequest().isProcessingRequest())
 		{

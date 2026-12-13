@@ -53,6 +53,12 @@ final class AiRival
 	static final double CHANCE_MAX_HIGH = 0.30;
 	static final int HIGH_LEVEL = 40;
 	static final int LEVEL_GAP = 10;
+	/**
+	 * ADR-0055 (owner quiz 12.12: "below level 12 they do not divide a place"): the starter grounds are one place for every newcomer -
+	 * a bot below this level neither warns nor is warned, and no fight over a place starts with it (log 12.12: Treanne Lv 3 lost the
+	 * fight for the gremlins, avoided its only zone and went to town by /unstuck in a loop).
+	 */
+	static final int PLACE_MIN_LEVEL = 12;
 	/** A warned live player who takes another monster within this window is attacked. */
 	static final long HUMAN_WARN_MS = 10 * 60_000L;
 	/** A bot starts a dispute at most this often. */
@@ -331,12 +337,36 @@ final class AiRival
 		}
 	}
 
+	/** ADR-0055, the rule (pure): both sides of a dispute over a hunting place are of {@value #PLACE_MIN_LEVEL}+. */
+	static boolean dividesPlace(int myLevel, int otherLevel)
+	{
+		return (myLevel >= PLACE_MIN_LEVEL) && (otherLevel >= PLACE_MIN_LEVEL);
+	}
+
+	/**
+	 * ADR-0055, the rule (pure; owner quiz 12.12: "they quarrel over monsters and try to fight in a peace zone"): a warning, its answer,
+	 * the threat and the fight itself - only while neither side stands in a peace zone.
+	 */
+	static boolean quarrelHere(boolean mePeace, boolean otherPeace)
+	{
+		return !mePeace && !otherPeace;
+	}
+
+	private static boolean quarrel(Player me, Player other)
+	{
+		return quarrelHere(me.isInsideZone(ZoneId.PEACE), other.isInsideZone(ZoneId.PEACE)) && dividesPlace(me.getLevel(), other.getLevel());
+	}
+
 	private void onSteal(Player killer, Attackable mob)
 	{
 		final Player me = _bot.getPlayer();
 		if ((me == null) || me.isDead() || me.isInsideZone(ZoneId.PEACE) || _bot.getGoals().isOnTrip() || _bot.getCombat().isGroupBusy() || _bot.getCombat().isFighting() || (feudOf(me) != null))
 		{
 			return;
+		}
+		if (!dividesPlace(me.getLevel(), killer.getLevel()))
+		{
+			return; // ADR-0055: newcomers share their ground.
 		}
 		if ((Math.abs(mob.getLevel() - me.getLevel()) > MOB_LEVEL_BAND) || ((killer.getLevel() - me.getLevel()) >= LEVEL_GAP) || killer.isInsideZone(ZoneId.PEACE))
 		{
@@ -456,6 +486,10 @@ final class AiRival
 		{
 			return;
 		}
+		if (!quarrel(me, warner))
+		{
+			return; // ADR-0055: one of them is in a peace zone by now (or a newcomer) - no answer, no fight.
+		}
 		final AiPersona.Traits t = _bot.getPersona().traits();
 		final int mine = me.isInParty() ? me.getParty().getMemberCount() : 1;
 		final int theirs = warner.isInParty() ? warner.getParty().getMemberCount() : 1;
@@ -489,7 +523,7 @@ final class AiRival
 	private void refused(Player taker)
 	{
 		final Player me = _bot.getPlayer();
-		if ((me == null) || me.isDead() || (taker == null) || taker.isDead() || taker.isInsideZone(ZoneId.PEACE))
+		if ((me == null) || me.isDead() || (taker == null) || taker.isDead() || !quarrel(me, taker)) // ADR-0055: the warner in a peace zone too.
 		{
 			return;
 		}
@@ -503,6 +537,10 @@ final class AiRival
 	 */
 	void attack(Player me, Player target, String why)
 	{
+		if (!quarrel(me, target))
+		{
+			return; // ADR-0055: no fight over a place from / into a peace zone, none with a newcomer.
+		}
 		final AiData.Zone zone = _bot.getHunt().currentZone();
 		final Feud f = new Feud(ConcurrentHashMap.newKeySet(), ConcurrentHashMap.newKeySet(), zone, me.getX(), me.getY(), me.getZ());
 		f.a.addAll(sideOf(me));

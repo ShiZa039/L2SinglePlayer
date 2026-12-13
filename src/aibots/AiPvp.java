@@ -494,7 +494,7 @@ final class AiPvp
 		final int diff = requestor.getLevel() - p.getLevel();
 		final boolean friend = _bot.getPersona().affinity(requestor.getName()) >= 25;
 		final double will = (t.sociability() * 0.4) + (t.bravery() * 0.35) + (friend ? 0.2 : 0) - (Math.max(0, diff) * 0.04) + 0.05;
-		final boolean busy = _bot.getGoals().hasStep() || _bot.getCombat().isFighting() || _bot.isUnderAttack() || _bot.getBuffs().isDealing() || _bot.isEscaping() || p.isInParty() && _bot.getGroup().isManaged() && _bot.isUnderAttack();
+		final boolean busy = AiRaid.busy(_bot) || AiSiege.busy(_bot) || AiFestival.busy(_bot) || _bot.getGoals().hasStep() || _bot.getCombat().isFighting() || _bot.isUnderAttack() || _bot.getBuffs().isDealing() || _bot.isEscaping() || p.isInParty() && _bot.getGroup().isManaged() && _bot.isUnderAttack();
 		final boolean yes = !busy && (will >= 0.4);
 		if (yes)
 		{

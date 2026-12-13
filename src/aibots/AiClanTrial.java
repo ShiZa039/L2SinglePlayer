@@ -635,7 +635,7 @@ final class AiClanTrial
 		{
 			return AiClanTrialWords.noPlace();
 		}
-		return AiClanTrialWords.invited(AiClanCore.invite(me, player, false));
+		return AiClanTrialWords.invited(AiClanCore.invite(me, player, true)); // ADR-0055 (owner quiz 12.12): he asked to be taken in - in at once, no window.
 	}
 
 	private static boolean hasWars(Clan clan)

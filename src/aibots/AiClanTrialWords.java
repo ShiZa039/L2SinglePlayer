@@ -172,7 +172,7 @@ final class AiClanTrialWords
 
 	static String invited(String why)
 	{
-		return why == null ? pick("Лови приглашение.", "Кидаю приглашение - принимай.") : "Не выходит: " + why + ".";
+		return why == null ? pick("Ты в клане. Добро пожаловать.", "Принимаю. Теперь ты с нами.") : "Не выходит: " + why + "."; // ADR-0055: joined at once, no window to answer.
 	}
 
 	static String arrived(long waitMin)

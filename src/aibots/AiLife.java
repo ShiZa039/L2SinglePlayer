@@ -94,6 +94,10 @@ final class AiLife
 		"PanelWidth = 950", //
 		"# Core 18.11c (clans): crests drawn for the bots' clans from the founding (user 18.11) (false - no crests, if the client shows them broken),", //
 		"ClanCrests = true", //
+		"# Core 12.12 (owner quiz 12.12): the aura of a cursed sword (Zariche, Akamanah) on its holder. false - no aura: some clients fall", //
+		"# with a General protection fault (FNCursedWeaponEffect::Init) when they draw it; the sword's skill, kills and power are the same.", //
+		"# true - the aura as in the core (from 10 kills). Needs core hook H20 (setup 09); works after //aibot reload or the settings page.", //
+		"CursedAura = false", //
 		"# a bot clan talks in its clan chat by itself about this often (minutes, 0 = only on events),", //
 		"ClanChatMinutes = 18", //
 		"# the daily siege (one castle a day in turn, user 18.11) starts at this hour of the server's clock, 2 hours long,", //
@@ -203,6 +207,28 @@ final class AiLife
 		return _clanCrests;
 	}
 
+	/** Core 12.12 (owner quiz 12.12): life.ini CursedAura - false until the file says "true" (a missing or broken value is "no aura"). */
+	private static volatile boolean _cursedAura;
+
+	/**
+	 * @return is the aura of a cursed sword shown to the clients (life.ini CursedAura; false - some clients crash drawing it)
+	 */
+	static boolean cursedAura()
+	{
+		return _cursedAura;
+	}
+
+	/**
+	 * Core 12.12: the function behind core hook H20 ({@code CursedWeaponsManager.AIBOTS_CURSED_AURA}) - runs inside the writing of
+	 * CharInfo / UserInfo, so it only reads one flag and never throws.
+	 * @param level the cursed weapon level of the core (kills / stage kills; 0 - no sword or its first stage)
+	 * @return the level told to the client: the core's one with the aura on, 0 (the client builds no aura) with it off
+	 */
+	static int cursedAuraLevel(int level)
+	{
+		return (_cursedAura && (level > 0)) ? level : 0;
+	}
+
 	static long clanChatMs()
 	{
 		return _clanChatMs;
@@ -300,6 +326,7 @@ final class AiLife
 			}
 			appendMissing();
 			// ADR-0038: the defaults count only for a key that is missing (0 / False are values).
+			_cursedAura = false; // Core 12.12: no aura unless the file says "true".
 			_translit = TRANSLIT_DEFAULT;
 			_chatTranslit = CHAT_TRANSLIT_DEFAULT;
 			_swearing = SWEARING_DEFAULT;
@@ -347,6 +374,7 @@ final class AiLife
 					case "supplysharepercent" -> _supplySharePercent = Math.max(0, Math.min(100, (int) num(value, 50)));
 					case "mapport" -> _mapPort = Math.max(0, Math.min(65535, (int) num(value, 8787)));
 					case "clancrests" -> _clanCrests = !value.equalsIgnoreCase("false");
+					case "cursedaura" -> _cursedAura = value.equalsIgnoreCase("true");
 					case "clanchatminutes" -> _clanChatMs = (long) (Math.max(0, num(value, 18)) * 60_000);
 					case "siegehour" -> _siegeHour = Math.max(0, Math.min(23, (int) num(value, 20)));
 					case "clanannounce" -> _clanAnnounce = !value.equalsIgnoreCase("false");
@@ -625,9 +653,18 @@ final class AiLife
 				}
 			}
 			final AiLlm llm = manager.llm();
+			// ADR-0054: a story that runs on the chat model (all of them without the 8B, the ChatLaneJobs with it) starts only on an idle
+			// chat lane, and the decision queued just below kept it busy on 86 % of the ticks (run of 10-12.12). Every STORY_TURN-th tick
+			// is the stories' when one is due: no new decision then, the lane is free and one story starts.
+			final boolean storyTurn = storyTurn(++_tickNo, !bots.isEmpty() && storyDue(llm, bots));
+			if (((_tickNo % PERF_EVERY) == 0) && AiDebugLog.on("-"))
+			{
+				// ADR-0054: the meter of the caches - how many walking fields were counted and how many came from the cache, the NPC searches.
+				AiDebugLog.log("-", "SYS", "PERF " + AiRoutes.fieldStats() + "; " + AiSocial.npcIndexStats());
+			}
 			// Core 06.11: decisions first, on their own lane (the chat model on the GPU) - a quest the bot is stuck at, then the
 			// career strategy of the bot whose turn is the most overdue (never asked first). The stories below never hold them up.
-			if (!bots.isEmpty() && !llm.decisionBusy())
+			if (!bots.isEmpty() && !llm.decisionBusy() && !storyTurn)
 			{
 				decide(llm, bots);
 			}
@@ -672,11 +709,9 @@ final class AiLife
 			}
 			// 3. The next chapter of the chronicle. Core 20.11 (LLM quiz «починить и замедлить»): not sooner than ChronicleMinutes after the last
 			// chapter or attempt (on 19-20.11 every chapter timed out at 600 s and was asked again at once - the 8B burned the CPU for nothing).
-			final int weight = AiChronicle.pendingWeight();
-			final long gap = System.currentTimeMillis() - Math.max(AiChronicle.lastChapterTime(), _chapterAskedAt);
-			if (!_chronicleRunning && (weight > 0) && (gap >= _chronicleMs) && ((weight >= _chronicleWeight) || (gap >= (2 * _chronicleMs))))
+			// ADR-0054: a chapter the model did not take does not end the tick - the legends below get their chance.
+			if (chapterDue() && chapter(llm, bots.get(0).getName()))
 			{
-				chapter(llm, bots.get(0).getName());
 				return;
 			}
 			// 4. Legends of long biographies.
@@ -699,6 +734,65 @@ final class AiLife
 		{
 			LOGGER.log(Level.WARNING, "AiLife: tick failed", e);
 		}
+	}
+
+	/** ADR-0054: every this-many-th tick (15 s each) belongs to the stories on the chat model when one is due. */
+	static final int STORY_TURN = 4;
+	/** ADR-0054: the PERF line of the debug log every this many ticks (5 minutes). */
+	static final int PERF_EVERY = 20;
+	private static int _tickNo;
+
+	/** ADR-0054: is this tick the stories' (no new decision is queued, so the chat lane is free for one story)? */
+	static boolean storyTurn(int tickNo, boolean due)
+	{
+		return due && ((tickNo % STORY_TURN) == 0);
+	}
+
+	/** The next chapter of the chronicle may be asked now (the rule of step 3 of the tick). */
+	private static boolean chapterDue()
+	{
+		final int weight = AiChronicle.pendingWeight();
+		final long gap = System.currentTimeMillis() - Math.max(AiChronicle.lastChapterTime(), _chapterAskedAt);
+		return !_chronicleRunning && (weight > 0) && (gap >= _chronicleMs) && ((weight >= _chronicleWeight) || (gap >= (2 * _chronicleMs)));
+	}
+
+	/**
+	 * ADR-0054: does a story wait that would run on the CHAT model? Without the background server every story does; with it only the
+	 * jobs of life.ini ChatLaneJobs (by default the memories of talks). The 8B's own stories need no turn - it has its own lane.
+	 */
+	private static boolean storyDue(AiLlm llm, List<AiBot> bots)
+	{
+		if (!llm.chatUp())
+		{
+			return false;
+		}
+		// Without the background server every story shares the chat lane, one at a time: while one runs there (lifeBusy) nothing
+		// starts beside it and the turn would be wasted. With the server only the jobs of ChatLaneJobs come here.
+		final boolean shared = !llm.lifeServerUp();
+		if (shared && llm.lifeBusy())
+		{
+			return false;
+		}
+		if ((shared || onChatLane("CHRONICLE")) && chapterDue())
+		{
+			return true;
+		}
+		final boolean bio = shared || onChatLane("BIO");
+		final boolean memory = shared || onChatLane("MEMORY");
+		final boolean legend = shared || onChatLane("LEGEND");
+		if (!bio && !memory && !legend)
+		{
+			return false;
+		}
+		for (AiBot b : bots)
+		{
+			final AiPersona p = b.getPersona();
+			if ((bio && p.needsBio()) || (legend && p.needsLegend()) || (memory && (p.talkReady() != null)))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static String schema(String... fields)
@@ -828,12 +922,13 @@ final class AiLife
 	/** Core 20.11: titles of this many last chapters are forbidden (on 19.11 twelve chapters in a row were «Имя, что зовёт...: I..XII»). */
 	private static final int CHAPTER_TITLES = 5;
 
-	private static void chapter(AiLlm llm, String logBot)
+	/** @return {@code true} if the chapter was asked (the model took the request) */
+	private static boolean chapter(AiLlm llm, String logBot)
 	{
 		final List<AiChronicle.Event> events = AiChronicle.pending();
 		if (events.isEmpty())
 		{
-			return;
+			return false;
 		}
 		// Core 20.11: the heaviest events (the newest among equals), told in their order.
 		final List<AiChronicle.Event> chosen = new ArrayList<>(events);
@@ -882,6 +977,7 @@ final class AiLife
 			"heroes:{\"type\":\"array\",\"maxItems\":6,\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"maxLength\":20},\"line\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"name\",\"line\"]}}", //
 			"threads:{\"type\":\"array\",\"maxItems\":2,\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"maxLength\":30},\"development\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"id\",\"development\"]}}");
 		_chronicleRunning = true;
+		final long askedBefore = _chapterAskedAt;
 		_chapterAskedAt = System.currentTimeMillis();
 		final boolean ok = llm.requestJson(logBot, "CHRONICLE chapter (" + chosen.size() + " events)", system, user.toString(), schema, 0.85, 900, json ->
 		{
@@ -942,8 +1038,12 @@ final class AiLife
 		});
 		if (!ok)
 		{
+			// ADR-0054: a request the model did not take (the chat lane was busy) is not an attempt - the chapter does not wait
+			// ChronicleMinutes for it; the pause is for chapters that ran and failed.
 			_chronicleRunning = false;
+			_chapterAskedAt = askedBefore;
 		}
+		return ok;
 	}
 
 	/** Core 20.11: a title without its numbering and punctuation («Имя, что зовёт: XII» -> «имя что зовёт»), to catch a repeated one. */
