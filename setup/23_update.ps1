@@ -72,6 +72,9 @@ if (Test-Path -LiteralPath $EngineFile) { . $EngineFile }
 if (Test-Path -LiteralPath $RestoreFile) { . $RestoreFile }
 if (Test-Path -LiteralPath $WorldFile) { . $WorldFile }
 if (Test-Path -LiteralPath $OverlayFile) { . $OverlayFile }
+# 12.12 (owner's quiz, ADR-0056): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath); without the file - git of PATH only, as before.
+$GitFindFile = Join-Path $PSScriptRoot '28_git_find.ps1'
+if (Test-Path -LiteralPath $GitFindFile) { . $GitFindFile }
 
 # Step locks of 23 and 09 (setup\logs\23_update.lock, 09_build_bots.lock): the holder keeps the file open for writing and lets others
 # only read it - a second holder is refused, the token inside can be read. A killed holder frees the lock by itself.
@@ -521,7 +524,9 @@ try {
       if ($WorldCopy -and (-not $Branch)) { throw "-WorldCopy goes with -Branch only (the undo does not touch the bots' data)." }
       if ($Ledger -and (-not $RestoreWorld)) { throw "-Ledger goes with -RestoreWorld only (a switch with -WorldCopy never puts the ledger back)." }
       if ((-not $Undo) -and (-not $RestoreWorld) -and ($Branch -cnotin 'main', 'stage', 'dev')) { throw "-Branch must be main, stage or dev (got '$Branch')." }
-      if ((-not $RestoreWorld) -and (-not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue))) { throw "Git is not installed - get Git for Windows from git-scm.com/download/win and run again." }
+      # A Git found outside PATH of this process (the record of step 28, PATH of the machine / the user, the registry) - its cmd folder goes in front of PATH.
+      if ((-not $RestoreWorld) -and (Get-Command Use-L2GitInPath -CommandType Function -ErrorAction SilentlyContinue)) { $null = Use-L2GitInPath }
+      if ((-not $RestoreWorld) -and (-not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue))) { throw "Git is not installed - install it by step 28: the button Install Git of the wizard (step Build or Update) or setup\28_git.bat (its log setup\logs\28_git.log), then run again." }
       $running = Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -match 'GameServer\.jar|LoginServer\.jar' }
       if ($running) { throw "Server is running (java pid $($running.ProcessId -join ', ')). Close the Login and Game server windows and run again." }
       $heldJars = @(Get-L2BusyJars $Root)

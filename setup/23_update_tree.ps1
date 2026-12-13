@@ -26,7 +26,7 @@
 function Invoke-L2Git {
   param($Dir, [string[]]$GitArgs, [int]$TimeoutMs = 0, [hashtable]$ExtraEnv = $null)
   $exe = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $exe) { throw "Git is not installed - get Git for Windows from git-scm.com/download/win and run again." }
+  if (-not $exe) { throw "Git is not installed - install it by step 28 (the button Install Git of the wizard, or setup\28_git.bat) and run again." }
   $parts = @('-c', 'core.quotepath=off', '-c', 'credential.helper=', '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=60')
   if ($Dir) { $parts += @('-C', "$Dir") }
   $parts += $GitArgs

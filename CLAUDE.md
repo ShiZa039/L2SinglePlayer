@@ -396,6 +396,17 @@
   размер и SHA-256, откат `27_python_undo` — только своё); поиск Python — `setup\27_python_find.ps1` (его подключает и мастер, кнопка в шаге «Боты»).
   Проверка без установки: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\PythonStepTest.ps1 -TempRoot <пустая папка вне проекта>` —
   поддельные установщик и `python.exe` (`Add-Type`), адрес `http(s)` харнесс не запускает; 10.12: ALL OK, 172 (~2 мин).
+- Git (12.12, ADR-0056): нет Git — шаг 01 сам запускает `setup\28_git` (Git for Windows 2.56.1 с GitHub для пользователя Windows, без прав
+  администратора — окно администратора шаг отказывает; закреплённые версия, размер и SHA-256; откат `28_git_undo` — только своё); поиск Git —
+  `setup\28_git_find.ps1` (шаги 01, 23, 28 и мастер — кнопка «Установить Git» в шагах «Сборка» и «Обновление»). Проверка без установки:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\GitStepTest.ps1 -TempRoot <пустая папка вне проекта>` — поддельные
+  установщик, деинсталлятор и `git.exe`, подменный реестр; 12.12: ALL OK, 246 (~3 мин).
+- MariaDB (12.12, ADR-0057; временно — до варианта со встроенной базой): нет подходящей MariaDB — кнопка «Установить MariaDB» в шаге мастера
+  «База данных» запускает `setup\29_mariadb` (MSI 12.3.4 LTS службой Windows, права только у `msiexec`, пароль root — в окне шага, задаётся
+  `ALTER USER` после установки; откат `29_mariadb_undo` — только своё, папка данных остаётся). На ПК с рабочей базой шаг 29 не запускать —
+  только в харнессе: `tools\setup_test\MariaDbStepTest.ps1 -TempRoot <пустая папка вне проекта>` (поддельные `msiexec` и MariaDB, порты 47300+,
+  пароль ищется во всех файлах); 12.12: ALL OK, 174 (~2,5 мин). `UpdateWizardTest` при длинном `TEMP` падает «путь длиннее 248» — задавать
+  короткую папку.
 - План квестов `kb\quest_plan.json` (R3, ARCHITECTURE 17b; 07.11c `NOT_FOR_BOTS`, 07.11d `probe`): `python kb\tools\kb_quest_plan.py --kb kb --src kb\source\datapack.zip --out kb`
   (нужны quests.json, quest_journal.json, npcs.json, items.json). Пересобирать после пересборки KB или клиента.
 - Метрика релиза: `python kb\tools\scorecard.py --log server\game\log\aibots\debug.log --kb kb` (застейджить debug.log и kb\npcs.json); цифры — в STATUS.

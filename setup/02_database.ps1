@@ -227,7 +227,7 @@ try {
     Log "Given by hand: $MariaDbDir (version $(if ($handVersion) { $handVersion } else { 'unknown' }), port $DbPort by its my.ini)"
   } else {
     $dbList = @(Get-L2MariaDb | Where-Object { $_.Client })
-    if ($dbList.Count -eq 0) { throw "No MariaDB found on this PC. Install MariaDB 12 (mariadb.org, MSI x64, keep 'Install as service' and remember the root password), or give the folder: 02_database.bat -MariaDbDir `"C:\path\to\MariaDB`"" }
+    if ($dbList.Count -eq 0) { throw "No MariaDB found on this PC. Install MariaDB 12 with step 29 (the button 'Install MariaDB' of the wizard, or setup\29_mariadb.bat), or give the folder: 02_database.bat -MariaDbDir `"C:\path\to\MariaDB`"" }
     $n = 0
     foreach ($db in $dbList) {
       $n++

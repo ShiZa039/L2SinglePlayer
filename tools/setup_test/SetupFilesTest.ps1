@@ -1698,7 +1698,8 @@ public static class L2FakeDbClient {
   }
   Check "every catch that exits with code 1 writes SETUP NN FAILED ($exitCount catch blocks$(if ($exitBad) { '; without: ' + ($exitBad -join ', ') }))" (($exitCount -gt 0) -and ($exitBad.Count -eq 0))
 
-  foreach ($stepNo in '14', '15') {
+  # 12.12 (ADR-0057): step 29 (MariaDB) too; its runs - tools\setup_test\MariaDbStepTest.ps1.
+  foreach ($stepNo in '14', '15', '28', '29') {
     $stepText = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $setupDir -Filter "${stepNo}_*.ps1" -File | Select-Object -First 1).FullName)
     $missing = @("SETUP $stepNo FINISHED", "SETUP $stepNo FAILED: ", "SETUP $stepNo UNDO FINISHED", "SETUP $stepNo UNDO FAILED: " | Where-Object { -not $stepText.Contains($_) })
     Check "step ${stepNo}: the four end lines FINISHED / FAILED / UNDO FINISHED / UNDO FAILED$(if ($missing) { '; missing: ' + ($missing -join ', ') })" ($missing.Count -eq 0)
@@ -1717,6 +1718,24 @@ public static class L2FakeDbClient {
   $zipName = $tree01.Find({ param($node) ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ($node.Value -eq 'build\L2J_Mobius_CT_0_Interlude.zip') -and $antCall -and ($node.Extent.StartOffset -gt $antCall.Extent.EndOffset) }, $true)
   Check 'step 01: after "ant -f build.xml" and before FINISHED - if ($rc -ne 0) { throw }' ($rcCheck.Count -eq 1)
   Check 'step 01: after the build - build\L2J_Mobius_CT_0_Interlude.zip is there (Test-Path, else throw), as in step 09' (($zipCheck.Count -eq 1) -and [bool]$zipName)
+  # 12.12 (ADR-0056): step 01 runs step 28 as its own powershell.exe, alone in its pipeline (no pipe, no capture: the installer's children
+  # must not hold step 01), only when no other problem was found; runs of it - tools\setup_test\GitStepTest.ps1.
+  $own28 = {
+    param($tree)
+    $call = @($tree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'powershell.exe') -and $node.Extent.Text.Contains('-File $step28') }, $true))
+    if ($call.Count -ne 1) { return $false }
+    $pipe = $call[0].Parent
+    $alone = ($pipe -is [System.Management.Automation.Language.PipelineAst]) -and ($pipe.PipelineElements.Count -eq 1) -and ($pipe.Parent -is [System.Management.Automation.Language.NamedBlockAst] -or $pipe.Parent -is [System.Management.Automation.Language.StatementBlockAst])
+    $guard = $call[0].Parent
+    while ($guard -and (-not ($guard -is [System.Management.Automation.Language.IfStatementAst]))) { $guard = $guard.Parent }
+    return ($alone -and $guard -and $guard.Clauses[0].Item1.Extent.Text.Contains('$problems.Count -eq 0'))
+  }
+  Check 'step 01: step 28 runs as its own powershell.exe, alone in its pipeline, only with no other problem (parsed)' (& $own28 $tree01)
+  $text01 = [IO.File]::ReadAllText((Join-Path $setupDir '01_setup.ps1'))
+  $piped01 = $text01.Replace('& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $step28', '& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $step28 | Out-Host')
+  Check 'step 01 caught: the run of step 28 piped' (($piped01 -ne $text01) -and (-not (& $own28 ([System.Management.Automation.Language.Parser]::ParseInput($piped01, [ref]$null, [ref]$null)))))
+  $anyway01 = $text01.Replace(' -and ($problems.Count -eq 0) -and (Test-Path -LiteralPath $step28', ' -and (Test-Path -LiteralPath $step28')
+  Check 'step 01 caught: step 28 run with other problems too' (($anyway01 -ne $text01) -and (-not (& $own28 ([System.Management.Automation.Language.Parser]::ParseInput($anyway01, [ref]$null, [ref]$null)))))
 
   "== The .bat files of the steps: FAILED by the exit code (parsed)"
   $batCount = 0

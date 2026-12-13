@@ -552,6 +552,43 @@ try {
   Check 'spoil: the db_old line of step 2 is there' $stepsText.Contains($oldLineIf)
   Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $oldLineIf 'if ($db.Recommended) { $lines += (T ''db_old'' $db.Product $db.Version $db.Dir) }')
   Check 'spoil caught: db_old for the recommended one - MariaDB 12 is called too old, MySQL 5.1 is not' (-not (@((Get-TestStep $mixedState 'db' 'Get-SpoiledSteps').Lines) -contains $oldLine))
+  # 12.12 (owner's quiz, ADR-0057): no usable server - the button a_mariadb (confirm q_mariadb, 29_mariadb.bat), the status stays blocked,
+  # then the list a_find_db; a recommended server (ready, done, port to fix, no build) - no a_mariadb.
+  $mariaAct = 'a_mariadb:confirm:q_mariadb:29_mariadb.bat:'
+  function Get-DbActText { param($step) return (@($step.Actions | ForEach-Object { "$($_.Label):$($_.Kind):$($_.Question):$(Split-Path -Leaf "$($_.File)"):$($_.Args)" }) -join ', ') }
+  $recDone = Get-TestState $null
+  $recDone.Db = @($newDb); $recDone.DbRec = $newDb; $recDone.UrlPort = 3307
+  $recPort = Get-TestState $null
+  $recPort.Db = @($newDb); $recPort.DbRec = $newDb; $recPort.UrlPort = 3306
+  $recNoZip = Get-TestState $null
+  $recNoZip.Db = @($newDb); $recNoZip.DbRec = $newDb; $recNoZip.Server = $false; $recNoZip.Zip = $false
+  function Test-MariaSteps {
+    param($stepsFn)
+    $bad = @()
+    foreach ($noRec in @(@{ N = 'nothing found'; S = $noDbState }, @{ N = 'only MySQL 5.1'; S = $onlyOldState }, @{ N = 'MySQL 5.1 + MariaDB 12 without a client'; S = $oldNoClientState })) {
+      $dbHere = Get-TestStep $noRec.S 'db' $stepsFn
+      if (($dbHere.Status -ne 'blocked') -or ((Get-DbActText $dbHere) -cne "$mariaAct, a_find_db:run::19_find_mariadb.bat:")) { $bad += "$($noRec.N) -> $($dbHere.Status) [$(Get-DbActText $dbHere)]" }
+    }
+    foreach ($withRec in @(@{ N = 'recommended, ready'; S = $mixedState }, @{ N = 'recommended, done'; S = $recDone }, @{ N = 'recommended, port to fix'; S = $recPort }, @{ N = 'recommended, no build'; S = $recNoZip })) {
+      $dbHere = Get-TestStep $withRec.S 'db' $stepsFn
+      if (@($dbHere.Actions | Where-Object { $_.Label -eq 'a_mariadb' }).Count -ne 0) { $bad += "$($withRec.N) -> a_mariadb [$(Get-DbActText $dbHere)]" }
+    }
+    return @($bad)
+  }
+  $mariaBad = @(Test-MariaSteps 'Get-L2Steps')
+  Check "step 2: no usable server (3 states) - blocked, a_mariadb (confirm q_mariadb, 29_mariadb.bat) then a_find_db; a recommended server (4 states) - no a_mariadb$(if ($mariaBad) { ': ' + ($mariaBad -join '; ') })" ($mariaBad.Count -eq 0)
+  $mariaLine = "`$status = 'blocked'; `$acts += (New-L2Action (T 'a_mariadb') (Join-Path `$Setup '29_mariadb.bat') '' 'confirm' (T 'q_mariadb'))"
+  Check 'spoil: the a_mariadb line of step 2 is there' $stepsText.Contains($mariaLine)
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $mariaLine "`$status = 'blocked'")
+  Check 'spoil caught: step 2 without the button a_mariadb' (@(Test-MariaSteps 'Get-SpoiledSteps').Count -gt 0)
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $mariaLine $mariaLine.Replace("'confirm' (T 'q_mariadb')", "'run'"))
+  Check 'spoil caught: step 2 runs step 29 without the question' (@(Test-MariaSteps 'Get-SpoiledSteps').Count -gt 0)
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $mariaLine $mariaLine.Replace("`$status = 'blocked'", "`$status = 'ready'"))
+  Check 'spoil caught: step 2 not blocked with the button' (@(Test-MariaSteps 'Get-SpoiledSteps').Count -gt 0)
+  $recLine = '$lines += (T ''db_rec'' $rec.Product $rec.Version $rec.Port)'
+  Check 'spoil: the db_rec line of step 2 is there' $stepsText.Contains($recLine)
+  Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $recLine ("`$acts += (New-L2Action (T 'a_mariadb') (Join-Path `$Setup '29_mariadb.bat') '' 'confirm' (T 'q_mariadb')); " + $recLine))
+  Check 'spoil caught: the button a_mariadb next to a recommended server' (@(Test-MariaSteps 'Get-SpoiledSteps').Count -gt 0)
 
   "== 04.12 (owner's quiz): the files of the wizard changed on disk - no buttons, close and open the wizard again"
   # The files the wizard loads at its start, by parsing 00_wizard.ps1: dot-sourced or read whole (ReadAll*) with Join-Path $Setup
@@ -1187,7 +1224,11 @@ try {
   Set-Item function:Get-L2PyView (Get-Body $Wizard 'Get-L2PyView')
   Check "spoil caught: a memo without the stamp - a run of step 12 or 27 is not seen ($($spoiledRuns.Runs))" ($spoiledRuns.Runs -cne $wantRuns)
   $wizardNow = [IO.File]::ReadAllText($Wizard)
-  Check 'the Check button drops the memo of Python and the answers of the probed files before the view' ($wizardNow -match '(?m)^\$btnRefresh\.Add_Click\(\{[^\r\n]*\$script:PyMemo = \$null; \$script:L2PyMemo = \$null; Update-L2View \}\)')
+  # 12.12 (ADR-0056): and the answers of the probed git.exe files (28_git_find.ps1, $script:L2GitMemo).
+  $checkButton = { param($wizardText) $wizardText -match '(?m)^\$btnRefresh\.Add_Click\(\{[^\r\n]*\$script:PyMemo = \$null; \$script:L2PyMemo = \$null; \$script:L2GitMemo = \$null; Update-L2View \}\)' }
+  Check 'the Check button drops the memo of Python, the answers of the probed Python and git.exe files before the view' (& $checkButton $wizardNow)
+  Check 'spoil caught: the Check button without the memo of git.exe' (-not (& $checkButton $wizardNow.Replace(' $script:L2GitMemo = $null;', '')))
+  Check 'Get-L2State asks Use-L2GitInPath of 28_git_find.ps1 for Git (a Git outside PATH puts its cmd folder in front of PATH of the window)' ((Get-FunctionAst $Steps 'Get-L2State').Body.Extent.Text -match '(?m)^  \$st\.Git = \[bool\]\(Use-L2GitInPath\)\r?$')
   Check 'Get-L2State asks Get-L2PyView and Get-L2L2dbCount of kb\l2db_quests.json' ((Get-FunctionAst $Steps 'Get-L2State').Body.Extent.Text -match "\`$st\.Py = Get-L2PyView\r?\n  \`$st\.L2db = Get-L2L2dbCount \(Join-Path \`$Root 'kb\\l2db_quests\.json'\)")
   Remove-Item -LiteralPath function:Get-L2PythonState
 
@@ -1267,7 +1308,11 @@ public static class L2WizardFakePython {
   $pyFindLoose = @($pyFindAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   $wizardPrintNames = Get-PrintNames (Get-L2WizardPrint $Setup)
   Check '27_python_find.ps1: only functions; 00_wizard.ps1 dot-sources it and keeps it in the print of its files' (($pyFindLoose.Count -eq 0) -and (-not $pyFindAst.ParamBlock) -and ($wizardNow -match "(?m)^\. \(Join-Path \`$Setup '27_python_find\.ps1'\)") -and ($wizardPrintNames -contains '27_python_find.ps1'))
-  $loadedTogether = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1')
+  # 12.12 (ADR-0056): setup\28_git_find.ps1 the same way.
+  $gitFindAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Setup '28_git_find.ps1'), [ref]$null, [ref]$null)
+  $gitFindLoose = @($gitFindAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
+  Check '28_git_find.ps1: only functions; 00_wizard.ps1 dot-sources it and keeps it in the print of its files' (($gitFindLoose.Count -eq 0) -and (-not $gitFindAst.ParamBlock) -and ($wizardNow -match "(?m)^\. \(Join-Path \`$Setup '28_git_find\.ps1'\)") -and ($wizardPrintNames -contains '28_git_find.ps1'))
+  $loadedTogether = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1', '28_git_find.ps1')
   function Get-FunctionClashes {
     param($sources)
     $owners = @{}
@@ -1290,6 +1335,8 @@ public static class L2WizardFakePython {
   Check 'spoil caught: a copy of 27_python_find.ps1 with its own Read-L2Text' (@(@(Get-FunctionClashes $togetherSources) | Where-Object { $_ -like 'Read-L2Text (*' }).Count -gt 0)
   $togetherSources['00_wizard_voice.ps1'] = $togetherSources['00_wizard_voice.ps1'] + "`r`nfunction Get-L2NewerLog {`r`n  param(`$FirstName, `$SecondName)`r`n  return `$FirstName`r`n}`r`n"
   Check 'spoil caught (10.12): a copy of 00_wizard_voice.ps1 with its own Get-L2NewerLog' (@(@(Get-FunctionClashes $togetherSources) | Where-Object { $_ -like 'Get-L2NewerLog (*' }).Count -gt 0)
+  $togetherSources['28_git_find.ps1'] = $togetherSources['28_git_find.ps1'] + "`r`nfunction Get-L2PyView {`r`n  param()`r`n  return `$null`r`n}`r`n"
+  Check 'spoil caught (12.12): a copy of 28_git_find.ps1 with its own Get-L2PyView' (@(@(Get-FunctionClashes $togetherSources) | Where-Object { $_ -like 'Get-L2PyView (*' }).Count -gt 0)
 
   "== step 8: the branch in the list, the titles, the button of the current branch (03.12, the owner's quiz; made-up states)"
   $UpdateBranches = @('main', 'stage', 'dev')
@@ -1327,6 +1374,59 @@ public static class L2WizardFakePython {
   $noGit = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
   $step8 = Get-TestStep $noGit 'update'
   Check 'step 8, no git: no state text, the status word' ((-not $step8.StateText) -and ((Get-L2StateWord $step8) -eq 'st_blocked'))
+
+  "== steps 1 and 8 without Git (12.12, owner's quiz, ADR-0056: step 28 installs Git - the button a_git; made-up states)"
+  $gitAct = 'a_git:confirm:q_git:28_git.bat:'
+  function Get-ActText { param($step) return (@($step.Actions | ForEach-Object { "$($_.Label):$($_.Kind):$($_.Question):$(Split-Path -Leaf "$($_.File)"):$($_.Args)" }) -join ', ') }
+  function Test-GitSteps {
+    param([string]$stepsText)
+    $bad = @()
+    $stepsFn = 'Get-L2Steps'
+    if ($stepsText) {
+      $spoiledFile = Join-Path $Work 'git_steps_spoiled.ps1'
+      [IO.File]::WriteAllText($spoiledFile, $stepsText, (New-Object System.Text.UTF8Encoding($false)))
+      $spoiledFn = Get-Body $spoiledFile 'Get-L2Steps'
+      Set-Item function:Get-L2StepsSpoiled $spoiledFn
+      $stepsFn = 'Get-L2StepsSpoiled'
+    }
+    foreach ($gitOn in $false, $true) {
+      foreach ($pathBad in $false, $true) {
+        $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+        $made.Git = $gitOn
+        $made.PathBad = $pathBad
+        $build = Get-TestStep $made 'build' $stepsFn
+        $wantStatus = $(if ($pathBad) { 'blocked' } else { 'ready' })
+        $wantActs = @()
+        if (-not $pathBad) { $wantActs += 'a_build:run::01_setup.bat:' }
+        if (-not $gitOn) { $wantActs += $gitAct }
+        $hasLine = @($build.Lines) -contains 'build_git'
+        if (($build.Status -ne $wantStatus) -or ($hasLine -eq $gitOn) -or ((Get-ActText $build) -cne ($wantActs -join ', '))) { $bad += "build git=$gitOn pathBad=$pathBad -> $($build.Status) [$(Get-ActText $build)] lines $(@($build.Lines) -join ' / ')" }
+      }
+      $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+      $made.Git = $gitOn
+      $made.Jdk = $true
+      $made.Ant = $true
+      $build = Get-TestStep $made 'build' $stepsFn
+      if (($build.Status -ne 'done') -or (@($build.Actions).Count -ne 0)) { $bad += "build done git=$gitOn -> $($build.Status) [$(Get-ActText $build)]" }
+    }
+    $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+    $update = Get-TestStep $made 'update' $stepsFn
+    if (($update.Status -ne 'blocked') -or (-not (@($update.Lines) -contains 'build_git')) -or (@($update.Actions | Where-Object { "$($_.Label):$($_.Kind):$($_.Question):$(Split-Path -Leaf "$($_.File)"):$($_.Args)" -ceq $gitAct }).Count -ne 1)) { $bad += "update no git -> $($update.Status) [$(Get-ActText $update)]" }
+    $update = Get-UpdTestStep (New-TestUpd @{ Latest = $true })
+    if ($stepsText) { $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }; $made.Git = $true; $made.Upd = New-TestUpd @{ Latest = $true }; $update = Get-TestStep $made 'update' $stepsFn }
+    if (@($update.Actions | Where-Object { $_.Label -eq 'a_git' }).Count -ne 0) { $bad += "update with git -> a_git [$(Get-ActText $update)]" }
+    if ($stepsText) { Remove-Item -LiteralPath function:Get-L2StepsSpoiled }
+    return @($bad)
+  }
+  $gitBad = Test-GitSteps ''
+  Check "step 1: no Git - ready (blocked only by the path), line build_git, a_build then a_git (confirm q_git, 28_git.bat); with Git - no a_git; done - no button; step 8: no Git - blocked, build_git, a_git; with Git - no a_git (2 x 2 + 2 + 2 states)$(if ($gitBad) { ': ' + ($gitBad -join '; ') })" ($gitBad.Count -eq 0)
+  $stepsSource = ([IO.File]::ReadAllText($Steps)) -replace '\r?\n', "`r`n"
+  $blockedGit = $stepsSource.Replace("    if (-not `$st.Git) { `$lines += (T 'build_git') }", "    if (-not `$st.Git) { `$status = 'blocked'; `$lines += (T 'build_git') }")
+  Check 'spoil caught: step 1 blocked again without Git' (($blockedGit -ne $stepsSource) -and (@(Test-GitSteps $blockedGit).Count -gt 0))
+  $noButton = $stepsSource.Replace("; if (-not `$st.Git) { `$acts += (New-L2Action (T 'a_git') (Join-Path `$Setup '28_git.bat') '' 'confirm' (T 'q_git')) }", '')
+  Check 'spoil caught: step 1 without the button a_git' (($noButton -ne $stepsSource) -and (@(Test-GitSteps $noButton).Count -gt 0))
+  $runButton = $stepsSource.Replace("`$acts += (New-L2Action (T 'a_git') (Join-Path `$Setup '28_git.bat') '' 'confirm' (T 'q_git')) }`r`n  else {", "`$acts += (New-L2Action (T 'a_git') (Join-Path `$Setup '28_git.bat') '' 'run') }`r`n  else {")
+  Check 'spoil caught: step 8 runs step 28 without the question' (($runButton -ne $stepsSource) -and (@(Test-GitSteps $runButton).Count -gt 0))
   $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true })
   $labels = @($step8.Actions | ForEach-Object { $_.Label })
   Check "step 8, on dev: the dev button is a_upd_update (run), main and stage a_upd_switch ($($labels -join '; '))" (($labels -contains 'a_upd_update|br_dev (dev)') -and ($labels -contains 'a_upd_switch|br_main (main)') -and ($labels -contains 'a_upd_switch|br_stage (stage)') -and (@($step8.Actions | Where-Object { $_.Label -eq 'a_upd_update|br_dev (dev)' })[0].Kind -eq 'run'))
@@ -2075,7 +2175,7 @@ public static class L2WizardFakePython {
   Check "the texts of step 9: the $($voiceKeys.Count) keys asked for by 00_wizard_voice.ps1 ($($voiceAsked.Count)), {0} where the address / the count go, the questions name 640 MB, setup\25_voice_undo.bat (there) and voice\voice.ini - ru and en" (($voiceAsked.Count -eq $voiceKeys.Count) -and ($voiceArgs.Count -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '25_voice_undo.bat')) -and (Test-Path -LiteralPath (Join-Path $Setup '25_voice.bat')))
 
   "== names of variables: no two spellings of one name across the files dot-sourced together (section 9)"
-  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1'))) {
+  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1', '28_git_find.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '28_git_find.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
     Check "$($group -join ' + '): no script-scope name with another case anywhere, no two spellings inside one function$(if ($clashes) { ': ' + ($clashes -join '; ') })" ($clashes.Count -eq 0)
   }
@@ -2106,7 +2206,48 @@ public static class L2WizardFakePython {
   $helpArgs = @(@('ru', 'en') | Where-Object { ("$($texts.$_.bots_l2db)" -match '\{0\}') -and ("$($texts.$_.bots_l2db)" -match '343') -and ("$($texts.$_.bots_py_yes)" -match '\{0\}') -and ("$($texts.$_.bots_py_old)" -match '\{0\}') -and ("$($texts.$_.bots_py_old)" -match '3\.10') -and (-not ("$($texts.$_.bots_py_no)$($texts.$_.q_l2db_python)$($texts.$_.a_l2db)" -match '[{}]')) })
   $helpQuestion = @(@('ru', 'en') | Where-Object { $q = "$($texts.$_.q_l2db_python)"; $q.Contains('3.15.3') -and $q.Contains('python.org') -and $q.Contains('PATH') -and $q.Contains('setup\27_python_undo.bat') })
   Check "the l2db.ru help: the keys asked for, {0} where a number goes, the question in ru and en names 3.15.3 / python.org / PATH / the undo$(if ($helpMissing) { ': not asked ' + ($helpMissing -join ', ') })" (($helpMissing.Count -eq 0) -and ($helpArgs.Count -eq 2) -and ($helpQuestion.Count -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '27_python_undo.bat')))
+  # 12.12 (owner's quiz, ADR-0056): the keys of step 28 are asked for; the question names Git for Windows 2.56.1, about 75 MB, GitHub, no
+  # administrator rights and the undo setup\28_git_undo.bat (the file is there); build_git and h_nogit name step 28 and its log; a_git fits
+  # bigbutton3 of the strip (15 letters at most) - in both languages.
+  $gitKeys = @('a_git', 'q_git', 'build_git', 'h_nogit')
+  $gitMissing = @($gitKeys | Where-Object { -not $asked.Contains($_) })
+  function Test-GitTexts {
+    param($set)
+    return @(@('ru', 'en') | Where-Object {
+      $q = "$($set.$_.q_git)"; $hint = "$($set.$_.h_nogit)"; $line = "$($set.$_.build_git)"; $label = "$($set.$_.a_git)"
+      $q.Contains('2.56.1') -and $q.Contains('75') -and $q.Contains('GitHub') -and $q.Contains('setup\28_git_undo.bat') -and $hint.Contains('setup\28_git.bat') -and $hint.Contains('setup\logs\28_git.log') -and $line.Contains('28') -and $label -and ($label.Length -le 15) -and (-not ("$q$hint$line$label" -match '[{}]|git-scm'))
+    }).Count
+  }
+  Check "step 28 in the texts: the keys asked for, q_git names 2.56.1 / 75 MB / GitHub / the undo, h_nogit names setup\28_git.bat and its log, a_git <= 15 letters - ru and en$(if ($gitMissing) { ': not asked ' + ($gitMissing -join ', ') })" (($gitMissing.Count -eq 0) -and ((Test-GitTexts $texts) -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '28_git_undo.bat')) -and (Test-Path -LiteralPath (Join-Path $Setup '28_git.bat')))
   $rawTexts = [IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8)
+  Check 'spoil caught: q_git of en without the undo' (((Test-GitTexts (ConvertFrom-Json $rawTexts.Replace('setup\\28_git_undo.bat', 'the undo'))) -lt 2) -and $rawTexts.Contains('setup\\28_git_undo.bat'))
+  # 12.12 (owner's quiz, ADR-0057): the keys of step 29 are asked for; a_mariadb is "Install MariaDB" / "Ustanovit MariaDB"; q_mariadb
+  # names 12.3.4, about 91 MB, mariadb.org, SHA-256, the port 3306, the undo setup\29_mariadb_undo.bat (the file is there) and that the
+  # data folder stays; db_none, db_only_old and db_old name the button instead of the site - in both languages.
+  $mariaMissing = @('a_mariadb', 'q_mariadb', 'db_none', 'db_only_old', 'db_old' | Where-Object { -not $asked.Contains($_) })
+  $ruInstall = -join @([char]0x0423, [char]0x0441, [char]0x0442, [char]0x0430, [char]0x043D, [char]0x043E, [char]0x0432, [char]0x0438, [char]0x0442, [char]0x044C)
+  function Test-MariaTexts {
+    param($set)
+    $goodLangs = 0
+    foreach ($langCode in 'ru', 'en') {
+      $part = $set.$langCode
+      $question = "$($part.q_mariadb)"
+      $label = "$($part.a_mariadb)"
+      $wantLabel = if ($langCode -eq 'ru') { "$ruInstall MariaDB" } else { 'Install MariaDB' }
+      $questionOk = $question.Contains('12.3.4') -and $question.Contains('91') -and $question.Contains('mariadb.org') -and $question.Contains('SHA-256') -and $question.Contains('3306') -and $question.Contains('setup\29_mariadb_undo.bat') -and (-not ($question -match '[{}]'))
+      $linesOk = $true
+      foreach ($lineKey in 'db_none', 'db_only_old', 'db_old') {
+        $lineText = "$($part.$lineKey)"
+        if ((-not $lineText.Contains($wantLabel)) -or $lineText.Contains('mariadb.org') -or $lineText.Contains('Install as service')) { $linesOk = $false }
+      }
+      if (($label -ceq $wantLabel) -and $questionOk -and $linesOk) { $goodLangs++ }
+    }
+    return $goodLangs
+  }
+  Check "step 29 in the texts: a_mariadb, q_mariadb and the db lines asked for; the label, the question (12.3.4 / 91 MB / mariadb.org / SHA-256 / 3306 / the undo) and the button named instead of the site - ru and en$(if ($mariaMissing) { ': not asked ' + ($mariaMissing -join ', ') })" (($mariaMissing.Count -eq 0) -and ((Test-MariaTexts $texts) -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '29_mariadb_undo.bat')) -and (Test-Path -LiteralPath (Join-Path $Setup '29_mariadb.bat')))
+  Check 'spoil caught: q_mariadb of en without the undo' (((Test-MariaTexts (ConvertFrom-Json $rawTexts.Replace('Undo - setup\\29_mariadb_undo.bat', 'Undo - the undo'))) -lt 2) -and $rawTexts.Contains('Undo - setup\\29_mariadb_undo.bat'))
+  $enNoneNow = "The button 'Install MariaDB' installs MariaDB 12.3 as a Windows service (step 29)"
+  Check 'spoil caught: db_none of en with the site again' ($rawTexts.Contains($enNoneNow) -and ((Test-MariaTexts (ConvertFrom-Json $rawTexts.Replace($enNoneNow, 'Download MariaDB 12 (mariadb.org -> Download -> MSI, x64)'))) -lt 2))
   $enStaleEnd = 'open the wizard again: setup\\{0}.'
   Check 'spoil: the end of the English wizard_stale is there' $rawTexts.Contains($enStaleEnd)
   Check 'spoil caught: the English wizard_stale without setup\{0}' (-not (Test-StaleText (ConvertFrom-Json $rawTexts.Replace($enStaleEnd, 'open the wizard again.'))))
@@ -2151,7 +2292,7 @@ public static class L2WizardFakePython {
   foreach ($old in '20_wizard.bat', '20_wizard.ps1', '20_wizard_text.json') { Check "setup\$old is gone" (-not (Test-Path -LiteralPath (Join-Path $Setup $old))) }
   $callers = @(Get-ChildItem -LiteralPath $Setup -File | Where-Object { $_.Extension -in '.bat', '.ps1', '.json' } | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '20_wizard(\.bat|\.ps1|_text)' } | ForEach-Object { $_.Name })
   Check "no file of setup\ calls the old 20_wizard$(if ($callers) { ': ' + ($callers -join ', ') })" ($callers.Count -eq 0)
-  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '27_python_find.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
+  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '27_python_find.ps1', '28_git_find.ps1', '28_git.ps1', '28_git.bat', '28_git_undo.bat', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $Setup $name))
     Check "$name is ASCII only" (-not ($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1))
   }
@@ -2188,7 +2329,7 @@ public static class L2WizardFakePython {
   # Spoiled copy: the strip of buttons keeps its old fixed height - the smoke test must name the cut buttons and exit 1.
   $smokeSetup = Join-Path $Work 'smoke\setup'
   New-Item -ItemType Directory -Force -Path $smokeSetup | Out-Null
-  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
+  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1', '28_git_find.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
   $rowsLine = '$panel.Height = [math]::Max(42, $wanted.Height)'
   $wizardBody = [IO.File]::ReadAllText($Wizard)
   Check 'spoil: the height line of Set-L2ButtonRows is there' $wizardBody.Contains($rowsLine)
@@ -2225,6 +2366,24 @@ public static class L2WizardFakePython {
       @{ Got = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'bots' })[0].Acts | ForEach-Object { $_.Label }); Want = @((T 'a_bots'), (T 'a_l2db')) }
     }
     Check "the worst set of step 4 ($code): '$($botsLabels.Got -join "' | '")'" ((($botsLabels.Got -join '|') -ceq ($botsLabels.Want -join '|')) -and ($botsLabels.Got.Count -eq 2) -and (-not ($botsLabels.Got -match '^a_')))
+    # 12.12 (ADR-0056): the worst set of step 1 - the build and Install Git (no Git, the path fine).
+    $buildLabels = & {
+      New-Item -Path function:local:T -Value $realT | Out-Null
+      $AllText = $texts
+      $script:Lang = $code
+      $buildSet = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'build' })[0].Acts)
+      @{ Got = @($buildSet | ForEach-Object { $_.Label }); Want = @((T 'a_build'), (T 'a_git')); Kinds = @($buildSet | ForEach-Object { $_.Kind }) -join ',' }
+    }
+    Check "the worst set of step 1 ($code): '$($buildLabels.Got -join "' | '")' (run, confirm)" ((($buildLabels.Got -join '|') -ceq ($buildLabels.Want -join '|')) -and ($buildLabels.Got.Count -eq 2) -and ($buildLabels.Kinds -eq 'run,confirm') -and (-not ($buildLabels.Got -match '^a_')))
+    # 12.12 (ADR-0057): the worst set of step 2 - Install MariaDB and the list of servers (no usable server).
+    $dbLabels = & {
+      New-Item -Path function:local:T -Value $realT | Out-Null
+      $AllText = $texts
+      $script:Lang = $code
+      $dbWorst = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'db' }) | ForEach-Object { $_.Acts })
+      @{ Got = @($dbWorst | ForEach-Object { $_.Label }); Want = @((T 'a_mariadb'), (T 'a_find_db')); Kinds = @($dbWorst | ForEach-Object { $_.Kind }) -join ',' }
+    }
+    Check "the worst set of step 2 ($code): '$($dbLabels.Got -join "' | '")' (confirm, run)" ((($dbLabels.Got -join '|') -ceq ($dbLabels.Want -join '|')) -and ($dbLabels.Got.Count -eq 2) -and ($dbLabels.Kinds -eq 'confirm,run') -and (-not ($dbLabels.Got -match '^a_')))
     # 10.12 (owner's quiz): the worst set of step 9 - the longest of install / resume / start (one at a time), the page, the guide, the undo.
     $voiceLabels = & {
       New-Item -Path function:local:T -Value $realT | Out-Null
@@ -2236,6 +2395,18 @@ public static class L2WizardFakePython {
     }
     Check "the worst set of step 9 ($code): '$($voiceLabels.Got -join "' | '")'" ((($voiceLabels.Got -join '|') -ceq ($voiceLabels.Want -join '|')) -and ($voiceLabels.Got.Count -eq 4) -and ($voiceLabels.Open -eq 2) -and (-not ($voiceLabels.Got -match '^a_')))
   }
+  $worstText = (Get-FunctionAst $Wizard 'Get-L2WorstButtons').Body.Extent.Text
+  $dbSetPart = "@{ Name = 'db'; Acts = `$dbSet }, "
+  Check 'spoil: the set of step 2 is in Get-L2WorstButtons' $worstText.Contains($dbSetPart)
+  Set-Item function:Get-L2WorstButtons (New-SpoiledBlock $worstText $dbSetPart '')
+  $spoiledDb = & {
+    New-Item -Path function:local:T -Value $realT | Out-Null
+    $AllText = $texts
+    $script:Lang = 'en'
+    @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'db' }) | ForEach-Object { $_.Acts } | ForEach-Object { $_.Label })
+  }
+  Check 'spoil caught: Get-L2WorstButtons without the set of step 2 - no Install MariaDB in the worst sets' (@($spoiledDb).Count -eq 0)
+  Set-Item function:Get-L2WorstButtons (Get-Body $Wizard 'Get-L2WorstButtons')
   # 03.12 (owner's quiz): the warning of a less stable branch with the real texts - its own paragraph right after the first line of every
   # kind of the question (main -> dev), the label of the target in it; the worst window of the smoke test is the switch to dev with it.
   $noteBody = (Get-FunctionAst $WorldUi 'Add-L2UnstableNote').Body.Extent.Text

@@ -107,7 +107,7 @@ function Get-L2UrlPort {
 function Invoke-L2Git {
   param($Dir, [string[]]$GitArgs, [int]$TimeoutMs = 0, [hashtable]$ExtraEnv = $null)
   $exe = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $exe) { throw "Git is not installed - get Git for Windows from git-scm.com/download/win and run again." }
+  if (-not $exe) { throw "Git is not installed - install it by step 28 (the button Install Git of the wizard, or setup\28_git.bat) and run again." }
   $parts = @('-c', 'core.quotepath=off', '-c', 'credential.helper=', '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=60')
   if ($Dir) { $parts += @('-C', "$Dir") }
   $parts += $GitArgs
@@ -269,8 +269,8 @@ function Get-L2State {
   $st.Jdk = [bool](Get-ChildItem -LiteralPath $tools -Directory -Filter 'jdk-27*' -ErrorAction SilentlyContinue | Select-Object -First 1)
   $st.Ant = [bool](Get-ChildItem -LiteralPath $tools -Directory -Filter 'apache-ant-*' -ErrorAction SilentlyContinue | Select-Object -First 1)
   $st.Zip = Test-Path -LiteralPath (Join-Path $Root 'L2J_Mobius\build\L2J_Mobius_CT_0_Interlude.zip')
-  # What stops step 1 (setup\01_setup checks the same): no git, a path with spaces / non-English letters, Program Files.
-  $st.Git = [bool](Get-Command git -ErrorAction SilentlyContinue)
+  # Git (12.12: Use-L2GitInPath of 28_git_find.ps1 - a Git found outside PATH puts its cmd folder in front of PATH of this window) and what stops step 1.
+  $st.Git = [bool](Use-L2GitInPath)
   $st.PathBad = [bool](($Root -match '\s') -or ($Root -match '[^\x00-\x7F]') -or ($Root -match '(?i)\\Program Files'))
   $st.Server = Test-Path -LiteralPath (Join-Path $Root 'server\game\config')
   $st.Db = @(Get-L2MariaDb)
@@ -415,13 +415,13 @@ function Get-L2Steps {
     if (-not $st.Zip) { $miss += 'L2J Mobius (build)' }
     $lines += (T 'build_miss' ($miss -join ', '))
     if ($st.PathBad) { $status = 'blocked'; $lines += (T 'build_path' $Root) }
-    if (-not $st.Git) { $status = 'blocked'; $lines += (T 'build_git') }
-    if ($status -eq 'ready') { $lines += (T 'build_need'); $acts += (New-L2Action (T 'a_build') (Join-Path $Setup '01_setup.bat') '' 'run') }
+    if (-not $st.Git) { $lines += (T 'build_git') }
+    if ($status -eq 'ready') { $lines += (T 'build_need'); $acts += (New-L2Action (T 'a_build') (Join-Path $Setup '01_setup.bat') '' 'run') }; if (-not $st.Git) { $acts += (New-L2Action (T 'a_git') (Join-Path $Setup '28_git.bat') '' 'confirm' (T 'q_git')) }
   }
-  $steps += (New-L2Step 'build' $status $lines $acts '01_setup.log')
+  $steps += (New-L2Step 'build' $status $lines $acts (Get-L2NewerLog '01_setup.log' '28_git.log'))
 
   # 2. Database
-  $lines = @(); $acts = @(); $logName = '02_database.log'
+  $lines = @(); $acts = @(); $logName = Get-L2NewerLog '02_database.log' '29_mariadb.log'
   foreach ($db in $st.Db) {
     $service = if ($db.Service) { "$($db.Service) ($($db.State))" } else { T 'db_noservice' }
     $answer = if ($db.Answers) { T 'db_answers' } else { T 'db_silent' }
@@ -433,7 +433,7 @@ function Get-L2Steps {
   if ($answering.Count -gt 1) { $lines += (T 'db_several' ($answering -join ', ')) }
   $rec = $st.DbRec
   if (-not $rec) {
-    $status = 'blocked'
+    $status = 'blocked'; $acts += (New-L2Action (T 'a_mariadb') (Join-Path $Setup '29_mariadb.bat') '' 'confirm' (T 'q_mariadb'))
     # 04.12 (owner's quiz): servers were found, but every one is too old (no utf8mb4) - say that, not "none found".
     # 05.12 (owner's quiz): only when all of them are too old (a usable one without a client next to an old one - db_none, as before).
     if ((@($st.Db).Count -gt 0) -and (@($st.Db | Where-Object { -not $_.TooOld }).Count -eq 0)) { $lines += (T 'db_only_old') } else { $lines += (T 'db_none') }
@@ -558,7 +558,7 @@ function Get-L2Steps {
   # 8. Update from the main repository (setup\23_update)
   $lines = @(); $acts = @()
   $upd = $st.Upd
-  if (-not $st.Git) { $status = 'blocked'; $lines += (T 'build_git') }
+  if (-not $st.Git) { $status = 'blocked'; $lines += (T 'build_git'); $acts += (New-L2Action (T 'a_git') (Join-Path $Setup '28_git.bat') '' 'confirm' (T 'q_git')) }
   else {
     $nowLabel = T 'upd_from_zip'
     if ($upd.Zip) { $lines += (T 'upd_now_zip') }

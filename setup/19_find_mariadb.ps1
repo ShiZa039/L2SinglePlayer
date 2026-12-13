@@ -169,7 +169,7 @@ function Get-L2TooOldText {
   if ($UsableDb -and $RunBat) { return "$tooOldHead Run $RunBat -MariaDbDir `"$($UsableDb.Dir)`": the client of $($UsableDb.Product) $($UsableDb.Version) will be used." }
   if ($UsableDb -and ($UsableNo -gt 0)) { return "$tooOldHead Run this step again and type ${UsableNo}: $($UsableDb.Product) $($UsableDb.Version) ($($UsableDb.Dir)) will be used." }
   if ($UsableDb) { return "$tooOldHead Run this step again and press Enter: $($UsableDb.Product) $($UsableDb.Version) ($($UsableDb.Dir)) will be used." }
-  return "$tooOldHead Install MariaDB 12 (mariadb.org -> Download -> MSI package, x64), keep 'Install as service' and remember the root password; with port 3306 taken it goes to 3307 and the steps find it. Then run this step again."
+  return "$tooOldHead Install MariaDB 12 with step 29 (the button 'Install MariaDB' of the wizard, or setup\29_mariadb.bat): it goes next to the old server, on a free port, and the steps find it. Then run this step again."
 }
 
 # 05.12 (owner's quiz): another server of a step's list to use instead of the picked one, whose client turned out to have no utf8mb4: with
@@ -327,7 +327,7 @@ function Get-L2MariaDb {
   }
   foreach ($item in $list) {
     $item.Note = if (-not $item.Client) { 'no mysql.exe / mariadb.exe in bin - cannot be used' }
-      elseif ($item.TooOld) { "too old: version $($item.Version) has no utf8mb4 (needs MySQL 5.5.3+ / MariaDB 5.5+) - cannot be used; install MariaDB 12" }
+      elseif ($item.TooOld) { "too old: version $($item.Version) has no utf8mb4 (needs MySQL 5.5.3+ / MariaDB 5.5+) - cannot be used; install MariaDB 12 with step 29 (setup\29_mariadb.bat), it goes next to it" }
       elseif (-not $item.Service) { 'no Windows service - start the server by hand, or reinstall with "Install as service"' }
       elseif (-not $item.Answers) { "the service is $($item.State), port $($item.Port) does not answer - start the service" }
       elseif ($item.Tested) { 'the version the project was tested with' }
@@ -346,10 +346,11 @@ if ($MyInvocation.InvocationName -ne '.') {
   function Log($m) { Write-Host $m; Add-Content -Path $LogFile -Value $m -Encoding UTF8 }
   Set-Content -Path $LogFile -Value "19_find_mariadb $(Get-Date)" -Encoding UTF8
   try {
-    $servers = Get-L2MariaDb
+    # A list always (12.12, the review): one server alone is not a list, and the counts below would be empty.
+    $servers = @(Get-L2MariaDb)
     Log "`n== MariaDB / MySQL on this PC: $($servers.Count) =="
     if ($servers.Count -eq 0) {
-      Log "  none found. Install MariaDB 12 (mariadb.org -> Download -> MSI package, x64): keep 'Install as service', remember the root password."
+      Log "  none found. Install MariaDB 12 with step 29: the button 'Install MariaDB' of the wizard, or setup\29_mariadb.bat."
     }
     $n = 0
     foreach ($server in $servers) {
@@ -361,7 +362,7 @@ if ($MyInvocation.InvocationName -ne '.') {
       Log "      note    : $($server.Note)"
     }
     if (($servers.Count -gt 0) -and (-not ($servers | Where-Object { $_.Recommended }))) {
-      Log "`n  None of them can be used. Install MariaDB 12 (mariadb.org -> Download -> MSI package, x64): keep 'Install as service', remember the root password; with port 3306 taken it goes to 3307."
+      Log "`n  None of them can be used. Install MariaDB 12 with step 29 (the button 'Install MariaDB' of the wizard, or setup\29_mariadb.bat): it goes next to them, on a free port."
     }
     $ports = @($servers | Where-Object { $_.Answers } | Select-Object -ExpandProperty Port)
     if ($ports.Count -gt 1) { Log "`n  More than one server answers ($($ports -join ', ')): the game server must use the port of the one that holds its database." }
