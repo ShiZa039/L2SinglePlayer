@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.l2jmobius.gameserver.network.serverpackets.ValidateLocation;
 import org.l2jmobius.gameserver.entity.Location;
 import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Npc;
@@ -261,6 +262,7 @@ final class AiMove
 		_hasGoal = false;
 		_failures = 0;
 		_tabu.clear();
+		_thresholdTries = 0;
 		_status = "";
 		dropRoad();
 		_skipNodes.clear();
@@ -1834,6 +1836,46 @@ final class AiMove
 	{
 	}
 	
+	/** ADR-0056: tries to reach the cell at a threshold before the place is called a dead end. */
+	private static final int THRESHOLD_TRIES = 10;
+	/** ADR-0056: the bot stands "on" the threshold's inner cell within this. */
+	private static final int THRESHOLD_AT = 24;
+	private int _thresholdTries;
+
+	/**
+	 * ADR-0056 (owner 12.12: "there is an arch - they walked in, why can they not walk out?"): no way from a small closed place whose
+	 * threshold the geodata lets through from outside only ({@link AiPath#threshold}) - the bot walks to the cell at the threshold
+	 * and is set one cell over it, as the core sets a player by his client's position (ValidatePosition); then it walks on.
+	 * @return {@code true} if the bot is on its way over a threshold this tick
+	 */
+	private boolean crossThreshold(Player player)
+	{
+		if (_thresholdTries >= THRESHOLD_TRIES)
+		{
+			return false;
+		}
+		final AiPath.Threshold t = AiPath.threshold(player.getX(), player.getY(), player.getZ(), _gx, _gy);
+		if (t == null)
+		{
+			return false;
+		}
+		_thresholdTries++;
+		if (Math.hypot(t.inX() - player.getX(), t.inY() - player.getY()) > THRESHOLD_AT)
+		{
+			player.getAI().setIntentionMoveTo(new Location(t.inX(), t.inY(), t.inZ()));
+			return true;
+		}
+		if (dbg())
+		{
+			dbg("MOVE", _why + ": THRESHOLD - the geodata lets in and not out here (a closed place of " + t.cells() + " cells): steps from " + AiBot.pos(player) + " over it to " + t.outX() + "," + t.outY() + "," + t.outZ());
+		}
+		player.setSyncedXYZ(t.outX(), t.outY(), t.outZ());
+		player.broadcastPacket(new ValidateLocation(player));
+		_thresholdTries = 0;
+		_failures = 0;
+		return true;
+	}
+
 	/** Chooses and starts one hop. @return {@code false} if no hop could be found this tick (counts as a failure) */
 	private boolean step(Player player, double dist)
 	{
@@ -1847,6 +1889,10 @@ final class AiMove
 			_bot.setLastMove(_why + " -> " + hop.x() + "," + hop.y() + "," + hop.z());
 			addTabu(hop.x(), hop.y()); // Visited: later detours do not lead back here.
 			player.getAI().setIntentionMoveTo(new Location(hop.x(), hop.y(), hop.z()));
+			return true;
+		}
+		if (crossThreshold(player))
+		{
 			return true;
 		}
 		_failures++;

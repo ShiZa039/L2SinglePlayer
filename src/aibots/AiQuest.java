@@ -149,6 +149,22 @@ final class AiQuest
 	private boolean _openHandIn; // Core 06.11: on the way to hand in an open hunt step.
 	private int _openTalks;
 	private final Set<Integer> _asked = new HashSet<>(); // NPCs talked to in this cond.
+	// ADR-0056 (run 12.12): the quest's items as the measure of progress, the kills by monster kind, the probe of the script's monsters.
+	private final AiQuestWork.Probe _probe = new AiQuestWork.Probe();
+	private final Map<Integer, Integer> _killsById = new ConcurrentHashMap<>();
+	private final Map<Integer, Integer> _itemCounts = new HashMap<>();
+	private final Map<Integer, Long> _crowdLogged = new HashMap<>();
+	private List<Integer> _sigItems = List.of();
+	private int _sigQuest;
+	private long _itemSig;
+	private boolean _itemSigSet;
+	private int _lastAsked;
+	private long _handInHave;
+	private int _reasks;
+	private volatile int _lastKillMob;
+	private volatile long _lastKillAt;
+	/** ADR-0056: an NPC gave / took a quest item with the cond unchanged - the other NPCs are asked again, at most this many times a cond. */
+	private static final int REASKS_PER_COND = 6;
 	private final Map<Integer, Long> _banned = new ConcurrentHashMap<>();
 	private long _nextChoose;
 	private Boolean _profByQuest; // Decision for the current tier: earn (true) or buy (false); null = not decided.
@@ -566,17 +582,21 @@ final class AiQuest
 			if (_cond > 0)
 			{
 				_bot.event("quest", "квест «" + plan.name() + "»: шаг " + cond);
+				passed(plan.id(), _cond, now);
 			}
 			_cond = cond;
 			_condSince = now;
 			_asked.clear();
+			_probe.reset();
+			_reasks = 0;
 		}
-		if (stalledAt(plan.id(), cond))
+		progress(player, plan, now);
+		if (stalledAt(plan.id(), cond) && !AiQuestWork.passedLately(plan.id(), cond, now))
 		{
 			drop("на этом шаге застряли уже многие - займусь другим", "cond " + cond + " is where " + STALL_BOTS + "+ bots got stuck (the quest is closed for every bot)");
 			return false;
 		}
-		if (((now - _condSince) > STEP_TIMEOUT_MS) || ((now - _activeSince) > QUEST_TIMEOUT_MS))
+		if (AiQuestWork.timedOut(now - _condSince, now - _activeSince, STEP_TIMEOUT_MS, QUEST_TIMEOUT_MS))
 		{
 			rescueOrDrop(AiRescue.Kind.CONFUSED, "слишком долго не выходит шаг " + cond, "timeout at cond " + cond);
 			return false;
@@ -585,6 +605,10 @@ final class AiQuest
 		if (step == null)
 		{
 			step = new AiQuestPlan.Step(cond, "ask", 0, null, List.of(), Set.of(), new int[0][], "", 0);
+		}
+		if (_probe.mob() != 0)
+		{
+			return probeHunt(player, plan);
 		}
 		switch (step.kind())
 		{
@@ -627,6 +651,231 @@ final class AiQuest
 				return ask(player, plan);
 			}
 		}
+	}
+
+	// ---------------------------------------------------------------- ADR-0056: progress, passes, the probe of the script's monsters
+
+	/** A monster this bot killed (AiBot.onKill): the kills by kind and the kill that explains the next quest item. */
+	void onKill(int npcId)
+	{
+		if (_active != null)
+		{
+			_killsById.merge(npcId, 1, Integer::sum);
+			_lastKillMob = npcId;
+			_lastKillAt = System.currentTimeMillis();
+		}
+	}
+
+	/** A bot went on from the cond: the step works - it is not counted as a plan problem, a ban of the quest for everybody ends. */
+	private void passed(int questId, int cond, long now)
+	{
+		AiQuestWork.notePassed(questId, cond, now);
+		final Set<Integer> conds = STALLED_CONDS.get(questId);
+		if ((conds != null) && conds.remove(cond) && conds.isEmpty() && (STALLED_UNTIL.remove(questId) != null))
+		{
+			STALLED.remove(questId);
+			STALLED_CONDS.remove(questId);
+			if (dbg())
+			{
+				dbg("QUEST #" + questId + ": cond " + cond + " PASSED - the quest is open for every bot again");
+			}
+		}
+	}
+
+	/** The quest's items: the script's own and those the plan's hunt steps collect. */
+	private List<Integer> sigItems(AiQuestPlan.Plan plan)
+	{
+		if (_sigQuest != plan.id())
+		{
+			final Set<Integer> ids = new LinkedHashSet<>(AiKb.questItems(plan.id()));
+			for (AiQuestPlan.Step s : plan.steps())
+			{
+				for (AiQuestPlan.Need n : s.items())
+				{
+					ids.add(n.id());
+				}
+			}
+			_sigItems = List.copyOf(ids);
+			_sigQuest = plan.id();
+			_itemSigSet = false;
+			_itemCounts.clear();
+		}
+		return _sigItems;
+	}
+
+	private long itemSig(Player player, AiQuestPlan.Plan plan)
+	{
+		return AiQuestWork.signature(sigItems(plan), id -> (int) Math.min(Integer.MAX_VALUE, player.getInventory().getInventoryItemCount(id, -1)));
+	}
+
+	/**
+	 * Run 12.12 (the step timeout closed hunts that were going on: 40 pelts in a crowd of 79 bots): a quest item that came is
+	 * progress - the step timer starts again; the kill before it is remembered as the item's source ({@link AiQuestWork#learn}); an
+	 * item an NPC gave or took with the cond unchanged sends the bot to the quest's other NPCs again.
+	 */
+	private void progress(Player player, AiQuestPlan.Plan plan, long now)
+	{
+		final long sig = itemSig(player, plan);
+		if (_itemSigSet && (sig == _itemSig))
+		{
+			return;
+		}
+		final boolean afterKill = (now - _lastKillAt) <= AiQuestWork.DROP_AFTER_KILL_MS;
+		boolean gained = false;
+		for (int id : _sigItems)
+		{
+			final int count = (int) Math.min(Integer.MAX_VALUE, player.getInventory().getInventoryItemCount(id, -1));
+			final Integer was = _itemCounts.put(id, count);
+			if (_itemSigSet && (was != null) && (count > was))
+			{
+				gained = true;
+				if (afterKill && (_lastKillMob != 0))
+				{
+					AiQuestWork.learn(id, _lastKillMob);
+				}
+			}
+		}
+		if (_itemSigSet)
+		{
+			_condSince = now;
+			if (!afterKill && (_probe.mob() == 0) && !_asked.isEmpty() && (_reasks < REASKS_PER_COND))
+			{
+				_reasks++;
+				_asked.clear();
+				if (_lastAsked != 0)
+				{
+					_asked.add(_lastAsked); // Not the one who has just changed it.
+				}
+				if (dbg())
+				{
+					dbg("QUEST #" + plan.id() + " " + plan.name() + ": quest items changed at cond " + _cond + " by a talk (" + (gained ? "given" : "taken") + ") - the other NPCs are asked again (" + _reasks + "/" + REASKS_PER_COND + ")");
+				}
+			}
+		}
+		_itemSig = sig;
+		_itemSigSet = true;
+	}
+
+	/** The quest's monsters the bot can go and hunt, the nearest spawn first. */
+	private static List<Integer> probeMobs(Player player, AiQuestPlan.Plan plan)
+	{
+		final List<Integer> mobs = new ArrayList<>();
+		for (int id : AiKb.questKills(plan.id()))
+		{
+			if ((AiKb.spawnTotal(id) > 0) && !mobs.contains(id))
+			{
+				mobs.add(id);
+			}
+		}
+		mobs.sort((a, b) -> Double.compare(nearestSpawn(player, a), nearestSpawn(player, b)));
+		return mobs;
+	}
+
+	private static double nearestSpawn(Player player, int npcId)
+	{
+		double best = Double.MAX_VALUE;
+		for (int[] sp : AiKb.spawnsOf(npcId))
+		{
+			best = Math.min(best, Math.hypot(sp[0] - player.getX(), sp[1] - player.getY()));
+		}
+		return best;
+	}
+
+	/** Spots {x, y, z, count} of the monsters by their spawns, the nearest to {@code anchor} first, every kind covered. */
+	private static int[][] spotsOf(Set<Integer> mobs, int[] anchor)
+	{
+		final List<int[][]> byMob = new ArrayList<>();
+		for (int id : mobs)
+		{
+			final int[][] sp = AiKb.spawnsOf(id);
+			if (sp.length > 0)
+			{
+				byMob.add(sp);
+			}
+		}
+		return AiQuestWork.spots(byMob, anchor);
+	}
+
+	/**
+	 * Every NPC of the quest was asked at this cond and nothing changed (run 12.12: quests 170, 405, 412, 402, 159, 408 - the script
+	 * waits for a kill the journal step does not name): the next monster kind of the script is hunted.
+	 * @return {@code true} - a kind is being hunted now
+	 */
+	private boolean startProbe(Player player, AiQuestPlan.Plan plan)
+	{
+		final int mob = _probe.begin(probeMobs(player, plan), itemSig(player, plan), id -> _killsById.getOrDefault(id, 0), System.currentTimeMillis());
+		if (mob == 0)
+		{
+			return false;
+		}
+		_condSince = System.currentTimeMillis(); // Each kind gets its own time.
+		if (dbg())
+		{
+			final AiKb.Npc n = AiKb.getNpc(mob);
+			dbg("QUEST #" + plan.id() + " " + plan.name() + ": asked every quest NPC at cond " + _cond + ", nothing changed - PROBE: hunts the quest's monster " + (n == null ? "#" + mob : n.name() + " Lv" + n.level()) + " (" + AiKb.spawnTotal(mob) + " in the world) until a quest item comes or " + AiQuestWork.PROBE_KILLS + " kills give nothing");
+		}
+		return true;
+	}
+
+	/** The probe's hunt: the kind in work until it gave nothing / stopped giving ({@link AiQuestWork.Probe#tick}). */
+	private boolean probeHunt(Player player, AiQuestPlan.Plan plan)
+	{
+		final int mob = _probe.mob();
+		final AiHunt hunt = _bot.getHunt();
+		final boolean blocked = hunt.isQuestBlocked() || hunt.isQuestDeadly();
+		final AiQuestWork.ProbeStep next = _probe.tick(itemSig(player, plan), _killsById.getOrDefault(mob, 0), blocked, System.currentTimeMillis());
+		final AiKb.Npc n = AiKb.getNpc(mob);
+		final String name = n == null ? "#" + mob : n.name();
+		if (next == AiQuestWork.ProbeStep.HUNT)
+		{
+			final int[][] spots = spotsOf(Set.of(mob), new int[]
+			{
+				player.getX(),
+				player.getY()
+			});
+			if (spots.length == 0)
+			{
+				return false;
+			}
+			AiQuestWork.noteHunting(plan.id(), _bot.getName(), System.currentTimeMillis());
+			_activity = "по квесту «" + plan.name() + "» выясняешь, с кого добыть нужное: бьёшь " + name;
+			hunt.setQuestTarget(new AiData.Zone(-700_000 - mob, "квест «" + plan.name() + "» (мобы квеста: " + name + ")", spots[0][0], spots[0][1], spots[0][2], 2000, Math.max(1, player.getLevel() - 5), player.getLevel() + 5, player.getLevel(), 0, 0, "", spots), Set.of(mob), false);
+			return false;
+		}
+		hunt.setQuestTarget(null, null, false);
+		if (dbg())
+		{
+			dbg("QUEST #" + plan.id() + " " + plan.name() + ": PROBE of " + name + " ended (" + (blocked ? "not reachable / deadly" : next == AiQuestWork.ProbeStep.ASK ? "it gave quest items" : "it gave nothing") + ") - " + (next == AiQuestWork.ProbeStep.ASK ? "asks the quest's NPCs again" : "the next monster"));
+		}
+		if (next == AiQuestWork.ProbeStep.ASK)
+		{
+			_asked.clear();
+			_condSince = System.currentTimeMillis();
+			return false; // The step's talk / ask runs on the next tick.
+		}
+		if (!startProbe(player, plan))
+		{
+			rescueOrDrop(AiRescue.Kind.CONFUSED, "не понял, что делать дальше на шаге " + _cond, "asked every quest NPC and hunted every quest monster at cond " + _cond + ", nothing changed");
+		}
+		return false;
+	}
+
+	/** Monsters of the plan's first hunt / kill step that stand in the world (0 = none / spawned by the script). */
+	private static int huntMonsters(AiQuestPlan.Plan plan)
+	{
+		for (AiQuestPlan.Step s : plan.steps())
+		{
+			if ("hunt".equals(s.kind()) || "kill".equals(s.kind()))
+			{
+				int total = 0;
+				for (int id : s.mobs())
+				{
+					total += AiKb.spawnTotal(id);
+				}
+				return total;
+			}
+		}
+		return 0;
 	}
 
 	private static int[] npcXyz(AiQuestPlan.Plan plan, int npcId)
@@ -744,10 +993,28 @@ final class AiQuest
 		// Core 16.11 (16.11 run: Skirmish with the Orcs 0 of 23 - Kendell's order names one Kaboo Chief, every bot hunted the nearest one,
 		// Uoph: 10 kills, not one torque): the monster of the order in the bag, at its own spots.
 		final AiQuestPlan.Pick pick = step.pickFor(id -> player.getInventory().getInventoryItemCount(id, -1) > 0);
-		final int[][] spots = (pick != null) && (pick.spots().length > 0) ? pick.spots() : step.spots();
-		final Set<Integer> mobs = pick != null ? pick.mobs() : step.mobs();
+		int[][] spots = (pick != null) && (pick.spots().length > 0) ? pick.spots() : step.spots();
+		Set<Integer> mobs = pick != null ? pick.mobs() : step.mobs();
+		int zoneId = -1000 - plan.id();
+		if ((pick == null) && (step.items().size() > 1))
+		{
+			// ADR-0056 (run 12.12, quest 162: bones in full, not one skull - the plan's spots stand at the monsters of the bones): the
+			// monsters of the items still missing, at their own spawns.
+			final Set<Integer> useful = AiQuestWork.useful(mobs, step.items(), id -> (int) Math.min(Integer.MAX_VALUE, player.getInventory().getInventoryItemCount(id, -1)));
+			if (useful != mobs)
+			{
+				final int[][] own = spotsOf(useful, spots[0]);
+				if (own.length > 0)
+				{
+					mobs = useful;
+					spots = own;
+					zoneId = -300_000 - plan.id();
+				}
+			}
+		}
+		AiQuestWork.noteHunting(plan.id(), _bot.getName(), System.currentTimeMillis());
 		final int[] c = spots[0];
-		_bot.getHunt().setQuestTarget(new AiData.Zone(-1000 - plan.id(), "квест «" + plan.name() + "» (" + step.title() + ")", c[0], c[1], c[2], 2000, Math.max(1, player.getLevel() - 5), player.getLevel() + 5, player.getLevel(), 0, 0, "", spots), mobs, false);
+		_bot.getHunt().setQuestTarget(new AiData.Zone(zoneId, "квест «" + plan.name() + "» (" + step.title() + ")", c[0], c[1], c[2], 2000, Math.max(1, player.getLevel() - 5), player.getLevel() + 5, player.getLevel(), 0, 0, "", spots), mobs, false);
 		return false;
 	}
 
@@ -769,7 +1036,9 @@ final class AiQuest
 		final boolean exchange = (cq != null) && "exchange".equals(cq.mode());
 		final int target = openTarget(player, plan);
 		// Core 16.11d: a recipe quest (Q617 torches, Q619 relics) hands in while the items pay for one more reward.
-		if (_openHandIn && (exchange ? have < minCost(cq) : (cq != null) ? have < Math.max(1, cq.need()) : have == 0))
+		// ADR-0056 (run 12.12, quest 293: Filaur took the ore, the map fragments he takes by four stayed - "refused 3 times"): an NPC
+		// that took a part of the items has taken what he takes.
+		if (_openHandIn && (exchange ? have < minCost(cq) : (cq != null) ? have < Math.max(1, cq.need()) : (have == 0) || (have < _handInHave)))
 		{
 			_openHandIn = false;
 			if (dbg())
@@ -781,6 +1050,10 @@ final class AiQuest
 		}
 		if ((have >= target) || (outgrown && (have > 0)) || _openHandIn)
 		{
+			if (!_openHandIn)
+			{
+				_handInHave = have;
+			}
 			_openHandIn = true;
 			_activity = "по квесту «" + plan.name() + "» несёшь добытое (" + have + " шт.) " + plan.startName();
 			if (!_asked.contains(plan.startNpc()))
@@ -817,7 +1090,11 @@ final class AiQuest
 		}
 		if (best == null)
 		{
-			rescueOrDrop(AiRescue.Kind.CONFUSED, "не понял, что делать дальше на шаге " + _cond, "asked every quest NPC at cond " + _cond + ", nothing changed");
+			if (startProbe(player, plan))
+			{
+				return false; // ADR-0056: the script's monsters before the quest is called a dead end.
+			}
+			rescueOrDrop(AiRescue.Kind.CONFUSED, "не понял, что делать дальше на шаге " + _cond, "asked every quest NPC at cond " + _cond + ", nothing changed" + (AiKb.questKills(plan.id()).isEmpty() ? "" : ", the quest's monsters gave nothing"));
 			return false;
 		}
 		return talkTo(player, plan, best[0], new int[]
@@ -947,6 +1224,7 @@ final class AiQuest
 	{
 		final Quest quest = ScriptManager.getInstance().getScript(plan.script());
 		_asked.add(npc.getId());
+		_lastAsked = npc.getId();
 		if (quest == null)
 		{
 			drop("квест не найден на сервере", "script " + plan.script() + " not loaded");
@@ -1325,6 +1603,7 @@ final class AiQuest
 		AiQuestPlan.Plan best = null;
 		double bestScore = 0;
 		int candidates = 0;
+		int crowded = 0;
 		for (AiQuestPlan.Plan p : AiQuestPlan.all())
 		{
 			if (p.kinds().contains("prof1") || p.kinds().contains("prof2") || _banned.containsKey(p.id()) || refusedToAll(p.id(), level) || stalledToAll(p.id()) || AiLearned.isNpcBanned(p.startNpc()) || (level < p.min()) || (level > (p.max() > 0 ? p.max() : p.min() + 12)) || (!p.classes().isEmpty() && !p.classes().contains(classId)) || done.contains("," + p.id() + ",") || (p.startXyz().length < 3))
@@ -1339,6 +1618,23 @@ final class AiQuest
 			if (!mobsFit(p, level) || (level < AiCoach.deadlyLevel(p.id())))
 			{
 				continue; // Core 16.11: a hunting place where 3+ bots died from monsters far above them waits for the level.
+			}
+			if ((qs == null) || qs.isCreated())
+			{
+				// ADR-0056 (owner quiz 12.12): more bots at the quest's monsters than they can feed - another quest that fits is taken;
+				// the word is CROWDED, never mixed with the broken ones (GIVEN UP / STALLED).
+				final int there = AiQuestWork.huntingNow(p.id(), _bot.getName(), now);
+				final int monsters = huntMonsters(p);
+				if (AiQuestWork.crowded(there, monsters))
+				{
+					crowded++;
+					if (dbg() && ((now - _crowdLogged.getOrDefault(p.id(), 0L)) > (10 * 60_000)))
+					{
+						_crowdLogged.put(p.id(), now);
+						dbg("QUEST #" + p.id() + " " + p.name() + " CROWDED: " + there + " bots at its " + monsters + " monsters - skipped for another quest (the quest is fine)");
+					}
+					continue;
+				}
 			}
 			final double way = AiJourney.toPoint(reach, p.startXyz()[0], p.startXyz()[1], p.startXyz()[2]).cost();
 			if (way > MAX_START_WAY)
@@ -1375,6 +1671,10 @@ final class AiQuest
 		if (dbg() && (best != null))
 		{
 			dbg("CHOSE quest #" + best.id() + " " + best.name() + " (Lv " + best.min() + "-" + (best.max() > 0 ? best.max() : "?") + ", " + best.steps().size() + " steps, ~" + (int) best.minutes() + " min, value " + value(player, best) + (newbieShots(player, best) > 0 ? " incl. " + newbieShots(player, best) + " beginner shots" : "") + ", score " + String.format("%.0f", bestScore) + ") of " + candidates + " candidate(s), start " + best.startName() + (smallOnes ? "" : ", small quests off (" + (shareSpent ? "time share spent" : "route GRIND") + ")"));
+		}
+		else if (dbg() && (candidates == 0) && (crowded > 0))
+		{
+			dbg("QUESTS CROWDED: " + crowded + " fitting quest(s) are crowded and no other fits Lv " + level + " - hunts for the level, they are looked at again every minute");
 		}
 		else if (dbg() && (candidates == 0) && !smallOnes)
 		{
@@ -1654,6 +1954,10 @@ final class AiQuest
 		{
 			dbg("QUEST #" + plan.id() + " " + plan.name() + " DONE in " + ((System.currentTimeMillis() - _activeSince) / 60_000) + " min, adena " + player.getAdena());
 		}
+		if (_cond > 0)
+		{
+			passed(plan.id(), _cond, System.currentTimeMillis());
+		}
 		_bot.event("quest", "сдал квест «" + plan.name() + "»");
 		_bot.getRescue().questEnded(plan.id());
 		if (plan.repeatable())
@@ -1668,11 +1972,24 @@ final class AiQuest
 	/** R4-fix2b: AiCoach - the quest waits until then or until this level (whichever comes first). */
 	private volatile long _pausedUntil;
 	private volatile int _pausedLevel;
+	private volatile long _pauseBegan;
+	private volatile int _pauseBeganLevel;
 
 	void pause(long until, int level)
 	{
-		_pausedUntil = until;
-		_pausedLevel = level;
+		// ADR-0056 (owner quiz 12.12; run 12.12: 20 pauses of 3 h and 20 of 6 h - the bots forgot their quests): any pause is at most
+		// PAUSE_MAX_MS or PAUSE_MAX_LEVELS levels, counted from its first death - one more death while it lasts does not make it longer.
+		final long now = System.currentTimeMillis();
+		final Player player = _bot.getPlayer();
+		if ((_pausedUntil == 0) || (now >= _pausedUntil))
+		{
+			_pauseBegan = now;
+			_pauseBeganLevel = player == null ? level - 1 : player.getLevel();
+		}
+		_pausedUntil = AiQuestWork.pauseUntil(until, _pauseBegan);
+		_pausedLevel = AiQuestWork.pauseLevel(level, _pauseBeganLevel);
+		until = _pausedUntil;
+		level = _pausedLevel;
 		if (dbg())
 		{
 			dbg("PAUSED until +" + ((until - System.currentTimeMillis()) / 60_000) + " min or Lv " + level + " (AiCoach: weaker monsters first)");
@@ -1808,7 +2125,9 @@ final class AiQuest
 	private void rescueOrDrop(AiRescue.Kind kind, String say, String why)
 	{
 		final AiQuestPlan.Plan plan = _active;
-		if ((plan != null) && (kind == AiRescue.Kind.CONFUSED))
+		// ADR-0056 (run 12.12: quest 258 closed for 61 bots by its 3 slowest while 21 bots had passed the step): a step somebody passed
+		// lately is not a plan problem - the bot's own trouble goes to the rescue ladder, the quest stays open for the others.
+		if ((plan != null) && (kind == AiRescue.Kind.CONFUSED) && !AiQuestWork.passedLately(plan.id(), _cond, System.currentTimeMillis()))
 		{
 			noteStalled(plan, _cond);
 			if (stalledToAll(plan.id()))
@@ -1848,6 +2167,14 @@ final class AiQuest
 
 	private void end()
 	{
+		if (_active != null)
+		{
+			AiQuestWork.leftHunting(_active.id(), _bot.getName());
+		}
+		_probe.reset();
+		_killsById.clear();
+		_reasks = 0;
+		_lastAsked = 0;
 		_openHandIn = false;
 		_openTalks = 0;
 		_active = null;

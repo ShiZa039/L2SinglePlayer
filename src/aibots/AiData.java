@@ -68,6 +68,26 @@ public final class AiData
 		{
 			return spotDistance(px, py) <= range;
 		}
+		
+		/** A spot this far above / below is another floor of the world: the bot is not "at" it ({@link #near(int, int, int, int)}). */
+		public static final int FLOOR_GAP = 800;
+		
+		/**
+		 * ADR-0056 (owner report 12.12: three bots ran about a mountain for 37 minutes - the quest monster Kirunak stands 1 000 below
+		 * them, the bots were "inside the zone" by x / y and found no monster): the bot has arrived only at a spot of its own floor.
+		 * @return {@code true} if (px, py, pz) is within {@code range} of a spot not more than {@value #FLOOR_GAP} above or below
+		 */
+		public boolean near(int px, int py, int pz, int range)
+		{
+			for (int[] s : spots)
+			{
+				if ((Math.hypot(s[0] - px, s[1] - py) <= range) && ((s.length < 3) || (Math.abs(s[2] - pz) <= FLOOR_GAP)))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
 	}
 	
 	/** One Recipes.xml entry performed by the Giran crafters (kb\crafting.json). Ingredients as in the datapack (B/A/S consume the recipe item). */
@@ -360,6 +380,7 @@ public final class AiData
 				towns.add(new Town(getInt(t, "gk"), getInt(t, "x"), getInt(t, "y"), getInt(t, "z"), hops));
 			}
 			_towns = Collections.unmodifiableList(towns);
+			AiRoutes.townsChanged(); // ADR-0054: a cached walking field keeps its costs to the towns.
 		}
 		AiJourney.load(readKb("teleports.json")); // R5-W: every teleporter a player may use (after the towns: the fallback uses them).
 		loadRouteLinks(KB_DIR.resolve("route_links.json")); // 11.12 (owner quiz 11.12c): the NPC entrances over the built-in ones.

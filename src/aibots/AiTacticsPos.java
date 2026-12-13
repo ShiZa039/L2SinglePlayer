@@ -8,17 +8,21 @@
  */
 package org.l2jmobius.gameserver.aibots;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.l2jmobius.gameserver.aibots.AiTactics.Kind;
 import org.l2jmobius.gameserver.aibots.AiTactics.Role;
 import org.l2jmobius.gameserver.aibots.AiTactics.Step;
+import org.l2jmobius.gameserver.ai.Intention;
 import org.l2jmobius.gameserver.data.xml.DoorData;
 import org.l2jmobius.gameserver.entity.Location;
 import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.geoengine.GeoEngine;
 import org.l2jmobius.gameserver.mechanics.siege.Siege;
 
@@ -299,5 +303,226 @@ final class AiTacticsPos
 	{
 		SPOTS.remove(name.toLowerCase());
 		SEARCHED.remove(name.toLowerCase());
+		HUNT.remove(name.toLowerCase());
+	}
+
+	// ---------------------------------------------------------------- ADR-0055: the hunt - not in a heap
+
+	/** Game units (2D): another player this close to a hunting bot that stands is "in" it. */
+	static final int HEAP = 30;
+	/** Game units: a place is free with no other player within this of it. */
+	static final int HEAP_ROOM = 55;
+	/** Game units: the places of the bots round one monster are this far apart (the chord of the arc). */
+	static final int HEAP_CHORD = 70;
+	/** Game units: the smallest radius of the arc (a bot standing "inside" its monster). */
+	static final int HEAP_MIN_RADIUS = 40;
+	/** Game units: height difference above which two players are on different floors (not a heap). */
+	static final int HEAP_DZ = 80;
+	/** Game units: the players whose places count when a free place is searched. */
+	static final int HEAP_SEE = 250;
+	/** Game units: a bot running to a monster farther than this, with a senior player at its side, takes a way of its own. */
+	static final int APPROACH_FROM = 250;
+	/** Game units (2D): another player this close to a running bot runs "in" it. */
+	static final int APPROACH_HEAP = 45;
+	/** Game units from the monster: where the own way of a melee / a ranged bot ends. */
+	static final int APPROACH_MELEE = 60;
+	static final int APPROACH_RANGED = 400;
+	/** Places tried round the monster, the bot's own first. */
+	static final int HEAP_TRIES = 6;
+	private static final long HEAP_CHECK_MS = 1200;
+	private static final long HEAP_STEP_MS = 2500;
+	/** Bot name -> {next check (ms), object id of the monster it took its own way to}. */
+	private static final Map<String, long[]> HUNT = new ConcurrentHashMap<>();
+
+	/**
+	 * Who gives way (pure): how many players of the heap are senior to this bot - a live player always, a bot with a smaller object id.
+	 * 0 - the bot keeps its place, the others step. The ranks of a heap are all different, so each bot gets a place of its own.
+	 */
+	static int heapRank(int myId, int[] ids, boolean[] live)
+	{
+		int rank = 0;
+		for (int i = 0; i < ids.length; i++)
+		{
+			if (live[i] || (ids[i] < myId))
+			{
+				rank++;
+			}
+		}
+		return rank;
+	}
+
+	/** The places round the target by rank (pure): 1, 2, 3, 4... -> +1, -1, +2, -2... steps of the arc; 0 -> 0 (its own place). */
+	static int arcSlot(int rank)
+	{
+		return ((rank + 1) / 2) * ((rank % 2) == 1 ? 1 : -1);
+	}
+
+	/** The angle between two neighbour places (pure): {@value #HEAP_CHORD} apart on the circle of {@code radius} (at least {@value #HEAP_MIN_RADIUS}). */
+	static double arcStep(double radius)
+	{
+		return 2 * Math.asin(Math.min(1.0, HEAP_CHORD / (2 * Math.max(HEAP_MIN_RADIUS, radius))));
+	}
+
+	/**
+	 * A place round the target (pure): on the circle of {@code radius} round (tx, ty), {@code slot} steps of {@link #arcStep} from the
+	 * direction target -> (px, py). The two sides meet at the far side of the circle: the left one (+) goes up to it, the right one (-)
+	 * stops half a step short of it, so no two places are nearer than the chord.
+	 * @return {x, y}; {@code null} - the circle has no such place (a small circle holds four: its own, +1, -1, +2)
+	 */
+	static int[] arcSpot(int tx, int ty, int px, int py, double radius, int slot)
+	{
+		final double r = Math.max(HEAP_MIN_RADIUS, radius);
+		final double step = arcStep(r);
+		final double turn = step * slot;
+		if (Math.abs(turn) > ((slot >= 0 ? Math.PI : Math.PI - (step / 2)) + 1e-9))
+		{
+			return null;
+		}
+		final double a = Math.atan2(py - ty, px - tx) + turn;
+		return new int[]
+		{
+			tx + (int) Math.round(Math.cos(a) * r),
+			ty + (int) Math.round(Math.sin(a) * r)
+		};
+	}
+
+	/** A free place (pure): no other player within {@value #HEAP_ROOM} of (x, y). {@code others} - {x, y, ...}. */
+	static boolean roomAt(int x, int y, List<int[]> others)
+	{
+		for (int[] o : others)
+		{
+			if (Math.hypot(o[0] - x, o[1] - y) < HEAP_ROOM)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Where the own way to a monster ends (pure): a melee bot at {@value #APPROACH_MELEE}, a ranged one at {@value #APPROACH_RANGED}, never farther than it is now less 60. */
+	static double approachRadius(boolean ranged, double distance)
+	{
+		return Math.max(HEAP_MIN_RADIUS, Math.min(ranged ? APPROACH_RANGED : APPROACH_MELEE, distance - 60));
+	}
+
+	/**
+	 * ADR-0055 (owner report 12.12 with a screenshot: "outside a party they stick together and stand inside each other"; quiz 12.12:
+	 * "only a step aside; and the approach to the monster by different ways - they run to it inside each other too"). A hunting bot
+	 * outside a party, every {@value #HEAP_CHECK_MS} ms (AiBot.pump):
+	 * <ul>
+	 * <li>it stands and a senior player ({@link #heapRank}) is within {@value #HEAP} of it: fighting a monster - a step to its own place
+	 * round the monster at the same distance ({@link #arcSpot}, free by {@link #roomAt}, a straight walk on its floor); otherwise the
+	 * step aside of the walk (AiMove.sideStep, 100-200);</li>
+	 * <li>it runs to a monster farther than {@value #APPROACH_FROM} with a senior player within {@value #APPROACH_HEAP}: once per
+	 * monster it runs to its own place round it ({@link #approachRadius}) - the core's autoplay attacks from there.</li>
+	 * </ul>
+	 * The choice of the target is the core's as before (H17); nothing is done while casting, sitting, in a party, in a siege.
+	 * @return {@code true} - a step was ordered
+	 */
+	static boolean huntSpread(AiBot bot, Player me)
+	{
+		if ((me == null) || !me.isAutoPlaying() || me.isInParty() || me.isDead() || me.isAlikeDead() || me.isCastingNow() || me.isSitting() || me.isMovementDisabled() || me.isTeleporting() || AiSiege.busy(bot))
+		{
+			return false;
+		}
+		final long now = System.currentTimeMillis();
+		final long[] st = HUNT.computeIfAbsent(bot.getName().toLowerCase(), k -> new long[2]);
+		if (now < st[0])
+		{
+			return false;
+		}
+		st[0] = now + HEAP_CHECK_MS;
+		final boolean moving = me.isMoving();
+		final Monster mob = (me.getTarget() instanceof Monster m) && !m.isAlikeDead() ? m : null;
+		final Intention intention = me.getAI().getIntention();
+		final boolean onIt = (mob != null) && ((intention == Intention.ATTACK) || (intention == Intention.CAST) || me.isAttackingNow());
+		if (moving && (!onIt || (st[1] == mob.getObjectId()) || (me.calculateDistance2D(mob) <= APPROACH_FROM)))
+		{
+			return false; // A walk of another kind (loot, a goal), its own way taken already, or the monster is close.
+		}
+		final int reach = moving ? APPROACH_HEAP : HEAP;
+		final List<int[]> others = new ArrayList<>();
+		final List<Integer> ids = new ArrayList<>();
+		final List<Boolean> live = new ArrayList<>();
+		for (Player o : World.getVisibleObjectsInRange(me, Player.class, HEAP_SEE))
+		{
+			if ((o == me) || o.isDead() || (Math.abs(o.getZ() - me.getZ()) > HEAP_DZ))
+			{
+				continue;
+			}
+			others.add(new int[]
+			{
+				o.getX(),
+				o.getY()
+			});
+			if (me.calculateDistance2D(o) <= reach)
+			{
+				ids.add(o.getObjectId());
+				live.add(!AiBotManager.getInstance().isBot(o));
+			}
+		}
+		final int[] idArray = new int[ids.size()];
+		final boolean[] liveArray = new boolean[ids.size()];
+		for (int i = 0; i < idArray.length; i++)
+		{
+			idArray[i] = ids.get(i);
+			liveArray[i] = live.get(i);
+		}
+		final int rank = heapRank(me.getObjectId(), idArray, liveArray);
+		if (rank == 0)
+		{
+			return false; // Nobody in it, or it is the senior of the heap - the others step.
+		}
+		final GeoEngine geo = GeoEngine.getInstance();
+		int[] to = null;
+		String what;
+		if (onIt)
+		{
+			final double d = me.calculateDistance2D(mob);
+			final double radius = moving ? approachRadius(ranged(AiTactics.role(me)) && !AiSocial.handsLocked(me), d) : d;
+			for (int r = rank; (r < (rank + HEAP_TRIES)) && (to == null); r++)
+			{
+				final int[] spot = arcSpot(mob.getX(), mob.getY(), me.getX(), me.getY(), radius, arcSlot(r));
+				if (spot == null)
+				{
+					break;
+				}
+				if (!roomAt(spot[0], spot[1], others) || !geo.hasGeo(spot[0], spot[1]))
+				{
+					continue;
+				}
+				final int z = geo.getHeight(spot[0], spot[1], me.getZ());
+				if ((Math.abs(z - me.getZ()) <= (moving ? 200 : 60)) && geo.canMoveToTarget(me.getX(), me.getY(), me.getZ(), spot[0], spot[1], z, me.getInstanceId()))
+				{
+					to = new int[]
+					{
+						spot[0],
+						spot[1],
+						z
+					};
+				}
+			}
+			what = moving ? "its own way to " + mob.getName() : "a place of its own at " + mob.getName();
+			if (moving)
+			{
+				st[1] = mob.getObjectId(); // Once per monster, found or not.
+			}
+		}
+		else
+		{
+			to = AiMove.sideStep(me.getX(), me.getY(), me.getZ(), others, me.getObjectId(), me.getInstanceId());
+			what = "a step aside";
+		}
+		if (to == null)
+		{
+			return false;
+		}
+		st[0] = now + HEAP_STEP_MS;
+		me.getAI().setIntentionMoveTo(new Location(to[0], to[1], to[2]));
+		if (AiDebugLog.on(bot.getName()))
+		{
+			AiDebugLog.log(bot.getName(), "HUNT", "not in a heap: " + what + " (" + rank + " senior player(s) within " + reach + ") -> " + to[0] + "," + to[1] + "," + to[2]);
+		}
+		return true;
 	}
 }

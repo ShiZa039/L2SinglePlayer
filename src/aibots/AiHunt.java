@@ -104,6 +104,10 @@ final class AiHunt
 	private static final int CROWD_PENALTY = 900;
 	/** R4-fix P3: loot of own kills and on the road within this range is picked up (the autoplay only takes 200). */
 	private static final int LOOT_RANGE = 500;
+	/** Owner 12.12 (quiz 12.12): a kill farther than this from the bot (the autoplay's own pick-up range) opens the far-loot window. */
+	private static final int FAR_LOOT_FROM = 200;
+	/** Owner 12.12 (quiz 12.12): the far-loot window - the autoplay takes no new target while the bot collects the drop of a far kill. */
+	private static final long FAR_LOOT_MS = 15_000;
 	/** R4-fix (lesson "do not go there"): the zone is avoided this long. */
 	private static final long LESSON_AVOID_MS = 3 * 60 * 60_000L;
 	/**
@@ -135,6 +139,10 @@ final class AiHunt
 	private volatile AiData.Zone _manualZone; // Set by "hunt here" / recall / no reachable zone.
 	/** Core 17.11c: revenge - the place of the lost fight is the hunting place until then (0: none). */
 	private volatile long _revengeUntil;
+	/** Owner 12.12: the corpse of a far ranged kill whose drop the bot walks to pick up ({@code null}: none). */
+	private volatile int[] _lootSpot;
+	/** Owner 12.12: the far-loot window closes at this time ({@link #FAR_LOOT_MS}). */
+	private volatile long _lootUntil;
 	private volatile boolean _manualByPlayer; // The manual spot was asked for by a player (kept even when empty, the bot says so).
 	private long _lastPrey; // Last time a fitting monster was seen / fought in the current zone.
 	private boolean _emptyReported;
@@ -385,7 +393,7 @@ final class AiHunt
 	boolean atQuestPlace(Player player)
 	{
 		final AiData.Zone zone = _questZone;
-		return (zone != null) && zone.near(player.getX(), player.getY(), AiRoutes.IN_SPOT);
+		return (zone != null) && zone.near(player.getX(), player.getY(), player.getZ(), AiRoutes.IN_SPOT);
 	}
 
 	boolean isInZone()
@@ -1067,6 +1075,53 @@ final class AiHunt
 	 * nearest monster ({@link #assistPick}).
 	 * @return the target the autoplay takes
 	 */
+	/** ADR-0056 (owner quiz 12.12): a mystic waits this long for its pet to take a new monster before the first spell, ms. */
+	static final long PET_FIRST_MS = 4000;
+	private int _petFirstId;
+	private long _petFirstSince;
+
+	/** ADR-0056: the owner still waits - the monster has not turned to anybody / lost HP and the wait is not over. */
+	static boolean petFirstWait(long heldMs, boolean engaged)
+	{
+		return !engaged && (heldMs < PET_FIRST_MS);
+	}
+
+	/**
+	 * ADR-0056 (owner quiz 12.12 "the pet first"; run 12.12, Yaznyr: the first spell took every monster on the wizard, the servitor came
+	 * after): a mystic with a live fighting pet sends the pet at the new monster and takes it as its own target only when the monster
+	 * fights already or {@value #PET_FIRST_MS} ms passed. No pet / a dead one - the core's choice at once.
+	 */
+	private Creature petFirst(Player me, Creature picked)
+	{
+		if (!(picked instanceof Monster) || (AiTactics.shieldPet(me) == null))
+		{
+			return picked;
+		}
+		Monster mob = (Monster) picked;
+		// The monster the pet was sent at stays the one (the core offers the nearest every 700 ms).
+		if ((_petFirstId != 0) && (_petFirstId != mob.getObjectId()) && (me.getSummon().getTarget() instanceof Monster sent) && (sent.getObjectId() == _petFirstId) && !sent.isAlikeDead())
+		{
+			mob = sent;
+		}
+		final long now = System.currentTimeMillis();
+		if (_petFirstId != mob.getObjectId())
+		{
+			_petFirstId = mob.getObjectId();
+			_petFirstSince = now;
+			if (dbg())
+			{
+				dbg("COMBAT", "PET FIRST: sends the pet at " + AiBot.describeObject(me, mob) + ", the first spell after it turns to the pet or " + (PET_FIRST_MS / 1000) + " s");
+			}
+		}
+		final boolean engaged = (AiBot.victimOf(mob) != null) || (mob.getCurrentHp() < mob.getMaxHp());
+		if (!petFirstWait(now - _petFirstSince, engaged))
+		{
+			return mob;
+		}
+		AiTactics.petAttack(_bot, me, mob);
+		return null;
+	}
+
 	Creature autoPlayTarget(Player me, Creature core)
 	{
 		if ((me == null) || me.isDead() || me.isCursedWeaponEquipped())
@@ -1085,7 +1140,11 @@ final class AiHunt
 		final List<Monster> press = pressing(me);
 		if (press.isEmpty())
 		{
-			return picked;
+			if (lootWaiting())
+			{
+				return null; // Owner 12.12 (quiz 12.12): the drop of a far ranged kill first - no new target while the bot collects it (farLoot).
+			}
+			return petFirst(me, picked);
 		}
 		final Monster best = pressTarget(me, press, me.getTarget());
 		if ((best == null) || (best == picked))
@@ -1505,11 +1564,31 @@ final class AiHunt
 		_reflex.stop();
 	}
 
+	/**
+	 * ADR-0055 (owner quiz 12.12): the autoplay is never started while the bot reads a Scroll of Escape / casts /unstuck - whoever asks
+	 * (a mode applied again, a goal, a late task). Stopping it is always allowed; the clearing of monsters before a reading
+	 * (AiBot#isEscaping without the reading) fights on.
+	 */
+	static boolean mayStart(boolean hunting, boolean readingEscape)
+	{
+		return !(hunting && readingEscape);
+	}
+
 	void setHunting(boolean hunting)
 	{
 		final Player player = _bot.getPlayer();
 		if (player == null)
 		{
+			return;
+		}
+		if (!mayStart(hunting, _bot.isReadingEscape()))
+		{
+			// ADR-0055 (log 12.12, Torina: /unstuck started 13:06:42.8, the mode applied again 0.6 s later - AiCombat.endFight re-applies it
+			// 1.5 s after a fight - and the autoplay ran the bot to the monsters while it "read"; the reading broke, the trip gave up).
+			if (dbg())
+			{
+				dbg("HUNT", "autoplay NOT started: the bot reads " + _bot.escapeText());
+			}
 			return;
 		}
 		if (hunting && !player.isAutoPlaying())
@@ -1597,7 +1676,7 @@ final class AiHunt
 	 */
 	AiMana.Step manaStep(Player player)
 	{
-		final boolean mystic = AiGroup.isMystic(player);
+		final boolean mystic = AiMana.mysticOnMana(player); // ADR-0055: not while it holds a cursed weapon - it fights by hand, the mana means nothing.
 		final double mp = AiMana.share(player.getCurrentMp(), player.getMaxMp());
 		final int cost = AiMana.cheapestCast(player);
 		final boolean armed = cost >= 0;
@@ -1720,7 +1799,7 @@ final class AiHunt
 			{
 				return; // Core 01.12b: to the next spot of the dungeon by the geodata, not by the roads (travel).
 			}
-			if ((zone != null) && !zone.near(player.getX(), player.getY(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
+			if ((zone != null) && !zone.near(player.getX(), player.getY(), player.getZ(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
 			{
 				travel(player, zone);
 				return;
@@ -1871,7 +1950,7 @@ final class AiHunt
 	 */
 	private boolean dungeonWalk(Player player, AiData.Zone zone)
 	{
-		if (!_dungeonWalk && zone.near(player.getX(), player.getY(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
+		if (!_dungeonWalk && zone.near(player.getX(), player.getY(), player.getZ(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
 		{
 			return false; // At a spot: the hunt.
 		}
@@ -2361,7 +2440,7 @@ final class AiHunt
 			}
 			return false;
 		}
-		if ((d > 8000) && _bot.hasEscapeScroll())
+		if ((d > 8000) && _bot.hasEscapeScroll() && _bot.escapeLandsInTown()) // ADR-0055: not where the scroll returns to this same ground.
 		{
 			_bot.useEscapeScroll("second try at the quest place from town");
 			return true;
@@ -2789,7 +2868,10 @@ final class AiHunt
 			_bot.event("teleport", "так и не " + _bot.getPersona().g("дошёл", "дошла") + " до города - /unstuck");
 			return;
 		}
-		if ((d > 2500) && !_townReplanEscaped)
+		// ADR-0055 (owner report 12.12: new bots cast /unstuck inside the gremlin ground again and again; quiz 12.12: "by where it lands,
+		// every location"): the escape is read only where it lands in a town (AiBot.escapeLandsInTown) - on a starter ground it returns to
+		// this same ground, "moved 2 500" never came true and the cast was repeated for the whole re-plan. There the bot walks out first.
+		if ((d > 2500) && !_townReplanEscaped && _bot.escapeLandsInTown())
 		{
 			// Core 06.11b (user): to town by SoE (10 s), without one by /unstuck (20 s) - not on foot.
 			// Core 07.12b: once per re-plan (a broken cast counts once the bot has moved 2 500) - after it the bot walks.
@@ -2935,7 +3017,16 @@ final class AiHunt
 	/** Inside the zone: keep a fitting target, let the autoplay fight; walk to monsters / wander inside the zone when idle. */
 	private void hunt(Player player, AiData.Zone zone)
 	{
-		if (unfreeze(player) || rest(player, false))
+		if (unfreeze(player))
+		{
+			return;
+		}
+		if (farLoot(player))
+		{
+			_idleTicks = 0;
+			return; // Owner 12.12 (quiz 12.12): the drop of a far ranged kill before resting - a mage sits for MP and the drop rots.
+		}
+		if (rest(player, false))
 		{
 			return;
 		}
@@ -3195,8 +3286,9 @@ final class AiHunt
 
 	private boolean rest(Player player, boolean road)
 	{
-		final boolean caster = AiSocial.profile(player).mage(); // The road rest (unchanged).
-		final boolean mystic = AiGroup.isMystic(player); // Core 07.12b: the field rest for MP (AiMana).
+		// ADR-0055 (owner report 12.12): the holder of a cursed weapon fights by hand - it rests for its HP only, never for the mana.
+		final boolean caster = !player.isCursedWeaponEquipped() && AiSocial.profile(player).mage(); // The road rest (unchanged).
+		final boolean mystic = AiMana.mysticOnMana(player); // Core 07.12b: the field rest for MP (AiMana).
 		final boolean lesson = "1".equals(_bot.getPersona().career("lever.rest", ""));
 		final double until = lesson ? LESSON_REST_UNTIL : ROAD_REST_UNTIL;
 		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
@@ -3366,16 +3458,17 @@ final class AiHunt
 	{
 		// Core 03.12 (user quiz 03.12): fewer than AiBag.RESERVE free slots - no pick-up (the autoplay's neither); the trip unloads the bag.
 		final boolean low = AiBag.lowRoom(player);
-		if (player.getAutoPlaySettings().doPickup() == low)
+		final boolean off = low || AiCursed.swordNear(player); // ADR-0056: a cursed sword near a bot below the level - the autoplay picks nothing up.
+		if (player.getAutoPlaySettings().doPickup() == off)
 		{
-			player.getAutoPlaySettings().setPickup(!low);
+			player.getAutoPlaySettings().setPickup(!off);
 		}
 		if (low || _bot.isUnderAttack() || !player.isInventoryUnder90(false) || player.isSitting())
 		{
 			return false;
 		}
 		// Core 03.12 (bug report 29.11 item 3): free items by owner and drop protection (AiPkDrop.free) - a player's death drop too.
-		final Item item = World.getFirstVisibleObjectInRange(player, Item.class, LOOT_RANGE, i -> i.isSpawned() && AiPkDrop.free(i, player) && GeoEngine.getInstance().canMoveToTarget(player.getX(), player.getY(), player.getZ(), i.getX(), i.getY(), i.getZ(), player.getInstanceId()));
+		final Item item = World.getFirstVisibleObjectInRange(player, Item.class, LOOT_RANGE, i -> i.isSpawned() && AiPkDrop.free(i, player) && AiCursed.mayLoot(player, i) && GeoEngine.getInstance().canMoveToTarget(player.getX(), player.getY(), player.getZ(), i.getX(), i.getY(), i.getZ(), player.getInstanceId()));
 		if (item == null)
 		{
 			return false;
@@ -3399,6 +3492,98 @@ final class AiHunt
 			AiPkDrop.onPicked(_bot, player, drop); // Core 03.12: a player's death drop - its own, a friend's (give back?), a stranger's.
 		}
 		return true;
+	}
+
+	/**
+	 * Owner 12.12 (quiz 12.12): ranged classes killed from 600-900 and the drop stayed on the ground - the autoplay only picks up within
+	 * 200 and takes the next target at once, so {@link #loot} never got a turn. A kill farther than {@value #FAR_LOOT_FROM} opens a
+	 * window of {@value #FAR_LOOT_MS} ms: the autoplay gets no new target ({@link #autoPlayTarget}) and the bot walks to the corpse and
+	 * picks its drop up ({@link #farLoot}). Solo bots and the bot leading the hunt of its party only (quiz 12.12): a plain party member
+	 * keeps assisting - whoever stands by the corpse picks the drop up.
+	 */
+	private void noteFarKill(Attackable mob)
+	{
+		final Player player = _bot.getPlayer();
+		if ((player == null) || player.isDead() || (mob == null) || (player.calculateDistance2D(mob) <= FAR_LOOT_FROM))
+		{
+			return;
+		}
+		if ((player.getParty() != null) && !_bot.getGroup().leadsHunt())
+		{
+			return;
+		}
+		if (AiBag.lowRoom(player) || !player.isInventoryUnder90(false))
+		{
+			return; // loot() picks nothing up anyway - no point pausing the autoplay.
+		}
+		_lootSpot = new int[]
+		{
+			mob.getX(),
+			mob.getY(),
+			mob.getZ()
+		};
+		_lootUntil = System.currentTimeMillis() + FAR_LOOT_MS;
+		if (dbg())
+		{
+			dbg("HUNT", "FAR LOOT: killed " + mob.getName() + " at " + (int) player.calculateDistance2D(mob) + " - walks for the drop before the next target");
+		}
+	}
+
+	/** The far-loot window is open ({@link #noteFarKill}): the autoplay takes no new target while the bot collects its drop. */
+	private boolean lootWaiting()
+	{
+		if (_lootSpot == null)
+		{
+			return false;
+		}
+		if (System.currentTimeMillis() > _lootUntil)
+		{
+			_lootSpot = null;
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Walks to the corpse of a far ranged kill and picks its drop up ({@link #noteFarKill}). Yields to the sweep queue (Core 11.12c),
+	 * to monsters pressing the bot / its party and to a fight at hand; a bot already sitting stays sitting (the window just expires).
+	 * @return {@code true} if this leads the bot this tick
+	 */
+	private boolean farLoot(Player player)
+	{
+		final int[] spot = _lootSpot;
+		if ((spot == null) || _reflex.sweeping() || player.isSitting())
+		{
+			return false;
+		}
+		if (System.currentTimeMillis() > _lootUntil)
+		{
+			_lootSpot = null;
+			return false;
+		}
+		if (_bot.isUnderAttack() || !pressing(player).isEmpty())
+		{
+			return false; // Fight first; the window stays (a new far kill refreshes it).
+		}
+		if ((player.getTarget() instanceof Creature c) && c.isMonster() && !c.isAlikeDead())
+		{
+			return false; // Finish the fight at hand first.
+		}
+		if (loot(player))
+		{
+			return true;
+		}
+		if (player.calculateDistance2D(spot[0], spot[1], spot[2]) > (LOOT_RANGE / 2))
+		{
+			// The drop lies beyond loot()'s sight (a bow kill from 900): walk towards the corpse first.
+			if (!player.isMoving())
+			{
+				player.getAI().setIntentionMoveTo(new Location(spot[0], spot[1], spot[2]));
+			}
+			return true;
+		}
+		_lootSpot = null; // At the corpse and nothing free left to pick up.
+		return false;
 	}
 
 	/** R4-fix: a player's lesson "do not go there" - the zone the bot hunts in / walks to is avoided for 3 hours. */
@@ -3584,6 +3769,7 @@ final class AiHunt
 	void onKill(Attackable mob)
 	{
 		_reflex.onKill(mob);
+		noteFarKill(mob); // Owner 12.12: a ranged kill - walk for the drop beyond the autoplay's 200 before the next target.
 	}
 
 	/** Owner report 11.12 (quiz 11.12): a monster this bot spoiled died, whoever killed it - into the sweep queue ({@link AiReflex#onSpoiledCorpse}). */
