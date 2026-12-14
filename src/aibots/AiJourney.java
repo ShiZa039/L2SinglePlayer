@@ -852,7 +852,8 @@ public final class AiJourney
 	 */
 	public static Plan toPoint(Reach r, int x, int y, int z)
 	{
-		final double[][] exits = exits(x, y, z);
+		final double[][] road = AiGoalRoads.exitTable(x, y, z); // E10: a goal with a goal road is left only along it.
+		double[][] blind = (road == null) ? blindExits(x, y, z) : null;
 		Plan best = new Plan(Double.MAX_VALUE, List.of(), 0, 0, 0);
 		final List<Arrival> all = new ArrayList<>(r.arrivals);
 		for (Arrival a : r.entered)
@@ -872,6 +873,16 @@ public final class AiJourney
 			double w = AiRoutes.offroad(f.x, f.y, f.z, x, y, z, AiRoutes.NEAR_WALK) ? Math.hypot(x - f.x, y - f.y) : Double.MAX_VALUE;
 			if (f.dist != null)
 			{
+				double[][] exits = road;
+				if ((exits == null) || !AiGoalRoads.reached(exits, f.dist))
+				{
+					// E10: no anchor of the goal's roads is reached from this arrival (a town for a red name, a trap) - the blind rule, as before.
+					if (blind == null)
+					{
+						blind = blindExits(x, y, z);
+					}
+					exits = blind;
+				}
 				for (double[] e : exits)
 				{
 					final double d = f.dist[(int) e[0]];
@@ -891,6 +902,13 @@ public final class AiJourney
 
 	/** Road nodes a point is walked to from: [node id, off-road cost]. */
 	static double[][] exits(int x, int y, int z)
+	{
+		final double[][] road = AiGoalRoads.exitTable(x, y, z); // E10: a goal with a goal road is left only along it (anchor node, road length, no factor).
+		return road != null ? road : blindExits(x, y, z);
+	}
+
+	/** The blind exit rule: road nodes within ENTRY_RADIUS without a cliff, else within RELAXED_ENTRY_RADIUS - [node id, off-road cost]. */
+	private static double[][] blindExits(int x, int y, int z)
 	{
 		final AiRoutes.Node[] nodes = AiRoutes.nodes();
 		final List<double[]> out = new ArrayList<>();

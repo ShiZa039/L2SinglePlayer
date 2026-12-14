@@ -21,8 +21,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * The bot's own craft goal and its blacksmith jobs (ARCHITECTURE 18r):
  * <ol>
  * <li><b>Goal = the set and the weapon of the profession</b> (kb\class_gear.json plan of the role): slot by slot, one grade above what
- * is worn, from B (52+; the GM shop sells up to C). Gloves and boots of B+ are crafted Sealed and unsealed by a blacksmith into the
- * piece of the bot's armor type (kb\special_abilities.json unseal).</li>
+ * is worn, from B (52+); G1b (owner 14.12) - from D for the bots of 20-51, a D / C piece only when AiGearDeal says craft (the GM shop, a
+ * merchant or the Market is dearer or out of reach). The grade of the goal is AiCraftGrade. Gloves and boots of B+ are crafted Sealed
+ * and unsealed by a blacksmith into the piece of the bot's armor type (kb\special_abilities.json unseal).</li>
  * <li><b>Which piece first</b>: the one whose missing items all have a source the bot can use now (spoil / drop in a zone of its
  * level, a resource quest of its level, a merchant or the GM shop, the Resource Crafter, another bot's surplus), then the least
  * missing value + fee. The goal sticks until it is made or another piece needs fewer unobtainable items. Core 06.12c (owner quiz 06.12):
@@ -39,13 +40,22 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class AiCraft
 {
-	/** Craft goals start at this grade (B): below it the GM shop sells the gear. */
-	static final int MIN_GRADE = 3;
+	/**
+	 * G1b (owner 14.12: "the D and C grade must craft too"): craft goals start at this grade (D) - for a bot of the D / C levels, a piece
+	 * AiGearDeal does not buy (the GM shop, a merchant, the Market); a bot of 52+ starts at {@link #GRADE_B} (AiCraftGrade.floorFor).
+	 */
+	static final int CRAFT_FROM = 1;
+	/**
+	 * B grade (AiData.GRADES: NONE 0, D 1, C 2, B 3, A 4, S 5): the B path and the skip over B (AiCraftGrade), the clan's gifts and loans
+	 * below it (AiClanLife), the clan's first offer from it (AiBazaarBot), the rule of AiGearDeal below it (the GM shop sells up to C).
+	 */
+	static final int GRADE_B = 3;
 	/** Candidates looked at per slot (plan order: the role's best items first). */
 	private static final int PER_SLOT = 4;
 	/** SA: adena the bot keeps after paying for it (life goes on: shots, potions, teleports). */
 	private static final int SA_RESERVE = 300_000;
-	private static final String[] SLOTS =
+	/** The slots of the set (AiCraftGrade.setGrade too). */
+	static final String[] SLOTS =
 	{
 		"weapon",
 		"chest",
@@ -112,301 +122,60 @@ final class AiCraft
 		return (grade >= 0) && (grade < GRADE_NAMES.length) ? GRADE_NAMES[grade] : String.valueOf(grade);
 	}
 
-	// ---------------------------------------------------------------- the phase (Core 26.11b)
+	// ---------------------------------------------------------------- the phase (AiCraftGrade)
 
-	/** Core 26.11c: the armor slots of the set (the shield of a shield role) - everything but the weapon. */
-	private static final String[] ARMOR =
-	{
-		"chest",
-		"legs",
-		"head",
-		"gloves",
-		"feet",
-		"shield"
-	};
-	/** A grade (AiData.GRADES: NONE 0, D 1, C 2, B 3, A 4, S 5). */
-	static final int GRADE_A = 4;
-	/**
-	 * Core 26.11c (user quiz 26.11: "10 % of the bots must craft through B without fail, so that B is on the market - the top B weapons
-	 * too"): this share of the bots ({@link #throughB}) keeps the strict order C -> B -> A -> S, the whole set grade by grade.
-	 */
-	static final int THROUGH_B_PERCENT = 10;
-
-	/** The lowest grade worn over the slots (an empty slot 0); the shield only for a shield role. */
-	private static int wornGrade(AiBrain.Snapshot s, String[] slots)
-	{
-		final AiBrain.Profile p = s.profile();
-		int min = Integer.MAX_VALUE;
-		for (String slot : slots)
-		{
-			if (slot.equals("shield") && ((p == null) || !p.shield()))
-			{
-				continue;
-			}
-			final int si = AiBrain.worstSlot(slot, s.worn());
-			if (si >= 0)
-			{
-				min = Math.min(min, (int) (s.worn()[si] / 1_000_000_000L));
-			}
-		}
-		return min == Integer.MAX_VALUE ? 0 : min;
-	}
-
-	/**
-	 * Core 26.11b: the grade of the bot's set - the lowest grade worn over the set slots (weapon, chest, legs, head, gloves, feet, and the
-	 * shield of a shield role); an empty slot is 0.
-	 */
+	/** Core 26.11b: the grade of the bot's set - the lowest grade worn over the set slots (AiCraftGrade.setGrade). */
 	static int setGrade(AiBrain.Snapshot s)
 	{
-		return wornGrade(s, SLOTS);
+		return AiCraftGrade.setGrade(s);
 	}
 
-	/** Core 26.11c: the lowest grade worn over the armor slots (and the shield of a shield role). */
-	static int armorGrade(AiBrain.Snapshot s)
-	{
-		return wornGrade(s, ARMOR);
-	}
-
-	/** Core 26.11c: the grade of the weapon worn (0 - none). */
-	static int weaponGrade(AiBrain.Snapshot s)
-	{
-		return wornGrade(s, new String[]
-		{
-			"weapon"
-		});
-	}
-
-	/**
-	 * Core 26.11b (user 26.11: "finish the set, not just the piece you started, and run in it until you craft the grade above"): the
-	 * grade the bot crafts now - one above its set grade (every slot of the set reaches a grade before any slot goes higher), from B
-	 * ({@link #MIN_GRADE}), never above the grade of its level (B 52, A 61, S 76). 0 below B. Core 26.11c: the rule of the B-path bots
-	 * ({@link #throughB}); the others go by {@link #armorTarget} / {@link #weaponTarget}.
-	 */
+	/** Core 26.11b: the grade the bot crafts now - one above its set grade, from D (B from Lv 52), 0 below D (AiCraftGrade.craftGrade). */
 	static int craftGrade(AiBrain.Snapshot s)
 	{
-		final int levelGrade = AiBrain.gradeForLevel(s.level());
-		if (levelGrade < MIN_GRADE)
-		{
-			return 0;
-		}
-		return Math.max(MIN_GRADE, Math.min(levelGrade, setGrade(s) + 1));
+		return AiCraftGrade.craftGrade(s);
 	}
 
-	/** Core 26.11c: one of the {@value #THROUGH_B_PERCENT} % of the bots that craft strictly grade by grade (a fixed draw by the name). */
+	/** Core 26.11c: one of the bots that craft strictly grade by grade (AiCraftGrade.throughB). */
 	static boolean throughB(String bot)
 	{
-		return (bot != null) && (Math.floorMod(bot.toLowerCase(java.util.Locale.ROOT).hashCode(), 100) < THROUGH_B_PERCENT);
+		return AiCraftGrade.throughB(bot);
 	}
 
-	/** Core 26.11c: a B armor piece worn, or a piece of the B plan (its Sealed piece too) held - the B set was begun. */
+	/** Core 26.11c: the B set was begun - a B piece worn or held (AiCraftGrade.holdsB). */
 	static boolean holdsB(AiBrain.Snapshot s)
 	{
-		final AiBrain.Profile p = s.profile();
-		for (String slot : ARMOR)
-		{
-			if (slot.equals("shield") && ((p == null) || !p.shield()))
-			{
-				continue;
-			}
-			final int si = AiBrain.worstSlot(slot, s.worn());
-			if ((si >= 0) && ((s.worn()[si] / 1_000_000_000L) == MIN_GRADE))
-			{
-				return true;
-			}
-		}
-		final AiData.GearPlan plan = (p == null) || p.role().isEmpty() ? null : p.plan(MIN_GRADE);
-		if (plan == null)
-		{
-			return false;
-		}
-		final List<Integer> pieces = new ArrayList<>(plan.set1());
-		pieces.addAll(plan.set2());
-		if (p.shield())
-		{
-			pieces.addAll(plan.shields());
-		}
-		for (int id : pieces)
-		{
-			final AiData.Gear sealed = sealedOf(id);
-			if ((s.have(id) > 0) || ((sealed != null) && (s.have(sealed.id()) > 0)))
-			{
-				return true;
-			}
-		}
-		return false;
+		return AiCraftGrade.holdsB(s);
 	}
 
-	/**
-	 * Core 26.11c (user quiz 26.11: "17 bots of 76-79 still in C craft B"): the grade of the armor the bot crafts now. One above the armor
-	 * worn, from B, never above the level's grade - and a bot two grades behind its level skips: in C with some B pieces it finishes the B
-	 * set; with no B piece at all it starts the A set at once (A is a step nobody skips: never C -> S). The B-path bots ({@link #throughB}):
-	 * {@link #craftGrade}. 0 below B.
-	 */
+	/** Core 26.11c: the grade of the armor the bot crafts now, 0 below D (AiCraftGrade.armorTarget). */
 	static int armorTarget(AiBrain.Snapshot s, String bot)
 	{
-		final int levelGrade = AiBrain.gradeForLevel(s.level());
-		if (levelGrade < MIN_GRADE)
-		{
-			return 0;
-		}
-		if (throughB(bot))
-		{
-			return craftGrade(s);
-		}
-		final int a = armorGrade(s);
-		if ((a < MIN_GRADE) && (levelGrade >= GRADE_A) && !holdsB(s))
-		{
-			return GRADE_A;
-		}
-		return Math.max(MIN_GRADE, Math.min(levelGrade, a + 1));
+		return AiCraftGrade.armorTarget(s, bot);
 	}
 
-	/**
-	 * Core 26.11c (user quiz 26.11: "the weapon looks at A or S already; A is a must, S at once is too dear"): the grade of the weapon the
-	 * bot crafts now - below A: A as soon as its level allows A (else one above the weapon worn, from B); from A: the next grade only with
-	 * the armor (the S weapon when the A set is done and the bot crafts S armor). The B-path bots: {@link #craftGrade} (the top B weapon on
-	 * the market). 0 below B.
-	 */
+	/** Core 26.11c: the grade of the weapon the bot crafts now, 0 below D (AiCraftGrade.weaponTarget). */
 	static int weaponTarget(AiBrain.Snapshot s, String bot)
 	{
-		final int levelGrade = AiBrain.gradeForLevel(s.level());
-		if (levelGrade < MIN_GRADE)
-		{
-			return 0;
-		}
-		if (throughB(bot))
-		{
-			return craftGrade(s);
-		}
-		final int w = weaponGrade(s);
-		if (w < GRADE_A)
-		{
-			return levelGrade >= GRADE_A ? GRADE_A : Math.max(MIN_GRADE, Math.min(levelGrade, w + 1));
-		}
-		return armorTarget(s, bot) >= GRADE_S ? Math.min(levelGrade, w + 1) : w;
+		return AiCraftGrade.weaponTarget(s, bot);
 	}
 
-	/** Core 26.11c: the grades in words - "B" or "B, weapon A". */
+	/** Core 26.11c: the grades in words - "B" or "B, weapon A" (AiCraftGrade.gradeWords). */
 	static String gradeWords(int armor, int weapon)
 	{
-		return armor == weapon ? gradeName(armor) : gradeName(armor) + ", weapon " + gradeName(weapon);
+		return AiCraftGrade.gradeWords(armor, weapon);
 	}
 
-	/** Core 06.12c: the grades in words with the jewels - "B, weapon A, jewels A" (no jewels word when they are of the armor's grade or none). */
-	static String gradeWords(int armor, int weapon, int jewels)
-	{
-		return gradeWords(armor, weapon) + ((jewels >= MIN_GRADE) && (jewels != armor) ? ", jewels " + gradeName(jewels) : "");
-	}
-
-	/** Core 26.11c: why the grades are what they are (the journal): the B path, a skip over B, finishing B with an A weapon. */
-	static String gradeReason(AiBrain.Snapshot s, String bot)
-	{
-		if (throughB(bot))
-		{
-			return "B path (" + THROUGH_B_PERCENT + "% of the bots): grade by grade, the whole set";
-		}
-		final int levelGrade = AiBrain.gradeForLevel(s.level());
-		final int a = armorGrade(s);
-		if ((a < MIN_GRADE) && (levelGrade >= GRADE_A))
-		{
-			return holdsB(s) ? "behind: Lv " + s.level() + " in " + gradeName(a) + " with B pieces - the B set is finished, the weapon is A" : "behind: Lv " + s.level() + " in " + gradeName(a) + ", no B piece - A at once";
-		}
-		return "";
-	}
-
-	/**
-	 * Core 26.11b (user: "the bot aims at the full set"): the plan set the bot builds in this grade - 1 (the guide's set, first in
-	 * kb\class_gear.json) unless more pieces of set 2 are worn or held already (a piece bought on the Market); a tie keeps set 1.
-	 */
+	/** Core 26.11b: the plan set the bot builds in this grade - 1 or 2 (AiCraftGrade.chosenSet). */
 	static int chosenSet(AiData.GearPlan plan, AiBrain.Snapshot s, int grade)
 	{
-		if ((plan == null) || plan.set2().isEmpty() || ((s.profile() != null) && (s.profile().outfit() != null) && (s.profile().outfit().pick(grade) != null)))
-		{
-			return 1; // Core 08.12: set 1 is the bot's own choice of the class table (the parts it held when it chose are in it).
-		}
-		int one = 0;
-		int two = 0;
-		for (int i = 0; i < s.worn().length; i++)
-		{
-			if ((s.worn()[i] / 1_000_000_000L) == grade)
-			{
-				final int set = AiBrain.wornSet(s.worn()[i]);
-				one += set == 1 ? 1 : 0;
-				two += set == 2 ? 1 : 0;
-			}
-		}
-		for (int id : plan.set1())
-		{
-			one += s.have(id) > 0 ? 1 : 0;
-		}
-		for (int id : plan.set2())
-		{
-			two += s.have(id) > 0 ? 1 : 0;
-		}
-		return two > one ? 2 : 1;
+		return AiCraftGrade.chosenSet(plan, s, grade);
 	}
 
-	static String setName(AiData.GearPlan plan, int set)
-	{
-		return plan == null ? "" : set == 2 ? plan.set2Name() : plan.set1Name();
-	}
-
-	/** Core 26.11b: the set's body armor is a full one (no legs piece to make). */
-	private static boolean fullChest(AiData.GearPlan plan, int set)
-	{
-		for (int id : setPieces(plan, set, "chest"))
-		{
-			final AiData.Gear g = AiData.getGear(id);
-			if ((g != null) && g.full())
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** The pieces of one plan set for a gear.json slot (the set's own order). */
-	private static List<Integer> setPieces(AiData.GearPlan plan, int set, String slot)
-	{
-		final List<Integer> ids = new ArrayList<>();
-		for (int id : set == 2 ? plan.set2() : plan.set1())
-		{
-			final AiData.Gear gear = AiData.getGear(id);
-			if ((gear != null) && gear.slot().equals(slot))
-			{
-				ids.add(id);
-			}
-		}
-		return ids;
-	}
-
-	/**
-	 * Core 26.11b: the Sealed piece a blacksmith unseals into this item - B gloves / boots at a town blacksmith (AiData.unsealTo, multisell
-	 * 1002), A / S armor and A / S jewels at the Blacksmith of Mammon for Ancient Adena (AiSignsTrade: 311262506 / 311262504 / 311262507;
-	 * Core 06.12c - the S jewels, Tateossian, 311262505).
-	 * {@code null} = none (before 26.11b only the B list was known - no A / S armor goal ever came up).
-	 */
+	/** Core 26.11b: the Sealed piece a blacksmith unseals into this item, or {@code null} (AiCraftGrade.sealedOf). */
 	static AiData.Gear sealedOf(int id)
 	{
-		final AiData.Unseal u = AiData.unsealTo(id);
-		final int sealed = u != null ? u.sealed() : AiSignsTrade.sealedOf(id);
-		return sealed > 0 ? AiData.getGear(sealed) : null;
-	}
-
-	/** A piece someone can craft: its own recipe, or the recipe of its Sealed piece (a blacksmith unseals it). */
-	private static boolean craftable(int id)
-	{
-		final AiData.Gear gear = AiData.getGear(id);
-		if (gear == null)
-		{
-			return false;
-		}
-		if (!gear.recipes().isEmpty())
-		{
-			return true;
-		}
-		final AiData.Gear sealed = sealedOf(id);
-		return (sealed != null) && !sealed.recipes().isEmpty();
+		return AiCraftGrade.sealedOf(id);
 	}
 
 	// ---------------------------------------------------------------- the goal
@@ -488,7 +257,8 @@ final class AiCraft
 			more.make().forEach((k, v) -> make.merge(k, v, Integer::sum));
 			more.used().forEach((k, v) -> plan.merge(k, v, Integer::sum));
 		}
-		return new AiBrain.Wish(goal.leaves(), targets, best.recipe().id(), best.item(), Set.copyOf(keep), stock, make, plan);
+		// 14.12: the plan kept by count carries the spare kit of a recipe below 100 % (AiFarm.keepPlan) - the surplus is what lies above it.
+		return new AiBrain.Wish(goal.leaves(), targets, best.recipe().id(), best.item(), Set.copyOf(keep), stock, make, AiFarm.keepPlan(plan, best.recipe().id()));
 	}
 
 	/**
@@ -575,13 +345,14 @@ final class AiCraft
 		final AiBrain.Profile p = s.profile();
 		final int armor = armorTarget(s, bot);
 		final int weapon = weaponTarget(s, bot);
-		if ((armor < MIN_GRADE) || (p == null) || p.role().isEmpty())
+		if ((armor < CRAFT_FROM) || (p == null) || p.role().isEmpty())
 		{
 			return out;
 		}
 		final AiData.GearPlan plan = p.plan(armor);
 		final AiData.GearPlan weaponPlan = weapon == armor ? plan : p.plan(weapon);
 		final int set = chosenSet(plan, s, armor);
+		// G1b (owner 14.12): a D / C piece is a goal only where AiGearDeal says craft (one way a slot); B and up pass as they are.
 		for (String slot : SLOTS)
 		{
 			if (slot.equals("shield") && !p.shield())
@@ -603,7 +374,7 @@ final class AiCraft
 			{
 				if (weaponPlan != null)
 				{
-					addSlot(out, s, p, slot, worn, weaponPlan.weapons());
+					addSlot(out, s, p, slot, worn, AiGearDeal.craftPieces(s, bot, worn, weaponPlan.weapons()));
 				}
 			}
 			else if (plan == null)
@@ -612,27 +383,21 @@ final class AiCraft
 			}
 			else if (slot.equals("shield"))
 			{
-				addSlot(out, s, p, slot, worn, plan.shields());
+				addSlot(out, s, p, slot, worn, AiGearDeal.craftPieces(s, bot, worn, plan.shields()));
 			}
 			else
 			{
-				if (slot.equals("legs") && fullChest(plan, set))
+				if (slot.equals("legs") && AiCraftGrade.fullChest(plan, set))
 				{
 					continue; // A full armor / robe of the set covers the legs (Avadon Robe, Dark Crystal Robe...).
 				}
-				final List<Integer> mine = setPieces(plan, set, slot);
-				if (mine.stream().anyMatch(AiCraft::craftable))
-				{
-					addSlot(out, s, p, slot, worn, mine);
-				}
-				else
-				{
-					addSlot(out, s, p, slot, worn, setPieces(plan, set == 1 ? 2 : 1, slot));
-				}
+				final List<Integer> mine = AiCraftGrade.setPieces(plan, set, slot);
+				final List<Integer> pieces = mine.stream().anyMatch(AiCraftGrade::craftable) ? mine : AiCraftGrade.setPieces(plan, set == 1 ? 2 : 1, slot);
+				addSlot(out, s, p, slot, worn, AiGearDeal.craftPieces(s, bot, worn, pieces));
 			}
 		}
 		// Core 06.12c (owner quiz 06.12: "the jewels by the means"): neck, ears, fingers - like the armor, never an epic (a dream: the Market).
-		final AiData.GearPlan jewelPlan = jewels < MIN_GRADE ? null : p.plan(jewels);
+		final AiData.GearPlan jewelPlan = jewels < CRAFT_FROM ? null : p.plan(jewels);
 		if (jewelPlan != null)
 		{
 			for (String slot : JEWELS)
@@ -647,7 +412,18 @@ final class AiCraft
 				{
 					continue; // The worst of this slot has the grade already.
 				}
-				addSlot(out, s, p, slot, worn, jewelsOf(jewelPlan, slot));
+				addSlot(out, s, p, slot, worn, AiGearDeal.craftPieces(s, bot, worn, jewelsOf(jewelPlan, slot)));
+			}
+		}
+		// A3 (owner quiz 14.12 evening: "the spare is a goal - craft or buy the same piece"): with no goal of the plan, the enchant spare of a
+		// worn piece (Snapshot.spares) - B and up by its recipe, D / C only where AiGearDeal says craft (one way a piece; else the trip buys it).
+		for (int id : out.isEmpty() ? s.spares() : List.<Integer> of())
+		{
+			final AiData.Gear gear = AiData.getGear(id);
+			final long score = AiBrain.score(gear, p, s.level());
+			if ((gear != null) && (score > 0) && ((gear.grade() >= GRADE_B) || (AiGearDeal.deal(gear, s, bot).way() == AiGearDeal.Way.CRAFT)))
+			{
+				addSlot(out, s, p, gear.slot(), score - 1, List.of(id));
 			}
 		}
 		return out;
@@ -669,21 +445,23 @@ final class AiCraft
 	}
 
 	/**
-	 * Core 06.12c (owner quiz 06.12: "the jewels by the means"): the grade of the jewels the bot crafts - from the grade of its level down to B,
-	 * the first whose set costs no more than its means: adena + bank + {@value #MEANS_HOURS} h of its income (below 0 - not known: 0). The
-	 * set of a grade - for every place (neck 1, ear 2, finger 2) worn below it, the cheapest craftable non-epic jewel of the plan (the leaves
-	 * at the reference value, the Resource Crafter fees, the bot's fee). Nothing affordable - B; 0 below B (the GM shop sells those).
+	 * Core 06.12c (owner quiz 06.12: "the jewels by the means"): the grade of the jewels the bot crafts - from the grade of its level down to
+	 * the floor of its level (G1b, AiCraftGrade.floorFor: D for 20-51, B from 52), the first whose set costs no more than its means: adena +
+	 * bank + {@value #MEANS_HOURS} h of its income (below 0 - not known: 0). The set of a grade - for every place (neck 1, ear 2, finger 2)
+	 * worn below it, the cheapest craftable non-epic jewel of the plan (the leaves at the reference value, the Resource Crafter fees, the
+	 * bot's fee). Nothing affordable - the floor; 0 below D (a D / C jewel is a goal only where AiGearDeal says craft).
 	 */
 	static int jewelTarget(AiBrain.Snapshot s, String bot, double income)
 	{
 		final int levelGrade = AiBrain.gradeForLevel(s.level());
 		final AiBrain.Profile p = s.profile();
-		if ((levelGrade < MIN_GRADE) || (p == null) || p.role().isEmpty())
+		if ((levelGrade < CRAFT_FROM) || (p == null) || p.role().isEmpty())
 		{
 			return 0;
 		}
+		final int floor = AiCraftGrade.floorFor(levelGrade);
 		final double means = (double) s.adena() + s.bank() + (Math.max(0, income) * MEANS_HOURS);
-		for (int g = levelGrade; g > MIN_GRADE; g--)
+		for (int g = levelGrade; g > floor; g--)
 		{
 			final long cost = jewelSetCost(s, g);
 			if ((cost >= 0) && (cost <= means))
@@ -691,7 +469,7 @@ final class AiCraft
 				return g;
 			}
 		}
-		return MIN_GRADE;
+		return floor;
 	}
 
 	/**
@@ -836,7 +614,7 @@ final class AiCraft
 		final List<Integer> pieces = new ArrayList<>();
 		for (int id : weaponS ? List.<Integer> of() : plan.weapons())
 		{
-			if (craftable(id))
+			if (AiCraftGrade.craftable(id))
 			{
 				pieces.add(id); // One weapon: the plan's best craftable.
 				break;
@@ -846,7 +624,7 @@ final class AiCraft
 		{
 			if (!armorS && !slot.equals("weapon") && !slot.equals("shield"))
 			{
-				pieces.addAll(setPieces(plan, set, slot)); // Core 26.11c: only what is not crafted in S already.
+				pieces.addAll(AiCraftGrade.setPieces(plan, set, slot)); // Core 26.11c: only what is not crafted in S already.
 			}
 		}
 		if (!armorS && p.shield() && !plan.shields().isEmpty())
@@ -924,8 +702,8 @@ final class AiCraft
 		final int grade = armorTarget(s, bot);
 		final int weapon = weaponTarget(s, bot);
 		final AiData.Gear made = best == null ? null : AiData.getGear(best.item());
-		final AiData.GearPlan plan = s.profile() == null || s.profile().role().isEmpty() || grade < MIN_GRADE ? null : s.profile().plan(grade);
-		final String set = setName(plan, chosenSet(plan, s, grade));
+		final AiData.GearPlan plan = s.profile() == null || s.profile().role().isEmpty() || grade < CRAFT_FROM ? null : s.profile().plan(grade);
+		final String set = AiCraftGrade.setName(plan, chosenSet(plan, s, grade));
 		final String[] now =
 		{
 			grade + "/" + weapon,
@@ -942,18 +720,18 @@ final class AiCraft
 		final String why;
 		if (was == null)
 		{
-			final String reason = gradeReason(s, bot);
-			why = "first goal (" + gradeWords(grade, weapon, jewels) + (reason.isEmpty() ? "" : "; " + reason) + ")";
+			final String reason = AiCraftGrade.gradeReason(s, bot);
+			why = "first goal (" + AiCraftGrade.gradeWords(grade, weapon, jewels) + (reason.isEmpty() ? "" : "; " + reason) + ")";
 		}
 		else if (best == null)
 		{
-			why = AiBrain.gradeForLevel(s.level()) < MIN_GRADE ? "below B" : "the set of " + gradeName(setGrade(s)) + " is complete for Lv " + s.level();
+			why = AiBrain.gradeForLevel(s.level()) < CRAFT_FROM ? "below D" : "the set of " + gradeName(setGrade(s)) + " is complete for Lv " + s.level() + " (or its D / C pieces are bought - AiGearDeal)";
 		}
 		else if (!was[0].equals(now[0]) || !was[4].equals(now[4]))
 		{
 			final String[] g = was[0].split("/");
-			final String reason = gradeReason(s, bot);
-			why = "grade " + (g.length == 2 ? gradeWords(Integer.parseInt(g[0]), Integer.parseInt(g[1]), Integer.parseInt(was[4])) : was[0]) + " -> " + gradeWords(grade, weapon, jewels) + " (Lv " + s.level() + ", set grade " + gradeName(setGrade(s)) + (reason.isEmpty() ? "" : "; " + reason) + ")";
+			final String reason = AiCraftGrade.gradeReason(s, bot);
+			why = "grade " + (g.length == 2 ? AiCraftGrade.gradeWords(Integer.parseInt(g[0]), Integer.parseInt(g[1]), Integer.parseInt(was[4])) : was[0]) + " -> " + AiCraftGrade.gradeWords(grade, weapon, jewels) + " (Lv " + s.level() + ", set grade " + gradeName(setGrade(s)) + (reason.isEmpty() ? "" : "; " + reason) + ")";
 		}
 		else if (!was[2].equals(now[2]))
 		{

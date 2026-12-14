@@ -1603,9 +1603,18 @@ final class AiRaid
 		return row.clan() + ": " + row.boss() + " (" + row.level() + ") - " + row.phase() + ", squads " + row.squads() + ", people " + row.members() + (row.live() > 0 ? " + live " + row.live() : "") + (row.helped() ? ", with helpers" : "") + (row.epic() ? ", epic" : "");
 	}
 
-	/** A rally point 1200 before the boss. */
+	/**
+	 * A rally point 1200 before the boss. E10: on the boss's goal road, 1200 of road length before its end - the same point for every
+	 * raid (AiGoalRoads.rally), put on the ground; no goal road - a random point of the circle as before.
+	 */
 	private static int[] rally(Npc boss)
 	{
+		final int[] road = AiGoalRoads.rally(boss.getId());
+		if (road != null)
+		{
+			road[2] = AiMove.groundZ(road[0], road[1], road[2]);
+			return road;
+		}
 		final double a = RND.nextDouble() * Math.PI * 2;
 		return new int[]
 		{

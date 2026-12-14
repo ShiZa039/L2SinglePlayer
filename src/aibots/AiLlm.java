@@ -48,6 +48,9 @@ import java.util.regex.Pattern;
  * started only when the chat lane runs and awaits nothing, not within {@code ChatJobQuietSeconds} after a player's line (a job that was
  * waiting then waits on), at most {@code ChatJobsPerMinute}, lowest priority; a player's line aborts one that runs
  * ({@link #chatJobMayStart}).</li>
+ * <li>Owner quiz 14.12 evening: the chat server has two slots (llm\slots_4b.txt, {@link AiLlmSlots}). With 2+ slots and life.ini
+ * {@code ParallelJobs} the jobs of {@code ChatLaneJobs} go to the second slot ({@link Lane#PARALLEL}, own thread): at once, beside the
+ * chat, never aborted by a player's line; still one at a time and at most {@code ChatJobsPerMinute}.</li>
  * </ul>
  * Game facts come only from the game state, the journal and the tools - never from the model's memory.
  */
@@ -78,11 +81,15 @@ public final class AiLlm
 
 	private final HttpClient _http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).build();
 
-	/** Where a generation runs: the chat model (fast, GPU) or the background model (slow, CPU, own thread). */
+	/**
+	 * Where a generation runs: the chat model (fast, GPU), the background model (slow, CPU, own thread) or (owner quiz 14.12 evening)
+	 * the second slot of the chat model - the same server, own thread, a player's line does not abort it.
+	 */
 	enum Lane
 	{
 		CHAT,
-		LIFE
+		LIFE,
+		PARALLEL
 	}
 
 	/** One running HTTP generation; {@link #abort} closes its stream (llama.cpp stops generating when the client is gone). */
@@ -177,6 +184,15 @@ public final class AiLlm
 		t.setDaemon(true);
 		return t;
 	});
+	/** Owner quiz 14.12 evening: the second slot of the chat server - one background job of ChatLaneJobs at a time, beside the chat. */
+	private final ThreadPoolExecutor _slotWorker = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new PriorityBlockingQueue<>(), r ->
+	{
+		final Thread t = new Thread(r, "AiLlm-slot2");
+		t.setDaemon(true);
+		return t;
+	});
+	/** Owner quiz 14.12 evening: how many slots the chat server has (GET /props). */
+	private final AiLlmSlots _slots = new AiLlmSlots();
 	/** Closes generations that ran past their timeout (a streamed answer has no total HTTP timeout). */
 	private final java.util.concurrent.ScheduledExecutorService _watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r ->
 	{
@@ -419,7 +435,7 @@ public final class AiLlm
 			_playerQueued.incrementAndGet();
 			_lastPlayerAt = System.currentTimeMillis(); // Core 28.11: chat-lane background jobs keep quiet after it.
 		}
-		(lane == Lane.LIFE ? _lifeWorker : _worker).execute(job);
+		workerOf(lane).execute(job);
 		if ((lane == Lane.CHAT) && (job.prio == Prio.PLAYER))
 		{
 			final Call running = _chatRunning;
@@ -444,8 +460,14 @@ public final class AiLlm
 		{
 			AiDebugLog.log(bot, "LLM", "PREEMPTED " + what + " by a player's line - back to the queue (" + job.preempts + ")");
 		}
-		(lane == Lane.LIFE ? _lifeWorker : _worker).execute(job);
+		workerOf(lane).execute(job);
 		return true;
+	}
+
+	/** The thread of a lane: the chat lane, the background model, the second slot of the chat model (owner quiz 14.12 evening). */
+	private ThreadPoolExecutor workerOf(Lane lane)
+	{
+		return lane == Lane.LIFE ? _lifeWorker : lane == Lane.PARALLEL ? _slotWorker : _worker;
 	}
 
 	private void done(Prio prio)
@@ -498,27 +520,60 @@ public final class AiLlm
 	 * Core 28.11 (LLM quiz «вариант 2»): may a background job named in life.ini ChatLaneJobs start on the chat model now? Only if the chat
 	 * lane runs nothing and nothing waits there (a player's line, bot talk, a decision), no player spoke within ChatJobQuietSeconds, fewer
 	 * than ChatJobsPerMinute such jobs started in the last minute and no other one waits or runs - so the player's answers, the decisions
-	 * and the bots' talk do not wait behind it.
+	 * and the bots' talk do not wait behind it. Owner quiz 14.12 evening: in the second slot of the chat server ({@link #parallelJobs})
+	 * it starts at once, beside the chat - still one at a time and under ChatJobsPerMinute ({@link AiLlmSlots#jobMayStart}).
 	 */
 	boolean chatJobMayStart()
 	{
-		if (!chatUp() || (_chatJobQueued.get() > 0) || (quietLeft() > 0))
-		{
-			return false;
-		}
-		if ((_chatRunning != null) || (_worker.getActiveCount() > 0) || !_worker.getQueue().isEmpty())
-		{
-			return false;
-		}
+		return chatJobMayStart(parallelJobs());
+	}
+
+	/**
+	 * {@link #chatJobMayStart()} for a lane already chosen (review 14.12: /props answers on another thread - the lane and the rule read the
+	 * second slot once).
+	 * @param parallel {@link #parallelJobs} as read when the lane was chosen
+	 */
+	private boolean chatJobMayStart(boolean parallel)
+	{
+		final boolean busy = (_chatRunning != null) || (_worker.getActiveCount() > 0) || !_worker.getQueue().isEmpty();
 		final long now = System.currentTimeMillis();
+		final int started;
 		synchronized (_chatJobStarts)
 		{
 			while (!_chatJobStarts.isEmpty() && ((now - _chatJobStarts.peekFirst()) > 60_000))
 			{
 				_chatJobStarts.pollFirst();
 			}
-			return _chatJobStarts.size() < AiLife.chatJobsPerMinute();
+			started = _chatJobStarts.size();
 		}
+		return AiLlmSlots.jobMayStart(parallel, chatUp(), _chatJobQueued.get(), busy, quietLeft(), started, AiLife.chatJobsPerMinute());
+	}
+
+	/**
+	 * Owner quiz 14.12 evening: do the jobs of life.ini ChatLaneJobs run in the second slot of the chat server now - it has 2+ slots
+	 * (GET /props, {@link AiLlmSlots}) and life.ini ParallelJobs is true? The only consumer of {@link AiLife#parallelJobs}.
+	 */
+	boolean parallelJobs()
+	{
+		return AiLlmSlots.parallel(_slots.slots(AiLife.chatUrl()), AiLife.parallelJobs());
+	}
+
+	/** Owner quiz 14.12 evening: the slots of the chat server as known now (1 until /props answered). */
+	int chatSlots()
+	{
+		return _slots.slots(AiLife.chatUrl());
+	}
+
+	/** Owner quiz 14.12 evening: has the chat server's /props been answered (or failed) at least once? */
+	boolean chatSlotsKnown()
+	{
+		return _slots.known();
+	}
+
+	/** Owner quiz 14.12 evening: ask the chat server's slots again on the next use (after a lost connection; the harness). */
+	void recheckChatSlots()
+	{
+		_slots.recheck();
 	}
 
 	/** @return {@code true} if the background llama-server (life.ini LifeUrl) answers /health (checked at most every 30 s) */
@@ -555,7 +610,7 @@ public final class AiLlm
 	/** Short state for //aibot list and the logs. */
 	String laneText()
 	{
-		return "chat " + AiLife.chatUrl() + (System.currentTimeMillis() < _llmDownUntil ? " DOWN" : "") + ", background " + (AiLife.lifeUrl().isEmpty() ? "off" : AiLife.lifeUrl() + (_lifeUp ? " up" : " down (shares chat)")) + ", queued " + _queued.get() + " (players " + _playerQueued.get() + ", background " + _lifeQueued.get() + ", background on chat " + _chatJobQueued.get() + ")";
+		return "chat " + AiLife.chatUrl() + (System.currentTimeMillis() < _llmDownUntil ? " DOWN" : "") + ", background " + (AiLife.lifeUrl().isEmpty() ? "off" : AiLife.lifeUrl() + (_lifeUp ? " up" : " down (shares chat)")) + ", queued " + _queued.get() + " (players " + _playerQueued.get() + ", background " + _lifeQueued.get() + ", background on chat " + _chatJobQueued.get() + "), chat slots " + _slots.slots(AiLife.chatUrl()) + (parallelJobs() ? " (background in the second slot)" : "");
 	}
 
 	/**
@@ -571,14 +626,21 @@ public final class AiLlm
 		// Core 28.11 (LLM quiz «вариант 2»): a job named in life.ini ChatLaneJobs runs on the chat model when it is free (chatJobMayStart);
 		// its own counter, so the 8B's queue (lifeBusy) does not see it.
 		final boolean chatJob = AiLife.onChatLane(what) && chatUp();
-		final Lane lane = chatJob ? Lane.CHAT : (lifeServerUp() ? Lane.LIFE : Lane.CHAT);
+		// Owner quiz 14.12 evening: with 2+ slots on the chat server (and life.ini ParallelJobs) such a job runs in the second slot.
+		final boolean parallel = chatJob && parallelJobs();
+		final Lane lane = parallel ? Lane.PARALLEL : chatJob ? Lane.CHAT : (lifeServerUp() ? Lane.LIFE : Lane.CHAT);
 		if (chatJob)
 		{
-			if (!chatJobMayStart() || !enqueue(bot, what))
+			// One at a time on the chat server: the place is taken atomically (a bot's death analysis and the life tick may ask at once).
+			if (!chatJobMayStart(parallel) || !_chatJobQueued.compareAndSet(0, 1))
 			{
 				return false;
 			}
-			_chatJobQueued.incrementAndGet();
+			if (!enqueue(bot, what))
+			{
+				_chatJobQueued.decrementAndGet();
+				return false;
+			}
 			synchronized (_chatJobStarts)
 			{
 				_chatJobStarts.addLast(System.currentTimeMillis());
@@ -607,8 +669,9 @@ public final class AiLlm
 		self[0] = new Job(Prio.LIFE, () ->
 		{
 			// Core 28.11: a chat-lane job that comes up (or comes back after a player's line aborted it) inside the quiet after a player's
-			// line waits it out off the worker thread - the chat lane stays free for the player.
-			final long wait = chatJob ? quietLeft() : 0;
+			// line waits it out off the worker thread - the chat lane stays free for the player. Owner quiz 14.12 evening: not in the
+			// second slot - there it runs beside the chat at once.
+			final long wait = (chatJob && !parallel) ? quietLeft() : 0;
 			if (wait > 0)
 			{
 				_watchdog.schedule(() -> _worker.execute(self[0]), wait + 250, TimeUnit.MILLISECONDS);
@@ -629,7 +692,7 @@ public final class AiLlm
 				}
 				if (AiDebugLog.on(bot))
 				{
-					AiDebugLog.log(bot, "LIFE", what + " -> " + (json == null ? "NO ANSWER" : "answer") + " in " + (System.currentTimeMillis() - started) + " ms (" + (lane == Lane.LIFE ? "background model" : chatJob ? "chat model, background" : "chat model") + ")");
+					AiDebugLog.log(bot, "LIFE", what + " -> " + (json == null ? "NO ANSWER" : "answer") + " in " + (System.currentTimeMillis() - started) + " ms (" + (lane == Lane.LIFE ? "background model" : parallel ? "chat model, parallel slot" : chatJob ? "chat model, background" : "chat model") + ")");
 				}
 			}
 			catch (Exception e)
@@ -1614,7 +1677,7 @@ public final class AiLlm
 		if (dbg)
 		{
 			final String[] last = messages.get(messages.size() - 1);
-			AiDebugLog.log(bot, "LLM", "request " + prio + "/" + lane + " (queue " + _queued.get() + ", " + messages.size() + " messages, body " + body.length() + " chars)" + (AiDebugLog.prompts() ? (messages.size() <= 2 ? "\n    SYSTEM: " + messages.get(0)[1].replace("\n", "\n            ") + "\n    USER: " + last[1].replace("\n", "\n          ") : "\n    LAST " + last[0].toUpperCase(Locale.ROOT) + ": " + last[1].replace("\n", "\n          ")) : ""));
+			AiDebugLog.log(bot, "LLM", "request " + prio + "/" + lane + " (queue " + _queued.get() + ", " + messages.size() + " messages, body " + body.length() + " chars)" + (lane == Lane.PARALLEL ? " (parallel slot)" : "") + (AiDebugLog.prompts() ? (messages.size() <= 2 ? "\n    SYSTEM: " + messages.get(0)[1].replace("\n", "\n            ") + "\n    USER: " + last[1].replace("\n", "\n          ") : "\n    LAST " + last[0].toUpperCase(Locale.ROOT) + ": " + last[1].replace("\n", "\n          ")) : ""));
 		}
 		final Call running = new Call(prio);
 		if (lane == Lane.CHAT)
@@ -1732,11 +1795,12 @@ public final class AiLlm
 			else
 			{
 				_llmDownUntil = System.currentTimeMillis() + 30000; // Do not hammer a stopped server; retry in 30 s.
+				_slots.recheck(); // Owner quiz 14.12 evening: a restarted chat server may have another number of slots.
 				LOGGER.info("AiLlm: llama-server " + base + " is not running (llm\\start_llm.bat) - using canned replies for 30 s.");
 			}
 			if (dbg)
 			{
-				AiDebugLog.log(bot, "LLM", "CONNECTION REFUSED " + endpoint + " - llama-server not running" + (lane == Lane.CHAT ? ", canned replies for 30 s" : ""));
+				AiDebugLog.log(bot, "LLM", "CONNECTION REFUSED " + endpoint + " - llama-server not running" + (lane != Lane.LIFE ? ", canned replies for 30 s" : ""));
 			}
 			return null;
 		}
@@ -1757,6 +1821,10 @@ public final class AiLlm
 					AiDebugLog.log(bot, "LLM", "TIMEOUT " + timeout + " s (" + lane + ") before the answer started");
 				}
 				return null;
+			}
+			if (lane != Lane.LIFE)
+			{
+				_slots.recheck(); // Owner quiz 14.12 evening: the connection to the chat server broke - its slots are asked again.
 			}
 			LOGGER.log(Level.WARNING, "AiLlm: request failed: " + e.getMessage());
 			if (dbg)

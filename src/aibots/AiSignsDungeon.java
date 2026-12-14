@@ -32,7 +32,7 @@ final class AiSignsDungeon
 	private static final long OUTING_MIN_MS = 40 * 60_000L;
 	private static final long OUTING_MAX_MS = 80 * 60_000L;
 	/** Farther than this from the dungeon's entrance spot - the bot is out (SoE for supplies, a death, the change of the period). */
-	private static final int OUT_OF_DUNGEON = 15_000;
+	static final int OUT_OF_DUNGEON = 15_000;
 	/** Core 01.12b (quiz round 3): the buffs before an outing are bought for at most this long (ms). */
 	private static final long PREP_MAX_MS = 10 * 60_000L;
 	/** Core 01.12b (quiz round 3): no buffs bought - the outing is tried again after this (ms; the next town visit, no roll). */
@@ -283,8 +283,7 @@ final class AiSignsDungeon
 		{
 			return;
 		}
-		final boolean quiet = !me.isInCombat() && !bot.isUnderAttack() && World.getVisibleObjectsInRange(me, Monster.class, 900, m -> AiBot.onMe(m, me)).isEmpty();
-		if (!quiet)
+		if (!quiet(bot, me))
 		{
 			if (dbg(bot) && ((System.currentTimeMillis() - g.endLogged) > 60_000))
 			{
@@ -312,6 +311,19 @@ final class AiSignsDungeon
 		return OUTINGS.computeIfAbsent(bot.getName().toLowerCase(), k -> new Outing());
 	}
 
+	/** No fight on the bot and no monster on it within 900: the moment to read a Scroll of Escape out (also AiSignsParty). */
+	static boolean quiet(AiBot bot, Player me)
+	{
+		return !me.isInCombat() && !bot.isUnderAttack() && World.getVisibleObjectsInRange(me, Monster.class, 900, m -> AiBot.onMe(m, me)).isEmpty();
+	}
+
+	/** 14.12 (AiSignsParty): the bot's own pause after its last outing is over. */
+	static boolean rested(AiBot bot, long now)
+	{
+		final Outing o = OUTINGS.get(bot.getName().toLowerCase());
+		return (o == null) || (now >= o.nextOuting);
+	}
+
 	private static boolean dbg(AiBot bot)
 	{
 		return AiDebugLog.on(bot.getName());
@@ -328,7 +340,7 @@ final class AiSignsDungeon
 	 */
 	static boolean busy(AiBot bot)
 	{
-		if (bot.getHunt().dungeonUntil() > 0)
+		if ((bot.getHunt().dungeonUntil() > 0) || AiSignsParty.engaged(bot.getName()))
 		{
 			return true;
 		}
@@ -384,19 +396,27 @@ final class AiSignsDungeon
 		return prepTick(bot, me, st, false) != PrepStep.POSTPONE;
 	}
 
-	/** AiSigns' step 4 (solo, no karma; 1 roll of 3 a town visit, a postponed one without the roll): the guide's job, or {@code null}. */
+	/**
+	 * AiSigns' step 4 (no karma; 1 roll of 3 a town visit, a postponed one without the roll): the guide's job, or {@code null}. 14.12: in a
+	 * party only its leader, by the same pause and roll - the party's order (AiSignsParty, no buffs bought: the party's own support).
+	 */
 	static AiSigns.Job pick(AiBot bot, Player me)
 	{
 		final Outing o = outing(bot);
 		final long now = System.currentTimeMillis();
-		if ((now < o.nextOuting) || me.isInParty() || (me.getKarma() != 0))
+		if ((now < o.nextOuting) || (me.getKarma() != 0) || (me.isInParty() && !AiSignsParty.mayLead(bot, me)))
 		{
 			return null;
 		}
 		o.nextOuting = now + OUTING_GAP_MS;
-		if (!o.buffsDue && (Rnd.get(3) != 0))
+		if ((!o.buffsDue || me.isInParty()) && (Rnd.get(3) != 0))
 		{
 			return null;
+		}
+		if (me.isInParty())
+		{
+			AiSignsParty.order(bot, me);
+			return null; // The order drives every seat from AiSignsParty.tick; busy() holds the leader here.
 		}
 		final AiSigns.Job j = outingJob(bot, me);
 		if (j == null)
@@ -481,19 +501,10 @@ final class AiSignsDungeon
 		return step;
 	}
 
-	/**
-	 * Core 01.12b (user quiz 01.12: "by the working level of the hunt"; 01.12 run: Oleeth Lv 57 with a D weapon in a zone of Lv 53-60 found
-	 * nobody to hunt): how well a dungeon zone fits - {@code -1} if not at all: its monsters start above the working level + 3, or the bot
-	 * outgrows it at once ({@code level} above {@code maxLevel} + 3 - the zone's and the dungeon's top, {@link #outingTick}); else the
-	 * distance of its median from the working level + 1 (smaller - better).
-	 */
+	/** Core 01.12b (user quiz 01.12: "by the working level of the hunt"): the solo form of the one rule, {@link AiSignsParty#dungeonFit}. */
 	static int dungeonFit(int level, int work, int lvlMin, int maxLevel, int median)
 	{
-		if ((lvlMin > (work + 3)) || (level > (maxLevel + 3)))
-		{
-			return -1;
-		}
-		return Math.abs(median - (work + 1));
+		return AiSignsParty.dungeonFit(level, work, work, lvlMin, maxLevel, median);
 	}
 
 	/** The dungeon zone for the bot's working level it may enter now and the guide of its kind in this town, as a job; {@code null} if none. */
@@ -501,41 +512,23 @@ final class AiSignsDungeon
 	{
 		final int level = me.getLevel();
 		final int work = bot.getHunt().workLevel(me);
-		AiSignsRules.Dungeon best = null;
-		AiData.Zone bestZone = null;
-		int bestDiff = Integer.MAX_VALUE;
-		for (int zid : AiData.dungeonZones())
+		final AiSignsParty.Pick pick = AiSignsParty.choose(AiSignsParty.candidates(), level, work, work, d -> AiSignsRules.canEnter(me, d.necro()), () -> Rnd.get(3));
+		if ((pick == null) || !AiSignsParty.guideNear(me, pick.dungeon()))
 		{
-			final AiData.Zone z = AiData.getZone(zid);
-			final AiSignsRules.Dungeon d = AiSignsRules.bySpawnFile(AiData.dungeonOf(zid));
-			final int fit = (z == null) || (d == null) ? -1 : dungeonFit(level, work, z.lvlMin(), Math.min(z.lvlMax(), d.maxLevel()), z.lvlMedian());
-			if ((fit < 0) || !AiSignsRules.canEnter(me, d.necro()))
-			{
-				continue;
-			}
-			final int diff = fit + Rnd.get(3);
-			if (diff < bestDiff)
-			{
-				bestDiff = diff;
-				best = d;
-				bestZone = z;
-			}
+			return null; // Nothing fits, or no guide in this town (a village): next town visit.
 		}
-		if (best == null)
-		{
-			return null;
-		}
-		final AiSignsRules.Dungeon d = best;
-		final AiData.Zone zone = bestZone;
-		final int guide = d.necro() ? AiSignsRules.NECRO_GUIDE : AiSignsRules.CATA_GUIDE;
-		if (AiSocial.findNpc(me, AiSigns.TOWN_RANGE, n -> n.getId() == guide) == null)
-		{
-			return null; // No guide in this town (a village): next town visit.
-		}
+		final AiData.Zone zone = pick.zone();
 		if (dbg(bot))
 		{
-			dbg(bot, "OUTING PICK " + d.name() + " zone #" + zone.id() + " lvl " + zone.lvlMin() + "-" + zone.lvlMax() + " (median " + zone.lvlMedian() + ") for Lv " + level + ", working level " + work);
+			dbg(bot, "OUTING PICK " + pick.dungeon().name() + " zone #" + zone.id() + " lvl " + zone.lvlMin() + "-" + zone.lvlMax() + " (median " + zone.lvlMedian() + ") for Lv " + level + ", working level " + work);
 		}
+		return guideJob(bot, pick.dungeon(), zone);
+	}
+
+	/** The guide's job of a dungeon: its window (AiSigns' window stop), the dungeon's button, the hunt of the zone inside ({@link #enter}). */
+	static AiSigns.Job guideJob(AiBot bot, AiSignsRules.Dungeon d, AiData.Zone zone)
+	{
+		final int guide = d.necro() ? AiSignsRules.NECRO_GUIDE : AiSignsRules.CATA_GUIDE;
 		final AiSigns.Job j = new AiSigns.Job("в подземелье Семи Печатей: " + d.name());
 		j.stops.add(new AiSigns.Stop(d.necro() ? "Necropolis Guide" : "Catacomb Guide", n -> n.getId() == guide, (p, npc) -> enter(bot, p, d, zone), true));
 		return j;
@@ -622,6 +615,7 @@ final class AiSignsDungeon
 			dbg(bot, "OUTING END " + end.key + (detail == null ? "" : " (" + detail + ")") + ": " + name + ", " + minutes + " min inside");
 		}
 		bot.event("signs", "выхожу из " + (d == null ? "подземелья" : d.name()) + " - " + end.words + ", был там " + minutes + " мин");
+		AiSignsParty.ended(bot, end); // 14.12: the party leader's end ends its members' outings too; a member's - only its seat.
 	}
 
 	/** Inside a dungeon: out when the time is over / outgrown / closed / empty - SoE, else /unstuck, in a quiet moment; found outside - over. */
@@ -638,8 +632,7 @@ final class AiSignsDungeon
 		{
 			return;
 		}
-		final boolean quiet = !me.isInCombat() && !bot.isUnderAttack() && World.getVisibleObjectsInRange(me, Monster.class, 900, m -> AiBot.onMe(m, me)).isEmpty();
-		if (!quiet)
+		if (!quiet(bot, me))
 		{
 			if (dbg(bot) && ((System.currentTimeMillis() - st.endLogged) > 60_000))
 			{
@@ -672,7 +665,7 @@ final class AiSignsDungeon
 	 * monsters - so the walk out now comes first and drops the fight).
 	 * NOT temporary (11.12, ADR-0049): the first line below is the dungeon guests' watch, and the call from AiBot loads this class (the
 	 * static block plugs the journey's NPC entrances) - when the rift is implemented, keep the method and the call, remove the rift body only.
-	 * @return {@code true} - the bot is in the rift (alive): nothing else this tick
+	 * @return {@code true} - the bot is in the rift (alive), or a party's dungeon order drives it (AiSignsParty): nothing else this tick
 	 */
 	static boolean riftTick(AiBot bot, Player me)
 	{
@@ -690,7 +683,7 @@ final class AiSignsDungeon
 					riftDbg(bot, "left the rift after " + seconds + " s, " + gone.tries + " tries (" + gone.escapes + " escapes from a room), now at " + AiBot.pos(me));
 				}
 			}
-			return false;
+			return AiSignsParty.tick(bot, me); // 14.12: a party's dungeon order - every brain tick, whatever the mode (a member assists its leader).
 		}
 		if (AiCompanion.serving(bot))
 		{
