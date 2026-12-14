@@ -3,7 +3,7 @@
 #  - the file: only functions, param() everywhere, ASCII, CRLF, nothing removed (no Remove-Item, no Delete), no "FAILED" in a catch;
 #  - the parts of the world against the module: every data\aibots path of src\aibots\*.java is in exactly one part, no part names a
 #    path the module has not;
-#  - Copy-L2WorldData (no kb\, map\, map_cache\, agent.ini; memory\, archive\ and the rest whole; a link not entered);
+#  - Copy-L2WorldData (no kb\, map\, map_cache\, agent.ini, reports\; memory\, archive\ and the rest whole; a link not entered);
 #  - Get-L2WorldCopies (tx.txt / world.txt read, no file - Known $false, the order), Get-L2LeaveCopy (the copy of leaving main, not
 #    an update inside main, not a run that was put back), Resolve-L2WorldCopy, Get-L2WorldFormat (a temporary git repository);
 #  - Restore-L2World: the world first to backup\world_* (world.txt started -> done), memory merged, soul and roads back, the ledger only
@@ -97,31 +97,35 @@ try {
   $cover = Test-PartsCover
   Check "every data\aibots path of the module ($($named.Count)) is in exactly one part, no part names a path the module has not$(if (-not $cover.Ok) { ': twice ' + ($cover.Twice -join ',') + '; in no part ' + ($cover.Outside -join ',') + '; not in the module ' + ($cover.Stale -join ',') })" (($named.Count -ge 25) -and $cover.Ok)
   Check 'the module names the files of the quiz (memory, chronicle.json, market.json, crest_format.json, map_cache, archive, cloud_usage.json, companion.json)' (-not (@('memory', 'chronicle.json', 'market.json', 'crest_format.json', 'map_cache', 'archive', 'cloud_usage.json', 'companion.json') | Where-Object { -not $named.Contains($_) }))
-  $spoiled = Use-Spoiled 'Get-L2WorldParts' "'siege_smiths.json', 'craftlab.json')" "'siege_smiths.json')" { (Test-PartsCover).Ok }
+  $spoiled = Use-Spoiled 'Get-L2WorldParts' "'craftlab.json', 'questlab.json')" "'questlab.json')" { (Test-PartsCover).Ok }
   Check 'spoil caught (craftlab.json left out of the ledger): a path in no part' ($spoiled -eq $false)
-  $spoiled = Use-Spoiled 'Get-L2WorldParts' "'learned_skills.json', 'route_disputed.json')" "'learned_skills.json', 'route_disputed.json', 'life.ini')" { (Test-PartsCover).Ok }
+  $spoiled = Use-Spoiled 'Get-L2WorldParts' "'route_disputed.json', 'hotspots.json')" "'route_disputed.json', 'hotspots.json', 'life.ini')" { (Test-PartsCover).Ok }
   Check 'spoil caught (life.ini in the roads too): a path in two parts' ($spoiled -eq $false)
   $parts = Get-L2WorldParts
   # 04.12 (owner's quiz): keep_items.json (Core 03.12, the dear items of the map tab) is a setting - never comes back from a copy.
   # 11.12 (owner's quiz): cloud_usage.json (the spending of the cloud model) is a setting too; companion.json (who serves whom) is in the ledger.
-  Check 'the parts of the quiz: soul, roads, ledger (companion.json in it), never (settings + derived, keep_items.json and cloud_usage.json in the settings), not copied = kb, map, map_cache, agent.ini' ((($parts.Soul -join ',') -eq 'chronicle.json,legacy.json') -and ($parts.SoulDir -eq 'memory') -and (($parts.Roads -join ',') -eq 'learned_routes.json,route_problems.json,route_edits.json,siege_posts.json,learned_skills.json,route_disputed.json') -and (($parts.Ledger -join ',') -eq 'active.txt,retired.txt,companion.json,debts.json,clans.json,market.json,gear_gift.json,mana_gift.json,siege_smiths.json,craftlab.json') -and (($parts.Settings -join ',') -eq 'life.ini,debug.ini,agent.ini,synonyms.txt,door_packet.txt,crest_format.json,keep_items.json,cloud_usage.json') -and (($parts.Derived -join ',') -eq 'kb,map,map_cache,web_cache.txt,archive,route_disputed.json.bad') -and (($parts.NotCopied -join ',') -eq 'kb,map,map_cache,agent.ini'))
+  # 14.12 (owner's quiz): quest_log.json in the soul, hotspots.json in the roads, questlab.json in the ledger, reports\ derived and not copied.
+  Check 'the parts of the quiz: soul (quest_log.json in it), roads (hotspots.json), ledger (companion.json, questlab.json), never (settings + derived, keep_items.json and cloud_usage.json in the settings, reports derived), not copied = kb, map, map_cache, agent.ini, reports' ((($parts.Soul -join ',') -eq 'chronicle.json,legacy.json,quest_log.json') -and ($parts.SoulDir -eq 'memory') -and (($parts.Roads -join ',') -eq 'learned_routes.json,route_problems.json,route_edits.json,siege_posts.json,learned_skills.json,route_disputed.json,hotspots.json') -and (($parts.Ledger -join ',') -eq 'active.txt,retired.txt,companion.json,debts.json,clans.json,market.json,gear_gift.json,mana_gift.json,siege_smiths.json,craftlab.json,questlab.json') -and (($parts.Settings -join ',') -eq 'life.ini,debug.ini,agent.ini,synonyms.txt,door_packet.txt,crest_format.json,keep_items.json,cloud_usage.json') -and (($parts.Derived -join ',') -eq 'kb,map,map_cache,web_cache.txt,archive,route_disputed.json.bad,reports') -and (($parts.NotCopied -join ',') -eq 'kb,map,map_cache,agent.ini,reports'))
 
   "== Copy-L2WorldData"
   $src = Join-Path $Work 'copy_src'
   $world0 = [ordered]@{ 'kb\npcs.json' = 'kb'; 'map\index.html' = 'map'; 'map_cache\v2\t.png' = 'tile'; 'agent.ini' = 'agent'; 'life.ini' = 'life'
-    'memory\orard.json' = 'mem'; 'archive\20261201\memory\old.json' = 'old mem'; 'chronicle.json' = 'chron'; 'web_cache.txt' = 'web'; 'kbx\keep.txt' = 'kbx'; 'memory\kb\deep.json' = 'deep' }
+    'memory\orard.json' = 'mem'; 'archive\20261201\memory\old.json' = 'old mem'; 'chronicle.json' = 'chron'; 'web_cache.txt' = 'web'; 'kbx\keep.txt' = 'kbx'; 'memory\kb\deep.json' = 'deep'
+    'reports\coverage.json' = 'report' }
   foreach ($rel in $world0.Keys) { Write-TestFile $src $rel $world0[$rel] }
   $outside = Join-Path $Work 'outside'
   Write-TestFile $outside 'secret.txt' 'outside'
   New-Item -ItemType Junction -Path (Join-Path $src 'linked') -Target $outside | Out-Null
   $dst = Join-Path $Work 'copy_dst'
   $tally = Copy-L2WorldData $src $dst
-  Check 'the copy has no kb\, map\, map_cache\, agent.ini (top level only)' ((-not (Test-TestPath $dst 'kb')) -and (-not (Test-TestPath $dst 'map')) -and (-not (Test-TestPath $dst 'map_cache')) -and (-not (Test-TestPath $dst 'agent.ini')))
+  Check 'the copy has no kb\, map\, map_cache\, agent.ini, reports\ (top level only)' ((-not (Test-TestPath $dst 'kb')) -and (-not (Test-TestPath $dst 'map')) -and (-not (Test-TestPath $dst 'map_cache')) -and (-not (Test-TestPath $dst 'agent.ini')) -and (-not (Test-TestPath $dst 'reports')))
   Check 'the copy has memory\, archive\, life.ini, chronicle.json, web_cache.txt, kbx\ and memory\kb\ (not top level) byte for byte' (((Read-TestFile $dst 'memory\orard.json') -eq 'mem') -and ((Read-TestFile $dst 'archive\20261201\memory\old.json') -eq 'old mem') -and ((Read-TestFile $dst 'life.ini') -eq 'life') -and ((Read-TestFile $dst 'chronicle.json') -eq 'chron') -and ((Read-TestFile $dst 'web_cache.txt') -eq 'web') -and ((Read-TestFile $dst 'kbx\keep.txt') -eq 'kbx') -and ((Read-TestFile $dst 'memory\kb\deep.json') -eq 'deep'))
-  Check 'a junction inside is not entered, not copied (the folder outside untouched); the tally: 7 files, 5 left out, Links = linked' ((-not (Test-TestPath $dst 'linked')) -and ((Read-TestFile $outside 'secret.txt') -eq 'outside') -and ($tally.Files -eq 7) -and (@($tally.Left).Count -eq 5) -and ((@($tally.Links) -join ',') -eq 'linked'))
+  Check 'a junction inside is not entered, not copied (the folder outside untouched); the tally: 7 files, 6 left out, Links = linked' ((-not (Test-TestPath $dst 'linked')) -and ((Read-TestFile $outside 'secret.txt') -eq 'outside') -and ($tally.Files -eq 7) -and (@($tally.Left).Count -eq 6) -and ((@($tally.Links) -join ',') -eq 'linked'))
   Check 'the source is as it was; no copy_dst.part left (renamed when whole)' (((Read-TestFile $src 'kb\npcs.json') -eq 'kb') -and (-not (Test-Path -LiteralPath "$dst.part")))
-  $spoiled = Use-Spoiled 'Get-L2WorldParts' "NotCopied = @('kb', 'map', 'map_cache', 'agent.ini')" "NotCopied = @('kb', 'map', 'map_cache')" { $d = Join-Path $Work 'copy_dst2'; $null = Copy-L2WorldData $src $d; Test-TestPath $d 'agent.ini' }
+  $spoiled = Use-Spoiled 'Get-L2WorldParts' "NotCopied = @('kb', 'map', 'map_cache', 'agent.ini', 'reports')" "NotCopied = @('kb', 'map', 'map_cache', 'reports')" { $d = Join-Path $Work 'copy_dst2'; $null = Copy-L2WorldData $src $d; Test-TestPath $d 'agent.ini' }
   Check 'spoil caught (agent.ini not in NotCopied): agent.ini in the copy' ($spoiled -eq $true)
+  $spoiled = Use-Spoiled 'Get-L2WorldParts' "NotCopied = @('kb', 'map', 'map_cache', 'agent.ini', 'reports')" "NotCopied = @('kb', 'map', 'map_cache', 'agent.ini')" { $d = Join-Path $Work 'copy_dst3'; $null = Copy-L2WorldData $src $d; Test-TestPath $d 'reports' }
+  Check 'spoil caught (reports not in NotCopied): reports\ in the copy' ($spoiled -eq $true)
   New-Item -ItemType Junction -Path (Join-Path $src 'memory\deeplink') -Target $outside | Out-Null
   $tallyDeep = Copy-L2WorldData $src (Join-Path $Work 'copy_dst_deep')
   Check 'a junction deeper inside (memory\deeplink): in Links, not copied' (((@($tallyDeep.Links) | Sort-Object) -join ',') -eq 'linked,memory\deeplink')
@@ -313,7 +317,7 @@ try {
     @('the memory folder emptied first (no merge)', '[void][IO.Directory]::CreateDirectory($memoryTo)', '[IO.Directory]::Delete($memoryTo, $true); [void][IO.Directory]::CreateDirectory($memoryTo)', { param($dir) (Read-TestFile (Join-Path $dir 'server\game\data\aibots') 'memory\c.json') -eq 'c now' }),
     @('the ledger always', 'if ($Ledger) { $names += $parts.Ledger } else {', 'if ($true) { $names += $parts.Ledger } else {', { param($dir) (Read-TestFile (Join-Path $dir 'server\game\data\aibots') 'active.txt') -eq 'active now' }),
     @('no copy of the world first', '{ $null = Copy-L2WorldData $worldDir $copyTo }', '{ [void][IO.Directory]::CreateDirectory($copyTo) }', { param($dir) (Read-TestFile (Get-WorldBackups $dir)[0].FullName 'aibots_data\memory\a.json') -eq 'a now' }),
-    @('a setting in the roads', "'learned_skills.json', 'route_disputed.json')", "'learned_skills.json', 'route_disputed.json', 'life.ini')", { param($dir) (Read-TestFile (Join-Path $dir 'server\game\data\aibots') 'life.ini') -eq 'life now' }),
+    @('a setting in the roads', "'route_disputed.json', 'hotspots.json')", "'route_disputed.json', 'hotspots.json', 'life.ini')", { param($dir) (Read-TestFile (Join-Path $dir 'server\game\data\aibots') 'life.ini') -eq 'life now' }),
     @('state=done not written', "'world.txt') 'state' 'done'", "'world.txt') 'state' 'started'", { param($dir) (Read-Keys (Join-Path (Get-WorldBackups $dir)[0].FullName 'world.txt')).state -eq 'done' }),
     @('the copy of the world after the return', 'Set-L2WorldKey $keyFile ''copied'' ''yes''', 'Set-L2WorldKey $keyFile ''copied'' ''no''', { param($dir) (Read-Keys (Join-Path (Get-WorldBackups $dir)[0].FullName 'world.txt')).copied -eq 'yes' })
   )
@@ -322,7 +326,7 @@ try {
     $caseNo++
     $dir = New-WorldProject "rs$caseNo"
     $realOk = & $case[3] (New-WorldProject "rr$caseNo" | ForEach-Object { $null = Restore-L2World -RootDir $_ -CopyDir (Join-Path $_ 'backup\update_20200101_100000\aibots_data') -Log $TestLog; $_ })
-    $functionName = if ($case[1].StartsWith("'learned_skills")) { 'Get-L2WorldParts' } else { 'Restore-L2World' }
+    $functionName = if ($case[0] -eq 'a setting in the roads') { 'Get-L2WorldParts' } else { 'Restore-L2World' }
     $spoiled = Use-Spoiled $functionName $case[1] $case[2] { try { $null = Restore-L2World -RootDir $dir -CopyDir (Join-Path $dir 'backup\update_20200101_100000\aibots_data') -Log $TestLog } catch { }; & $case[3] $dir }
     Check "spoil caught ($($case[0])): the real function passes the check, the spoiled one does not" ($realOk -and ($spoiled -eq $false))
   }

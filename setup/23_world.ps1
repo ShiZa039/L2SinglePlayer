@@ -4,22 +4,27 @@
 # script that loads this file (head_sha of world.txt, the world format of a commit).
 # A copy: backup\update_<time>\aibots_data (made by an update, tx.txt beside it) or backup\world_<time>\aibots_data (the world as it
 # was before a return from a copy, world.txt beside it). A copy has no derived data: no kb\, map\, map_cache\ (step 09 and the server
-# make them again) and no agent.ini (the settings of the web search); copies made before 03.12 may have them - they are never read.
+# make them again), no reports\ (14.12: a harness makes them again) and no agent.ini (the settings of the web search); copies made
+# before 03.12 may have them - they are never read.
 # A copy is written to aibots_data.part and renamed to aibots_data when it is whole; only a whole copy (update: tx.txt beside it;
 # world: world.txt copied=yes) is listed as Whole and can be returned. A link (junction, symbolic link) in the world stops a return
 # before any change; a link on the way to a copy (backup\, its folder, aibots_data) makes the copy unusable.
 # The parts of the world (every data\aibots path of src\aibots is in one of them - tools\setup_test\WorldTest.ps1 checks it):
-#   soul   - memory\*.json (merged: the files of the copy go over, the file of a bot the copy has not stays), chronicle.json, legacy.json;
+#   soul   - memory\*.json (merged: the files of the copy go over, the file of a bot the copy has not stays), chronicle.json, legacy.json,
+#            quest_log.json (14.12, owner's quiz: the journal of the live bots' quests, ADR-0059 - the history of the same world);
 #   roads  - learned_routes.json, route_problems.json, route_edits.json, siege_posts.json, learned_skills.json, route_disputed.json
-#            (10.12, owner's quiz: the disputed traps and dead ends of Core 07.12 - one picture of the roads with the two files above);
+#            (10.12, owner's quiz: the disputed traps and dead ends of Core 07.12 - one picture of the roads with the two files above),
+#            hotspots.json (14.12, owner's quiz: the spots where bots get stuck, ADR-0059);
 #   ledger - only with -Ledger: active.txt, retired.txt, companion.json (11.12, owner's quiz: who serves whom - it names characters
 #            of the database, like active.txt), debts.json, clans.json, market.json, gear_gift.json, mana_gift.json,
-#            siege_smiths.json, craftlab.json;
+#            siege_smiths.json, craftlab.json, questlab.json (14.12, owner's quiz: the quest lab names its test characters of the database,
+#            like craftlab.json);
 #   never  - the settings (life.ini, debug.ini, agent.ini, synonyms.txt, door_packet.txt, crest_format.json, keep_items.json - 04.12:
 #            the dear items of the map tab, Core 03.12; cloud_usage.json - 11.12, owner's quiz: the spending of the cloud model,
 #            an old count would hide real money from its limits) and the derived data (kb\,
 #            map\, map_cache\, web_cache.txt, archive\, route_disputed.json.bad - 10.12: a broken file the server set aside, copied as
-#            evidence, never put back).
+#            evidence, never put back; reports\ - 14.12, owner's quiz: the reports of the offline harnesses for the map editor (the
+#            page takes one of up to 32 MB) - not copied, like kb\ and map\: a harness makes them again).
 # A file the copy has not stays as it is; nothing is deleted. The database is never touched.
 # backup\world_<time>\world.txt (key=value): format=1, op=world, time, from (the copy, relative to the project folder), ledger=yes|no,
 # head_sha (none - no commit, unknown - no git), copied=no|yes (yes - aibots_data beside it is the whole world from before the return),
@@ -31,12 +36,12 @@
 function Get-L2WorldParts {
   param()
   return @{
-    Soul = @('chronicle.json', 'legacy.json'); SoulDir = 'memory'
-    Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json')
-    Ledger = @('active.txt', 'retired.txt', 'companion.json', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'craftlab.json')
+    Soul = @('chronicle.json', 'legacy.json', 'quest_log.json'); SoulDir = 'memory'
+    Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json', 'hotspots.json')
+    Ledger = @('active.txt', 'retired.txt', 'companion.json', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'craftlab.json', 'questlab.json')
     Settings = @('life.ini', 'debug.ini', 'agent.ini', 'synonyms.txt', 'door_packet.txt', 'crest_format.json', 'keep_items.json', 'cloud_usage.json')
-    Derived = @('kb', 'map', 'map_cache', 'web_cache.txt', 'archive', 'route_disputed.json.bad')
-    NotCopied = @('kb', 'map', 'map_cache', 'agent.ini')
+    Derived = @('kb', 'map', 'map_cache', 'web_cache.txt', 'archive', 'route_disputed.json.bad', 'reports')
+    NotCopied = @('kb', 'map', 'map_cache', 'agent.ini', 'reports')
   }
 }
 
@@ -74,7 +79,7 @@ function Set-L2WorldKey {
   Write-L2WorldKeys $FilePath ($kept + "$KeyName=$KeyValue")
 }
 
-# The copy of a world without the derived data: everything under $From but kb\, map\, map_cache\ and agent.ini of its top level.
+# The copy of a world without the derived data: everything under $From but kb\, map\, map_cache\, agent.ini and reports\ of its top level.
 # Links (junctions, symbolic links) are not entered and not copied. The copy is written to <$To>.part and renamed to $To only when it
 # is whole - a killed run leaves a .part folder, never a $To that looks whole. Returns @{ Files = the number copied; Left = what was
 # left out (the names of the top level, the links); Links = the links left out, relative to $From }.

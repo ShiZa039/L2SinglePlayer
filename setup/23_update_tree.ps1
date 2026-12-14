@@ -659,12 +659,12 @@ function Switch-L2Tree {
   $backupDir = Join-Path $RootDir $backupRel
   [void][IO.Directory]::CreateDirectory($backupDir)
   $result.BackupDir = $backupDir; $result.BackupRel = $backupRel
-  # Owner's quiz 03.12: the copy has no derived data (kb\, map\, map_cache\) and no agent.ini - Copy-L2WorldData of setup\23_world.ps1.
+  # Owner's quiz 03.12: the copy has no derived data (kb\, map\, map_cache\; 14.12 - reports\) and no agent.ini - Copy-L2WorldData of setup\23_world.ps1.
   $data = Join-Path $RootDir 'server\game\data\aibots'
   if ($Spec.CopyData -and ($op -eq 'update') -and (Test-Path -LiteralPath $data)) {
     try { $copied = Copy-L2WorldData $data (Join-Path $backupDir 'aibots_data') }
     catch { throw "Cannot copy the bots' data to $backupRel\aibots_data - $(Get-L2ErrorText $_)" }
-    Log "The bots' data (server\game\data\aibots without kb, map, map_cache and agent.ini) is copied to $backupRel\aibots_data"
+    Log "The bots' data (server\game\data\aibots without kb, map, map_cache, agent.ini and reports) is copied to $backupRel\aibots_data"
     foreach ($link in @($copied.Links)) { Log "  not in the copy - a link (a junction or a symbolic link), what is behind it is not copied: server\game\data\aibots\$link" }
   }
   $newDir = Join-Path $backupDir 'new'

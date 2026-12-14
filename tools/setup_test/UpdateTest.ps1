@@ -10,7 +10,7 @@
 #  - owner's quiz 03.12: a file already of the target or different only in line endings is not a local change (an old git copy with
 #    a CRLF ZIP of the target over it, CRLF only, undo, a real edit beside them, missing files, a binary file); each scenario also runs
 #    a spoiled copy of the engine (setup\23_spoil.ps1, untracked in the temporary folder) that the check must catch.
-#  - owner's quiz 03.12 (the bots' world): the copy of the data without kb\ / map\ / map_cache\ / agent.ini, -RestoreWorld (refusals,
+#  - owner's quiz 03.12 (the bots' world): the copy of the data without kb\ / map\ / map_cache\ / agent.ini / reports\, -RestoreWorld (refusals,
 #    a run killed in the middle, -Ledger), -Branch X -WorldCopy (back after a switch, untouched after a failed or rolled back one),
 #    the line of a return to an older version, the world formats in tx.txt and the warning, the old datapack overlay moved away
 #    (with its original back; not by a ZIP switch, not by -Undo); spoiled copies of the step (setup\23_spoil.ps1) for each.
@@ -1118,7 +1118,7 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   Add-TestWorld $wd ''
   $log = Invoke-Step23 $wd @('-Branch', 'main')
   $bk = Get-Backup $wd
-  Check '03.12 world: an update copies the data without kb\, map\, map_cache\, agent.ini; memory\, archive\, life.ini byte for byte; the log says so' (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and (-not (@('kb', 'map', 'map_cache', 'agent.ini') | Where-Object { Test-Path -LiteralPath (Join-Path $bk.FullName "aibots_data\$_") })) -and ((Read-TestFile $bk.FullName 'aibots_data\memory\a.json') -eq 'a now') -and ((Read-TestFile $bk.FullName 'aibots_data\archive\s1\memory\z.json') -eq 'archive now') -and ((Read-TestFile $bk.FullName 'aibots_data\life.ini') -eq 'life now') -and ($log -match 'without kb, map, map_cache and agent\.ini\) is copied to backup\\update_'))
+  Check '03.12 world: an update copies the data without kb\, map\, map_cache\, agent.ini; memory\, archive\, life.ini byte for byte; the log says so' (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and (-not (@('kb', 'map', 'map_cache', 'agent.ini') | Where-Object { Test-Path -LiteralPath (Join-Path $bk.FullName "aibots_data\$_") })) -and ((Read-TestFile $bk.FullName 'aibots_data\memory\a.json') -eq 'a now') -and ((Read-TestFile $bk.FullName 'aibots_data\archive\s1\memory\z.json') -eq 'archive now') -and ((Read-TestFile $bk.FullName 'aibots_data\life.ini') -eq 'life now') -and ($log -match 'without kb, map, map_cache, agent\.ini and reports\) is copied to backup\\update_'))
   Check '03.12 world: the data itself as it was after the update' (Test-WorldFrom $wd @() (@($notTouched) + 'memory\a.json', 'chronicle.json'))
   $wd2 = New-Project 'wd2' $v1
   Add-TestWorld $wd2 ''

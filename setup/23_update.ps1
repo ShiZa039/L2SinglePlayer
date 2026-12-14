@@ -19,8 +19,8 @@
 #     The local branch <branch> has commits that no remote has -> stop. An install from a ZIP: the branch must have a .gitignore;
 #     every file the version has not and its .gitignore does not name (and every untracked file under src) leaves for the backup -
 #     more than -ExtraMaxFiles files or -ExtraMaxMb MB of them is a stop;
-#  5. a new version: server\game\data\aibots is copied to backup\update_<time>\aibots_data (without kb\, map\, map_cache\ and
-#     agent.ini - setup\23_world.ps1); setup\logs\23_update_before.txt gets the branch and the commit from before (for -Undo), the
+#  5. a new version: server\game\data\aibots is copied to backup\update_<time>\aibots_data (without kb\, map\, map_cache\, reports\
+#     and agent.ini - setup\23_world.ps1); setup\logs\23_update_before.txt gets the branch and the commit from before (for -Undo), the
 #     backup, the new branch and tip. Owner's quiz 03.12, before the switch: the log says when the target does not have every commit
 #     of the current version (a return to an older or another version), the world formats of both (setup\world_format.txt of each
 #     commit, no file - 1) go to tx.txt (world_format_from / world_format_to), a target with a smaller one is a warning line;

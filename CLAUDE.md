@@ -587,6 +587,7 @@
   (`.part` → целая, без kb / map / map_cache), список и копия ухода, возврат с объединением памяти, учёт только с `-Ledger`, обрыв и повтор, ссылки, неполные копии,
   пути вне `backup\` — ALL OK, 90. 11.12 (квиз владельца копии): `cloud_usage.json` — «настройки», `companion.json` — «учёт»; пути модуля берутся и из
   `static final String …FILE… = "<имя>"` в классе с голой папкой `Path.of("data", "aibots")` (так задан `companion.json`) — 33 пути, ALL OK, 90.
+  14.12 (квиз владельца копии, ADR-0021): `hotspots.json` — «дороги», `quest_log.json` — «душа», `questlab.json` — «учёт», `reports\` — производное, не копируется — 37 путей, ALL OK, 91.
   `tools\setup_test\UpdateWizardTest.ps1` — функции мастера `setup\00_wizard.ps1` + `00_wizard_steps.ps1` (до 02.12 — один `20_wizard.ps1`) разбором, копии
   `Invoke-L2Git` и функций замка, тексты ru = en, `.bat` блоком в скобках, ASCII шагов, совпадения имён через подключение точкой: ALL OK, 91.
   03.12 (ADR-0016, ADR-0017): + запись сборки `setup\09_build_record.ps1` на временных проектах (случай ZIP: время старше, другое содержимое), шаги 4 / 6 / 7
