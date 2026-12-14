@@ -2164,7 +2164,8 @@ public static class L2WizardFakePython {
   }
   Check "the log of step 9: no log - 25_voice.log; the undo only or newer - 25_voice_undo.log; the install newer - 25_voice.log ($(@('none', 'undo only', 'undo newer', 'install newer' | ForEach-Object { $voiceLogs[$_] }) -join ', '))" (($voiceLogs['none'] -eq '25_voice.log') -and ($voiceLogs['undo only'] -eq '25_voice_undo.log') -and ($voiceLogs['undo newer'] -eq '25_voice_undo.log') -and ($voiceLogs['install newer'] -eq '25_voice.log'))
 
-  # Step 9 in Get-L2Steps: the last, right after step 8; a stale window - no button, wizard_stale first, as every step.
+  # Step 6 in Get-L2Steps (14.12, owner's quiz; 10.12 - the last): right after the language model, before the client; a stale window -
+  # no button, wizard_stale first, as every step.
   $voicePc = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
   $voicePc.Git = $true
   $voicePc.Jdk = $true
@@ -2172,15 +2173,33 @@ public static class L2WizardFakePython {
   $voicePc.Voice = New-VoiceTestState @{ PageAnswers = $true }
   $voiceSteps = @(Get-L2Steps $voicePc)
   $voiceIds = @($voiceSteps | ForEach-Object { $_.Id })
-  Check "Get-L2Steps: 9 steps, voice the last right after update ($($voiceIds -join ', ')); with its buttons" (($voiceSteps.Count -eq 9) -and ($voiceIds[8] -eq 'voice') -and ($voiceIds[7] -eq 'update') -and ($voiceSteps[8].Actions.Count -eq 4))
+  Check "Get-L2Steps: 9 steps, voice 6th right under the language model - build, db, geo, bots, llm, voice, client, play, update ($($voiceIds -join ', ')); with its buttons" (($voiceSteps.Count -eq 9) -and (($voiceIds -join ',') -ceq 'build,db,geo,bots,llm,voice,client,play,update') -and ($voiceSteps[5].Actions.Count -eq 4))
+  # 14.12: the number in a step's title is its place in the list (ru and en) - moving a step renumbers the titles too.
+  $orderTexts = ConvertFrom-Json ([IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8))
+  $titleOrder = {
+    param($TextSet, [string[]]$Keys)
+    $bad = @()
+    for ($at = 0; $at -lt $Keys.Count; $at++) {
+      foreach ($lang in 'ru', 'en') {
+        $title = [string]$TextSet.$lang.($Keys[$at])
+        if (-not $title.StartsWith("$($at + 1). ")) { $bad += "$lang $($Keys[$at]) '$title'" }
+      }
+    }
+    return $bad
+  }
+  $titleKeys = @($voiceSteps | ForEach-Object { [string]$_.Title })
+  $badTitles = @(& $titleOrder $orderTexts $titleKeys)
+  Check "the titles of the steps are numbered 1-9 in the order of the list, ru and en ($($titleKeys -join ', '))$(if ($badTitles.Count) { ': ' + ($badTitles -join '; ') })" (($titleKeys.Count -eq 9) -and ($badTitles.Count -eq 0))
+  $oldVoiceTexts = ConvertFrom-Json ([IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8).Replace('"s_voice": "6. ', '"s_voice": "9. '))
+  Check 'spoil caught: s_voice numbered 9 again (its place before 14.12)' (@(& $titleOrder $oldVoiceTexts $titleKeys).Count -eq 2)
   $voicePc.WizardStale = $true
-  $staleVoice = @(Get-L2Steps $voicePc)[8]
-  Check 'a stale window: step 9 without buttons, wizard_stale first, its lines after it' (($staleVoice.Id -eq 'voice') -and ($staleVoice.Actions.Count -eq 0) -and (@($staleVoice.Lines)[0] -eq $staleWant) -and (((@($staleVoice.Lines) | Select-Object -Skip 1) -join '~') -ceq (@($voiceSteps[8].Lines) -join '~')))
+  $staleVoice = @(Get-L2Steps $voicePc)[5]
+  Check 'a stale window: step 6 (voice) without buttons, wizard_stale first, its lines after it' (($staleVoice.Id -eq 'voice') -and ($staleVoice.Actions.Count -eq 0) -and (@($staleVoice.Lines)[0] -eq $staleWant) -and (((@($staleVoice.Lines) | Select-Object -Skip 1) -join '~') -ceq (@($voiceSteps[5].Lines) -join '~')))
   $voiceAdd = '$steps += (Get-L2VoiceStep $st)'
   $stepsReturn = 'return $steps'
-  Check 'spoil: the line that adds step 9 and the return of Get-L2Steps are there' ($stepsBodyText.Contains($voiceAdd) -and $stepsBodyText.Contains($stepsReturn))
+  Check 'spoil: the line that adds the voice step and the return of Get-L2Steps are there' ($stepsBodyText.Contains($voiceAdd) -and $stepsBodyText.Contains($stepsReturn))
   Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsBodyText.Replace($voiceAdd, '') $stepsReturn "$voiceAdd; $stepsReturn")
-  Check 'spoil caught: step 9 added after the stale view keeps its buttons' (@(Get-SpoiledSteps $voicePc)[8].Actions.Count -gt 0)
+  Check 'spoil caught: the voice step added after the stale view (the last then) keeps its buttons' (@(Get-SpoiledSteps $voicePc)[8].Actions.Count -gt 0)
   Check 'Get-L2State asks Get-L2VoiceState after ServerRunning (the page is probed only while the server runs)' ($stepsSource -match "(?m)^  \`$st\.ServerRunning = [^\r\n]+\r?\n  \`$st\.Voice = Get-L2VoiceState \`$Root \`$st\.ServerRunning\r?$")
 
   # Kind open never waits: not while step 23 / 09 holds its lock, not while a step of setup\ runs from the window.

@@ -1,11 +1,11 @@
-# The setup wizard, part 3 (owner's quiz 03.12): the bots' world in step 8 - the switch to an older branch asks what to do with the
+# The setup wizard, part 3 (owner's quiz 03.12): the bots' world in step 9 - the switch to an older branch asks what to do with the
 # bots' world, and the button "Return the bots' data from a copy". Dot-sourced by setup\00_wizard.ps1 after 00_wizard_steps.ps1 and
 # setup\23_world.ps1 (the copies: Get-L2WorldCopies, Get-L2LeaveCopy - no git). Only functions here, no top-level code; they use T,
 # New-L2Action and Get-L2ShortSha of 00_wizard_steps.ps1 and $UpdateBranches, $script:Lang of the wizard.
 #  Get-L2UpdateState    14.12 (moved from 00_wizard_steps.ps1): the folder against the tips of the main repository
 #  Add-L2TipFacts / Get-L2BranchAge   the tips of the branches against HEAD: no updater, forward / older (the memo of the window)
 #  Add-L2GitLost / Get-L2TipKnowsGit / Add-L2GitNote   14.12: a branch that would not find the MinGit of the project - its paragraph
-#  Get-L2WorldState / Get-L2RestoreActs / Test-L2CopyName   the copies for step 8, the return button, a name cmd can carry
+#  Get-L2WorldState / Get-L2RestoreActs / Test-L2CopyName   the copies for step 9, the return button, a name cmd can carry
 #  Get-L2SwitchAction       the button of a switch: confirm (forward, or not known and no copy) or world (older, or a copy of leaving)
 #  Test-L2LessStable / Add-L2UnstableNote   a switch to a less stable branch: the warning paragraph after the first line of the question
 #  New-L2RestoreAction      the button of the return (kind restore, the whole copies in .Copies)
@@ -140,7 +140,7 @@ function Test-L2CopyName {
   return ([bool]"$Rel" -and ("$Rel" -notmatch '["%]'))
 }
 
-# The copies of the bots' world for step 8 (Get-L2State): Copies - the whole ones the command line can carry (setup\23_world.ps1, no
+# The copies of the bots' world for step 9 (Get-L2State): Copies - the whole ones the command line can carry (setup\23_world.ps1, no
 # git), the newest first; Leave - for each branch of the main repository the newest of them made when the folder left it (the rule
 # of Get-L2LeaveCopy, but a copy the command line cannot carry does not hide an older one).
 function Get-L2WorldState {
@@ -156,7 +156,7 @@ function Get-L2WorldState {
   return $seen
 }
 
-# The button "Return the bots' data from a copy" of step 8 ($St - the state of Get-L2State): there with a whole copy whose name the
+# The button "Return the bots' data from a copy" of step 9 ($St - the state of Get-L2State): there with a whole copy whose name the
 # command line can carry, not while step 23 runs; nothing - no button.
 function Get-L2RestoreActs {
   param($St, $UpdateBat)
@@ -192,7 +192,7 @@ function Get-L2CopyText {
   return (T 'rw_item_update' $when (Get-L2CopyVersion $Copy.FromRef $Copy.FromSha) (Get-L2CopyVersion $Copy.ToRef $Copy.ToSha))
 }
 
-# The button "Switch: <branch>" of step 8. $Upd.Age of the branch: forward - the plain question (confirm, q_upd_switch); older - the
+# The button "Switch: <branch>" of step 9. $Upd.Age of the branch: forward - the plain question (confirm, q_upd_switch); older - the
 # window with the warning (q_world_older with the count of the commits of the current version not in the branch) and the choice about
 # the world; not known - the plain question, or the window (q_world_maybe) when a copy made when leaving the branch is there
 # ($LeaveCopy - Get-L2LeaveCopy). The window offers the copy only when there is one. A switch to a less stable branch gets the warning

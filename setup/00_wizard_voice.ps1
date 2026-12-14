@@ -1,4 +1,4 @@
-# The setup wizard, part 4 (10.12 (owner's quiz), ADR-0062): step 9 "Voice and companions" - the voice helper of the companions
+# The setup wizard, part 4 (10.12 (owner's quiz), ADR-0062): step 6 "Voice and companions" - the voice helper of the companions
 # (start_voice.bat in the root; its engines - setup\25_voice.bat, the undo setup\25_voice_undo.bat), the page "AI and companions" of
 # the game server and the guide of the companions (docs\companion_guide.pdf). Dot-sourced by setup\00_wizard.ps1 after
 # 00_wizard_world.ps1. Only functions here, no top-level code; they use T, New-L2Action, New-L2Step, Get-L2NewerLog and
@@ -6,11 +6,11 @@
 # Read-only: nothing here starts a step; only a click of a button of kind open starts something (Start-L2OpenAction).
 #  Get-L2VoiceState       the engines (the 7 files start_voice.bat checks), a stopped download (*.part), the lock of the running helper,
 #                         the engines working, the guide, MapPort of the game server's life.ini and whether the page answers
-#  Get-L2VoiceStep        step 9: status, lines, buttons
+#  Get-L2VoiceStep        step 6: status, lines, buttons
 #  Start-L2OpenAction     a button of kind open: a local address in the browser or a .pdf / .html file with its program - nothing else
-#  Get-L2VoiceWorstActs   -SmokeTest: the longest set of buttons of step 9
+#  Get-L2VoiceWorstActs   -SmokeTest: the longest set of buttons of step 6
 
-# The voice side of this PC for step 9 ($ServerRunning - the game or login server runs, Get-L2State): Missing - the files of the 7
+# The voice side of this PC for step 6 ($ServerRunning - the game or login server runs, Get-L2State): Missing - the files of the 7
 # start_voice.bat checks that are not there (paths from the root); Engines - ok (none missing), partial (some there, or a stopped
 # download), none; Part - a *.part under voice\ (setup\25_voice downloads into <file>.part and goes on from it); Any - voice\ holds
 # something but voice.ini (what the undo removes); HelperRunning - voice\tmp\helper.lock held (the helper keeps it open while it
@@ -70,7 +70,7 @@ function Get-L2VoiceState {
   return $seen
 }
 
-# Step 9 "Voice and companions" ($st.Voice - Get-L2VoiceState, $st.Jdk - JDK 27 of step 1). Optional: done with the engines in
+# Step 6 "Voice and companions" ($st.Voice - Get-L2VoiceState, $st.Jdk - JDK 27 of step 1). Optional: done with the engines in
 # place, else ready. The buttons in their order: the engines (resume a stopped download - run; install - confirm, the download is
 # about 640 MB), the helper (the engines, JDK and start_voice.bat there, the helper not running), the page (only when it answers),
 # the guide, the undo (something to remove, the helper and the engines not running - they hold the files).
@@ -123,7 +123,7 @@ function Start-L2OpenAction {
   try { Start-Process -FilePath $target -ErrorAction Stop; return $true } catch { return $false }
 }
 
-# -SmokeTest: the longest set of buttons of step 9 whatever the PC has - the longest of the three engine / helper labels (one of them
+# -SmokeTest: the longest set of buttons of step 6 whatever the PC has - the longest of the three engine / helper labels (one of them
 # at a time), the page, the guide and the undo.
 function Get-L2VoiceWorstActs {
   param()

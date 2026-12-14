@@ -5,13 +5,13 @@
 #  T                    a text of setup\00_wizard_text.json in the language of the window
 #  Get-L2State          read-only checks: files of the project, MariaDB (step 19), hosts, the URL port, java, the chat model, git,
 #                       the project against the record of the last build (Compare-L2BuildRecord, setup\09_build_record.ps1, 03.12)
-#  Get-L2Steps          the nine steps: state, lines, buttons (10.12: step 9 - setup\00_wizard_voice.ps1)
+#  Get-L2Steps          the nine steps: state, lines, buttons (step 6 - setup\00_wizard_voice.ps1: 10.12, under the language model since 14.12)
 #  Get-L2StateWord / Get-L2StepHeading / Get-L2UpdStateText / Get-L2TitleTail   03.12: the branch in the list, the titles, -Check
-#  Get-L2FireView / Get-L2NewerLog   03.12: Fire.dll of the client for step 6 (memo), the newer of two logs
+#  Get-L2FireView / Get-L2NewerLog   03.12: Fire.dll of the client for step 7 (memo), the newer of two logs
 #  Get-L2LogView        the end of a step's log and its hints in plain words
 #  Enter-L2StepLock / Test-L2StepLock / Get-L2HeldLocks   the locks of steps 23 and 09 (copies of setup\23_update.ps1)
 #  Invoke-L2Git         git with its output captured (a copy of setup\23_update_tree.ps1)
-# 03.12: the bots' world of step 8 (tips against HEAD, copies, the switch to an older branch, the return) - setup\00_wizard_world.ps1;
+# 03.12: the bots' world of step 9 (tips against HEAD, copies, the switch to an older branch, the return) - setup\00_wizard_world.ps1;
 # 14.12: there too the state of the folder against the tips (Get-L2UpdateState) and the branches that would not see the MinGit of tools\git.
 
 function T {
@@ -299,7 +299,7 @@ function Get-L2State {
     # 14.12 (owner's quiz): the branches that would not find this MinGit (Add-L2GitLost of 00_wizard_world.ps1 - the switch question says so).
     Add-L2GitLost $Root $st.Upd "$($st.GitUse.Source)"
   }
-  # 03.12 (owner's quiz): the copies of the bots' world for step 8 (Get-L2WorldState of setup\00_wizard_world.ps1).
+  # 03.12 (owner's quiz): the copies of the bots' world for step 9 (Get-L2WorldState of setup\00_wizard_world.ps1).
   $worldSeen = Get-L2WorldState $Root
   $st.WorldCopies = $worldSeen.Copies
   $st.LeaveCopies = $worldSeen.Leave
@@ -315,7 +315,7 @@ function New-L2Action {
   param($label, $file, $arguments, $kind, $question)
   return @{ Label = $label; File = $file; Args = $arguments; Kind = $kind; Question = $question }
 }
-# 03.12: $stateText (optional) - what the list, -Check and the title on the right show instead of the status word (step 8: the branch).
+# 03.12: $stateText (optional) - what the list, -Check and the title on the right show instead of the status word (step 9: the branch).
 function New-L2Step {
   param($id, $status, $lines, $actions, $logName, $stateText = '')
   return [pscustomobject]@{ Id = $id; Title = (T "s_$id"); Status = $status; Lines = @($lines); Actions = @($actions); Log = $logName; StateText = "$stateText" }
@@ -328,7 +328,7 @@ function Get-L2StateWord {
   return (T "st_$($step.Status)")
 }
 
-# The title on the right: "<step> - now <state text>" (step 8), else "<step> - <status word>". A blocked step or one to fix: its
+# The title on the right: "<step> - now <state text>" (step 9), else "<step> - <status word>". A blocked step or one to fix: its
 # state text carries the status word already - no "now" (the heading fits the smallest window, 03.12).
 function Get-L2StepHeading {
   param($step)
@@ -337,7 +337,7 @@ function Get-L2StepHeading {
   return "$($step.Title) - $(T "st_$($step.Status)")"
 }
 
-# 03.12 (owner's quiz): the short state of step 8 - the branch code / name and how fresh it is: "dev . up to date", "dev . newer: 3",
+# 03.12 (owner's quiz): the short state of step 9 - the branch code / name and how fresh it is: "dev . up to date", "dev . newer: 3",
 # "dev . newer out", "dev" (the main repository did not answer), "from ZIP", "feature/x", "commit abc1234"; a blocked / fix step adds
 # its status word instead of the freshness. '' - nothing known about the branch (no git, a broken .git, another owner): the status word.
 function Get-L2UpdStateText {
@@ -482,7 +482,11 @@ function Get-L2Steps {
   else { $status = 'ready'; $lines += (T 'llm_need'); $acts += (New-L2Action (T 'a_llm') (Join-Path $Setup '08_llm.bat') '' 'run') }
   $steps += (New-L2Step 'llm' $status $lines $acts '08_llm.log')
 
-  # 6. Client
+  # 6. Voice and companions (10.12, owner's quiz; 14.12, owner's quiz: right under the language model, was the last):
+  # Get-L2VoiceStep of setup\00_wizard_voice.ps1, the state $st.Voice of Get-L2State.
+  $steps += (Get-L2VoiceStep $st)
+
+  # 7. Client
   $lines = @(); $acts = @()
   if (-not $st.Client) { $status = 'blocked'; $lines += (T 'client_none'); $acts += (New-L2Action (T 'a_client_folder') (Join-Path $Root 'client') '' 'folder') }
   else {
@@ -509,7 +513,7 @@ function Get-L2Steps {
   # 03.12: the log of the step is the newer of 03_client.log and 22_client_fire_dll.log (after the Fire.dll button - the log of step 22).
   $steps += (New-L2Step 'client' $status $lines $acts (Get-L2NewerLog '03_client.log' '22_client_fire_dll.log'))
 
-  # 7. Launch
+  # 8. Launch
   $lines = @(); $acts = @()
   if (-not ($st.Server -and $st.DbLogOk -and $st.BotsLogOk)) { $status = 'blocked'; $lines += (T 'play_need') }
   else {
@@ -532,7 +536,7 @@ function Get-L2Steps {
   }
   $steps += (New-L2Step 'play' $status $lines $acts '05_admin.log')
 
-  # 8. Update from the main repository (setup\23_update)
+  # 9. Update from the main repository (setup\23_update)
   $lines = @(); $acts = @()
   $upd = $st.Upd
   # 14.12 (owner's quiz): no Git does not block - step 23 downloads MinGit itself (step 28); the button does it now.
@@ -613,8 +617,6 @@ function Get-L2Steps {
     }
   }
   $steps += (New-L2Step 'update' $status $lines $acts '23_update.log' (Get-L2UpdStateText $st.Upd $status))
-  # 9. Voice and companions (10.12, owner's quiz): Get-L2VoiceStep of setup\00_wizard_voice.ps1, the state $st.Voice of Get-L2State.
-  $steps += (Get-L2VoiceStep $st)
   # 04.12 (owner's quiz): the files of this window changed on disk - its old code starts no step (step 23 of another version may not
   # know the arguments of its buttons): no button anywhere, the first line names the wizard to open again; the states stay.
   if ($st.WizardStale) {
