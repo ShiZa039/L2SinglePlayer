@@ -1,5 +1,5 @@
 # Harness of step 28 (setup\28_git.ps1, setup\28_git_find.ps1) and of the Git part of steps 01 and 23 (12.12, owner's quiz and the
-# architect's note, ADR-0056): real runs of the steps on temporary folders, never with the real installer and never on this project.
+# architect's note, ADR-0064): real runs of the steps on temporary folders, never with the real installer and never on this project.
 #  - Fakes built here with Add-Type -OutputAssembly (ConsoleApplication):
 #      fake_git_installer.exe - as the installer: writes its command line (fake_calls.txt) and its arguments (fake_args.txt) next to
 #        itself, the file of /LOG=, the record of step 28 as it saw it at its start (fake_seen_state.txt); by fake_mode.txt next to it:

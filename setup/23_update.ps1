@@ -72,7 +72,7 @@ if (Test-Path -LiteralPath $EngineFile) { . $EngineFile }
 if (Test-Path -LiteralPath $RestoreFile) { . $RestoreFile }
 if (Test-Path -LiteralPath $WorldFile) { . $WorldFile }
 if (Test-Path -LiteralPath $OverlayFile) { . $OverlayFile }
-# 12.12 (owner's quiz, ADR-0056): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath); without the file - git of PATH only, as before.
+# 12.12 (owner's quiz, ADR-0064): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath); without the file - git of PATH only, as before.
 $GitFindFile = Join-Path $PSScriptRoot '28_git_find.ps1'
 if (Test-Path -LiteralPath $GitFindFile) { . $GitFindFile }
 
@@ -97,7 +97,7 @@ function Test-L2StepLock {
   param($LockPath)
   $state = @{ Held = $false; Token = '' }
   $probe = $null
-  # 10.12 (ADR-0045): no typed catch - once PS 5.1 compiles this function it stops unwrapping the error of New-Object (a held lock read as free).
+  # 10.12 (ADR-0062): no typed catch - once PS 5.1 compiles this function it stops unwrapping the error of New-Object (a held lock read as free).
   try { $probe = New-Object IO.FileStream($LockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
   catch {
     $failure = $_.Exception

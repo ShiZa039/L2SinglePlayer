@@ -1,6 +1,6 @@
 # Step 01: portable JDK 27 + Apache Ant, sparse clone of L2J Mobius (C6 Interlude only), build.
 # JDK and Ant go to L2_Bot_Build\tools. Git: when none answers (setup\28_git_find.ps1) and the folder of the project is fine, step 28
-# installs Git for Windows for this Windows user (12.12, owner's quiz, ADR-0056) - the only thing this step may install outside the
+# installs Git for Windows for this Windows user (12.12, owner's quiz, ADR-0064) - the only thing this step may install outside the
 # project. No admin rights needed. Does not touch global git config, MySQL or any passwords.
 # For the harness (tools\setup_test\GitStepTest.ps1): -GitRegistryRoots / -GitKnownDirs / -GitMachinePath / -GitUserPath - the places
 # where Git is looked for (see 28_git_find.ps1); without them the real ones.
@@ -28,7 +28,7 @@ $problems = @()
 if ($Root -match '\s') { $problems += "The project folder has a space in its path: `"$Root`". Move the whole folder to a plain path, for example C:\L2SinglePlayer or D:\L2Offline." }
 if ($Root -match '[^\x00-\x7F]') { $problems += "The project folder has non-English letters in its path: `"$Root`". Move it to a path of English letters only." }
 if ($Root -match '(?i)\\Program Files') { $problems += "The project folder is inside Program Files - Windows protects it. Move it out, for example to C:\L2SinglePlayer." }
-# 12.12 (owner's quiz, ADR-0056): Git is looked for by setup\28_git_find.ps1 (PATH, the record of step 28, PATH of the machine and of
+# 12.12 (owner's quiz, ADR-0064): Git is looked for by setup\28_git_find.ps1 (PATH, the record of step 28, PATH of the machine and of
 # the user, the registry, the known folders) - a Git found outside PATH of this process goes in front of it: a git of an entry of PATH
 # with its own folder, one of the registry or the known folders with its cmd folder only. None
 # and no other problem: step 28 installs Git for Windows for this Windows user (its own process, no pipe: the installer's children

@@ -179,13 +179,13 @@ function Get-L2L2dbCount {
 . (Join-Path $Setup '22_client_fire_pe.ps1')
 # 10.12 (owner's quiz): where Python 3 is (setup\27_python_find.ps1 - Get-L2PythonState, step 4 "Bot module": the l2db.ru button).
 . (Join-Path $Setup '27_python_find.ps1')
-# 12.12 (owner's quiz, ADR-0056): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath, steps 1 "Build" and 8 "Update": the Git button).
+# 12.12 (owner's quiz, ADR-0064): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath, steps 1 "Build" and 8 "Update": the Git button).
 . (Join-Path $Setup '28_git_find.ps1')
 # 03.12 (owner's quiz): the copies of the bots' world (setup\23_world.ps1 - Get-L2WorldCopies, Get-L2LeaveCopy) and the windows of
 # the switch to an older branch and of the return of the bots' data (setup\00_wizard_world.ps1).
 . (Join-Path $Setup '23_world.ps1')
 . (Join-Path $Setup '00_wizard_world.ps1')
-# 10.12 (owner's quiz, ADR-0045): step 9 "Voice and companions" - the voice helper, its engines, the page, the guide.
+# 10.12 (owner's quiz, ADR-0062): step 9 "Voice and companions" - the voice helper, its engines, the page, the guide.
 . (Join-Path $Setup '00_wizard_voice.ps1')
 # 04.12 (owner's quiz): a file that could not be read at the start (an antivirus scanning it) would make the window stale for good -
 # the print is taken once more now that the files are loaded; a file still unreadable stays so.

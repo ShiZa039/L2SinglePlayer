@@ -1,4 +1,4 @@
-# Step 29 (12.12, owner's quiz and the architect's note, ADR-0057): MariaDB 12.3.4 (LTS) from mariadb.org as a Windows service - a
+# Step 29 (12.12, owner's quiz and the architect's note, ADR-0065): MariaDB 12.3.4 (LTS) from mariadb.org as a Windows service - a
 # TEMPORARY step, until the variant with a built-in database (debt #36 of the layer). Step 02 then finds the server with step 19, takes
 # its port and asks for the root password as always; this step never creates the database of the game.
 #  What is found decides (before anything is downloaded):
@@ -38,7 +38,7 @@
 #  (the MSI gone - downloaded and checked again). After it the service and the entry are gone; the data folder is never touched by
 #  this step - its path goes to the log and to the end line; the record and the MSI are removed. (Windows Settings - Apps removes the
 #  data folder too: the MSI default is CLEANUPDATA=1.)
-#  The review of 12.12 (owner's quiz, ADR-0057): one run at a time - setup\logs\29_mariadb.lock is held for the whole run of the step
+#  The review of 12.12 (owner's quiz, ADR-0065): one run at a time - setup\logs\29_mariadb.lock is held for the whole run of the step
 #  and of the undo (as the locks of steps 09 / 23 / 28: the holder keeps the file open for writing, others only read the token - its
 #  PID; a killed holder frees it); a second run is refused before the log, so the log of the running one stays. A 32-bit PowerShell
 #  on 64-bit Windows (another view of the registry and of the program folders) and a 32-bit Windows - a refusal before any change.
@@ -84,7 +84,7 @@ function Test-L2StepLock {
   param($LockPath)
   $state = @{ Held = $false; Token = '' }
   $probe = $null
-  # 10.12 (ADR-0045): no typed catch - once PS 5.1 compiles this function it stops unwrapping the error of New-Object (a held lock read as free).
+  # 10.12 (ADR-0062): no typed catch - once PS 5.1 compiles this function it stops unwrapping the error of New-Object (a held lock read as free).
   try { $probe = New-Object IO.FileStream($LockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
   catch {
     $failure = $_.Exception

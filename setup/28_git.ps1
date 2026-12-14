@@ -1,4 +1,4 @@
-# Step 28 (12.12, owner's quiz and the architect's note, ADR-0056): Git for Windows 2.56.1 from GitHub for this Windows user - step 01
+# Step 28 (12.12, owner's quiz and the architect's note, ADR-0064): Git for Windows 2.56.1 from GitHub for this Windows user - step 01
 # clones the server core with git, step 23 updates the project with it. The finding of Git is setup\28_git_find.ps1 (dot-sourced).
 #  One run at a time (12.12, the review of step 28): setup\logs\28_git.lock is held for the whole run of the step and of the undo (as
 #  the locks of steps 09 / 23: the holder keeps the file open for writing, others may only read the token - the PID of the holder; a
@@ -78,7 +78,7 @@ function Test-L2StepLock {
   param($LockPath)
   $state = @{ Held = $false; Token = '' }
   $probe = $null
-  # 10.12 (ADR-0045): no typed catch - once PS 5.1 compiles this function it stops unwrapping the error of New-Object (a held lock read as free).
+  # 10.12 (ADR-0062): no typed catch - once PS 5.1 compiles this function it stops unwrapping the error of New-Object (a held lock read as free).
   try { $probe = New-Object IO.FileStream($LockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
   catch {
     $failure = $_.Exception

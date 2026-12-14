@@ -1,4 +1,4 @@
-# Harness of step 29 (setup\29_mariadb.ps1, 12.12, owner's quiz and the architect's note, ADR-0057): real runs of copies of the step on
+# Harness of step 29 (setup\29_mariadb.ps1, 12.12, owner's quiz and the architect's note, ADR-0065): real runs of copies of the step on
 # temporary folders - never the real msiexec, never a question of Windows for administrator rights, never the registry, the services,
 # the processes or a database server of this PC, never the network.
 #  - Fakes built here with Add-Type -OutputAssembly:

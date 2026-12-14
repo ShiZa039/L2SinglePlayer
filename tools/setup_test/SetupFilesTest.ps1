@@ -1698,7 +1698,7 @@ public static class L2FakeDbClient {
   }
   Check "every catch that exits with code 1 writes SETUP NN FAILED ($exitCount catch blocks$(if ($exitBad) { '; without: ' + ($exitBad -join ', ') }))" (($exitCount -gt 0) -and ($exitBad.Count -eq 0))
 
-  # 12.12 (ADR-0057): step 29 (MariaDB) too; its runs - tools\setup_test\MariaDbStepTest.ps1.
+  # 12.12 (ADR-0065): step 29 (MariaDB) too; its runs - tools\setup_test\MariaDbStepTest.ps1.
   foreach ($stepNo in '14', '15', '28', '29') {
     $stepText = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $setupDir -Filter "${stepNo}_*.ps1" -File | Select-Object -First 1).FullName)
     $missing = @("SETUP $stepNo FINISHED", "SETUP $stepNo FAILED: ", "SETUP $stepNo UNDO FINISHED", "SETUP $stepNo UNDO FAILED: " | Where-Object { -not $stepText.Contains($_) })
@@ -1718,7 +1718,7 @@ public static class L2FakeDbClient {
   $zipName = $tree01.Find({ param($node) ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ($node.Value -eq 'build\L2J_Mobius_CT_0_Interlude.zip') -and $antCall -and ($node.Extent.StartOffset -gt $antCall.Extent.EndOffset) }, $true)
   Check 'step 01: after "ant -f build.xml" and before FINISHED - if ($rc -ne 0) { throw }' ($rcCheck.Count -eq 1)
   Check 'step 01: after the build - build\L2J_Mobius_CT_0_Interlude.zip is there (Test-Path, else throw), as in step 09' (($zipCheck.Count -eq 1) -and [bool]$zipName)
-  # 12.12 (ADR-0056): step 01 runs step 28 as its own powershell.exe, alone in its pipeline (no pipe, no capture: the installer's children
+  # 12.12 (ADR-0064): step 01 runs step 28 as its own powershell.exe, alone in its pipeline (no pipe, no capture: the installer's children
   # must not hold step 01), only when no other problem was found; runs of it - tools\setup_test\GitStepTest.ps1.
   $own28 = {
     param($tree)

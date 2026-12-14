@@ -1,4 +1,4 @@
-# Step 28 (12.12, owner's quiz, ADR-0056): where Git is on this PC - shared by setup\28_git.ps1, setup\01_setup.ps1, setup\23_update.ps1
+# Step 28 (12.12, owner's quiz, ADR-0064): where Git is on this PC - shared by setup\28_git.ps1, setup\01_setup.ps1, setup\23_update.ps1
 # and the wizard (dot-sourced; functions only, no top-level code; nothing here writes a file, the registry or an environment variable
 # of the machine or of the user - Use-L2GitInPath changes only PATH of this process).
 #  The candidates, in this order (Get-L2GitCandidates):
