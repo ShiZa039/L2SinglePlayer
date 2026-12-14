@@ -120,6 +120,12 @@ final class AiTrip
 	private AiBrain.TripPlan _trip;
 	private boolean _forced;
 	private boolean _escapeTried;
+	/** ADR-0055 (owner quiz 12.12): readings of one ESCAPE step - a reading broken by a fight is repeated up to this many. */
+	static final int ESCAPE_READS = 3;
+	private int _escapeReads;
+	/** ADR-0055: the walk out of a ground the escape returns to found no way (the step reads where it stands); its line was logged. */
+	private boolean _escapeWalkBlocked;
+	private boolean _escapeWalkLogged;
 	/** Core 07.11d: coupon givers / coupons tried during this trip (a refused giver is not asked again). */
 	private final Set<Integer> _couponTried = new HashSet<>();
 	/** NPCs (object ids) the bot could not walk to during this trip. */
@@ -494,6 +500,9 @@ final class AiTrip
 			}
 			_forced = false;
 			_escapeTried = false;
+			_escapeReads = 0;
+			_escapeWalkBlocked = false;
+			_escapeWalkLogged = false;
 			_unreachable.clear();
 			_couponTried.clear();
 			_bot.getMove().reset();
@@ -978,9 +987,15 @@ final class AiTrip
 		_stepStarted = System.currentTimeMillis();
 	}
 	
+	/** ADR-0055, the rule (pure): the ESCAPE step reads now - the first reading, or again after a reading a fight broke, {@value #ESCAPE_READS} at most. */
+	static boolean readAgain(boolean tried, boolean lastBroken, int reads)
+	{
+		return !tried || (lastBroken && (reads < ESCAPE_READS));
+	}
+
 	/**
-	 * To town like a player: in / near a town - done; a Scroll of Escape in the bag - read it (once);
-	 * otherwise walk to the nearest town. The /unstuck teleport only if no way to any town can be found.
+	 * To town like a player: in / near a town - done; a Scroll of Escape in the bag - read it, /unstuck without one (a reading broken
+	 * by a fight is repeated, ADR-0055); where the escape would land on this same ground the bot first walks out towards the town.
 	 */
 	private void escapeStep(Player me)
 	{
@@ -997,12 +1012,35 @@ final class AiTrip
 			return;
 		}
 		// Core 06.11b (user: "bots run to town on foot - they must read SoE, without SoE /unstuck"): no walking to a far town.
-		if (_escapeTried)
+		// ADR-0055 (owner quiz 12.12): a reading broken by a fight is read again, up to ESCAPE_READS readings of one step (it was one -
+		// then SHOP with no merchant in sight, the trip "done" with nothing bought and started again in a minute).
+		if (!readAgain(_escapeTried, _bot.escapeBroken(), _escapeReads))
 		{
 			nextStep(); // Read / cast already and still not in town (a peace zone at the arrival point is checked next tick).
 			return;
 		}
+		// ADR-0055 (owner quiz 12.12: "by where it lands"): the escape here returns to this same ground (a starter ground...) - the bot
+		// walks towards the town until the escape lands in a town, then reads. No way on foot - reads as before.
+		if ((nearest >= 0) && !_escapeWalkBlocked && !_bot.escapeLandsInTown())
+		{
+			final AiData.Town town = AiData.getTowns().get(nearest);
+			if (_bot.getMove().go(town.x(), town.y(), town.z(), 700, "выходит туда, откуда SoE / unstuck вернёт в город (" + AiKb.townName(nearest) + ")") != AiMove.Result.BLOCKED)
+			{
+				if (dbg() && !_escapeWalkLogged)
+				{
+					_escapeWalkLogged = true;
+					dbg("TRIP", "ESCAPE: SoE / unstuck at " + AiBot.pos(me) + " lands on this same ground, not in a town - walks towards " + AiKb.townName(nearest) + " (" + (int) townDistance + " away) and reads where it works");
+				}
+				return;
+			}
+			_escapeWalkBlocked = true;
+			if (dbg())
+			{
+				dbg("TRIP", "ESCAPE: no way on foot towards " + AiKb.townName(nearest) + " from " + AiBot.pos(me) + " - reads here");
+			}
+		}
 		_escapeTried = true;
+		_escapeReads++;
 		if (_bot.useEscapeScroll("town trip ESCAPE step (town " + (int) townDistance + " away)"))
 		{
 			return; // 10 s of reading, then in town.

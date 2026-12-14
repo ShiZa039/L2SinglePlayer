@@ -114,6 +114,10 @@ final class AiTacticsKite
 		{
 			return null;
 		}
+		if (!AiTactics.hasRanged(me))
+		{
+			return null; // ADR-0056: nothing to hit with from a distance (an Orc Mystic before its first attack spell) - stand and fight by hand.
+		}
 		final AiTactics.State st = AiTactics.state(bot);
 		final long now = System.currentTimeMillis();
 		if ((now - st.lastKite) < STEP_GAP_MS)

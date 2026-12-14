@@ -428,11 +428,31 @@ final class AiClan
 		return isLeader(s, name) || ((s != null) && s.isOfficer(name));
 	}
 
-	/** Bots of the clan, spawned. */
+	/** ADR-0058 (owner quiz 13.12): may this member be an officer or the leader (an academy pupil - never). */
+	static boolean mayLead(Clan clan, String name)
+	{
+		return !AiClanCore.isAcademy(clan, name);
+	}
+
+	/**
+	 * Bots of the clan, spawned - the full members. ADR-0058 (owner quiz 13.12): the academy pupils are not here - they carry none of
+	 * the clan's duties (raids, sieges, wars, errands, votes); the chat and the help take {@link #everyBot}.
+	 */
 	static List<AiBot> bots(Clan clan)
 	{
+		return bots(clan, false);
+	}
+
+	/** ADR-0058 (owner quiz 13.12): bots of the clan, spawned, the academy pupils with them - who talks in the clan chat and gets help. */
+	static List<AiBot> everyBot(Clan clan)
+	{
+		return bots(clan, true);
+	}
+
+	private static List<AiBot> bots(Clan clan, boolean withAcademy)
+	{
 		final List<AiBot> list = new ArrayList<>();
-		for (String m : AiClanCore.members(clan))
+		for (String m : AiClanCore.members(clan, withAcademy))
 		{
 			final AiBot b = bot(m);
 			if ((b != null) && b.isSpawned() && (b.getPlayer() != null))
@@ -1111,13 +1131,14 @@ final class AiClan
 	private static void officersTick(State s, Clan clan)
 	{
 		final String leader = AiClanCore.leaderName(clan);
-		final List<String> members = AiClanCore.members(clan);
+		final List<String> everyone = AiClanCore.members(clan);
+		final List<String> members = AiClanCore.members(clan, false); // ADR-0058 (owner quiz 13.12): an academy pupil is never an officer.
 		synchronized (s)
 		{
 			s.officers.removeIf(o -> !members.contains(o) || o.equalsIgnoreCase(leader));
-			s.merit.keySet().removeIf(m -> !members.contains(m));
+			s.merit.keySet().removeIf(m -> !everyone.contains(m));
 			s.discontent.keySet().removeIf(m -> !members.contains(m));
-			for (String m : members)
+			for (String m : everyone)
 			{
 				s.joined.putIfAbsent(m, System.currentTimeMillis());
 			}
@@ -1153,6 +1174,10 @@ final class AiClan
 
 	static void promote(State s, Clan clan, String name, String by)
 	{
+		if (!mayLead(clan, name))
+		{
+			return; // ADR-0058 (owner quiz 13.12): an academy pupil is never an officer - neither by the leader's choice nor by a live leader's word.
+		}
 		synchronized (s)
 		{
 			s.officers.add(name);
@@ -1201,7 +1226,7 @@ final class AiClan
 		}
 		final long treasury = AiClanCore.treasury(clan);
 		final boolean hoarding = ((now - s.lastSpend) > 8 * 3_600_000L) && (treasury > Math.max(3_000_000, s.goalCost * 2));
-		for (String m : AiClanCore.members(clan))
+		for (String m : AiClanCore.members(clan, false)) // ADR-0058 (owner quiz 13.12): an academy pupil has no say in the clan's affairs.
 		{
 			if (m.equalsIgnoreCase(lb.getName()))
 			{
@@ -1288,7 +1313,7 @@ final class AiClan
 			return;
 		}
 		final List<String> going = new ArrayList<>();
-		for (String m : AiClanCore.members(clan))
+		for (String m : AiClanCore.members(clan, false)) // ADR-0058 (owner quiz 13.12): an academy pupil stays in his academy.
 		{
 			if (!m.equalsIgnoreCase(heir) && (s.discontent.getOrDefault(m, 0) >= 50) && (bot(m) != null) && !AiCompanion.serving(m)) // Companion (09.12, owner quiz): on service she is not led away in a split.
 			{

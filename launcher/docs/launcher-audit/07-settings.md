@@ -31,7 +31,7 @@
 | Количество спойла | `SpoilDropAmountMultiplier` | 2 | 1 | да | да |
 | Шанс дропа с рейд-боссов | `RaidDropChanceMultiplier` | 2 | 1 | да | прод. |
 | Количество дропа с рейд-боссов | `RaidDropAmountMultiplier` | 1 | 1 | да | прод. |
-| Квестовые предметы | `QuestItemDropAmountMultiplier` | 3 | 1 | да | да |
+| Квестовые предметы | `QuestItemDropAmountMultiplier` | 1 | 1 | да | да |
 | Награда квестов: опыт / SP / адена | `RateQuestRewardXP`, `RateQuestRewardSP`, `RateQuestRewardAdena` | 2 / 2 / 2 | 1 | да | да |
 | Награда квестов: предметы | `RateQuestReward` | 1 | 1 | да | прод. |
 | Манор | `RateDropManor` | 3 | 1 | да | прод. |

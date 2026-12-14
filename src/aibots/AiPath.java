@@ -55,6 +55,8 @@ final class AiPath
 	private static final int DOOR_CLEARANCE = 30;
 	/** A cell centre this close to an avoided point (where the bot got stuck) is a wall for this search. */
 	private static final int AVOID_RADIUS = 40;
+	/** ADR-0059: a cell centre closer than this to a wall of the map editor ({@link AiWalls}) is a wall. */
+	private static final int WALL_CLEARANCE = 24;
 	/**
 	 * 06.11 22:09 (Iska ran through a camp of skeletons to Peros and died): circles of aggressive monsters (their aggro range) cost
 	 * this many extra cells per cell walked inside them (x the danger weight of the monster) - a path goes round a camp when the way
@@ -137,7 +139,8 @@ final class AiPath
 		}
 	}
 
-	private record Cached(List<int[]> pts, long time)
+	/** {@code walls} - the {@link AiWalls#stamp} the path was searched with: another one, and the path is not served. */
+	private record Cached(List<int[]> pts, long time, int walls)
 	{
 	}
 
@@ -192,7 +195,7 @@ final class AiPath
 		if (t.avoid.isEmpty() && t.danger.isEmpty())
 		{
 			final Cached c = CACHE.get(key(t));
-			if ((c != null) && ((System.currentTimeMillis() - c.time()) < CACHE_MS) && valid(c.pts(), x, y, z, instanceId))
+			if ((c != null) && ((System.currentTimeMillis() - c.time()) < CACHE_MS) && (c.walls() == AiWalls.stamp()) && valid(c.pts(), x, y, z, instanceId))
 			{
 				t.pts = c.pts();
 				t.why = "cached";
@@ -253,7 +256,7 @@ final class AiPath
 			return false;
 		}
 		final int[] p = pts.get(0);
-		return GeoEngine.getInstance().canMoveToTarget(x, y, z, p[0], p[1], p[2], instanceId);
+		return GeoEngine.getInstance().canMoveToTarget(x, y, z, p[0], p[1], p[2], instanceId) && (!AiWalls.any() || !AiWalls.crosses(x, y, z, p[0], p[1], p[2]));
 	}
 
 	private static synchronized void ensureWorker()
@@ -287,6 +290,7 @@ final class AiPath
 					continue;
 				}
 				final long start = System.currentTimeMillis();
+				final int walls = AiWalls.stamp(); // ADR-0059: taken BEFORE the search - a path found across a change of walls is not served.
 				final List<int[]> pts = search.find(t);
 				t.ms = System.currentTimeMillis() - start;
 				t.expanded = search.expanded;
@@ -298,7 +302,7 @@ final class AiPath
 					_found.incrementAndGet();
 					if (t.avoid.isEmpty() && t.danger.isEmpty() && !t.plan && t.pass.isEmpty())
 					{
-						CACHE.put(key(t), new Cached(pts, System.currentTimeMillis()));
+						CACHE.put(key(t), new Cached(pts, System.currentTimeMillis(), walls));
 					}
 				}
 				t.done = true;
@@ -318,6 +322,140 @@ final class AiPath
 				}
 			}
 		}
+	}
+
+	/** ADR-0056: a place whose cells, walked by the geodata from inside, are fewer than this is closed in (a shop corner, a room). */
+	static final int POCKET_CELLS = 400;
+	/** ADR-0056: the two cells of a threshold stand at the same height - not more than this apart. */
+	static final int THRESHOLD_HEIGHT = 16;
+	private static final int[] STEP_X =
+	{
+		0,
+		1,
+		0,
+		-1
+	};
+	private static final int[] STEP_Y =
+	{
+		-1,
+		0,
+		1,
+		0
+	};
+	private static final int[] STEP_NSWE =
+	{
+		Cell.NSWE_NORTH,
+		Cell.NSWE_EAST,
+		Cell.NSWE_SOUTH,
+		Cell.NSWE_WEST
+	};
+	private static final int[] BACK_NSWE =
+	{
+		Cell.NSWE_SOUTH,
+		Cell.NSWE_WEST,
+		Cell.NSWE_NORTH,
+		Cell.NSWE_EAST
+	};
+
+	/** A threshold: the cell inside to stand on, the cell outside to step to, the cells of the closed place. */
+	record Threshold(int inX, int inY, int inZ, int outX, int outY, int outZ, int cells)
+	{
+	}
+
+	/** Cells {geoX, geoY, z} walked from a cell by the geodata's own edges, at most {@code limit} + 1 of them. */
+	private static List<int[]> flood(GeoEngine geo, int gx, int gy, int z, int limit)
+	{
+		final List<int[]> cells = new ArrayList<>();
+		final java.util.HashSet<Long> seen = new java.util.HashSet<>();
+		cells.add(new int[]
+		{
+			gx,
+			gy,
+			z
+		});
+		seen.add((((long) gx) << 32) | (gy & 0xFFFFFFFFL));
+		for (int i = 0; (i < cells.size()) && (cells.size() <= limit); i++)
+		{
+			final int[] c = cells.get(i);
+			for (int d = 0; d < 4; d++)
+			{
+				final int nx = c[0] + STEP_X[d];
+				final int ny = c[1] + STEP_Y[d];
+				if (geo.checkNearestNswe(c[0], c[1], c[2], STEP_NSWE[d]) && seen.add((((long) nx) << 32) | (ny & 0xFFFFFFFFL)))
+				{
+					cells.add(new int[]
+					{
+						nx,
+						ny,
+						geo.getNearestZ(nx, ny, c[2])
+					});
+				}
+			}
+		}
+		return cells;
+	}
+
+	/**
+	 * ADR-0056 (run 12.12, Gludio, the trader Harmony's shop; owner 12.12: "there is an arch, they walked in - why can they not walk
+	 * out?"): the geodata of the shop's threshold is one-way - the cells outside allow the step in, the cells inside refuse the step
+	 * out, at the same height. A player's client walks him over it (the core takes the client's position); a bot has no client and
+	 * stood inside (8 bots, 245 "NO WAY", up to 28 min). The way out is the way in: a cell edge the geodata lets through from the
+	 * other side, between two cells not more than {@value #THRESHOLD_HEIGHT} apart in height, with open ground behind it.
+	 * @param x the bot
+	 * @param y the bot
+	 * @param z the bot
+	 * @param tx where it goes (the threshold nearest to it is taken)
+	 * @param ty where it goes
+	 * @return the threshold, or {@code null}: the bot is not closed in (its place is wider than {@value #POCKET_CELLS} cells) or the
+	 *         place has no such edge (a real pit)
+	 */
+	static Threshold threshold(int x, int y, int z, int tx, int ty)
+	{
+		final GeoEngine geo = GeoEngine.getInstance();
+		if (!geo.hasGeo(x, y))
+		{
+			return null;
+		}
+		final int gx = GeoEngine.getGeoX(x);
+		final int gy = GeoEngine.getGeoY(y);
+		final List<int[]> inside = flood(geo, gx, gy, geo.getNearestZ(gx, gy, z), POCKET_CELLS);
+		if (inside.size() > POCKET_CELLS)
+		{
+			return null;
+		}
+		final java.util.HashSet<Long> mine = new java.util.HashSet<>();
+		for (int[] c : inside)
+		{
+			mine.add((((long) c[0]) << 32) | (c[1] & 0xFFFFFFFFL));
+		}
+		Threshold best = null;
+		double bestD = Double.MAX_VALUE;
+		for (int[] c : inside)
+		{
+			for (int d = 0; d < 4; d++)
+			{
+				final int nx = c[0] + STEP_X[d];
+				final int ny = c[1] + STEP_Y[d];
+				if (mine.contains((((long) nx) << 32) | (ny & 0xFFFFFFFFL)))
+				{
+					continue;
+				}
+				final int nz = geo.getNearestZ(nx, ny, c[2]);
+				if ((Math.abs(nz - c[2]) > THRESHOLD_HEIGHT) || !geo.checkNearestNswe(nx, ny, nz, BACK_NSWE[d]))
+				{
+					continue;
+				}
+				final int wx = GeoEngine.getWorldX(nx);
+				final int wy = GeoEngine.getWorldY(ny);
+				final double dist = Math.hypot(wx - tx, wy - ty);
+				if ((dist < bestD) && (flood(geo, nx, ny, nz, POCKET_CELLS).size() > POCKET_CELLS))
+				{
+					bestD = dist;
+					best = new Threshold(GeoEngine.getWorldX(c[0]), GeoEngine.getWorldY(c[1]), c[2], wx, wy, nz, inside.size());
+				}
+			}
+		}
+		return best;
 	}
 
 	/**
@@ -390,6 +528,8 @@ final class AiPath
 		private int _count;
 		private final MinHeap _open = new MinHeap();
 		int expanded;
+		/** ADR-0056: cells this search may expand ({@link #MAX_EXPAND}; the pocket check asks for a few). */
+		int limit = MAX_EXPAND;
 		private GeoEngine _geo;
 		private List<Door> _doors;
 		private List<int[]> _avoid;
@@ -397,10 +537,13 @@ final class AiPath
 		private final java.util.HashMap<Long, Float> _danger = new java.util.HashMap<>();
 		private int _sgx;
 		private int _sgy;
+		/** ADR-0059: the map editor has walls ({@link AiWalls#any}, read once per search) - only then are they checked. */
+		private boolean _walls;
 
 		List<int[]> find(Ticket t)
 		{
 			_geo = GeoEngine.getInstance();
+			_walls = AiWalls.any();
 			expanded = 0;
 			_index.clear();
 			_count = 0;
@@ -456,7 +599,7 @@ final class AiPath
 					bestEnd = s;
 					break;
 				}
-				if (++expanded > MAX_EXPAND)
+				if (++expanded > limit)
 				{
 					break;
 				}
@@ -512,7 +655,7 @@ final class AiPath
 				t.z
 			} : hops.get(hops.size() - 1);
 			final int gz = _geo.hasGeo(t.tx, t.ty) ? _geo.getHeight(t.tx, t.ty, t.tz) : t.tz;
-			if (((last[0] != t.tx) || (last[1] != t.ty)) && (Math.hypot(t.tx - last[0], t.ty - last[1]) <= HOP) && _geo.canMoveToTarget(last[0], last[1], last[2], t.tx, t.ty, gz, t.instanceId))
+			if (((last[0] != t.tx) || (last[1] != t.ty)) && (Math.hypot(t.tx - last[0], t.ty - last[1]) <= HOP) && _geo.canMoveToTarget(last[0], last[1], last[2], t.tx, t.ty, gz, t.instanceId) && (!_walls || !AiWalls.crosses(last[0], last[1], last[2], t.tx, t.ty, gz)))
 			{
 				hops.add(new int[]
 				{
@@ -618,7 +761,7 @@ final class AiPath
 			return _geo.hasGeoPos(gx, gy) && (Math.abs(_geo.getNearestZ(gx, gy, z) - z) <= CONTINUITY);
 		}
 
-		/** A closed door or an avoided point is here. */
+		/** A closed door, an avoided point or (ADR-0059) a wall of the map editor is here. */
 		private boolean blocked(int wx, int wy, int z)
 		{
 			for (int i = 0; i < _doors.size(); i++)
@@ -637,7 +780,7 @@ final class AiPath
 					return true;
 				}
 			}
-			return false;
+			return _walls && AiWalls.near(wx, wy, z, WALL_CLEARANCE);
 		}
 
 		/** Danger circles -> buckets: each bucket keeps the highest weight of the circles covering its centre. */
@@ -750,7 +893,7 @@ final class AiPath
 					{
 						continue; // The straight hop would cut through a monster camp the cell path went round.
 					}
-					if (_geo.canMoveToTarget(cur[0], cur[1], cur[2], c[0], c[1], c[2], instanceId))
+					if (_geo.canMoveToTarget(cur[0], cur[1], cur[2], c[0], c[1], c[2], instanceId) && (!_walls || !AiWalls.crosses(cur[0], cur[1], cur[2], c[0], c[1], c[2])))
 					{
 						best = j;
 						break;

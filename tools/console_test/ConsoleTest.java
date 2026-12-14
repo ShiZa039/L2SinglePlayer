@@ -177,7 +177,7 @@ public class ConsoleTest
 		final String index = Files.readString(web.resolve("index.html"), StandardCharsets.UTF_8);
 		check(index.contains("href=\"ai.html\""), "index.html: a link to ai.html");
 		final Matcher nav = Pattern.compile("(?s)<nav class=\"tabs\">(.*?)</nav>").matcher(index);
-		check(nav.find() && (Pattern.compile("data-tab=\"").matcher(nav.group(1)).results().count() == 9) && !nav.group(1).contains("ai.html"), "index.html: the 9 tabs as they were, the link outside them");
+		check(nav.find() && (Pattern.compile("data-tab=\"").matcher(nav.group(1)).results().count() == 10) && nav.group(1).contains("data-tab=\"reports\"") && !nav.group(1).contains("ai.html") && !nav.group(1).contains("quests.html"), "index.html: the 10 tabs (the 9 old ones and Reports of ADR-0059), the links to the other pages outside them");
 	}
 
 	/** A http:// or https:// address that is not 127.0.0.1. */

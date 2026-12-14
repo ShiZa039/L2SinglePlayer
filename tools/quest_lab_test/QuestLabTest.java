@@ -1,0 +1,544 @@
+package org.l2jmobius.gameserver.aibots;
+
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * ADR-0059 (owner quiz 13.12): the quest lab without the game.
+ * <ul>
+ * <li>{@link AiQuestLabRun#casting} on every plan of the real kb\quest_plan.json - a fit cast, or in the "no cast" list with its reason;</li>
+ * <li>the matrix on its own clock: a batch of 10 at most, PASS by DONE, FAIL by DROPPED with the code, FAIL NPC_REFUSED, deaths, the timeout
+ * exactly at minute 40 with the step and the place, SKIP NOT_IN_PLAN, stop, the file and the "restart" (active quests back in the queue, their
+ * bots removed first), end, clear, format 2, a broken file;</li>
+ * <li>names: the prefix, the pattern, the refusal to delete a foreign name; hook H12 and the craft lab's speed are 1 for a quest lab bot and stay
+ * for a craft lab bot; the events of a lab bot go to the sink, not to the journal of the live bots;</li>
+ * <li>a removal that failed: clear refused, the bot still a lab bot and still to remove after a restart, retried once per 5 minutes with one
+ * journal line per failed try, clear after the confirmed removal; the file's {@code remove} key round trip, a file without the key;</li>
+ * <li>the wiring by the text of src\aibots (both commands and init in AiBotManager; deleteBot only behind {@code is(name)}).</li>
+ * </ul>
+ * Arguments: the project root, a temp folder. The last line: "QUEST LAB TEST ALL OK (N)" or "QUEST LAB TEST FAILED (...)".
+ */
+public final class QuestLabTest
+{
+	private static int _ok;
+	private static int _bad;
+
+	private static void check(boolean cond, String what)
+	{
+		if (cond)
+		{
+			_ok++;
+		}
+		else
+		{
+			_bad++;
+			System.out.println("FAILED: " + what);
+		}
+	}
+
+	public static void main(String[] args)
+	{
+		int code = 1;
+		try
+		{
+			final Path root = Path.of(args[0]);
+			final Path tmp = Path.of(args[1]);
+			Files.createDirectories(tmp);
+			AiQuestPlan.loadPlan(AiData.parseJson(Files.readString(root.resolve("kb").resolve("quest_plan.json"), StandardCharsets.UTF_8)));
+			AiQuestLabRun.file = tmp.resolve("questlab.json");
+			AiQuestLabRun.logFile = tmp.resolve("questlab.log");
+			AiQuestLog.dir = tmp;
+			AiQuestLog.forgetLoaded();
+			AiQuestLabRun.forgetLoaded();
+			casting();
+			matrix(tmp);
+			files(tmp);
+			names();
+			rates();
+			leftovers();
+			wiring(root);
+			System.out.println(_bad == 0 ? "QUEST LAB TEST ALL OK (" + _ok + ")" : "QUEST LAB TEST FAILED (" + _bad + " of " + (_ok + _bad) + ")");
+			code = _bad == 0 ? 0 : 1;
+		}
+		catch (Throwable t)
+		{
+			t.printStackTrace(System.out);
+			System.out.println("QUEST LAB TEST FAILED (exception " + t + ")");
+		}
+		System.exit(code);
+	}
+
+	// ---------------------------------------------------------------- the cast on every plan
+
+	private static void casting()
+	{
+		int fit = 0;
+		final Map<Integer, String> none = new TreeMap<>();
+		for (AiQuestPlan.Plan p : AiQuestPlan.all())
+		{
+			final AiQuestLabRun.Cast c = AiQuestLabRun.casting(p);
+			if (c == null)
+			{
+				final String why = AiQuestLabRun.castWhy(p);
+				check(!why.isEmpty(), "#" + p.id() + ": no cast and no reason");
+				none.put(p.id(), why);
+				continue;
+			}
+			fit++;
+			final String where = "#" + p.id() + " " + p.name() + " cast " + c;
+			check((c.level() >= 1) && (c.level() <= AiQuestLabRun.MAX_LEVEL), where + ": level 1-80");
+			check((p.max() <= 0) || (c.level() <= p.max()), where + ": level not above the plan's max " + p.max());
+			check(AiQuestLab.classTier(c.classId()) >= 0, where + ": a known class");
+			check(AiQuestLab.classTier(c.classId()) <= AiQuestLabRun.tierFor(c.level()), where + ": the class's tier fits the level");
+			check(c.race().equals(AiQuestLab.classRace(c.classId())), where + ": the race is the class's race");
+			check(c.baseClassId() == AiCareer.baseOf(c.classId()), where + ": the base class grows into the class");
+			if (!p.classes().isEmpty())
+			{
+				check(p.classes().contains(c.classId()), where + ": the class is one of the plan's");
+			}
+			else if (!AiQuestPlan.races(p.id()).isEmpty())
+			{
+				check(AiQuestPlan.races(p.id()).contains(c.race()), where + ": the race is one of the plan's races");
+			}
+			final String name = AiQuestLabRun.nameFor(p.id(), c.classId());
+			check(name.length() <= 16, where + ": name " + name + " at most 16");
+			check(AiQuestLab.labName(name), where + ": name " + name + " matches the lab's pattern");
+			check(name.matches("^[A-Za-z][A-Za-z0-9]{2,15}$"), where + ": name " + name + " is a valid bot name (AiBot.NAME_PATTERN)");
+		}
+		check(fit + none.size() == AiQuestPlan.planCount(), "every plan is cast or listed");
+		check(AiQuestPlan.planCount() > 200, "the real quest plan is loaded (" + AiQuestPlan.planCount() + " quests)");
+		System.out.println("casting: " + fit + " of " + AiQuestPlan.planCount() + " plans cast, " + none.size() + " without a cast");
+		none.forEach((id, why) -> System.out.println("  no cast #" + id + " " + AiQuestPlan.get(id).name() + ": " + why));
+		// Q1 Letters of Love: no classes, no races, the start NPC on Talking Island - the human village by the shot quest 257.
+		final AiQuestLabRun.Cast q1 = AiQuestLabRun.casting(AiQuestPlan.get(1));
+		check((q1 != null) && "HUMAN".equals(q1.race()) && (q1.level() == Math.min(AiQuestPlan.get(1).min() + 2, AiQuestPlan.get(1).max())) && (AiQuestLab.classTier(q1.classId()) == 0), "Q1: a human base class at min + 2 (" + q1 + ")");
+		// Q2 What Women Want: the plan's classes (elves and humans), Lv 4 - a base class of the list.
+		final AiQuestLabRun.Cast q2 = AiQuestLabRun.casting(AiQuestPlan.get(2));
+		check((q2 != null) && AiQuestPlan.get(2).classes().contains(q2.classId()) && (AiQuestLab.classTier(q2.classId()) == 0) && (q2.level() == 4), "Q2: a base class of the plan's list at Lv 4 (" + q2 + ")");
+		check(AiQuestLabRun.tierFor(19) == 0 && AiQuestLabRun.tierFor(20) == 1 && AiQuestLabRun.tierFor(39) == 1 && AiQuestLabRun.tierFor(40) == 2 && AiQuestLabRun.tierFor(75) == 2 && AiQuestLabRun.tierFor(76) == 3, "the tiers by level: <20, 20-39, 40-75, 76+");
+		check(AiQuestLab.grow(AiQuestLab.baseFighter("HUMAN"), 2) > 0 && AiQuestLab.classTier(AiQuestLab.grow(AiQuestLab.baseFighter("ORC"), 3)) == 3, "a base fighter grows into the 2nd and 3rd profession");
+	}
+
+	// ---------------------------------------------------------------- the matrix
+
+	private static final List<AiQuestLog.Event> SEEN = new ArrayList<>();
+
+	private static void note(long t, String bot, int quest, AiQuestLog.Ev ev, int cond, String code)
+	{
+		AiQuestLog.note(new AiQuestLog.Event(t, bot, quest, "", ev, cond, code, "test", 100, 200, 300));
+	}
+
+	private static Map<?, ?> page(long now)
+	{
+		final String json = AiQuestLabRun.json(now);
+		check(json.startsWith("{\"format\":1,"), "the page JSON starts with format 1");
+		return (Map<?, ?>) AiData.parseJson(json);
+	}
+
+	private static Map<?, ?> resultOf(Map<?, ?> page, int quest)
+	{
+		for (Object o : AiData.getList(page, "results"))
+		{
+			if (AiData.getInt(o, "quest") == quest)
+			{
+				return (Map<?, ?>) o;
+			}
+		}
+		return null;
+	}
+
+	private static List<AiQuestLabRun.Action> creates(List<AiQuestLabRun.Action> all)
+	{
+		final List<AiQuestLabRun.Action> out = new ArrayList<>();
+		for (AiQuestLabRun.Action a : all)
+		{
+			if (a.create())
+			{
+				out.add(a);
+			}
+		}
+		return out;
+	}
+
+	private static List<String> removals(List<AiQuestLabRun.Action> all)
+	{
+		final List<String> out = new ArrayList<>();
+		for (AiQuestLabRun.Action a : all)
+		{
+			if (!a.create())
+			{
+				out.add(a.bot());
+			}
+		}
+		return out;
+	}
+
+	private static void matrix(Path tmp) throws Exception
+	{
+		AiQuestLog.labSink(new AiQuestLog.Sink()
+		{
+			@Override
+			public boolean owns(String bot)
+			{
+				return AiQuestLab.is(bot);
+			}
+
+			@Override
+			public void on(AiQuestLog.Event e)
+			{
+				SEEN.add(e);
+				AiQuestLabRun.on(e);
+			}
+		});
+		final List<Integer> ids = new ArrayList<>();
+		for (AiQuestPlan.Plan p : new TreeMap<>(planMap()).values())
+		{
+			if ((AiQuestLabRun.casting(p) != null) && (ids.size() < 12))
+			{
+				ids.add(p.id());
+			}
+		}
+		check(ids.size() == 12, "12 castable quests for the matrix");
+		final long t0 = 1_000_000_000_000L;
+		AiQuestLabRun.start(ids, false, t0);
+		List<AiQuestLabRun.Action> acts = AiQuestLabRun.due(t0);
+		final List<AiQuestLabRun.Action> first = creates(acts);
+		check(first.size() == AiQuestLabRun.BATCH, "the first batch is " + AiQuestLabRun.BATCH + " bots (" + first.size() + ")");
+		final String[] bot = new String[12];
+		for (int i = 0; i < first.size(); i++)
+		{
+			final AiQuestLabRun.Action a = first.get(i);
+			check(a.quest() == ids.get(i), "the batch keeps the queue's order (" + i + ")");
+			bot[i] = a.bot();
+			check(AiQuestLabRun.awaits(a.quest(), a.bot()), a.bot() + " awaits its creation");
+			AiQuestLabRun.created(a.quest(), a.bot(), null, t0);
+			check(!AiQuestLabRun.awaits(a.quest(), a.bot()), a.bot() + " no longer awaits after created");
+			check(AiQuestLab.is(a.bot()), a.bot() + " is a quest lab bot");
+		}
+		Map<?, ?> pg = page(t0);
+		check(AiData.getInt(pg, "queue") == 2, "2 quests wait in the queue");
+		check(AiData.getList(pg, "active").size() == 10, "10 active");
+		check(creates(AiQuestLabRun.due(t0 + 1000)).isEmpty(), "no 11th bot while 10 are active");
+		// COND, then DONE -> PASS.
+		note(t0 + 60_000, bot[0], ids.get(0), AiQuestLog.Ev.COND, 2, "");
+		pg = page(t0 + 60_000);
+		boolean condSeen = false;
+		for (Object o : AiData.getList(pg, "active"))
+		{
+			condSeen |= bot[0].equals(AiData.getString(o, "bot", "")) && (AiData.getInt(o, "cond") == 2);
+		}
+		check(condSeen, "COND moves the active quest's cond");
+		note(t0 + 5 * 60_000, bot[0], ids.get(0), AiQuestLog.Ev.DONE, 2, "");
+		Map<?, ?> r = resultOf(page(t0 + 5 * 60_000), ids.get(0));
+		check((r != null) && "PASS".equals(AiData.getString(r, "verdict", "")) && (AiData.getInt(r, "minutes") == 5) && bot[0].equals(AiData.getString(r, "bot", "")), "DONE -> PASS, 5 min, the bot named");
+		acts = AiQuestLabRun.due(t0 + 6 * 60_000);
+		check(removals(acts).contains(bot[0]), "the bot of a finished quest is to be removed");
+		check((creates(acts).size() == 1) && (creates(acts).get(0).quest() == ids.get(10)), "the freed place takes the next quest");
+		bot[10] = creates(acts).get(0).bot();
+		AiQuestLabRun.created(ids.get(10), bot[10], null, t0 + 6 * 60_000);
+		AiQuestLabRun.removed(bot[0]);
+		check(!removals(AiQuestLabRun.due(t0 + 6 * 60_000)).contains(bot[0]), "a removed bot is not removed again");
+		// DROPPED with a code, REFUSED without one.
+		note(t0 + 7 * 60_000, bot[1], ids.get(1), AiQuestLog.Ev.DROPPED, 1, AiQuestLog.CODE_NO_PATH);
+		r = resultOf(page(t0 + 7 * 60_000), ids.get(1));
+		check((r != null) && "FAIL".equals(AiData.getString(r, "verdict", "")) && "NO_PATH".equals(AiData.getString(r, "code", "")), "DROPPED -> FAIL with the event's code");
+		note(t0 + 8 * 60_000, bot[2], ids.get(2), AiQuestLog.Ev.REFUSED, 0, "");
+		r = resultOf(page(t0 + 8 * 60_000), ids.get(2));
+		check((r != null) && "FAIL".equals(AiData.getString(r, "verdict", "")) && "NPC_REFUSED".equals(AiData.getString(r, "code", "")), "REFUSED without a code -> FAIL NPC_REFUSED");
+		// Another quest's event of a lab bot is ignored.
+		note(t0 + 9 * 60_000, bot[3], ids.get(0), AiQuestLog.Ev.DONE, 9, "");
+		check(resultOf(page(t0 + 9 * 60_000), ids.get(3)) == null, "an event of another quest does not end the bot's quest");
+		// Deaths: alive -> dead counts once.
+		AiQuestLabRun.observe(bot[3], 11, 22, 33, true, t0 + 9 * 60_000);
+		AiQuestLabRun.observe(bot[3], 11, 22, 33, true, t0 + 9 * 60_000 + 30_000);
+		AiQuestLabRun.observe(bot[3], 11, 22, 33, false, t0 + 10 * 60_000);
+		AiQuestLabRun.observe(bot[3], 44, 55, 66, true, t0 + 11 * 60_000);
+		AiQuestLabRun.observe(bot[3], 44, 55, 66, false, t0 + 12 * 60_000);
+		final AiQuestPlan.Plan p3 = AiQuestPlan.get(ids.get(3));
+		final int cond3 = p3.steps().isEmpty() ? 1 : p3.steps().get(p3.steps().size() - 1).cond();
+		note(t0 + 13 * 60_000, bot[3], ids.get(3), AiQuestLog.Ev.COND, cond3, "");
+		AiQuestLabRun.observe(bot[3], 44, 55, 66, false, t0 + 14 * 60_000);
+		// The timeout: not at 39:59.999, exactly at minute 40.
+		acts = AiQuestLabRun.due(t0 + AiQuestLabRun.LIMIT_MS - 1);
+		check(resultOf(page(t0 + AiQuestLabRun.LIMIT_MS - 1), ids.get(3)) == null, "no timeout before minute 40");
+		check((creates(acts).size() == 1) && (creates(acts).get(0).quest() == ids.get(11)), "the last queued quest takes a freed place");
+		bot[11] = creates(acts).get(0).bot();
+		AiQuestLabRun.created(ids.get(11), bot[11], null, t0 + AiQuestLabRun.LIMIT_MS - 1);
+		acts = AiQuestLabRun.due(t0 + AiQuestLabRun.LIMIT_MS);
+		r = resultOf(page(t0 + AiQuestLabRun.LIMIT_MS), ids.get(3));
+		final AiQuestPlan.Step s3 = p3.step(cond3);
+		check((r != null) && "FAIL".equals(AiData.getString(r, "verdict", "")) && "TIMEOUT".equals(AiData.getString(r, "code", "")), "minute 40 -> FAIL TIMEOUT");
+		check((r != null) && (AiData.getInt(r, "minutes") == 40) && (AiData.getInt(r, "cond") == cond3) && AiData.getString(r, "step", "?").equals(s3 == null ? "" : s3.title()), "the timeout keeps the minutes, the cond and the step title");
+		check((r != null) && (AiData.getInt(r, "x") == 44) && (AiData.getInt(r, "y") == 55) && (AiData.getInt(r, "z") == 66), "the timeout keeps the bot's last place");
+		check((r != null) && (AiData.getInt(r, "deaths") == 2), "two deaths counted (alive -> dead twice), no failure by themselves");
+		check(removals(acts).contains(bot[3]), "the timed out bot is to be removed");
+		check(resultOf(page(t0 + AiQuestLabRun.LIMIT_MS), ids.get(10)) == null, "the quest created at minute 6 has not timed out yet");
+		// The lab bots' events went to the sink, never to the live bots' journal.
+		check(!SEEN.isEmpty(), "the sink got the lab bots' events");
+		check(!AiQuestLog.json(Map.of()).contains(bot[0]) && !AiQuestLog.json(Map.of()).contains(bot[3]), "the live bots' journal has no lab bot");
+		// SKIP NOT_IN_PLAN.
+		int missing = 9_999;
+		while (AiQuestPlan.get(missing) != null)
+		{
+			missing++;
+		}
+		AiQuestLabRun.start(List.of(missing), false, t0 + AiQuestLabRun.LIMIT_MS);
+		r = resultOf(page(t0 + AiQuestLabRun.LIMIT_MS), missing);
+		check((r != null) && "SKIP".equals(AiData.getString(r, "verdict", "")) && "NOT_IN_PLAN".equals(AiData.getString(r, "code", "")), "a quest not in the plan -> SKIP NOT_IN_PLAN");
+		check(AiQuestLabRun.start(List.of(ids.get(0)), true, t0).contains("runs"), "all is refused while a run goes on");
+		// clear is refused while running; stop empties the queue only.
+		check(AiQuestLabRun.clear().contains("runs"), "clear is refused while the lab runs");
+		AiQuestLabRun.start(List.of(ids.get(0)), false, t0 + AiQuestLabRun.LIMIT_MS);
+		check(AiData.getInt(page(t0 + AiQuestLabRun.LIMIT_MS), "queue") == 1, "a quest added to the running lab waits in the queue");
+		AiQuestLabRun.stop();
+		pg = page(t0 + AiQuestLabRun.LIMIT_MS);
+		check((AiData.getInt(pg, "queue") == 0) && (AiData.getList(pg, "active").size() == 2), "stop: the queue empty, the 2 active play on");
+		final Map<?, ?> sum = (Map<?, ?>) AiData.get(pg, "summary");
+		check((AiData.getInt(sum, "pass") == 1) && (AiData.getInt(sum, "skip") == 1) && (AiData.getInt(sum, "left") == 2), "the summary counts PASS 1, SKIP 1, left 2");
+		check(AiData.get(sum, "byCode") instanceof Map<?, ?> codes && (AiData.getInt(codes, "TIMEOUT") == 7), "byCode: 7 timeouts (the 7 bots created at minute 0 and still on)");
+		// The file and the "restart".
+		final String text = read(AiQuestLabRun.file);
+		check(text.startsWith("{\"format\":1,"), "questlab.json: format first");
+		final List<String> before = AiQuestLabRun.activeBots();
+		AiQuestLabRun.forgetLoaded();
+		AiQuestLabRun.load();
+		check(AiQuestLabRun.activeBots().isEmpty(), "after the restart nothing is active");
+		pg = page(t0 + AiQuestLabRun.LIMIT_MS + 60_000);
+		check(AiData.getInt(pg, "queue") == 2, "after the restart the 2 active quests are back in the queue");
+		check(resultOf(pg, ids.get(0)) != null && "PASS".equals(AiData.getString(resultOf(pg, ids.get(0)), "verdict", "")), "the results live through the restart");
+		acts = AiQuestLabRun.due(t0 + AiQuestLabRun.LIMIT_MS + 60_000);
+		check(removals(acts).containsAll(before), "the bots of the active quests are to be removed after the restart");
+		check(creates(acts).isEmpty(), "the same quests are not recreated while their old bots (the same names) are not removed");
+		for (String b : removals(acts))
+		{
+			check(AiQuestLab.is(b), b + " (to remove) is a quest lab bot");
+			AiQuestLabRun.removed(b);
+		}
+		acts = AiQuestLabRun.due(t0 + AiQuestLabRun.LIMIT_MS + 120_000);
+		check(creates(acts).size() == 2, "after the removal the 2 quests get their bots again");
+		check(removals(acts).isEmpty(), "nothing left to remove");
+		// end: the active quests end as SKIP GM, their bots to remove; clear only after.
+		final List<String> ended = AiQuestLabRun.endAll(t0 + AiQuestLabRun.LIMIT_MS + 180_000);
+		check(ended.size() == 2, "end gives the 2 bots to remove now");
+		check(!AiQuestLabRun.running(), "after end nothing runs");
+		r = resultOf(page(t0 + AiQuestLabRun.LIMIT_MS + 180_000), ids.get(10));
+		check((r != null) && "SKIP".equals(AiData.getString(r, "verdict", "")) && "GM".equals(AiData.getString(r, "code", "")), "end: SKIP GM");
+		for (String b : ended)
+		{
+			AiQuestLabRun.removed(b);
+		}
+		check(AiQuestLabRun.report(t0).size() > 2, "the text report has the totals and the FAIL lines");
+		check(AiQuestLabRun.clear().contains("erased"), "clear works when nothing runs");
+		check(AiData.getList(page(t0), "results").isEmpty(), "clear erases the results");
+		check(!AiQuestLab.is(bot[0]), "after clear an old lab name is no longer known");
+	}
+
+	private static Map<Integer, AiQuestPlan.Plan> planMap()
+	{
+		final Map<Integer, AiQuestPlan.Plan> m = new TreeMap<>();
+		for (AiQuestPlan.Plan p : AiQuestPlan.all())
+		{
+			m.put(p.id(), p);
+		}
+		return m;
+	}
+
+	// ---------------------------------------------------------------- format 2, a broken file
+
+	private static void files(Path tmp) throws Exception
+	{
+		final String newer = "{\"format\":2,\"run\":{\"id\":5},\"queue\":[1],\"active\":[],\"results\":{}}";
+		Files.writeString(AiQuestLabRun.file, newer, StandardCharsets.UTF_8);
+		AiQuestLabRun.forgetLoaded();
+		AiQuestLabRun.load();
+		check(!AiQuestLabRun.running(), "format 2: nothing read");
+		AiQuestLabRun.start(List.of(1), false, 1_000L);
+		check(read(AiQuestLabRun.file).equals(newer), "format 2: the file is not touched by a change");
+		AiQuestLabRun.endAll(2_000L);
+		Files.writeString(AiQuestLabRun.file, "{\"format\":1,\"queue\":[1,", StandardCharsets.UTF_8);
+		AiQuestLabRun.forgetLoaded();
+		AiQuestLabRun.load();
+		check(!Files.exists(AiQuestLabRun.file), "a broken file is moved aside");
+		boolean bad = false;
+		try (DirectoryStream<Path> ds = Files.newDirectoryStream(tmp, "questlab.json.bad-*"))
+		{
+			for (Path p : ds)
+			{
+				bad = true;
+			}
+		}
+		check(bad, "the broken file is kept as questlab.json.bad-<time>");
+		check(!AiQuestLabRun.running() && AiData.getList(page(1L), "results").isEmpty(), "after a broken file the lab starts empty");
+		AiQuestLabRun.start(List.of(1), false, 3_000L);
+		check(read(AiQuestLabRun.file).startsWith("{\"format\":1,"), "after a broken file the next change writes a new file");
+		AiQuestLabRun.endAll(4_000L);
+		for (String b : AiQuestLabRun.resultBots())
+		{
+			AiQuestLabRun.removed(b);
+		}
+		AiQuestLabRun.clear();
+	}
+
+	// ---------------------------------------------------------------- names, rates
+
+	private static void names()
+	{
+		check(AiQuestLab.labName("Ql101Gladiator"), "Ql101Gladiator has the lab's pattern");
+		check(!AiQuestLab.labName("Aldren") && !AiQuestLab.labName("Qlarion") && !AiQuestLab.labName("Lb51Gladiator") && !AiQuestLab.labName("ql1Fighter"), "the bots' own names and the craft lab's are not the quest lab's");
+		check(!AiQuestLab.is("Ql101Gladiator"), "a name of the pattern the lab did not make is not a lab bot");
+		check(!AiQuestLab.removeNow("Aldren"), "the removal refuses a foreign name");
+		check(!AiQuestLab.removeNow("Ql101Gladiator"), "the removal refuses a pattern name the lab did not make");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void rates() throws Exception
+	{
+		final long t = 5_000_000L;
+		AiQuestLabRun.start(List.of(1), false, t);
+		final List<AiQuestLabRun.Action> acts = creates(AiQuestLabRun.due(t));
+		check(acts.size() == 1, "one bot for Q1");
+		final String ql = acts.get(0).bot();
+		check(AiQuestLab.is(ql) && AiCraftLab.isLab(ql), ql + ": AiCraftLab.isLab knows the quest lab bot (the isolation)");
+		check(AiCraftLab.labSide(ql) && !AiCraftLab.sameMarket(ql, "Aldren"), ql + ": the lab's own Market");
+		check(AiCraftLab.questItemBonus(ql) == 1f, ql + ": hook H12 is 1 (quest items as on the server)");
+		check(AiCraftLab.speed(ql) == 1, ql + ": the craft lab's speed is 1");
+		final Field f = AiCraftLab.class.getDeclaredField("MEMBERS");
+		f.setAccessible(true);
+		final Map<String, AiCraftLab.Member> members = (Map<String, AiCraftLab.Member>) f.get(null);
+		members.put("lb51gladiator", new AiCraftLab.Member("Lb51Gladiator", 2, 51, false));
+		try
+		{
+			check(AiCraftLab.questItemBonus("Lb51Gladiator") == AiCraftLab.QUEST_ITEM_BONUS, "a craft lab bot keeps hook H12 x" + AiCraftLab.QUEST_ITEM_BONUS);
+			check(AiCraftLab.speed("Lb51Gladiator") == AiCraftLab.SPEED, "a craft lab bot keeps its speed x" + AiCraftLab.SPEED);
+			check(AiCraftLab.questItemBonus(ql) == 1f, ql + ": still 1 while the craft lab runs");
+			check(AiCraftLab.questItemBonus("Aldren") == 1f, "a usual bot: 1");
+		}
+		finally
+		{
+			members.clear();
+		}
+		AiQuestLabRun.endAll(t + 1);
+		for (String b : AiQuestLabRun.resultBots())
+		{
+			AiQuestLabRun.removed(b);
+		}
+		AiQuestLabRun.clear();
+	}
+
+	// ---------------------------------------------------------------- a removal that failed, the remove key
+
+	private static int failLines(String bot) throws java.io.IOException
+	{
+		AiQuestLabRun.flushLog();
+		if (!Files.exists(AiQuestLabRun.logFile))
+		{
+			return 0;
+		}
+		int n = 0;
+		for (String l : read(AiQuestLabRun.logFile).split("\n"))
+		{
+			if (l.contains("REMOVE FAILED " + bot + ":"))
+			{
+				n++;
+			}
+		}
+		return n;
+	}
+
+	private static void leftovers() throws Exception
+	{
+		final long t = 9_000_000L;
+		final long retry = AiQuestLabRun.REMOVE_RETRY_MS;
+		check(retry == 5 * 60_000L, "a failed removal is retried every 5 minutes");
+		AiQuestLabRun.start(List.of(1), false, t);
+		final List<AiQuestLabRun.Action> made = creates(AiQuestLabRun.due(t));
+		check(made.size() == 1, "one bot for Q1 (leftovers)");
+		final String ql = made.get(0).bot();
+		AiQuestLabRun.created(1, ql, null, t);
+		final int linesBefore = failLines(ql);
+		final List<String> ended = AiQuestLabRun.endAll(t + 1_000);
+		check(ended.contains(ql), "end gives the bot to remove");
+		AiQuestLabRun.removeFailed(ql, t + 1_000); // The deletion failed.
+		check(failLines(ql) == linesBefore + 1, "a failed removal writes one journal line");
+		check(AiQuestLabRun.clear().contains("still to be removed"), "clear is refused while a lab bot is still to remove");
+		check(AiQuestLab.is(ql), "a bot whose removal failed is still a lab bot");
+		// The retry: not at every tick, once per 5 minutes.
+		check(!removals(AiQuestLabRun.due(t + 1_000 + 30_000)).contains(ql), "no retry 30 s after the failed try");
+		check(!removals(AiQuestLabRun.due(t + 1_000 + retry - 1)).contains(ql), "no retry before 5 minutes");
+		check(removals(AiQuestLabRun.due(t + 1_000 + retry)).contains(ql), "the retry 5 minutes after the failed try");
+		check(!removals(AiQuestLabRun.due(t + 1_000 + retry + 30_000)).contains(ql), "the retry is handed once, not again at the next tick");
+		AiQuestLabRun.removeFailed(ql, t + 1_000 + retry);
+		check(failLines(ql) == linesBefore + 2, "the second failed try: one more journal line (two in all)");
+		check(!removals(AiQuestLabRun.due(t + 1_000 + retry + retry - 1)).contains(ql), "the next retry waits 5 minutes after the second failure");
+		// The file keeps the bots to remove; the restart.
+		final String text = read(AiQuestLabRun.file);
+		check(text.contains("\"remove\":[\"" + ql + "\"]"), "questlab.json keeps the bot to remove (" + ql + ")");
+		AiQuestLabRun.forgetLoaded();
+		AiQuestLabRun.load();
+		check(AiQuestLab.is(ql), "after the restart the leftover is still a lab bot");
+		check(removals(AiQuestLabRun.due(t + 3 * retry)).contains(ql), "after the restart the leftover is still to remove");
+		check(AiQuestLabRun.clear().contains("still to be removed"), "after the restart clear is still refused");
+		AiQuestLabRun.removed(ql);
+		check(!read(AiQuestLabRun.file).contains("\"remove\":[\"" + ql + "\"]"), "the confirmed removal leaves the file's list");
+		check(AiQuestLabRun.clear().contains("erased"), "after the confirmed removal clear works");
+		check(!AiQuestLab.is(ql), "after the removal and clear the name is no longer known");
+		// A file without the key: no bot to remove.
+		Files.writeString(AiQuestLabRun.file, "{\"format\":1,\"run\":{\"id\":5,\"started\":5,\"mode\":\"one\"},\"queue\":[],\"active\":[],\"results\":{\"1\":{\"verdict\":\"PASS\",\"bot\":\"Ql1Fighter\"}}}", StandardCharsets.UTF_8);
+		AiQuestLabRun.forgetLoaded();
+		AiQuestLabRun.load();
+		check(removals(AiQuestLabRun.due(t + 4 * retry)).isEmpty(), "a file without the remove key: no bot to remove");
+		check(AiQuestLabRun.clear().contains("erased"), "a file without the remove key: clear works");
+		// A file with the key and an active quest: both lists joined.
+		Files.writeString(AiQuestLabRun.file, "{\"format\":1,\"run\":{\"id\":6,\"started\":6,\"mode\":\"one\"},\"queue\":[],\"active\":[{\"bot\":\"Ql2Mage\",\"quest\":2}],\"remove\":[\"Ql3Fighter\",\"\"],\"results\":{}}", StandardCharsets.UTF_8);
+		AiQuestLabRun.forgetLoaded();
+		AiQuestLabRun.load();
+		final List<String> both = removals(AiQuestLabRun.due(t + 5 * retry));
+		check(both.contains("Ql3Fighter") && both.contains("Ql2Mage") && (both.size() == 2), "the file's remove list and the active quest's bot are both to remove (" + both + ")");
+		check(AiQuestLab.is("Ql3Fighter") && AiQuestLab.is("Ql2Mage"), "both are lab bots after the load");
+		final String round = read(AiQuestLabRun.file);
+		check(round.contains("\"remove\":[\"Ql3Fighter\",\"Ql2Mage\"]"), "the joined list is written back on the restart");
+		final List<String> last = AiQuestLabRun.endAll(t + 5 * retry);
+		check(last.contains("Ql3Fighter") && last.contains("Ql2Mage"), "end gives the leftovers too");
+		for (String b : last)
+		{
+			AiQuestLabRun.removed(b);
+		}
+		check(!AiQuestLabRun.running() && AiQuestLabRun.clear().contains("erased"), "the round trip ends empty");
+	}
+
+	// ---------------------------------------------------------------- the wiring by the text
+
+	private static void wiring(Path root) throws Exception
+	{
+		final String manager = read(root.resolve("src").resolve("aibots").resolve("AiBotManager.java"));
+		final String lab = read(root.resolve("src").resolve("aibots").resolve("AiQuestLab.java"));
+		final String craft = read(root.resolve("src").resolve("aibots").resolve("AiCraftLab.java"));
+		final String bot = read(root.resolve("src").resolve("aibots").resolve("AiBot.java"));
+		check(manager.contains("case \"questlab\":") && manager.contains("AiQuestLab.command(gm, arg, rest.toString())"), "AiBotManager: //aibot questlab -> AiQuestLab.command");
+		check(manager.contains("case \"quest\":") && manager.contains(".getQuest().force(questId, false)") && manager.contains(".getQuest().gmDrop(") && manager.contains(".getQuest().resetBans()") && manager.contains(".getQuest().status()"), "AiBotManager: //aibot quest <bot> take | drop | status | reset");
+		final int init = manager.indexOf("AiQuestLab.init();");
+		check((init > 0) && (init > manager.indexOf("AiCraftLab.init();")), "AiBotManager.init: AiQuestLab.init() next to AiCraftLab.init()");
+		check(manager.contains("AiQuestLab.is(target.getName())"), "AiBotManager: party invites / duels of a lab bot refused");
+		final int remove = lab.indexOf("static boolean removeNow(String name)");
+		final int guard = lab.indexOf("if (!is(name))", remove);
+		final int delete = lab.indexOf("deleteBot(", remove);
+		check((remove > 0) && (guard > remove) && (delete > guard), "AiQuestLab.removeNow: is(name) before deleteBot");
+		check(lab.indexOf("deleteBot(") == delete && lab.indexOf("deleteBot(", delete + 1) < 0, "AiQuestLab: deleteBot only in removeNow");
+		check(lab.contains(".getQuest().force(a.quest(), true)"), "AiQuestLab: the quest forced strictly");
+		check(lab.contains("AiQuestLog.labSink("), "AiQuestLab.init: the sink of AiQuestLog");
+		check(craft.contains("return isCraftLab(name) ? SPEED : 1;") && craft.contains("return isCraftLab(name) ? QUEST_ITEM_BONUS : 1f;") && craft.contains("return isCraftLab(name) || AiQuestLab.is(name);"), "AiCraftLab: isLab knows the quest lab, the rates only the craft lab");
+		check(bot.contains("Pattern.compile(\"^[A-Za-z][A-Za-z0-9]{2,15}$\")"), "AiBot.NAME_PATTERN is the copy this harness checks the names with");
+	}
+
+	private static String read(Path p) throws java.io.IOException
+	{
+		return Files.readString(p, StandardCharsets.UTF_8).replace("\r\n", "\n");
+	}
+}

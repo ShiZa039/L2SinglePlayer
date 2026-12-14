@@ -2,9 +2,11 @@
 # JDK and Ant go to L2_Bot_Build\tools. Git: when none answers (setup\28_git_find.ps1) and the folder of the project is fine, step 28
 # installs Git for Windows for this Windows user (12.12, owner's quiz, ADR-0064) - the only thing this step may install outside the
 # project. No admin rights needed. Does not touch global git config, MySQL or any passwords.
+# 13.12: the core is the pinned commit of setup\01_core_pin.ps1; -CoreUrl / -CoreCommit only for the harness (empty - the pinned ones).
 # For the harness (tools\setup_test\GitStepTest.ps1): -GitRegistryRoots / -GitKnownDirs / -GitMachinePath / -GitUserPath - the places
 # where Git is looked for (see 28_git_find.ps1); without them the real ones.
-param([string[]]$GitRegistryRoots = $null, [string[]]$GitKnownDirs = $null, $GitMachinePath = $null, $GitUserPath = $null)
+param([string]$CoreUrl = '', [string]$CoreCommit = '', [string[]]$GitRegistryRoots = $null, [string[]]$GitKnownDirs = $null, $GitMachinePath = $null,
+  $GitUserPath = $null)
 # 'Continue': in Windows PowerShell 5.1 stderr of native tools (git, java) would otherwise abort the script.
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -98,12 +100,16 @@ $env:ANT_HOME = $Ant
 $env:PATH = "$Ant\bin;$env:PATH"
 Run 'ant -version'
 
-# ---------- 3. Sparse clone of L2J Mobius ----------
-Step "git clone (sparse, C6 Interlude only)"
-if (-not (Test-Path (Join-Path $Repo '.git'))) {
-  Run "git clone --depth 1 --filter=blob:none --sparse https://gitlab.com/MobiusDevelopment/L2J_Mobius.git `"$Repo`""
-  if ($rc -ne 0) { throw "git clone failed with exit code $rc" }
-}
+# ---------- 3. L2J Mobius at the pinned commit (sparse, C6 Interlude only) ----------
+# 13.12 (owner quiz): never the newest master - setup\01_core_pin.ps1 names the commit; an installed other core is switched only after
+# step 09 failed on it (its mark setup\logs\09_core_unfit.txt).
+Step "L2J Mobius core (pinned commit, C6 Interlude only)"
+$pinScript = Join-Path $PSScriptRoot '01_core_pin.ps1'
+if (-not (Test-Path -LiteralPath $pinScript -PathType Leaf)) { throw "setup\01_core_pin.ps1 not found - the setup folder is incomplete; update the project again (setup\23_update.bat) or take the whole folder." }
+. $pinScript
+if (-not $CoreUrl) { $CoreUrl = $L2CoreUrl }
+if (-not $CoreCommit) { $CoreCommit = $L2CoreCommit }
+Sync-L2Core -Root $Root -CoreUrl $CoreUrl -CoreCommit $CoreCommit
 Push-Location $Repo
 "Top-level folders in repository:"
 $dirs = cmd /c "git ls-tree -d --name-only HEAD"
@@ -111,10 +117,6 @@ $dirs
 $C6 = $dirs | Where-Object { $_ -match 'Interlude' -and $_ -notmatch 'Classic' } | Select-Object -First 1
 if (-not $C6) { throw "Interlude folder not found in repository - see list above." }
 "Selected chronicle folder: $C6"
-Run "git sparse-checkout set `"$C6`""
-# Repo-local identity only (home account). Global config is never touched.
-Run 'git config --local user.name L2SinglePlayer'
-Run 'git config --local user.email l2singleplayer@users.noreply.github.com'
 "HEAD commit: " + (cmd /c "git log -1 --format=%h_%cd --date=short")
 Pop-Location
 

@@ -96,7 +96,7 @@ try {
     'DropAmountMultiplierByItemId' = "57,25;$epic"   # adena x25 (user 30.10: bots need money for gear and shots)
     'DropChanceMultiplierByItemId' = "57,1;$epic"
     'RateDropManor' = '3'
-    'QuestItemDropAmountMultiplier' = '3'
+    'QuestItemDropAmountMultiplier' = '1'   # ADR-0056 (owner quiz 12.12): x1 as the core default - the multiplier also multiplies what an NPC hands over, quests with an exact count (156, 159, 168, 412) never passed at x3
     'RateQuestRewardXP' = '2'; 'RateQuestRewardSP' = '2'; 'RateQuestRewardAdena' = '2'; 'RateQuestReward' = '1'   # quest rates x2 (user 30.10)
     'PetXpRate' = '1'   # Core 07.12b: pet = the main rate (multiplier on top of the owner's share with RateXp)
   }

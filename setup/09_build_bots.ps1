@@ -15,8 +15,9 @@
 #     null 300 ms later - the first H16 line is put back to the core's first), H18 (Core 07.12: a region switches its AI outside its
 #     own lock - two regions teleporting monsters home into each other deadlocked the world), H17a-b (Core 04.12b/c: the autoplay's new target of a bot - a monster on it, its pet or a
 #     party mate first; a socket of the core the module plugs into, so an older branch's module still builds; the first H17 line is taken
-#     out), H19a-c (Core 10.12: the trade distance 300 instead of 150 - a socket the module plugs into) - marked // AIBOTS-HOOK Hn, idempotent;
-#  4. configs (repo dist + server): EnableAutoPlay/AssistLeader = True, GlobalChat/TradeChat = GLOBAL; 02.12 (ADR-0011, setup\10_rules_keep.ps1):
+#     out), H19a-c (Core 10.12: the trade distance 300 instead of 150 - a socket the module plugs into), H20a-c (Core 12.12: the cursed
+#     weapon level told to the clients - no aura of the sword, its effect crashed a client; a socket) - marked // AIBOTS-HOOK Hn, idempotent;
+#  4. configs (repo dist + server): EnableAutoPlay = True, AssistLeader = False (11.12, module fan follow), GlobalChat/TradeChat = GLOBAL; 02.12 (ADR-0011, setup\10_rules_keep.ps1):
 #     a value the user changed on the server is kept (a log line); setup\10_server_rules.bat -ResetRules sets them again at the next build;
 #  5. builds with Ant (portable JDK 27);
 #  6. replaces ONLY server\libs\GameServer.jar and LoginServer.jar (old ones backed up);
@@ -98,6 +99,8 @@ if ($UpdateLock.Held -and ((-not $UpdateLock.Token) -or ($UpdateLock.Token -ne "
   exit 1
 }
 $Started09 = Get-Date
+$corePinLoaded = $false
+$coreHeadNow = ''
 Set-Content -LiteralPath $LogFile -Value "09_build_bots $(Get-Date)" -Encoding UTF8
 try {
   # 1. Server must be stopped
@@ -119,6 +122,18 @@ try {
     catch { throw "Cannot remove the old build record server\setup_state\bots_built.txt - $($_.Exception.Message)" }
   }
   if (Test-Path -LiteralPath $buildRecord) { throw "The old build record server\setup_state\bots_built.txt is still there - remove it by hand, then run again." }
+  # 13.12 (core pin, setup\01_core_pin.ps1): a core other than the pinned one is built on as it is (a note); when its hooks or its Ant
+  # build fail, the catch below writes the mark setup\logs\09_core_unfit.txt and step 1 switches the core. Soft: without the file the
+  # build goes on, the core version unchecked.
+  $corePinFile = Join-Path $PSScriptRoot '01_core_pin.ps1'
+  if (Test-Path -LiteralPath $corePinFile -PathType Leaf) {
+    . $corePinFile
+    $corePinLoaded = $true
+    $coreHeadNow = Get-L2CoreHead -RepoDir $Repo
+    if ($coreHeadNow -and ($coreHeadNow -ne $L2CoreCommit)) { Log "  NOTE: the server core is $($coreHeadNow.Substring(0, 8)), this project is built for $($L2CoreCommit.Substring(0, 8)) - building on it" }
+  } else {
+    Log "  core pin file setup\01_core_pin.ps1 is missing - the core version is not checked"
+  }
 
   # 2. Sources
   Log "`n== 2. Copy bot sources =="
@@ -236,7 +251,8 @@ try {
   # H16 (Core 04.12b; 04.12 a player's client fell with "General protection fault" in APawn::SpawnNTransientEffect when a bot picked up
   # Akamanah near him): CursedWeapon#activate sends SocialAction 17, the client loads the sword's own pickup effect for it
   # (LineageEffect.e_u540_levelup - Akamanah, LineageEffect.it_zariche_levelup - Zariche; engine.dll OnSocialAction 17 -> effect 20005) and a
-  # client without it crashes. User quiz 04.12b: the plain level-up flash (SocialAction 15) instead - every client has it; the aura stays.
+  # client without it crashes. User quiz 04.12b: the plain level-up flash (SocialAction 15) instead - every client has it; the aura stays
+  # (Core 12.12: no longer - H20a-c below).
   $cwep = Join-Path $Chron 'java\org\l2jmobius\gameserver\entity\actor\holders\player\CursedWeapon.java'
   # H16a (Core 07.12; java0 07.12 23:05:58 NullPointerException in CursedWeapon.lambda$activate$0: the lambda read the field _player
   # 300 ms later - the holder had died by then, endOfLife had set it to null; the core's own line has the same defect): the lambda takes
@@ -290,6 +306,19 @@ try {
   Apply-Hook $trq 'H19b' '(\t+)if \(player\.calculateDistance3D\(partner\) > 150\)' "`${1}final java.util.function.IntSupplier aibotsRange = AIBOTS_TRADE_RANGE; // AIBOTS-HOOK H19b`r`n`${1}if (player.calculateDistance3D(partner) > ((aibotsRange == null) ? 150 : aibotsRange.getAsInt()))"
   $tdn = Join-Path $Chron 'java\org\l2jmobius\gameserver\network\clientpackets\TradeDone.java'
   Apply-Hook $tdn 'H19c' '(\t+)if \(player\.calculateDistance3D\(trade\.getPartner\(\)\) > 150\)' "`${1}final java.util.function.IntSupplier aibotsRange = TradeRequest.AIBOTS_TRADE_RANGE; // AIBOTS-HOOK H19c`r`n`${1}if (player.calculateDistance3D(trade.getPartner()) > ((aibotsRange == null) ? 150 : aibotsRange.getAsInt()))"
+  # H20a-c (Core 12.12; a player's client fell with "General protection fault" in FNCursedWeaponEffect::Init <- APawn::UpdateAbnormalState
+  # as soon as a cursed sword near him had 10 kills; owner quiz 12.12 - this replaces "the aura stays" of H16): the client builds the
+  # sword's aura from the cursed weapon level at the end of CharInfo / UserInfo (0 - no aura; the core sends kills / stageKills). Both
+  # packets pass that level through the socket CursedWeaponsManager.AIBOTS_CURSED_AURA (H20a); empty - the core's level. The module plugs
+  # AiLife.cursedAuraLevel into it at start (AiBotManager.plugCursedAura, by reflection): life.ini CursedAura = false - always 0, no aura;
+  # the sword's skill and kills are not touched. Names no module class (CLAUDE.md 4.5). No H20 mark may go into RequestJoinParty.java
+  # (Apply-Hook looks for the text "AIBOTS-HOOK H2" there).
+  $cwm = Join-Path $Chron 'java\org\l2jmobius\gameserver\managers\CursedWeaponsManager.java'
+  Apply-Hook $cwm 'H20a' '(\tprivate Map<Integer, CursedWeapon> _cursedWeapons;)' "`$1`r`n`t`r`n`t/** The cursed weapon level told to the clients - the aura of the sword (null - the core's level); set by the bot module at start. */`r`n`tpublic static volatile java.util.function.IntUnaryOperator AIBOTS_CURSED_AURA; // AIBOTS-HOOK H20a"
+  $cinf = Join-Path $Chron 'java\org\l2jmobius\gameserver\network\serverpackets\CharInfo.java'
+  Apply-Hook $cinf 'H20b' '(\t+)buffer\.writeInt\(_player\.isCursedWeaponEquipped\(\) \? CursedWeaponsManager\.getInstance\(\)\.getLevel\(_player\.getCursedWeaponEquippedId\(\)\) : 0\);' "`${1}final java.util.function.IntUnaryOperator aibotsAura = CursedWeaponsManager.AIBOTS_CURSED_AURA; // AIBOTS-HOOK H20b`r`n`${1}final int aibotsCursedLevel = _player.isCursedWeaponEquipped() ? CursedWeaponsManager.getInstance().getLevel(_player.getCursedWeaponEquippedId()) : 0;`r`n`${1}buffer.writeInt((aibotsAura == null) ? aibotsCursedLevel : aibotsAura.applyAsInt(aibotsCursedLevel));"
+  $uinf = Join-Path $Chron 'java\org\l2jmobius\gameserver\network\serverpackets\UserInfo.java'
+  Apply-Hook $uinf 'H20c' '(\t+)buffer\.writeInt\(_player\.isCursedWeaponEquipped\(\) \? CursedWeaponsManager\.getInstance\(\)\.getLevel\(_player\.getCursedWeaponEquippedId\(\)\) : 0\);' "`${1}final java.util.function.IntUnaryOperator aibotsAura = CursedWeaponsManager.AIBOTS_CURSED_AURA; // AIBOTS-HOOK H20c`r`n`${1}final int aibotsCursedLevel = _player.isCursedWeaponEquipped() ? CursedWeaponsManager.getInstance().getLevel(_player.getCursedWeaponEquippedId()) : 0;`r`n`${1}buffer.writeInt((aibotsAura == null) ? aibotsCursedLevel : aibotsAura.applyAsInt(aibotsCursedLevel));"
   # H3: private messages to bots are delivered (datapack script; repo copy + running server copy).
   foreach ($cw in (Join-Path $Chron 'dist\game\data\scripts\handlers\chat\channels\ChatWhisper.java'), (Join-Path $Server 'game\data\scripts\handlers\chat\channels\ChatWhisper.java')) {
     Apply-Hook $cw 'H3' 'if \(\(receiver\.getClient\(\) == null\) \|\| receiver\.getClient\(\)\.isDetached\(\)\)' 'if (((receiver.getClient() == null) || receiver.getClient().isDetached()) && !org.l2jmobius.gameserver.aibots.AiBotManager.getInstance().isBot(receiver)) // AIBOTS-HOOK H3'
@@ -303,7 +332,7 @@ try {
   . $keepScript
   Open-L2Keep -Server $Server -DistDir (Join-Path $Chron 'dist') -Step '09'
   $null = Set-L2Rule 'game\config\Custom\AutoPlay.ini' 'EnableAutoPlay' 'True'
-  $null = Set-L2Rule 'game\config\Custom\AutoPlay.ini' 'AssistLeader' 'True'     # bot in a party follows/assists the leader
+  $null = Set-L2Rule 'game\config\Custom\AutoPlay.ini' 'AssistLeader' 'False'    # 11.12 (ADR-0046): core follow caused 75 % of stucks (trains); the module's own fan follow drives party bots
   $null = Set-L2Rule 'game\config\General.ini' 'GlobalChat' 'GLOBAL'            # "!" shout heard by everyone
   $null = Set-L2Rule 'game\config\General.ini' 'TradeChat' 'GLOBAL'             # "+" trade heard by everyone
   $null = Set-L2Rule 'game\config\Player.ini' 'UnstuckInterval' '20'            # /unstuck: 20 s instead of 5 min (user, 06.11)
@@ -426,6 +455,13 @@ try {
     Log "  no $xdat - skipped"
   }
 
+  # 13.12 (core pin): this build went through - the mark "the core does not fit" of an earlier failed one goes (a failure only warns).
+  # Here and not right before FINISHED: only Log lines stand between the save of the build record and FINISHED (RulesKeepTest).
+  if ($corePinLoaded) {
+    try { Remove-L2CoreUnfit -LogsDir (Join-Path $PSScriptRoot 'logs') }
+    catch { Log "  WARNING: the mark setup\logs\09_core_unfit.txt could not be removed - $($_.Exception.Message)" }
+  }
+
   # 10. 03.12: the record of this build - the inputs as they were at its start (a file changed during the build shows as changed).
   Log "`n== 10. Build record =="
   try { Save-L2BuildRecord $buildRecord $buildSnapshot.Text }
@@ -434,6 +470,16 @@ try {
 
   Log "`nSETUP 09 FINISHED - start the server (start_server.bat); log must contain 'AiBotManager: initialized'."
 } catch {
+  # 13.12 (core pin): the hooks or Ant failed on a core other than the pinned one - the advice and the mark for step 1, before the end
+  # line (step 23 and the harnesses read the last line). Other refusals (server running, server\ not unpacked...) write no mark.
+  $coreFailText = "$($_.Exception.Message)"
+  if ($corePinLoaded -and $coreHeadNow -and ($coreHeadNow -ne $L2CoreCommit) -and (($coreFailText -match 'anchor not found') -or ($coreFailText -match 'Ant build failed'))) {
+    $coreUnfitReason = 'ant'
+    if ($coreFailText -match 'anchor not found') { $coreUnfitReason = 'anchor' }
+    Log "`nThe server core in L2J_Mobius is another version of the Mobius core ($($coreHeadNow.Substring(0, 8))) than the one this project is built for ($($L2CoreCommit.Substring(0, 8))). Run step 1 again (setup\01_setup.bat; in the wizard - step 1, `"Build the server`"): it takes the right core and builds it. Then run this step again."
+    try { Save-L2CoreUnfit -LogsDir (Join-Path $PSScriptRoot 'logs') -Head $coreHeadNow -Pinned $L2CoreCommit -Reason $coreUnfitReason }
+    catch { Log "  WARNING: the mark setup\logs\09_core_unfit.txt could not be written - $($_.Exception.Message)" }
+  }
   Log "`nSETUP 09 FAILED: $($_.Exception.Message)"
   # 02.12 (quiz): a failed step exits with code 1 (step 23 and the .bat read it); the lock is let go first.
   $StepLock.Dispose()

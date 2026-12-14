@@ -33,7 +33,7 @@ $groups = @(
     @('DeathDropChanceMultiplier', 'Дроп: шанс'), @('DeathDropAmountMultiplier', 'Дроп: количество'),
     @('SpoilDropChanceMultiplier', 'Спойл: шанс'), @('SpoilDropAmountMultiplier', 'Спойл: количество'),
     @('DropMaxOccurrencesNormal', 'Предметов с одного моба, максимум'),
-    @('QuestItemDropAmountMultiplier', 'Квесты: квестовые предметы с мобов'),
+    @('QuestItemDropAmountMultiplier', 'Квесты: квестовые предметы (и с мобов, и из рук NPC; больше 1 ломает квесты с точным счётом)'),
     @('RateQuestRewardXP', 'Квесты: награда опытом'), @('RateQuestRewardSP', 'Квесты: награда SP'),
     @('RateQuestRewardAdena', 'Квесты: награда аденой'), @('RateQuestReward', 'Квесты: награда предметами'),
     @('RaidDropChanceMultiplier', 'РБ: шанс дропа'), @('RaidDropAmountMultiplier', 'РБ: количество дропа'),

@@ -320,6 +320,8 @@ function Get-L2State {
   # A run of step 23 that stopped in the middle: the next update or undo puts its files back first. While the lock of step 23 is
   # held the pointer is the one of the run going on now. UpdRestored - its files are back already (restored=files in its tx.txt).
   $st.UpdRunning = (Test-L2StepLock (Join-Path $Logs '23_update.lock')).Held
+  # 13.12 (core pin): a failed step 09 leaves this mark when the core in L2J_Mobius is not the pinned one - step 1 switches it.
+  $st.CoreUnfit = Test-Path -LiteralPath (Join-Path $Logs '09_core_unfit.txt')
   $st.UpdPending = Test-Path -LiteralPath (Join-Path $Logs '23_update_pending.txt')
   $st.UpdRestored = Test-L2PendingRestored $Root (Join-Path $Logs '23_update_pending.txt')
   $st.Upd = $null
@@ -407,7 +409,12 @@ function Get-L2Steps {
 
   # 1. Build
   $lines = @(); $acts = @()
-  if ($st.Jdk -and $st.Ant -and $st.Zip) { $status = 'done'; $lines += (T 'build_done') }
+  if ($st.CoreUnfit) {
+    $status = 'fix'; $lines += (T 'build_core_unfit')
+    if ($st.ServerRunning) { $lines += (T 'server_running') }
+    else { $acts += (New-L2Action (T 'a_build') (Join-Path $Setup '01_setup.bat') '' 'run') }
+  }
+  elseif ($st.Jdk -and $st.Ant -and $st.Zip) { $status = 'done'; $lines += (T 'build_done') }
   else {
     $status = 'ready'; $miss = @()
     if (-not $st.Jdk) { $miss += 'JDK 27' }
@@ -483,6 +490,7 @@ function Get-L2Steps {
       $lines += (T 'bots_changed' $changedFiles.Count $shownFiles)
     }
     $lines += (T 'bots_ready')
+    if ($st.CoreUnfit) { $lines += (T 'h_core') }
     if ($st.ServerRunning) { $status = 'blocked'; $lines += (T 'server_running') }
     else { $status = 'ready'; $acts += (New-L2Action (T 'a_bots') (Join-Path $Setup '09_build_bots.bat') '' 'run') }
   }
@@ -671,7 +679,8 @@ function Get-L2LogView {
   if ($content -match 'mysql\.exe not found') { $hints += (T 'h_db_notfound') }
   if ($content -match 'Root login failed|Could not log in as root') { $hints += (T 'h_root') }
   if ($content -match 'Server is running') { $hints += (T 'h_running') }
-  if ($content -match 'anchor not found') { $hints += (T 'h_anchor') }
+  if ($content -match 'another version of the Mobius core') { $hints += (T 'h_core') }
+  elseif ($content -match 'anchor not found') { $hints += (T 'h_anchor') }
   if ($content -match 'Ant build failed|BUILD FAILED') { $hints += (T 'h_build') }
   if ($content -match 'Download failed|size mismatch|could not be resolved|Unable to connect') { $hints += (T 'h_download') }
   if ($content -match 'Build zip not found|is not unpacked yet') { $hints += (T 'h_nosource') }

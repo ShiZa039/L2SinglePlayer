@@ -121,5 +121,46 @@ label.chk { display: flex; align-items: center; gap: 6px; margin: 4px 0; cursor:
 .leaflet-tooltip.lbl::before { display: none; }
 .leaflet-container { font: inherit; }
 
+/* 11.12: place names on the map (towns, Seven Signs dungeons, hunting zones) - centred on the point, a dark halo under the text. */
+.mlbl { width: 0; height: 0; }
+.mlbl span { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; font: 600 11px/1.2 system-ui, "Segoe UI", sans-serif; color: #e5e7eb; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 0 4px #000, 1px 1px 2px #000; }
+.mlbl.town span { transform: translate(-50%, calc(-50% - 17px)); font-size: 13px; font-weight: 700; color: #fff; background: rgba(15, 23, 42, .55); border: 1px solid rgba(148, 163, 184, .45); border-radius: 4px; padding: 1px 6px; letter-spacing: .02em; }
+.mlbl.dng span { color: #d8b4fe; font-style: italic; }
+.mlbl.zone span { transform: translate(-50%, calc(-50% + 13px)); font-weight: 500; }
+/* 11.12b: world area names (contour map style) - centred on the area, wider letters; an area of 3+ squares bigger. map.js LABEL_FONT matches the sizes. */
+.mlbl.lbl-region span { font-weight: 600; font-size: 11px; letter-spacing: .05em; opacity: .9; }
+.mlbl.lbl-region.big span { font-size: 13px; letter-spacing: .09em; }
+/* 11.12 (owner quiz 11.12, evening): the names of the world areas under the mouse, next to it; above the map panes (z 400-700), under the controls (800). */
+.region-hover-name { position: absolute; z-index: 750; pointer-events: none; white-space: nowrap; background: rgba(15, 23, 42, .8); color: #fff; font: 500 12px/1.3 system-ui, "Segoe UI", sans-serif; padding: 2px 7px; border-radius: 3px; }
+.legend i.ring { height: 10px; width: 10px; border-radius: 50%; background: none; border: 1px solid; }
+.legend i.ring.dash { border-style: dashed; border-top-width: 1px; }
+.legend i.sq { height: 10px; width: 10px; border-radius: 0; background: none; border: 2px solid; }
+.legend i.pt {height: 8px; width: 8px; border-radius: 50%; margin-left: 7px; margin-right: 13px; }
+
+/* ADR-0059: report layers, walls, the learned-road selection (map_tools.js). */
+.brand .links { display: flex; gap: 12px; }
+.cov-tile { image-rendering: pixelated; image-rendering: crisp-edges; }
+.sw { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border-radius: 2px; }
+.sw.dash { height: 0; width: 18px; border-top: 3px dashed; border-radius: 0; background: none; vertical-align: middle; }
+.legend i.sw { width: 12px; height: 12px; }
+.legend i.sw.dash { height: 0; width: 18px; }
+.item .t.sub, .tab .t.sub { margin: 10px 0 4px; }
+.s.warn, .item .s.warn { color: var(--warn); }
+code.cmd { display: block; margin: 6px 0; padding: 4px 6px; white-space: pre-wrap; word-break: break-all; user-select: all; }
+table.tt { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+table.tt th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: 2px 4px; }
+table.tt td { padding: 2px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.tt th.clickable:hover { color: var(--accent); }
+a.link { color: var(--accent); text-decoration: none; }
+#learnedSel { position: absolute; left: 12px; bottom: 16px; background: rgba(26, 33, 44, .97); border: 1px solid #facc15; border-radius: 8px; padding: 8px 12px; z-index: 1000; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 46%; box-shadow: 0 6px 24px rgba(0, 0, 0, .45); }
+.qfail { width: 0; height: 0; }
+.qfail span { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; font: 700 11px/1 system-ui, sans-serif; color: #111; background: #f59e0b; border: 2px solid #111; border-radius: 9px; padding: 2px 6px; cursor: pointer; }
+.qfail.lab span { background: #c084fc; }
+.owarrow { width: 0; height: 0; }
+.owarrow span { position: absolute; left: -8px; top: -9px; width: 16px; height: 18px; line-height: 18px; text-align: center; color: #ef4444; font-size: 16px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.gotomark { width: 0; height: 0; }
+.gotomark i { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #facc15; box-shadow: 0 0 0 2px #000, 0 0 10px #facc15; animation: gotopulse 1.2s ease-in-out infinite; }
+@keyframes gotopulse { 50% { transform: scale(1.35); opacity: .6; } }
+
 /* Core 26.11: squad labels on the siege layer. */
 .slbl span { font: 600 11px/1 system-ui, sans-serif; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; }

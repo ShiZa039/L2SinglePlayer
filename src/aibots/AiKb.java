@@ -85,6 +85,13 @@ final class AiKb
 	private static volatile Map<Integer, Item> _items = Map.of();
 	private static volatile Map<Integer, Npc> _npcs = Map.of();
 	private static volatile List<Quest> _quests = List.of();
+	/** ADR-0056: spawn points {x, y, z, count} of an NPC (at most {@value #SPAWNS_KEPT}) and how many of it stand in the world. */
+	private static final int SPAWNS_KEPT = 24;
+	private static volatile Map<Integer, int[][]> _spawns = Map.of();
+	private static volatile Map<Integer, Integer> _spawnTotals = Map.of();
+	/** ADR-0056: monsters the quest script listens to (quests.json kill_npcs) and the quest's items (quest_items). */
+	private static volatile Map<Integer, List<Integer>> _questKills = Map.of();
+	private static volatile Map<Integer, List<Integer>> _questItems = Map.of();
 	private static volatile Map<Integer, List<int[]>> _buylists = Map.of(); // npcId -> [itemId, price]
 	private static volatile Map<Integer, List<Source>> _sources = Map.of();
 	private static volatile Map<Integer, String> _townNames = Map.of(); // AiData town index -> name
@@ -147,6 +154,8 @@ final class AiKb
 			items.put(id, new Item(id, name, AiData.getString(o, "sub", ""), AiData.getString(o, "grade", "NONE"), AiData.getInt(o, "price"), AiData.getInt(o, "shop_price"), desc, norm(name)));
 		}
 		final Map<Integer, Npc> npcs = new HashMap<>();
+		final Map<Integer, int[][]> spawnPoints = new HashMap<>();
+		final Map<Integer, Integer> spawnTotals = new HashMap<>();
 		for (Object o : list(read("npcs.json"), "npcs"))
 		{
 			final String name = AiData.getString(o, "name", null);
@@ -156,6 +165,29 @@ final class AiKb
 			}
 			final List<?> spawns = AiData.getList(o, "spawns");
 			final Object first = spawns.isEmpty() ? null : spawns.get(0);
+			if (!spawns.isEmpty())
+			{
+				final int[][] kept = new int[Math.min(SPAWNS_KEPT, spawns.size())][];
+				int total = 0;
+				for (int i = 0; i < spawns.size(); i++)
+				{
+					final Object sp = spawns.get(i);
+					final int count = Math.max(1, AiData.getInt(sp, "count"));
+					total += count;
+					if (i < kept.length)
+					{
+						kept[i] = new int[]
+						{
+							AiData.getInt(sp, "x"),
+							AiData.getInt(sp, "y"),
+							AiData.getInt(sp, "z"),
+							count
+						};
+					}
+				}
+				spawnPoints.put(AiData.getInt(o, "id"), kept);
+				spawnTotals.put(AiData.getInt(o, "id"), total);
+			}
 			final String title = AiData.getString(o, "title", "");
 			final int id = AiData.getInt(o, "id");
 			npcs.put(id, new Npc(id, name, title == null ? "" : title, AiData.getString(o, "type", ""), AiData.getInt(o, "level"), AiData.getString(o, "region", ""), AiData.getInt(first, "x"), AiData.getInt(first, "y"), AiData.getInt(first, "z"), AiData.getBoolean(o, "aggro", false), norm(name + " " + (title == null ? "" : title))));
@@ -211,6 +243,8 @@ final class AiKb
 			sources.put(AiData.getInt(o, "id"), found.size() > SOURCES_PER_ITEM ? new ArrayList<>(found.subList(0, SOURCES_PER_ITEM)) : found);
 		}
 		final List<Quest> quests = new ArrayList<>();
+		final Map<Integer, List<Integer>> questKills = new HashMap<>();
+		final Map<Integer, List<Integer>> questItems = new HashMap<>();
 		for (Object o : list(read("quests.json"), "quests"))
 		{
 			final String name = AiData.getString(o, "name", null);
@@ -218,6 +252,18 @@ final class AiKb
 			{
 				continue;
 			}
+			final List<Integer> kills = new ArrayList<>();
+			for (Object k : AiData.getList(o, "kill_npcs"))
+			{
+				kills.add(AiData.getInt(k, "id"));
+			}
+			questKills.put(AiData.getInt(o, "id"), List.copyOf(kills));
+			final List<Integer> qItems = new ArrayList<>();
+			for (Object it : AiData.getList(o, "quest_items"))
+			{
+				qItems.add(AiData.getInt(it, "id"));
+			}
+			questItems.put(AiData.getInt(o, "id"), List.copyOf(qItems));
 			final List<?> starts = AiData.getList(o, "start_npcs");
 			final String start = starts.isEmpty() ? "" : AiData.getString(starts.get(0), "name", "?") + " (" + AiData.getString(starts.get(0), "region", "?") + ")";
 			final Object rewards = AiData.get(o, "rewards");
@@ -255,6 +301,10 @@ final class AiKb
 		_items = Collections.unmodifiableMap(items);
 		_npcs = Collections.unmodifiableMap(npcs);
 		_quests = List.copyOf(quests);
+		_spawns = Collections.unmodifiableMap(spawnPoints);
+		_spawnTotals = Collections.unmodifiableMap(spawnTotals);
+		_questKills = Collections.unmodifiableMap(questKills);
+		_questItems = Collections.unmodifiableMap(questItems);
 		_buylists = Collections.unmodifiableMap(buylists);
 		_sources = Collections.unmodifiableMap(sources);
 		_townNames = Collections.unmodifiableMap(towns);
@@ -591,6 +641,31 @@ final class AiKb
 	static Item getItem(int id)
 	{
 		return _items.get(id);
+	}
+
+	/** ADR-0056: spawn points {x, y, z, count} of the NPC (the first {@value #SPAWNS_KEPT}); empty when it never spawns by itself. */
+	static int[][] spawnsOf(int npcId)
+	{
+		final int[][] spawns = _spawns.get(npcId);
+		return spawns == null ? new int[0][] : spawns;
+	}
+
+	/** ADR-0056: how many of the NPC stand in the world (0 = spawned by a script only). */
+	static int spawnTotal(int npcId)
+	{
+		return _spawnTotals.getOrDefault(npcId, 0);
+	}
+
+	/** ADR-0056: monsters the quest's script listens to (addKillId), in the script's order. */
+	static List<Integer> questKills(int questId)
+	{
+		return _questKills.getOrDefault(questId, List.of());
+	}
+
+	/** ADR-0056: the quest's own items (registerQuestItems). */
+	static List<Integer> questItems(int questId)
+	{
+		return _questItems.getOrDefault(questId, List.of());
 	}
 
 	static Npc getNpc(int id)
