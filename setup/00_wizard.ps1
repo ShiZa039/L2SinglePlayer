@@ -37,6 +37,10 @@ $script:FireMemo = @{}
 # 03.12: whether a downloaded tip of a branch is ahead of HEAD or not ("<head>|<tip>" -> Age, Behind; Get-L2UpdateState) - two commits
 # never change their relation, git is asked once per pair.
 $script:AgeMemo = @{}
+# 14.12 (owner's quiz): whether a downloaded tip looks at the MinGit of tools\git ("<tip>" -> $true / $false; Get-L2TipKnowsGit) and
+# whether a new window finds a Git of its own ($null - not asked; dropped by the Check button) - 00_wizard_world.ps1, Add-L2GitLost.
+$script:TipGitMemo = @{}
+$script:NewWindowGitMemo = $null
 # 10.12 (owner's quiz): Python of this PC for step 4 (Get-L2PyView: @{ Key; At; View }, dropped by the Check button) and the count of
 # the quests of kb\l2db_quests.json by its length / time ("<full path>|<length>|<ticks>" -> count; Get-L2L2dbCount).
 $script:PyMemo = $null
@@ -179,7 +183,8 @@ function Get-L2L2dbCount {
 . (Join-Path $Setup '22_client_fire_pe.ps1')
 # 10.12 (owner's quiz): where Python 3 is (setup\27_python_find.ps1 - Get-L2PythonState, step 4 "Bot module": the l2db.ru button).
 . (Join-Path $Setup '27_python_find.ps1')
-# 12.12 (owner's quiz, ADR-0064): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath, steps 1 "Build" and 8 "Update": the Git button).
+# 12.12 (owner's quiz, ADR-0064; 14.12 - MinGit of tools\git): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath, steps 1 "Build" and
+# 8 "Update": the Download Git button; Test-L2GitInNewWindow / Test-L2GitTipKnowsProject - the paragraph of a switch, Add-L2GitLost).
 . (Join-Path $Setup '28_git_find.ps1')
 # 03.12 (owner's quiz): the copies of the bots' world (setup\23_world.ps1 - Get-L2WorldCopies, Get-L2LeaveCopy) and the windows of
 # the switch to an older branch and of the return of the bots' data (setup\00_wizard_world.ps1).
@@ -465,7 +470,7 @@ function Get-L2CutHeadings {
 # -SmokeTest: the longest sets of buttons whatever the PC has - step 8: the three "Switch", the undo or the put-back of a stopped
 # run (never both - the longer label of the two in this language) and the return of the bots' data; step 7: every button of it;
 # 03.12: step 6 - hosts and Fire.dll; 10.12: step 4 - the build and the l2db.ru help; step 9 - voice (Get-L2VoiceWorstActs);
-# 12.12: step 1 - the build and the Git install; step 2 - the MariaDB install and the list of servers.
+# 12.12: step 1 - the build and the Git download (14.12: run, no question); step 2 - the MariaDB install and the list of servers.
 function Get-L2WorstButtons {
   param()
   $updateSet = @()
@@ -491,7 +496,7 @@ function Get-L2WorstButtons {
   $clientSet = @((New-L2Action (T 'a_client') $Setup '' 'run'), (New-L2Action $fireLabel $Setup '' 'run'))
   # 10.12 (owner's quiz): step 4 - the build and the quest help of l2db.ru.
   $botsSet = @((New-L2Action (T 'a_bots') $Setup '' 'run'), (New-L2Action (T 'a_l2db') $Setup '' 'confirm' ''))
-  $buildSet = @((New-L2Action (T 'a_build') $Setup '' 'run'), (New-L2Action (T 'a_git') $Setup '' 'confirm' ''))
+  $buildSet = @((New-L2Action (T 'a_build') $Setup '' 'run'), (New-L2Action (T 'a_git') $Setup '' 'run'))
   $dbSet = @((New-L2Action (T 'a_mariadb') $Setup '' 'confirm' ''), (New-L2Action (T 'a_find_db') $Setup '' 'run'))
   return @(@{ Name = 'build'; Acts = $buildSet }, @{ Name = 'db'; Acts = $dbSet }, @{ Name = 'update'; Acts = $updateSet }, @{ Name = 'play'; Acts = $playSet }, @{ Name = 'client'; Acts = $clientSet }, @{ Name = 'bots'; Acts = $botsSet }, @{ Name = 'voice'; Acts = (Get-L2VoiceWorstActs) })
 }
@@ -588,8 +593,8 @@ $list.Add_SelectedIndexChanged({ if ($list.SelectedIndices.Count -gt 0) { Show-L
 # The anchors have moved the controls already when Resize comes: the rows of the strip at its new width.
 $form.Add_Resize({ Set-L2ButtonRows })
 # 10.12: the Check button asks about Python again too - the memo of the view and the answers of the probed files (27_python_find.ps1);
-# 12.12: and about Git (the answers of 28_git_find.ps1).
-$btnRefresh.Add_Click({ $lblStatus.Text = ''; $script:RemoteAt = $null; $script:PyMemo = $null; $script:L2PyMemo = $null; $script:L2GitMemo = $null; Update-L2View })
+# 12.12: and about Git (the answers of 28_git_find.ps1; 14.12: and whether a new window finds a Git of its own).
+$btnRefresh.Add_Click({ $lblStatus.Text = ''; $script:RemoteAt = $null; $script:PyMemo = $null; $script:L2PyMemo = $null; $script:L2GitMemo = $null; $script:NewWindowGitMemo = $null; Update-L2View })
 $btnRu.Add_Click({ Set-L2Language 'ru' })
 $btnEn.Add_Click({ Set-L2Language 'en' })
 $btnLog.Add_Click({ if ($script:LogFile -and (Test-Path -LiteralPath $script:LogFile)) { Start-Process -FilePath 'notepad.exe' -ArgumentList "`"$($script:LogFile)`"" } })

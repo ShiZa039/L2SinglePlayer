@@ -11,7 +11,8 @@
 #  Get-L2LogView        the end of a step's log and its hints in plain words
 #  Enter-L2StepLock / Test-L2StepLock / Get-L2HeldLocks   the locks of steps 23 and 09 (copies of setup\23_update.ps1)
 #  Invoke-L2Git         git with its output captured (a copy of setup\23_update_tree.ps1)
-# 03.12: the bots' world of step 8 (tips against HEAD, copies, the switch to an older branch, the return) - setup\00_wizard_world.ps1.
+# 03.12: the bots' world of step 8 (tips against HEAD, copies, the switch to an older branch, the return) - setup\00_wizard_world.ps1;
+# 14.12: there too the state of the folder against the tips (Get-L2UpdateState) and the branches that would not see the MinGit of tools\git.
 
 function T {
   param($key)
@@ -107,7 +108,7 @@ function Get-L2UrlPort {
 function Invoke-L2Git {
   param($Dir, [string[]]$GitArgs, [int]$TimeoutMs = 0, [hashtable]$ExtraEnv = $null)
   $exe = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $exe) { throw "Git is not installed - install it by step 28 (the button Install Git of the wizard, or setup\28_git.bat) and run again." }
+  if (-not $exe) { throw "Git is not installed - step 28 downloads MinGit into tools\git of the project (the button Download Git of the wizard, or setup\28_git.bat); run again then." }
   $parts = @('-c', 'core.quotepath=off', '-c', 'credential.helper=', '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=60')
   if ($Dir) { $parts += @('-C', "$Dir") }
   $parts += $GitArgs
@@ -160,44 +161,6 @@ function Get-L2RemoteHeads {
     if ($line -match '^([0-9a-f]{40,64})\s+refs/heads/(main|stage|dev)$') { $tipsFound[$Matches[2]] = $Matches[1] }
   }
   return $tipsFound
-}
-
-# Where the project folder is and how it stands against the tips of the main repository ($Heads of Get-L2RemoteHeads, $null - unknown).
-# Zip - no commit (no .git, or a .git without a commit); Broken - git cannot read the .git (what git said; not a ZIP install - step 23
-# stops on it); Latest / Newer - only for a folder on main / stage / dev; Count - new commits when the tip is already downloaded (-1 -
-# not known without a download); NoUpdater / Age / Behind - Add-L2TipFacts (00_wizard_world.ps1).
-function Get-L2UpdateState {
-  param($RootDir, $Heads)
-  $upd = @{ Zip = $false; Broken = ''; Sha = ''; Branch = ''; Owner = $false; Heads = $Heads; Latest = $false; Newer = $false; Count = -1; NoUpdater = @(); Failed = ''; Age = @{}; Behind = @{} }
-  if (-not (Test-Path -LiteralPath (Join-Path $RootDir '.git'))) { $upd.Zip = $true; return $upd }
-  try {
-    $probe = Invoke-L2Git $RootDir @('rev-parse', '--git-dir')
-    if ($probe.Code -ne 0) {
-      $said = (("$($probe.Err)" -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
-      $upd.Broken = if ($said) { "$said".Trim() } else { "git exit code $($probe.Code)" }
-      return $upd
-    }
-    $head = Invoke-L2Git $RootDir @('rev-parse', '--verify', '-q', 'HEAD^{commit}')
-    if ($head.Code -ne 0) { $upd.Zip = $true; return $upd }
-    $upd.Sha = $head.Out.Trim()
-    $name = Invoke-L2Git $RootDir @('symbolic-ref', '-q', '--short', 'HEAD')
-    if ($name.Code -eq 0) { $upd.Branch = $name.Out.Trim() }
-    if ($Heads) {
-      Add-L2TipFacts $RootDir $upd $Heads
-      $tip = if ($upd.Branch -cin 'main', 'stage', 'dev') { $Heads[$upd.Branch] } else { '' }
-      if ($tip) {
-        if ($tip -eq $upd.Sha) { $upd.Latest = $true }
-        elseif ((Invoke-L2Git $RootDir @('cat-file', '-e', "$tip^{commit}")).Code -eq 0) {
-          $upd.Count = [int]((Invoke-L2Git $RootDir @('rev-list', '--count', "HEAD..$tip")).Out.Trim())
-          if ($upd.Count -eq 0) { $upd.Latest = $true } else { $upd.Newer = $true }
-        }
-        else { $upd.Newer = $true }
-      }
-    }
-  } catch {
-    if ("$($_.Exception.Message)" -match 'dubious ownership') { $upd.Owner = $true } else { $upd.Failed = "$($_.Exception.Message)" }
-  }
-  return $upd
 }
 
 # setup\logs\23_update_before.txt of the last update (key=value lines: branch, commit, time, backup); $null - none.
@@ -269,8 +232,10 @@ function Get-L2State {
   $st.Jdk = [bool](Get-ChildItem -LiteralPath $tools -Directory -Filter 'jdk-27*' -ErrorAction SilentlyContinue | Select-Object -First 1)
   $st.Ant = [bool](Get-ChildItem -LiteralPath $tools -Directory -Filter 'apache-ant-*' -ErrorAction SilentlyContinue | Select-Object -First 1)
   $st.Zip = Test-Path -LiteralPath (Join-Path $Root 'L2J_Mobius\build\L2J_Mobius_CT_0_Interlude.zip')
-  # Git (12.12: Use-L2GitInPath of 28_git_find.ps1 - a Git found outside PATH puts its cmd folder in front of PATH of this window) and what stops step 1.
-  $st.Git = [bool](Use-L2GitInPath)
+  # Git (12.12: Use-L2GitInPath of 28_git_find.ps1 - a Git found outside PATH puts its cmd folder in front of PATH of this window; 14.12:
+  # GitUse keeps what it found - Source 'project' is the MinGit of tools\git, a new window does not see it) and what stops step 1.
+  $st.GitUse = Use-L2GitInPath
+  $st.Git = [bool]$st.GitUse
   $st.PathBad = [bool](($Root -match '\s') -or ($Root -match '[^\x00-\x7F]') -or ($Root -match '(?i)\\Program Files'))
   $st.Server = Test-Path -LiteralPath (Join-Path $Root 'server\game\config')
   $st.Db = @(Get-L2MariaDb)
@@ -331,6 +296,8 @@ function Get-L2State {
       $script:RemoteAt = Get-Date
     }
     $st.Upd = Get-L2UpdateState $Root $script:RemoteHeads
+    # 14.12 (owner's quiz): the branches that would not find this MinGit (Add-L2GitLost of 00_wizard_world.ps1 - the switch question says so).
+    Add-L2GitLost $Root $st.Upd "$($st.GitUse.Source)"
   }
   # 03.12 (owner's quiz): the copies of the bots' world for step 8 (Get-L2WorldState of setup\00_wizard_world.ps1).
   $worldSeen = Get-L2WorldState $Root
@@ -423,8 +390,10 @@ function Get-L2Steps {
     $lines += (T 'build_miss' ($miss -join ', '))
     if ($st.PathBad) { $status = 'blocked'; $lines += (T 'build_path' $Root) }
     if (-not $st.Git) { $lines += (T 'build_git') }
-    if ($status -eq 'ready') { $lines += (T 'build_need'); $acts += (New-L2Action (T 'a_build') (Join-Path $Setup '01_setup.bat') '' 'run') }; if (-not $st.Git) { $acts += (New-L2Action (T 'a_git') (Join-Path $Setup '28_git.bat') '' 'confirm' (T 'q_git')) }
+    if ($status -eq 'ready') { $lines += (T 'build_need'); $acts += (New-L2Action (T 'a_build') (Join-Path $Setup '01_setup.bat') '' 'run') }; if (-not $st.Git) { $acts += (New-L2Action (T 'a_git') (Join-Path $Setup '28_git.bat') '' 'run') }
   }
+  # 14.12 (owner's quiz): the Git in use is the MinGit of the project (step 28, tools\git) - said in every status.
+  if ($st.Git -and ($st.GitUse.Source -eq 'project')) { $lines += (T 'git_project') }
   $steps += (New-L2Step 'build' $status $lines $acts (Get-L2NewerLog '01_setup.log' '28_git.log'))
 
   # 2. Database
@@ -566,7 +535,8 @@ function Get-L2Steps {
   # 8. Update from the main repository (setup\23_update)
   $lines = @(); $acts = @()
   $upd = $st.Upd
-  if (-not $st.Git) { $status = 'blocked'; $lines += (T 'build_git'); $acts += (New-L2Action (T 'a_git') (Join-Path $Setup '28_git.bat') '' 'confirm' (T 'q_git')) }
+  # 14.12 (owner's quiz): no Git does not block - step 23 downloads MinGit itself (step 28); the button does it now.
+  if (-not $st.Git) { $status = 'info'; $lines += (T 'build_git'); $acts += (New-L2Action (T 'a_git') (Join-Path $Setup '28_git.bat') '' 'run') }
   else {
     $nowLabel = T 'upd_from_zip'
     if ($upd.Zip) { $lines += (T 'upd_now_zip') }

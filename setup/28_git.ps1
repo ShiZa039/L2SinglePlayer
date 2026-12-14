@@ -1,61 +1,55 @@
-# Step 28 (12.12, owner's quiz and the architect's note, ADR-0064): Git for Windows 2.56.1 from GitHub for this Windows user - step 01
-# clones the server core with git, step 23 updates the project with it. The finding of Git is setup\28_git_find.ps1 (dot-sourced).
-#  One run at a time (12.12, the review of step 28): setup\logs\28_git.lock is held for the whole run of the step and of the undo (as
-#  the locks of steps 09 / 23: the holder keeps the file open for writing, others may only read the token - the PID of the holder; a
-#  killed holder frees it by itself). It is taken before the log starts: a second run never touches the log of the first one, it says
-#  "SETUP 28 FAILED: step 28 already runs ..." on the screen only and exits 1.
-#  What is found decides (before anything is downloaded):
-#   - the record of this step (setup\logs\28_git_state.json), in this order: another Windows user (SID) - a refusal, the record is not
-#     touched; state 'failed' (the installer of an earlier run ended with an error and left files) - a refusal: the undo first; state
-#     'installing' whose installer still runs (its PID, the path of this installer, started not before the record) - a refusal: wait;
-#     <target>\cmd\git.exe answers the version of the record with the print the step wrote (git_exe_print: size | CreationTimeUtc ticks |
-#     LastWriteTimeUtc ticks) - FINISHED; another print - a refusal (that Git was reinstalled or replaced, not by this step); an
-#     'installing' record without a print becomes 'installed' with the prints of now - of git.exe and of the only unins???.exe (the
-#     installer of an earlier run ended after its timeout);
-#   - the git Use-L2GitInPath of 28_git_find.ps1 would put in PATH (the rule of steps 01 / 23 and the wizard; the record aside) -
-#     FINISHED, nothing to install, no record;
-#   - Git for Windows registered (the key GitForWindows, an Uninstall entry, cmd\git.exe or unins*.exe in the target folder without a
-#     record) that does not answer - a refusal: repair it or remove it via Windows Settings - Apps;
-#   - nothing - the install.
-#  The install: not in an elevated window (with administrator rights the installer would put Git for all users) and Windows 10+ 64-bit,
-#  else a refusal; the pinned installer downloaded to backup\git\Git-2.56.1.2-64-bit.exe.part (System.Net.WebClient: http, https,
-#  file:// and a local path), its size and SHA-256 checked, then renamed; a file that is there already is checked again on every run;
-#  a wrong file is deleted and the step stops. The Authenticode signature is only a log line.
-#  The record is written with state 'installing' before the installer starts (atomically: a temporary file, then replaced), then the
-#  installer runs: /VERYSILENT /NORESTART /NOCANCEL /SP- /SUPPRESSMSGBOXES /DIR="<target>" /LOG="setup\logs\28_git_install.log"
-#  /o:PathOption=Cmd (no window, stdin closed, its output not redirected). On a timeout it is never killed: FAILED, the record stays
-#  'installing', the next run reads the result. Success is the code 0 and <target>\cmd\git.exe answering "git version 2.56.1.windows.2";
-#  the record gets the print of that git.exe and the only <target>\unins???.exe with its print (none or several - the field stays
-#  empty, the install is still a success; the undo then refers to Windows Settings - Apps). Any other end (another code, or git.exe not
-#  answering the pinned version) - FAILED with the number and the log of the installer (the meaning of the codes of this installer is
-#  not known to this step); files left in the target - the record gets state 'failed' with the code and the prints of what is there.
-#  Only read and written to the log (not verified by this step): PATH of the machine and of the user before and after the installer
-#  (never written) and whether a new window finds git - a WARNING when it does not; the global git config files (%USERPROFILE%\.gitconfig,
-#  %XDG_CONFIG_HOME%\git\config or %USERPROFILE%\.config\git\config, %PROGRAMDATA%\Git\config) - there or not and SHA-256 before and
-#  after, a WARNING with the path when one changed (the content never goes to the log).
-#  The record is checked when it is read: target_dir a full path without '..', version the pinned one, installer inside InstallerDir,
-#  sha256 64 hex digits - else it is damaged: a refusal, nothing changed.
-#  -Undo: only with a record of this Windows user. Its installer still runs - a refusal. No <target>\cmd\git.exe and no unins???.exe in
-#  the target (the uninstaller of an earlier undo finished its work after that undo ended) - the record and the installer are removed,
-#  UNDO FINISHED. Else: a record 'failed' - git.exe, if it is there, has the recorded print; another record - git.exe answers the version
-#  of the record and has the recorded print; no program running from the folder; an uninstaller right in the target folder
-#  (unins???.exe) with the recorded print - else a refusal with Windows Settings - Apps. Runs it /VERYSILENT /SUPPRESSMSGBOXES
-#  /NORESTART; success - the code 0 and cmd\git.exe gone (asked again for up to -GoneSec, 180 s: the uninstaller finishes its work in
-#  a copy of itself). PATH entries left in the folder - a WARNING with the lines (PATH is never edited); a folder with files left stays
-#  (only empty folders are removed); the record and the installer are removed.
-#  The log starts anew right after the lock; everything after it (the find file, the parameters) runs inside the try of the end lines.
-#  This step never sets an environment variable and never writes the registry or a git config.
-# For the harness (tools\setup_test\GitStepTest.ps1): -InstallerUrl / -InstallerSha256 / -InstallerBytes, -TargetDir, -StateFile,
-# -InstallerDir, -LogFile, -LockFile, -TimeoutSec, -GoneSec, -RegistryRoots / -KnownDirs / -MachinePath / -UserPath (see
-# 28_git_find.ps1), -GitConfigFiles (the config files to watch, ';' between them; 'none' - none), -AssumeElevated (the refusal of an
-# elevated window without one).
-# Logs: setup\logs\28_git.log; the installer: setup\logs\28_git_install.log.
+# Step 28 (14.12, owner's quiz; replaces the Git for Windows installer of 12.12, ADR-0064): MinGit 2.56.1 (the portable Git of Git for
+# Windows, the pinned official archive from GitHub) unpacked into the project folder, tools\git - as JDK and Ant are. Step 01 clones
+# the server core with git, step 23 updates the project with it; both run this step themselves when no Git answers. The finding of
+# Git is setup\28_git_find.ps1 (dot-sourced): the MinGit of the project is its candidate 'project' (tools\git\cmd\git.exe).
+#  Nothing outside the project folder: this step never sets an environment variable of the machine or of the user, never writes the
+#  registry, never changes a configuration of git (etc\gitconfig of MinGit stays as shipped), makes no entry in Windows Settings - Apps.
+#  MinGit is not in PATH of a new window by design - steps 01, 23, 07, 00_check and the wizard find it themselves.
+#  One run at a time: setup\logs\28_git.lock is held for the whole run of the step and of the undo (as the locks of steps 09 / 23:
+#  the holder keeps the file open for writing, others may only read the token - the PID of the holder; a killed holder frees it by
+#  itself). It is taken before the log starts: a second run never touches the log of the first one, it says "SETUP 28 FAILED: step 28
+#  already runs ..." on the screen only and exits 1. The log starts anew right after the lock.
+#  The record of this step: setup\logs\28_git_state.json, format 2 - kind mingit, version, archive, sha256, url, target_dir,
+#  git_exe_print (the print of <target>\cmd\git.exe: size | CreationTimeUtc ticks | LastWriteTimeUtc ticks - a file put there again
+#  has another creation time) and made_utc; written atomically (a temporary file, then replaced). A record of format 1 is the Git for
+#  Windows the 12.12 version of this step installed: the install says so in one line and goes on (a new record replaces it when
+#  MinGit is unpacked), the undo refuses it (that Git is removed via Windows Settings - Apps).
+#  The install - what is found decides, before anything is downloaded:
+#   - <target>\cmd\git.exe answers: made by this step (a record of format 2 for this folder with the same print) - FINISHED; no record
+#     of format 2 and it answers the pinned version (a run killed between the move and the record) - the record is written (adopted),
+#     FINISHED; any other answer - FINISHED, that Git is used and left alone;
+#   - a Git found by Find-L2GitUsable of 28_git_find.ps1 (PATH of this process, PATH of the machine / the user, the registry, the
+#     known folders) - FINISHED, nothing downloaded (the log names it);
+#   - <target> is there and does not answer: an empty folder is removed; made by this step (its record names the folder) - it is
+#     renamed aside to backup\git\broken_<time> (never deleted) and MinGit is unpacked anew: steps 01 and 23 run this step without a
+#     question, and a broken folder (an antivirus took git.exe) cannot be told apart by the print, so a refusal would leave the user
+#     with nothing to press; not made by this step - a refusal naming the folder, nothing deleted;
+#   - nothing - MinGit is downloaded and unpacked.
+#  The download: 64-bit Windows, else a refusal (the archive is 64-bit); an elevated window is allowed (a WARNING line: the folder is
+#  owned by the administrators then). The pinned archive goes to backup\git\MinGit-2.56.1.2-64-bit.zip.part (System.Net.WebClient:
+#  http, https, file:// and a local path), its size and SHA-256 are checked, then it is renamed; an archive that is there already is
+#  checked again; a wrong one is deleted and the step stops.
+#  The unpack goes into backup\git\MinGit-2.56.1.2-64-bit.unpack: under backup\ (ignored by git, left out by step 23, never a candidate
+#  of the finder - a half-unpacked folder is never taken for a Git) and on the volume of the project (the move into tools\git is a
+#  rename). Every name of the archive is checked first (no full path, no drive, no '..', the full path stays under the staging folder)
+#  - one bad name and nothing is unpacked. A staging folder that is there is left by a killed run - removed, unpacked anew.
+#  <staging>\cmd\git.exe must answer exactly "git version 2.56.1.windows.2", else FAILED and tools\git is not made. Then the staging
+#  folder is renamed to tools\git, git.exe asked again, the record written, the archive deleted (an archive left by a run stopped
+#  just before that is deleted by the next run, which finds tools\git its own and answering).
+#  -Undo: only a folder this step made - a record of format 2 for this folder and <target>\cmd\git.exe with the print of the record
+#  (no record and no folder - nothing to undo; no record, another print - a refusal "not made by this step"). A program running from
+#  the folder - a refusal. The folder is renamed aside to backup\git\removed_<time> first (a held file makes the rename fail - a
+#  refusal, nothing half-deleted), then deleted, then the record.
+# For the harness (tools\setup_test\GitStepTest.ps1): -ArchiveUrl / -ArchiveSha256 / -ArchiveBytes, -TargetDir, -StateFile, -ArchiveDir,
+# -LogFile, -LockFile, -RegistryRoots / -KnownDirs / -MachinePath / -UserPath (see 28_git_find.ps1), -AssumeElevated (the WARNING of
+# an elevated window), -Assume32Bit (the refusal of 32-bit Windows).
+# Log: setup\logs\28_git.log.
 param([switch]$Undo,
-  [string]$InstallerUrl = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe',
-  [string]$InstallerSha256 = '4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f',
-  [long]$InstallerBytes = 75244576, [string]$TargetDir = '', [string]$StateFile = '', [string]$InstallerDir = '', [string]$LogFile = '',
-  [string]$LockFile = '', [int]$TimeoutSec = 900, [int]$GoneSec = 180, [string[]]$RegistryRoots = $null, [string[]]$KnownDirs = $null,
-  $MachinePath = $null, $UserPath = $null, [string]$GitConfigFiles = '', [switch]$AssumeElevated)
+  [string]$ArchiveUrl = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip',
+  [string]$ArchiveSha256 = 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28',
+  [long]$ArchiveBytes = 52686313, [string]$TargetDir = '', [string]$StateFile = '', [string]$ArchiveDir = '', [string]$LogFile = '',
+  [string]$LockFile = '', [string[]]$RegistryRoots = $null, [string[]]$KnownDirs = $null, $MachinePath = $null, $UserPath = $null,
+  [switch]$AssumeElevated, [switch]$Assume32Bit)
 $ErrorActionPreference = 'Stop'
 
 # The step lock (the same two functions as in setup\23_update.ps1): the holder keeps the file open for writing and lets others only
@@ -148,6 +142,14 @@ function Get-L2GitFileSha {
   return (-join ($digest | ForEach-Object { $_.ToString('x2') }))
 }
 
+# The print of a file: "<length>|<CreationTimeUtc ticks>|<LastWriteTimeUtc ticks>"; '' - no file.
+function Get-L2GitFilePrint {
+  param([string]$FilePath)
+  if (-not [IO.File]::Exists($FilePath)) { return '' }
+  $fileInfo = New-Object IO.FileInfo($FilePath)
+  return "$($fileInfo.Length)|$($fileInfo.CreationTimeUtc.Ticks)|$($fileInfo.LastWriteTimeUtc.Ticks)"
+}
+
 # The record written atomically: a temporary file next to it, then replaced (as Save-L2BuildRecord of step 09).
 function Save-L2GitRecord {
   param($RecordTable)
@@ -157,419 +159,288 @@ function Save-L2GitRecord {
   if ([IO.File]::Exists($StateFile)) { [IO.File]::Replace($temp, $StateFile, [NullString]::Value) } else { [IO.File]::Move($temp, $StateFile) }
 }
 
-# The record of the file as an ordered table (the fields of format 1), to change and save again.
-function ConvertTo-L2GitRecordData {
-  param($RecordObject)
-  $table = [ordered]@{}
-  foreach ($field in 'format', 'state', 'version', 'target_dir', 'installer', 'sha256', 'url', 'user_sid', 'installer_pid', 'started_utc', 'finished_utc', 'exit_code', 'machine_path_before', 'user_path_before', 'git_exe_print', 'uninstaller', 'uninstaller_print') {
-    $table[$field] = $RecordObject.$field
-  }
-  return $table
+# The record of this step: @{ Why; Format; Data }. Why '' - read and checked; 'none' - no file; otherwise why it cannot be used.
+# Format 1 (Git for Windows of the 12.12 version) is only told apart; format 2 is checked field by field.
+function Read-L2GitOwnRecord {
+  param()
+  $read = @{ Why = ''; Format = 0; Data = $null }
+  if (-not [IO.File]::Exists($StateFile)) { $read.Why = 'none'; return $read }
+  try {
+    $text = (New-Object System.Text.UTF8Encoding($false, $true)).GetString([IO.File]::ReadAllBytes($StateFile)).TrimStart([char]0xFEFF)
+    $data = ConvertFrom-Json $text
+  } catch { $read.Why = "it cannot be read: $($_.Exception.Message)"; return $read }
+  if ($data -isnot [Management.Automation.PSCustomObject]) { $read.Why = 'not a JSON object'; return $read }
+  if ($data.format -eq 1) { $read.Format = 1; $read.Data = $data; return $read }
+  if ($data.format -ne 2) { $read.Why = "format '$($data.format)', 2 expected"; return $read }
+  $targetText = [string]$data.target_dir
+  $targetFull = ''
+  try { if ($targetText -and [IO.Path]::IsPathRooted($targetText)) { $targetFull = [IO.Path]::GetFullPath($targetText) } } catch { $targetFull = '' }
+  $damaged = ''
+  if ([string]$data.kind -ne 'mingit') { $damaged = "kind '$($data.kind)', mingit expected" }
+  elseif ((-not $targetFull) -or ($targetFull.TrimEnd('\') -cne $targetText.TrimEnd('\'))) { $damaged = "target_dir '$targetText' is not a full path" }
+  elseif ([string]$data.version -notmatch '^\d+\.\d+\.\d+(\.windows\.\d+)?$') { $damaged = "version '$($data.version)'" }
+  elseif ([string]$data.sha256 -notmatch '^[0-9a-f]{64}$') { $damaged = "sha256 '$($data.sha256)' is not 64 hex digits" }
+  elseif ([string]$data.git_exe_print -notmatch '^\d+\|\d+\|\d+$') { $damaged = "git_exe_print '$($data.git_exe_print)'" }
+  if ($damaged) { $read.Why = "it is damaged: $damaged"; return $read }
+  $read.Format = 2
+  $read.Data = $data
+  return $read
+}
+
+# The record of format 2 for $Folder now: the pinned archive, the print of <Folder>\cmd\git.exe.
+function Write-L2GitRecord {
+  param([string]$Folder)
+  $table = [ordered]@{ format = 2; kind = 'mingit'; version = $PinnedVersion; archive = $ArchiveName; sha256 = $ArchiveSha256.ToLowerInvariant(); url = $ArchiveUrl
+    target_dir = $Folder; git_exe_print = (Get-L2GitFilePrint (Join-Path $Folder 'cmd\git.exe'))
+    made_utc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) }
+  Save-L2GitRecord $table
+  Log "Record: $(Get-L2GitShown $StateFile) (format 2, print of cmd\git.exe $($table.git_exe_print))"
+}
+
+# Is the record a record of this step for that folder with the print of its git.exe now.
+function Test-L2GitOurs {
+  param($Record, [string]$Folder, [bool]$WithPrint)
+  if ($Record.Format -ne 2) { return $false }
+  if (([string]$Record.Data.target_dir).TrimEnd('\') -ine $Folder) { return $false }
+  if (-not $WithPrint) { return $true }
+  return ((Get-L2GitFilePrint (Join-Path $Folder 'cmd\git.exe')) -ceq [string]$Record.Data.git_exe_print)
 }
 
 function Get-L2GitMismatchText {
-  param([string]$HaveSha, [string]$WantSha, [long]$HaveBytes, [long]$WantBytes)
-  $bytesPart = if ($WantBytes -ge 0) { "$HaveBytes bytes, expected $WantBytes" } else { "$HaveBytes bytes" }
-  return "the downloaded file is not the pinned $InstallerName (SHA-256 $HaveSha, expected $WantSha; $bytesPart). The file was deleted, nothing was installed. If a second run says the same - tell the developers and do not install that file."
+  param([string]$HaveSha, [long]$HaveBytes)
+  return "the downloaded file is not the pinned $ArchiveName (SHA-256 $HaveSha, expected $($ArchiveSha256.ToLowerInvariant()); $HaveBytes bytes, expected $ArchiveBytes). The file was deleted, nothing was unpacked. If a second run says the same - tell the developers and do not use that file."
 }
 
-# The installer at $Dest, checked: SHA-256 and (when $WantBytes >= 0) the size. A file there is checked again; a wrong one is deleted
-# and the step stops. The download goes to <file>.part and is renamed after the check.
-function Get-L2GitInstaller {
-  param([string]$Url, [string]$WantSha, [long]$WantBytes, [string]$Dest)
-  $WantSha = $WantSha.ToLowerInvariant()
-  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Dest))
-  if ([IO.File]::Exists($Dest)) {
-    $gotSha = Get-L2GitFileSha $Dest
-    $gotBytes = (New-Object IO.FileInfo($Dest)).Length
-    if (($gotSha -eq $WantSha) -and (($WantBytes -lt 0) -or ($gotBytes -eq $WantBytes))) { Log "Installer: $(Get-L2GitShown $Dest) is there, SHA-256 $gotSha matches"; return $Dest }
-    [IO.File]::Delete($Dest)
-    throw (Get-L2GitMismatchText $gotSha $WantSha $gotBytes $WantBytes)
+# The archive at $ArchiveFile, checked: its SHA-256 and its size. A file there is checked again; a wrong one is deleted and the step
+# stops. The download goes to <file>.part and is renamed after the check.
+function Get-L2GitArchive {
+  param()
+  $wantSha = $ArchiveSha256.ToLowerInvariant()
+  [void][IO.Directory]::CreateDirectory($ArchiveDir)
+  if ([IO.File]::Exists($ArchiveFile)) {
+    $gotSha = Get-L2GitFileSha $ArchiveFile
+    $gotBytes = (New-Object IO.FileInfo($ArchiveFile)).Length
+    if (($gotSha -eq $wantSha) -and ($gotBytes -eq $ArchiveBytes)) { Log "Archive: $(Get-L2GitShown $ArchiveFile) is there, SHA-256 $gotSha matches"; return }
+    [IO.File]::Delete($ArchiveFile)
+    throw (Get-L2GitMismatchText $gotSha $gotBytes)
   }
-  $part = $Dest + '.part'
+  $part = $ArchiveFile + '.part'
   if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
-  Log "Downloading $Url -> $(Get-L2GitShown $part)"
+  Log "Downloading $ArchiveUrl -> $(Get-L2GitShown $part)"
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $client = New-Object System.Net.WebClient
-    try { $client.DownloadFile($Url, $part) } finally { $client.Dispose() }
+    try { $client.DownloadFile($ArchiveUrl, $part) } finally { $client.Dispose() }
   } catch {
     $netError = $_.Exception.GetBaseException().Message.Trim().TrimEnd('.')
     if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
-    throw "cannot download ${Url}: $netError. Nothing was installed. Check the internet connection and run this step again, or install Git for Windows yourself."
+    throw "cannot download ${ArchiveUrl}: $netError. Nothing was unpacked. Check the internet connection and run this step again, or install Git for Windows yourself (https://git-scm.com)."
   }
   $gotSha = Get-L2GitFileSha $part
   $gotBytes = (New-Object IO.FileInfo($part)).Length
-  if (($gotSha -ne $WantSha) -or (($WantBytes -ge 0) -and ($gotBytes -ne $WantBytes))) {
+  if (($gotSha -ne $wantSha) -or ($gotBytes -ne $ArchiveBytes)) {
     [IO.File]::Delete($part)
-    throw (Get-L2GitMismatchText $gotSha $WantSha $gotBytes $WantBytes)
+    throw (Get-L2GitMismatchText $gotSha $gotBytes)
   }
-  [IO.File]::Move($part, $Dest)
-  Log "Installer: $(Get-L2GitShown $Dest), $gotBytes bytes, SHA-256 $gotSha (pinned)"
-  return $Dest
+  [IO.File]::Move($part, $ArchiveFile)
+  Log "Archive: $(Get-L2GitShown $ArchiveFile), $gotBytes bytes, SHA-256 $gotSha (pinned)"
 }
 
-# The Authenticode signature: only a log line; not Valid - a WARNING, not a stop (the pinned SHA-256 decides).
-function Write-L2GitSignature {
-  param([string]$FilePath)
+# The archive unpacked into $Staging: every name checked first (a relative path without a drive and without '..', its full path under
+# $Staging) - one bad name and nothing is written; then entry by entry. The number of files.
+function Expand-L2GitArchive {
+  param([string]$Staging)
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [IO.Compression.ZipFile]::OpenRead($ArchiveFile)
   try {
-    $signature = Get-AuthenticodeSignature -LiteralPath $FilePath
-    $subject = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'no signer certificate' }
-    Log "Signature: $($signature.Status), $subject"
-    if ([string]$signature.Status -ne 'Valid') { Log "WARNING: the signature of the installer is $($signature.Status), not Valid - the file matches the pinned SHA-256, the step goes on" }
-  } catch { Log "WARNING: the signature of the installer cannot be read ($($_.Exception.Message)) - the file matches the pinned SHA-256, the step goes on" }
+    $plan = @()
+    foreach ($entry in $zip.Entries) {
+      $entryName = [string]$entry.FullName
+      $relName = $entryName.Replace('/', '\')
+      $bad = (-not $relName) -or $relName.StartsWith('\') -or $relName.Contains(':') -or (@($relName.Split('\') | Where-Object { $_ -eq '..' }).Count -gt 0)
+      $entryFull = ''
+      if (-not $bad) {
+        try { $entryFull = [IO.Path]::GetFullPath([IO.Path]::Combine($Staging, $relName)) } catch { $bad = $true }
+      }
+      if ((-not $bad) -and (-not $entryFull.StartsWith($Staging + '\', [StringComparison]::OrdinalIgnoreCase))) { $bad = $true }
+      if ($bad) { throw "the archive $ArchiveName has the entry '$entryName' that leads outside the folder it is unpacked to - nothing was unpacked, tools\git was not made. Tell the developers." }
+      $plan += ,@($entry, $entryFull, $relName.EndsWith('\'))
+    }
+    [void][IO.Directory]::CreateDirectory($Staging)
+    $fileCount = 0
+    foreach ($item in $plan) {
+      if ($item[2]) { [void][IO.Directory]::CreateDirectory($item[1]); continue }
+      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($item[1]))
+      [IO.Compression.ZipFileExtensions]::ExtractToFile($item[0], $item[1], $false)
+      $fileCount++
+    }
+    return $fileCount
+  } finally { $zip.Dispose() }
 }
 
-# The installer of an earlier run still runs: a process with that id whose path is the installer path and that started not before the
-# record (started_utc, whole seconds). A path that cannot be read is not ours (the installer runs as this user without administrator
-# rights - its path can be read); a process started before the record is not ours (the id came to another program, e.g. after a reboot).
-function Test-L2GitInstallerAlive {
-  param([long]$ProcId, [string]$ExePath, [string]$StartedUtc)
-  if ($ProcId -le 0) { return $false }
-  $found = Get-Process -Id $ProcId -ErrorAction SilentlyContinue
-  if (-not $found) { return $false }
-  $procPath = $null
-  try { $procPath = $found.Path } catch { $procPath = $null }
-  if (-not $procPath) { return $false }
-  if ($procPath -ine $ExePath) { return $false }
-  try {
-    $recordStart = [DateTime]::ParseExact($StartedUtc, "yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture, ([Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal))
-    $procStart = $found.StartTime.ToUniversalTime()
-  } catch { return $false }
-  return ($procStart -ge $recordStart)
-}
-
-# The field installer of the record leads inside InstallerDir (a path from the project folder or a full one). The step never uses it
-# as a path: the installer is always <InstallerDir>\Git-2.56.1.2-64-bit.exe.
-function Test-L2GitInstallerField {
-  param([string]$Recorded)
-  if (-not $Recorded) { return $false }
-  try {
-    $recordedFull = if ([IO.Path]::IsPathRooted($Recorded)) { [IO.Path]::GetFullPath($Recorded) } else { [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $Recorded)) }
-  } catch { return $false }
-  return $recordedFull.StartsWith($InstallerDir + '\', [StringComparison]::OrdinalIgnoreCase)
-}
-
-# The record of step 28 (Read-L2GitRecord: @{ Why; Data }) with the fields this step relies on checked; a bad one is "damaged".
-function Read-L2GitOwnRecord {
-  param()
-  $record = Read-L2GitRecord $StateFile
-  if ($record.Why) { return $record }
-  $data = $record.Data
-  $damaged = ''
-  if ([string]$data.version -ne $PinnedVersion) { $damaged = "version '$($data.version)', this step installs $PinnedVersion" }
-  elseif (-not (Test-L2GitInstallerField ([string]$data.installer))) { $damaged = "installer '$($data.installer)' is not inside $InstallerDir" }
-  elseif ([string]$data.sha256 -notmatch '^[0-9a-fA-F]{64}$') { $damaged = "sha256 '$($data.sha256)' is not 64 hex digits" }
-  if ($damaged) { return @{ Why = "it is damaged: $damaged"; Data = $null } }
-  return $record
-}
-
-# The print of a file: "<length>|<CreationTimeUtc ticks>|<LastWriteTimeUtc ticks>"; '' - no file. A file put there again (another
-# install, by hand or by anything) has another creation time (NTFS gives a new file the time it is made, tunneling aside - 15 s).
-function Get-L2GitFilePrint {
-  param([string]$FilePath)
-  if (-not [IO.File]::Exists($FilePath)) { return '' }
-  $fileInfo = New-Object IO.FileInfo($FilePath)
-  return "$($fileInfo.Length)|$($fileInfo.CreationTimeUtc.Ticks)|$($fileInfo.LastWriteTimeUtc.Ticks)"
-}
-
-# The uninstallers right in the folder (unins???.exe), full paths.
-function Get-L2GitUninstallers {
-  param([string]$Folder)
-  if (-not [IO.Directory]::Exists($Folder)) { return @() }
-  return @(Get-ChildItem -LiteralPath $Folder -Filter 'unins*.exe' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'unins???.exe' } | ForEach-Object { $_.FullName })
-}
-
-# The fields uninstaller / uninstaller_print of a record table: the only unins???.exe of the folder and its print; none or several - empty.
-function Set-L2GitUninstallerFields {
-  param($RecordTable, [string]$Folder)
-  $uninstallers = @(Get-L2GitUninstallers $Folder)
-  if ($uninstallers.Count -eq 1) {
-    $RecordTable.uninstaller = $uninstallers[0]
-    $RecordTable.uninstaller_print = Get-L2GitFilePrint $uninstallers[0]
-    Log "Uninstaller: $($uninstallers[0]) (print $($RecordTable.uninstaller_print))"
-  } else {
-    $RecordTable.uninstaller = ''
-    $RecordTable.uninstaller_print = ''
-    Log "Uninstaller: $($uninstallers.Count) files unins???.exe in $Folder - the record keeps none; the undo of this Git is Windows Settings - Apps - Git."
-  }
-}
-
-# Is <Folder>\cmd\git.exe the Git of that version: @{ Ok; Answer; Why } (Why - what is wrong, for a message).
+# Is <Folder>\cmd\git.exe there and what does it answer: @{ Exists; Answer; Why } (Why - for a message).
 function Get-L2GitCheck {
-  param([string]$Folder, [string]$WantVersion)
-  $exeFile = Join-Path $Folder.TrimEnd('\') 'cmd\git.exe'
-  if (-not [IO.File]::Exists($exeFile)) { return [pscustomobject]@{ Ok = $false; Answer = $null; Why = 'is not there' } }
+  param([string]$Folder)
+  $exeFile = Join-Path $Folder 'cmd\git.exe'
+  if (-not [IO.File]::Exists($exeFile)) { return [pscustomobject]@{ Exists = $false; Answer = $null; Why = 'is not there' } }
+  # Asked anew every time: a folder unpacked again has the same git.exe (size, time) - only its neighbours made it answer or not.
+  $script:L2GitMemo = $null
   $answer = Test-L2GitExe $exeFile
-  if (-not $answer) { return [pscustomobject]@{ Ok = $false; Answer = $null; Why = 'does not answer git --version (in 10 s)' } }
-  if ($answer.Version -ne $WantVersion) { return [pscustomobject]@{ Ok = $false; Answer = $answer; Why = "answers $($answer.Line)" } }
-  return [pscustomobject]@{ Ok = $true; Answer = $answer; Why = '' }
+  if (-not $answer) { return [pscustomobject]@{ Exists = $true; Answer = $null; Why = 'does not answer git --version (in 10 s)' } }
+  return [pscustomobject]@{ Exists = $true; Answer = $answer; Why = '' }
 }
 
-# '' - <Folder>\cmd\git.exe has the print of the record; otherwise the refusal (the same text for the install and the undo).
-function Get-L2GitPrintRefusal {
-  param($OwnRecord, [string]$Folder)
-  $recordPrint = [string]$OwnRecord.git_exe_print
-  if ($recordPrint -and ((Get-L2GitFilePrint (Join-Path $Folder 'cmd\git.exe')) -ceq $recordPrint)) { return '' }
-  return "the Git in $Folder is not the one step 28 installed (it was reinstalled or replaced) - remove it via Windows Settings - Apps if you want; nothing was changed"
+# A folder of this step's own: removed (a staging folder of a killed run) - nothing outside $ArchiveDir is ever removed here.
+function Remove-L2GitOwnDir {
+  param([string]$Folder)
+  if (-not $Folder.StartsWith($ArchiveDir + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "internal: $Folder is not under $ArchiveDir - not removed" }
+  if ([IO.Directory]::Exists($Folder)) { Remove-Item -LiteralPath $Folder -Recurse -Force }
 }
 
-# PATH of the machine and of the user, read only - two log lines.
-function Write-L2GitPaths {
-  param([string]$When)
-  $texts = Get-L2GitPathTexts $MachinePath $UserPath
-  Log "PATH of the machine $When`: $($texts.Machine)"
-  Log "PATH of the user $When`: $($texts.User)"
-  return $texts
+# The folder renamed to backup\git\<Prefix>_<time> (same volume: a rename; a held file makes it fail). The new path.
+function Move-L2GitAside {
+  param([string]$Folder, [string]$Prefix)
+  [void][IO.Directory]::CreateDirectory($ArchiveDir)
+  $aside = Join-Path $ArchiveDir ("$Prefix" + '_' + (Get-Date).ToString('yyyyMMdd_HHmmss_fff', [Globalization.CultureInfo]::InvariantCulture))
+  [IO.Directory]::Move($Folder, $aside)
+  return $aside
 }
 
-# The global git config files the step watches (only read): -GitConfigFiles ('none' - none; else ';' between them), by default
-# %USERPROFILE%\.gitconfig, %XDG_CONFIG_HOME%\git\config (else %USERPROFILE%\.config\git\config), %PROGRAMDATA%\Git\config.
-function Get-L2GitConfigPaths {
+# The archive is deleted last: a run stopped after the record leaves it - removed once tools\git is ours and answers.
+function Remove-L2GitLeftArchive {
   param()
-  if ($GitConfigFiles -eq 'none') { return @() }
-  if ($GitConfigFiles) { return @($GitConfigFiles.Split(';') | Where-Object { $_ }) }
-  $profileDir = [Environment]::GetFolderPath('UserProfile')
-  $xdgDir = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $profileDir '.config' }
-  return @((Join-Path $profileDir '.gitconfig'), (Join-Path $xdgDir 'git\config'), (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Git\config'))
-}
-
-# Each watched config file: its SHA-256, '' - not there, 'unreadable'. Logged as one line per file, never its content.
-function Get-L2GitConfigState {
-  param([string]$When)
-  $configState = [ordered]@{}
-  foreach ($configPath in (Get-L2GitConfigPaths)) {
-    $configSha = ''
-    if ([IO.File]::Exists($configPath)) { try { $configSha = Get-L2GitFileSha $configPath } catch { $configSha = 'unreadable' } }
-    $configState[$configPath] = $configSha
-    Log "Git config $When`: $configPath - $(if ($configSha) { "SHA-256 $configSha" } else { 'not there' })"
-  }
-  return $configState
-}
-
-# What a new window starts for the command git (PATH of the machine and of the user, read only).
-function Write-L2GitNewWindow {
-  param([string]$Folder)
-  $texts = Get-L2GitPathTexts $MachinePath $UserPath
-  $ourExe = Join-Path $Folder 'cmd\git.exe'
-  $winner = Get-L2GitNewWindowGit $texts.Machine $texts.User
-  if ($winner -ieq $ourExe) { Log "A new window finds this Git for the command git ($ourExe)."; return }
-  if ($winner) { Log "WARNING: a new window starts $winner for the command git, not $ourExe (its folder comes first in PATH) - steps 01, 23 and the wizard find this Git themselves (the record of step 28); this step does not edit PATH."; return }
-  Log "WARNING: PATH of the machine and of the user has no git.exe - a new window will not find the command git. Steps 01, 23 and the wizard find this Git themselves (the record of step 28); this step does not edit PATH."
-}
-
-# The end of an undo: PATH entries left in the folder (a WARNING each), the empty folders (the deepest first; a file is never deleted
-# here), the record, the installer and its folder when it is empty.
-function Remove-L2GitLeftovers {
-  param([string]$Folder)
-  $texts = Get-L2GitPathTexts $MachinePath $UserPath
-  foreach ($scope in 'Machine', 'User') {
-    foreach ($leftEntry in (Get-L2GitPathLeftovers $texts[$scope] $Folder)) {
-      Log "WARNING: PATH of the $($scope.ToLowerInvariant()) still has '$leftEntry' - it leads into the removed Git; remove it in Windows Settings - Environment variables (this step never edits PATH)."
-    }
-  }
-  if ([IO.Directory]::Exists($Folder)) {
-    $leftFiles = @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force -ErrorAction SilentlyContinue).Count
-    if ($leftFiles -eq 0) {
-      $emptyDirs = @(Get-ChildItem -LiteralPath $Folder -Recurse -Directory -Force -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.FullName }) + @($Folder)
-      foreach ($emptyDir in $emptyDirs) { try { if (@([IO.Directory]::GetFileSystemEntries($emptyDir)).Count -eq 0) { [IO.Directory]::Delete($emptyDir) } } catch { } }
-      if (-not [IO.Directory]::Exists($Folder)) { Log "Removed the empty folder $Folder" }
-    } else {
-      Log "$Folder is not empty: $leftFiles file(s) left - not removed by this step."
-    }
-  }
-  [IO.File]::Delete($StateFile)
-  if ([IO.File]::Exists($InstallerFile)) { [IO.File]::Delete($InstallerFile) }
-  if ([IO.Directory]::Exists($InstallerDir) -and (@([IO.Directory]::GetFileSystemEntries($InstallerDir)).Count -eq 0)) { [IO.Directory]::Delete($InstallerDir) }
-  Log "Removed: $(Get-L2GitShown $StateFile) and $(Get-L2GitShown $InstallerFile)"
+  if (-not [IO.File]::Exists($ArchiveFile)) { return }
+  try {
+    [IO.File]::Delete($ArchiveFile)
+    Log "Deleted the archive $(Get-L2GitShown $ArchiveFile) left by a run that was stopped"
+  } catch { Log "WARNING: the archive $(Get-L2GitShown $ArchiveFile) left by a run that was stopped could not be deleted ($($_.Exception.Message)) - delete it by hand." }
 }
 
 function Invoke-L2GitInstall {
   param()
   $shownState = Get-L2GitShown $StateFile
   $record = Read-L2GitOwnRecord
-  if ($record.Why -and ($record.Why -ne 'none')) { throw "the record of step 28 ($shownState) cannot be used: $($record.Why). Nothing was changed - if step 28 installed no Git here, remove that file and run this step again." }
-  $ours = $null
-  if (-not $record.Why) {
-    $ours = $record.Data
-    if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 28 ($shownState) was made by another Windows user (SID $($ours.user_sid)) - this step installs Git only for the user who runs it and leaves that record alone. Nothing was changed." }
-    $ourDir = ([string]$ours.target_dir).TrimEnd('\')
-    if ($ours.state -eq 'failed') { throw "the last install of step 28 into $ourDir failed (code $($ours.exit_code)) and left files there - run 28_git_undo.bat, then this step again. Nothing was changed." }
-    # The installer of an earlier run is asked before its git.exe: while it runs, its files are not final.
-    if (($ours.state -eq 'installing') -and (Test-L2GitInstallerAlive ([long]$ours.installer_pid) $InstallerFile ([string]$ours.started_utc))) {
-      throw "the Git installer of an earlier run still runs (PID $($ours.installer_pid)) - wait until it ends, then run this step again: it reads the result. Nothing was changed."
+  if ($record.Why -and ($record.Why -ne 'none')) { throw "the record of step 28 ($shownState) cannot be used: $($record.Why). Nothing was changed - if step 28 made no $(Get-L2GitShown $TargetDir) here, remove that file and run this step again." }
+  if ($record.Format -eq 1) { Log "The record of step 28 is of format 1: Git for Windows installed by an earlier version of this step in $($record.Data.target_dir) - this step does not touch it (remove it via Windows Settings - Apps if you want); a new record replaces this one when MinGit is unpacked." }
+  $shownTarget = Get-L2GitShown $TargetDir
+
+  # 1. The target folder answers: ours, adopted (a run killed between the move and the record) or a Git that is simply used.
+  $target = Get-L2GitCheck $TargetDir
+  if ($target.Answer) {
+    if (Test-L2GitOurs $record $TargetDir $true) {
+      Remove-L2GitLeftArchive
+      return "MinGit $($target.Answer.Version) made by this step answers ($TargetDir\cmd\git.exe) - nothing to download"
     }
-    $ourCheck = Get-L2GitCheck $ourDir ([string]$ours.version)
-    if ($ourCheck.Ok) {
-      $doneData = ConvertTo-L2GitRecordData $ours
-      if (($ours.state -eq 'installing') -and (-not [string]$ours.git_exe_print)) {
-        $doneData.git_exe_print = Get-L2GitFilePrint (Join-Path $ourDir 'cmd\git.exe')
-        Log "The record of step 28 said installing without a print of git.exe (the installer of that run ended after its timeout) - the print now: $($doneData.git_exe_print)"
-        Set-L2GitUninstallerFields $doneData $ourDir
-      } else {
-        $printRefusal = Get-L2GitPrintRefusal $ours $ourDir
-        if ($printRefusal) { throw $printRefusal }
-      }
-      if ($ours.state -eq 'installing') {
-        $doneData.state = 'installed'
-        if (-not $doneData.finished_utc) { $doneData.finished_utc = & $NowUtc }
-        Save-L2GitRecord $doneData
-        Log "The record of step 28 said installing; $ourDir\cmd\git.exe answers $($ourCheck.Answer.Line) - the record is set to installed."
-      }
-      Write-L2GitNewWindow $ourDir
-      return "Git $($ourCheck.Answer.Version) installed by this step answers ($ourDir\cmd\git.exe) - nothing to install"
+    if (($record.Format -ne 2) -and ($target.Answer.Version -eq $PinnedVersion)) {
+      Log "$shownTarget\cmd\git.exe answers $($target.Answer.Line) and there is no record of this step - a run that was stopped after the move; the record is written now."
+      Write-L2GitRecord $TargetDir
+      Remove-L2GitLeftArchive
+      return "MinGit $($target.Answer.Version) in $TargetDir answers - nothing to download (the record of this step written)"
     }
-    if ($ourDir -ine $TargetDir) { throw "the record of step 28 ($shownState) is for the folder $ourDir, not $TargetDir. Nothing was changed - run this step with -TargetDir ""$ourDir"", or 28_git_undo.bat first." }
-    Log "The record of step 28 ($($ours.state)): $ourDir\cmd\git.exe $($ourCheck.Why) - the install runs again."
+    return "a Git in $TargetDir answers ($($target.Answer.Line); not the one this step recorded) - it is used as it is, nothing to download"
   }
 
-  # The git steps 01 / 23 and the wizard would use (Find-L2GitUsable of 28_git_find.ps1; the record of this step was judged above).
+  # 2. Any other Git that answers (the rule of steps 01 / 23 and the wizard).
   $seenLines = New-Object 'System.Collections.Generic.List[string]'
-  $usable = Find-L2GitUsable $StateFile $RegistryRoots $KnownDirs $MachinePath $UserPath @('step28') $seenLines
+  $usable = Find-L2GitUsable $RegistryRoots $KnownDirs $MachinePath $UserPath @() $seenLines
   foreach ($seenLine in $seenLines) { Log "Found $seenLine" }
-  if ($usable) { return "Git $($usable.Version) answers ($($usable.Exe)) - nothing to install" }
-  if (-not $ours) {
-    $signs = @(Get-L2GitRegistered $TargetDir $RegistryRoots)
-    if ($signs.Count -gt 0) {
-      foreach ($sign in $signs) { Log "Git for Windows found: $($sign.What)$(if ($sign.Dir) { " ($($sign.Dir))" })" }
-      $signDir = @($signs | Where-Object { $_.Dir } | ForEach-Object { $_.Dir }) | Select-Object -First 1
-      if (-not $signDir) { $signDir = $signs[0].What }
-      throw "Git for Windows is registered on this PC ($signDir), not by this step, but no git of it answers git --version. Step 28 does not touch that Git: repair it, or remove it via Windows Settings - Apps - Git, then run this step again. Nothing was changed."
+  if ($usable) {
+    if ($target.Exists) { Log "WARNING: $shownTarget\cmd\git.exe $($target.Why) - the Git above is used; run this step again after 28_git_undo.bat if you want MinGit in $shownTarget." }
+    return "Git $($usable.Version) answers ($($usable.Exe), $($usable.Source)) - nothing to download"
+  }
+
+  # 3. No Git answers: the target folder must be free.
+  if ([IO.Directory]::Exists($TargetDir)) {
+    if (@([IO.Directory]::GetFileSystemEntries($TargetDir)).Count -eq 0) {
+      [IO.Directory]::Delete($TargetDir)
+      Log "Removed the empty folder $shownTarget"
+    } elseif (Test-L2GitOurs $record $TargetDir $false) {
+      $aside = Move-L2GitAside $TargetDir 'broken'
+      Log "$shownTarget (made by this step) is there, but its cmd\git.exe $($target.Why) - it was renamed to $(Get-L2GitShown $aside) (delete it when you like) and MinGit is unpacked anew."
+    } else {
+      throw "$TargetDir is there, its cmd\git.exe $($target.Why), and it was not made by this step (no record of step 28 for it) - nothing was deleted. Rename or remove that folder yourself, then run this step again."
     }
   }
 
-  # Before the first change: not elevated, Windows, then the pinned installer.
+  # 4. Download, unpack, check, move, record.
+  if ($Assume32Bit -or (-not [Environment]::Is64BitOperatingSystem)) { throw "MinGit $PinnedShort is 64-bit and this Windows is 32-bit - install Git yourself (https://git-scm.com), then run this step again. Nothing was downloaded." }
   if ($AssumeElevated -or ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw "this window runs with administrator rights - the installer would then put Git for all users of this PC, not for you. Run this step without administrator rights (a usual window, or the button of the wizard), or install Git for Windows yourself. Nothing was downloaded."
+    Log "WARNING: this window runs with administrator rights - tools\git is made by the administrators then; nothing outside the project folder is written either way."
   }
-  $osVersion = [Environment]::OSVersion.Version
-  if (($osVersion.Major -lt 10) -or (-not [Environment]::Is64BitOperatingSystem)) {
-    throw "Git for Windows $PinnedShort needs Windows 10 or newer (64-bit); this PC has Windows $osVersion ($(if ([Environment]::Is64BitOperatingSystem) { '64-bit' } else { '32-bit' })). Nothing was downloaded."
+  Get-L2GitArchive
+  if ([IO.Directory]::Exists($Staging)) {
+    Log "$(Get-L2GitShown $Staging) is there - left by a run that was stopped; it is removed and the archive unpacked anew."
+    Remove-L2GitOwnDir $Staging
   }
-  $installer = Get-L2GitInstaller $InstallerUrl $InstallerSha256 $InstallerBytes $InstallerFile
-  Write-L2GitSignature $installer
-
-  $pathBefore = Write-L2GitPaths 'before'
-  $configBefore = Get-L2GitConfigState 'before'
-  $recordData = [ordered]@{ format = 1; state = 'installing'; version = $PinnedVersion; target_dir = $TargetDir; installer = (Get-L2GitShown $installer)
-    sha256 = $InstallerSha256.ToLowerInvariant(); url = $InstallerUrl; user_sid = $UserSid; installer_pid = $null; started_utc = (& $NowUtc); finished_utc = $null
-    exit_code = $null; machine_path_before = $pathBefore.Machine; user_path_before = $pathBefore.User; git_exe_print = $null; uninstaller = ''; uninstaller_print = '' }
-  Save-L2GitRecord $recordData
-  Log "Written before the installer: $shownState (state installing)"
-  $installArgs = '/VERYSILENT /NORESTART /NOCANCEL /SP- /SUPPRESSMSGBOXES /DIR="' + $TargetDir + '" /LOG="' + $InstallLog + '" /o:PathOption=Cmd'
-  Log "Running: ""$installer"" $installArgs"
-  $started = Start-L2GitProc $installer $installArgs $false
-  $recordData.installer_pid = $started.Proc.Id
-  Save-L2GitRecord $recordData
-  $run = Wait-L2GitProc $started ($TimeoutSec * 1000) $false
-  if ($run.TimedOut) { throw "the Git installer did not end in $TimeoutSec s (PID $($run.Pid)); it was not stopped and the record stays 'installing' - when it ends, run this step again: it reads the result." }
-  $recordData.exit_code = $run.Code
-  $recordData.finished_utc = & $NowUtc
-  $check = Get-L2GitCheck $TargetDir $PinnedVersion
-  [void](Write-L2GitPaths 'after')
-  $configAfter = Get-L2GitConfigState 'after'
-  foreach ($configPath in $configBefore.Keys) {
-    if ($configAfter[$configPath] -cne $configBefore[$configPath]) { Log "WARNING: the git config $configPath changed while the installer ran ($(if ($configBefore[$configPath]) { 'it was there' } else { 'it was not there' }), $(if ($configAfter[$configPath]) { 'now it is there' } else { 'now it is gone' })) - step 28 only reads it; look at it if git behaves otherwise." }
+  $unpackWatch = [Diagnostics.Stopwatch]::StartNew()
+  try { $fileCount = Expand-L2GitArchive $Staging }
+  catch { Remove-L2GitOwnDir $Staging; throw }
+  Log "Unpacked $fileCount files into $(Get-L2GitShown $Staging) ($([Math]::Round($unpackWatch.Elapsed.TotalSeconds, 1)) s)"
+  $staged = Get-L2GitCheck $Staging
+  if ((-not $staged.Answer) -or ($staged.Answer.Version -ne $PinnedVersion)) {
+    $stagedSaid = if ($staged.Answer) { "answers $($staged.Answer.Line)" } else { $staged.Why }
+    Remove-L2GitOwnDir $Staging
+    throw "cmd\git.exe of the unpacked archive $stagedSaid, not git version $PinnedVersion - tools\git was not made (the unpacked files were removed). Tell the developers."
   }
-  if (($run.Code -eq 0) -and $check.Ok) {
-    $recordData.state = 'installed'
-    $recordData.git_exe_print = Get-L2GitFilePrint (Join-Path $TargetDir 'cmd\git.exe')
-    Set-L2GitUninstallerFields $recordData $TargetDir
-    Save-L2GitRecord $recordData
-    Log "The installer ended with code 0; $TargetDir\cmd\git.exe answers $($check.Answer.Line) - the record is set to installed (print of git.exe $($recordData.git_exe_print))."
-    Write-L2GitNewWindow $TargetDir
-    return "Git for Windows $PinnedShort ($($check.Answer.Line)) is installed in $TargetDir"
-  }
-  $leftExe = [IO.File]::Exists((Join-Path $TargetDir 'cmd\git.exe'))
-  $leftUnins = @(Get-L2GitUninstallers $TargetDir).Count -gt 0
-  if ((-not $leftExe) -and (-not $leftUnins)) {
-    [IO.File]::Delete($StateFile)
-    $endNote = 'Nothing was installed.'
-  } else {
-    # Files left: the record says 'failed' - the next run refuses until the undo, the undo knows what it may remove.
-    $recordData.state = 'failed'
-    $recordData.git_exe_print = Get-L2GitFilePrint (Join-Path $TargetDir 'cmd\git.exe')
-    Set-L2GitUninstallerFields $recordData $TargetDir
-    Save-L2GitRecord $recordData
-    Log "The record of step 28 is set to failed (code $($run.Code), print of git.exe '$($recordData.git_exe_print)')."
-    $endNote = 'A part may be installed: run 28_git_undo.bat, then this step again.'
-  }
-  $butPart = if ($run.Code -eq 0) { ", but $TargetDir\cmd\git.exe $($check.Why)" } else { '' }
-  throw "the Git installer ended with code $($run.Code)$butPart, its log is $(Get-L2GitShown $InstallLog). $endNote"
+  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($TargetDir))
+  [IO.Directory]::Move($Staging, $TargetDir)
+  Log "Moved $(Get-L2GitShown $Staging) -> $shownTarget"
+  $placed = Get-L2GitCheck $TargetDir
+  if ((-not $placed.Answer) -or ($placed.Answer.Version -ne $PinnedVersion)) { throw "$TargetDir\cmd\git.exe $(if ($placed.Answer) { "answers $($placed.Answer.Line)" } else { $placed.Why }) after the move - no record written; run this step again." }
+  Write-L2GitRecord $TargetDir
+  [IO.File]::Delete($ArchiveFile)
+  Log "Deleted the archive $(Get-L2GitShown $ArchiveFile)"
+  Log "A new window does not find this Git by the command git (it is not put in PATH) - steps 01, 23 and the wizard find it themselves."
+  return "MinGit $PinnedShort ($($placed.Answer.Line)) is in $TargetDir"
 }
 
 function Invoke-L2GitUndo {
   param()
   $shownState = Get-L2GitShown $StateFile
+  $shownTarget = Get-L2GitShown $TargetDir
   $record = Read-L2GitOwnRecord
-  if ($record.Why -eq 'none') { return 'step 28 installed no Git here - nothing to undo. A Git you installed yourself is never removed by this step.' }
+  if ($record.Why -eq 'none') {
+    if (-not [IO.Directory]::Exists($TargetDir)) { return "step 28 made no $shownTarget here - nothing to undo" }
+    throw "$TargetDir was not made by this step (there is no record of step 28) - it is left as it is. Nothing was changed."
+  }
   if ($record.Why) { throw "the record of step 28 ($shownState) cannot be used: $($record.Why). Nothing was changed." }
-  $ours = $record.Data
-  if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 28 ($shownState) was made by another Windows user (SID $($ours.user_sid)), not by you (SID $UserSid) - step 28 removes only a Git it installed for you. Nothing was changed." }
-  $ourDir = ([string]$ours.target_dir).TrimEnd('\')
-  $ourVersion = [string]$ours.version
-  $ourExe = Join-Path $ourDir 'cmd\git.exe'
-  if (($ours.state -eq 'installing') -and (Test-L2GitInstallerAlive ([long]$ours.installer_pid) $InstallerFile ([string]$ours.started_utc))) {
-    throw "the Git installer of an earlier run still runs (PID $($ours.installer_pid)) - wait until it ends, then run the undo again. Nothing was changed."
+  if ($record.Format -eq 1) { throw "the record of step 28 ($shownState) is of format 1: Git for Windows installed by an earlier version of this step in $($record.Data.target_dir) - remove that Git for Windows via Windows Settings - Apps; this step removes only tools\git. Nothing was changed." }
+  $ourDir = ([string]$record.Data.target_dir).TrimEnd('\')
+  if ($ourDir -ine $TargetDir) { throw "the record of step 28 ($shownState) is for the folder $ourDir, not $TargetDir. Nothing was changed." }
+  if (-not [IO.Directory]::Exists($TargetDir)) {
+    [IO.File]::Delete($StateFile)
+    return "$shownTarget is not there any more - the record $shownState is removed"
   }
-  # Nothing of this Git is left (the uninstaller of an earlier undo ended its work after that undo gave up waiting): only the record
-  # and the installer go.
-  if ((-not [IO.File]::Exists($ourExe)) -and (@(Get-L2GitUninstallers $ourDir).Count -eq 0)) {
-    Log "$ourExe and the uninstaller are not there - the uninstaller of an earlier undo finished its work after that undo ended."
-    Remove-L2GitLeftovers $ourDir
-    return "Git for Windows $PinnedShort removed from $ourDir"
-  }
-  if ($ours.state -eq 'failed') {
-    # A failed install: git.exe may answer anything or be missing; what is there must be what the step recorded.
-    if ([IO.File]::Exists($ourExe)) {
-      $failedRefusal = Get-L2GitPrintRefusal $ours $ourDir
-      if ($failedRefusal) { throw $failedRefusal }
-    }
-  } else {
-    $ourCheck = Get-L2GitCheck $ourDir $ourVersion
-    if (-not $ourCheck.Ok) { throw "$ourDir\cmd\git.exe $($ourCheck.Why), not the Git $ourVersion step 28 installed - the step removes only a Git it recognizes. Nothing was changed (the record stays); to remove a Git use Windows Settings - Apps." }
-    if (($ours.state -eq 'installing') -and (-not [string]$ours.git_exe_print)) { throw "the record of step 28 ($shownState) says installing and has no print of $ourDir\cmd\git.exe yet (the installer of that run ended after its timeout) - run 28_git.bat first, it reads the result of that install; then the undo. Nothing was changed." }
-    $undoRefusal = Get-L2GitPrintRefusal $ours $ourDir
-    if ($undoRefusal) { throw $undoRefusal }
-  }
-  $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $procPath = $null; try { $procPath = $_.Path } catch { }; $procPath -and $procPath.StartsWith($ourDir + '\', [StringComparison]::OrdinalIgnoreCase) })
-  if ($busy.Count -gt 0) { throw "a program from $ourDir runs ($(($busy | ForEach-Object { "$($_.ProcessName) PID $($_.Id)" }) -join ', ')) - close it and run the undo again. Nothing was changed." }
-  # The uninstaller: only a file right in the folder by the pattern with the print of the record - never a path of the record.
-  $uninstallPrint = [string]$ours.uninstaller_print
-  $uninstall = @(Get-L2GitUninstallers $ourDir | Where-Object { $uninstallPrint -and ((Get-L2GitFilePrint $_) -ceq $uninstallPrint) })
-  if ($uninstall.Count -ne 1) { throw "the uninstaller step 28 recorded ('$($ours.uninstaller)') is not in $ourDir with its print - the step does not run another one. Remove this Git via Windows Settings - Apps - Git. Nothing was changed (the record stays)." }
-  $undoArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-  Log "Running: ""$($uninstall[0])"" $undoArgs"
-  $run = Invoke-L2GitProc $uninstall[0] $undoArgs ($TimeoutSec * 1000) $false $false
-  if ($run.TimedOut) { throw "the Git uninstaller did not end in $TimeoutSec s (PID $($run.Pid)); it was not stopped and the record stays - when it ends, run the undo again." }
-  if ($run.Code -ne 0) { throw "the Git uninstaller ended with code $($run.Code). The record stays; remove this Git via Windows Settings - Apps - Git if the undo says the same again." }
-  # The uninstaller may finish its work in a copy of itself after it ended: cmd\git.exe is asked again for up to $GoneSec s.
-  $goneClock = [Diagnostics.Stopwatch]::StartNew()
-  while ([IO.File]::Exists($ourExe) -and ($goneClock.Elapsed.TotalSeconds -lt $GoneSec)) { Start-Sleep -Milliseconds 250 }
-  if ([IO.File]::Exists($ourExe)) { throw "the Git uninstaller ended with code 0, but $ourExe is still there after $GoneSec s. The record stays; remove this Git via Windows Settings - Apps - Git." }
-  Log "The uninstaller ended with code 0; $ourExe is gone ($([Math]::Round($goneClock.Elapsed.TotalSeconds, 1)) s)."
-  Remove-L2GitLeftovers $ourDir
-  return "Git for Windows $PinnedShort removed from $ourDir"
+  if (-not (Test-L2GitOurs $record $TargetDir $true)) { throw "$TargetDir was not made by this step (its cmd\git.exe is not the one the record of step 28 names) - it is left as it is. Nothing was changed." }
+  $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $procPath = $null; try { $procPath = $_.Path } catch { }; $procPath -and $procPath.StartsWith($TargetDir + '\', [StringComparison]::OrdinalIgnoreCase) })
+  if ($busy.Count -gt 0) { throw "a program from $TargetDir runs ($(($busy | ForEach-Object { "$($_.ProcessName) PID $($_.Id)" }) -join ', ')) - close it and run the undo again. Nothing was changed." }
+  try { $aside = Move-L2GitAside $TargetDir 'removed' }
+  catch { throw "$TargetDir cannot be moved aside ($($_.Exception.GetBaseException().Message.Trim())) - a file of it is in use; close the program that holds it and run the undo again. Nothing was changed." }
+  Log "Moved $shownTarget -> $(Get-L2GitShown $aside)"
+  try {
+    Remove-Item -LiteralPath $aside -Recurse -Force
+    Log "Deleted $(Get-L2GitShown $aside)"
+  } catch { Log "WARNING: $(Get-L2GitShown $aside) could not be deleted completely ($($_.Exception.Message)) - delete it by hand; tools\git is gone already." }
+  [IO.File]::Delete($StateFile)
+  if ([IO.Directory]::Exists($ArchiveDir) -and (@([IO.Directory]::GetFileSystemEntries($ArchiveDir)).Count -eq 0)) { [IO.Directory]::Delete($ArchiveDir) }
+  return "MinGit removed from $TargetDir (the record $shownState removed)"
 }
 
 try {
   $Root = (Split-Path -Parent $PSScriptRoot).TrimEnd('\')
   $PinnedVersion = '2.56.1.windows.2'
   $PinnedShort = '2.56.1'
-  $InstallerName = 'Git-2.56.1.2-64-bit.exe'
-  $LogDir = Split-Path -Parent $LogFile
-  $InstallLog = Join-Path $LogDir '28_git_install.log'
+  $ArchiveName = 'MinGit-2.56.1.2-64-bit.zip'
   $findScript = Join-Path $PSScriptRoot '28_git_find.ps1'
   if (-not [IO.File]::Exists($findScript)) { throw "setup\28_git_find.ps1 is not next to this step - the setup folder is incomplete; take the whole folder again (setup\23_update.bat). Nothing was changed." }
   . $findScript
-  if (-not $TargetDir) { $TargetDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Git' }
+  if (-not $TargetDir) { $TargetDir = Join-Path $Root 'tools\git' }
   try { $TargetDir = [IO.Path]::GetFullPath($TargetDir).TrimEnd('\') } catch { throw "-TargetDir '$TargetDir' is not a folder path - $($_.Exception.GetBaseException().Message) Nothing was changed." }
-  if (-not $StateFile) { $StateFile = Get-L2GitStatePath $PSScriptRoot }
-  if (-not $InstallerDir) { $InstallerDir = Join-Path $Root 'backup\git' }
-  try { $InstallerDir = [IO.Path]::GetFullPath($InstallerDir).TrimEnd('\') } catch { throw "-InstallerDir '$InstallerDir' is not a folder path - $($_.Exception.GetBaseException().Message) Nothing was changed." }
-  $InstallerFile = Join-Path $InstallerDir $InstallerName
-  $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  $NowUtc = { (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) }
+  if (-not $StateFile) { $StateFile = Join-Path $PSScriptRoot 'logs\28_git_state.json' }
+  if (-not $ArchiveDir) { $ArchiveDir = Join-Path $Root 'backup\git' }
+  try { $ArchiveDir = [IO.Path]::GetFullPath($ArchiveDir).TrimEnd('\') } catch { throw "-ArchiveDir '$ArchiveDir' is not a folder path - $($_.Exception.GetBaseException().Message) Nothing was changed." }
+  $ArchiveFile = Join-Path $ArchiveDir $ArchiveName
+  $Staging = Join-Path $ArchiveDir ([IO.Path]::GetFileNameWithoutExtension($ArchiveName) + '.unpack')
   Log "Target folder: $TargetDir"
   if ($Undo) {
     $done = Invoke-L2GitUndo

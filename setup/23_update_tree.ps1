@@ -26,7 +26,7 @@
 function Invoke-L2Git {
   param($Dir, [string[]]$GitArgs, [int]$TimeoutMs = 0, [hashtable]$ExtraEnv = $null)
   $exe = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $exe) { throw "Git is not installed - install it by step 28 (the button Install Git of the wizard, or setup\28_git.bat) and run again." }
+  if (-not $exe) { throw "Git is not installed - step 28 downloads MinGit into tools\git of the project (the button Download Git of the wizard, or setup\28_git.bat); run again then." }
   $parts = @('-c', 'core.quotepath=off', '-c', 'credential.helper=', '-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=60')
   if ($Dir) { $parts += @('-C', "$Dir") }
   $parts += $GitArgs
@@ -428,7 +428,8 @@ function Assert-L2PathName {
 
 # Part 2 - the leftovers, counted after the files of the target are in place (the .gitignore in the folder is the target's then).
 # ZIP installs: every untracked file that is not ignored (backup\, setup\logs and setup\tmp - 04.12, the temporary files of steps
-# 02 / 02a / 05 - left out) and every untracked file under src;
+# 02 / 02a / 05 - left out; tools\git - 14.12, the MinGit step 28 downloads, the git this step runs: the .gitignore of an older
+# target does not name it) and every untracked file under src;
 # git installs: every untracked file under src. Nested - folders with a repository of their own (git lists them with '/' at the end).
 function Get-L2Extras {
   param($RootDir, $IndexFile, $Policy)
@@ -436,7 +437,7 @@ function Get-L2Extras {
   $found = @{ Files = @(); Nested = @() }
   $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
   $queries = @()
-  if ($Policy -eq 'zip') { $queries += , @('ls-files', '--others', '--exclude-standard', '-z', '--', '.', ':(exclude)backup', ':(exclude)setup/logs', ':(exclude)setup/tmp') }
+  if ($Policy -eq 'zip') { $queries += , (@('ls-files', '--others', '--exclude-standard', '-z', '--', '.', ':(exclude)backup', ':(exclude)setup/logs', ':(exclude)setup/tmp') + @(':(exclude)tools/git')) }
   $queries += , @('ls-files', '--others', '-z', '--', 'src')
   foreach ($query in $queries) {
     $res = Invoke-L2Git $RootDir $query -ExtraEnv $indexEnv

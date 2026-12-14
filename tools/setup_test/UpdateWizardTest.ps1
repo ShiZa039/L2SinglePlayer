@@ -35,6 +35,10 @@
 #    8 and the stale view, kind open never waits (Test-L2ClickBlocked), Start-L2OpenAction with a stand-in Start-Process (only a local
 #    address or a .pdf / .html file that is there), the worst set of step 9, the file in the print and the lists. Spoiled copies of
 #    each must fail.
+#  - 14.12 (owner's quiz): steps 1 and 8 and the Git in use (none / the MinGit of tools\git / another) - the button Download Git runs
+#    step 28 without a question, step 8 is not blocked without Git, the line git_project; the paragraph of an old branch q_upd_nogit
+#    (Add-L2GitLost / Get-L2TipKnowsGit / Add-L2GitNote with stand-ins of Test-L2GitInNewWindow / Test-L2GitTipKnowsProject: source x
+#    new window x the tip knows x every kind of the question, the memos), with the real texts and in the worst window. Spoils of each.
 # The hints of the log view on the real logs of step 23: tools\setup_test\UpdateTest.ps1.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateWizardTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -153,7 +157,7 @@ foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2Updat
   'Get-L2StateWord', 'Get-L2StepHeading', 'Get-L2UpdStateText', 'Get-L2TitleTail', 'Get-L2CopyVersion', 'Get-L2CopyWhen', 'Get-L2CopyText', 'Get-L2SwitchAction',
   'New-L2RestoreAction', 'Get-L2CopyArg', 'Get-L2SwitchArgs', 'Get-L2RestoreArgs', 'New-L2Dialog', 'Add-L2DialogPart', 'New-L2WrapLabel', 'New-L2Choice', 'Get-L2PartHeight',
   'Set-L2DialogLayout', 'New-L2SwitchDialog', 'Read-L2SwitchDialog', 'New-L2RestoreDialog', 'Read-L2RestoreDialog', 'Add-L2TipFacts', 'Get-L2BranchAge', 'Test-L2CopyName',
-  'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs',
+  'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs', 'Add-L2GitLost', 'Get-L2TipKnowsGit', 'Add-L2GitNote',
   'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus', 'Get-L2VoiceState', 'Get-L2VoiceStep', 'Start-L2OpenAction', 'Get-L2VoiceWorstActs') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
 }
@@ -1224,11 +1228,16 @@ try {
   Set-Item function:Get-L2PyView (Get-Body $Wizard 'Get-L2PyView')
   Check "spoil caught: a memo without the stamp - a run of step 12 or 27 is not seen ($($spoiledRuns.Runs))" ($spoiledRuns.Runs -cne $wantRuns)
   $wizardNow = [IO.File]::ReadAllText($Wizard)
-  # 12.12 (ADR-0064): and the answers of the probed git.exe files (28_git_find.ps1, $script:L2GitMemo).
-  $checkButton = { param($wizardText) $wizardText -match '(?m)^\$btnRefresh\.Add_Click\(\{[^\r\n]*\$script:PyMemo = \$null; \$script:L2PyMemo = \$null; \$script:L2GitMemo = \$null; Update-L2View \}\)' }
-  Check 'the Check button drops the memo of Python, the answers of the probed Python and git.exe files before the view' (& $checkButton $wizardNow)
+  # 12.12 (ADR-0064): and the answers of the probed git.exe files (28_git_find.ps1, $script:L2GitMemo); 14.12: and whether a new window
+  # finds a Git of its own ($script:NewWindowGitMemo of Add-L2GitLost).
+  $checkButton = { param($wizardText) $wizardText -match '(?m)^\$btnRefresh\.Add_Click\(\{[^\r\n]*\$script:PyMemo = \$null; \$script:L2PyMemo = \$null; \$script:L2GitMemo = \$null; \$script:NewWindowGitMemo = \$null; Update-L2View \}\)' }
+  Check 'the Check button drops the memo of Python, the answers of the probed Python and git.exe files and the Git of a new window before the view' (& $checkButton $wizardNow)
   Check 'spoil caught: the Check button without the memo of git.exe' (-not (& $checkButton $wizardNow.Replace(' $script:L2GitMemo = $null;', '')))
-  Check 'Get-L2State asks Use-L2GitInPath of 28_git_find.ps1 for Git (a Git outside PATH puts its cmd folder in front of PATH of the window)' ((Get-FunctionAst $Steps 'Get-L2State').Body.Extent.Text -match '(?m)^  \$st\.Git = \[bool\]\(Use-L2GitInPath\)\r?$')
+  Check 'spoil caught: the Check button without the memo of the Git of a new window' (-not (& $checkButton $wizardNow.Replace(' $script:NewWindowGitMemo = $null;', '')))
+  $stateText = (Get-FunctionAst $Steps 'Get-L2State').Body.Extent.Text
+  Check 'Get-L2State asks Use-L2GitInPath of 28_git_find.ps1 for Git and keeps what it found (GitUse; a Git outside PATH puts its cmd folder in front of PATH of the window)' ($stateText -match '(?m)^  \$st\.GitUse = Use-L2GitInPath\r?\n  \$st\.Git = \[bool\]\$st\.GitUse\r?$')
+  Check 'Get-L2State asks Add-L2GitLost with the source of that Git right after Get-L2UpdateState (14.12)' ($stateText -match '\$st\.Upd = Get-L2UpdateState \$Root \$script:RemoteHeads\r?\n(    #[^\r\n]*\r?\n)?    Add-L2GitLost \$Root \$st\.Upd "\$\(\$st\.GitUse\.Source\)"\r?\n')
+  Check 'the window starts with an empty memo of the tips (TipGitMemo) and no answer about the Git of a new window' (($wizardNow -match '(?m)^\$script:TipGitMemo = @\{\}\r?$') -and ($wizardNow -match '(?m)^\$script:NewWindowGitMemo = \$null\r?$'))
   Check 'Get-L2State asks Get-L2PyView and Get-L2L2dbCount of kb\l2db_quests.json' ((Get-FunctionAst $Steps 'Get-L2State').Body.Extent.Text -match "\`$st\.Py = Get-L2PyView\r?\n  \`$st\.L2db = Get-L2L2dbCount \(Join-Path \`$Root 'kb\\l2db_quests\.json'\)")
   Remove-Item -LiteralPath function:Get-L2PythonState
 
@@ -1373,11 +1382,20 @@ public static class L2WizardFakePython {
   Check 'step 8, another owner of the folder: no state text' (-not $step8.StateText)
   $noGit = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
   $step8 = Get-TestStep $noGit 'update'
-  Check 'step 8, no git: no state text, the status word' ((-not $step8.StateText) -and ((Get-L2StateWord $step8) -eq 'st_blocked'))
+  Check 'step 8, no git: no state text, the status word (14.12: info - step 23 downloads MinGit itself, nothing blocks it)' ((-not $step8.StateText) -and ((Get-L2StateWord $step8) -eq 'st_info'))
 
-  "== steps 1 and 8 without Git (12.12, owner's quiz, ADR-0064: step 28 installs Git - the button a_git; made-up states)"
-  $gitAct = 'a_git:confirm:q_git:28_git.bat:'
+  "== steps 1 and 8 and the Git in use (14.12, owner's quiz: step 28 downloads MinGit into tools\git silently - the button a_git runs it without a question; made-up states)"
+  $gitAct = 'a_git:run::28_git.bat:'
   function Get-ActText { param($step) return (@($step.Actions | ForEach-Object { "$($_.Label):$($_.Kind):$($_.Question):$(Split-Path -Leaf "$($_.File)"):$($_.Args)" }) -join ', ') }
+  # A made-up state with the Git in use: none (no Git), project (the MinGit of tools\git), path (any other place).
+  function Get-GitTestState {
+    param([string]$source, [hashtable]$extra = @{})
+    $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
+    $made.Git = ($source -ne 'none')
+    $made.GitUse = $(if ($source -eq 'none') { $null } else { [pscustomobject]@{ Exe = 'x\git.exe'; Version = '2.56.1.windows.2'; Line = 'git version 2.56.1.windows.2'; Source = $source; PathDir = '' } })
+    foreach ($key in $extra.Keys) { $made[$key] = $extra[$key] }
+    return $made
+  }
   function Test-GitSteps {
     param([string]$stepsText)
     $bad = @()
@@ -1389,44 +1407,55 @@ public static class L2WizardFakePython {
       Set-Item function:Get-L2StepsSpoiled $spoiledFn
       $stepsFn = 'Get-L2StepsSpoiled'
     }
-    foreach ($gitOn in $false, $true) {
+    foreach ($gitSource in 'none', 'project', 'path') {
+      $gitOn = ($gitSource -ne 'none')
+      $wantProject = ($gitSource -eq 'project')
       foreach ($pathBad in $false, $true) {
-        $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
-        $made.Git = $gitOn
-        $made.PathBad = $pathBad
-        $build = Get-TestStep $made 'build' $stepsFn
+        $build = Get-TestStep (Get-GitTestState $gitSource @{ PathBad = $pathBad }) 'build' $stepsFn
         $wantStatus = $(if ($pathBad) { 'blocked' } else { 'ready' })
         $wantActs = @()
         if (-not $pathBad) { $wantActs += 'a_build:run::01_setup.bat:' }
         if (-not $gitOn) { $wantActs += $gitAct }
         $hasLine = @($build.Lines) -contains 'build_git'
-        if (($build.Status -ne $wantStatus) -or ($hasLine -eq $gitOn) -or ((Get-ActText $build) -cne ($wantActs -join ', '))) { $bad += "build git=$gitOn pathBad=$pathBad -> $($build.Status) [$(Get-ActText $build)] lines $(@($build.Lines) -join ' / ')" }
+        $hasProject = @($build.Lines) -contains 'git_project'
+        if (($build.Status -ne $wantStatus) -or ($hasLine -eq $gitOn) -or ($hasProject -ne $wantProject) -or ((Get-ActText $build) -cne ($wantActs -join ', '))) { $bad += "build git=$gitSource pathBad=$pathBad -> $($build.Status) [$(Get-ActText $build)] lines $(@($build.Lines) -join ' / ')" }
       }
-      $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
-      $made.Git = $gitOn
-      $made.Jdk = $true
-      $made.Ant = $true
-      $build = Get-TestStep $made 'build' $stepsFn
-      if (($build.Status -ne 'done') -or (@($build.Actions).Count -ne 0)) { $bad += "build done git=$gitOn -> $($build.Status) [$(Get-ActText $build)]" }
+      $build = Get-TestStep (Get-GitTestState $gitSource @{ Jdk = $true; Ant = $true }) 'build' $stepsFn
+      if (($build.Status -ne 'done') -or (@($build.Actions).Count -ne 0) -or ((@($build.Lines) -contains 'git_project') -ne $wantProject)) { $bad += "build done git=$gitSource -> $($build.Status) [$(Get-ActText $build)] lines $(@($build.Lines) -join ' / ')" }
+      $build = Get-TestStep (Get-GitTestState $gitSource @{ CoreUnfit = $true }) 'build' $stepsFn
+      if (($build.Status -ne 'fix') -or ((Get-ActText $build) -cne 'a_build:run::01_setup.bat:') -or ((@($build.Lines) -contains 'git_project') -ne $wantProject)) { $bad += "build fix git=$gitSource -> $($build.Status) [$(Get-ActText $build)] lines $(@($build.Lines) -join ' / ')" }
+      $made = Get-GitTestState $gitSource
+      if ($gitOn) { $made.Upd = New-TestUpd @{ Latest = $true } }
+      $update = Get-TestStep $made 'update' $stepsFn
+      if ($gitOn) {
+        if ((@($update.Actions | Where-Object { $_.Label -eq 'a_git' }).Count -ne 0) -or (@($update.Lines) -contains 'build_git') -or (@($update.Lines) -contains 'git_project') -or ($update.Status -ne 'done')) { $bad += "update with git=$gitSource -> $($update.Status) [$(Get-ActText $update)]" }
+      }
+      elseif (($update.Status -ne 'info') -or ($update.StateText) -or (-not (@($update.Lines) -contains 'build_git')) -or ((Get-ActText $update) -cne $gitAct)) { $bad += "update no git -> $($update.Status) [$(Get-ActText $update)] lines $(@($update.Lines) -join ' / ')" }
     }
-    $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }
-    $update = Get-TestStep $made 'update' $stepsFn
-    if (($update.Status -ne 'blocked') -or (-not (@($update.Lines) -contains 'build_git')) -or (@($update.Actions | Where-Object { "$($_.Label):$($_.Kind):$($_.Question):$(Split-Path -Leaf "$($_.File)"):$($_.Args)" -ceq $gitAct }).Count -ne 1)) { $bad += "update no git -> $($update.Status) [$(Get-ActText $update)]" }
-    $update = Get-UpdTestStep (New-TestUpd @{ Latest = $true })
-    if ($stepsText) { $made = Get-TestState @{ State = 'same'; Changed = @(); Why = '' }; $made.Git = $true; $made.Upd = New-TestUpd @{ Latest = $true }; $update = Get-TestStep $made 'update' $stepsFn }
-    if (@($update.Actions | Where-Object { $_.Label -eq 'a_git' }).Count -ne 0) { $bad += "update with git -> a_git [$(Get-ActText $update)]" }
     if ($stepsText) { Remove-Item -LiteralPath function:Get-L2StepsSpoiled }
     return @($bad)
   }
   $gitBad = Test-GitSteps ''
-  Check "step 1: no Git - ready (blocked only by the path), line build_git, a_build then a_git (confirm q_git, 28_git.bat); with Git - no a_git; done - no button; step 8: no Git - blocked, build_git, a_git; with Git - no a_git (2 x 2 + 2 + 2 states)$(if ($gitBad) { ': ' + ($gitBad -join '; ') })" ($gitBad.Count -eq 0)
+  Check "step 1 x Git none / project / path: no Git - ready (blocked only by the path), build_git, a_build then a_git (run, no question, 28_git.bat); MinGit of the project - the line git_project in ready / blocked / done / fix; another Git - neither; done - no button; step 8: no Git - info (not blocked), build_git, only a_git (run); with Git - done, no a_git, no line of Git (3 x (2 + 2) + 3 states)$(if ($gitBad) { ': ' + ($gitBad -join '; ') })" ($gitBad.Count -eq 0)
   $stepsSource = ([IO.File]::ReadAllText($Steps)) -replace '\r?\n', "`r`n"
-  $blockedGit = $stepsSource.Replace("    if (-not `$st.Git) { `$lines += (T 'build_git') }", "    if (-not `$st.Git) { `$status = 'blocked'; `$lines += (T 'build_git') }")
-  Check 'spoil caught: step 1 blocked again without Git' (($blockedGit -ne $stepsSource) -and (@(Test-GitSteps $blockedGit).Count -gt 0))
-  $noButton = $stepsSource.Replace("; if (-not `$st.Git) { `$acts += (New-L2Action (T 'a_git') (Join-Path `$Setup '28_git.bat') '' 'confirm' (T 'q_git')) }", '')
-  Check 'spoil caught: step 1 without the button a_git' (($noButton -ne $stepsSource) -and (@(Test-GitSteps $noButton).Count -gt 0))
-  $runButton = $stepsSource.Replace("`$acts += (New-L2Action (T 'a_git') (Join-Path `$Setup '28_git.bat') '' 'confirm' (T 'q_git')) }`r`n  else {", "`$acts += (New-L2Action (T 'a_git') (Join-Path `$Setup '28_git.bat') '' 'run') }`r`n  else {")
-  Check 'spoil caught: step 8 runs step 28 without the question' (($runButton -ne $stepsSource) -and (@(Test-GitSteps $runButton).Count -gt 0))
+  $buildGitButton = "; if (-not `$st.Git) { `$acts += (New-L2Action (T 'a_git') (Join-Path `$Setup '28_git.bat') '' 'run') }"
+  $updateGitLine = "  if (-not `$st.Git) { `$status = 'info'; `$lines += (T 'build_git'); `$acts += (New-L2Action (T 'a_git') (Join-Path `$Setup '28_git.bat') '' 'run') }"
+  $projectLine = "  if (`$st.Git -and (`$st.GitUse.Source -eq 'project')) { `$lines += (T 'git_project') }"
+  Check 'spoil: the lines of steps 1 and 8 about Git are there' ($stepsSource.Contains($buildGitButton) -and $stepsSource.Contains($updateGitLine) -and $stepsSource.Contains($projectLine))
+  $gitSpoils = [ordered]@{
+    'step 1 blocked again without Git' = @("    if (-not `$st.Git) { `$lines += (T 'build_git') }", "    if (-not `$st.Git) { `$status = 'blocked'; `$lines += (T 'build_git') }")
+    'step 1 without the button a_git' = @($buildGitButton, '')
+    'step 1 asks the question q_git again' = @($buildGitButton, $buildGitButton.Replace("'' 'run')", "'' 'confirm' (T 'q_git'))"))
+    'step 8 blocked again without Git' = @($updateGitLine, $updateGitLine.Replace("`$status = 'info'", "`$status = 'blocked'"))
+    'step 8 asks the question q_git again' = @($updateGitLine, $updateGitLine.Replace("'' 'run')", "'' 'confirm' (T 'q_git'))"))
+    'no line git_project' = @($projectLine, '')
+    'git_project for any Git' = @($projectLine, $projectLine.Replace("(`$st.GitUse.Source -eq 'project')", '$true'))
+  }
+  foreach ($spoilName in $gitSpoils.Keys) {
+    $spoil = $gitSpoils[$spoilName]
+    $spoiledSteps = $stepsSource.Replace($spoil[0], $spoil[1])
+    Check "spoil caught: $spoilName" (($spoiledSteps -ne $stepsSource) -and (@(Test-GitSteps $spoiledSteps).Count -gt 0))
+  }
   $step8 = Get-UpdTestStep (New-TestUpd @{ Latest = $true })
   $labels = @($step8.Actions | ForEach-Object { $_.Label })
   Check "step 8, on dev: the dev button is a_upd_update (run), main and stage a_upd_switch ($($labels -join '; '))" (($labels -contains 'a_upd_update|br_dev (dev)') -and ($labels -contains 'a_upd_switch|br_main (main)') -and ($labels -contains 'a_upd_switch|br_stage (stage)') -and (@($step8.Actions | Where-Object { $_.Label -eq 'a_upd_update|br_dev (dev)' })[0].Kind -eq 'run'))
@@ -1692,6 +1721,101 @@ public static class L2WizardFakePython {
     Set-Item function:Test-L2LessStable (Get-Body $WorldUi 'Test-L2LessStable')
     Check "spoil caught ($spoilName): the case $($spoil[2]) gets the warning $(if ($case[2]) { 'nowhere' } else { 'anyway' }) ($spoiledNotes of 5 questions)" ($spoiledNotes -eq $(if ($case[2]) { 0 } else { 5 }))
   }
+
+  # 14.12 (owner's quiz): old branches find Git only in PATH - a switch to a branch whose downloaded tip does not look at tools\git,
+  # while the Git in use is the MinGit of the project and a new window finds no Git of its own, gets the paragraph q_upd_nogit after the
+  # first line of every kind of the question; the switch stays allowed. Stand-ins: Test-L2GitInNewWindow, Test-L2GitTipKnowsProject
+  # (their calls counted - the new window once, each tip once while it answers $true / $false; $null - asked again).
+  $script:GitProbe = @{ Window = $false; Knows = $null; WindowCalls = 0; TipCalls = 0 }
+  function Test-L2GitInNewWindow { param() $script:GitProbe.WindowCalls++; return $script:GitProbe.Window }
+  function Test-L2GitTipKnowsProject { param([string]$RepoDir, [string]$Rev) $script:GitProbe.TipCalls++; return $script:GitProbe.Knows }
+  # One case: GitLost after two looks (Add-L2GitLost twice, the memo of a fresh window), the calls, every kind of the question dev -> stage.
+  function Get-GitLostCase {
+    param([string]$source, [bool]$window, $knows, [hashtable]$nowFacts = @{}, $lostFn = 'Add-L2GitLost', $switchFn = 'Get-L2SwitchAction')
+    $script:GitProbe = @{ Window = $window; Knows = $knows; WindowCalls = 0; TipCalls = 0 }
+    $script:NewWindowGitMemo = $null
+    $script:TipGitMemo = @{}
+    $caseUpd = New-TestUpd (@{ Latest = $true } + $nowFacts)
+    & $lostFn 'R' $caseUpd $source
+    & $lostFn 'R' $caseUpd $source
+    $toText = 'br_stage (stage)'
+    $kinds = [ordered]@{
+      'confirm, forward' = @(@{ Age = @{ stage = 'forward' } }, $leaveDev, 'confirm', "q_upd_switch|NOW|$toText")
+      'confirm, not known, no copy' = @(@{}, $null, 'confirm', "q_upd_switch|NOW|$toText")
+      'world, older (3)' = @(@{ Age = @{ stage = 'older' }; Behind = @{ stage = 3 } }, $null, 'world', "q_world_older|NOW|$toText|3")
+      'world, older (count not known), a copy' = @(@{ Age = @{ stage = 'older' }; Behind = @{ stage = -1 } }, $leaveDev, 'world', "q_world_older_some|NOW|$toText")
+      'world, not known, a copy' = @(@{}, $leaveDev, 'world', "q_world_maybe|NOW|$toText")
+    }
+    $questions = @()
+    foreach ($kindName in $kinds.Keys) {
+      $kind = $kinds[$kindName]
+      $kindUpd = @{}
+      foreach ($key in $caseUpd.Keys) { $kindUpd[$key] = $caseUpd[$key] }
+      foreach ($key in $kind[0].Keys) { $kindUpd[$key] = $kind[0][$key] }
+      $kindAct = & $switchFn 'stage' $toText 'NOW' 'x.bat' $kindUpd $kind[1]
+      $questions += @{ Name = $kindName; Kind = $kind[2]; Got = $kindAct.Kind; Plain = $kind[3]; Question = "$($kindAct.Question)"; Note = "q_upd_nogit|$toText" }
+    }
+    return @{ Lost = @($caseUpd.GitLost); WindowCalls = $script:GitProbe.WindowCalls; TipCalls = $script:GitProbe.TipCalls; Questions = $questions }
+  }
+  function Get-GitLostBad {
+    param($lostFn = 'Add-L2GitLost', $switchFn = 'Get-L2SwitchAction')
+    $bad = @()
+    foreach ($source in 'project', 'path') {
+      foreach ($window in $true, $false) {
+        foreach ($knows in $true, $false, $null) {
+          $seen = Get-GitLostCase $source $window $knows @{} $lostFn $switchFn
+          $lost = ($source -eq 'project') -and (-not $window) -and ($knows -is [bool]) -and (-not $knows)
+          $wantLost = $(if ($lost) { 'main,stage' } else { '' })
+          # The new window is asked once in two looks (only for the project's MinGit); each of the 2 tips once while it answers.
+          $wantWindow = $(if ($source -eq 'project') { 1 } else { 0 })
+          $wantTips = $(if (($source -ne 'project') -or $window) { 0 } elseif ($knows -is [bool]) { 2 } else { 4 })
+          $caseName = "$source, new window $window, tip knows $(if ($null -eq $knows) { 'null' } else { $knows })"
+          if ((($seen.Lost -join ',') -cne $wantLost) -or ($seen.WindowCalls -ne $wantWindow) -or ($seen.TipCalls -ne $wantTips)) { $bad += "${caseName}: lost '$($seen.Lost -join ',')', window $($seen.WindowCalls), tips $($seen.TipCalls)" }
+          foreach ($asked in $seen.Questions) {
+            $want = if ($lost) { "$($asked.Plain)`n`n$($asked.Note)" } else { $asked.Plain }
+            if (($asked.Got -ne $asked.Kind) -or ($asked.Question -cne $want)) { $bad += "${caseName}, $($asked.Name): $($asked.Got) '$($asked.Question -replace "`n", '\n')'" }
+          }
+        }
+      }
+    }
+    # Never listed: the current branch, a branch without the updater; nothing asked for a ZIP install, a broken .git, no tips.
+    $seen = Get-GitLostCase 'project' $false $false @{ NoUpdater = @('main') } $lostFn $switchFn
+    if (($seen.Lost -join ',') -cne 'stage') { $bad += "the current branch dev / main without the updater listed: '$($seen.Lost -join ',')'" }
+    foreach ($noTips in @(@{ Zip = $true; Branch = ''; Sha = '' }, @{ Broken = 'fatal: x'; Branch = ''; Sha = '' }, @{ Heads = $null })) {
+      $seen = Get-GitLostCase 'project' $false $false $noTips $lostFn $switchFn
+      if ($seen.Lost.Count -or $seen.WindowCalls -or $seen.TipCalls) { $bad += "no tips ($(@($noTips.Keys) -join ',')): lost '$($seen.Lost -join ',')', window $($seen.WindowCalls), tips $($seen.TipCalls)" }
+    }
+    return @($bad)
+  }
+  $lostBad = Get-GitLostBad
+  Check "the paragraph of an old branch: Git of the project / of PATH x a Git in a new window yes / no x the tip knows tools\git yes / no / not known x 5 kinds of the question (dev -> stage) - only project + no new window + no: the paragraph after the first line, the kind kept; the new window asked once, each tip once (not known - again); never the current branch, a branch without the updater, a ZIP / broken .git / no tips (12 x 5 + 4 cases)$(if ($lostBad) { ': ' + ($lostBad -join '; ') })" ($lostBad.Count -eq 0)
+  $lostBody = (Get-FunctionAst $WorldUi 'Add-L2GitLost').Body.Extent.Text
+  $knowsBody = (Get-FunctionAst $WorldUi 'Get-L2TipKnowsGit').Body.Extent.Text
+  $switchBody = (Get-FunctionAst $WorldUi 'Get-L2SwitchAction').Body.Extent.Text
+  $lostSpoils = [ordered]@{
+    'any Git, not only the MinGit of the project' = @('lost', "(`$GitSource -ne 'project') -or ", '')
+    'a Git in a new window ignored' = @('lost', 'if ($script:NewWindowGitMemo) { return }', '')
+    'a tip not known taken for one that does not know tools\git' = @('lost', 'if (($knows -is [bool]) -and (-not $knows))', 'if (-not $knows)')
+    'the new window asked at every look' = @('lost', 'if ($null -eq $script:NewWindowGitMemo) { $script:NewWindowGitMemo', '$script:NewWindowGitMemo = $null; if ($null -eq $script:NewWindowGitMemo) { $script:NewWindowGitMemo')
+    'the current branch listed too' = @('lost', " -or (`$Upd.Branch -ceq `$branchName)", '')
+    'the answer of a tip not kept' = @('knows', '$script:TipGitMemo["$Tip"] = $knows', '$null = $knows')
+    'the window kinds without the paragraph' = @('switch', 'Add-L2UnstableNote (Add-L2GitNote $act.Question $BranchName $ToLabel $Upd)', 'Add-L2UnstableNote $act.Question')
+    'the confirm kinds without the paragraph' = @('switch', "(Add-L2GitNote (T 'q_upd_switch' `$NowLabel `$ToLabel) `$BranchName `$ToLabel `$Upd)", "(T 'q_upd_switch' `$NowLabel `$ToLabel)")
+  }
+  foreach ($spoilName in $lostSpoils.Keys) {
+    $spoil = $lostSpoils[$spoilName]
+    $spoilBody = switch ($spoil[0]) { 'lost' { $lostBody } 'knows' { $knowsBody } default { $switchBody } }
+    $there = $spoilBody.Contains($spoil[1])
+    if ($spoil[0] -eq 'lost') { Set-Item function:Add-L2GitLostSpoiled (New-SpoiledBlock $lostBody $spoil[1] $spoil[2]) } else { Set-Item function:Add-L2GitLostSpoiled (Get-Body $WorldUi 'Add-L2GitLost') }
+    if ($spoil[0] -eq 'knows') { Set-Item function:Get-L2TipKnowsGit (New-SpoiledBlock $knowsBody $spoil[1] $spoil[2]) }
+    if ($spoil[0] -eq 'switch') { Set-Item function:Get-L2SwitchActionSpoiled (New-SpoiledBlock $switchBody $spoil[1] $spoil[2]) } else { Set-Item function:Get-L2SwitchActionSpoiled (Get-Body $WorldUi 'Get-L2SwitchAction') }
+    $spoiledBad = @(Get-GitLostBad 'Add-L2GitLostSpoiled' 'Get-L2SwitchActionSpoiled')
+    Set-Item function:Get-L2TipKnowsGit (Get-Body $WorldUi 'Get-L2TipKnowsGit')
+    Check "spoil caught ($spoilName): $($spoiledBad.Count) case(s) wrong" ($there -and ($spoiledBad.Count -gt 0))
+  }
+  Remove-Item -LiteralPath function:Add-L2GitLostSpoiled, function:Get-L2SwitchActionSpoiled, function:Test-L2GitInNewWindow, function:Test-L2GitTipKnowsProject
+  $script:NewWindowGitMemo = $null
+  $script:TipGitMemo = $null
 
   # The button of the return: there with a whole copy, not while step 23 runs, not when the step is blocked or to fix.
   $restoreActs = @((Get-WorldTestStep $unknownUpd @{} $realCopies).Actions | Where-Object { $_.Kind -eq 'restore' })
@@ -2206,21 +2330,24 @@ public static class L2WizardFakePython {
   $helpArgs = @(@('ru', 'en') | Where-Object { ("$($texts.$_.bots_l2db)" -match '\{0\}') -and ("$($texts.$_.bots_l2db)" -match '343') -and ("$($texts.$_.bots_py_yes)" -match '\{0\}') -and ("$($texts.$_.bots_py_old)" -match '\{0\}') -and ("$($texts.$_.bots_py_old)" -match '3\.10') -and (-not ("$($texts.$_.bots_py_no)$($texts.$_.q_l2db_python)$($texts.$_.a_l2db)" -match '[{}]')) })
   $helpQuestion = @(@('ru', 'en') | Where-Object { $q = "$($texts.$_.q_l2db_python)"; $q.Contains('3.15.3') -and $q.Contains('python.org') -and $q.Contains('PATH') -and $q.Contains('setup\27_python_undo.bat') })
   Check "the l2db.ru help: the keys asked for, {0} where a number goes, the question in ru and en names 3.15.3 / python.org / PATH / the undo$(if ($helpMissing) { ': not asked ' + ($helpMissing -join ', ') })" (($helpMissing.Count -eq 0) -and ($helpArgs.Count -eq 2) -and ($helpQuestion.Count -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '27_python_undo.bat')))
-  # 12.12 (owner's quiz, ADR-0064): the keys of step 28 are asked for; the question names Git for Windows 2.56.1, about 75 MB, GitHub, no
-  # administrator rights and the undo setup\28_git_undo.bat (the file is there); build_git and h_nogit name step 28 and its log; a_git fits
-  # bigbutton3 of the strip (15 letters at most) - in both languages.
-  $gitKeys = @('a_git', 'q_git', 'build_git', 'h_nogit')
+  # 14.12 (owner's quiz): step 28 downloads MinGit into tools\git silently - no question any more (q_git is gone from ru and en and is
+  # asked for nowhere); build_git names step 28, MinGit and tools\git; h_nogit names setup\28_git.bat and its log; git_project names
+  # tools\git; q_upd_nogit takes the branch ({0}) and names tools\git and git-scm.com; a_git fits bigbutton3 of the strip (15 letters at
+  # most) - in both languages.
+  $gitKeys = @('a_git', 'build_git', 'h_nogit', 'git_project', 'q_upd_nogit')
   $gitMissing = @($gitKeys | Where-Object { -not $asked.Contains($_) })
   function Test-GitTexts {
     param($set)
     return @(@('ru', 'en') | Where-Object {
-      $q = "$($set.$_.q_git)"; $hint = "$($set.$_.h_nogit)"; $line = "$($set.$_.build_git)"; $label = "$($set.$_.a_git)"
-      $q.Contains('2.56.1') -and $q.Contains('75') -and $q.Contains('GitHub') -and $q.Contains('setup\28_git_undo.bat') -and $hint.Contains('setup\28_git.bat') -and $hint.Contains('setup\logs\28_git.log') -and $line.Contains('28') -and $label -and ($label.Length -le 15) -and (-not ("$q$hint$line$label" -match '[{}]|git-scm'))
+      $hint = "$($set.$_.h_nogit)"; $line = "$($set.$_.build_git)"; $label = "$($set.$_.a_git)"; $project = "$($set.$_.git_project)"; $back = "$($set.$_.q_upd_nogit)"
+      $hint.Contains('setup\28_git.bat') -and $hint.Contains('setup\logs\28_git.log') -and $line.Contains('28') -and $line.Contains('MinGit') -and $line.Contains('tools\git') -and $project.Contains('tools\git') -and $back.Contains('{0}') -and $back.Contains('tools\git') -and $back.Contains('git-scm.com') -and $label -and ($label.Length -le 15) -and ($null -eq $set.$_.q_git) -and (-not ("$hint$line$label$project" -match '[{}]|git-scm|2\.56|75'))
     }).Count
   }
-  Check "step 28 in the texts: the keys asked for, q_git names 2.56.1 / 75 MB / GitHub / the undo, h_nogit names setup\28_git.bat and its log, a_git <= 15 letters - ru and en$(if ($gitMissing) { ': not asked ' + ($gitMissing -join ', ') })" (($gitMissing.Count -eq 0) -and ((Test-GitTexts $texts) -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '28_git_undo.bat')) -and (Test-Path -LiteralPath (Join-Path $Setup '28_git.bat')))
+  Check "step 28 in the texts: the keys asked for, no q_git, build_git names step 28 / MinGit / tools\git, h_nogit names setup\28_git.bat and its log, git_project and q_upd_nogit ({0}) name tools\git, a_git <= 15 letters - ru and en$(if ($gitMissing) { ': not asked ' + ($gitMissing -join ', ') })" (($gitMissing.Count -eq 0) -and ((Test-GitTexts $texts) -eq 2) -and (-not $asked.Contains('q_git')) -and (Test-Path -LiteralPath (Join-Path $Setup '28_git.bat')))
   $rawTexts = [IO.File]::ReadAllText($TextFile, [Text.Encoding]::UTF8)
-  Check 'spoil caught: q_git of en without the undo' (((Test-GitTexts (ConvertFrom-Json $rawTexts.Replace('setup\\28_git_undo.bat', 'the undo'))) -lt 2) -and $rawTexts.Contains('setup\\28_git_undo.bat'))
+  $enProject = '"git_project": "Git: in the project folder (tools\\git).",'
+  Check 'spoil caught: the question q_git back in en' (((Test-GitTexts (ConvertFrom-Json $rawTexts.Replace($enProject, $enProject + ' "q_git": "Go on?",'))) -lt 2) -and $rawTexts.Contains($enProject))
+  Check 'spoil caught: build_git of en without tools\git' ((Test-GitTexts (ConvertFrom-Json $rawTexts.Replace('MinGit (about 50 MB) into the project folder tools\\git', 'MinGit (about 50 MB)'))) -lt 2)
   # 12.12 (owner's quiz, ADR-0065): the keys of step 29 are asked for; a_mariadb is "Install MariaDB" / "Ustanovit MariaDB"; q_mariadb
   # names 12.3.4, about 91 MB, mariadb.org, SHA-256, the port 3306, the undo setup\29_mariadb_undo.bat (the file is there) and that the
   # data folder stays; db_none, db_only_old and db_old name the button instead of the site - in both languages.
@@ -2366,7 +2493,7 @@ public static class L2WizardFakePython {
       @{ Got = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'bots' })[0].Acts | ForEach-Object { $_.Label }); Want = @((T 'a_bots'), (T 'a_l2db')) }
     }
     Check "the worst set of step 4 ($code): '$($botsLabels.Got -join "' | '")'" ((($botsLabels.Got -join '|') -ceq ($botsLabels.Want -join '|')) -and ($botsLabels.Got.Count -eq 2) -and (-not ($botsLabels.Got -match '^a_')))
-    # 12.12 (ADR-0064): the worst set of step 1 - the build and Install Git (no Git, the path fine).
+    # 12.12 (ADR-0064): the worst set of step 1 - the build and Download Git (no Git, the path fine); 14.12: both run, no question.
     $buildLabels = & {
       New-Item -Path function:local:T -Value $realT | Out-Null
       $AllText = $texts
@@ -2374,7 +2501,7 @@ public static class L2WizardFakePython {
       $buildSet = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'build' })[0].Acts)
       @{ Got = @($buildSet | ForEach-Object { $_.Label }); Want = @((T 'a_build'), (T 'a_git')); Kinds = @($buildSet | ForEach-Object { $_.Kind }) -join ',' }
     }
-    Check "the worst set of step 1 ($code): '$($buildLabels.Got -join "' | '")' (run, confirm)" ((($buildLabels.Got -join '|') -ceq ($buildLabels.Want -join '|')) -and ($buildLabels.Got.Count -eq 2) -and ($buildLabels.Kinds -eq 'run,confirm') -and (-not ($buildLabels.Got -match '^a_')))
+    Check "the worst set of step 1 ($code): '$($buildLabels.Got -join "' | '")' (run, run)" ((($buildLabels.Got -join '|') -ceq ($buildLabels.Want -join '|')) -and ($buildLabels.Got.Count -eq 2) -and ($buildLabels.Kinds -eq 'run,run') -and (-not ($buildLabels.Got -match '^a_')))
     # 12.12 (ADR-0065): the worst set of step 2 - Install MariaDB and the list of servers (no usable server).
     $dbLabels = & {
       New-Item -Path function:local:T -Value $realT | Out-Null
@@ -2451,6 +2578,52 @@ public static class L2WizardFakePython {
     }
   }
   Set-Item function:Add-L2UnstableNote (Get-Body $WorldUi 'Add-L2UnstableNote')
+  # 14.12 (owner's quiz): the paragraph of an old branch (q_upd_nogit) with the real texts - its own paragraph after the first line in every
+  # kind of the question; with the warning of a less stable branch (main -> dev) both are there: the first line, the warning, then it.
+  # The worst switch window of the smoke test has it as its 5th line.
+  $gitNoteBody = (Get-FunctionAst $WorldUi 'Add-L2GitNote').Body.Extent.Text
+  Check 'spoil: the line of Add-L2GitNote that puts the paragraph after the first line is there' $gitNoteBody.Contains($insertLine)
+  foreach ($spoiledNote in $false, $true) {
+    if ($spoiledNote) { Set-Item function:Add-L2GitNote (New-SpoiledBlock $gitNoteBody $insertLine 'return "$Question`n`n$note"') }
+    foreach ($code in 'ru', 'en') {
+      $placed = & {
+        New-Item -Path function:local:T -Value $realT | Out-Null
+        $AllText = $texts
+        $script:Lang = $code
+        $devText = "$(T 'br_dev') (dev)"
+        $stageText = "$(T 'br_stage') (stage)"
+        $mainText = "$(T 'br_main') (main)"
+        $misplaced = @()
+        $cases = @(
+          @('dev', $devText, $mainText, @{ Branch = 'main'; GitLost = @('dev') }, $null, (T 'q_upd_switch' $mainText $devText), $true),
+          @('dev', $devText, $mainText, @{ Branch = 'main'; GitLost = @('dev'); Age = @{ dev = 'older' }; Behind = @{ dev = 3 } }, $null, (T 'q_world_older' $mainText $devText 3), $true),
+          @('dev', $devText, $mainText, @{ Branch = 'main'; GitLost = @('dev'); Age = @{ dev = 'older' }; Behind = @{ dev = -1 } }, $leaveDev, (T 'q_world_older_some' $mainText $devText), $true),
+          @('dev', $devText, $mainText, @{ Branch = 'main'; GitLost = @('dev') }, $leaveDev, (T 'q_world_maybe' $mainText $devText), $true),
+          @('stage', $stageText, $devText, @{ GitLost = @('stage'); Age = @{ stage = 'older' }; Behind = @{ stage = 3 } }, $null, (T 'q_world_older' $devText $stageText 3), $false),
+          @('stage', $stageText, $devText, @{ GitLost = @('stage') }, $null, (T 'q_upd_switch' $devText $stageText), $false))
+        foreach ($case in $cases) {
+          $act = Get-L2SwitchAction $case[0] $case[1] $case[2] 'x.bat' (New-TestUpd $case[3]) $case[4]
+          $firstLine = "$($case[5])".Split("`n")[0]
+          $notes = "`n`n$(T 'q_upd_nogit' $case[1])"
+          if ($case[6]) { $notes = "`n`n$(T 'q_upd_unstable' $case[1])$notes" }
+          if ("$($act.Question)" -cne "$firstLine$notes$("$($case[5])".Substring($firstLine.Length))") { $misplaced += "$($act.Kind): $firstLine" }
+        }
+        $noteText = T 'q_upd_nogit' $devText
+        $worstNote = $false
+        if (-not $spoiledNote) {
+          $gitPattern = [regex]::Escape("$($texts.$code.q_upd_nogit)").Replace('\{0}', '.+')
+          foreach ($worstWindow in @(Get-L2WorstDialogs)) {
+            if ($worstWindow.Name -like 'switch to dev*') { $worstNote = @("$($worstWindow.Dialog.Act.Question)".Split("`n"))[4] -match "^$gitPattern$" }
+            $worstWindow.Dialog.Form.Dispose()
+          }
+        }
+        @{ Bad = $misplaced; Count = $cases.Count; NoteOk = (($noteText.Contains($devText)) -and (-not $noteText.Contains('{'))); Worst = $worstNote }
+      }
+      if ($spoiledNote) { Check "spoil caught ($code): the paragraph of an old branch at the end of the question - misplaced in $($placed.Bad.Count) of $($placed.Count)" ($placed.Bad.Count -eq $placed.Count) }
+      else { Check "the paragraph of an old branch ($code): after the first line (after the warning of a less stable branch when both) in $($placed.Count) questions of every kind, the label in it; the worst switch window of the smoke test has it as its 5th line$(if ($placed.Bad) { ': ' + ($placed.Bad -join '; ') })" (($placed.Bad.Count -eq 0) -and $placed.NoteOk -and ($placed.Worst -eq $true)) }
+    }
+  }
+  Set-Item function:Add-L2GitNote (Get-Body $WorldUi 'Add-L2GitNote')
   # Spoiled copy: the old columns 170 / 168 - "stage . Needs you" in Russian does not fit, the smoke test must say so.
   $columnLines = "[void]`$list.Columns.Add('', 140)`r`n[void]`$list.Columns.Add('', 198)"
   Check 'spoil: the column widths 140 / 198 are there' $wizardBody.Contains($columnLines)

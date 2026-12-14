@@ -2,7 +2,7 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 if not exist logs mkdir logs
-echo Step 28 undo: removes the Git for Windows that step 28 installed; a Git you installed yourself is never touched.
+echo Step 28 undo: removes tools\git that step 28 made; a Git you installed yourself is never touched.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp028_git.ps1" -Undo
 if errorlevel 1 (
   echo.

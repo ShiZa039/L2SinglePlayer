@@ -7,12 +7,15 @@
 # (setup\logs\23_update_pending.txt; putting back - setup\23_update_restore.ps1). Nothing is overwritten and nothing is deleted.
 #  0. one run at a time: setup\logs\23_update.lock is held for the whole run; a running step 09 (setup\logs\09_build_bots.lock)
 #     refuses the run; the step 09 this step starts gets the token of the lock ($env:L2SP_UPDATE_TOKEN);
-#  1. checks before any change: Git is installed, the Login / Game server is not running (a java with GameServer.jar / LoginServer.jar
+#  1. checks before any change: Git is there (setup\28_git_find.ps1; none answers - step 28 runs as a child process and downloads
+#     MinGit into tools\git, 14.12 owner's quiz), the Login / Game server is not running (a java with GameServer.jar / LoginServer.jar
 #     on its command line, or server\libs\GameServer.jar / LoginServer.jar held by a program), the project's .git (if any) is readable;
 #  2. no .git in the project folder (an install from a ZIP) -> git init; downloads the branch into refs/remotes/l2sp/<branch>
 #     (git fetch with an explicit refspec: the user's own remotes are neither used nor changed). A branch the main repository has
 #     rewritten (force push) is followed, the log says how many old commits left it;
-#  3. the downloaded branch must have setup/23_update.ps1 - otherwise switching to it would remove the update itself: stop;
+#  3. the downloaded branch must have setup/23_update.ps1 - otherwise switching to it would remove the update itself: stop.
+#     14.12 (owner's quiz): the Git in use is the MinGit of the project (tools\git), a new window finds no Git of its own and the
+#     downloaded tip does not know tools\git (its setup/28_git_find.ps1 does not name it) - a WARNING line, the switch goes on;
 #  4. an install from git: local changes in tracked files -> stop (the list goes to the log) - except the files the setup steps write
 #     themselves (kb\l2db_quests.json of step 12, llm\VERSION.txt / start_llm.bat of step 08): they go to the backup and are replaced;
 #     and except a file that is already the version of the branch, or differs from git only in line endings (CRLF / LF, text files).
@@ -47,8 +50,11 @@
 #   (Find-L2WorldCopy); a return that stops in the middle says where the world from before it is - the same command finishes it.
 # Log: setup\logs\23_update.log; the last line is "SETUP 23 FINISHED" / "SETUP 23 FAILED: <why>" (-Undo: "SETUP 23 UNDO ...";
 # -RestoreWorld: "SETUP 23 FINISHED - the bots' data is back from <copy> ..." / "SETUP 23 FAILED: <why>").
+# For the harness (tools\setup_test\GitStepTest.ps1): -GitRegistryRoots / -GitKnownDirs / -GitMachinePath / -GitUserPath - the places
+# where Git is looked for (see 28_git_find.ps1); without them the real ones.
 param([string]$Branch = '', [switch]$Undo, [string]$RepoUrl = 'https://github.com/ViacheslavNechyporenko/L2SinglePlayer.git', [switch]$SkipBuild,
-  [int]$ExtraMaxFiles = 2000, [int]$ExtraMaxMb = 1024, [string]$WorldCopy = '', [string]$RestoreWorld = '', [switch]$Ledger)
+  [int]$ExtraMaxFiles = 2000, [int]$ExtraMaxMb = 1024, [string]$WorldCopy = '', [string]$RestoreWorld = '', [switch]$Ledger,
+  [string[]]$GitRegistryRoots = $null, [string[]]$GitKnownDirs = $null, $GitMachinePath = $null, $GitUserPath = $null)
 $ErrorActionPreference = 'Continue'
 $Root        = Split-Path -Parent $PSScriptRoot
 $LogFile     = Join-Path $PSScriptRoot 'logs\23_update.log'
@@ -73,7 +79,9 @@ if (Test-Path -LiteralPath $RestoreFile) { . $RestoreFile }
 if (Test-Path -LiteralPath $WorldFile) { . $WorldFile }
 if (Test-Path -LiteralPath $OverlayFile) { . $OverlayFile }
 # 12.12 (owner's quiz, ADR-0064): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath); without the file - git of PATH only, as before.
+# 14.12 (owner's quiz): no Git answers - step 28 (MinGit into tools\git) runs as a child process, as step 01 runs it.
 $GitFindFile = Join-Path $PSScriptRoot '28_git_find.ps1'
+$GitStepFile = Join-Path $PSScriptRoot '28_git.ps1'
 if (Test-Path -LiteralPath $GitFindFile) { . $GitFindFile }
 
 # Step locks of 23 and 09 (setup\logs\23_update.lock, 09_build_bots.lock): the holder keeps the file open for writing and lets others
@@ -116,6 +124,23 @@ function Test-L2StepLock {
     } finally { $reader.Dispose() }
   } catch { }
   return $state
+}
+
+# 14.12 (owner's quiz): old branches find Git only in PATH, and the MinGit of the project is never in PATH. When the git in use is that
+# MinGit, a new window finds no Git of its own and the downloaded tip does not know tools\git - a WARNING line; the switch goes on.
+function Write-L2GitBranchNote {
+  param($RootDir, $BranchName, $TipSha)
+  if (-not (Get-Command Test-L2GitTipKnowsProject -CommandType Function -ErrorAction SilentlyContinue)) { return }
+  $gitInUse = @(Get-Command git -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1
+  $projectGit = (Join-Path $RootDir 'tools\git') + '\'
+  if ((-not $gitInUse) -or (-not ([string]$gitInUse.Source).StartsWith($projectGit, [StringComparison]::OrdinalIgnoreCase))) { return }
+  if (Test-L2GitInNewWindow -MachinePath $GitMachinePath -UserPath $GitUserPath) { return }
+  $knows = Test-L2GitTipKnowsProject -RepoDir $RootDir -Rev $TipSha
+  if ($knows -eq $false) {
+    Log "WARNING: branch $BranchName does not see the Git of the project folder (tools\git) - to come back from it with the wizard, Git must be installed on this PC (Git for Windows, https://git-scm.com). The switch goes on."
+  } elseif ($null -eq $knows) {
+    Log "Note: whether branch $BranchName sees the Git of the project folder (tools\git) could not be read - if the wizard of that branch does not find Git, install Git for Windows (https://git-scm.com)."
+  }
 }
 
 # A .git that git cannot read stops the step before any change (git would otherwise fail in the middle).
@@ -315,6 +340,7 @@ function Update-L2Project {
     Log "Branch $BranchName of the main repository: $(Get-L2Short $tip)"
     $lost = Get-L2Rewritten $RootDir $got.OldTip $tip
     if ($lost -gt 0) { Log "Branch $BranchName of the main repository was rewritten: $lost old commits are not in it any more (the last download had $(Get-L2Short $got.OldTip))." }
+    Write-L2GitBranchNote $RootDir $BranchName $tip
     if (-not (Test-L2Updater $RootDir $BranchName)) {
       throw "Branch $BranchName of the main repository has no setup/23_update.ps1 - switching to it would remove the wizard's update."
     }
@@ -524,9 +550,19 @@ try {
       if ($WorldCopy -and (-not $Branch)) { throw "-WorldCopy goes with -Branch only (the undo does not touch the bots' data)." }
       if ($Ledger -and (-not $RestoreWorld)) { throw "-Ledger goes with -RestoreWorld only (a switch with -WorldCopy never puts the ledger back)." }
       if ((-not $Undo) -and (-not $RestoreWorld) -and ($Branch -cnotin 'main', 'stage', 'dev')) { throw "-Branch must be main, stage or dev (got '$Branch')." }
-      # A Git found outside PATH of this process (the record of step 28, PATH of the machine / the user, the registry) - its cmd folder goes in front of PATH.
-      if ((-not $RestoreWorld) -and (Get-Command Use-L2GitInPath -CommandType Function -ErrorAction SilentlyContinue)) { $null = Use-L2GitInPath }
-      if ((-not $RestoreWorld) -and (-not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue))) { throw "Git is not installed - install it by step 28: the button Install Git of the wizard (step Build or Update) or setup\28_git.bat (its log setup\logs\28_git.log), then run again." }
+      # A Git found outside PATH of this process (the MinGit of the project, PATH of the machine / the user, the registry) - its cmd folder
+      # goes in front of PATH. None - step 28 downloads MinGit into tools\git (its own process, no pipe), then Git is looked for again.
+      if ((-not $RestoreWorld) -and (Get-Command Use-L2GitInPath -CommandType Function -ErrorAction SilentlyContinue)) {
+        $gitSeen = Use-L2GitInPath -RegistryRoots $GitRegistryRoots -KnownDirs $GitKnownDirs -MachinePath $GitMachinePath -UserPath $GitUserPath
+        if ((-not $gitSeen) -and (Test-Path -LiteralPath $GitStepFile -PathType Leaf)) {
+          Log "Git not found - running step 28 (setup\28_git.ps1: MinGit, about 50 MB, into tools\git; its log setup\logs\28_git.log)"
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $GitStepFile
+          Log "step 28 ended with code $LASTEXITCODE"
+          $gitSeen = Use-L2GitInPath -RegistryRoots $GitRegistryRoots -KnownDirs $GitKnownDirs -MachinePath $GitMachinePath -UserPath $GitUserPath
+        }
+        if ($gitSeen) { Log "git found ($($gitSeen.Source)): $($gitSeen.Exe)" }
+      }
+      if ((-not $RestoreWorld) -and (-not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue))) { throw "Git is not installed - step 28 downloads MinGit into tools\git of the project: the button Download Git of the wizard (step Build or Update) or setup\28_git.bat (its log setup\logs\28_git.log), then run again." }
       $running = Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -match 'GameServer\.jar|LoginServer\.jar' }
       if ($running) { throw "Server is running (java pid $($running.ProcessId -join ', ')). Close the Login and Game server windows and run again." }
       $heldJars = @(Get-L2BusyJars $Root)

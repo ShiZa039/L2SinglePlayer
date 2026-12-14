@@ -578,6 +578,26 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   $bkT = Get-Backup $z1t
   Check "04.12 / 05.12 spoil caught (no exclusion of setup/tmp): setup\tmp\l2cnf_left.cnf and the run folder's file moved to files\ ($(Get-LastLine $log))" ($spoiledStep -and $bkT -and (-not (Test-TestFile $z1t 'setup\tmp\l2cnf_left.cnf')) -and (-not (Test-TestFile $z1t 'setup\tmp\02_4242_20261205101010123\l2cnf_run.cnf')) -and (Test-TestFile $bkT.FullName 'files\setup\tmp\l2cnf_left.cnf') -and (Test-TestFile $bkT.FullName 'files\setup\tmp\02_4242_20261205101010123\l2cnf_run.cnf'))
 
+  # 14.12 (owner's quiz): tools\git (MinGit of step 28) is not a leftover - not of a ZIP install, not of a git copy - even when the
+  # .gitignore of the branch does not name it (every branch before 14.12; v2 here); the git in use may run from it.
+  $zg = New-ZipProject 'zg'
+  Write-TestFile $zg 'tools/git/cmd/git.exe' 'MinGit of step 28'
+  Write-TestFile $zg 'tools/git/etc/gitconfig' '[core]'
+  $log = Invoke-Step23 $zg @('-Branch', 'main')
+  $bkG = Get-Backup $zg
+  Check "14.12: ZIP -> git copy (the .gitignore of v2 has no tools/git): tools\git stays in place, not moved to files\, not in the log ($(Get-LastLine $log))" (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Head $zg) -eq $v2) -and ((Read-TestFile $zg 'tools/git/cmd/git.exe') -eq 'MinGit of step 28') -and (Test-TestFile $zg 'tools\git\etc\gitconfig') -and $bkG -and (-not (Test-TestFile $bkG.FullName 'files\tools\git\cmd\git.exe')) -and (-not ($log -match 'tools/git/')))
+  $gg = New-Project 'gg' $v1
+  Write-TestFile $gg 'tools/git/cmd/git.exe' 'MinGit of step 28'
+  $log = Invoke-Step23 $gg @('-Branch', 'main')
+  $bkGg = Get-Backup $gg
+  Check "14.12: git copy v1 -> v2: tools\git stays in place, not moved, not in the log ($(Get-LastLine $log))" (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Head $gg) -eq $v2) -and ((Read-TestFile $gg 'tools/git/cmd/git.exe') -eq 'MinGit of step 28') -and (-not ($bkGg -and (Test-TestFile $bkGg.FullName 'files\tools\git\cmd\git.exe'))) -and (-not ($log -match 'tools/git/')))
+  # Spoil of the ZIP check above: the engine without the exclusion of tools/git - tools\git\cmd\git.exe goes to files\ as a leftover.
+  $zgs = New-ZipProject 'zgs'
+  Write-TestFile $zgs 'tools/git/cmd/git.exe' 'MinGit of step 28'
+  $spoiledStep = New-SpoiledStep $zgs " + @(':(exclude)tools/git')" ''
+  $log = Invoke-Step23 $zgs @('-Branch', 'main') -StepFile "$spoiledStep"
+  $bkGs = Get-Backup $zgs
+  Check "14.12 spoil caught (no exclusion of tools/git): tools\git\cmd\git.exe moved to files\ ($(Get-LastLine $log))" ($spoiledStep -and $bkGs -and (-not (Test-TestFile $zgs 'tools\git\cmd\git.exe')) -and (Test-TestFile $bkGs.FullName 'files\tools\git\cmd\git.exe'))
   "== ZIP install: stops"
   $z2 = New-ZipProject 'z2'
   $hash0 = Get-TreeHash $z2

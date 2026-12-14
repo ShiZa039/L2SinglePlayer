@@ -23,6 +23,8 @@ external/
 # ===== Инструменты и модели (скачиваются скриптами) =====
 tools/jdk-*/
 tools/apache-ant-*/
+# Переносной Git (MinGit) проекта: ставит setup\28_git
+tools/git/
 llm/bin/
 llm/models/
 llm/ngl_*.txt

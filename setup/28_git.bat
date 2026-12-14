@@ -2,7 +2,7 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 if not exist logs mkdir logs
-echo Step 28: Git for Windows 2.56.1 from GitHub for this Windows user, no administrator rights - for step 01 and step 23.
+echo Step 28: MinGit 2.56.1 - the portable Git from GitHub, about 50 MB, unpacked into tools\git of this project - for step 01 and step 23.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp028_git.ps1" %*
 if errorlevel 1 (
   echo.
