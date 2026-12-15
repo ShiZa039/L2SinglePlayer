@@ -1,12 +1,14 @@
-// Read-only Win32 helpers: SHA-256 of a file (BCrypt), process names (ToolHelp), listening TCP ports (IpHelper).
-// Nothing here opens a process, a connection or a file for writing.
+// Read-only Win32 helpers: SHA-256 of a file (BCrypt), process names (ToolHelp), the command line of a process, listening TCP
+// ports (IpHelper). Nothing here opens a connection or a file for writing; a process is opened only to ask about it.
 
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::path::Path;
 
+use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, HANDLE, NO_ERROR, NTSTATUS,
+    CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, HANDLE, NO_ERROR,
+    NTSTATUS, STATUS_PROCESS_IS_TERMINATING, STILL_ACTIVE, UNICODE_STRING,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
@@ -18,12 +20,16 @@ use windows::Win32::Security::Cryptography::{
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::RemoteDesktop::{WTSEnumerateProcessesW, WTSFreeMemory, WTS_PROCESS_INFOW};
+use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 use crate::text::open_shared;
 
 const HASH_BUFFER: usize = 1024 * 1024;
 /// The TCP table grows between the size query and the read; this many tries are enough in practice.
 const TABLE_TRIES: usize = 8;
+/// A command line is a UNICODE_STRING: at most 64 KB after the structure itself.
+const COMMAND_LINE_BYTES: usize = std::mem::size_of::<UNICODE_STRING>() + 0x1_0000;
 
 /// A kernel handle closed exactly once, on drop.
 struct OwnedHandle(HANDLE);
@@ -105,6 +111,67 @@ pub fn process_names() -> io::Result<HashMap<u32, String>> {
         }
         Ok(names)
     }
+}
+
+/// The command line a process was started with. Ok(None) - there is no such process any more.
+pub fn command_line(pid: u32) -> io::Result<Option<String>> {
+    // SAFETY: no memory is passed; the handle is owned below.
+    let process = match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+        Ok(handle) => OwnedHandle(handle),
+        // The answer of OpenProcess for a pid nobody has.
+        Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    // Made of u64: the structure at its start is aligned.
+    let mut buffer = vec![0u64; COMMAND_LINE_BYTES.div_ceil(8)];
+    let size = (buffer.len() * 8) as u32;
+    // SAFETY: the buffer is writable for `size` bytes; the returned length is not asked.
+    let status = unsafe {
+        NtQueryInformationProcess(
+            process.0,
+            ProcessCommandLineInformation,
+            buffer.as_mut_ptr().cast(),
+            size,
+            std::ptr::null_mut(),
+        )
+    };
+    if status.0 < 0 {
+        // A process that has ended stays openable while somebody holds it, but has no command line.
+        let mut code = 0u32;
+        // SAFETY: the handle is open and `code` is writable.
+        let asked = unsafe { GetExitCodeProcess(process.0, &mut code) };
+        if status == STATUS_PROCESS_IS_TERMINATING || (asked.is_ok() && code != STILL_ACTIVE.0 as u32) {
+            return Ok(None);
+        }
+    }
+    ntstatus(status, "NtQueryInformationProcess")?;
+    // SAFETY: on success the buffer starts with a UNICODE_STRING whose text lies in the same buffer, Length bytes long.
+    let text = unsafe {
+        let line = &*buffer.as_ptr().cast::<UNICODE_STRING>();
+        if line.Buffer.is_null() {
+            return Err(io::Error::other("no command line"));
+        }
+        std::slice::from_raw_parts(line.Buffer.0, usize::from(line.Length) / 2)
+    };
+    Ok(Some(String::from_utf16_lossy(text)))
+}
+
+/// pid -> session of every process. ProcessIdToSessionId is of no use here: it fails for the very processes that are closed to us.
+fn sessions() -> io::Result<HashMap<u32, u32>> {
+    let mut rows = std::ptr::null_mut::<WTS_PROCESS_INFOW>();
+    let mut count = 0u32;
+    // SAFETY: both results are writable; on success `rows` holds `count` of them until WTSFreeMemory.
+    unsafe {
+        WTSEnumerateProcessesW(None, 0, 1, &mut rows, &mut count)?;
+        let found = std::slice::from_raw_parts(rows, count as usize).iter().map(|row| (row.ProcessId, row.SessionId)).collect();
+        WTSFreeMemory(rows.cast());
+        Ok(found)
+    }
+}
+
+/// The session of a process: 0 - the services of Windows, the others - the people at this computer. None - not known.
+pub fn session_of(pid: u32) -> Option<u32> {
+    sessions().ok()?.get(&pid).copied()
 }
 
 /// The raw listener table of one address family; the buffer is made of u32, so the rows are aligned.

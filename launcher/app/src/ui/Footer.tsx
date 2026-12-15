@@ -9,7 +9,7 @@ interface Line {
 	tone: string;
 }
 
-/** Only what is installed: whether the server runs is said by the Home page. */
+/** Only what is installed, or why that cannot be said: whether the server runs is told by the Home page. */
 function line({ data, checking }: Check): Line {
 	if (checking) {
 		return { word: "footer.checking", icon: "checking", tone: "quiet" };
@@ -20,6 +20,9 @@ function line({ data, checking }: Check): Line {
 	const { world, ready, remarks, partsReady, partsTotal } = data.verdict;
 	if (world === "noRoot") {
 		return { word: "footer.noRoot", icon: "missing", tone: "error" };
+	}
+	if (world === "noStartFile" || world === "updating") {
+		return { word: `world.${world}`, icon: "attention", tone: "attention" };
 	}
 	if (!ready) {
 		return { word: "footer.notReady", args: { done: partsReady, total: partsTotal }, icon: "attention", tone: "attention" };

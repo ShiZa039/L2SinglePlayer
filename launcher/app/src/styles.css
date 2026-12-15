@@ -248,8 +248,27 @@ button {
 
 .content {
 	grid-area: content;
-	overflow: auto;
+	display: grid;
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+	container-type: inline-size;
+}
+
+/* Both pages in one place: the hidden one is still laid out, its height counts for the smallest window (App.tsx). */
+.page {
+	grid-area: 1 / 1;
+	overflow: hidden auto;
 	animation: appear var(--transition) ease-out;
+}
+
+.page[inert] {
+	visibility: hidden;
+	animation: none;
+}
+
+/* The scroll bar lies over the padding instead of making the page narrower: longer lines of a page that scrolls for a moment
+   would ask for a higher window than it needs. */
+.page > * {
+	width: 100cqw;
 }
 
 @keyframes appear {
@@ -290,16 +309,17 @@ button {
 }
 
 /* Home */
+/* The picture is held by its top: a wide and low window cuts the dark bottom off, not the head. */
 .home {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
 	min-height: 100%;
-	padding: 32px;
+	padding: 0 32px;
 	background:
 		linear-gradient(90deg, transparent 25%, rgb(16 18 22 / 50%) 60%, rgb(16 18 22 / 60%)),
 		linear-gradient(180deg, transparent 25%, rgb(16 18 22 / 85%) 80%),
-		url("./assets/hero.webp") left center / cover no-repeat;
+		url("./assets/hero.webp") left top / cover no-repeat;
 }
 
 .home-block {
@@ -309,6 +329,8 @@ button {
 	width: 56%;
 	min-width: 410px;
 	max-width: 620px;
+	/* Here and not in .home: the height of this block is the height the page needs (App.tsx). */
+	padding: 32px 0;
 	text-align: center;
 }
 
@@ -329,31 +351,46 @@ button {
 	margin: 16px 0 24px;
 }
 
-.world {
-	display: flex;
-	flex-wrap: wrap;
+/* Three rows in even columns: icon, name, state. The place of three is kept when only the world is named: the button under them
+   stands still. */
+.statuses {
+	display: grid;
+	align-content: center;
+	min-height: 88px;
+	grid-template-columns: repeat(3, auto);
 	align-items: center;
 	justify-content: center;
-	gap: 4px 12px;
-	white-space: nowrap;
+	gap: 8px 12px;
+	text-align: left;
+	text-shadow: 0 1px 6px #000;
 }
 
-.world > .icon {
+.statuses > .icon {
 	color: var(--gold);
 }
 
-.world-name {
-	color: var(--muted);
-}
-
-.world-state {
+.status-state {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	font-size: 20px;
+	/* The longest of the usual words: the columns stand still while the world wakes. */
+	min-width: 152px;
+	margin-left: 12px;
 }
 
-.play {
+/* The main action: gold. */
+.primary {
+	border: 2px solid var(--gold);
+	border-radius: var(--radius);
+	background: linear-gradient(180deg, #d9bb84, #a98547);
+	color: #17130b;
+}
+
+.primary:hover {
+	background: linear-gradient(180deg, #e6cb98, #b99352);
+}
+
+.start {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -362,17 +399,13 @@ button {
 	max-width: 420px;
 	height: 56px;
 	margin: 24px 0 16px;
-	border: 2px solid var(--gold);
-	border-radius: var(--radius);
-	background: linear-gradient(180deg, #d9bb84, #a98547);
-	color: #17130b;
 	font: 24px/1 var(--heading);
 	letter-spacing: 0.08em;
 	text-transform: uppercase;
 }
 
-/* Still the main action of the page, but locked: a lock, a dark face and a dashed edge, not the colour alone. */
-.play:disabled {
+/* Still the main action of the page, but not now: a lock or a turning ring, a dark face and a dashed edge, not the colour alone. */
+.start[aria-disabled="true"] {
 	border-style: dashed;
 	background: linear-gradient(180deg, #5d4d31, #43371f);
 	color: #e8d6b0;
@@ -382,13 +415,66 @@ button {
 .reason {
 	display: grid;
 	gap: 4px;
-	min-height: 72px;
+	/* As high as the longest usual words, for the same reason. */
+	min-height: 120px;
 	align-content: start;
 	text-wrap: balance;
 	text-shadow: 0 1px 6px #000;
 }
 
-/* Diagnostics: every state of the page fits the first window (1280 x 800, tauri.conf.json) without scrolling - keep it dense. */
+/* The question before the window closes */
+.question {
+	width: 560px;
+	max-width: calc(100vw - 48px);
+	padding: 24px;
+	border: 1px solid var(--gold);
+	border-radius: var(--radius);
+	background: var(--panel);
+	color: var(--text);
+	box-shadow: 0 16px 48px #000;
+}
+
+.question::backdrop {
+	background: rgb(8 9 11 / 70%);
+}
+
+.question h2 {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	color: #ecd9b4;
+	font-size: 28px;
+	line-height: 1.2;
+}
+
+.question-text {
+	display: grid;
+	gap: 12px;
+	margin: 16px 0 24px;
+}
+
+.question-buttons {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 16px;
+}
+
+.question-buttons button {
+	height: 44px;
+	font-weight: 600;
+}
+
+.secondary {
+	border: 1px solid var(--muted);
+	border-radius: var(--radius);
+}
+
+.secondary:hover {
+	border-color: var(--text);
+}
+
+/* Diagnostics: the window is never lower than this page (App.tsx), and every state of it fits the first window (1280 x 800,
+   tauri.conf.json) - keep it dense. */
 .diagnostics {
 	display: grid;
 	gap: 12px;
@@ -537,6 +623,7 @@ button {
 	grid-column: 1 / -1;
 }
 
+/* The same number is the smallest width of the window: TWO_COLUMNS in src-tauri\src\fit.rs. */
 @media (min-width: 1160px) {
 	.diagnostics-panels:has(.side-panels) {
 		grid-template-columns: minmax(0, 1fr) 360px;

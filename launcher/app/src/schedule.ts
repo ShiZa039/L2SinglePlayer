@@ -1,22 +1,74 @@
 // When the launcher looks again: by the button, and quietly - when the window gets the focus back and every 10 seconds while it
-// is seen. Never two checks at once. No DOM and no React here: tests\schedule.test.ts runs it on a clock of its own.
+// is seen, every 3 while something loads. Behind the back of the player it looks only at a world that wakes. Never two checks at
+// once. And which answer counts when a check and a start overlap.
+// No DOM and no React here: tests\schedule.test.ts runs it on a clock of its own.
+import type { ProjectState } from "./project";
 
 /** Between a check and the next quiet one. */
 export const POLL_MS = 10_000;
+/** The same while the world wakes or falls asleep or a language model loads: the player waits for it. */
+export const LOADING_POLL_MS = 3_000;
 /** The focus starts a new check not sooner than this after the last start. */
 export const FOCUS_PAUSE_MS = 5_000;
 
 export interface Options {
 	/** quiet - without "Checking…" on the page. Never rejects. */
 	check: (quiet: boolean) => Promise<void>;
-	/** Whether the window is seen: nothing is asked behind the back of the player. */
-	visible: () => boolean;
+	/** Whether a quiet check is of use now: mayLook. */
+	wanted: () => boolean;
+	/** Until the next quiet check, by the last answer. */
+	pause?: () => number;
 	now?: () => number;
+}
+
+/** What the pause depends on. */
+export type Loading = Pick<ProjectState, "running"> & { verdict: Pick<ProjectState["verdict"], "world"> };
+
+export function pauseAfter(state: Loading | null): number {
+	if (!state) {
+		return POLL_MS;
+	}
+	const { gameServer, loginServer, chatModel, memoryModel } = state.running;
+	const loads = [gameServer, loginServer, chatModel, memoryModel].some(({ activity }) => activity === "starting");
+	return loads || state.verdict.world === "starting" || state.verdict.world === "stopping" ? LOADING_POLL_MS : POLL_MS;
+}
+
+/**
+ * Nothing is asked behind the back of the player, except about a world that wakes. Otherwise the launcher would miss that it did:
+ * the world played and stopped while the window was minimized would look like one that never came up.
+ */
+export function mayLook(visible: boolean, state: Pick<Loading, "verdict"> | null): boolean {
+	return visible || state?.verdict.world === "starting";
+}
+
+/**
+ * The answer of a start is newer than that of any check asked before the start was over: the core does one thing at a time, and
+ * such a check may have looked before the start. It would draw the button open again.
+ */
+export class Answers<T> {
+	private starts = 0;
+
+	/** null - the answer is out of date. */
+	async ofCheck(ask: () => Promise<T>): Promise<T | null> {
+		const before = this.starts;
+		const answer = await ask();
+		return before === this.starts ? answer : null;
+	}
+
+	async ofCommand<A>(run: () => Promise<A>): Promise<A> {
+		this.starts++;
+		try {
+			return await run();
+		} finally {
+			this.starts++;
+		}
+	}
 }
 
 export class Rechecker {
 	private readonly check: Options["check"];
-	private readonly visible: Options["visible"];
+	private readonly wanted: Options["wanted"];
+	private readonly pause: () => number;
 	private readonly now: () => number;
 	private running: "no" | "quiet" | "loud" = "no";
 	private startedAt = Number.NEGATIVE_INFINITY;
@@ -24,9 +76,10 @@ export class Rechecker {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private stopped = false;
 
-	constructor({ check, visible, now = () => performance.now() }: Options) {
+	constructor({ check, wanted, pause = () => POLL_MS, now = () => performance.now() }: Options) {
 		this.check = check;
-		this.visible = visible;
+		this.wanted = wanted;
+		this.pause = pause;
 		this.now = now;
 	}
 
@@ -47,8 +100,13 @@ export class Rechecker {
 	/** The window is seen again after it was not: the quiet checks go on. */
 	shown(): void {
 		if (this.running === "no") {
-			this.plan(this.startedAt + POLL_MS, true);
+			this.plan(this.startedAt + this.pause(), true);
 		}
+	}
+
+	/** An answer came past the checks, from a start: the next check comes no later than after its pause. */
+	answered(): void {
+		this.plan(this.now() + this.pause(), true);
 	}
 
 	stop(): void {
@@ -77,7 +135,7 @@ export class Rechecker {
 
 	private due(): void {
 		const next = this.next;
-		if (next && next.quiet && !this.visible()) {
+		if (next && next.quiet && !this.wanted()) {
 			// shown() plans it again.
 			this.next = null;
 		} else if (next) {
@@ -92,7 +150,7 @@ export class Rechecker {
 		this.startedAt = this.now();
 		void this.check(quiet).then(() => {
 			this.running = "no";
-			this.plan(this.now() + POLL_MS, true);
+			this.plan(this.now() + this.pause(), true);
 		});
 	}
 }

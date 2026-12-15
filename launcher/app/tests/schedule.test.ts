@@ -1,12 +1,14 @@
 // `npm test`: node runs TypeScript itself and has the test runner built in, no package is needed.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { FOCUS_PAUSE_MS, POLL_MS, Rechecker } from "../src/schedule.ts";
+import { Answers, FOCUS_PAUSE_MS, LOADING_POLL_MS, mayLook, pauseAfter, POLL_MS, Rechecker, type Loading } from "../src/schedule.ts";
 
 /** How long a check takes here. */
 const CHECK_MS = 100;
 
 let seen = true;
+let pause = POLL_MS;
+let world: Loading["verdict"]["world"] = "ready";
 /** "loud@0", "quiet@10100": what started and when. */
 let started: string[] = [];
 let atOnce = 0;
@@ -26,6 +28,8 @@ async function wait(ms: number): Promise<void> {
 beforeEach(() => {
 	mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 	seen = true;
+	pause = POLL_MS;
+	world = "ready";
 	started = [];
 	atOnce = 0;
 	worst = 0;
@@ -40,7 +44,8 @@ beforeEach(() => {
 				}, CHECK_MS),
 			);
 		},
-		visible: () => seen,
+		wanted: () => mayLook(seen, { verdict: { world } }),
+		pause: () => pause,
 		now: () => Date.now(),
 	});
 });
@@ -113,4 +118,118 @@ test("nothing is asked after stop", async () => {
 	rechecker.stop();
 	await wait(3 * POLL_MS);
 	assert.deepEqual(started, ["loud@0"]);
+});
+
+test("every 3 seconds while something loads, then every 10 again", async () => {
+	assert.equal(LOADING_POLL_MS, 3000);
+	pause = LOADING_POLL_MS;
+	rechecker.press();
+	await wait(2 * LOADING_POLL_MS + 1000);
+	assert.deepEqual(started, ["loud@0", "quiet@3100", "quiet@6200"]);
+	pause = POLL_MS;
+	await wait(POLL_MS + LOADING_POLL_MS);
+	assert.deepEqual(started, ["loud@0", "quiet@3100", "quiet@6200", "quiet@9300", "quiet@19400"]);
+});
+
+test("after a start the next check does not wait for the old pause", async () => {
+	rechecker.press();
+	await wait(1000);
+	pause = LOADING_POLL_MS;
+	rechecker.answered();
+	await wait(LOADING_POLL_MS);
+	assert.deepEqual(started, ["loud@0", "quiet@4000"]);
+});
+
+test("what counts as loading", () => {
+	const state = (world: Loading["verdict"]["world"], changes: Partial<Record<keyof Loading["running"], "starting" | "silent">> = {}) => {
+		const service = (name: keyof Loading["running"]) => ({ activity: changes[name] ?? "stopped", port: 1, occupiedBy: null, installed: true });
+		const running = {
+			gameServer: service("gameServer"),
+			loginServer: service("loginServer"),
+			chatModel: service("chatModel"),
+			memoryModel: service("memoryModel"),
+			database: { activity: "running", processes: [], ports: null },
+		};
+		return { verdict: { world }, running } as Loading;
+	};
+	assert.equal(pauseAfter(null), POLL_MS);
+	assert.equal(pauseAfter(state("ready")), POLL_MS);
+	assert.equal(pauseAfter(state("running", { chatModel: "silent" })), POLL_MS);
+	// Just started: no process yet.
+	assert.equal(pauseAfter(state("starting")), LOADING_POLL_MS);
+	assert.equal(pauseAfter(state("stopping")), LOADING_POLL_MS);
+	assert.equal(pauseAfter(state("updating")), POLL_MS);
+	for (const name of ["gameServer", "loginServer", "chatModel", "memoryModel"] as const) {
+		assert.equal(pauseAfter(state("running", { [name]: "starting" })), LOADING_POLL_MS, name);
+	}
+});
+
+/** An answer given by hand. */
+function later<T>() {
+	let give!: (value: T) => void;
+	let refuse!: (error: unknown) => void;
+	const promise = new Promise<T>((yes, no) => {
+		give = yes;
+		refuse = no;
+	});
+	return { ask: () => promise, give, refuse };
+}
+
+test("an old answer does not overwrite the answer of a start", async () => {
+	const answers = new Answers<string>();
+	const old = later<string>();
+	const between = later<string>();
+	const command = later<string>();
+	const oldCheck = answers.ofCheck(old.ask);
+	const start = answers.ofCommand(command.ask);
+	// Asked after the press, but the core may look before it starts anything.
+	const checkBetween = answers.ofCheck(between.ask);
+	command.give("starting");
+	assert.equal(await start, "starting");
+	old.give("ready");
+	between.give("ready");
+	assert.equal(await oldCheck, null);
+	assert.equal(await checkBetween, null);
+	assert.equal(await answers.ofCheck(async () => "running"), "running");
+});
+
+test("an old answer during a start is out of date too, and a start that failed closes nothing", async () => {
+	const answers = new Answers<string>();
+	const old = later<string>();
+	const command = later<string>();
+	const oldCheck = answers.ofCheck(old.ask);
+	const start = answers.ofCommand(command.ask);
+	old.give("ready");
+	assert.equal(await oldCheck, null);
+	command.refuse(new Error("no"));
+	await assert.rejects(start, /no/);
+	assert.equal(await answers.ofCheck(async () => "ready"), "ready");
+});
+
+test("a world that wakes is looked at behind the back of the player too, until it has woken", async () => {
+	world = "starting";
+	pause = LOADING_POLL_MS;
+	rechecker.press();
+	await wait(1000);
+	seen = false;
+	await wait(2 * LOADING_POLL_MS);
+	assert.deepEqual(started, ["loud@0", "quiet@3100", "quiet@6200"]);
+	world = "running";
+	pause = POLL_MS;
+	await wait(5 * POLL_MS);
+	// The check that was planned finds the window hidden and nothing to wait for.
+	assert.deepEqual(started, ["loud@0", "quiet@3100", "quiet@6200"]);
+	seen = true;
+	rechecker.shown();
+	await wait(1000);
+	assert.equal(started.length, 4);
+});
+
+test("a hidden window looks at no other world", () => {
+	assert.equal(mayLook(false, null), false);
+	assert.equal(mayLook(true, null), true);
+	for (const one of ["running", "stopping", "ready", "playable", "updating", "gameStopped", "unknown", "blocked"] as const) {
+		assert.equal(mayLook(false, { verdict: { world: one } }), false, one);
+	}
+	assert.equal(mayLook(false, { verdict: { world: "starting" } }), true);
 });

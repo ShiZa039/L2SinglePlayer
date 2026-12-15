@@ -1,42 +1,110 @@
 import divider from "../assets/divider.svg";
+import { buttonOf } from "../button";
 import { isWordKey, useWords, type WordKey } from "../i18n";
-import type { Check, Verdict } from "../project";
-import { START_FILE, WIZARD_FILE } from "./files";
+import type { Activity, Check, ModelService, Verdict } from "../project";
+import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
 
-const REASON_ID = "play-reason";
+const REASON_ID = "start-reason";
 
-type Tone = Verdict["tone"] | "quiet";
+type Tone = Verdict["tone"];
 
-const TONE_ICONS: Record<Tone, IconName> = { ok: "ok", attention: "attention", error: "missing", quiet: "checking" };
-
-function status({ data, checking }: Check): { word: WordKey; tone: Tone } {
-	if (checking) {
-		return { word: "world.checking", tone: "quiet" };
-	}
-	return data ? { word: `world.${data.verdict.world}`, tone: data.verdict.tone } : { word: "world.error", tone: "error" };
+interface Status {
+	word: WordKey;
+	tone: Tone;
+	icon: IconName;
 }
 
-/** Why the game cannot be started from here, in the words for the verdict of the core. */
+const CHECKING: Status = { word: "world.checking", tone: "quiet", icon: "checking" };
+const TONE_ICONS: Record<Tone, IconName> = { ok: "ok", quiet: "quiet", attention: "attention", error: "missing" };
+
+function worldStatus({ data, checking }: Check): Status {
+	if (checking) {
+		return CHECKING;
+	}
+	if (!data) {
+		return { word: "world.error", tone: "error", icon: "missing" };
+	}
+	const { world, tone } = data.verdict;
+	return { word: `world.${world}`, tone, icon: world === "starting" || world === "stopping" ? "checking" : TONE_ICONS[tone] };
+}
+
+const MODEL_LOOKS: Record<Activity, Pick<Status, "tone" | "icon">> = {
+	running: { tone: "ok", icon: "ok" },
+	starting: { tone: "quiet", icon: "checking" },
+	// Only the game server does it.
+	stopping: { tone: "quiet", icon: "checking" },
+	stopped: { tone: "quiet", icon: "quiet" },
+	occupied: { tone: "attention", icon: "attention" },
+	silent: { tone: "attention", icon: "attention" },
+	unknown: { tone: "quiet", icon: "unknown" },
+};
+
+function modelStatus(model: ModelService | undefined): Status {
+	if (!model) {
+		return CHECKING;
+	}
+	const { activity, installed } = model;
+	const absent = activity === "stopped" && !installed;
+	return { word: absent ? "model.notInstalled" : activity === "stopping" ? "activity.stopping" : `model.${activity}`, ...MODEL_LOOKS[activity] };
+}
+
+function StatusRow({ icon, name, status }: { icon: IconName; name: string; status: Status }) {
+	const { t } = useWords();
+	return (
+		<>
+			<Icon name={icon} size={24} />
+			<span className="status-name">{name}</span>
+			<span className={`status-state tone-${status.tone}`}>
+				<Icon name={status.icon} size={20} />
+				<span>{t(status.word)}</span>
+			</span>
+		</>
+	);
+}
+
+/** Before the first answer all three rows are already here: nothing jumps when it comes. */
+function StatusRows({ check }: { check: Check }) {
+	const { t } = useWords();
+	const { data, failure } = check;
+	const models = data ? data.verdict.world !== "noRoot" : !failure;
+	return (
+		<div className="statuses" role="status">
+			<StatusRow icon="world" name={t("home.world")} status={worldStatus(check)} />
+			{models && (
+				<>
+					<StatusRow icon="mind" name={t("service.chatModel")} status={modelStatus(data?.running.chatModel)} />
+					<StatusRow icon="saves" name={t("service.memoryModel")} status={modelStatus(data?.running.memoryModel)} />
+				</>
+			)}
+		</div>
+	);
+}
+
+/** What the button will do or why it is locked, in the words for the verdict of the core. */
 function VerdictReason({ verdict }: { verdict: Verdict }) {
 	const { t } = useWords();
-	const { world, ready, suggestStart, blocking, remarks, occupied } = verdict;
+	const { world, action, blocking, remarks, occupied, missingFiles } = verdict;
 	const remarkWords = remarks.map((key) => {
 		const word = `remark.${key}`;
 		return isWordKey(word) ? t(word) : key;
 	});
+	const otherRepairs = remarks.length > 0 || blocking.some((id) => id !== "client");
 	return (
 		<>
 			{world === "noRoot" && <p>{t("home.noRoot")}</p>}
-			{world === "running" && <p>{t("home.running")}</p>}
-			{world === "running" && (!ready || remarks.length > 0) && <p>{t("home.seeDiagnostics")}</p>}
-			{world === "starting" && (
-				<>
-					<p>{t("home.starting")}</p>
-					<p>{t("home.startingLong")}</p>
-				</>
+			{action === "wake" && <p>{t("home.ready")}</p>}
+			{world === "playable" && <p>{t("home.remarks", { list: remarkWords.join("; ") })}</p>}
+			{world === "starting" && <p>{t("home.starting")}</p>}
+			{world === "stopping" && <p>{t("home.stopping")}</p>}
+			{world === "updating" && <p>{t("home.updating")}</p>}
+			{world === "running" && (
+				<p>{action === "play" ? t("home.running") : t("home.runningNoClient", { file: WIZARD_FILE })}</p>
 			)}
-			{occupied && world !== "running" && (
+			{world === "running" && otherRepairs && <p>{t("home.seeDiagnostics")}</p>}
+			{world === "gameStopped" && <p>{t("home.gameStopped")}</p>}
+			{world === "loginStopped" && <p>{t("home.loginStopped")}</p>}
+			{occupied && (world === "occupied" || world === "loginStopped") && (
 				<p>{t("home.occupied", { port: occupied.port, name: occupied.occupiedBy })}</p>
 			)}
 			{world === "unknown" && <p>{t("home.unknown")}</p>}
@@ -46,19 +114,29 @@ function VerdictReason({ verdict }: { verdict: Verdict }) {
 					<p>{t("home.openWizard", { file: WIZARD_FILE })}</p>
 				</>
 			)}
+			{world === "noStartFile" && (
+				<>
+					<p>{t("home.noStartFile", { list: missingFiles })}</p>
+					<p>{t("diag.fixWizard", { file: WIZARD_FILE, step: t("step.db") })}</p>
+				</>
+			)}
 			{world === "databaseStopped" && <p>{t("home.databaseStopped")}</p>}
 			{world === "databaseUnknown" && <p>{t("home.databaseUnknown")}</p>}
-			{suggestStart && <p>{t("home.start", { file: START_FILE })}</p>}
-			{world === "playable" && <p>{t("home.remarks", { list: remarkWords.join("; ") })}</p>}
 		</>
 	);
 }
 
 /** While a new check runs, the reason of the last answer stays. */
-function Reason({ check: { data, failure } }: { check: Check }) {
+function Reason({ check: { data, failure, startError } }: { check: Check }) {
 	const { t } = useWords();
 	if (data) {
-		return <VerdictReason verdict={data.verdict} />;
+		return (
+			<>
+				{startError && <p className="tone-error">{t("home.startError", { details: startError })}</p>}
+				{data.verdict.wakeFailed && <p className="tone-attention">{t("home.wakeFailed")}</p>}
+				<VerdictReason verdict={data.verdict} />
+			</>
+		);
 	}
 	if (!failure) {
 		return <p>{t("home.checking")}</p>;
@@ -66,27 +144,34 @@ function Reason({ check: { data, failure } }: { check: Check }) {
 	return <p>{t(failure.kind === "noCore" ? "diag.noCoreText" : "home.error")}</p>;
 }
 
+function StartButton({ check: { data, busy, start } }: { check: Check }) {
+	const { t } = useWords();
+	const { word, mark, action } = buttonOf(data?.verdict, busy);
+	// Not `disabled`: the button would lose the focus of the keyboard at the very press.
+	return (
+		<button
+			type="button"
+			className="primary start"
+			aria-disabled={action === null}
+			aria-describedby={REASON_ID}
+			onClick={() => action && start(action)}
+		>
+			{mark !== "none" && <Icon name={mark === "wait" ? "checking" : "lock"} />}
+			<span>{t(word)}</span>
+		</button>
+	);
+}
+
 export function Home({ check }: { check: Check }) {
 	const { t } = useWords();
-	const { word, tone } = status(check);
 	return (
 		<section className="home">
 			<div className="home-block">
 				<h1>{t("home.title")}</h1>
 				<p className="home-subtitle">{t("home.subtitle")}</p>
 				<img className="divider" src={divider} alt="" width={400} height={20} draggable={false} />
-				<div className="world" role="status">
-					<Icon name="saves" size={24} />
-					<span className="world-name">{t("home.world")}</span>
-					<span className={`world-state tone-${tone}`}>
-						<Icon name={TONE_ICONS[tone]} size={20} />
-						<span>{t(word)}</span>
-					</span>
-				</div>
-				<button type="button" className="play" disabled aria-describedby={REASON_ID}>
-					<Icon name="lock" />
-					<span>{t("home.play")}</span>
-				</button>
+				<StatusRows check={check} />
+				<StartButton check={check} />
 				<div className="reason" id={REASON_ID}>
 					<Reason check={check} />
 				</div>

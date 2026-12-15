@@ -7,8 +7,11 @@ import { Icon, type IconName } from "./icons";
 
 const ACTIVITY_LOOKS: Record<Activity, { icon: IconName; tone: string }> = {
 	running: { icon: "ok", tone: "ok" },
+	starting: { icon: "checking", tone: "quiet" },
+	stopping: { icon: "checking", tone: "quiet" },
 	stopped: { icon: "quiet", tone: "quiet" },
 	occupied: { icon: "attention", tone: "attention" },
+	silent: { icon: "attention", tone: "attention" },
 	unknown: { icon: "unknown", tone: "quiet" },
 };
 
@@ -109,7 +112,7 @@ function RunningPanel({ running }: { running: ProjectState["running"] }) {
 		<section className="panel">
 			<h2>{t("diag.running")}</h2>
 			<ul>
-				{(["database", "loginServer", "gameServer", "chatModel"] as const).map((id) => (
+				{(["database", "loginServer", "gameServer", "chatModel", "memoryModel"] as const).map((id) => (
 					<ServiceRow
 						key={id}
 						name={t(`service.${id}`)}

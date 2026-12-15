@@ -1,12 +1,17 @@
 // Tests on temporary folders whose names have a space and Cyrillic letters.
 
+mod fit_tests;
+mod health_tests;
 mod project_tests;
 mod record_tests;
 mod root_tests;
 mod running_tests;
+mod start_tests;
+mod step_lock_tests;
 mod state_tests;
 mod text_tests;
 mod verdict_tests;
+mod wake_tests;
 
 use std::fs;
 use std::path::{Path, PathBuf};

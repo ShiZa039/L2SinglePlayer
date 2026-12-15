@@ -1,7 +1,7 @@
 [package]
 name = "l2sp-launcher"
 version = "0.1.0"
-description = "L2 Single Player launcher: shows what is installed and what runs (read-only)"
+description = "L2 Single Player launcher: shows what is installed and what runs, starts the world and the game"
 edition = "2021"
 publish = false
 
@@ -14,14 +14,22 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Win32 API of the read-only checks: SHA-256 (BCrypt), process names (ToolHelp), the table of listening TCP ports (IpHelper).
+# Win32 API of the checks: SHA-256 (BCrypt), process names (ToolHelp), command lines of java.exe (Wdk, Threading, RemoteDesktop),
+# the table of listening TCP ports (IpHelper). Com, Shell and WindowsAndMessaging start the world (ShellExecuteW).
 # Same version as the one tauri already uses (Cargo.lock: 0.62.2).
 [dependencies.windows]
 version = "0.62"
 features = [
+    "Wdk_System_Threading",
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",
+    "Win32_Security",
     "Win32_Security_Cryptography",
+    "Win32_System_Com",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ]

@@ -1,25 +1,41 @@
-// What runs right now, without a single connection: who listens on which TCP port, and the names of the processes.
+// What runs right now: who listens on which TCP port, the names of the processes, and the command lines of java.exe. The game
+// server opens its port minutes after the start, so a server is known by its process too.
 
 use std::collections::{BTreeSet, HashMap};
+use std::io;
 
 use serde::Serialize;
 
+use crate::health::Health;
+use crate::state::Models;
 use crate::win;
 
 const GAME_PORT: u16 = 7777;
 const LOGIN_PORT: u16 = 2106;
-const CHAT_MODEL_PORT: u16 = 8080;
+pub const CHAT_MODEL_PORT: u16 = 8080;
+pub const MEMORY_MODEL_PORT: u16 = 8081;
+/// The same marks as in setup\23_update.ps1.
+const GAME_JAR: &str = "GameServer.jar";
+const LOGIN_JAR: &str = "LoginServer.jar";
 const JAVA: &[&str] = &["java.exe"];
-const CHAT_MODEL: &[&str] = &["llama-server.exe"];
+const MODEL: &[&str] = &["llama-server.exe"];
+/// The services of Windows live here, people never do.
+const SERVICES_SESSION: u32 = 0;
 const DATABASES: &[&str] = &["mariadbd.exe", "mysqld.exe"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Activity {
     Running,
+    /// The process is there, but it does not serve yet.
+    Starting,
+    /// The game server saves the world: it has served already (wake.rs).
+    Stopping,
     Stopped,
     /// Another program listens on the port.
     Occupied,
+    /// It listens on its port and does not answer.
+    Silent,
     /// Windows gave no answer: this is not "stopped".
     Unknown,
 }
@@ -30,6 +46,14 @@ pub struct PortService {
     pub activity: Activity,
     pub port: u16,
     pub occupied_by: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModelService {
+    #[serde(flatten)]
+    pub service: PortService,
+    /// The program and the file of the model are in place.
+    pub installed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -46,8 +70,18 @@ pub struct DatabaseService {
 pub struct Running {
     pub game_server: PortService,
     pub login_server: PortService,
-    pub chat_model: PortService,
+    pub chat_model: ModelService,
+    pub memory_model: ModelService,
     pub database: DatabaseService,
+}
+
+/// What Windows told about one java.exe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Java {
+    /// Its command line.
+    Line(String),
+    /// Its command line was not given, and it is not surely a service of Windows: it may be a server, of another user too.
+    Hidden,
 }
 
 /// The answers of Windows; None - that call failed.
@@ -56,6 +90,8 @@ pub struct Observed {
     pub listeners_v4: Option<Vec<(u16, u32)>>,
     pub listeners_v6: Option<Vec<(u16, u32)>>,
     pub processes: Option<HashMap<u32, String>>,
+    /// By pid. Without the services of Windows whose command line is closed to us.
+    pub java: HashMap<u32, Java>,
 }
 
 impl Observed {
@@ -66,22 +102,43 @@ impl Observed {
     fn all_ports_seen(&self) -> bool {
         self.listeners_v4.is_some() && self.listeners_v6.is_some()
     }
+
+    fn processes(&self) -> impl Iterator<Item = (u32, &String)> {
+        self.processes.iter().flatten().map(|(pid, name)| (*pid, name))
+    }
+
+    /// llama-server listens on the port, so it can be asked how it is.
+    pub fn model_listens(&self, port: u16) -> bool {
+        port_service(self, port, |_, name| is_one_of(name, MODEL)).activity == Activity::Running
+    }
 }
 
 fn is_one_of(name: &str, wanted: &[&str]) -> bool {
     wanted.iter().any(|one| one.eq_ignore_ascii_case(name))
 }
 
-fn port_service(seen: &Observed, port: u16, wanted: &[&str]) -> PortService {
+/// One of the arguments is a file with this name. Quotes only keep the spaces of an argument together.
+fn names_file(line: &str, file: &str) -> bool {
+    let mut quoted = false;
+    line.split(|c: char| {
+        quoted ^= c == '"';
+        c.is_whitespace() && !quoted
+    })
+    .map(|argument| argument.trim_matches('"'))
+    .any(|argument| argument.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case(file)))
+}
+
+/// `ours` - whether this process (pid, name) is the service that has to be on the port.
+fn port_service(seen: &Observed, port: u16, ours: impl Fn(u32, &str) -> bool) -> PortService {
     let owners: BTreeSet<u32> = seen.listeners().filter(|(listened, _)| *listened == port).map(|(_, pid)| pid).collect();
-    let name_of = |pid: &u32| seen.processes.as_ref().and_then(|names| names.get(pid));
-    let names: Vec<&String> = owners.iter().filter_map(name_of).collect();
-    let (activity, occupied_by) = if names.iter().any(|name| is_one_of(name, wanted)) {
+    let name_of = |pid: &u32| seen.processes.as_ref().and_then(|names| names.get(pid)).map(|name| (*pid, name));
+    let named: Vec<(u32, &String)> = owners.iter().filter_map(name_of).collect();
+    let (activity, occupied_by) = if named.iter().any(|(pid, name)| ours(*pid, name)) {
         (Activity::Running, None)
-    } else if names.len() < owners.len() {
+    } else if named.len() < owners.len() {
         // Somebody listens, but the owner has no name: it may be ours as well.
         (Activity::Unknown, None)
-    } else if let Some(name) = names.first() {
+    } else if let Some((_, name)) = named.first() {
         (Activity::Occupied, Some(name.to_string()))
     } else if seen.all_ports_seen() {
         (Activity::Stopped, None)
@@ -91,12 +148,44 @@ fn port_service(seen: &Observed, port: u16, wanted: &[&str]) -> PortService {
     PortService { activity, port, occupied_by }
 }
 
+/// A java.exe that may serve on the port of this server. One whose command line is closed to us counts by the port alone.
+fn may_be(seen: &Observed, pid: u32, name: &str, jar: &str) -> bool {
+    is_one_of(name, JAVA) && !matches!(seen.java.get(&pid), Some(Java::Line(line)) if !names_file(line, jar))
+}
+
+fn server(seen: &Observed, port: u16, jar: &str) -> PortService {
+    let service = port_service(seen, port, |pid, name| may_be(seen, pid, name, jar));
+    if service.activity == Activity::Running {
+        return service;
+    }
+    // Whatever the ports say, the process is there, and a second one must not start.
+    if seen.java.values().any(|java| matches!(java, Java::Line(line) if names_file(line, jar))) {
+        return PortService { activity: Activity::Starting, port, occupied_by: None };
+    }
+    let in_doubt = seen.processes.is_none() || seen.java.values().any(|java| *java == Java::Hidden);
+    if service.activity == Activity::Stopped && in_doubt {
+        return PortService { activity: Activity::Unknown, ..service };
+    }
+    service
+}
+
+fn model(seen: &Observed, port: u16, installed: bool, health: Option<Health>) -> ModelService {
+    let mut service = port_service(seen, port, |_, name| is_one_of(name, MODEL));
+    if service.activity == Activity::Running {
+        service.activity = match health {
+            Some(Health::Ready) => Activity::Running,
+            Some(Health::Loading) => Activity::Starting,
+            Some(Health::Silent) | None => Activity::Silent,
+        };
+    }
+    ModelService { service, installed }
+}
+
 fn database_service(seen: &Observed) -> DatabaseService {
-    let Some(processes) = &seen.processes else {
+    if seen.processes.is_none() {
         return DatabaseService { activity: Activity::Unknown, processes: Vec::new(), ports: None };
-    };
-    let servers: HashMap<u32, &String> =
-        processes.iter().filter(|(_, name)| is_one_of(name, DATABASES)).map(|(pid, name)| (*pid, name)).collect();
+    }
+    let servers: HashMap<u32, &String> = seen.processes().filter(|(_, name)| is_one_of(name, DATABASES)).collect();
     if servers.is_empty() {
         return DatabaseService { activity: Activity::Stopped, processes: Vec::new(), ports: None };
     }
@@ -110,19 +199,73 @@ fn database_service(seen: &Observed) -> DatabaseService {
     }
 }
 
-/// The table of ports plus the names of processes -> what runs.
-pub fn decide(seen: &Observed) -> Running {
+/// The game server and the login server.
+pub fn servers(seen: &Observed) -> (PortService, PortService) {
+    (server(seen, GAME_PORT, GAME_JAR), server(seen, LOGIN_PORT, LOGIN_JAR))
+}
+
+/// The game server as wake.rs remembers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Game {
+    pub activity: Activity,
+    /// Running - the process on the port, Starting - the processes of the server, else empty.
+    pub pids: Vec<u32>,
+}
+
+pub fn game(seen: &Observed) -> Game {
+    let activity = server(seen, GAME_PORT, GAME_JAR).activity;
+    let named = |pid: &u32| seen.processes.as_ref().and_then(|names| names.get(pid));
+    let on_port = |pid: &u32| named(pid).is_some_and(|name| may_be(seen, *pid, name, GAME_JAR));
+    let pids = match activity {
+        Activity::Running => seen.listeners().filter(|(port, _)| *port == GAME_PORT).map(|(_, pid)| pid).filter(on_port).collect(),
+        Activity::Starting => {
+            let ours = |java: &Java| matches!(java, Java::Line(line) if names_file(line, GAME_JAR));
+            seen.java.iter().filter(|(_, java)| ours(java)).map(|(pid, _)| *pid).collect()
+        }
+        _ => Vec::new(),
+    };
+    Game { activity, pids }
+}
+
+/// What a language model answered, by its port; None - it was not asked.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Answers {
+    pub chat: Option<Health>,
+    pub memory: Option<Health>,
+}
+
+/// The answers of Windows and of the models -> what runs.
+pub fn decide(seen: &Observed, installed: Models, answers: Answers) -> Running {
+    let (game_server, login_server) = servers(seen);
     Running {
-        game_server: port_service(seen, GAME_PORT, JAVA),
-        login_server: port_service(seen, LOGIN_PORT, JAVA),
-        chat_model: port_service(seen, CHAT_MODEL_PORT, CHAT_MODEL),
+        game_server,
+        login_server,
+        chat_model: model(seen, CHAT_MODEL_PORT, installed.chat, answers.chat),
+        memory_model: model(seen, MEMORY_MODEL_PORT, installed.memory, answers.memory),
         database: database_service(seen),
     }
 }
 
-pub fn look() -> Running {
+/// None - nothing to count: the process has ended, or it is a service of Windows that is closed to us. `session` is None when it
+/// is not known. Another user of this computer may run the server too, so only the session of the services is surely no player.
+pub fn java_of(line: io::Result<Option<String>>, session: impl FnOnce() -> Option<u32>) -> Option<Java> {
+    match line {
+        Ok(Some(line)) => Some(Java::Line(line)),
+        Ok(None) => None,
+        Err(_) => (session() != Some(SERVICES_SESSION)).then_some(Java::Hidden),
+    }
+}
+
+/// Takes milliseconds: the window asks this in its own thread before it closes.
+pub fn observe() -> Observed {
     // Ports first: a process that starts in between is then at least in the list of names.
     let listeners_v4 = win::listeners_v4().ok();
     let listeners_v6 = win::listeners_v6().ok();
-    decide(&Observed { listeners_v4, listeners_v6, processes: win::process_names().ok() })
+    let mut seen = Observed { listeners_v4, listeners_v6, processes: win::process_names().ok(), java: HashMap::new() };
+    seen.java = seen
+        .processes()
+        .filter(|(_, name)| is_one_of(name, JAVA))
+        .filter_map(|(pid, _)| Some((pid, java_of(win::command_line(pid), || win::session_of(pid))?)))
+        .collect();
+    seen
 }

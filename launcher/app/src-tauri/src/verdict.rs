@@ -1,27 +1,41 @@
-// What the Home page says about the world: one state out of "what is installed" and "what runs". A second server on the same
-// database spoils the world, so nothing here advises a start while the server runs, is starting, or may be running.
+// What the Home page says about the world and what its button does: one state out of "what is installed", "what runs" and "did we
+// start it ourselves". A second server on the same database spoils the world, so the button opens only when both servers are
+// surely down and no step of the setup changes them.
 
 use serde::Serialize;
 
 use crate::running::{Activity, PortService, Running};
 use crate::state::Component;
+use crate::wake::Wake;
+
+/// The component of the game itself: without it there is nothing to play with.
+const CLIENT: &str = "client";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum World {
     NoRoot,
     Running,
-    /// The login server runs, the game server does not yet.
+    /// The game server runs, the login server does not: nobody can enter.
+    LoginStopped,
+    /// On its way up: a process of the game server is there, or the launcher has just started it.
     Starting,
+    /// The game server has closed its port and saves the world.
+    Stopping,
     /// Another program holds a port of the server.
     Occupied,
     /// Windows did not say whether the server runs.
     Unknown,
+    /// The login server runs, the game server does not.
+    GameStopped,
+    /// The update or the build of the project runs (step_lock.rs): it changes the files of the server.
+    Updating,
     /// A part without which the game does not start is not ready.
     Blocked,
+    NoStartFile,
     DatabaseStopped,
     DatabaseUnknown,
-    /// The game can be started, but something is worth repairing.
+    /// The world can be started, but something is worth repairing.
     Playable,
     Ready,
 }
@@ -30,8 +44,18 @@ pub enum World {
 #[serde(rename_all = "camelCase")]
 pub enum Tone {
     Ok,
+    /// Nothing is wrong, there is just nothing to boast of: the world sleeps, wakes or falls asleep.
+    Quiet,
     Attention,
     Error,
+}
+
+/// What the button of the Home page does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Action {
+    Wake,
+    Play,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -39,10 +63,12 @@ pub enum Tone {
 pub struct Verdict {
     pub world: World,
     pub tone: Tone,
+    /// None - the button is locked.
+    pub action: Option<Action>,
+    /// The launcher started the world, and the game server closed or never came.
+    pub wake_failed: bool,
     /// Nothing that is installed (or not) closes the launch.
     pub ready: bool,
-    /// The page may name the file that starts the server.
-    pub suggest_start: bool,
     /// Ids of the components that close the launch.
     pub blocking: Vec<&'static str>,
     /// Keys of state::keys::REMARKS.
@@ -52,56 +78,87 @@ pub struct Verdict {
     pub parts_total: usize,
     /// A port of the server held by another program.
     pub occupied: Option<PortService>,
+    /// The files that start the world and are not there.
+    pub missing_files: Vec<&'static str>,
 }
 
-fn world(root_found: bool, blocked: bool, remarks: bool, running: &Running) -> World {
-    let game = running.game_server.activity;
-    let login = running.login_server.activity;
+pub struct Facts<'a> {
+    pub root_found: bool,
+    pub components: &'a [Component],
+    pub running: &'a Running,
+    pub wake: Wake,
+    pub updating: bool,
+    pub missing_files: Vec<&'static str>,
+}
+
+fn world(facts: &Facts, blocked: bool, remarks: bool) -> World {
+    let game = facts.running.game_server.activity;
+    let login = facts.running.login_server.activity;
     let either = |activity: Activity| game == activity || login == activity;
-    if !root_found {
+    if !facts.root_found {
         World::NoRoot
     } else if game == Activity::Running {
-        World::Running
-    } else if login == Activity::Running {
+        match login {
+            Activity::Stopped | Activity::Occupied => World::LoginStopped,
+            Activity::Starting => World::Starting,
+            _ => World::Running,
+        }
+    } else if game == Activity::Stopping {
+        World::Stopping
+    } else if game == Activity::Starting || facts.wake.under_way() {
         World::Starting
     } else if either(Activity::Occupied) {
         World::Occupied
     } else if either(Activity::Unknown) {
         World::Unknown
+    } else if login != Activity::Stopped {
+        World::GameStopped
+    } else if facts.updating {
+        World::Updating
     } else if blocked {
         World::Blocked
+    } else if !facts.missing_files.is_empty() {
+        World::NoStartFile
     } else {
-        match running.database.activity {
+        match facts.running.database.activity {
             Activity::Running if remarks => World::Playable,
             Activity::Running => World::Ready,
             Activity::Stopped => World::DatabaseStopped,
-            Activity::Occupied | Activity::Unknown => World::DatabaseUnknown,
+            _ => World::DatabaseUnknown,
         }
     }
 }
 
-pub fn judge(root_found: bool, components: &[Component], running: &Running) -> Verdict {
+pub fn judge(facts: Facts) -> Verdict {
+    let components = facts.components;
     let blocking: Vec<&'static str> = components.iter().filter(|c| c.blocks_launch).map(|c| c.id).collect();
     let remarks: Vec<&'static str> = components.iter().filter(|c| !c.blocks_launch).filter_map(|c| c.remark).collect();
     let parts_total = components.iter().filter(|c| c.launch_part).count();
-    let world = world(root_found, !blocking.is_empty(), !remarks.is_empty(), running);
-    let clean = blocking.is_empty() && remarks.is_empty();
+    let world = world(&facts, !blocking.is_empty(), !remarks.is_empty());
     let tone = match world {
         World::NoRoot => Tone::Error,
-        World::Ready | World::Running if clean => Tone::Ok,
+        World::Running => Tone::Ok,
+        World::Ready | World::Playable | World::Starting | World::Stopping => Tone::Quiet,
         _ => Tone::Attention,
     };
-    let occupied =
-        [&running.game_server, &running.login_server].into_iter().find(|service| service.activity == Activity::Occupied);
+    let action = match world {
+        World::Ready | World::Playable => Some(Action::Wake),
+        World::Running if !blocking.contains(&CLIENT) => Some(Action::Play),
+        _ => None,
+    };
+    let servers = [&facts.running.game_server, &facts.running.login_server];
+    let occupied = servers.into_iter().find(|service| service.activity == Activity::Occupied);
     Verdict {
         world,
         tone,
-        ready: root_found && blocking.is_empty(),
-        suggest_start: matches!(world, World::Playable | World::Ready),
+        action,
+        wake_failed: facts.wake == Wake::Failed,
+        ready: facts.root_found && blocking.is_empty(),
         parts_ready: parts_total - blocking.len(),
         parts_total,
         blocking,
         remarks,
         occupied: occupied.cloned(),
+        missing_files: facts.missing_files,
     }
 }

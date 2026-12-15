@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buttonOf } from "../src/button.ts";
+
+test("the button does what the core allows", () => {
+	assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, null), { word: "home.wake", mark: "none", action: "wake" });
+	assert.deepEqual(buttonOf({ world: "running", action: "play" }, null), { word: "home.play", mark: "none", action: "play" });
+});
+
+test("locked: the name of what it will do one day", () => {
+	for (const world of ["noRoot", "occupied", "unknown", "gameStopped", "loginStopped", "updating", "blocked", "noStartFile", "databaseStopped"] as const) {
+		assert.deepEqual(buttonOf({ world, action: null }, null), { word: "home.wake", mark: "lock", action: null });
+	}
+	assert.deepEqual(buttonOf({ world: "running", action: null }, null), { word: "home.play", mark: "lock", action: null });
+	assert.deepEqual(buttonOf(undefined, null), { word: "home.wake", mark: "lock", action: null });
+});
+
+test("waiting: from the press to the end of the loading, and while the game opens", () => {
+	const waking = { word: "home.waking", mark: "wait", action: null };
+	assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, "wake"), waking);
+	assert.deepEqual(buttonOf({ world: "starting", action: null }, null), waking);
+	assert.deepEqual(buttonOf({ world: "stopping", action: null }, null), { word: "home.asleep", mark: "wait", action: null });
+	assert.deepEqual(buttonOf({ world: "running", action: "play" }, "play"), { word: "home.opening", mark: "wait", action: null });
+});

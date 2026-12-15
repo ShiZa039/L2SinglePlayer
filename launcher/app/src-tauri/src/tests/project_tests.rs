@@ -5,8 +5,10 @@ use std::time::Instant;
 use serde_json::{json, Value};
 
 use super::record_tests::{built_project, touch};
+use super::start_tests::{FakeWindows, Scene};
 use super::TempDir;
-use crate::project::Inspector;
+use crate::launch::START_FILES;
+use crate::project::{Inspector, Windows};
 use crate::state::build_record::{compare, HashMemo, Verdict};
 use crate::state::keys;
 
@@ -60,13 +62,17 @@ fn shape_of_the_answer() {
     let temp = TempDir::new();
     temp.file(r"setup\01_setup.ps1", "");
     temp.file("VERSION", "2026.12.10.5\r\n");
-    let found = Inspector::new("0.1.0", Some(temp.path().to_path_buf()), PathBuf::new()).inspect();
+    let windows = FakeWindows::new(Scene::WorksWithModels);
+    let found = Inspector::new("0.1.0", Some(temp.path().to_path_buf()), PathBuf::new(), windows.clone()).inspect();
     let json = serde_json::to_value(&found).unwrap();
     assert_eq!(json["version"], "0.1.0");
     assert_eq!(json["projectVersion"], "2026.12.10.5");
     assert_eq!(json["root"], json!({"state": "found", "path": temp.path()}));
     assert_eq!(json["verdict"]["ready"], false);
-    assert_eq!(json["verdict"]["suggestStart"], false);
+    // It works, though nothing is installed: there is no game to open.
+    assert_eq!((&json["verdict"]["world"], &json["verdict"]["action"]), (&json!("running"), &json!(null)));
+    assert_eq!((&json["verdict"]["tone"], &json["verdict"]["wakeFailed"]), (&json!("ok"), &json!(false)));
+    assert_eq!(json["verdict"]["missingFiles"], json!(START_FILES));
     assert_eq!(json["verdict"]["partsTotal"], 4);
     // This project has no voice.
     assert_eq!(json["components"].as_array().unwrap().len(), 6);
@@ -74,9 +80,12 @@ fn shape_of_the_answer() {
     assert_eq!(core["fix"], json!({"kind": "wizard", "step": "build"}));
     assert_eq!((&core["state"], &core["blocksLaunch"]), (&json!("missing"), &json!(true)));
     assert!(json["checkedAt"].as_u64().unwrap() > 1_700_000_000_000);
-    assert_eq!(json["running"]["gameServer"]["port"], 7777);
+    assert_eq!(json["running"]["gameServer"], json!({"activity": "running", "port": 7777, "occupiedBy": null}));
+    let memory = json!({"activity": "starting", "port": 8081, "occupiedBy": null, "installed": false});
+    assert_eq!(json["running"]["memoryModel"], memory);
+    assert_eq!(json["running"]["chatModel"]["activity"], "running");
 
-    let missing = Inspector::new("0.1.0", Some(temp.folder("empty")), PathBuf::new()).inspect();
+    let missing = Inspector::new("0.1.0", Some(temp.folder("empty")), PathBuf::new(), windows).inspect();
     let json = serde_json::to_value(&missing).unwrap();
     assert_eq!(json["root"]["state"], "notFound");
     assert_eq!((&json["verdict"]["world"], &json["components"]), (&json!("noRoot"), &json!([])));
@@ -91,7 +100,8 @@ fn two_calls_at_once_hash_once() {
     built_project(&temp);
     touch(&temp.path().join(r"kb\npcs.json"), 60);
     touch(&temp.path().join(r"src\datapack\a.xml"), 60);
-    let inspector = Arc::new(Inspector::new("0.1.0", Some(temp.path().to_path_buf()), PathBuf::new()));
+    let windows = FakeWindows::new(Scene::Nothing);
+    let inspector = Arc::new(Inspector::new("0.1.0", Some(temp.path().to_path_buf()), PathBuf::new(), windows));
     let calls: Vec<_> = (0..2)
         .map(|_| {
             let inspector = inspector.clone();
@@ -110,7 +120,7 @@ fn two_calls_at_once_hash_once() {
 #[ignore = "needs a real project in L2SP_ROOT"]
 fn print_real_project() {
     let root = PathBuf::from(std::env::var_os("L2SP_ROOT").expect("set L2SP_ROOT"));
-    let inspector = Inspector::new(env!("CARGO_PKG_VERSION"), Some(root.clone()), PathBuf::new());
+    let inspector = Inspector::new(env!("CARGO_PKG_VERSION"), Some(root.clone()), PathBuf::new(), Windows);
     let mut times = Vec::new();
     for _ in 0..8 {
         let started = Instant::now();

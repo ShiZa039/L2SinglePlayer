@@ -9,7 +9,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use super::build_record::{self, BadRecord, HashMemo, Verdict};
-use super::{keys, Component, Condition, Fix, Message, Places};
+use super::{keys, Component, Condition, Fix, Message, Models, Places};
 use crate::text::{hosts_has_login, is_absent, last_log_end, read_text, FileText};
 
 /// A complete geodata pack of Interlude.
@@ -205,10 +205,32 @@ pub fn bots(places: &Places, memo: &mut HashMemo) -> Component {
     Component { launch_part: true, blocks_launch, remark, ..component("bots", "bots", state, messages) }
 }
 
+/// The files of the language models.
+struct ModelFiles {
+    engine: bool,
+    chat_bytes: Option<u64>,
+    chat: bool,
+    big: bool,
+}
+
+fn model_files(places: &Places) -> ModelFiles {
+    let chat_bytes = fs::metadata(places.at(CHAT_MODEL)).ok().filter(|meta| meta.is_file()).map(|meta| meta.len());
+    ModelFiles {
+        engine: places.at(r"llm\bin\llama-server.exe").is_file(),
+        chat_bytes,
+        chat: chat_bytes.is_some_and(|bytes| bytes > CHAT_MODEL_MIN_BYTES),
+        big: places.at(BIG_MODEL).is_file(),
+    }
+}
+
+/// Which of the two language models can be started at all.
+pub fn models(places: &Places) -> Models {
+    let files = model_files(places);
+    Models { chat: files.engine && files.chat, memory: files.engine && files.big }
+}
+
 pub fn llm(places: &Places) -> Component {
-    let engine = places.at(r"llm\bin\llama-server.exe").is_file();
-    let model_bytes = fs::metadata(places.at(CHAT_MODEL)).ok().filter(|meta| meta.is_file()).map(|meta| meta.len());
-    let model = model_bytes.is_some_and(|bytes| bytes > CHAT_MODEL_MIN_BYTES);
+    let ModelFiles { engine, chat_bytes: model_bytes, chat: model, big } = model_files(places);
     let mut messages = Vec::new();
     let state = if engine && model {
         messages.push(message(keys::LLM_OK, []));
@@ -227,7 +249,6 @@ pub fn llm(places: &Places) -> Component {
         }
         Condition::Missing
     };
-    let big = places.at(BIG_MODEL).is_file();
     messages.push(message(if big { keys::LLM_BIG_YES } else { keys::LLM_BIG_NO }, []));
     let remark = (state != Condition::Ok).then_some(keys::REMARK_LLM);
     Component { remark, ..component("llm", "llm", state, messages) }

@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use self::build_record::HashMemo;
+pub use self::components::models;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +70,15 @@ impl Places {
     fn at(&self, relative: &str) -> PathBuf {
         self.root.join(relative)
     }
+}
+
+/// What is installed of the language models: the program and the file of the model.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Models {
+    /// Talks of the bots (4B).
+    pub chat: bool,
+    /// Memory and the chronicle (8B).
+    pub memory: bool,
 }
 
 /// All components in the order of the wizard steps; without the voice when this version of the project has none.
