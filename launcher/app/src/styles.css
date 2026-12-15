@@ -253,7 +253,7 @@ button {
 	container-type: inline-size;
 }
 
-/* Both pages in one place: the hidden one is still laid out, its height counts for the smallest window (App.tsx). */
+/* All pages in one place: the hidden ones are still laid out, their height counts for the smallest window (App.tsx). */
 .page {
 	grid-area: 1 / 1;
 	overflow: hidden auto;
@@ -422,7 +422,7 @@ button {
 	text-shadow: 0 1px 6px #000;
 }
 
-/* The question before the window closes */
+/* A question over the window: before it closes, and before the world wakes without enough memory */
 .question {
 	width: 560px;
 	max-width: calc(100vw - 48px);
@@ -473,28 +473,214 @@ button {
 	border-color: var(--text);
 }
 
-/* Diagnostics: the window is never lower than this page (App.tsx), and every state of it fits the first window (1280 x 800,
-   tauri.conf.json) - keep it dense. */
-.diagnostics {
-	display: grid;
-	gap: 12px;
-	padding: 16px 24px;
+.check {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	width: fit-content;
 }
 
-.diagnostics-head {
+input {
+	margin: 0;
+	accent-color: var(--gold);
+}
+
+/* Every page but Home. The window is never lower than the highest of them (App.tsx). */
+.section {
+	display: grid;
+	gap: 10px;
+	padding: 12px 24px;
+}
+
+.page-head {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 24px;
 }
 
-.diagnostics-head h1 {
+.page-head h1 {
 	font-size: 32px;
 	line-height: 1.2;
 }
 
-.diagnostics-head p {
+.page-head p {
 	color: var(--muted);
+}
+
+/* A panel with one thing to do in it: what it is, then the buttons with the reason beside them. */
+.card {
+	display: grid;
+	gap: 10px;
+	padding: 12px 16px;
+}
+
+.card h2 {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0;
+}
+
+.card h2 .icon {
+	color: var(--gold);
+}
+
+.points {
+	display: grid;
+	gap: 4px;
+	padding-left: 20px;
+	list-style: disc;
+}
+
+.panel .points li {
+	padding: 0;
+	border: 0;
+}
+
+.line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.actions {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+
+.action {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-width: 180px;
+	height: 44px;
+	padding: 0 16px;
+	font-weight: 600;
+}
+
+.primary.action[aria-disabled="true"] {
+	border-style: dashed;
+	background: linear-gradient(180deg, #5d4d31, #43371f);
+	color: #e8d6b0;
+	cursor: not-allowed;
+}
+
+.secondary.action[aria-disabled="true"] {
+	border-style: dashed;
+	border-color: var(--muted);
+	color: var(--muted);
+	cursor: not-allowed;
+}
+
+.action-note {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+
+.step-failure {
+	display: grid;
+	gap: 4px;
+	overflow-wrap: anywhere;
+}
+
+.memory-now {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 24px;
+}
+
+.memory-now strong {
+	font-size: 20px;
+	font-weight: 600;
+}
+
+.memory-now span {
+	color: var(--muted);
+}
+
+.choices {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 12px;
+}
+
+.choice {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	align-content: start;
+	gap: 0 8px;
+	padding: 8px 12px;
+	border: 1px solid var(--muted);
+	border-radius: var(--radius);
+}
+
+.choice:hover {
+	border-color: var(--text);
+}
+
+.choice:has(:checked) {
+	border-color: var(--gold);
+	background: linear-gradient(90deg, #3a3122, #1c2027);
+}
+
+.choice-closed {
+	border-style: dashed;
+	color: var(--muted);
+}
+
+.choice-size {
+	font: 22px/1.2 var(--heading);
+}
+
+.choice-bots,
+.choice-mark {
+	grid-column: 2;
+	font-size: 13px;
+}
+
+.choice-bots {
+	color: var(--muted);
+}
+
+/* The place is kept: the cards are of one height. */
+.choice-mark {
+	min-height: 1.45em;
+	color: var(--gold);
+}
+
+.choice-closed .choice-mark {
+	color: inherit;
+}
+
+/* Diagnostics: every state of it fits the first window (1280 x 800, tauri.conf.json) - keep it dense. */
+.head-buttons {
+	display: flex;
+	flex: none;
+	gap: 12px;
+}
+
+.noted {
+	display: grid;
+	line-height: 1.2;
+	text-align: left;
+}
+
+.noted small {
+	color: var(--muted);
+	font-size: 13px;
+}
+
+.head-failure:empty {
+	display: none;
 }
 
 .again {
@@ -503,7 +689,7 @@ button {
 	align-items: center;
 	justify-content: center;
 	gap: 8px;
-	min-width: 200px;
+	min-width: 184px;
 	height: 44px;
 	padding: 0 16px;
 	border: 1px solid var(--muted);
@@ -529,19 +715,19 @@ button {
 
 .side-panels {
 	display: grid;
-	gap: 16px;
+	gap: 12px;
 }
 
 .panel {
-	padding: 12px 16px;
+	padding: 8px 16px;
 	border: 1px solid var(--line);
 	border-radius: var(--radius);
 	background: var(--panel);
 }
 
 .panel h2 {
-	margin-bottom: 6px;
-	font-size: 24px;
+	margin-bottom: 4px;
+	font-size: 22px;
 	line-height: 1.2;
 }
 
@@ -551,7 +737,7 @@ button {
 }
 
 .panel li {
-	padding: 6px 0;
+	padding: 3px 0;
 	border-top: 1px solid var(--line);
 }
 
@@ -609,7 +795,7 @@ button {
 .panel dl {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
-	gap: 4px 16px;
+	gap: 0 16px;
 	align-items: baseline;
 }
 
@@ -626,7 +812,7 @@ button {
 /* The same number is the smallest width of the window: TWO_COLUMNS in src-tauri\src\fit.rs. */
 @media (min-width: 1160px) {
 	.diagnostics-panels:has(.side-panels) {
-		grid-template-columns: minmax(0, 1fr) 360px;
+		grid-template-columns: minmax(0, 1fr) 380px;
 	}
 }
 

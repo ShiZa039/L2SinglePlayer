@@ -1,4 +1,4 @@
-// How high the window must be, so that neither page scrolls. No DOM and no React here: tests\fit.test.ts runs it.
+// How high the window must be, so that no page scrolls. No DOM and no React here: tests\fit.test.ts runs it.
 
 /**
  * The height to ask the core for, or null: it knows this number already. All heights are in CSS pixels, the pages lie one over

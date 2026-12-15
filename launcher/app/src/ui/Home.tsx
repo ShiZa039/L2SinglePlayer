@@ -1,11 +1,17 @@
 import divider from "../assets/divider.svg";
-import { buttonOf } from "../button";
+import { buttonOf, changesMemory } from "../button";
 import { isWordKey, useWords, type WordKey } from "../i18n";
-import type { Activity, Check, ModelService, Verdict } from "../project";
+import { shortageArgs } from "../memory";
+import type { Action, Activity, Check, ModelService, Verdict } from "../project";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
 
 const REASON_ID = "start-reason";
+
+interface Props {
+	check: Check;
+	onStart: (action: Action) => void;
+}
 
 type Tone = Verdict["tone"];
 
@@ -127,14 +133,17 @@ function VerdictReason({ verdict }: { verdict: Verdict }) {
 }
 
 /** While a new check runs, the reason of the last answer stays. */
-function Reason({ check: { data, failure, startError } }: { check: Check }) {
+function Reason({ check: { data, failure, refused, busy } }: { check: Check }) {
 	const { t } = useWords();
 	if (data) {
+		const starts = refused?.order.kind === "wake" || refused?.order.kind === "play";
 		return (
 			<>
-				{startError && <p className="tone-error">{t("home.startError", { details: startError })}</p>}
+				{starts && <p className="tone-error">{t("home.startError", { details: refused.details })}</p>}
 				{data.verdict.wakeFailed && <p className="tone-attention">{t("home.wakeFailed")}</p>}
+				{changesMemory(busy) && <p className="tone-attention">{t("home.memoryChanges")}</p>}
 				<VerdictReason verdict={data.verdict} />
+				{data.memory?.short && <p className="tone-attention">{t("home.shortage", shortageArgs(data.memory))}</p>}
 			</>
 		);
 	}
@@ -144,7 +153,7 @@ function Reason({ check: { data, failure, startError } }: { check: Check }) {
 	return <p>{t(failure.kind === "noCore" ? "diag.noCoreText" : "home.error")}</p>;
 }
 
-function StartButton({ check: { data, busy, start } }: { check: Check }) {
+function StartButton({ check: { data, busy }, onStart }: Props) {
 	const { t } = useWords();
 	const { word, mark, action } = buttonOf(data?.verdict, busy);
 	// Not `disabled`: the button would lose the focus of the keyboard at the very press.
@@ -154,7 +163,7 @@ function StartButton({ check: { data, busy, start } }: { check: Check }) {
 			className="primary start"
 			aria-disabled={action === null}
 			aria-describedby={REASON_ID}
-			onClick={() => action && start(action)}
+			onClick={() => action && onStart(action)}
 		>
 			{mark !== "none" && <Icon name={mark === "wait" ? "checking" : "lock"} />}
 			<span>{t(word)}</span>
@@ -162,7 +171,7 @@ function StartButton({ check: { data, busy, start } }: { check: Check }) {
 	);
 }
 
-export function Home({ check }: { check: Check }) {
+export function Home({ check, onStart }: Props) {
 	const { t } = useWords();
 	return (
 		<section className="home">
@@ -171,7 +180,7 @@ export function Home({ check }: { check: Check }) {
 				<p className="home-subtitle">{t("home.subtitle")}</p>
 				<img className="divider" src={divider} alt="" width={400} height={20} draggable={false} />
 				<StatusRows check={check} />
-				<StartButton check={check} />
+				<StartButton check={check} onStart={onStart} />
 				<div className="reason" id={REASON_ID}>
 					<Reason check={check} />
 				</div>

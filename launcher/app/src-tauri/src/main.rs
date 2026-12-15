@@ -1,6 +1,7 @@
 // L2 Single Player launcher: the window, what is installed and what runs, the start of the world and of the game.
-// It writes no file. The only connections are to the language models of this computer (health.rs), the only programs it starts are
-// the start file of the server and the game (launch.rs).
+// It writes no file. The only connections are to the language models of this computer (health.rs). It starts the start file of the
+// server and the game, opens folders and addresses (launch.rs), and runs two steps of the setup without a window (hidden_step.rs):
+// the memory of the game server and the report on the bots.
 
 // No console window behind the release build.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -8,16 +9,23 @@
 mod closing;
 mod fit;
 mod health;
+mod hidden_step;
 mod launch;
+mod memory;
+mod outside;
+mod pages;
 mod project;
+mod report;
 mod root;
 mod running;
+mod server_memory;
 mod state;
 mod step_lock;
 mod text;
 mod verdict;
 mod wake;
 mod win;
+mod win_memory;
 
 #[cfg(test)]
 mod tests;
@@ -29,28 +37,61 @@ use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 
 use crate::closing::{Question, QUESTION_EVENT};
-use crate::project::{Inspector, ProjectState, Windows};
+use crate::hidden_step::StepFailure;
+use crate::outside::Windows;
+use crate::pages::Page;
+use crate::project::{Inspector, ProjectState};
 
 /// Label of the main window in tauri.conf.json.
 const MAIN_WINDOW: &str = "main";
 
-#[tauri::command]
-async fn project_state(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+/// Away from the thread of the window: a check may read many files, a step may take minutes.
+async fn aside<T: Send + 'static>(
+    inspector: State<'_, Arc<Inspector>>,
+    work: impl FnOnce(&Inspector) -> T + Send + 'static,
+) -> Result<T, String> {
     let inspector = inspector.inner().clone();
-    // The first check may read many files: not in the thread of the window.
-    tauri::async_runtime::spawn_blocking(move || inspector.inspect()).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || work(&inspector)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn wake_world(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
-    let inspector = inspector.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || inspector.wake_world()).await.map_err(|e| e.to_string())?
+async fn project_state(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::inspect).await
+}
+
+#[tauri::command]
+async fn wake_world(inspector: State<'_, Arc<Inspector>>, anyway: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.wake_world(anyway)).await?
 }
 
 #[tauri::command]
 async fn play(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
-    let inspector = inspector.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || inspector.play()).await.map_err(|e| e.to_string())?
+    aside(inspector, Inspector::play).await?
+}
+
+#[tauri::command]
+async fn set_server_memory(inspector: State<'_, Arc<Inspector>>, variant: usize) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.set_server_memory(variant)).await?
+}
+
+#[tauri::command]
+async fn undo_server_memory(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::undo_server_memory).await?
+}
+
+#[tauri::command]
+async fn open_page(inspector: State<'_, Arc<Inspector>>, page: Page) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.open_page(page)).await?
+}
+
+#[tauri::command]
+async fn open_logs(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::open_logs).await?
+}
+
+#[tauri::command]
+async fn make_report(inspector: State<'_, Arc<Inspector>>) -> Result<Option<StepFailure>, String> {
+    aside(inspector, Inspector::make_report).await
 }
 
 fn show_main_window(app: &AppHandle<Wry>) {
@@ -93,6 +134,11 @@ fn main() {
             project_state,
             wake_world,
             play,
+            set_server_memory,
+            undo_server_memory,
+            open_page,
+            open_logs,
+            make_report,
             closing::stay,
             closing::close_launcher,
             fit::fit_window

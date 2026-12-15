@@ -16,7 +16,7 @@ fn port(activity: Activity, port: u16) -> PortService {
     PortService { activity, port, occupied_by: (activity == Occupied).then(|| "other.exe".to_string()) }
 }
 
-fn runs(game: Activity, login: Activity, database: Activity) -> Running {
+pub fn runs(game: Activity, login: Activity, database: Activity) -> Running {
     let model = |number: u16| ModelService { service: port(Stopped, number), installed: true };
     Running {
         game_server: port(game, 7777),

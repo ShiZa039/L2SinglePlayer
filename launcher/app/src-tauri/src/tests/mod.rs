@@ -2,10 +2,15 @@
 
 mod fit_tests;
 mod health_tests;
+mod hidden_step_tests;
+mod memory_tests;
+mod pages_tests;
 mod project_tests;
 mod record_tests;
+mod report_tests;
 mod root_tests;
 mod running_tests;
+mod server_memory_tests;
 mod start_tests;
 mod step_lock_tests;
 mod state_tests;

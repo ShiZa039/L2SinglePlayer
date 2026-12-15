@@ -1,6 +1,7 @@
 // wake_world and play on a complete project in a temporary folder. Windows is a stand-in: it counts the starts and starts nothing.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,17 +13,26 @@ use super::state_tests::installed;
 use super::step_lock_tests::{hold, BUILD, UPDATE};
 use super::TempDir;
 use crate::health::Health;
+use crate::hidden_step::{End, Step};
 use crate::launch::{missing_files, START_FILES};
-use crate::project::{Inspector, Outside, ProjectState};
+use crate::memory::{Program, GB};
+use crate::outside::Outside;
+use crate::project::{Inspector, ProjectState};
 use crate::running::{Activity, Java, Observed};
 use crate::state::Places;
 use crate::verdict::{Action, World};
+use crate::win_memory::Memory;
 
 const GAME_LINE: &str = r#""C:\L2\tools\jdk-27+35\bin\java.exe" -Xmx8g -jar ..\libs\GameServer.jar"#;
 const LOGIN_LINE: &str = r#""C:\L2\tools\jdk-27+35\bin\java.exe" -Xmx256m -jar ..\libs\LoginServer.jar"#;
 
 /// The java.exe with their command lines and the listeners, both by pid.
 type Seen = (&'static [(u32, &'static str)], &'static [(u16, u32)]);
+/// What a step of the setup does here.
+type StepStub = Box<dyn Fn(&Path, &Step) -> io::Result<End> + Send + Sync>;
+
+/// The port of the pages in the settings of the bots.
+pub const MAP_PORT: u16 = 8787;
 
 /// What runs on the computer of the test. The database always does.
 #[derive(Clone, Copy, PartialEq)]
@@ -34,16 +44,34 @@ pub enum Scene {
     AnotherGameLoads,
     Works,
     WorksWithModels,
+    /// The world sleeps, the models do not.
+    ModelsAlone,
+    /// The pages are on their port: of the game server, of another program, of another java.
+    WorksWithPages,
+    PagesTaken,
+    /// The process of the login server keeps the port of the pages.
+    PagesOfTheNeighbour,
+    /// Another program on the port of the game.
+    GamePortTaken,
+    /// Windows did not give the list of processes.
+    Dark,
 }
 
 pub struct FakeWindows {
     scene: Mutex<Scene>,
     /// What begins right after the next look.
     then: Mutex<Option<Scene>>,
-    refuse: AtomicBool,
+    pub refuse: AtomicBool,
     wakes: AtomicUsize,
     plays: AtomicUsize,
     folder: Mutex<PathBuf>,
+    pub computer: Mutex<Option<Memory>>,
+    pub programs: Mutex<Vec<Program>>,
+    /// How many times the list of programs was asked for.
+    pub looks: AtomicUsize,
+    pub step: Mutex<Arc<StepStub>>,
+    pub steps: Mutex<Vec<Step>>,
+    pub opened: Mutex<Vec<String>>,
 }
 
 impl FakeWindows {
@@ -55,15 +83,30 @@ impl FakeWindows {
             wakes: AtomicUsize::new(0),
             plays: AtomicUsize::new(0),
             folder: Mutex::default(),
+            computer: Mutex::new(Some(Memory { total: 64 * GB, free: 50 * GB })),
+            programs: Mutex::default(),
+            looks: AtomicUsize::new(0),
+            step: Mutex::new(Arc::new(Box::new(|_, _| Ok(End::Code(0))))),
+            steps: Mutex::default(),
+            opened: Mutex::default(),
         })
     }
 
-    fn now(&self, scene: Scene) {
+    pub fn step_does(&self, what: impl Fn(&Path, &Step) -> io::Result<End> + Send + Sync + 'static) {
+        *self.step.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    /// What begins right after the next look at the servers.
+    pub fn then(&self, scene: Scene) {
+        *self.then.lock().unwrap() = Some(scene);
+    }
+
+    pub fn now(&self, scene: Scene) {
         *self.scene.lock().unwrap() = scene;
     }
 
     /// (the world, the game)
-    fn starts(&self) -> (usize, usize) {
+    pub fn starts(&self) -> (usize, usize) {
         (self.wakes.load(Ordering::SeqCst), self.plays.load(Ordering::SeqCst))
     }
 
@@ -100,8 +143,18 @@ impl Outside for Arc<FakeWindows> {
                 &[(1, GAME_LINE), (2, LOGIN_LINE)],
                 &[(DATABASE, 4), (2106, 2), (7777, 1), (8080, 5), (8081, 6)],
             ),
+            Scene::ModelsAlone => (&[], &[(DATABASE, 4), (8080, 5), (8081, 6)]),
+            Scene::WorksWithPages => {
+                (&[(1, GAME_LINE), (2, LOGIN_LINE)], &[(DATABASE, 4), (2106, 2), (7777, 1), (MAP_PORT, 1)])
+            }
+            Scene::PagesTaken => (&[(1, GAME_LINE), (2, LOGIN_LINE)], &[(DATABASE, 4), (2106, 2), (7777, 1), (MAP_PORT, 9)]),
+            Scene::PagesOfTheNeighbour => {
+                (&[(1, GAME_LINE), (2, LOGIN_LINE)], &[(DATABASE, 4), (2106, 2), (7777, 1), (MAP_PORT, 2)])
+            }
+            Scene::GamePortTaken => (&[], &[(DATABASE, 4), (7777, 9)]),
+            Scene::Dark => return Observed::default(),
         };
-        let others = [(4, "mariadbd.exe"), (5, "llama-server.exe"), (6, "llama-server.exe")];
+        let others = [(4, "mariadbd.exe"), (5, "llama-server.exe"), (6, "llama-server.exe"), (9, "other.exe")];
         let names = java.iter().map(|(pid, _)| (*pid, "java.exe")).chain(others);
         Observed {
             listeners_v4: Some(listeners.to_vec()),
@@ -126,10 +179,33 @@ impl Outside for Arc<FakeWindows> {
     fn play(&self, root: &Path) -> io::Result<()> {
         self.start(&self.plays, root)
     }
+
+    fn memory(&self) -> Option<Memory> {
+        *self.computer.lock().unwrap()
+    }
+
+    fn programs(&self) -> Vec<Program> {
+        self.looks.fetch_add(1, Ordering::SeqCst);
+        self.programs.lock().unwrap().clone()
+    }
+
+    fn run_step(&self, root: &Path, step: &Step) -> io::Result<End> {
+        self.steps.lock().unwrap().push(step.clone());
+        let stub = self.step.lock().unwrap().clone();
+        stub(root, step)
+    }
+
+    fn open(&self, target: &OsStr) -> io::Result<()> {
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err(io::Error::from_raw_os_error(2));
+        }
+        self.opened.lock().unwrap().push(target.to_string_lossy().into_owned());
+        Ok(())
+    }
 }
 
 /// Installed, with the files that start the world.
-fn project() -> TempDir {
+pub fn project() -> TempDir {
     let temp = installed();
     temp.file(r"setup\01_setup.ps1", "");
     for file in START_FILES {
@@ -138,11 +214,11 @@ fn project() -> TempDir {
     temp
 }
 
-fn inspector(temp: &TempDir, windows: &Arc<FakeWindows>) -> Arc<Inspector> {
+pub fn inspector(temp: &TempDir, windows: &Arc<FakeWindows>) -> Arc<Inspector> {
     Arc::new(Inspector::new("0", Some(temp.path().to_path_buf()), PathBuf::new(), windows.clone()))
 }
 
-fn brief(state: &ProjectState) -> (World, Option<Action>) {
+pub fn brief(state: &ProjectState) -> (World, Option<Action>) {
     (state.verdict.world, state.verdict.action)
 }
 
@@ -155,7 +231,7 @@ fn two_clicks_start_one_world() {
     let clicks: Vec<_> = (0..2)
         .map(|_| {
             let inspector = inspector.clone();
-            std::thread::spawn(move || inspector.wake_world().unwrap())
+            std::thread::spawn(move || inspector.wake_world(false).unwrap())
         })
         .collect();
     for click in clicks {
@@ -164,14 +240,14 @@ fn two_clicks_start_one_world() {
     assert_eq!(windows.starts(), (1, 0));
     assert_eq!(*windows.folder.lock().unwrap(), temp.path());
     // Not a process yet, and still the world is on its way: no second start, and the window asks before it closes.
-    assert_eq!(brief(&inspector.wake_world().unwrap()), (World::Starting, None));
+    assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None));
     assert!(inspector.world_lives());
     for scene in [Scene::LoginAlone, Scene::GameLoads] {
         windows.now(scene);
-        assert_eq!(brief(&inspector.wake_world().unwrap()), (World::Starting, None));
+        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None));
     }
     windows.now(Scene::Works);
-    assert_eq!(brief(&inspector.wake_world().unwrap()), (World::Running, Some(Action::Play)));
+    assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Running, Some(Action::Play)));
     assert_eq!(windows.starts(), (1, 0));
 }
 
@@ -180,7 +256,7 @@ fn the_world_did_not_wake() {
     let temp = project();
     let windows = FakeWindows::new(Scene::Nothing);
     let inspector = inspector(&temp, &windows);
-    inspector.wake_world().unwrap();
+    inspector.wake_world(false).unwrap();
     windows.now(Scene::GameLoads);
     assert!(!inspector.inspect().verdict.wake_failed);
     // The game server has closed, its neighbour stays.
@@ -192,7 +268,7 @@ fn the_world_did_not_wake() {
     assert_eq!((brief(&state), state.verdict.wake_failed), ((World::Ready, Some(Action::Wake)), true));
     assert!(!inspector.world_lives());
     // Once more.
-    let state = inspector.wake_world().unwrap();
+    let state = inspector.wake_world(false).unwrap();
     assert_eq!((brief(&state), state.verdict.wake_failed), ((World::Starting, None), false));
     assert_eq!(windows.starts(), (2, 0));
 }
@@ -210,7 +286,7 @@ fn nothing_starts_when_the_fresh_check_forbids_it() {
         assert_eq!(inspector.inspect().verdict.action, Some(Action::Wake));
         // Gone after the page was drawn.
         fs::remove_file(temp.path().join(file)).unwrap();
-        assert_eq!(brief(&inspector.wake_world().unwrap()), (world, None));
+        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (world, None));
         assert_eq!(brief(&inspector.play().unwrap()), (world, None));
     }
     // The other button than the one that is open.
@@ -218,7 +294,7 @@ fn nothing_starts_when_the_fresh_check_forbids_it() {
     let inspector = inspector(&temp, &windows);
     inspector.play().unwrap();
     windows.now(Scene::Works);
-    inspector.wake_world().unwrap();
+    inspector.wake_world(false).unwrap();
     assert_eq!(windows.starts(), (0, 0));
 }
 
@@ -228,7 +304,7 @@ fn windows_refuses() {
     let windows = FakeWindows::new(Scene::Nothing);
     let inspector = inspector(&temp, &windows);
     windows.refuse.store(true, Ordering::SeqCst);
-    let error = inspector.wake_world().unwrap_err();
+    let error = inspector.wake_world(false).unwrap_err();
     assert!(error.contains("os error 2"), "{error}");
     // Nothing is remembered of a start that did not happen.
     let state = inspector.inspect();
@@ -287,7 +363,7 @@ fn the_last_look_before_the_start() {
     for (scene, world) in [(Scene::GameLoads, World::Starting), (Scene::LoginAlone, World::GameStopped)] {
         windows.now(Scene::Nothing);
         *windows.then.lock().unwrap() = Some(scene);
-        let state = inspector.wake_world().unwrap();
+        let state = inspector.wake_world(false).unwrap();
         assert_eq!((brief(&state), state.verdict.wake_failed), ((world, None), false));
     }
     // Nothing was remembered as a start of ours.
@@ -304,7 +380,7 @@ fn the_world_falls_asleep() {
     assert_eq!(brief(&inspector.inspect()), (World::Running, Some(Action::Play)));
     // The port is closed, the same process is still there.
     windows.now(Scene::GameLoads);
-    let state = inspector.wake_world().unwrap();
+    let state = inspector.wake_world(false).unwrap();
     assert_eq!((brief(&state), state.running.game_server.activity), ((World::Stopping, None), Activity::Stopping));
     assert!(inspector.world_lives());
     // It restarts itself: another process, a usual start.
@@ -331,7 +407,7 @@ fn no_start_during_an_update_or_a_build() {
     let inspector = inspector(&temp, &windows);
     for name in [UPDATE, BUILD] {
         let step = hold(&temp.file(name, ""));
-        assert_eq!(brief(&inspector.wake_world().unwrap()), (World::Updating, None));
+        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Updating, None));
         // A world that works says so first.
         windows.now(Scene::Works);
         assert_eq!(brief(&inspector.inspect()), (World::Running, Some(Action::Play)));

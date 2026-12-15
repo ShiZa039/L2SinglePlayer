@@ -3,12 +3,12 @@
 
 use std::collections::HashMap;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, HANDLE, NO_ERROR,
-    NTSTATUS, STATUS_PROCESS_IS_TERMINATING, STILL_ACTIVE, UNICODE_STRING,
+    CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, HANDLE, MAX_PATH,
+    NO_ERROR, NTSTATUS, STATUS_PROCESS_IS_TERMINATING, STILL_ACTIVE, UNICODE_STRING,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
@@ -21,6 +21,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::RemoteDesktop::{WTSEnumerateProcessesW, WTSFreeMemory, WTS_PROCESS_INFOW};
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 use crate::text::open_shared;
@@ -32,7 +33,7 @@ const TABLE_TRIES: usize = 8;
 const COMMAND_LINE_BYTES: usize = std::mem::size_of::<UNICODE_STRING>() + 0x1_0000;
 
 /// A kernel handle closed exactly once, on drop.
-struct OwnedHandle(HANDLE);
+pub struct OwnedHandle(pub HANDLE);
 
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
@@ -87,8 +88,15 @@ pub fn is_end_of_list(error: &windows::core::Error) -> bool {
     error.code() == ERROR_NO_MORE_FILES.to_hresult()
 }
 
-/// pid -> executable name of every process right now (ToolHelp snapshot).
-pub fn process_names() -> io::Result<HashMap<u32, String>> {
+/// One process in the list of Windows.
+pub struct Entry {
+    pub pid: u32,
+    pub parent: u32,
+    pub name: String,
+}
+
+/// Every process right now (ToolHelp snapshot).
+pub fn processes() -> io::Result<Vec<Entry>> {
     // SAFETY: the snapshot handle is owned below; the entry has its size set.
     unsafe {
         let snapshot = OwnedHandle(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?);
@@ -96,11 +104,12 @@ pub fn process_names() -> io::Result<HashMap<u32, String>> {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
-        let mut names = HashMap::new();
+        let mut list = Vec::new();
         Process32FirstW(snapshot.0, &mut entry)?;
         loop {
             let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-            names.insert(entry.th32ProcessID, String::from_utf16_lossy(&entry.szExeFile[..len]));
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            list.push(Entry { pid: entry.th32ProcessID, parent: entry.th32ParentProcessID, name });
             if let Err(e) = Process32NextW(snapshot.0, &mut entry) {
                 if is_end_of_list(&e) {
                     break;
@@ -109,15 +118,37 @@ pub fn process_names() -> io::Result<HashMap<u32, String>> {
                 return Err(e.into());
             }
         }
-        Ok(names)
+        Ok(list)
+    }
+}
+
+/// pid -> executable name of every process right now.
+pub fn process_names() -> io::Result<HashMap<u32, String>> {
+    Ok(processes()?.into_iter().map(|entry| (entry.pid, entry.name)).collect())
+}
+
+/// Only to ask about the process: the least right there is.
+pub fn open_process(pid: u32) -> windows::core::Result<OwnedHandle> {
+    // SAFETY: no memory is passed; the handle is owned by the wrapper.
+    unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map(OwnedHandle)
+}
+
+/// System32 of this Windows.
+pub fn system_folder() -> io::Result<PathBuf> {
+    let mut buffer = [0u16; MAX_PATH as usize];
+    // SAFETY: the buffer is writable and its length goes with it.
+    let length = unsafe { GetSystemDirectoryW(Some(&mut buffer)) } as usize;
+    // Zero - an error; more than the buffer - the size it has to have.
+    match buffer.get(..length) {
+        Some(path) if length > 0 => Ok(PathBuf::from(String::from_utf16_lossy(path))),
+        _ => Err(io::Error::last_os_error()),
     }
 }
 
 /// The command line a process was started with. Ok(None) - there is no such process any more.
 pub fn command_line(pid: u32) -> io::Result<Option<String>> {
-    // SAFETY: no memory is passed; the handle is owned below.
-    let process = match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
-        Ok(handle) => OwnedHandle(handle),
+    let process = match open_process(pid) {
+        Ok(handle) => handle,
         // The answer of OpenProcess for a pid nobody has.
         Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -157,7 +188,7 @@ pub fn command_line(pid: u32) -> io::Result<Option<String>> {
 }
 
 /// pid -> session of every process. ProcessIdToSessionId is of no use here: it fails for the very processes that are closed to us.
-fn sessions() -> io::Result<HashMap<u32, u32>> {
+pub fn sessions() -> io::Result<HashMap<u32, u32>> {
     let mut rows = std::ptr::null_mut::<WTS_PROCESS_INFOW>();
     let mut count = 0u32;
     // SAFETY: both results are writable; on success `rows` holds `count` of them until WTSFreeMemory.

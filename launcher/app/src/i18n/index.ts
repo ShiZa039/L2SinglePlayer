@@ -14,11 +14,19 @@ export function isWordKey(key: string): key is WordKey {
 	return Object.hasOwn(ru, key);
 }
 
-/** Puts the arguments into {places}; a list is joined with commas, its known part ids ("part.*") become words. */
+const NUMBERS: Record<Lang, Intl.NumberFormat> = {
+	ru: new Intl.NumberFormat("ru", { maximumFractionDigits: 1, useGrouping: false }),
+	en: new Intl.NumberFormat("en", { maximumFractionDigits: 1, useGrouping: false }),
+};
+
+/** Puts the arguments into {places}; a number gets the decimal sign of the language; a list is joined with commas, its known part ids ("part.*") become words. */
 export function translate(lang: Lang, key: WordKey, args: WordArgs = {}): string {
 	const word = (value: unknown): string => {
 		if (Array.isArray(value)) {
 			return value.map(word).join(", ");
+		}
+		if (typeof value === "number") {
+			return NUMBERS[lang].format(value);
 		}
 		const part = `part.${String(value)}`;
 		return isWordKey(part) ? WORDS[lang][part] : String(value);

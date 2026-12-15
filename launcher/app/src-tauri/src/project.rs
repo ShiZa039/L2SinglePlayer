@@ -1,19 +1,24 @@
-// The answer of the commands project_state, wake_world and play. A check or a start runs alone: a second call waits for the first
-// one. So two clicks start one world - the second sees the first - and a second check finds the hashes in the memo.
+// The answer of the commands of the page. A check, a start or a change of the server memory runs alone: a second call waits for the
+// first one. So two clicks start one world - the second sees the first - and the world never starts while its settings change.
 
-use std::io;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::health::{self, Health};
+use crate::hidden_step::{self, FailureKind, StepFailure};
 use crate::launch;
+use crate::memory::{self, Limit, MemoryQuestion, Parts, WorldMemory};
+use crate::outside::Outside;
+use crate::pages::{self, Page, Pages, PagesState};
+use crate::report::{self, Report, ReportState};
 use crate::root::{find_root, ProjectRoot};
-use crate::running::{self, Activity, Answers, Observed, Running, CHAT_MODEL_PORT, MEMORY_MODEL_PORT};
+use crate::running::{self, Activity, Answers, ModelService, Observed, Running, CHAT_MODEL_PORT, MEMORY_MODEL_PORT};
+use crate::server_memory::{self, Change, ErrorMemo, ServerMemory, VARIANTS};
 use crate::state::build_record::HashMemo;
-use crate::state::{check_all, models, Component, Places};
+use crate::state::{check_all, memory_model_bytes, models, Component};
 use crate::step_lock::step_runs;
 use crate::text::{read_text, FileText};
 use crate::verdict::{judge, Action, Facts, Verdict};
@@ -34,41 +39,23 @@ pub struct ProjectState {
     /// Empty when the project folder is not found.
     pub components: Vec<Component>,
     pub running: Running,
+    /// Whether the memory is enough for the world; only while the world can be woken. None - not known.
+    pub memory: Option<WorldMemory>,
+    /// The four below are None without a project folder.
+    pub server_memory: Option<ServerMemory>,
+    pub pages: Option<Pages>,
+    pub report: Option<Report>,
+    /// Only in the answer of wake_world: nothing was started, the player is asked first.
+    pub memory_question: Option<MemoryQuestion>,
+    /// Only in the answer of a command that ran a step of the setup: the step did not go well.
+    pub step_failure: Option<StepFailure>,
 }
 
-/// Everything outside the project folder. The tests put their own in its place: they must neither see the real servers nor start
-/// anything.
-pub trait Outside: Send + Sync {
-    fn places(&self, root: &Path) -> Places;
-    fn observe(&self) -> Observed;
-    fn health(&self, port: u16) -> Health;
-    fn wake(&self, root: &Path) -> io::Result<()>;
-    fn play(&self, root: &Path) -> io::Result<()>;
-}
-
-/// This computer.
-pub struct Windows;
-
-impl Outside for Windows {
-    fn places(&self, root: &Path) -> Places {
-        Places::of_project(root)
-    }
-
-    fn observe(&self) -> Observed {
-        running::observe()
-    }
-
-    fn health(&self, port: u16) -> Health {
-        health::ask(port)
-    }
-
-    fn wake(&self, root: &Path) -> io::Result<()> {
-        launch::wake(root)
-    }
-
-    fn play(&self, root: &Path) -> io::Result<()> {
-        launch::play(root)
-    }
+/// What the checks remember between them.
+#[derive(Default)]
+struct Memo {
+    hashes: HashMemo,
+    errors: ErrorMemo,
 }
 
 pub struct Inspector {
@@ -76,10 +63,12 @@ pub struct Inspector {
     given_root: Option<PathBuf>,
     start: PathBuf,
     outside: Box<dyn Outside>,
-    /// Held for a whole check or start.
-    memo: Mutex<HashMemo>,
+    /// Held for a whole check, start or change of the server memory.
+    memo: Mutex<Memo>,
     /// Held only while the servers are looked at: the window asks too, and it cannot wait for a check or for a start.
     wake: Mutex<Wake>,
+    /// Held while a report is made: minutes, so it is apart from the rest.
+    report: Mutex<()>,
 }
 
 /// What both locks keep stays usable after a panic: it is changed in one go.
@@ -104,6 +93,7 @@ impl Inspector {
             outside: Box::new(outside),
             memo: Mutex::default(),
             wake: Mutex::default(),
+            report: Mutex::default(),
         }
     }
 
@@ -112,12 +102,18 @@ impl Inspector {
     }
 
     /// Starts the world if the fresh check allows it. Otherwise nothing is started, and the answer says why.
-    pub fn wake_world(&self) -> Result<ProjectState, String> {
+    /// `anyway` - the player knows that the memory may be not enough. It answers this one question and opens nothing else.
+    pub fn wake_world(&self, anyway: bool) -> Result<ProjectState, String> {
         let mut memo = lock(&self.memo);
         let mut state = self.check(&mut memo);
         let (ProjectRoot::Found { path }, Some(Action::Wake)) = (&state.root, state.verdict.action) else {
             return Ok(state);
         };
+        if let Some(memory) = state.memory.filter(|memory| memory.short && !anyway) {
+            let programs = memory::heaviest(&self.outside.programs(), std::process::id());
+            state.memory_question = Some(MemoryQuestion { memory, programs });
+            return Ok(state);
+        }
         // The check may have waited half a second for a silent model: one more look right before the start.
         let Some(before) = self.take_the_start(path) else {
             return Ok(self.check(&mut memo));
@@ -127,24 +123,21 @@ impl Inspector {
         let wake = if started.is_ok() { Wake::Asked(Instant::now()) } else { before };
         *lock(&self.wake) = wake;
         started.map_err(|error| error.to_string())?;
-        state.verdict = judge(Facts {
-            root_found: true,
-            components: &state.components,
-            running: &state.running,
-            wake,
-            updating: false,
-            missing_files: state.verdict.missing_files,
-        });
-        Ok(state)
+        // "Waking" already, by what was remembered.
+        Ok(self.check(&mut memo))
+    }
+
+    /// Nothing of the server runs this very moment, and no step of the setup changes it.
+    fn server_rests(&self, root: &Path) -> bool {
+        let (game, login) = running::servers(&self.outside.observe());
+        game.activity == Activity::Stopped && login.activity == Activity::Stopped && !step_runs(root)
     }
 
     /// Remembers the start if nothing stands in its way this very moment, and tells what was remembered before. Before the start
     /// itself: Windows may ask the player something first, and the window may be closed meanwhile.
     fn take_the_start(&self, root: &Path) -> Option<Wake> {
         let mut wake = lock(&self.wake);
-        let (game, login) = running::servers(&self.outside.observe());
-        let free = game.activity == Activity::Stopped && login.activity == Activity::Stopped && !step_runs(root);
-        free.then(|| std::mem::replace(&mut *wake, Wake::Asked(Instant::now())))
+        self.server_rests(root).then(|| std::mem::replace(&mut *wake, Wake::Asked(Instant::now())))
     }
 
     /// Opens the game if the fresh check allows it.
@@ -155,6 +148,78 @@ impl Inspector {
             self.outside.play(path).map_err(|error| error.to_string())?;
         }
         Ok(state)
+    }
+
+    /// `variant` - its number in VARIANTS: nothing else of the page gets into the step.
+    pub fn set_server_memory(&self, variant: usize) -> Result<ProjectState, String> {
+        let gb = VARIANTS.get(variant).ok_or_else(|| format!("no variant {variant} of the server memory"))?;
+        self.change_server_memory(Change::Set(*gb))
+    }
+
+    pub fn undo_server_memory(&self) -> Result<ProjectState, String> {
+        self.change_server_memory(Change::Undo)
+    }
+
+    /// Runs the step if the fresh check allows it; the answer is what the file says after it, not what was asked for.
+    fn change_server_memory(&self, change: Change) -> Result<ProjectState, String> {
+        let mut memo = lock(&self.memo);
+        let mut state = self.check(&mut memo);
+        let ProjectRoot::Found { path } = &state.root else {
+            return Ok(state);
+        };
+        let allowed = state.server_memory.as_ref().is_some_and(|memory| memory.allows(change));
+        // The same last look as before a start.
+        if !allowed || !self.server_rests(path) {
+            state = self.check(&mut memo);
+            state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
+            return Ok(state);
+        }
+        let log = path.join(server_memory::LOG);
+        let before = hidden_step::written(&log);
+        let end = self.outside.run_step(path, &change.step());
+        let failure = hidden_step::failure(end, &log, before, change.finished());
+        state = self.check(&mut memo);
+        state.step_failure = failure;
+        Ok(state)
+    }
+
+    /// Opens a page of the game server in the browser if the fresh check finds it there.
+    pub fn open_page(&self, page: Page) -> Result<ProjectState, String> {
+        let state = self.check(&mut lock(&self.memo));
+        if let Some(Pages { state: PagesState::Open, port: Some(port), .. }) = &state.pages {
+            self.outside.open(OsStr::new(&page.address(*port))).map_err(|error| error.to_string())?;
+        }
+        Ok(state)
+    }
+
+    pub fn open_logs(&self) -> Result<ProjectState, String> {
+        let state = self.check(&mut lock(&self.memo));
+        if let ProjectRoot::Found { path } = &state.root {
+            if let Some(folder) = report::logs_folder(path) {
+                self.outside.open(folder.as_os_str()).map_err(|error| error.to_string())?;
+            }
+        }
+        Ok(state)
+    }
+
+    /// Makes and opens the report; None - it went well. The checks and the start of the world go on meanwhile.
+    pub fn make_report(&self) -> Option<StepFailure> {
+        let _alone = match self.report.try_lock() {
+            Ok(alone) => alone,
+            Err(TryLockError::Poisoned(left)) => left.into_inner(),
+            Err(TryLockError::WouldBlock) => return Some(StepFailure::plain(FailureKind::Busy)),
+        };
+        let closed = Some(StepFailure::plain(FailureKind::Closed));
+        let ProjectRoot::Found { path } = find_root(self.given_root.as_deref(), &self.start) else {
+            return closed;
+        };
+        report::refresh(&path);
+        let Some(last) = report::last_record(&path).filter(|_| report::look(&path).state == ReportState::Ready) else {
+            return closed;
+        };
+        let before = report::last_report(&path);
+        let end = self.outside.run_step(&path, &report::step(report::hours(SystemTime::now(), last)));
+        report::failure(end, before, report::last_report(&path))
     }
 
     /// Whether a server works or is on its way up. Only the servers are looked at: quick enough for the thread of the window.
@@ -182,14 +247,14 @@ impl Inspector {
         })
     }
 
-    fn check(&self, memo: &mut HashMemo) -> ProjectState {
+    fn check(&self, memo: &mut Memo) -> ProjectState {
         let root = find_root(self.given_root.as_deref(), &self.start);
         let path = match &root {
             ProjectRoot::Found { path } => Some(path.as_path()),
             ProjectRoot::NotFound { .. } => None,
         };
         let places = path.map(|path| self.outside.places(path));
-        let components = places.as_ref().map(|places| check_all(places, memo)).unwrap_or_default();
+        let components = places.as_ref().map(|places| check_all(places, &mut memo.hashes)).unwrap_or_default();
         let installed = places.as_ref().map(models).unwrap_or_default();
         let missing_files = path.map(launch::missing_files).unwrap_or_default();
         let project_version = path.and_then(project_version);
@@ -201,19 +266,64 @@ impl Inspector {
         }
         let updating = path.is_some_and(step_runs);
         let root_found = path.is_some();
+        let verdict = judge(Facts { root_found, components: &components, running: &running, wake, updating, missing_files });
+        let computer = self.outside.memory();
+        let total = computer.map(|computer| computer.total);
+        let world = Parts {
+            limit: path.map_or(Limit::Unknown, server_memory::read_limit),
+            memory_model: places.as_ref().and_then(memory_model_bytes).filter(|_| installed.memory),
+            chat_model: installed.chat,
+            game: true,
+        };
+        let memory = computer.filter(|_| verdict.action == Some(Action::Wake)).and_then(|computer| {
+            // What runs already has its memory, and a model whose port is taken will not start.
+            let to_come = |model: &ModelService| matches!(model.service.activity, Activity::Stopped | Activity::Unknown);
+            let to_come = Parts {
+                memory_model: world.memory_model.filter(|_| to_come(&running.memory_model)),
+                chat_model: world.chat_model && to_come(&running.chat_model),
+                game: !seen.game_is_open(),
+                ..world
+            };
+            memory::compare(to_come, computer)
+        });
+        let server_memory = path.map(|root| ServerMemory {
+            limit: world.limit,
+            total,
+            variants: server_memory::variants(total, world),
+            can_undo: server_memory::can_undo(root),
+            out_of_memory: memo.errors.out_of_memory(root, running.game_server.activity == Activity::Stopped),
+            locked: server_memory::lock(&running, wake.under_way(), updating, server_memory::has_step(root), world.limit),
+        });
+        let pages = path.map(|root| {
+            let game_server = running::game(&seen).pids;
+            let listener = |port| seen.listener(port, &game_server);
+            pages::judge(pages::read_port(root), running.game_server.activity, wake.under_way(), listener)
+        });
+        let report = path.map(report::look);
         ProjectState {
             version: self.version.clone(),
             project_version,
             checked_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
-            verdict: judge(Facts { root_found, components: &components, running: &running, wake, updating, missing_files }),
+            verdict,
             root,
             components,
             running,
+            memory,
+            server_memory,
+            pages,
+            report,
+            memory_question: None,
+            step_failure: None,
         }
     }
 
     #[cfg(test)]
     pub fn hashes_computed(&self) -> usize {
-        lock(&self.memo).computed
+        lock(&self.memo).hashes.computed
+    }
+
+    #[cfg(test)]
+    pub fn error_logs_read(&self) -> usize {
+        lock(&self.memo).errors.read
     }
 }

@@ -1,26 +1,30 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { heightToAsk } from "./fit";
 import { initialLang, LangContext, saveLang, type Lang } from "./i18n";
-import { useProject, type Loader } from "./project";
+import { asksAboutMemory, saveAsksAboutMemory } from "./memory";
+import { LAUNCHER, useProject, type Action, type Core } from "./project";
+import { useReport } from "./report";
 import { CloseQuestion } from "./ui/CloseQuestion";
 import { Diagnostics } from "./ui/Diagnostics";
 import { Footer } from "./ui/Footer";
 import { Home } from "./ui/Home";
+import { MemoryQuestionDialog } from "./ui/MemoryQuestionDialog";
+import { Settings } from "./ui/Settings";
 import { SideMenu } from "./ui/SideMenu";
 import { TitleBar } from "./ui/TitleBar";
+import { WebPage } from "./ui/WebPage";
 
-export type Screen = "home" | "diagnostics";
+const SCREENS = ["home", "world", "mind", "settings", "diagnostics"] as const;
+export type Screen = (typeof SCREENS)[number];
 
 function initialScreen(): Screen {
-	if (import.meta.env.DEV && new URLSearchParams(location.search).get("screen") === "diagnostics") {
-		return "diagnostics";
-	}
-	return "home";
+	const asked = import.meta.env.DEV && new URLSearchParams(location.search).get("screen");
+	return SCREENS.find((screen) => screen === asked) ?? "home";
 }
 
-/** Asks the core to keep the window high enough for both screens (src-tauri\src\fit.rs). Nothing to ask in a browser (development). */
+/** Asks the core to keep the window high enough for every screen (src-tauri\src\fit.rs). Nothing to ask in a browser (development). */
 function useWindowFit(): void {
 	useEffect(() => {
 		if (!isTauri()) {
@@ -28,7 +32,7 @@ function useWindowFit(): void {
 		}
 		const frame = [...document.querySelectorAll(".title-bar, .footer")];
 		// As high as their content whatever the window is. They stay in the page for good, so once is enough to find them.
-		const pages = [...document.querySelectorAll(".home-block, .diagnostics")];
+		const pages = [...document.querySelectorAll(".home-block, .section")];
 		const heightOf = (element: Element) => element.getBoundingClientRect().height;
 		let asked: number | null = null;
 		const observer = new ResizeObserver(() => {
@@ -69,16 +73,18 @@ function useCloseQuestion(openAtStart: boolean): { open: boolean; stay: () => vo
 
 interface Props {
 	/** Another source of the answer and its mark on the screen (development only). */
-	load?: Loader;
+	core?: Core;
 	badge?: string;
 	/** The question before the window closes is open from the start (development only). */
 	closeQuestion?: boolean;
 }
 
-export function App({ load, badge, closeQuestion = false }: Props) {
+export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const [lang, setLang] = useState<Lang>(initialLang);
 	const [screen, setScreen] = useState<Screen>(initialScreen);
-	const check = useProject(load);
+	const [asks, setAsks] = useState(asksAboutMemory);
+	const check = useProject(core);
+	const report = useReport(core);
 	const { open, stay } = useCloseQuestion(closeQuestion);
 	useWindowFit();
 
@@ -91,21 +97,46 @@ export function App({ load, badge, closeQuestion = false }: Props) {
 		setLang(next);
 	};
 
+	const chooseAsks = (next: boolean) => {
+		saveAsksAboutMemory(next);
+		setAsks(next);
+	};
+
+	const start = (action: Action) => check.perform(action === "wake" ? { kind: "wake", anyway: !asks } : { kind: "play" });
+
+	const wakeAnyway = (never: boolean) => {
+		if (never) {
+			chooseAsks(false);
+		}
+		check.closeQuestion();
+		check.perform({ kind: "wake", anyway: true });
+	};
+
+	const pages: Record<Screen, ReactNode> = {
+		home: <Home check={check} onStart={start} />,
+		world: <WebPage check={check} kind="map" />,
+		mind: <WebPage check={check} kind="ai" />,
+		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} />,
+		diagnostics: <Diagnostics check={check} report={report} />,
+	};
+
 	return (
 		<LangContext value={lang}>
 			<div className="app">
 				<TitleBar onLang={chooseLang} badge={badge} />
 				<SideMenu screen={screen} onScreen={setScreen} />
 				<main className="content">
-					{/* Both are always here, so that the window is high enough for either and the way from one to the other changes nothing. */}
-					<div className="page" inert={screen !== "home"}>
-						<Home check={check} />
-					</div>
-					<div className="page" inert={screen !== "diagnostics"}>
-						<Diagnostics check={check} />
-					</div>
+					{/* All are always here, so that the window is high enough for any and the way from one to another changes nothing. */}
+					{SCREENS.map((one) => (
+						<div key={one} className="page" inert={screen !== one}>
+							{pages[one]}
+						</div>
+					))}
 				</main>
 				<Footer check={check} />
+				{check.question && (
+					<MemoryQuestionDialog question={check.question} onCancel={check.closeQuestion} onAnyway={wakeAnyway} />
+				)}
 				{open && <CloseQuestion world={check.data?.verdict.world} onStay={stay} />}
 			</div>
 		</LangContext>

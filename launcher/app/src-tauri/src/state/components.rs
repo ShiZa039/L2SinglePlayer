@@ -229,6 +229,11 @@ pub fn models(places: &Places) -> Models {
     Models { chat: files.engine && files.chat, memory: files.engine && files.big }
 }
 
+/// The size of the file of the 8B model; None - there is no such file.
+pub fn memory_model_bytes(places: &Places) -> Option<u64> {
+    fs::metadata(places.at(BIG_MODEL)).ok().filter(|meta| meta.is_file()).map(|meta| meta.len())
+}
+
 pub fn llm(places: &Places) -> Component {
     let ModelFiles { engine, chat_bytes: model_bytes, chat: model, big } = model_files(places);
     let mut messages = Vec::new();

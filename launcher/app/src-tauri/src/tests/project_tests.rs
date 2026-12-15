@@ -7,8 +7,11 @@ use serde_json::{json, Value};
 use super::record_tests::{built_project, touch};
 use super::start_tests::{FakeWindows, Scene};
 use super::TempDir;
+use crate::hidden_step::{FailureKind, StepFailure};
 use crate::launch::START_FILES;
-use crate::project::{Inspector, Windows};
+use crate::memory::{heaviest, Heavy, Limit, MemoryQuestion, WorldMemory};
+use crate::outside::{Outside, Windows};
+use crate::project::Inspector;
 use crate::state::build_record::{compare, HashMemo, Verdict};
 use crate::state::keys;
 
@@ -85,10 +88,39 @@ fn shape_of_the_answer() {
     assert_eq!(json["running"]["memoryModel"], memory);
     assert_eq!(json["running"]["chatModel"]["activity"], "running");
 
+    let variant = |gb, bots, advised| json!({"gb": gb, "bots": bots, "available": true, "advised": advised});
+    let memory = json!({
+        "limit": {"kind": "unknown"},
+        "total": 64_u64 << 30,
+        "variants": [variant(4, 150, false), variant(8, 390, false), variant(12, 630, true), variant(16, 870, false)],
+        "canUndo": false,
+        "outOfMemory": false,
+        "locked": "noStep",
+    });
+    assert_eq!(json["serverMemory"], memory);
+    assert_eq!(json["pages"], json!({"state": "unknown", "port": null, "occupiedBy": null}));
+    assert_eq!(json["report"], json!({"state": "noStep", "logs": false}));
+    for name in ["memory", "memoryQuestion", "stepFailure"] {
+        assert_eq!(json.get(name), Some(&Value::Null), "{name}");
+    }
+
     let missing = Inspector::new("0.1.0", Some(temp.folder("empty")), PathBuf::new(), windows).inspect();
     let json = serde_json::to_value(&missing).unwrap();
+    assert_eq!((&json["serverMemory"], &json["pages"], &json["report"]), (&Value::Null, &Value::Null, &Value::Null));
     assert_eq!(json["root"]["state"], "notFound");
     assert_eq!((&json["verdict"]["world"], &json["components"]), (&json!("noRoot"), &json!([])));
+}
+
+/// The parts that are absent in shape_of_the_answer.
+#[test]
+fn shape_of_the_question_and_of_the_failure() {
+    let memory = WorldMemory { need: 3, free: 1, total: 4, short: true };
+    let question = MemoryQuestion { memory, programs: vec![Heavy { name: "chrome".into(), bytes: 2 }] };
+    let expected = json!({"need": 3, "free": 1, "total": 4, "short": true, "programs": [{"name": "chrome", "bytes": 2}]});
+    assert_eq!(serde_json::to_value(question).unwrap(), expected);
+    let failure = StepFailure { kind: FailureKind::TimedOut, details: None };
+    assert_eq!(serde_json::to_value(failure).unwrap(), json!({"kind": "timedOut", "details": null}));
+    assert_eq!(serde_json::to_value(Limit::Set { bytes: 5 }).unwrap(), json!({"kind": "set", "bytes": 5}));
 }
 
 #[test]
@@ -129,6 +161,7 @@ fn print_real_project() {
     }
     println!("{}", serde_json::to_string_pretty(&inspector.inspect()).unwrap());
     println!("checks one after another, ms: {}", times.join(" "));
+    println!("heaviest now: {:?}", heaviest(&Windows.programs(), std::process::id()));
     let verdict = compare(&root, &root.join(r"server\setup_state\bots_built.txt"), &mut HashMemo::default());
     match verdict {
         Verdict::Changed(files) => {

@@ -1,5 +1,6 @@
-// Starts the world and the game. Nothing here ties them to the launcher: no job object, no pipes - they live on when it closes.
+// Starts the world and the game, opens folders and addresses. Nothing here ties them to the launcher: no job object, no pipes - they live on when it closes.
 
+use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -43,15 +44,14 @@ impl Drop for Com {
     }
 }
 
-/// The same as a double click on the file in Explorer.
-pub fn open(file: &Path, folder: &Path) -> io::Result<()> {
-    let wide = |path: &Path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
-    let (file, folder) = (wide(file), wide(folder));
+/// The same as a double click in Explorer: a file starts in `folder`, a folder opens there, an address - in the browser.
+pub fn open(target: &OsStr, folder: Option<&Path>) -> io::Result<()> {
+    let wide = |text: &OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (target, folder) = (wide(target), folder.map(|folder| wide(folder.as_os_str())));
+    let folder = folder.as_ref().map_or(PCWSTR::null(), |folder| PCWSTR(folder.as_ptr()));
     let _com = Com::start();
-    // SAFETY: both strings end with a zero and live until the call returns.
-    let code = unsafe {
-        ShellExecuteW(None, w!("open"), PCWSTR(file.as_ptr()), PCWSTR::null(), PCWSTR(folder.as_ptr()), SW_SHOWNORMAL)
-    };
+    // SAFETY: both strings end with a zero and live until the call returns; no folder is a null.
+    let code = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(target.as_ptr()), PCWSTR::null(), folder, SW_SHOWNORMAL) };
     // Before the drop of `_com`: it may change the last error.
     let error = io::Error::last_os_error();
     let code = code.0 as isize;
@@ -71,7 +71,7 @@ pub fn run_as_invoker(program: &Path, folder: &Path) -> io::Result<()> {
     let is = |error: &io::Error, code: u32| error.raw_os_error() == Some(code as i32);
     match Command::new(program).current_dir(folder).env("__COMPAT_LAYER", "RunAsInvoker").spawn() {
         Ok(_) => Ok(()),
-        Err(error) if is(&error, ERROR_ELEVATION_REQUIRED.0) => match open(program, folder) {
+        Err(error) if is(&error, ERROR_ELEVATION_REQUIRED.0) => match open(program.as_os_str(), Some(folder)) {
             Err(error) if is(&error, ERROR_CANCELLED.0) => Ok(()),
             other => other,
         },
@@ -80,7 +80,7 @@ pub fn run_as_invoker(program: &Path, folder: &Path) -> io::Result<()> {
 }
 
 pub fn wake(root: &Path) -> io::Result<()> {
-    open(&root.join(START_FILE), root)
+    open(root.join(START_FILE).as_os_str(), Some(root))
 }
 
 pub fn play(root: &Path) -> io::Result<()> {

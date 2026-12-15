@@ -1,8 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { useEffect, useId, useRef } from "react";
 import { useWords, type WordKey } from "../i18n";
 import type { World } from "../project";
-import { Icon } from "./icons";
+import { Question } from "./Question";
 
 interface Words {
 	title: WordKey;
@@ -16,47 +15,20 @@ const WORDS: Partial<Record<World, Words>> = {
 	gameStopped: { title: "close.login.title", text: ["close.login.lives"] },
 };
 
-/** Asked before the window closes while the world works. Esc is "stay", the safe answer, and so is the button with the focus. */
+/** Asked before the window closes while the world works. Esc is "stay". */
 export function CloseQuestion({ world, onStay }: { world: World | undefined; onStay: () => void }) {
 	const { t } = useWords();
 	const { title, text } = (world && WORDS[world]) ?? WORKS;
-	const id = useId();
-	const dialog = useRef<HTMLDialogElement>(null);
-	const stay = useRef<HTMLButtonElement>(null);
-
-	useEffect(() => {
-		// React runs an effect twice in development.
-		if (!dialog.current?.open) {
-			dialog.current?.showModal();
-		}
-		stay.current?.focus();
-	}, []);
-
 	const close = () => {
 		if (isTauri()) {
 			void invoke("close_launcher");
 		}
 	};
-
 	return (
-		<dialog ref={dialog} className="question" aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`} onClose={onStay}>
-			<h2 id={`${id}-title`}>
-				<Icon name="world" size={28} />
-				<span>{t(title)}</span>
-			</h2>
-			<div id={`${id}-text`} className="question-text">
-				{text.map((word) => (
-					<p key={word}>{t(word)}</p>
-				))}
-			</div>
-			<div className="question-buttons">
-				<button ref={stay} type="button" className="primary" onClick={() => dialog.current?.close()}>
-					{t("close.stay")}
-				</button>
-				<button type="button" className="secondary" onClick={close}>
-					{t("close.close")}
-				</button>
-			</div>
-		</dialog>
+		<Question icon="world" title={t(title)} stay={t("close.stay")} go={t("close.close")} onGo={close} onClosed={onStay}>
+			{text.map((word) => (
+				<p key={word}>{t(word)}</p>
+			))}
+		</Question>
 	);
 }

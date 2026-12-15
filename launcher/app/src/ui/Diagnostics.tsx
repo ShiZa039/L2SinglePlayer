@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { isWordKey, useWords } from "../i18n";
 import type { Activity, Check, Component, DatabaseService, Fix, Message, PortService, ProjectState } from "../project";
+import type { BotReport } from "../report";
 import { FilePath } from "./FilePath";
 import { LAUNCHER_COMMAND, WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
+import { PageHead } from "./PageHead";
 
 const ACTIVITY_LOOKS: Record<Activity, { icon: IconName; tone: string }> = {
 	running: { icon: "ok", tone: "ok" },
@@ -201,21 +203,93 @@ function MainPanel({ check: { data, failure } }: { check: Check }) {
 	);
 }
 
-export function Diagnostics({ check }: { check: Check }) {
+/** A button with a small second line: what it gives, or why it is closed. */
+function NotedButton({ icon, word, note, open, onPress }: NotedButtonProps) {
+	return (
+		<button type="button" className="again" aria-disabled={!open} onClick={() => open && onPress()}>
+			<Icon name={icon} size={20} />
+			<span className="noted">
+				<span>{word}</span>
+				<small>{note}</small>
+			</span>
+		</button>
+	);
+}
+
+interface NotedButtonProps {
+	icon: IconName;
+	word: string;
+	note: string;
+	open: boolean;
+	onPress: () => void;
+}
+
+function ReportButtons({ check, report }: Props) {
+	const { t } = useWords();
+	const { state, logs } = check.data?.report ?? { state: "unknown" as const, logs: false };
+	const note = report.running ? "report.wait" : `report.${state}` as const;
+	return (
+		<>
+			<NotedButton
+				icon={report.running ? "checking" : state === "ready" ? "report" : "lock"}
+				word={t(report.running ? "report.making" : "report.make")}
+				note={t(note)}
+				open={state === "ready" && !report.running}
+				onPress={report.make}
+			/>
+			<NotedButton
+				icon={logs ? "folder" : "lock"}
+				word={t("logs.open")}
+				note={t(logs ? "logs.ready" : "logs.none")}
+				open={logs && check.busy === null}
+				onPress={() => check.perform({ kind: "logs" })}
+			/>
+		</>
+	);
+}
+
+/** Why there is no report or no folder; nothing while all is well. */
+function HeadFailure({ check: { refused }, report: { failure } }: Props) {
+	const { t } = useWords();
+	const words: string[] = [];
+	if (failure && failure.kind !== "closed") {
+		const word = failure.kind === "timedOut" || failure.kind === "busy" ? `report.${failure.kind}` as const : "report.failed";
+		words.push(t(word, { details: failure.details ?? "" }));
+	}
+	if (refused?.order.kind === "logs") {
+		words.push(t("logs.refused", { details: refused.details }));
+	}
+	return (
+		<div role="status" className="head-failure">
+			{words.map((word) => (
+				<p key={word} className="tone-error">
+					{word}
+				</p>
+			))}
+		</div>
+	);
+}
+
+interface Props {
+	check: Check;
+	report: BotReport;
+}
+
+export function Diagnostics({ check, report }: Props) {
 	const { t } = useWords();
 	const { data, checking, again } = check;
 	return (
-		<section className="diagnostics">
-			<div className="diagnostics-head">
-				<div>
-					<h1>{t("diag.title")}</h1>
-					<p>{t("diag.subtitle")}</p>
+		<section className="section diagnostics">
+			<PageHead title={t("diag.title")} subtitle={t("diag.subtitle")}>
+				<div className="head-buttons">
+					<ReportButtons check={check} report={report} />
+					<button type="button" className="again" aria-disabled={checking} onClick={again}>
+						<Icon name={checking ? "checking" : "again"} size={20} />
+						<span>{t(checking ? "diag.checking" : "diag.again")}</span>
+					</button>
 				</div>
-				<button type="button" className="again" aria-disabled={checking} onClick={again}>
-					<Icon name={checking ? "checking" : "again"} size={20} />
-					<span>{t(checking ? "diag.checking" : "diag.again")}</span>
-				</button>
-			</div>
+			</PageHead>
+			<HeadFailure check={check} report={report} />
 			<div className="diagnostics-panels" aria-busy={checking}>
 				<MainPanel check={check} />
 				{data && (

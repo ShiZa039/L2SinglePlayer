@@ -5,10 +5,10 @@ import { Icon, type IconName } from "./icons";
 /** No screen - the section comes in a later version. */
 const SECTIONS: { word: WordKey; icon: IconName; screen?: Screen }[] = [
 	{ word: "nav.home", icon: "home", screen: "home" },
-	{ word: "nav.world", icon: "world" },
-	{ word: "nav.mind", icon: "mind" },
+	{ word: "nav.world", icon: "world", screen: "world" },
+	{ word: "nav.mind", icon: "mind", screen: "mind" },
 	{ word: "nav.saves", icon: "saves" },
-	{ word: "nav.settings", icon: "settings" },
+	{ word: "nav.settings", icon: "settings", screen: "settings" },
 	{ word: "nav.diagnostics", icon: "diagnostics", screen: "diagnostics" },
 ];
 

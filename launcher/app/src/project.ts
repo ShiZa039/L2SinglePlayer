@@ -1,4 +1,4 @@
-// The answer of the core (src-tauri\src\project.rs), the hook that asks for it, and the two buttons that start something.
+// The answer of the core (src-tauri\src\project.rs), the hook that asks for it, and what the buttons ask of it.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Answers, mayLook, pauseAfter, Rechecker } from "./schedule";
@@ -78,6 +78,55 @@ export interface Verdict {
 	missingFiles: string[];
 }
 
+/** In bytes (src-tauri\src\memory.rs). */
+export interface WorldMemory {
+	need: number;
+	free: number;
+	total: number;
+	short: boolean;
+}
+
+/** Asked instead of the start: the memory may be not enough. */
+export interface MemoryQuestion extends WorldMemory {
+	programs: { name: string; bytes: number }[];
+}
+
+export interface Variant {
+	gb: number;
+	bots: number;
+	available: boolean;
+	advised: boolean;
+}
+
+/** src-tauri\src\server_memory.rs */
+export interface ServerMemory {
+	limit: { kind: "set"; bytes: number } | { kind: "absent" } | { kind: "unknown" };
+	total: number | null;
+	variants: Variant[];
+	canUndo: boolean;
+	outOfMemory: boolean;
+	locked: "noStep" | "world" | "occupied" | "unknown" | "updating" | "noSetting" | null;
+}
+
+/** The pages of the game server in a browser (src-tauri\src\pages.rs). */
+export interface Pages {
+	state: "open" | "asleep" | "waking" | "off" | "neverStarted" | "occupied" | "silent" | "unknown";
+	port: number | null;
+	occupiedBy: string | null;
+}
+
+export interface ReportState {
+	state: "ready" | "noLogs" | "noStep";
+	/** There is a folder of logs to open. */
+	logs: boolean;
+}
+
+/** A step of the setup did not go well (src-tauri\src\hidden_step.rs). */
+export interface StepFailure {
+	kind: "notStarted" | "timedOut" | "failed" | "busy" | "closed";
+	details: string | null;
+}
+
 export interface ProjectState {
 	version: string;
 	projectVersion: string | null;
@@ -92,7 +141,28 @@ export interface ProjectState {
 		memoryModel: ModelService;
 		database: DatabaseService;
 	};
+	/** Only while the world can be woken; null - not known. */
+	memory: WorldMemory | null;
+	/** These three are null without a project folder. */
+	serverMemory: ServerMemory | null;
+	pages: Pages | null;
+	report: ReportState | null;
+	/** These two come only in the answer of a command, and the next check has none. */
+	memoryQuestion: MemoryQuestion | null;
+	stepFailure: StepFailure | null;
 }
+
+/** What a button asks of the core. One at a time. */
+export type Order =
+	/** anyway - the player knows that the memory may be not enough. */
+	| { kind: "wake"; anyway: boolean }
+	| { kind: "play" }
+	/** variant - the number in the list of the core. */
+	| { kind: "setMemory"; variant: number }
+	| { kind: "undoMemory" }
+	| { kind: "page"; page: "map" | "ai" }
+	| { kind: "logs" };
+export type Busy = Order["kind"];
 
 /** noCore - the page is open outside the launcher. */
 export type Failure = { kind: "noCore" } | { kind: "failed"; details: string };
@@ -105,22 +175,48 @@ export interface Check {
 	checking: boolean;
 	again: () => void;
 	/** What was pressed last and is not over yet. */
-	busy: Action | null;
-	/** The words of Windows when the last press started nothing. */
-	startError: string | null;
-	start: (action: Action) => void;
+	busy: Busy | null;
+	/** The last press did nothing: the words of Windows. */
+	refused: { order: Order; details: string } | null;
+	perform: (order: Order) => void;
+	/** The world was not started: the player is asked first. */
+	question: MemoryQuestion | null;
+	closeQuestion: () => void;
+	/** The last change of the server memory did not go well. */
+	stepFailure: StepFailure | null;
 }
 
 /** The commands of the core that answer with the state. */
-export type Command = "project_state" | "wake_world" | "play";
-export type Loader = (command: Command) => Promise<ProjectState>;
+export type Command =
+	| "project_state"
+	| "wake_world"
+	| "play"
+	| "set_server_memory"
+	| "undo_server_memory"
+	| "open_page"
+	| "open_logs";
+
+export interface Core {
+	state: (command: Command, args?: Record<string, unknown>) => Promise<ProjectState>;
+	/** null - it was made and opened. */
+	report: () => Promise<StepFailure | null>;
+}
 
 class NoCoreError extends Error {}
 
-const askCore: Loader = (command) =>
-	isTauri() ? invoke<ProjectState>(command) : Promise.reject(new NoCoreError());
+const ask = <T,>(command: string, args?: Record<string, unknown>): Promise<T> =>
+	isTauri() ? invoke<T>(command, args) : Promise.reject(new NoCoreError());
 
-const COMMANDS: Record<Action, Command> = { wake: "wake_world", play: "play" };
+export const LAUNCHER: Core = { state: ask, report: () => ask("make_report") };
+
+const COMMANDS: Record<Busy, Command> = {
+	wake: "wake_world",
+	play: "play",
+	setMemory: "set_server_memory",
+	undoMemory: "undo_server_memory",
+	page: "open_page",
+	logs: "open_logs",
+};
 /** The game shows its window only after a while: a second click in the meantime would open a second game. */
 const GAME_OPENS_MS = 5_000;
 
@@ -131,16 +227,19 @@ function failureOf(error: unknown): Failure {
 type Answer = Pick<Check, "data" | "failure">;
 
 /** The words of Windows belong to the state in which the button was pressed. */
-interface StartError {
+interface Refusal {
+	order: Order;
 	details: string;
 	world: World | undefined;
 }
 
-export function useProject(load: Loader = askCore): Check {
+export function useProject({ state: load }: Core): Check {
 	const [answer, setAnswer] = useState<Answer>({ data: null, failure: null });
 	const [checking, setChecking] = useState(true);
-	const [busy, setBusy] = useState<Action | null>(null);
-	const [startError, setStartError] = useState<StartError | null>(null);
+	const [busy, setBusy] = useState<Busy | null>(null);
+	const [refused, setRefused] = useState<Refusal | null>(null);
+	const [question, setQuestion] = useState<MemoryQuestion | null>(null);
+	const [stepFailure, setStepFailure] = useState<StepFailure | null>(null);
 	const rechecker = useRef<Rechecker | null>(null);
 	const answers = useRef(new Answers<Answer>());
 	/** The last known state: a check that failed does not change what loads. */
@@ -151,7 +250,7 @@ export function useProject(load: Loader = askCore): Check {
 	const show = useCallback((next: Answer) => {
 		last.current = next.data ?? last.current;
 		setAnswer(next);
-		setStartError((error) => (error && error.world === next.data?.verdict.world ? error : null));
+		setRefused((last) => (last && last.world === next.data?.verdict.world ? last : null));
 	}, []);
 
 	useEffect(() => {
@@ -201,22 +300,30 @@ export function useProject(load: Loader = askCore): Check {
 		rechecker.current?.press();
 	}, []);
 
-	const start = useCallback(
-		async (action: Action) => {
+	const perform = useCallback(
+		async (order: Order) => {
 			if (pressed.current) {
 				return;
 			}
+			const { kind, ...args } = order;
 			pressed.current = true;
-			setBusy(action);
-			setStartError(null);
-			const gameOpens = new Promise((done) => setTimeout(done, action === "play" ? GAME_OPENS_MS : 0));
+			setBusy(kind);
+			setRefused(null);
+			if (kind === "setMemory" || kind === "undoMemory") {
+				setStepFailure(null);
+			}
+			const gameOpens = new Promise((done) => setTimeout(done, kind === "play" ? GAME_OPENS_MS : 0));
 			try {
-				show({ data: await answers.current.ofCommand(() => load(COMMANDS[action])), failure: null });
+				const data = await answers.current.ofCommand(() => load(COMMANDS[kind], args));
+				show({ data, failure: null });
+				setQuestion(data.memoryQuestion);
+				// Of this press only: opening a page says nothing of the memory.
+				setStepFailure((last) => data.stepFailure ?? last);
 				// Before the wait: the world wakes, and the next check comes soon.
 				rechecker.current?.answered();
 				await gameOpens;
 			} catch (error) {
-				setStartError({ details: String(error), world: last.current?.verdict.world });
+				setRefused({ order, details: String(error), world: last.current?.verdict.world });
 				rechecker.current?.answered();
 			}
 			pressed.current = false;
@@ -225,5 +332,7 @@ export function useProject(load: Loader = askCore): Check {
 		[load, show],
 	);
 
-	return { ...answer, checking, again, busy, startError: startError?.details ?? null, start };
+	const closeQuestion = useCallback(() => setQuestion(null), []);
+
+	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure };
 }

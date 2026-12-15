@@ -1,6 +1,6 @@
 // The one button of the Home page. What it may do is decided by the core (src-tauri\src\verdict.rs), here is only how it looks.
 // No DOM and no React here: tests\button.test.ts runs it.
-import type { Action, Verdict } from "./project";
+import type { Action, Busy, Verdict } from "./project";
 
 export interface Button {
 	word: "home.wake" | "home.waking" | "home.asleep" | "home.play" | "home.opening";
@@ -10,7 +10,12 @@ export interface Button {
 	action: Action | null;
 }
 
-export function buttonOf(verdict: Pick<Verdict, "world" | "action"> | undefined, busy: Action | null): Button {
+/** The server reads its settings at the start: the world waits for the change of them. */
+export function changesMemory(busy: Busy | null): boolean {
+	return busy === "setMemory" || busy === "undoMemory";
+}
+
+export function buttonOf(verdict: Pick<Verdict, "world" | "action"> | undefined, busy: Busy | null): Button {
 	if (busy === "wake" || verdict?.world === "starting") {
 		return { word: "home.waking", mark: "wait", action: null };
 	}
@@ -20,7 +25,7 @@ export function buttonOf(verdict: Pick<Verdict, "world" | "action"> | undefined,
 	if (busy === "play") {
 		return { word: "home.opening", mark: "wait", action: null };
 	}
-	if (verdict?.action) {
+	if (verdict?.action && !changesMemory(busy)) {
 		return { word: `home.${verdict.action}`, mark: "none", action: verdict.action };
 	}
 	return { word: verdict?.world === "running" ? "home.play" : "home.wake", mark: "lock", action: null };

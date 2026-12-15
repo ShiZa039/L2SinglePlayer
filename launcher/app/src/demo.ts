@@ -3,19 +3,26 @@
 // written by hand: the real ones are made and tested in src-tauri\src\verdict.rs.
 import type {
 	Activity,
+	Command,
 	Component,
 	ComponentId,
+	Core,
 	Fix,
-	Loader,
 	Message,
 	ModelService,
+	Pages,
 	PortService,
 	ProjectState,
+	ServerMemory,
+	StepFailure,
 	Verdict,
 	WizardStep,
 } from "./project";
 
 const BADGE = "ДЕМО / DEMO";
+const GB = 2 ** 30;
+
+type Loader = (command: Command) => Promise<ProjectState>;
 
 function message(key: string, args: Message["args"] = {}): Message {
 	return { key, args };
@@ -104,13 +111,76 @@ const ALL = { gameServer: service("running", 7777), loginServer: service("runnin
 /** Minutes after the start: the world still loads, the language models are ready. */
 const LOADING = { ...ALL, gameServer: service("starting", 7777) };
 
+function limitOf(gb: number): ServerMemory["limit"] {
+	return { kind: "set", bytes: gb * GB };
+}
+
+/** The card of the settings on a computer with so many GB, where the variants up to `most` can be chosen. */
+function serverMemory(total: number, most: number, advised: number, changes: Partial<ServerMemory> = {}): ServerMemory {
+	return {
+		limit: limitOf(4),
+		// Windows shows a little less than the box says.
+		total: (total - 0.1) * GB,
+		variants: [4, 8, 12, 16].map((gb) => ({ gb, bots: gb * 60 - 90, available: gb <= most, advised: gb === advised })),
+		canUndo: false,
+		outOfMemory: false,
+		locked: null,
+		...changes,
+	};
+}
+
+const BIG_PC = serverMemory(64, 16, 12, { limit: limitOf(12), canUndo: true });
+const SMALL_PC = serverMemory(16, 4, 4);
+
+function pages(state: Pages["state"], occupiedBy: string | null = null): Pages {
+	return { state, port: state === "off" || state === "neverStarted" ? null : 8787, occupiedBy };
+}
+
+/** A computer with 16 GB, a browser and something else open. */
+const SHORT: ProjectState["memory"] = { need: 14.98 * GB, free: 6.25 * GB, total: 15.9 * GB, short: true };
+const PROGRAMS = [
+	{ name: "chrome", bytes: 5.52 * GB },
+	{ name: "Discord", bytes: 1.1 * GB },
+	{ name: "steamwebhelper", bytes: 0.97 * GB },
+];
+
+const STEP_FAILURES: Record<"stepError" | "stepTimeout" | "stepForbidden", StepFailure> = {
+	stepError: {
+		kind: "failed",
+		details: "SETUP 21 FAILED: -Gb 12 is out of range: this PC has 15 GB of RAM, the Game server may get 2..7 GB.",
+	},
+	stepTimeout: { kind: "timedOut", details: null },
+	stepForbidden: { kind: "notStarted", details: "exit code 1" },
+};
+
 interface Changes {
 	verdict?: Partial<Verdict>;
 	running?: Partial<ProjectState["running"]>;
 	components?: Component[];
 	root?: ProjectState["root"];
 	projectVersion?: string | null;
+	memory?: ProjectState["memory"];
+	serverMemory?: ServerMemory | null;
+	pages?: Pages | null;
+	report?: ProjectState["report"];
 }
+
+/** What the core says of the pages and of the settings while the servers do this. */
+const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory">>> = {
+	running: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
+	loginStopped: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
+	starting: { pages: pages("waking"), serverMemory: { ...BIG_PC, locked: "world" } },
+	stopping: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "world" } },
+	gameStopped: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "world" } },
+	occupied: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "occupied" } },
+	unknown: { pages: pages("unknown"), serverMemory: { ...BIG_PC, locked: "unknown" } },
+	updating: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "updating" } },
+	blocked: {
+		pages: pages("neverStarted"),
+		serverMemory: { ...BIG_PC, limit: { kind: "unknown" }, canUndo: false, locked: "noSetting" },
+	},
+	noRoot: { pages: null, serverMemory: null },
+};
 
 function answer({ verdict, running, ...rest }: Changes): Loader {
 	return async () => ({
@@ -133,6 +203,13 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 			...verdict,
 		},
 		components: GOOD,
+		memory: null,
+		serverMemory: BIG_PC,
+		pages: pages("asleep"),
+		report: { state: "ready", logs: true },
+		memoryQuestion: null,
+		stepFailure: null,
+		...(verdict?.world && BY_WORLD[verdict.world]),
 		running: {
 			gameServer: service("stopped", 7777),
 			loginServer: service("stopped", 2106),
@@ -148,8 +225,33 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 const READY: Partial<Verdict> = { tone: "quiet", action: "wake" };
 const STARTING = answer({ verdict: { world: "starting", tone: "quiet" }, running: LOADING });
 
+const PLAYS: Partial<Verdict> = { world: "running", tone: "ok", action: "play" };
+
 const DEMOS: Record<string, Loader | undefined> = {
-	ready: answer({ verdict: READY }),
+	ready: answer({ verdict: READY, memory: { need: 23 * GB, free: 41.3 * GB, total: 63.9 * GB, short: false } }),
+	/** The memory is not enough: "Wake" asks first. */
+	shortage: answer({ verdict: READY, memory: SHORT, serverMemory: SMALL_PC }),
+	/** The same, nothing heavy runs, and the server once ran out of memory. */
+	shortageQuiet: answer({ verdict: READY, memory: SHORT, serverMemory: { ...SMALL_PC, outOfMemory: true } }),
+	/** The size was not read: no question, "unknown" in the settings. */
+	memoryUnknown: answer({ verdict: READY, serverMemory: { ...BIG_PC, limit: { kind: "unknown" }, locked: "noSetting" } }),
+	/** No -Xmx in the file. */
+	memoryAbsent: answer({ verdict: READY, serverMemory: { ...BIG_PC, limit: { kind: "absent" }, canUndo: false, locked: "noSetting" } }),
+	/** 12 GB: even the smallest size is too much, and it is set. */
+	tinyPc: answer({ verdict: READY, serverMemory: serverMemory(12, 3, 0) }),
+	ownSize: answer({ verdict: READY, serverMemory: { ...BIG_PC, limit: limitOf(10) } }),
+	outOfMemory: answer({ verdict: READY, serverMemory: serverMemory(32, 16, 12, { outOfMemory: true }) }),
+	/** "Apply" fails. */
+	stepError: answer({ verdict: READY, serverMemory: BIG_PC }),
+	stepTimeout: answer({ verdict: READY, serverMemory: BIG_PC }),
+	/** The scripts are forbidden on this computer. */
+	stepForbidden: answer({ verdict: READY, serverMemory: BIG_PC }),
+	pagesTaken: answer({ verdict: PLAYS, running: ALL, pages: pages("occupied", "AnotherProgram.exe") }),
+	pagesOff: answer({ verdict: PLAYS, running: ALL, pages: pages("off") }),
+	pagesSilent: answer({ verdict: PLAYS, running: ALL, pages: pages("silent") }),
+	neverStarted: answer({ verdict: READY, pages: pages("neverStarted"), report: { state: "noLogs", logs: false } }),
+	/** The report fails after five seconds. */
+	reportError: answer({ verdict: PLAYS, running: ALL }),
 	playable: answer({
 		components: STALE,
 		verdict: { ...READY, world: "playable", remarks: ["botsStale", "llm"] },
@@ -169,6 +271,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 			memoryModel: model("stopped", 8081, false),
 			database: { activity: "stopped", processes: [], ports: null },
 		},
+		report: { state: "noLogs", logs: false },
 	}),
 	databaseStopped: answer({
 		verdict: { world: "databaseStopped" },
@@ -248,6 +351,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 		root: { state: "notFound", given: "C:\\Games\\Empty" },
 		components: [],
 		projectVersion: null,
+		report: null,
 		verdict: { world: "noRoot", tone: "error", ready: false, partsReady: 0, partsTotal: 0 },
 	}),
 	error: () => Promise.reject(new Error("task 12 panicked with message \"demo\"")),
@@ -255,25 +359,47 @@ const DEMOS: Record<string, Loader | undefined> = {
 };
 
 export interface Demo {
-	load: Loader;
+	core: Core;
 	badge: string;
 	closeQuestion: boolean;
 }
 
-/** "Wake" works here too: the world wakes and stays so. */
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** The buttons work here too: the world wakes and stays so, the memory of the server changes, the report "takes" five seconds. */
 export function demoFromAddress(): Demo | undefined {
 	const asked = new URLSearchParams(location.search);
-	let current = DEMOS[asked.get("demo") ?? ""];
+	const name = asked.get("demo") ?? "";
+	let current = DEMOS[name];
 	if (!current) {
 		return undefined;
 	}
-	const load: Loader = async (command) => {
-		const state = await current!(command);
-		if (command !== "wake_world") {
-			return state;
+	const state: Core["state"] = async (command, args) => {
+		const now = await current!(command);
+		const memory = now.serverMemory;
+		if (command === "wake_world") {
+			if (now.memory?.short && !args?.anyway) {
+				return { ...now, memoryQuestion: { ...now.memory, programs: name === "shortageQuiet" ? [] : PROGRAMS } };
+			}
+			current = STARTING;
+			return current(command);
 		}
-		current = STARTING;
-		return current(command);
+		if ((command === "set_server_memory" || command === "undo_server_memory") && memory) {
+			await pause(1500);
+			if (name === "stepError" || name === "stepTimeout" || name === "stepForbidden") {
+				return { ...now, stepFailure: STEP_FAILURES[name] };
+			}
+			const undo = command === "undo_server_memory";
+			const gb = undo ? 4 : (memory.variants[args?.variant as number]?.gb ?? 4);
+			const changed = { ...now, serverMemory: { ...memory, limit: limitOf(gb), canUndo: !undo } };
+			current = async () => changed;
+			return changed;
+		}
+		return now;
 	};
-	return { load, badge: BADGE, closeQuestion: asked.has("question") };
+	const report: Core["report"] = async () => {
+		await pause(5000);
+		return name === "reportError" ? { kind: "failed", details: "exit code 1" } : null;
+	};
+	return { core: { state, report }, badge: BADGE, closeQuestion: asked.has("question") };
 }

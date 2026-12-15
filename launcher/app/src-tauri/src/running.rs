@@ -18,10 +18,11 @@ pub const MEMORY_MODEL_PORT: u16 = 8081;
 const GAME_JAR: &str = "GameServer.jar";
 const LOGIN_JAR: &str = "LoginServer.jar";
 const JAVA: &[&str] = &["java.exe"];
-const MODEL: &[&str] = &["llama-server.exe"];
+pub const MODEL: &[&str] = &["llama-server.exe"];
 /// The services of Windows live here, people never do.
-const SERVICES_SESSION: u32 = 0;
-const DATABASES: &[&str] = &["mariadbd.exe", "mysqld.exe"];
+pub const SERVICES_SESSION: u32 = 0;
+pub const DATABASES: &[&str] = &["mariadbd.exe", "mysqld.exe"];
+const GAME_CLIENT: &[&str] = &["l2.exe"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +111,16 @@ impl Observed {
     /// llama-server listens on the port, so it can be asked how it is.
     pub fn model_listens(&self, port: u16) -> bool {
         port_service(self, port, |_, name| is_one_of(name, MODEL)).activity == Activity::Running
+    }
+
+    /// Who is on this port; Running - one of these processes.
+    pub fn listener(&self, port: u16, ours: &[u32]) -> PortService {
+        port_service(self, port, |pid, _| ours.contains(&pid))
+    }
+
+    /// The game is open: it has its memory already.
+    pub fn game_is_open(&self) -> bool {
+        self.processes().any(|(_, name)| is_one_of(name, GAME_CLIENT))
     }
 }
 
