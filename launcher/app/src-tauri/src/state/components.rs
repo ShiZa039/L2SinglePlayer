@@ -1,0 +1,283 @@
+// The checks themselves. Each one follows the state rules of the setup wizard (Get-L2State and Get-L2Steps of
+// setup\00_wizard_steps.ps1, Get-L2VoiceState of setup\00_wizard_voice.ps1). The folder server\game\config is only looked up,
+// never opened: it holds passwords.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde_json::{Map, Value};
+
+use super::build_record::{self, BadRecord, HashMemo, Verdict};
+use super::{keys, Component, Condition, Fix, Message, Places};
+use crate::text::{hosts_has_login, is_absent, last_log_end, read_text, FileText};
+
+/// A complete geodata pack of Interlude.
+const GEODATA_FILES: usize = 139;
+/// A smaller model file is a download that did not finish.
+const CHAT_MODEL_MIN_BYTES: u64 = 2_000_000_000;
+/// How many changed files are named.
+const NAMED_FILES: usize = 3;
+
+const DATABASE_LOG: &str = r"setup\logs\02_database.log";
+const DATABASE_DONE: &str = "SETUP 02 FINISHED";
+const BOTS_LOG: &str = r"setup\logs\09_build_bots.log";
+const BOTS_DONE: &str = "SETUP 09 FINISHED";
+const GEODATA_FOLDER: &str = r"server\game\data\geodata";
+const BUILD_RECORD: &str = r"server\setup_state\bots_built.txt";
+const CHAT_MODEL: &str = r"llm\models\Qwen3-4B-Q4_K_M.gguf";
+const BIG_MODEL: &str = r"llm\models\Qwen3-8B-Q4_K_M.gguf";
+const VOICE_SETUP: &str = r"setup\25_voice.bat";
+const VOICE_FILES: [&str; 7] = [
+    r"voice\whisper\Release\whisper-server.exe",
+    r"voice\whisper\ggml-small.bin",
+    r"voice\piper\piper.exe",
+    r"voice\voices\ru_RU-irina-medium.onnx",
+    r"voice\voices\ru_RU-irina-medium.onnx.json",
+    r"voice\voices\ru_RU-ruslan-medium.onnx",
+    r"voice\voices\ru_RU-ruslan-medium.onnx.json",
+];
+
+fn message<const N: usize>(key: &'static str, args: [(&str, Value); N]) -> Message {
+    Message { key, args: args.into_iter().map(|(name, value)| (name.to_string(), value)).collect::<Map<_, _>>() }
+}
+
+/// A component that does not close the launch and has nothing to remark.
+fn component(id: &'static str, step: &'static str, state: Condition, messages: Vec<Message>) -> Component {
+    Component {
+        id,
+        state,
+        launch_part: false,
+        blocks_launch: false,
+        optional: false,
+        remark: None,
+        messages,
+        fix: Fix::Wizard { step },
+    }
+}
+
+fn unreadable(file: &str) -> Message {
+    message(keys::UNREADABLE, [("file", file.into())])
+}
+
+/// A sub-folder `<start>*` of `folder`.
+fn has_folder(folder: &Path, start: &str) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry.path().is_dir() && entry.file_name().to_string_lossy().to_ascii_lowercase().starts_with(start)
+    })
+}
+
+pub fn core(places: &Places) -> Component {
+    let tools = places.at("tools");
+    let java = has_folder(&tools, "jdk-27");
+    let parts: Vec<Value> = [
+        ("jdk", java),
+        ("ant", has_folder(&tools, "apache-ant-")),
+        ("mobius", places.at(r"L2J_Mobius\build\L2J_Mobius_CT_0_Interlude.zip").is_file()),
+    ]
+    .into_iter()
+    .filter(|(_, there)| !there)
+    .map(|(part, _)| part.into())
+    .collect();
+    let unfit = places.at(r"setup\logs\09_core_unfit.txt").is_file();
+    let complete = parts.is_empty();
+    let mut messages = Vec::new();
+    if unfit {
+        messages.push(message(keys::CORE_UNFIT, []));
+    }
+    if !complete {
+        messages.push(message(keys::CORE_PARTS, [("parts", parts.into())]));
+    }
+    let state = match (unfit, complete) {
+        (true, _) => Condition::Attention,
+        (false, true) => Condition::Ok,
+        (false, false) => Condition::Missing,
+    };
+    if state == Condition::Ok {
+        messages.push(message(keys::CORE_OK, []));
+    }
+    let remark = match (complete, unfit) {
+        (false, _) => Some(keys::REMARK_CORE_PARTS),
+        (true, true) => Some(keys::REMARK_CORE_UNFIT),
+        (true, false) => None,
+    };
+    // The files that start the server call the Java of the folder tools by its full path: no Java - no server. The other
+    // parts close the launch only together with the database or the bots: check_all.
+    Component { launch_part: true, blocks_launch: !java, remark, ..component("core", "build", state, messages) }
+}
+
+pub fn database(places: &Places) -> Component {
+    let (state, found) = if !places.at(r"server\game\config").is_dir() {
+        (Condition::Missing, message(keys::DATABASE_NO_SERVER, []))
+    } else {
+        match read_text(&places.at(DATABASE_LOG)) {
+            FileText::Text(log) if log.contains(DATABASE_DONE) => (Condition::Ok, message(keys::DATABASE_OK, [])),
+            FileText::Unreadable => (Condition::Attention, unreadable(DATABASE_LOG)),
+            FileText::Text(_) | FileText::Absent => (Condition::Missing, message(keys::DATABASE_NOT_FINISHED, [])),
+        }
+    };
+    let blocks_launch = state != Condition::Ok;
+    Component { launch_part: true, blocks_launch, ..component("database", "db", state, vec![found]) }
+}
+
+fn count_geodata(folder: &Path) -> io::Result<usize> {
+    let entries = match fs::read_dir(folder) {
+        Err(e) if is_absent(&e) => return Ok(0),
+        other => other?,
+    };
+    let mut count = 0;
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("l2j")) && path.is_file() {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+pub fn geodata(places: &Places) -> Component {
+    let (state, remark, found) = match count_geodata(&places.at(GEODATA_FOLDER)) {
+        Err(_) => (Condition::Attention, Some(keys::REMARK_GEODATA_UNREADABLE), unreadable(GEODATA_FOLDER)),
+        Ok(0) => (Condition::Missing, Some(keys::REMARK_GEODATA_NONE), message(keys::GEODATA_NONE, [])),
+        Ok(count) if count < GEODATA_FILES => {
+            let args = [("count", count.into()), ("usual", GEODATA_FILES.into())];
+            (Condition::Ok, None, message(keys::GEODATA_FEW, args))
+        }
+        Ok(count) => (Condition::Ok, None, message(keys::GEODATA_OK, [("count", count.into())])),
+    };
+    Component { remark, ..component("geodata", "geo", state, vec![found]) }
+}
+
+fn build_message(verdict: Verdict) -> Option<Message> {
+    Some(match verdict {
+        Verdict::Same => return None,
+        Verdict::Changed(files) => {
+            let named: Vec<Value> = files.iter().take(NAMED_FILES).map(|file| file.as_str().into()).collect();
+            message(keys::BOTS_CHANGED, [("count", files.len().into()), ("files", named.into())])
+        }
+        Verdict::NoRecord => message(keys::BOTS_NO_RECORD, []),
+        Verdict::Bad(BadRecord::Unreadable) => message(keys::BOTS_RECORD_UNREADABLE, [("file", BUILD_RECORD.into())]),
+        Verdict::Bad(BadRecord::Cut) => message(keys::BOTS_RECORD_CUT, []),
+        Verdict::Bad(BadRecord::Format) => message(keys::BOTS_RECORD_FORMAT, []),
+        Verdict::Bad(BadRecord::Line(line) | BadRecord::Repeat(line)) => {
+            message(keys::BOTS_RECORD_LINE, [("line", line.into())])
+        }
+    })
+}
+
+pub fn bots(places: &Places, memo: &mut HashMemo) -> Component {
+    let mut missing = Vec::new();
+    let mut attention = Vec::new();
+    match read_text(&places.at(BOTS_LOG)) {
+        FileText::Absent => missing.push(message(keys::BOTS_NOT_BUILT, [])),
+        FileText::Unreadable => attention.push(unreadable(BOTS_LOG)),
+        FileText::Text(log) => match last_log_end(&log) {
+            Some(end) if end.starts_with(BOTS_DONE) => {}
+            Some(_) => missing.push(message(keys::BOTS_BUILD_FAILED, [])),
+            None => missing.push(message(keys::BOTS_NOT_BUILT, [])),
+        },
+    }
+    // As the launch step of the wizard: only the end of the last build counts, and a log that cannot be read is no good end.
+    let blocks_launch = !missing.is_empty() || !attention.is_empty();
+    let has_kb = places.at(r"server\game\data\aibots\kb").is_dir();
+    if !has_kb {
+        missing.push(message(keys::BOTS_NO_KB, []));
+    }
+    if missing.is_empty() {
+        attention.extend(build_message(build_record::compare(&places.root, &places.at(BUILD_RECORD), memo)));
+    }
+    let (state, messages) = if !missing.is_empty() {
+        missing.extend(attention);
+        (Condition::Missing, missing)
+    } else if !attention.is_empty() {
+        (Condition::Attention, attention)
+    } else {
+        (Condition::Ok, vec![message(keys::BOTS_OK, [])])
+    };
+    let remark = match state {
+        Condition::Ok => None,
+        _ if !has_kb => Some(keys::REMARK_BOTS_NO_KB),
+        _ => Some(keys::REMARK_BOTS_STALE),
+    };
+    Component { launch_part: true, blocks_launch, remark, ..component("bots", "bots", state, messages) }
+}
+
+pub fn llm(places: &Places) -> Component {
+    let engine = places.at(r"llm\bin\llama-server.exe").is_file();
+    let model_bytes = fs::metadata(places.at(CHAT_MODEL)).ok().filter(|meta| meta.is_file()).map(|meta| meta.len());
+    let model = model_bytes.is_some_and(|bytes| bytes > CHAT_MODEL_MIN_BYTES);
+    let mut messages = Vec::new();
+    let state = if engine && model {
+        messages.push(message(keys::LLM_OK, []));
+        Condition::Ok
+    } else {
+        let parts: Vec<Value> = [("engine", engine), ("chatModel", model_bytes.is_some())]
+            .into_iter()
+            .filter(|(_, there)| !there)
+            .map(|(part, _)| part.into())
+            .collect();
+        if !parts.is_empty() {
+            messages.push(message(keys::LLM_PARTS, [("parts", parts.into())]));
+        }
+        if model_bytes.is_some() && !model {
+            messages.push(message(keys::LLM_MODEL_PARTIAL, [("file", CHAT_MODEL.into())]));
+        }
+        Condition::Missing
+    };
+    let big = places.at(BIG_MODEL).is_file();
+    messages.push(message(if big { keys::LLM_BIG_YES } else { keys::LLM_BIG_NO }, []));
+    let remark = (state != Condition::Ok).then_some(keys::REMARK_LLM);
+    Component { remark, ..component("llm", "llm", state, messages) }
+}
+
+/// A download of step 25 that stopped: it writes into <file>.part and goes on from it.
+fn has_part_file(folder: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return false;
+    };
+    entries.flatten().any(|entry| match entry.file_type() {
+        Ok(kind) if kind.is_dir() => has_part_file(&entry.path()),
+        Ok(_) => entry.file_name().to_string_lossy().to_ascii_lowercase().ends_with(".part"),
+        Err(_) => false,
+    })
+}
+
+/// None - this version of the project has no voice at all.
+pub fn voice(places: &Places) -> Option<Component> {
+    let fix = if places.at(r"setup\00_wizard_voice.ps1").is_file() {
+        Fix::Wizard { step: "voice" }
+    } else if places.at(VOICE_SETUP).is_file() {
+        Fix::File { file: VOICE_SETUP }
+    } else {
+        return None;
+    };
+    let there = VOICE_FILES.iter().filter(|file| places.at(file).is_file()).count();
+    let total = VOICE_FILES.len();
+    let (state, found) = if there == total {
+        (Condition::Ok, message(keys::VOICE_OK, []))
+    } else if has_part_file(&places.at("voice")) {
+        (Condition::Attention, message(keys::VOICE_UNFINISHED, []))
+    } else if there > 0 {
+        (Condition::Attention, message(keys::VOICE_PARTIAL, [("missing", (total - there).into()), ("total", total.into())]))
+    } else {
+        (Condition::Missing, message(keys::VOICE_NONE, []))
+    };
+    Some(Component { optional: true, fix, ..component("voice", "voice", state, vec![found]) })
+}
+
+pub fn client(places: &Places) -> Component {
+    let (state, found) = if !places.at(r"client\system\l2.exe").is_file() {
+        (Condition::Missing, message(keys::CLIENT_NONE, []))
+    } else {
+        match read_text(&places.hosts) {
+            FileText::Text(hosts) if hosts_has_login(&hosts) => (Condition::Ok, message(keys::CLIENT_OK, [])),
+            FileText::Unreadable => (Condition::Attention, unreadable(&places.hosts.to_string_lossy())),
+            FileText::Text(_) | FileText::Absent => (Condition::Attention, message(keys::CLIENT_NO_HOSTS, [])),
+        }
+    };
+    let blocks_launch = state != Condition::Ok;
+    Component { launch_part: true, blocks_launch, ..component("client", "client", state, vec![found]) }
+}

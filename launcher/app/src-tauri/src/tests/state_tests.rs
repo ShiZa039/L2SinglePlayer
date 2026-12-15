@@ -1,0 +1,311 @@
+use std::fs::{self, File};
+use std::os::windows::fs::OpenOptionsExt;
+use std::process::Command;
+
+use serde_json::{json, Value};
+
+use super::record_tests::{built_project, touch};
+use super::TempDir;
+use crate::state::build_record::HashMemo;
+use crate::state::Condition::{Attention, Missing, Ok as Good};
+use crate::state::{check_all, Component, Condition, Fix, Places};
+
+const GOOD_HOSTS: &str = "127.0.0.1 localhost\r\n127.0.0.1 l2authd.lineage2.com\r\n";
+const LOG_02: &str = r"setup\logs\02_database.log";
+const LOG_09: &str = r"setup\logs\09_build_bots.log";
+const MODEL: &str = r"llm\models\Qwen3-4B-Q4_K_M.gguf";
+const VOICE_SETUP: &str = r"setup\25_voice.bat";
+const VOICE: [&str; 7] = [
+    r"voice\whisper\Release\whisper-server.exe",
+    r"voice\whisper\ggml-small.bin",
+    r"voice\piper\piper.exe",
+    r"voice\voices\ru_RU-irina-medium.onnx",
+    r"voice\voices\ru_RU-irina-medium.onnx.json",
+    r"voice\voices\ru_RU-ruslan-medium.onnx",
+    r"voice\voices\ru_RU-ruslan-medium.onnx.json",
+];
+const OPEN: (bool, Option<&str>) = (false, None);
+
+pub fn all(temp: &TempDir) -> Vec<Component> {
+    let places = Places { root: temp.path().to_path_buf(), hosts: temp.path().join("hosts") };
+    check_all(&places, &mut HashMemo::default())
+}
+
+fn one(temp: &TempDir, id: &str) -> Component {
+    all(temp).into_iter().find(|c| c.id == id).unwrap()
+}
+
+/// (state, keys of the messages)
+fn brief(temp: &TempDir, id: &str) -> (Condition, Vec<&'static str>) {
+    let component = one(temp, id);
+    (component.state, component.messages.iter().map(|m| m.key).collect())
+}
+
+/// (closes the launch, remark)
+fn launch(temp: &TempDir, id: &str) -> (bool, Option<&'static str>) {
+    let component = one(temp, id);
+    (component.blocks_launch, component.remark)
+}
+
+fn blocks(temp: &TempDir, id: &str) -> bool {
+    one(temp, id).blocks_launch
+}
+
+fn args(temp: &TempDir, id: &str, key: &str) -> Value {
+    Value::from(one(temp, id).messages.into_iter().find(|m| m.key == key).unwrap().args)
+}
+
+/// A sparse file: `length` bytes that take no place on the disk.
+fn sized_file(temp: &TempDir, relative: &str, length: u64) {
+    let path = temp.file(relative, "");
+    assert!(Command::new("fsutil").args(["sparse", "setflag"]).arg(&path).output().unwrap().status.success());
+    File::options().write(true).open(&path).unwrap().set_len(length).unwrap();
+}
+
+/// Everything but the voice.
+pub fn installed() -> TempDir {
+    let temp = TempDir::new();
+    temp.folder(r"tools\jdk-27+35");
+    temp.folder(r"tools\apache-ant-1.10.15");
+    temp.file(r"L2J_Mobius\build\L2J_Mobius_CT_0_Interlude.zip", "zip");
+    temp.folder(r"server\game\config");
+    temp.file(LOG_02, "\u{FEFF}=== SETUP 02 FINISHED ===\r\n");
+    for number in 0..139 {
+        temp.file(&format!(r"server\game\data\geodata\{number}_20.l2j"), "");
+    }
+    temp.folder(r"server\game\data\aibots\kb");
+    temp.file(LOG_09, "SETUP 09 FINISHED\r\n");
+    built_project(&temp);
+    temp.file(r"llm\bin\llama-server.exe", "");
+    sized_file(&temp, MODEL, 2_000_000_001);
+    temp.file(VOICE_SETUP, "");
+    temp.file(r"client\system\l2.exe", "");
+    temp.file("hosts", GOOD_HOSTS);
+    temp
+}
+
+#[test]
+fn complete_project() {
+    let temp = installed();
+    let components = all(&temp);
+    let wizard = |step| Fix::Wizard { step };
+    let seen: Vec<_> = components.iter().map(|c| (c.id, c.state, c.launch_part, c.optional, c.fix)).collect();
+    assert_eq!(
+        seen,
+        [
+            ("core", Good, true, false, wizard("build")),
+            ("database", Good, true, false, wizard("db")),
+            ("geodata", Good, false, false, wizard("geo")),
+            ("bots", Good, true, false, wizard("bots")),
+            ("llm", Good, false, false, wizard("llm")),
+            ("voice", Missing, false, true, Fix::File { file: VOICE_SETUP }),
+            ("client", Good, true, false, wizard("client")),
+        ]
+    );
+    assert!(components.iter().all(|c| !c.blocks_launch && c.remark.is_none()));
+    assert_eq!(args(&temp, "geodata", "geodata.ok"), json!({"count": 139}));
+}
+
+#[test]
+fn empty_project() {
+    let temp = TempDir::new();
+    let components = all(&temp);
+    assert!(components.iter().all(|c| c.state == Missing));
+    let blocking: Vec<&str> = components.iter().filter(|c| c.blocks_launch).map(|c| c.id).collect();
+    assert_eq!(blocking, ["core", "database", "bots", "client"]);
+    assert_eq!(args(&temp, "core", "core.parts"), json!({"parts": ["jdk", "ant", "mobius"]}));
+    assert_eq!(args(&temp, "llm", "llm.parts"), json!({"parts": ["engine", "chatModel"]}));
+}
+
+#[test]
+fn core_states() {
+    let temp = installed();
+    assert_eq!(brief(&temp, "core"), (Good, vec!["core.ok"]));
+    let mark = temp.file(r"setup\logs\09_core_unfit.txt", "");
+    assert_eq!(brief(&temp, "core"), (Attention, vec!["core.unfit"]));
+    assert_eq!(launch(&temp, "core"), (false, Some("coreUnfit")));
+    fs::remove_dir(temp.path().join(r"tools\apache-ant-1.10.15")).unwrap();
+    assert_eq!(brief(&temp, "core"), (Attention, vec!["core.unfit", "core.parts"]));
+    fs::remove_file(mark).unwrap();
+    assert_eq!(brief(&temp, "core"), (Missing, vec!["core.parts"]));
+    assert_eq!(args(&temp, "core", "core.parts"), json!({"parts": ["ant"]}));
+    // A downloaded archive is not a folder.
+    temp.file(r"tools\apache-ant-1.10.15.zip", "");
+    assert_eq!(one(&temp, "core").state, Missing);
+}
+
+/// The wizard opens the launch by the database and the bots alone; the core matters while one of them is to be made, and its
+/// Java always: the server is started with it.
+#[test]
+fn core_closes_the_launch_only_before_the_database_and_the_bots() {
+    let temp = installed();
+    fs::remove_dir(temp.path().join(r"tools\apache-ant-1.10.15")).unwrap();
+    assert_eq!(launch(&temp, "core"), (false, Some("coreParts")));
+    temp.file(LOG_09, "SETUP 09 FAILED");
+    assert!(blocks(&temp, "core"));
+    temp.file(LOG_09, "SETUP 09 FINISHED");
+    temp.file(LOG_02, "SETUP 02 FAILED");
+    assert!(blocks(&temp, "core"));
+    temp.file(LOG_02, "SETUP 02 FINISHED");
+    assert!(!blocks(&temp, "core"));
+    fs::remove_dir(temp.path().join(r"tools\jdk-27+35")).unwrap();
+    assert!(blocks(&temp, "core"));
+}
+
+#[test]
+fn database_states() {
+    let temp = TempDir::new();
+    temp.file(LOG_02, "SETUP 02 FINISHED");
+    assert_eq!(brief(&temp, "database"), (Missing, vec!["database.noServer"]));
+    assert!(blocks(&temp, "database"));
+    temp.folder(r"server\game\config");
+    assert_eq!(brief(&temp, "database"), (Good, vec!["database.ok"]));
+    assert_eq!(launch(&temp, "database"), OPEN);
+    temp.file(LOG_02, "SETUP 02 FAILED");
+    assert_eq!(brief(&temp, "database"), (Missing, vec!["database.notFinished"]));
+    assert!(blocks(&temp, "database"));
+    // As the wizard: once finished stays finished.
+    let log = temp.file(LOG_02, "SETUP 02 FINISHED\r\nSETUP 02 FAILED");
+    assert_eq!(one(&temp, "database").state, Good);
+    // A log that cannot be read is no finished step for the wizard either.
+    let _exclusive = File::options().read(true).share_mode(0).open(&log).unwrap();
+    assert_eq!(brief(&temp, "database"), (Attention, vec!["unreadable"]));
+    assert_eq!(args(&temp, "database", "unreadable"), json!({"file": LOG_02}));
+    assert!(blocks(&temp, "database"));
+}
+
+#[test]
+fn geodata_states() {
+    let temp = TempDir::new();
+    assert_eq!(brief(&temp, "geodata"), (Missing, vec!["geodata.none"]));
+    assert_eq!(launch(&temp, "geodata"), (false, Some("geodataNone")));
+    temp.file(r"server\game\data\geodata\Readme.txt", "");
+    assert_eq!(one(&temp, "geodata").state, Missing);
+    temp.file(r"server\game\data\geodata\20_20.L2J", "");
+    assert_eq!(brief(&temp, "geodata"), (Good, vec!["geodata.few"]));
+    assert_eq!(args(&temp, "geodata", "geodata.few"), json!({"count": 1, "usual": 139}));
+    assert_eq!(launch(&temp, "geodata"), OPEN);
+}
+
+#[test]
+fn bots_states_by_log() {
+    let temp = installed();
+    assert_eq!(brief(&temp, "bots"), (Good, vec!["bots.ok"]));
+    assert_eq!(launch(&temp, "bots"), OPEN);
+    temp.file(LOG_09, "SETUP 09 FINISHED\r\nSETUP 09 FAILED: javac");
+    assert_eq!(brief(&temp, "bots"), (Missing, vec!["bots.buildFailed"]));
+    assert!(blocks(&temp, "bots"));
+    let log = temp.file(LOG_09, "SETUP 09 FAILED: javac\r\nSETUP 09 FINISHED");
+    assert_eq!(one(&temp, "bots").state, Good);
+    {
+        let _exclusive = File::options().read(true).share_mode(0).open(&log).unwrap();
+        assert_eq!(brief(&temp, "bots"), (Attention, vec!["unreadable"]));
+        assert!(blocks(&temp, "bots"));
+    }
+    // The launch step of the wizard looks only at the log of the build.
+    fs::remove_dir(temp.path().join(r"server\game\data\aibots\kb")).unwrap();
+    assert_eq!(brief(&temp, "bots"), (Missing, vec!["bots.noKb"]));
+    assert_eq!(launch(&temp, "bots"), (false, Some("botsNoKb")));
+    fs::remove_file(&log).unwrap();
+    assert_eq!(brief(&temp, "bots"), (Missing, vec!["bots.notBuilt", "bots.noKb"]));
+    assert!(blocks(&temp, "bots"));
+}
+
+#[test]
+fn bots_states_by_record() {
+    let temp = installed();
+    touch(&temp.path().join(r"kb\npcs.json"), 60);
+    assert_eq!(one(&temp, "bots").state, Good);
+    for name in ["d", "a", "c", "b"] {
+        temp.file(&format!(r"src\{name}.java"), "");
+    }
+    let stale = (false, Some("botsStale"));
+    assert_eq!(brief(&temp, "bots"), (Attention, vec!["bots.changed"]));
+    assert_eq!(launch(&temp, "bots"), stale);
+    let expected = json!({"count": 4, "files": [r"src\a.java", r"src\b.java", r"src\c.java"]});
+    assert_eq!(args(&temp, "bots", "bots.changed"), expected);
+
+    let record = r"server\setup_state\bots_built.txt";
+    for (text, key) in [
+        ("format\t1\r\nrubbish\r\n", "bots.recordLine"),
+        ("format\t2\r\n", "bots.recordFormat"),
+        ("format\t1", "bots.recordCut"),
+    ] {
+        temp.file(record, text);
+        assert_eq!(brief(&temp, "bots"), (Attention, vec![key]));
+        assert_eq!(launch(&temp, "bots"), stale);
+    }
+    let path = temp.file(record, b"\xFF\r\n");
+    assert_eq!(brief(&temp, "bots"), (Attention, vec!["bots.recordUnreadable"]));
+    fs::remove_file(path).unwrap();
+    assert_eq!(brief(&temp, "bots"), (Attention, vec!["bots.noRecord"]));
+    assert_eq!(launch(&temp, "bots"), stale);
+}
+
+#[test]
+fn llm_states() {
+    let temp = TempDir::new();
+    temp.file(r"llm\bin\llama-server.exe", "");
+    assert_eq!(brief(&temp, "llm"), (Missing, vec!["llm.parts", "llm.bigNo"]));
+    assert_eq!(launch(&temp, "llm"), (false, Some("llm")));
+    temp.file(MODEL, "a download that stopped");
+    assert_eq!(brief(&temp, "llm"), (Missing, vec!["llm.modelPartial", "llm.bigNo"]));
+    sized_file(&temp, MODEL, 2_000_000_000);
+    assert_eq!(one(&temp, "llm").state, Missing);
+    sized_file(&temp, MODEL, 2_000_000_001);
+    assert_eq!(brief(&temp, "llm"), (Good, vec!["llm.ok", "llm.bigNo"]));
+    assert_eq!(launch(&temp, "llm"), OPEN);
+    temp.file(r"llm\models\Qwen3-8B-Q4_K_M.gguf", "");
+    assert_eq!(brief(&temp, "llm"), (Good, vec!["llm.ok", "llm.bigYes"]));
+}
+
+#[test]
+fn voice_states() {
+    let temp = TempDir::new();
+    temp.file(VOICE_SETUP, "");
+    temp.file(r"voice\voice.ini", "");
+    assert_eq!(brief(&temp, "voice"), (Missing, vec!["voice.none"]));
+    let part = temp.file(r"voice\whisper\ggml-small.bin.part", "");
+    assert_eq!(brief(&temp, "voice"), (Attention, vec!["voice.unfinished"]));
+    fs::remove_file(part).unwrap();
+    temp.file(VOICE[0], "");
+    assert_eq!(brief(&temp, "voice"), (Attention, vec!["voice.partial"]));
+    assert_eq!(args(&temp, "voice", "voice.partial"), json!({"missing": 6, "total": 7}));
+    assert_eq!(launch(&temp, "voice"), OPEN);
+    for file in VOICE {
+        temp.file(file, "");
+    }
+    assert_eq!(brief(&temp, "voice"), (Good, vec!["voice.ok"]));
+}
+
+#[test]
+fn voice_by_the_version_of_the_project() {
+    let temp = TempDir::new();
+    temp.file(VOICE[0], "");
+    assert!(all(&temp).iter().all(|c| c.id != "voice"));
+    temp.file(VOICE_SETUP, "");
+    assert_eq!(one(&temp, "voice").fix, Fix::File { file: VOICE_SETUP });
+    temp.file(r"setup\00_wizard_voice.ps1", "");
+    assert_eq!(one(&temp, "voice").fix, Fix::Wizard { step: "voice" });
+}
+
+#[test]
+fn client_states() {
+    let temp = TempDir::new();
+    let hosts = temp.file("hosts", GOOD_HOSTS);
+    assert_eq!(brief(&temp, "client"), (Missing, vec!["client.none"]));
+    assert!(blocks(&temp, "client"));
+    temp.file(r"client\system\l2.exe", "");
+    assert_eq!(brief(&temp, "client"), (Good, vec!["client.ok"]));
+    assert_eq!(launch(&temp, "client"), OPEN);
+    {
+        let _exclusive = File::options().read(true).share_mode(0).open(&hosts).unwrap();
+        assert_eq!(brief(&temp, "client"), (Attention, vec!["unreadable"]));
+        assert!(blocks(&temp, "client"));
+    }
+    temp.file("hosts", "#127.0.0.1 l2authd.lineage2.com");
+    assert_eq!(brief(&temp, "client"), (Attention, vec!["client.noHosts"]));
+    assert!(blocks(&temp, "client"));
+    fs::remove_file(&hosts).unwrap();
+    assert_eq!(brief(&temp, "client"), (Attention, vec!["client.noHosts"]));
+}

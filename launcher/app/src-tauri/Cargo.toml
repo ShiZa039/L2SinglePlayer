@@ -1,0 +1,27 @@
+[package]
+name = "l2sp-launcher"
+version = "0.1.0"
+description = "L2 Single Player launcher: shows what is installed and what runs (read-only)"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Win32 API of the read-only checks: SHA-256 (BCrypt), process names (ToolHelp), the table of listening TCP ports (IpHelper).
+# Same version as the one tauri already uses (Cargo.lock: 0.62.2).
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
+    "Win32_System_Diagnostics_ToolHelp",
+]

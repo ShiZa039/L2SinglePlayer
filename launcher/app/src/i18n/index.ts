@@ -1,0 +1,57 @@
+import { createContext, useContext } from "react";
+import { en } from "./en";
+import { ru } from "./ru";
+
+export type Lang = "ru" | "en";
+export type WordKey = keyof typeof ru;
+export type WordArgs = Record<string, unknown>;
+export type Translate = (key: WordKey, args?: WordArgs) => string;
+
+const WORDS: Record<Lang, Record<WordKey, string>> = { ru, en };
+const STORAGE_KEY = "l2sp.lang";
+
+export function isWordKey(key: string): key is WordKey {
+	return Object.hasOwn(ru, key);
+}
+
+/** Puts the arguments into {places}; a list is joined with commas, its known part ids ("part.*") become words. */
+export function translate(lang: Lang, key: WordKey, args: WordArgs = {}): string {
+	const word = (value: unknown): string => {
+		if (Array.isArray(value)) {
+			return value.map(word).join(", ");
+		}
+		const part = `part.${String(value)}`;
+		return isWordKey(part) ? WORDS[lang][part] : String(value);
+	};
+	return WORDS[lang][key].replace(/\{(\w+)\}/g, (place, name: string) => (name in args ? word(args[name]) : place));
+}
+
+function isLang(value: string | null): value is Lang {
+	return value === "ru" || value === "en";
+}
+
+/** The language chosen before, else the one of the system. */
+export function initialLang(): Lang {
+	if (import.meta.env.DEV) {
+		const asked = new URLSearchParams(location.search).get("lang");
+		if (isLang(asked)) {
+			return asked;
+		}
+	}
+	const saved = localStorage.getItem(STORAGE_KEY);
+	if (isLang(saved)) {
+		return saved;
+	}
+	return navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+}
+
+export function saveLang(lang: Lang): void {
+	localStorage.setItem(STORAGE_KEY, lang);
+}
+
+export const LangContext = createContext<Lang>("ru");
+
+export function useWords(): { lang: Lang; t: Translate } {
+	const lang = useContext(LangContext);
+	return { lang, t: (key, args) => translate(lang, key, args) };
+}
