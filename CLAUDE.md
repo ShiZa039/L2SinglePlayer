@@ -511,7 +511,7 @@
   «База данных» запускает `setup\29_mariadb` (MSI 12.3.4 LTS службой Windows, права только у `msiexec`, пароль root — в окне шага, задаётся
   `ALTER USER` после установки; откат `29_mariadb_undo` — только своё, папка данных остаётся). На ПК с рабочей базой шаг 29 не запускать —
   только в харнессе: `tools\setup_test\MariaDbStepTest.ps1 -TempRoot <пустая папка вне проекта>` (поддельные `msiexec` и MariaDB, порты 47300+,
-  пароль ищется во всех файлах); 12.12: ALL OK, 174 (~2,5 мин). `UpdateWizardTest` при длинном `TEMP` падает «путь длиннее 248» — задавать
+  пароль ищется во всех файлах); 15.12: ALL OK, 223 (~4 мин). `UpdateWizardTest` при длинном `TEMP` падает «путь длиннее 248» — задавать
   короткую папку.
 - План квестов `kb\quest_plan.json` (R3, ARCHITECTURE 17b; 07.11c `NOT_FOR_BOTS`, 07.11d `probe`): `python kb\tools\kb_quest_plan.py --kb kb --src kb\source\datapack.zip --out kb`
   (нужны quests.json, quest_journal.json, npcs.json, items.json). Пересобирать после пересборки KB или клиента.

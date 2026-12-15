@@ -3,8 +3,9 @@
 # its port and asks for the root password as always; this step never creates the database of the game.
 #  What is found decides (before anything is downloaded):
 #   - the record of this step (setup\logs\29_mariadb_state.json, format 1): damaged or of another Windows user (SID) - a refusal,
-#     nothing changed; 'installing' with its msiexec still running - "wait"; the product (an Uninstall entry "MariaDB 12.3...") and the
-#     service of the record both there - an 'installing' record is read to its end ('installed') and the step goes on to the password;
+#     nothing changed; 'installing' with its msiexec still running - "wait"; the product (the Uninstall entry named by the product code
+#     of the record) and the service of the record both there - an 'installing' record is read to its end ('installed') and the step
+#     goes on to the password;
 #     'installed' + root 'open' - only the password; 'installed' + root 'set' - FINISHED; root 'unknown' - FAILED with step 02a; neither
 #     the product nor the service - the record is removed and the step goes on as with no record; only one of them - a refusal;
 #   - no record: step 19 recommends a server - FINISHED, nothing to install; an Uninstall entry "MariaDB 12.3..." or a folder of the
@@ -14,9 +15,10 @@
 #  the first of 3306...3315 with no listener on any address and not the port of any server of step 19 (a stopped one too). A port taken
 #  between the choice and the start is not locked against: the step fails by the facts, a new run picks again.
 #  The order of the install: the pinned MSI (backup\mariadb\mariadb-12.3.4-winx64.msi through .part, SHA-256 checked; the size is not
-#  known - -1, not checked) -> the new root password typed twice, hidden, in this window (6+ characters, printable ASCII, no ' and no \;
-#  3 attempts) -> the record 'installing' (root 'open'), atomically -> msiexec with administrator rights (the only elevated process:
-#  Start-Process -Verb RunAs; the question of Windows declined - the record removed, nothing installed):
+#  known - -1, not checked) -> its product code read from it -> the new root password typed twice, hidden, in this window (6+ characters,
+#  printable ASCII, no ' and no \; 3 attempts) -> the record 'installing' (root 'open', the product code), atomically -> msiexec with
+#  administrator rights (the only elevated process: Start-Process -Verb RunAs; the question of Windows declined - the record removed,
+#  nothing installed):
 #    /i "<msi>" /qn /norestart /l*v "setup\logs\29_mariadb_msi.log" INSTALLDIR="<dir>" DATADIR="<dir>\data" SERVICENAME=<name>
 #    PORT=<port> ALLOWREMOTEROOTACCESS=""
 #  (no PASSWORD: the command line of a process can be read by others and goes into the audit log of Windows). msiexec is never killed:
@@ -48,6 +50,17 @@
 #  not - root 'unknown' (the password may be set in part: 02a, then step 02). The undo counts a java.exe whose command line cannot be
 #  read (empty) as a possible Login / Game server.
 #  The log starts anew right after the lock; everything after it runs inside the try of the end lines.
+#  The product (15.12, owner's quiz after the first real install, ADR-0065): the MSI of 12.3.4 makes TWO Uninstall entries with the same
+#  DisplayName "MariaDB 12.3 (x64)" - the key {product code}, hidden (SystemComponent=1), and the key "MariaDB 12.3 (x64)", the one
+#  Windows Settings - Apps shows. The step waited for exactly one entry and failed after a good install. Now it reads ProductCode from
+#  the pinned MSI itself (Get-L2MariaMsiCode, read only) and its product is the Uninstall entry whose key is that code; how many other
+#  entries "MariaDB 12.3..." there are changes nothing. An 'installing' record of the earlier step has no code - it is read from the
+#  MSI (downloaded again when it is gone) only when there is an entry to look through; then the run goes on to the password, with no
+#  second msiexec. With no record any entry "MariaDB 12.3..." is still a refusal.
+#  The review of 15.12 (owner's quiz): an 'installing' record is taken to its end only when its data folder was made while that install
+#  ran (Test-L2MariaInstallTime) - the same MSI installed later by the user has the same product code, folder and service; the service of
+#  the record that runs a program of another folder is not ours - with no entry of our code the record is stale; the PID of msiexec is
+#  looked at only while the record has no exit code (after a restart of Windows it may be any process).
 # For the harness (tools\setup_test\MariaDbStepTest.ps1): -MsiUrl / -MsiSha256 / -MsiBytes, -MsiDir, -InstallDir, -StateFile,
 # -LogFile, -LockFile, -MsiexecCommand, -NoElevate (the harness only: msiexec without -Verb RunAs), -RegistryRoots (a folder is a stand-in
 # registry: a key is a folder, a value is a file <name>.value), -ServicesRoot (a folder of services: <name>\DisplayName.value,
@@ -276,6 +289,69 @@ function Get-L2MariaMsi {
   return $MsiFile
 }
 
+# The product code of an MSI - {GUID}, the name of its Uninstall key (15.12, owner's quiz, ADR-0065): read from its table Property with
+# the Windows Installer object, the file opened read-only (mode 0), nothing installed. Everything is released before the return: the
+# undo deletes that file. The index of StringData must be a plain [int] (a PSObject gives DISP_E_TYPEMISMATCH).
+function Get-L2MariaMsiCode {
+  param([string]$MsiPath)
+  $installer = $null; $database = $null; $view = $null; $row = $null
+  $codeText = ''
+  $readError = ''
+  try {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, [object[]]@($MsiPath, [int]0))
+    $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database, [object[]]@('SELECT `Value` FROM `Property` WHERE `Property`=''ProductCode'''))
+    [void]$view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
+    $row = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+    if ($row) { $codeText = [string]$row.GetType().InvokeMember('StringData', 'GetProperty', $null, $row, [object[]]@([int]1)) } else { $readError = 'it has no ProductCode' }
+  } catch { $readError = "Windows Installer does not read it as an MSI ($($_.Exception.GetBaseException().Message.Trim().TrimEnd('.')))" }
+  finally {
+    if ($view) { try { [void]$view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) } catch { } }
+    foreach ($comPart in @($row, $view, $database, $installer)) { if ($comPart) { try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($comPart) } catch { } } }
+  }
+  if ((-not $readError) -and ($codeText -notmatch '^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$')) { $readError = "its ProductCode '$codeText' is not a {GUID}" }
+  if ($readError) { throw "the product code of the MariaDB installer $MsiPath cannot be read: $readError. This run installed nothing and changed nothing. Run this step again; if it says the same - tell the developers." }
+  return $codeText
+}
+
+# A time of the record in UTC ("yyyy-MM-ddTHH:mm:ssZ" as the step writes it, or the DateTime ConvertFrom-Json may make of it); $null - it
+# cannot be read.
+function ConvertTo-L2MariaUtc {
+  param($TimeValue)
+  if ($TimeValue -is [DateTime]) {
+    if ($TimeValue.Kind -eq [DateTimeKind]::Unspecified) { return [DateTime]::SpecifyKind($TimeValue, [DateTimeKind]::Utc) }
+    return $TimeValue.ToUniversalTime()
+  }
+  $parsedTime = [DateTime]::MinValue
+  $timeStyle = [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal'
+  if ([DateTime]::TryParseExact([string]$TimeValue, 'yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture, $timeStyle, [ref]$parsedTime)) { return $parsedTime }
+  return $null
+}
+
+# Was a folder made ($MadeUtc) while the install of the record ran: from 5 min before its start to 2 min after its end; an end not
+# recorded (the window closed while msiexec ran) - to $LimitSec + 10 min after the start. A time that cannot be read - no.
+function Test-L2MariaInstallTime {
+  param($MadeUtc, $StartedValue, $FinishedValue, [int]$LimitSec)
+  $startedAt = ConvertTo-L2MariaUtc $StartedValue
+  if (($null -eq $MadeUtc) -or ($null -eq $startedAt)) { return $false }
+  if ("$FinishedValue") {
+    $finishedAt = ConvertTo-L2MariaUtc $FinishedValue
+    if ($null -eq $finishedAt) { return $false }
+    $lastAt = $finishedAt.AddMinutes(2)
+  } else { $lastAt = $startedAt.AddSeconds($LimitSec).AddMinutes(10) }
+  return (($MadeUtc -ge $startedAt.AddMinutes(-5)) -and ($MadeUtc -le $lastAt))
+}
+
+# When a folder was made (UTC; only its attributes - the rights of an ordinary user are enough); $null - no folder or not readable.
+function Get-L2MariaFolderMade {
+  param([string]$FolderPath)
+  try {
+    $folderInfo = New-Object IO.DirectoryInfo($FolderPath)
+    if (-not $folderInfo.Exists) { return $null }
+    return $folderInfo.CreationTimeUtc
+  } catch { return $null }
+}
+
 # The exit code of msiexec: @{ Code (0x8007NNNN cut to its low word); Text; Ok }.
 function Get-L2MariaExitMeaning {
   param([long]$ExitCode)
@@ -315,8 +391,8 @@ function Get-L2MariaSubKeys {
   return @(Get-ChildItem -LiteralPath $KeyPath -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer } | ForEach-Object { $_.PSChildName })
 }
 
-# The Uninstall entries of MariaDB 12.3 (DisplayName "MariaDB 12.3..."), both views of the registry: @{ Code (the name of the key - the
-# product code of the MSI); Name }. Only read.
+# The Uninstall entries of MariaDB 12.3 (DisplayName "MariaDB 12.3..."), both views of the registry: @{ Code (the name of the key); Name }.
+# Only read. One MSI makes two of them (the header): the product is the entry whose Code is the product code.
 function Get-L2MariaProducts {
   param()
   $products = @()
@@ -637,22 +713,40 @@ function Invoke-L2MariaInstall {
   if (-not $record.Why) {
     $ours = ConvertTo-L2MariaRecordData $record.Data
     if ([string]$ours.user_sid -ne $UserSid) { throw "the record of step 29 ($shownState) was made by another Windows user (SID $($ours.user_sid)) - this step leaves that record and its MariaDB alone. Nothing was changed." }
-    if (($ours.state -eq 'installing') -and $ours.msiexec_pid -and (Test-L2MariaMsiexecAlive ([long]$ours.msiexec_pid))) {
+    # The exit code in the record: msiexec ended while the step looked - its PID may belong to any process by now.
+    if (($ours.state -eq 'installing') -and ($null -eq $ours.exit_code) -and $ours.msiexec_pid -and (Test-L2MariaMsiexecAlive ([long]$ours.msiexec_pid))) {
       throw "the MariaDB installer of an earlier run still runs (msiexec, PID $($ours.msiexec_pid)) - wait until it ends, then run this step again: it reads the result. Nothing was changed."
     }
     $ourDir = ([string]$ours.install_dir).TrimEnd('\')
     $codesNow = @(Get-L2MariaProducts)
-    $ourProduct = @(if ($ours.state -eq 'installed') { $codesNow | Where-Object { $_.Code -eq $ours.product_code } } else { $codesNow })
+    # An 'installing' record of the step before 15.12 has no product code: the MSI has it. With no entry at all there is nothing to look
+    # through - no file is read or downloaded for it.
+    $ourCode = [string]$ours.product_code
+    if (($ours.state -eq 'installing') -and (-not $ourCode) -and ($codesNow.Count -gt 0)) {
+      Log "The record of step 29 (installing) has no product code, Uninstall entries MariaDB 12.3: $($codesNow.Count) - the code is read from the MSI."
+      $ourCode = Get-L2MariaMsiCode (Get-L2MariaMsi)
+      Log "The product code of the MSI: $ourCode"
+    }
+    $ourProduct = @($codesNow | Where-Object { $_.Code -eq $ourCode })
     $ourService = @(Get-L2MariaServices | Where-Object { $_.Name -ieq $ours.service }) | Select-Object -First 1
-    if (($ourProduct.Count -eq 0) -and (-not $ourService)) {
+    # A service of that name with a program outside our folder is another server's (an unreadable program is not taken for one).
+    $ourExe = if ($ourService) { Get-L2MariaServiceExe $ourService.PathName } else { '' }
+    $foreignService = [bool]$ourExe -and (-not (Test-L2MariaInside $ourExe $ourDir))
+    if (($ourProduct.Count -eq 0) -and ((-not $ourService) -or $foreignService)) {
       [IO.File]::Delete($StateFile)
-      Log "The record of step 29 ($($ours.state)): neither the product MariaDB 12.3 nor the service $($ours.service) is there - the record is removed, the step goes on as with no record."
+      $goneText = if ($foreignService) { "the product MariaDB 12.3 of the record is not there, and the service $($ours.service) runs $ourExe - another server, not the one of $ourDir" } else { "neither the product MariaDB 12.3 nor the service $($ours.service) is there" }
+      Log "The record of step 29 ($($ours.state)): $goneText - the record is removed, the step goes on as with no record."
     } else {
-      if ($ourProduct.Count -ne 1) { throw "MariaDB 12.3 of the record is there only in part: $(if ($ourProduct.Count -eq 0) { 'no Uninstall entry' } else { "$($ourProduct.Count) Uninstall entries" }), the service $($ours.service) $(if ($ourService) { 'is there' } else { 'is not there' }). Remove MariaDB 12.3 in Windows Settings - Apps (WARNING: that removes its data folder $($ours.data_dir) too), then run this step again. Nothing was changed." }
+      if ($ourProduct.Count -eq 0) { throw "MariaDB 12.3 of the record is there only in part: the service $($ours.service) of $ourDir is there, its Uninstall entry$(if ($ourCode) { " $ourCode" }) is not (entries MariaDB 12.3 on this PC: $($codesNow.Count)). To use this database: run setup\02a_reset_root.bat (it sets a new root password), then step 02, and delete the record $StateFile - step 29 then forgets this MariaDB. To remove it: Windows Settings - Apps (WARNING: that removes its data folder $($ours.data_dir) too), if MariaDB 12.3 is listed there. Nothing was changed." }
       if (-not $ourService) { throw "MariaDB 12.3 of the record is there only in part: the Uninstall entry is there, the service $($ours.service) is not. Remove MariaDB 12.3 in Windows Settings - Apps (WARNING: that removes its data folder $($ours.data_dir) too), then run this step again. Nothing was changed." }
-      $ourExe = Get-L2MariaServiceExe $ourService.PathName
       if (-not (Test-L2MariaInside $ourExe $ourDir)) { throw "the service $($ours.service) runs $ourExe, not a program inside $ourDir - it is not the MariaDB of this step. Nothing was changed." }
       if ($ours.state -eq 'installing') {
+        # The same MSI installed by the user after ours was removed has the same code, folder and service: the time tells them apart.
+        $dataMade = Get-L2MariaFolderMade ([string]$ours.data_dir)
+        if (-not (Test-L2MariaInstallTime $dataMade $ours.started_utc $ours.finished_utc $TimeoutSec)) {
+          $madeText = if ($null -ne $dataMade) { "was made $($dataMade.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture))" } else { 'is not there or its time cannot be read' }
+          throw "the MariaDB 12.3 that is there now may not be the one this step installed: its data folder $($ours.data_dir) $madeText, the install of the record started $($ours.started_utc) and ended $(if ("$($ours.finished_utc)") { $ours.finished_utc } else { '(not recorded)' }) (UTC). If you installed this MariaDB yourself: delete the record $StateFile and run step 02 with your root password. If you installed nothing yourself: run setup\02a_reset_root.bat (it sets a new root password), then step 02. Nothing was changed."
+        }
         $ours.product_code = $ourProduct[0].Code
         $ours.exe_print = Get-L2MariaFilePrint (Join-Path $ourDir 'bin\mariadbd.exe')
         if (-not $ours.exe_print) { throw "$ourDir\bin\mariadbd.exe is not there - the install of an earlier run is not whole. Remove MariaDB 12.3 in Windows Settings - Apps (WARNING: that removes its data folder $($ours.data_dir) too), then run this step again. Nothing was changed." }
@@ -690,8 +784,10 @@ function Invoke-L2MariaInstall {
   Log "The service: $svcName; the port: $dbPort; the program folder: $InstallDir; the data folder: $DataDir"
 
   $msiPath = Get-L2MariaMsi
+  $msiCode = Get-L2MariaMsiCode $msiPath
+  Log "The product code of the MSI: $msiCode (its Uninstall entry is the product of this step)"
   $newPassword = Read-L2MariaRootPassword 'Nothing was installed.'
-  $recordData = [ordered]@{ format = 1; state = 'installing'; root = 'open'; version = $PinnedVersion; product_code = ''; service = $svcName; install_dir = $InstallDir
+  $recordData = [ordered]@{ format = 1; state = 'installing'; root = 'open'; version = $PinnedVersion; product_code = $msiCode; service = $svcName; install_dir = $InstallDir
     data_dir = $DataDir; port = $dbPort; msi = (Get-L2MariaShown $msiPath); sha256 = $MsiSha256.ToLowerInvariant(); url = $MsiUrl; user_sid = $UserSid; msiexec_pid = $null
     started_utc = (& $NowUtc); finished_utc = $null; exit_code = $null; exe_print = '' }
   Save-L2MariaRecord $recordData
@@ -710,8 +806,9 @@ function Invoke-L2MariaInstall {
   $recordData.exit_code = $exitMeaning.Code
   $recordData.finished_utc = & $NowUtc
   $productsAfter = @(Get-L2MariaProducts)
+  $productSeen = @($productsAfter | Where-Object { $_.Code -eq $msiCode }).Count -gt 0
   $serviceAfter = @(Get-L2MariaServices | Where-Object { $_.Name -ieq $svcName }) | Select-Object -First 1
-  Log "msiexec ended with code $($exitMeaning.Code) ($($exitMeaning.Text)); Uninstall entries MariaDB 12.3: $($productsAfter.Count); the service $svcName $(if ($serviceAfter) { "is there ($($serviceAfter.State))" } else { 'is not there' })."
+  Log "msiexec ended with code $($exitMeaning.Code) ($($exitMeaning.Text)); the Uninstall entry $msiCode $(if ($productSeen) { 'is there' } else { 'is not there' }) (entries MariaDB 12.3 in all: $($productsAfter.Count)); the service $svcName $(if ($serviceAfter) { "is there ($($serviceAfter.State))" } else { 'is not there' })."
   if (-not $exitMeaning.Ok) {
     if (($productsAfter.Count -eq 0) -and (-not $serviceAfter)) {
       [IO.File]::Delete($StateFile)
@@ -721,11 +818,10 @@ function Invoke-L2MariaInstall {
     throw "the MariaDB installer ended with code $($exitMeaning.Code) ($($exitMeaning.Text)), its log is $(Get-L2MariaShown $MsiLog). A part may be installed: remove MariaDB 12.3 in Windows Settings - Apps (WARNING: that removes its data folder $DataDir too; no database of the game is in it yet), then run this step again."
   }
   Save-L2MariaRecord $recordData
-  if ($productsAfter.Count -ne 1) { throw "msiexec ended with code $($exitMeaning.Code), but there are $($productsAfter.Count) Uninstall entries MariaDB 12.3 - the step cannot tell its product. The record stays 'installing'; see $(Get-L2MariaShown $MsiLog)." }
+  if (-not $productSeen) { throw "msiexec ended with code $($exitMeaning.Code), but the Uninstall entry $msiCode (the product code of the MSI) is not there; other entries MariaDB 12.3: $($productsAfter.Count). The record stays 'installing'; see $(Get-L2MariaShown $MsiLog)." }
   if (-not $serviceAfter) { throw "msiexec ended with code $($exitMeaning.Code), but the service $svcName is not there. The record stays 'installing'; see $(Get-L2MariaShown $MsiLog)." }
   $svcExe = Get-L2MariaServiceExe $serviceAfter.PathName
   if (-not (Test-L2MariaInside $svcExe $InstallDir)) { throw "the service $svcName runs $svcExe, not a program inside $InstallDir. The record stays 'installing'." }
-  $recordData.product_code = $productsAfter[0].Code
   $recordData.exe_print = Get-L2MariaFilePrint (Join-Path $InstallDir 'bin\mariadbd.exe')
   if (-not $recordData.exe_print) { throw "msiexec ended with code $($exitMeaning.Code), but $InstallDir\bin\mariadbd.exe is not there. The record stays 'installing'; see $(Get-L2MariaShown $MsiLog)." }
   $recordData.state = 'installed'
