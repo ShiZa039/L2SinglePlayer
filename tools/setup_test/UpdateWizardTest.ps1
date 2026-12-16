@@ -6,7 +6,7 @@
 #    too - finding 14), the last end line of a log (Test-L2LogEnd), the wizard's name after an update (Get-L2WizardName);
 #  - the copies: Invoke-L2Git of the engine and of the wizard, Enter-L2StepLock / Test-L2StepLock of 23, 09 and the wizard - equal
 #    character by character (line ends aside); every function of the wizard declares its parameters with param() (finding 16);
-#    10.12 (ADR-0062): Test-L2StepLock of 23, 09, 12 and the wizard - each copy 200 + 200 calls in a fresh Windows PowerShell 5.1 on a
+#    10.12 (ADR-0072): Test-L2StepLock of 23, 09, 12 and the wizard - each copy 200 + 200 calls in a fresh Windows PowerShell 5.1 on a
 #    held lock (held, the token read), then on a free one, no file, no folder (the typed catch of the old text missed after ~57 calls);
 #  - the texts: "ru" and "en" have the same keys, every key the wizard asks for is there, the undo hints never advise to commit;
 #  - the .bat files (00_wizard, 23_update, 23_update_undo): ASCII, CRLF, the powershell call inside the last ( ... ) block that ends with
@@ -29,7 +29,7 @@
 #    files, Get-L2PyView (memo) with a stand-in, the real Get-L2PythonState of setup\27_python_find.ps1 on stand-ins (a fake python in
 #    PATH, in a Store folder, in a venv); 27_python_find.ps1 dot-sourced and in the print; no function name in two files loaded together;
 #    the worst set of step 4 and a too wide l2db.ru button in the smoke test. Spoiled copies of each must fail.
-#  - 10.12 (owner's quiz, ADR-0062): step 9 "Voice and companions" (setup\00_wizard_voice.ps1) - Get-L2VoiceState on a temporary project
+#  - 10.12 (owner's quiz, ADR-0072): step 9 "Voice and companions" (setup\00_wizard_voice.ps1) - Get-L2VoiceState on a temporary project
 #    (the 7 engine files, *.part, voice.ini only, the helper's lock on a real handle, a stand-in piper process, MapPort of life.ini,
 #    the page on a real TcpListener), Get-L2VoiceStep on made-up states (status, lines, buttons and their kinds), its place after step
 #    8 and the stale view, kind open never waits (Test-L2ClickBlocked), Start-L2OpenAction with a stand-in Start-Process (only a local
@@ -99,7 +99,7 @@ function Get-NameClashes {
 # A spoiled copy of a function body (the text of its { ... }): the check it serves must fail on it.
 function New-SpoiledBlock { param($bodyText, $old, $new) $spoiled = $bodyText.Replace($old, $new); return [scriptblock]::Create($spoiled.Substring(1, $spoiled.Length - 2)) }
 function Get-FunctionText { param($scriptFile, $functionName) return ((Get-FunctionAst $scriptFile $functionName).Extent.Text -replace "`r`n", "`n") }
-# 10.12 (ADR-0062): a text of Test-L2StepLock called many times in a fresh Windows PowerShell 5.1 (the wizard and the steps run there;
+# 10.12 (ADR-0072): a text of Test-L2StepLock called many times in a fresh Windows PowerShell 5.1 (the wizard and the steps run there;
 # after ~57 calls PS 5.1 compiles a function and the old typed catch missed). The lock is held by a FileStream with FileShare.ReadWrite
 # and holds a token: $Calls calls with $ErrorActionPreference Continue (the steps' own), $Calls more with Stop (this harness), then
 # $Calls calls after Dispose, then no file, then no folder. Back: a hashtable of the counts (HeldContinue, HeldStop, Token, Free,
@@ -188,7 +188,7 @@ try {
     Check "${fn}: 23_update.ps1, 09_build_bots.ps1 and 00_wizard_steps.ps1 have the same text" (($text23 -ceq (Get-FunctionText $Step09 $fn)) -and ($text23 -ceq (Get-FunctionText $Steps $fn)))
   }
   Check 'Test-L2StepLock: 12_l2db_import.ps1 has the same text as 23_update.ps1 (all four copies equal, line ends aside)' ((Get-FunctionText $Step12 'Test-L2StepLock') -ceq (Get-FunctionText $Step23 'Test-L2StepLock'))
-  # 10.12 (ADR-0062): each copy in a fresh Windows PowerShell 5.1, 200 calls a case - the old typed catch read a held lock as free
+  # 10.12 (ADR-0072): each copy in a fresh Windows PowerShell 5.1, 200 calls a case - the old typed catch read a held lock as free
   # after ~57 calls. The old text must be caught by the same check.
   $lockCalls = 200
   $lockCopies = [ordered]@{ '23_update.ps1' = $Step23; '09_build_bots.ps1' = $Step09; '12_l2db_import.ps1' = $Step12; '00_wizard_steps.ps1' = $Steps }
@@ -1948,7 +1948,7 @@ public static class L2WizardFakePython {
   }
   Check "the real pattern on the same logs: the copy with a space - the hint; the title of a return - none ($($titleHints -join ', '))" (($titleHints[0] -eq $true) -and ($titleHints[1] -eq $false))
 
-  "== 10.12 (owner's quiz, ADR-0062): step 9 'Voice and companions' (setup\00_wizard_voice.ps1)"
+  "== 10.12 (owner's quiz, ADR-0072): step 9 'Voice and companions' (setup\00_wizard_voice.ps1)"
   # Test-L2DbPort of setup\19_find_mariadb.ps1 (the probe of the page) - its own text only: the whole file sets $ErrorActionPreference.
   . ([scriptblock]::Create((Get-FunctionAst (Join-Path $Setup '19_find_mariadb.ps1') 'Test-L2DbPort').Extent.Text))
   $voiceRoot = Join-Path $Work 'voiceproj'

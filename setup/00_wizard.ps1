@@ -190,7 +190,7 @@ function Get-L2L2dbCount {
 # the switch to an older branch and of the return of the bots' data (setup\00_wizard_world.ps1).
 . (Join-Path $Setup '23_world.ps1')
 . (Join-Path $Setup '00_wizard_world.ps1')
-# 10.12 (owner's quiz, ADR-0062): step 6 "Voice and companions" - the voice helper, its engines, the page, the guide.
+# 10.12 (owner's quiz, ADR-0072): step 6 "Voice and companions" - the voice helper, its engines, the page, the guide.
 . (Join-Path $Setup '00_wizard_voice.ps1')
 # 04.12 (owner's quiz): a file that could not be read at the start (an antivirus scanning it) would make the window stale for good -
 # the print is taken once more now that the files are loaded; a file still unreadable stays so.
