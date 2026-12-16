@@ -23,6 +23,8 @@ import java.util.function.IntToLongFunction;
  * and one way for it ({@link #decide}); one way a slot: a slot with a craft goal below B buys nothing ({@link #pickBuys}), a slot whose
  * first piece of the plan is bought gets no craft goal ({@link #craftPieces}). B and up stay as before G1b: the craft goals of AiCraft.
  * ADR-0074 (owner quiz 16.12): "the weapon first" - {@link #weaponBehind} and what follows from it.
+ * ADR-0076 (owner quiz 16.12: "the Luxury Shop - yes, and buy the missing crystals"): one more way for a C piece - the crystals the bot holds
+ * and the missing ones for adena (AiMultisell.luxuryPrice), one such piece a trip; the rule of the craft is as it was.
  */
 final class AiGearDeal
 {
@@ -33,6 +35,8 @@ final class AiGearDeal
 		BUY_GM,
 		/** A merchant of a town (kb buylists, an NPC with a spawn in the world). */
 		BUY_MERCHANT,
+		/** ADR-0076: the Luxury Shop of Giran, for C and D crystals (AiTripGear.luxuryStep). */
+		BUY_LUXURY,
 		/** A lot of the Market (AiBazaarBot.buyGear takes it). */
 		BUY_MARKET,
 		/** A craft goal (AiCraft: the parts, the recipe, the crafters of Giran). */
@@ -50,9 +54,15 @@ final class AiGearDeal
 	 * @param merchant the cheapest merchant with a spawn in the world
 	 * @param market the cheapest adena lot of the Market the bot may take
 	 * @param craft the missing leaves at their value + the Resource Crafter fees + the bot's craft fee (a piece of the plan with a recipe)
+	 * @param luxury ADR-0076: the crystals the bot lacks for the Luxury Shop's exchange (AiMultisell.luxuryPrice; 0 - all its own)
 	 */
-	record Prices(long gm, long merchant, long market, long craft)
+	record Prices(long gm, long merchant, long market, long craft, long luxury)
 	{
+		/** Without the Luxury Shop. */
+		Prices(long gm, long merchant, long market, long craft)
+		{
+			this(gm, merchant, market, craft, NO_PRICE);
+		}
 	}
 
 	/** The way chosen and its price ({@link #NO_PRICE} with {@link Way#NONE}). */
@@ -60,10 +70,10 @@ final class AiGearDeal
 	{
 		static final Deal NONE = new Deal(Way.NONE, NO_PRICE);
 
-		/** Bought in a town on a trip (AiTripGear): the GM shop or a merchant. */
+		/** Bought in a town on a trip (AiTripGear): the GM shop, a merchant or the Luxury Shop. */
 		boolean inTown()
 		{
-			return (way == Way.BUY_GM) || (way == Way.BUY_MERCHANT);
+			return (way == Way.BUY_GM) || (way == Way.BUY_MERCHANT) || (way == Way.BUY_LUXURY);
 		}
 
 		/** Bought at all (the GM shop, a merchant, the Market). */
@@ -73,8 +83,8 @@ final class AiGearDeal
 		}
 	}
 
-	/** The gear a trip buys (item ids, the slot order) and what it costs. */
-	record Buys(List<Integer> ids, int cost)
+	/** The gear a trip buys (item ids, the slot order) and what it costs; {@code luxury} - the one of them exchanged in the Luxury Shop, 0 - none (ADR-0076). */
+	record Buys(List<Integer> ids, int cost, int luxury)
 	{
 	}
 
@@ -107,6 +117,10 @@ final class AiGearDeal
 	static final int SAVING_PART = 20;
 	/** ADR-0074 (review 16.12): a weapon of a lower grade on the way to the town one - of a higher grade than the hand's and at most this part of its price. */
 	static final int STEP_PART = 4;
+	/** ADR-0076: bot name -> until when (ms) the Luxury Shop is no way for it (a step that failed); memory only, every bot its own. */
+	private static final Map<String, Long> LUXURY_OFF = new ConcurrentHashMap<>();
+	/** ADR-0076: after a failed exchange the bot buys as before for this long (ms). */
+	static final long LUXURY_OFF_MS = 2 * 60 * 60_000L;
 
 	private AiGearDeal()
 	{
@@ -115,9 +129,10 @@ final class AiGearDeal
 	// ---------------------------------------------------------------- the rule
 
 	/**
-	 * G1b, the rule (pure): the purchase - the cheapest open way (a tie: the GM shop, then a merchant, then the Market) - when the money pays
-	 * for it and it is not dearer than the craft; else the craft when there is one; else the purchase all the same (the bot saves for it);
-	 * nothing - {@link Deal#NONE}.
+	 * G1b, the rule (pure): the purchase - the cheapest open way (a tie: the GM shop, then a merchant, the Luxury Shop, the Market) - when the money
+	 * pays for it and it is not dearer than the craft; else the craft when there is one; else the purchase all the same (the bot saves for it);
+	 * nothing - {@link Deal#NONE}. ADR-0076: no saving for the Luxury Shop alone - a piece no shop sells for adena counts there only when the money
+	 * pays for its crystals now (the GM shop closed: ~17 000 000 for a C weapon).
 	 * @param money adena the bot may spend on gear (bag + bank - the road)
 	 */
 	static Deal decide(Prices p, long money)
@@ -133,6 +148,11 @@ final class AiGearDeal
 		{
 			buy = Way.BUY_MERCHANT;
 			best = p.merchant();
+		}
+		if ((p.luxury() >= 0) && ((best < 0) ? (p.luxury() <= money) : (p.luxury() < best)))
+		{
+			buy = Way.BUY_LUXURY;
+			best = p.luxury();
 		}
 		if ((p.market() >= 0) && ((best < 0) || (p.market() < best)))
 		{
@@ -163,17 +183,57 @@ final class AiGearDeal
 		{
 			return Deal.NONE;
 		}
-		if (g.slot().equals("weapon") && (g.grade() > handGrade(s)) && weaponNow(s) && (g.grade() == townWeaponGrade(s)) && (townPrice(g) >= 0) && (townPrice(g) <= weaponMoney(s)) && suits(s.profile(), g))
+		if (g.slot().equals("weapon") && (g.grade() > handGrade(s)) && weaponNow(s) && (g.grade() == townWeaponGrade(s)) && (townPrice(g, s) >= 0) && (townPrice(g, s) <= weaponMoney(s)) && suits(s.profile(), g))
 		{
-			return townDeal(g, weaponMoney(s)); // ADR-0074 (owner quiz 16.12): the money is there - bought at once, whatever the craft or the Market costs.
+			return townDeal(g, s, weaponMoney(s)); // ADR-0074 (owner quiz 16.12): the money is there - bought at once, whatever the craft or the Market costs.
 		}
-		return decide(prices(g, s, bot), means(s));
+		final Prices p = prices(g, s, bot);
+		if (p.luxury() > slotMoney(g, s)) // ADR-0076 (second pass): a slot leaves the craft for the Luxury Shop only when its trip can buy the piece.
+		{
+			final Deal before = decide(new Prices(p.gm(), p.merchant(), p.market(), p.craft()), means(s));
+			if (before.way() == Way.CRAFT)
+			{
+				return before;
+			}
+		}
+		return decide(p, means(s));
+	}
+
+	/**
+	 * ADR-0076: adena a trip surely has for this piece of a slot - half of the gear money (the consumables may take the rest) without the trip's
+	 * reserve (1/5, at most 200 000 - AiBrain.planTrip), the slot's share of it; beside the weapon - of what it leaves, while the bot saves for it - 1/20 of its price ({@link #pickBuys}).
+	 */
+	private static long slotMoney(AiData.Gear g, AiBrain.Snapshot s)
+	{
+		final boolean beside = !g.slot().equals("weapon") && weaponToBuy(s);
+		final long half = Math.max(0, means(s) - s.professionFund() - (beside ? weaponHold(s) : 0)) / 2;
+		final long money = (half - Math.min(half / 5, 200_000)) / (AiBrain.planSet(s.profile(), g, s.level()) == 1 ? 1 : slotShare(g.slot(), shadowCovered(s)));
+		return beside && !weaponNow(s) ? Math.min(money, weaponPrice(s, townWeaponGrade(s)) / 20) : money;
+	}
+
+	/** The share of the gear money one slot may take: 1 / this ({@link #pickBuys}; a part of the plan's set - all that is left). */
+	private static int slotShare(String slot, boolean shadowCovered)
+	{
+		return slot.equals("weapon") ? (shadowCovered ? 3 : 1) : (slot.equals("chest") || slot.equals("legs")) ? 4 : 10;
+	}
+
+	/** Core 08.11: Shadow weapons of the grade the GM shop could sell cover the weapon slot for hours - the armor comes first. */
+	private static boolean shadowCovered(AiBrain.Snapshot s)
+	{
+		return AiBrain.shadowHours(s.bag(), Math.min(AiBrain.gradeForLevel(s.level()), 2)) >= AiBrain.SHADOW_COVER_HOURS;
+	}
+
+	/** ADR-0076: the Luxury Shop's price of a piece for the bot; while its crystals are for the weapon (bought or saved for there), no other piece has one. */
+	private static long luxuryPrice(AiData.Gear g, AiBrain.Snapshot s)
+	{
+		final long price = AiMultisell.luxuryPrice(g.id(), s);
+		return (price < 0) || g.slot().equals("weapon") || !weaponToBuy(s) || (weaponPrice(s, townWeaponGrade(s)) == townWeaponPrice(s.profile(), townWeaponGrade(s))) ? price : NO_PRICE;
 	}
 
 	/** The prices of every way of a piece for the bot. */
 	static Prices prices(AiData.Gear g, AiBrain.Snapshot s, String bot)
 	{
-		return new Prices(gmPrice(g), merchantPrice(g.id()), marketPrice(g, bot), craftPrice(g, s));
+		return new Prices(gmPrice(g), merchantPrice(g.id()), marketPrice(g, bot), craftPrice(g, s), luxuryPrice(g, s));
 	}
 
 	// ---------------------------------------------------------------- the weapon first (ADR-0074)
@@ -205,17 +265,42 @@ final class AiGearDeal
 		return townWeaponGrade(s) > handGrade(s);
 	}
 
-	/** ADR-0074: the best grade (D or C) up to the grade of the level of a weapon a town sells for the role; 0 - none. */
+	/**
+	 * ADR-0074: the best grade (D or C) up to the grade of the level of a weapon a town sells for the role; 0 - none. ADR-0076: a grade only the
+	 * Luxury Shop has counts when its price is within the money now ({@link #decide}: nobody saves for it alone).
+	 */
 	static int townWeaponGrade(AiBrain.Snapshot s)
 	{
 		for (int grade = Math.min(AiBrain.gradeForLevel(s.level()), AiCraft.GRADE_B - 1); grade >= AiCraft.CRAFT_FROM; grade--)
 		{
-			if (townWeaponPrice(s.profile(), grade) >= 0)
+			final long luxury = townWeaponPrice(s.profile(), grade) >= 0 ? 0 : luxuryWeaponPrice(s, grade);
+			if ((luxury >= 0) && (luxury <= weaponMoney(s)))
 			{
 				return grade;
 			}
 		}
 		return 0;
+	}
+
+	/** ADR-0076: the cheapest weapon of a grade for this bot in the Luxury Shop (adena for the crystals it lacks); {@link #NO_PRICE} - none. */
+	private static long luxuryWeaponPrice(AiBrain.Snapshot s, int grade)
+	{
+		long best = NO_PRICE;
+		for (AiKb.LuxuryGood good : s.luxuryOff() ? List.<AiKb.LuxuryGood> of() : AiKb.luxuryGoods())
+		{
+			final AiData.Gear g = AiData.getGear(good.itemId());
+			if ((g.grade() == grade) && g.slot().equals("weapon") && suits(s.profile(), g))
+			{
+				best = cheaper(best, AiMultisell.luxuryPrice(g.id(), s));
+			}
+		}
+		return best;
+	}
+
+	/** ADR-0076: the weapon of a grade for this bot - the cheaper of {@link #townWeaponPrice} and the Luxury Shop; {@link #NO_PRICE} - no town has one. */
+	static long weaponPrice(AiBrain.Snapshot s, int grade)
+	{
+		return cheaper(townWeaponPrice(s.profile(), grade), luxuryWeaponPrice(s, grade));
 	}
 
 	/** ADR-0074: adena for the weapon - {@link #means} without the saving for the 1st / 2nd profession (owner quiz 03.12), unless {@link #weaponFirst}. */
@@ -227,13 +312,13 @@ final class AiGearDeal
 	/** ADR-0074 (owner quiz 16.12): the money pays for a weapon of the best town grade - it is bought on a trip now. */
 	static boolean weaponNow(AiBrain.Snapshot s)
 	{
-		return weaponToBuy(s) && (townWeaponPrice(s.profile(), townWeaponGrade(s)) <= weaponMoney(s));
+		return weaponToBuy(s) && (weaponPrice(s, townWeaponGrade(s)) <= weaponMoney(s));
 	}
 
 	/** ADR-0074: adena of the bag and the bank a trip keeps for the weapon before the consumables (AiBrain.planTrip); 0 - no weapon is bought now. */
 	static long weaponHold(AiBrain.Snapshot s)
 	{
-		return weaponNow(s) ? townWeaponPrice(s.profile(), townWeaponGrade(s)) : 0;
+		return weaponNow(s) ? weaponPrice(s, townWeaponGrade(s)) : 0;
 	}
 
 	/**
@@ -242,7 +327,7 @@ final class AiGearDeal
 	 */
 	static long stepLimit(AiBrain.Snapshot s, AiData.Gear g, int townGrade)
 	{
-		return g.grade() >= townGrade ? Long.MAX_VALUE : townWeaponPrice(s.profile(), townGrade) / (g.grade() > handGrade(s) ? STEP_PART : SAVING_PART);
+		return g.grade() >= townGrade ? Long.MAX_VALUE : weaponPrice(s, townGrade) / (g.grade() > handGrade(s) ? STEP_PART : SAVING_PART);
 	}
 
 	/** ADR-0074: the trip check tells the Market about the weapon of the bot ({@link #marketLimit}, {@link #stockWaits}). */
@@ -250,7 +335,7 @@ final class AiGearDeal
 	{
 		if (weaponBehind(s))
 		{
-			SAVING.put(bot, new Saving(weaponToBuy(s) ? townWeaponPrice(s.profile(), townWeaponGrade(s)) : 0, handGrade(s), System.currentTimeMillis()));
+			SAVING.put(bot, new Saving(weaponToBuy(s) ? weaponPrice(s, townWeaponGrade(s)) : 0, handGrade(s), System.currentTimeMillis()));
 		}
 		else
 		{
@@ -307,10 +392,16 @@ final class AiGearDeal
 		return (gm < 0) || ((merchant >= 0) && (merchant < gm)) ? merchant : gm;
 	}
 
-	/** ADR-0074: the purchase of a piece in a town alone (no craft, no Market). */
-	private static Deal townDeal(AiData.Gear g, long money)
+	/** ADR-0076: what the piece costs this bot in a town - {@link #townPrice(AiData.Gear)} or the Luxury Shop, the cheaper. */
+	private static long townPrice(AiData.Gear g, AiBrain.Snapshot s)
 	{
-		return decide(new Prices(gmPrice(g), merchantPrice(g.id()), NO_PRICE, NO_PRICE), money);
+		return cheaper(townPrice(g), AiMultisell.luxuryPrice(g.id(), s));
+	}
+
+	/** ADR-0074: the purchase of a piece in a town alone (no craft, no Market). ADR-0076: the Luxury Shop by the bot's crystals. */
+	private static Deal townDeal(AiData.Gear g, AiBrain.Snapshot s, long money)
+	{
+		return decide(new Prices(gmPrice(g), merchantPrice(g.id()), NO_PRICE, NO_PRICE, AiMultisell.luxuryPrice(g.id(), s)), money);
 	}
 
 	/**
@@ -371,7 +462,7 @@ final class AiGearDeal
 	{
 		if (weaponToBuy(s))
 		{
-			return townWeaponPrice(s.profile(), townWeaponGrade(s));
+			return weaponPrice(s, townWeaponGrade(s));
 		}
 		if (!weaponBehind(s))
 		{
@@ -415,6 +506,49 @@ final class AiGearDeal
 			}
 		}
 		return false;
+	}
+
+	// ---------------------------------------------------------------- the Luxury Shop (ADR-0076)
+
+	/** ADR-0076: the Luxury Shop failed this bot (no road, no NPC, no money, no slot) - for {@value #LUXURY_OFF_MS} ms it buys as before; only this bot. */
+	static void luxuryFailed(String bot, String why)
+	{
+		LUXURY_OFF.put(bot, System.currentTimeMillis() + LUXURY_OFF_MS);
+		AiDebugLog.log(bot, "NPC", "LUXURY: " + why + " - no Luxury Shop for this bot for " + (LUXURY_OFF_MS / 60_000) + " min");
+	}
+
+	/** ADR-0076: the Luxury Shop is no way for this bot now (Snapshot.luxuryOff). */
+	static boolean luxuryOff(String bot)
+	{
+		return LUXURY_OFF.getOrDefault(bot, 0L) > System.currentTimeMillis();
+	}
+
+	/**
+	 * ADR-0076 (pure): the crystals (id -> count) a bot of a D / C level does not sell (AiMarket.surplusOf) - those of the cheapest Luxury Shop piece of the
+	 * first slot (the weapon, the armor, the jewels) worn below C that has one for its role and plan; empty - none. A bot of 20-39 keeps them for 40.
+	 * @param worn AiSocial.lastingScores
+	 */
+	static Map<Integer, Integer> luxuryKeep(AiBrain.Profile p, int level, long[] worn)
+	{
+		final int levelGrade = AiBrain.gradeForLevel(level);
+		for (int i = 0; (i < AiBrain.SLOTS.length) && (levelGrade >= AiCraft.CRAFT_FROM) && (levelGrade < AiCraft.GRADE_B); i++)
+		{
+			Map<Integer, Integer> best = Map.of();
+			for (AiKb.LuxuryGood good : (worn[i] / 1_000_000_000L) < (AiCraft.GRADE_B - 1) ? AiKb.luxuryGoods() : List.<AiKb.LuxuryGood> of())
+			{
+				final AiData.Gear g = AiData.getGear(good.itemId());
+				final boolean fits = g.slot().equals(AiBrain.SLOTS[i]) && (AiBrain.score(g, p, Integer.MAX_VALUE) > worn[i]) && (g.slot().equals("weapon") ? suits(p, g) : inPlan(p, g) && AiBrain.slotOpen(p, g));
+				if (fits && (best.isEmpty() || (good.pay().getOrDefault(AiPet.CRYSTAL_C, 0) < best.getOrDefault(AiPet.CRYSTAL_C, 0))))
+				{
+					best = good.pay();
+				}
+			}
+			if (!best.isEmpty())
+			{
+				return best;
+			}
+		}
+		return Map.of();
 	}
 
 	// ---------------------------------------------------------------- the ways
@@ -616,14 +750,15 @@ final class AiGearDeal
 	 * with a craft goal below B ({@link #craftSlots}) and a piece the Market sells cheapest buy nothing here. ADR-0074 (owner quiz 16.12: "the weapon
 	 * first"): while a town sells a weapon of a higher grade ({@link #weaponToBuy}) it is bought with the money kept for it ({@link #weaponHold});
 	 * the money does not reach it - the bot saves for it whatever it costs (was: at most 4 times the fund), only empty slots and things below
-	 * 1/20 of its price are bought.
+	 * 1/20 of its price are bought. ADR-0076: one piece of the Luxury Shop a trip - the bot's own crystals pay once.
 	 * @param counts the bag + the warehouse
 	 * @param planned the worn scores with the crafts of the trip and the set parts of the bag - changed: the bought pieces are put in
 	 * @param gearFund adena for the gear
 	 * @param weaponFund A2: adena for a weapon of the level's grade - above {@code gearFund} when {@link #weaponFirst} (the saving for the
 	 *            profession does not stop it); the armor after it gets {@code gearFund} less the weapon, as before
+	 * @param cash ADR-0076: adena left in the bag and the bank - no weapon is bought above it
 	 */
-	static Buys pickBuys(AiBrain.Snapshot s, Map<Integer, Integer> counts, long[] planned, int gearFund, int weaponFund, StringBuilder why)
+	static Buys pickBuys(AiBrain.Snapshot s, Map<Integer, Integer> counts, long[] planned, int gearFund, int weaponFund, long cash, StringBuilder why)
 	{
 		final AiBrain.Profile p = s.profile();
 		final Set<String> crafted = craftSlots(s);
@@ -631,7 +766,7 @@ final class AiGearDeal
 		final boolean firstWeapon = weaponFund > gearFund;
 		final boolean weaponToBuy = weaponToBuy(s); // ADR-0074.
 		final int townGrade = townWeaponGrade(s);
-		final long hold = weaponHold(s);
+		final long hold = Math.min(weaponHold(s), Math.max(0L, cash)); // ADR-0076: the crystals of the shot kit may make the weapon dearer than what was kept.
 		final Set<String> boughtSlots = new HashSet<>();
 		final Map<String, List<AiData.Gear>> bySlot = new HashMap<>();
 		final Map<Integer, Deal> deals = new HashMap<>();
@@ -642,7 +777,7 @@ final class AiGearDeal
 			{
 				continue;
 			}
-			final Deal d = townWeapon ? townDeal(g, weaponMoney(s)) : deal(g, s, null);
+			final Deal d = townWeapon ? townDeal(g, s, weaponMoney(s)) : deal(g, s, null);
 			if (d.inTown() && (d.price() <= Integer.MAX_VALUE))
 			{
 				deals.put(g.id(), d);
@@ -650,6 +785,8 @@ final class AiGearDeal
 			}
 		}
 		final List<Integer> gm = new ArrayList<>();
+		AiBrain.Snapshot left = s; // ADR-0076: without the Luxury Shop once the crystals are spent.
+		int luxury = 0; // ADR-0076: the piece of the Luxury Shop of this trip.
 		int gearCost = 0;
 		// Core 06.11 (user: "for a mage the weapon always comes before armor"): the weapon may take the whole fund; a mage whose next
 		// weapon is not affordable yet saves for it - no armor for slots already covered, only cheap things (< 1/20 of the weapon).
@@ -660,7 +797,7 @@ final class AiGearDeal
 		// weapon, and a lasting weapon may take a third of the fund at most.
 		final int shopGrade = Math.min(AiBrain.gradeForLevel(s.level()), 2);
 		final int shadowHours = AiBrain.shadowHours(s.bag(), shopGrade);
-		final boolean shadowCovered = shadowHours >= AiBrain.SHADOW_COVER_HOURS;
+		final boolean shadowCovered = shadowCovered(s);
 		if (shadowCovered)
 		{
 			why.append(" (weapon: Shadow ~").append(shadowHours).append(" h - armor first)");
@@ -674,7 +811,7 @@ final class AiGearDeal
 			final String slot = AiBrain.SLOTS[slotIndex];
 			final List<AiData.Gear> candidates = bySlot.getOrDefault(slot, new ArrayList<>());
 			candidates.sort((x, y) -> Long.compare(AiBrain.score(y, p, s.level()), AiBrain.score(x, p, s.level())));
-			final int share = slot.equals("weapon") ? (shadowCovered ? 3 : 1) : (slot.equals("chest") || slot.equals("legs")) ? 4 : 10;
+			final int share = slotShare(slot, shadowCovered);
 			final int slotBudget = Math.max(0, Math.min(gearFund - gearCost, gearFund / share));
 			// A2: a weapon of the level's grade on the weapon fund (the saving for the profession earned by quests does not stop it).
 			final boolean weaponSlot = slot.equals("weapon") && firstWeapon;
@@ -700,7 +837,7 @@ final class AiGearDeal
 				}
 				// A mage's casting-speed set part may take the rest of the fund (06.11: Leather Helmet of the Devotion set was over the
 				// 1/10 head share, a Wooden Helmet was bought instead).
-				final boolean castPart = AiBrain.planSet(p, g) == 1; // Core 07.11: the class plan's set (was: a mage's casting-speed set).
+				final boolean castPart = AiBrain.planSet(p, g, s.level()) == 1; // Core 07.11: the class plan's set (was: a mage's casting-speed set).
 				final long budget = castPart ? Math.max(0, gearFund - gearCost) : (g.grade() == levelGrade) ? levelBudget : slotBudget;
 				if (price > (town && (g.grade() == townGrade) ? Math.max(budget, hold) : budget))
 				{
@@ -714,7 +851,7 @@ final class AiGearDeal
 				{
 					continue; // Saving for the weapon: this slot is covered already.
 				}
-				if ((wanted != null) && (AiBrain.planSet(p, wanted) == 1) && (planned[slotIndex] > 0) && (deals.get(wanted.id()).price() <= (gearFund * 3L)))
+				if ((wanted != null) && (AiBrain.planSet(p, wanted, s.level()) == 1) && (planned[slotIndex] > 0) && (deals.get(wanted.id()).price() <= (gearFund * 3L)))
 				{
 					if (!why.toString().contains("saving for " + wanted.name()))
 					{
@@ -731,7 +868,12 @@ final class AiGearDeal
 				{
 					planned[2] = sc;
 				}
-				why.append(" buy ").append(g.name()).append(deals.get(g.id()).way() == Way.BUY_MERCHANT ? " at a merchant" : "");
+				why.append(" buy ").append(g.name()).append(where(deals.get(g.id())));
+				if (deals.get(g.id()).way() == Way.BUY_LUXURY)
+				{
+					luxury = g.id();
+					left = crystalsGone(s, bySlot, deals);
+				}
 				break;
 			}
 			if (slot.equals("weapon") && !bought && (wanted != null) && (deals.get(wanted.id()).price() <= ((weaponSlot && (wanted.grade() == levelGrade) ? weaponFund : gearFund) * 4L)) && !shadowCovered)
@@ -741,7 +883,7 @@ final class AiGearDeal
 			}
 			if (town && ((planned[slotIndex] / 1_000_000_000L) < townGrade))
 			{
-				savingFor = (int) Math.min(Integer.MAX_VALUE, townWeaponPrice(p, townGrade));
+				savingFor = (int) Math.min(Integer.MAX_VALUE, weaponPrice(s, townGrade));
 				why.append(" (the weapon first: saving for a ").append(AiData.GRADES.get(townGrade)).append(" weapon ").append(savingFor).append(')');
 			}
 		}
@@ -754,15 +896,37 @@ final class AiGearDeal
 			{
 				continue;
 			}
-			final Deal d = deal(g, s, null);
+			final Deal d = deal(g, left, null);
 			if (!d.inTown() || (d.price() > Math.max(0, gearFund - gearCost)) || ((savingFor > 0) && (d.price() > (savingFor / 20)))) // ADR-0074: not while saving for the weapon.
 			{
 				continue;
 			}
 			gm.add(id);
 			gearCost += (int) d.price();
-			why.append(" buy ").append(g.name()).append(d.way() == Way.BUY_MERCHANT ? " at a merchant" : "").append(" (запасная для заточки)");
+			why.append(" buy ").append(g.name()).append(where(d)).append(" (запасная для заточки)");
+			if (d.way() == Way.BUY_LUXURY)
+			{
+				luxury = id;
+				left = s.withoutLuxury();
+			}
 		}
-		return new Buys(gm, gearCost);
+		return new Buys(gm, gearCost, luxury);
+	}
+
+	/** ADR-0076: the bot's crystals pay for one piece only - the other pieces of the Luxury Shop by their next way, those no town sells then are out. @return the bot without the shop */
+	private static AiBrain.Snapshot crystalsGone(AiBrain.Snapshot s, Map<String, List<AiData.Gear>> bySlot, Map<Integer, Deal> deals)
+	{
+		final AiBrain.Snapshot out = s.withoutLuxury();
+		for (List<AiData.Gear> pieces : bySlot.values())
+		{
+			pieces.removeIf(g -> (deals.get(g.id()).way() == Way.BUY_LUXURY) && !deals.compute(g.id(), (k, v) -> deal(g, out, null)).inTown());
+		}
+		return out;
+	}
+
+	/** The place of a purchase for the reason of the trip. */
+	private static String where(Deal d)
+	{
+		return d.way() == Way.BUY_MERCHANT ? " at a merchant" : d.way() == Way.BUY_LUXURY ? " in the Luxury Shop" : "";
 	}
 }

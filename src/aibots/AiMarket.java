@@ -66,7 +66,8 @@ final class AiMarket
 	 * What this bot can sell: tradable items of the bag (not worn) and the warehouse that its own craft goal does not use. Core 26.11c (user
 	 * quiz 26.11: the lab's TK listed 9 999 free B soulshots at 66 each): never its own consumables (AiBrain.isBagSupply; Core 05.12 - nothing is free now).
 	 * Core 06.12c (owner quiz 06.12: "keep the raw materials for your own plan"): by count - what is over the plan's need (AiBrain.Wish.plan:
-	 * the goal, the rest of the set, the weapon, the jewels), AiCraftChain.surplus.
+	 * the goal, the rest of the set, the weapon, the jewels), AiCraftChain.surplus. ADR-0076 (owner quiz 16.12): nor the crystals of its next piece
+	 * of the Luxury Shop ({@link #luxuryKept}).
 	 */
 	static Map<Integer, Integer> surplusOf(AiBot bot)
 	{
@@ -92,7 +93,19 @@ final class AiMarket
 				held.merge(it.getId(), (int) Math.min(Integer.MAX_VALUE, it.getCount()), Integer::sum);
 			}
 		}
-		return AiCraftChain.surplus(held, keep, wish.plan());
+		final Map<Integer, Integer> out = AiCraftChain.surplus(held, keep, wish.plan());
+		if (out.containsKey(AiPet.CRYSTAL_D) || out.containsKey(AiPet.CRYSTAL_C))
+		{
+			luxuryKept(p).forEach((id, n) -> out.computeIfPresent(id, (k, v) -> v > n ? v - n : null));
+		}
+		return out;
+	}
+
+	/** ADR-0076: the crystals (id -> count) this bot keeps for its next piece of the Luxury Shop (AiGearDeal.luxuryKeep); empty - none. */
+	static Map<Integer, Integer> luxuryKept(Player p)
+	{
+		final AiBrain.Profile prof = AiSocial.profile(p);
+		return prof == null ? Map.of() : AiGearDeal.luxuryKeep(prof, p.getLevel(), AiSocial.lastingScores(p, prof, null));
 	}
 
 	/** Surplus of every bot in the world (cached for {@value #SURPLUS_MS} ms). */

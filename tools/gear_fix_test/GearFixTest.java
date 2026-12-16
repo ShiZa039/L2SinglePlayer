@@ -451,7 +451,7 @@ public class GearFixTest
 		r.put("A2 snapshot asks the quest decision", snapshot.contains("bot.getQuest().profByQuestNow()") && snapshot.contains("AiQuest.PROF_QUEST_BEFORE") ? "" : "not so");
 		final String brain = src.getOrDefault("AiBrain.java", "");
 		final String plan = body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)");
-		r.put("A2 planTrip: the weapon fund by AiGearDeal.weaponFirst", plan.contains("AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve) : gearFund") && plan.contains("AiGearDeal.pickBuys(s, counts, planned, gearFund, weaponFund, why)") ? "" : "not so");
+		r.put("A2 planTrip: the weapon fund by AiGearDeal.weaponFirst", plan.contains("AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve - waits) : gearFund") && plan.contains("AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, weaponFund, (long) budget + saveAdena + bank, why)") ? "" : "not so");
 		final String deal = src.getOrDefault("AiGearDeal.java", "");
 		final String buys = body(deal, "static Buys pickBuys(");
 		r.put("A2 pickBuys: the level's grade on the weapon fund", buys.contains("(g.grade() == levelGrade) ? levelBudget : slotBudget") ? "" : "not so");
@@ -516,7 +516,7 @@ public class GearFixTest
 		spoil(src, "AiSocial.java", "better && !countsAsGear(player, item) ? AiBrain.Use.STORE", "false ? AiBrain.Use.STORE", "A2 sortBag");
 		spoil(src, "AiSocial.java", "\t\treturn item.isEquipped() || (AiData.getGear(item.getId()) == null) || wearable(player, item);", "\t\treturn true;", "A2 countsAsGear");
 		spoil(src, "AiSocial.java", "if (countsAsGear(player, it)) // A2", "if (it.isEquipped() || wearable(player, it)) // A2", "A2 one rule");
-		spoil(src, "AiBrain.java", "AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve) : gearFund", "gearFund", "A2 planTrip");
+		spoil(src, "AiBrain.java", "AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve - waits) : gearFund", "gearFund", "A2 planTrip");
 		spoil(src, "AiGearDeal.java", "(g.grade() == levelGrade) ? levelBudget : slotBudget", "slotBudget", "A2 pickBuys");
 		spoil(src, "AiGearDeal.java", "!s.spares().contains(t.item())", "true", "A3 craftSlots");
 		spoil(src, "AiSocial.java", "better |= spares.contains(item.getObjectId());", "", "A3 sortBag keeps");

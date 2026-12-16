@@ -68,6 +68,8 @@ final class AiTrip
 		/** G1b (owner 14.12): the gear of the plan a merchant of this town sells (AiTripGear; the GM shop closed, or the merchant cheaper). */
 		GEAR_SHOP,
 		TRAVEL,
+		/** ADR-0076 (owner quiz 16.12): a C piece for crystals in the Luxury Shop of Giran (AiTripGear) - before the steps that spend the crystals on shots and crafts. */
+		LUXURY,
 		MARKET_BUY,
 		/** Core 14.11: buy missing goal items from another bot - it comes to this town (AiMarket, AiMeet sale). */
 		BOT_MARKET,
@@ -186,7 +188,7 @@ final class AiTrip
 	}
 
 	/** Core 16.11e: the bag's adena without the money the bot owes live players (buffs paid and not given - kept aside for them). */
-	private static int spendable(Player me)
+	static int spendable(Player me)
 	{
 		return Math.max(0, me.getAdena() - AiBuffs.owedBy(me.getName()));
 	}
@@ -287,6 +289,7 @@ final class AiTrip
 			case GM_SHOP -> "идёшь в ГМ-шоп за экипировкой";
 			case GEAR_SHOP -> "идёшь к торговцу за экипировкой";
 			case TRAVEL -> "добираешься до Гирана через телепортистов";
+			case LUXURY -> "идёшь в Luxury Shop Гирана за " + AiBrain.itemName(_trip.luxury());
 			case MARKET_BUY -> "ищешь на рынке Гирана: " + describe(_wish.missing());
 			case BOT_MARKET -> "покупаешь у другого бота то, чего не хватает на " + String.join(", ", _wish.targets());
 			case CRAFT_BUY -> "докупаешь кристаллы и материалы на " + String.join(", ", _wish.targets());
@@ -297,6 +300,12 @@ final class AiTrip
 			case MARKET_SELL -> "сидишь в личной лавке на площади Гирана";
 			case EQUIP, DONE -> "переодеваешься в купленное";
 		};
+	}
+
+	/** ADR-0076: the shot kit of this trip still to be crafted (CRYSTALLIZE), {@code null} - none; the step LUXURY leaves its crystals and fee. */
+	AiShotKit.Kit kit()
+	{
+		return _kit;
 	}
 
 	/** Nearest NPC of the filter within the search range that the bot has not failed to reach during this trip. */
@@ -554,11 +563,11 @@ final class AiTrip
 			LOGGER.info("AiBot: " + _bot.getName() + " goes to town (" + need + "):" + (plan.reason().isEmpty() ? "" : " " + plan.reason()) + (plan.sellJunk() > 0 ? ", sell " + plan.sellJunk() + " items" : "") + (plan.warehouse() ? ", warehouse" : "") + ".");
 			if (dbg())
 			{
-				dbg("TRIP", "TRIP START from " + AiBot.pos(me) + ": NEED \"" + need + "\", plan \"" + plan.reason() + "\", supplies " + describe(plan.supplies()) + ", GM gear " + plan.gmGear() + ", crafts " + plan.crafts() + ", giran " + plan.giran() + ", sell junk " + plan.sellJunk() + ", warehouse " + plan.warehouse() + ", market " + plan.market());
+				dbg("TRIP", "TRIP START from " + AiBot.pos(me) + ": NEED \"" + need + "\", plan \"" + plan.reason() + "\", supplies " + describe(plan.supplies()) + ", GM gear " + plan.gmGear() + (plan.luxury() == 0 ? "" : " (in the Luxury Shop: " + AiBrain.itemName(plan.luxury()) + ")") + ", crafts " + plan.crafts() + ", giran " + plan.giran() + ", sell junk " + plan.sellJunk() + ", warehouse " + plan.warehouse() + ", market " + plan.market());
 			}
 		}
 		final boolean holding = ((_tripStep == TripStep.MARKET_SELL) && (_marketUntil > now)) || ((_tripStep == TripStep.BOT_MARKET) && (_sale != null)); // Core 14.11: a bot sale may take 15 min.
-		final long stepTimeout = (_tripStep == TripStep.ESCAPE) || (_tripStep == TripStep.TRAVEL) || (_tripStep == TripStep.RECOVERY) || ((_tripStep == TripStep.SHOP) && (_shopTown >= 0)) ? WALK_STEP_TIMEOUT_MS : TRIP_STEP_TIMEOUT_MS; // Core 07.12: SHOP flying to a seller's town.
+		final long stepTimeout = (_tripStep == TripStep.ESCAPE) || (_tripStep == TripStep.TRAVEL) || (_tripStep == TripStep.RECOVERY) || (_tripStep == TripStep.LUXURY) || ((_tripStep == TripStep.SHOP) && (_shopTown >= 0)) ? WALK_STEP_TIMEOUT_MS : TRIP_STEP_TIMEOUT_MS; // Core 07.12: SHOP flying to a seller's town. ADR-0076: LUXURY walks to three NPCs.
 		if (!holding && (((now - _tripStarted) > TRIP_TIMEOUT_MS) || ((now - _stepStarted) > stepTimeout)))
 		{
 			LOGGER.info("AiBot: " + _bot.getName() + " gives up trip step " + _tripStep + " (timeout).");
@@ -569,6 +578,10 @@ final class AiTrip
 			if (_tripStep == TripStep.MARKET_SELL)
 			{
 				AiSocial.closeStore(me);
+			}
+			if (_tripStep == TripStep.LUXURY)
+			{
+				luxuryMissed("the step timed out");
 			}
 			nextStep();
 		}
@@ -686,7 +699,7 @@ final class AiTrip
 			case GM_SHOP:
 			case GEAR_SHOP:
 			{
-				if (_gear.step(me, _tripStep == TripStep.GM_SHOP, _trip.gmGear())) // G1b: AiTripGear.
+				if (_gear.step(me, _tripStep == TripStep.GM_SHOP, _trip.townGear())) // G1b: AiTripGear. ADR-0076: without the piece of the Luxury Shop.
 				{
 					nextStep();
 				}
@@ -695,6 +708,14 @@ final class AiTrip
 			case TRAVEL:
 			{
 				travelStep(me);
+				break;
+			}
+			case LUXURY:
+			{
+				if (_gear.luxuryStep(me, _trip.luxury())) // ADR-0076: AiTripGear.
+				{
+					nextStep();
+				}
 				break;
 			}
 			case MARKET_BUY:
@@ -968,8 +989,9 @@ final class AiTrip
 				case CLAN_SHOP -> AiClanLife.shopWork(_bot);
 				case CLAN_MASTER -> AiClanLife.masterWork(_bot);
 				case BANK_OUT -> _trip.fromBank() > 0; // N1: gear, or the profession fee.
-				case GM_SHOP -> AiGmShop.open() && !_trip.gmGear().isEmpty(); // G1a: a closed GM shop - no step.
-				case GEAR_SHOP -> _gear.left(_trip.gmGear()); // G1b: what the GM shop did not sell.
+				case GM_SHOP -> AiGmShop.open() && !_trip.townGear().isEmpty(); // G1a: a closed GM shop - no step.
+				case GEAR_SHOP -> _gear.left(_trip.townGear()); // G1b: what the GM shop did not sell.
+				case LUXURY -> _trip.luxury() != 0; // ADR-0076
 				case TRAVEL, CRYSTALLIZE, WAREHOUSE_OUT -> _trip.giran();
 				// Core 15.11e (user: "no time wasted sitting in stores - the chat and the Market"): the Giran stores and the meeting sales
 				// are replaced by the Market (AiBazaarBot, every ~10 min out of a fight) - these steps are never taken.
@@ -1424,13 +1446,13 @@ final class AiTrip
 			_bot.event("sell", "продал хлам торговцу " + target.getName() + " за " + sold + " адены");
 			// R4-fix2: the money from the junk goes to gear - the GM shop list is planned again with the new adena.
 			final AiBrain.TripPlan fresh = _gear.unpaused(AiBrain.planTrip(AiSocial.snapshot(me, minutesSinceMarket(), _wish.items()), _bot.getCareer().saveShare(), _bot.getSupply().rates(), _gear.weaponUnsold()));
-			if (!fresh.gmGear().equals(_trip.gmGear()))
+			if (!fresh.gmGear().equals(_trip.gmGear()) || (fresh.luxury() != _trip.luxury())) // ADR-0076: the way of a piece may change too.
 			{
 				if (dbg())
 				{
 					dbg("TRIP", "GM gear planned again after selling junk for " + sold + " (adena " + me.getAdena() + "): " + _trip.gmGear() + " -> " + fresh.gmGear() + " (" + fresh.reason() + ")");
 				}
-				_trip = _trip.withGear(fresh.gmGear(), fresh.fromBank(), fresh.saveAdena());
+				_trip = _trip.withGear(fresh.gmGear(), fresh.fromBank(), fresh.saveAdena(), fresh.luxury());
 			}
 		}
 		_bot.useRecoveryScrolls(); // R4-fix2: death penalty off right after buying the scrolls.
@@ -1826,6 +1848,15 @@ final class AiTrip
 		return true;
 	}
 
+	/** ADR-0076: the trip does not get to its piece of the Luxury Shop - the shop is no way for this bot for a while (AiGearDeal.luxuryFailed). */
+	private void luxuryMissed(String why)
+	{
+		if (_trip.luxury() != 0)
+		{
+			AiGearDeal.luxuryFailed(_bot.getName(), why);
+		}
+	}
+
 	/** Gatekeeper hops to Giran (cheapest route), paying each fee like a player. */
 	private void travelStep(Player me)
 	{
@@ -1845,6 +1876,7 @@ final class AiTrip
 			}
 			if ((town < 0) || (_bot.go(AiData.getTowns().get(town).x(), AiData.getTowns().get(town).y(), AiData.getTowns().get(town).z(), 1500, "идёт в город к телепортисту") == AiMove.Result.BLOCKED))
 			{
+				luxuryMissed("the walk to the gatekeeper is blocked");
 				_tripStep = TripStep.MARKET_SELL; // nextStep() continues with warehouse / equip.
 				nextStep();
 			}
@@ -1859,6 +1891,7 @@ final class AiTrip
 			{
 				dbg("TRIP", "TRAVEL: cannot get from town " + here + " to Giran " + giran + ": " + (route == null ? "no route" : route.isEmpty() ? "empty route" : "need " + total + " adena, have " + me.getAdena()));
 			}
+			luxuryMissed("no road to Giran");
 			_tripStep = TripStep.MARKET_SELL; // nextStep() continues with warehouse / equip.
 			nextStep();
 			return;

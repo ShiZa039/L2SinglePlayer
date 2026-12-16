@@ -1983,9 +1983,9 @@ public final class AiSocial
 		final long[] worn = lastingScores(player, profile, null);
 		final int fund = player.isSubClassActive() ? 0 : AiBrain.professionFund(player.getPlayerClass().level(), player.getLevel(), weaponGrade(player), AiCraftGrade.setGrade(profile, worn));
 		// A2 (owner quiz 14.12 evening): the profession earned by the class quests - asked only near it (AiQuest decides from the same level).
-		final AiBot bot = fund <= 0 ? null : AiBotManager.getInstance().getBot(player.getName());
-		final boolean byQuest = (bot != null) && (player.getLevel() >= (AiBrain.professionLevel(player.getPlayerClass().level()) - AiQuest.PROF_QUEST_BEFORE)) && bot.getQuest().profByQuestNow();
-		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), plannerCounts(player, player.getInventory().getItems()), wh, worn, weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), fund, reagents(player), byQuest, AiEnchantSpare.sparesToGet(player));
+		final AiBot bot = AiBotManager.getInstance().getBot(player.getName());
+		final boolean byQuest = (fund > 0) && (bot != null) && (player.getLevel() >= (AiBrain.professionLevel(player.getPlayerClass().level()) - AiQuest.PROF_QUEST_BEFORE)) && bot.getQuest().profByQuestNow();
+		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), plannerCounts(player, player.getInventory().getItems()), wh, worn, weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), fund, reagents(player), byQuest, AiEnchantSpare.sparesToGet(player), AiGearDeal.luxuryOff(player.getName()), bot == null ? Map.of() : AiMultisell.craftCrystals(bot.getGoals().getWish().plan())); // ADR-0076: luxuryOff, craftCrystals.
 	}
 	
 	// ---------------------------------------------------------------- warehouse (same rules as the client packets)

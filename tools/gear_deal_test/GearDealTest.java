@@ -525,12 +525,12 @@ public class GearDealTest
 			r.put(file + ": no GM shop literal, no gmShop() call", Pattern.compile("(?<![0-9])50100(?![0-9])|\\.gmShop\\(\\)").matcher(text).find() ? "found" : "");
 		}
 		final String gear = src.getOrDefault("AiTripGear.java", "");
-		r.put("AiTripGear buys only through AiSocial.buyFromNpc", (count(gear, "AiSocial.buyFromNpc(") == 2) && !Pattern.compile("addItem\\(|reduceAdena\\(|transferItem\\(|destroyItem|giveItem|giveAdena").matcher(gear).find() ? "" : "another way to move items / adena");
+		r.put("AiTripGear buys only through AiSocial.buyFromNpc (ADR-0076: the crystals of the Luxury Shop - also AiTraders.buy and the Market)", (count(gear, "AiSocial.buyFromNpc(") == 3) && (count(gear, "AiTraders.buy(") == 1) && (count(gear, "AiSupplyShare.buyOnMarket(") == 1) && !Pattern.compile("addItem\\(|reduceAdena\\(|transferItem\\(|destroyItem|giveItem|giveAdena").matcher(gear).find() ? "" : "another way to move items / adena");
 		final String brain = src.getOrDefault("AiBrain.java", "");
-		r.put("AiBrain.planTrip takes the gear of AiGearDeal.pickBuys", body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)").contains("AiGearDeal.pickBuys(s, counts, planned, gearFund, weaponFund, why)") ? "" : "not so"); // A2 (14.12 evening): + the weapon fund
+		r.put("AiBrain.planTrip takes the gear of AiGearDeal.pickBuys", body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)").contains("AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, weaponFund, (long) budget + saveAdena + bank, why)") ? "" : "not so"); // A2 (14.12 evening): + the weapon fund
 		r.put("AiCraft.candidatesAt filters every list through AiGearDeal.craftPieces", count(body(craft, "private static List<Target> candidatesAt("), "AiGearDeal.craftPieces(") == 4 ? "" : "not 4 calls");
 		final String trip = src.getOrDefault("AiTrip.java", "");
-		r.put("AiTrip: GM_SHOP and GEAR_SHOP by AiTripGear; the plan unpaused twice", trip.contains("_gear.step(me, _tripStep == TripStep.GM_SHOP, _trip.gmGear())") && trip.contains("case GEAR_SHOP -> _gear.left(_trip.gmGear());") && (count(trip, "_gear.unpaused(AiBrain.planTrip(") == 2) ? "" : "not so");
+		r.put("AiTrip: GM_SHOP and GEAR_SHOP by AiTripGear; the plan unpaused twice", trip.contains("_gear.step(me, _tripStep == TripStep.GM_SHOP, _trip.townGear())") && trip.contains("case GEAR_SHOP -> _gear.left(_trip.townGear());") && (count(trip, "_gear.unpaused(AiBrain.planTrip(") == 2) ? "" : "not so");
 		boolean facade = true;
 		for (String sig : List.of("static int craftGrade(AiBrain.Snapshot s)", "static int armorTarget(AiBrain.Snapshot s, String bot)", "static int weaponTarget(AiBrain.Snapshot s, String bot)", "static boolean holdsB(AiBrain.Snapshot s)", "static boolean throughB(String bot)", "static int setGrade(AiBrain.Snapshot s)", "static int chosenSet(AiData.GearPlan plan, AiBrain.Snapshot s, int grade)", "static AiData.Gear sealedOf(int id)"))
 		{
