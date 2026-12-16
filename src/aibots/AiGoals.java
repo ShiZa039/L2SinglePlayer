@@ -595,6 +595,16 @@ public final class AiGoals
 			return;
 		}
 
+		if ((_bot.getQuest().forced() > 0) && !AiCompanion.serving(_bot))
+		{
+			// ADR-0059: a forced quest (GM "take", the quest lab) does not wait for HUNT mode, a town trip or a Seven Signs job.
+			if (!_bot.getQuest().tick())
+			{
+				_bot.huntTick(); // The quest's travel / monsters through AiHunt, as in HUNT mode.
+			}
+			return;
+		}
+
 		switch (_mode)
 		{
 			case HUNT:

@@ -310,7 +310,7 @@ public class WalkTest
 		final String drop = body(moveSrc, "private void dropLearned(Player player, String why)");
 		check(has(drop, "_learnedFailed = true;"), "AiMove.dropLearned: the learned route is not taken again for this goal");
 		check(has(drop, "_routeTried = false;"), "AiMove.dropLearned: _routeTried = false - AiPath / the road graph next (not stuck on the learned line)");
-		check(has(moveSrc, "if (!_routeTried && !_learnedFailed && (dist > 600))"), "AiMove.go: the learned route is looked up only while it has not failed for this goal");
+		check(has(moveSrc, "if (!_routeTried && !_learnedFailed && (dist > 600) && !AiGoalRoads.has(x, y, z))"), "AiMove.go: the learned route is looked up only while it has not failed for this goal (E10, ADR-0062: and never for a goal with a verified road)");
 		// AiMove: the step aside.
 		final String crowd = body(moveSrc, "private boolean crowdStep(Player player, int x, int y, int arrive)");
 		check(has(crowd, "stepsAsideAt(arrive)"), "AiMove.crowdStep: no step aside at an exact goal");

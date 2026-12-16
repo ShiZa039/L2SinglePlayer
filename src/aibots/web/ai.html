@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>ИИ и спутники — L2 Interlude</title>
+<title>Настройки ИИ — L2 Interlude</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="ai.css">
@@ -10,9 +10,16 @@
 <body>
 <header class="top">
 	<a class="back" href="index.html">← Карта</a>
-	<h1>ИИ и спутники</h1>
+	<h1>Настройки сервера</h1>
 	<span id="conn" role="status" aria-live="polite">загрузка…</span>
 </header>
+<nav class="pagetabs" aria-label="Разделы настроек">
+	<a href="settings.html#server">Настройки сервера</a>
+	<a href="settings.html#traders">Торговцы</a>
+	<a href="settings.html#bots">Настройки ботов</a>
+	<a href="settings.html#phantoms">Настройки фантомов</a>
+	<a href="ai.html" class="on" aria-current="page">Настройки ИИ</a>
+</nav>
 
 <main class="cards">
 	<section class="card wide" id="cloudCard" aria-labelledby="cloudTitle">
@@ -220,7 +227,7 @@
 	</section>
 
 	<section class="card wide" id="setCard" aria-labelledby="setTitle">
-		<h2 id="setTitle">Параметры ботов</h2>
+		<h2 id="setTitle">Параметры моделей, транслита и болтовни</h2>
 		<p class="note">Часть параметров применяется после <code>//aibot reload</code> или перезапуска сервера.</p>
 		<div id="setErr" class="err" role="alert"></div>
 		<div id="setGroups"></div>

@@ -665,6 +665,8 @@ final class AiBag
 	 * Core 28.11b: the use of an item AiBrain.use keeps (an item the KB does not know, a bag supply) and that is not gear nor a goal item:
 	 * <ul>
 	 * <li>quest items - KEEP (the core does not count them in the bag's limit);</li>
+	 * <li>ADR-0058: the manor (AiManor.bagUse) - the needed seeds, one Harvester, the crops KEEP; a spare seed TRADE; an extra Harvester
+	 * SELL;</li>
 	 * <li>life stones - KEEP for the own weapon ({@link Context#keepStones}), TRADE for the Market ({@link Context#marketStones}), the
 	 * rest SELL;</li>
 	 * <li>enchant scrolls - KEEP when a worn piece takes them (AiEnchant reads them), STORE for the Market (it lists the warehouse's
@@ -682,6 +684,13 @@ final class AiBag
 		if (item.isQuestItem())
 		{
 			return AiBrain.Use.KEEP;
+		}
+		// ADR-0058 (owner quiz 13.12, run 12.12: 221 Harvesters and ~20 000 seeds bought again - all of them went to the warehouse as
+		// unknown): the manor's tools stay in the bag - the needed seeds, one Harvester, the crops; a spare seed waits for the Market
+		// (TRADE, like a Moonstone Shard), an extra Harvester goes to the merchant (AiManor.bagUse).
+		if ((c.player() != null) && AiManor.isManorItem(id))
+		{
+			return AiManor.bagUse(c.player(), item);
 		}
 		if (isLifeStone(id))
 		{

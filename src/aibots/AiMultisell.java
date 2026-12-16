@@ -75,9 +75,14 @@ final class AiMultisell
 	 * Owner report 11.12 (quiz 11.12: "the bots sell cheaper than the GM shop - by what the GM shop really has, every owner fills it on
 	 * his server"): adena a piece the GM shop ({@link AiBrain#GM_SHOP_NPC}) sells this item for right now, read from the server's loaded
 	 * multisells; -1 = the GM shop does not sell it for adena (0 is a legal price - a free line). Cached {@value #GM_PRICES_TTL_MS} ms.
+	 * T1 (owner 14.12): while the GM shop is closed - the price of the Luxury Shop (AiTraders.price), -1 for an item it does not sell.
 	 */
 	static long gmPrice(int itemId)
 	{
+		if (!AiGmShop.open())
+		{
+			return AiTraders.price(itemId); // G1a / T1 (owner 14.12): the GM shop is closed - the cap is the Luxury Shop's price, -1 for what it does not sell.
+		}
 		Map<Integer, Long> index = _gmPrices;
 		if ((index == null) || ((System.currentTimeMillis() - _gmPricesAt) > GM_PRICES_TTL_MS))
 		{

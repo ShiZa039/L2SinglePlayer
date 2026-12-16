@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntUnaryOperator;
 
@@ -18,8 +19,9 @@ import java.util.function.IntUnaryOperator;
  * ADR-0056 (run 12.12: 261 quests given up, 205 of them "closed for every bot" although other bots passed the same step):
  * <ul>
  * <li>progress - a step is stuck only when no quest item came for the whole step timeout ({@link #signature});</li>
- * <li>passes - a step some bot passed lately is not a plan problem, the slow bots do not close it for everybody ({@link #notePassed},
- * {@link #passedLately});</li>
+ * <li>passes - a step some bot passed lately is not a plan problem ({@link #notePassed}, {@link #passedLately}); ADR-0058 (owner
+ * quiz 13.12): no quest is closed for everybody any more, a step several bots timed out at and nobody passed is one log line for the
+ * developer, the word TROUBLE ({@link #noteStuck}, {@link #troubleSignal});</li>
  * <li>crowd - a hunt with more bots than its monsters can feed is skipped for another quest, under its own word CROWDED
  * ({@link #noteHunting}, {@link #crowded});</li>
  * <li>drops - which monster gave which quest item is learned from the kills, a hunt of several items goes on at the monsters of the
@@ -30,8 +32,12 @@ import java.util.function.IntUnaryOperator;
  */
 final class AiQuestWork
 {
-	/** A pass of the step by any bot within this time keeps the quest open for everybody, ms. */
+	/** A pass of the step by any bot within this time says the step works (it silences the TROUBLE log line), ms. */
 	static final long PASS_WINDOW_MS = 6 * 60 * 60_000L;
+	/** ADR-0058 (owner quiz 13.12): this many different bots stuck at one step within {@link #TROUBLE_WINDOW_MS} = the TROUBLE log line. */
+	static final int TROUBLE_BOTS = 3;
+	/** ADR-0058: the window the stuck bots are counted in, and the least time between two TROUBLE lines of one quest, ms. */
+	static final long TROUBLE_WINDOW_MS = 6 * 60 * 60_000L;
 	/** A bot seen at the quest's monsters within this time counts into the crowd, ms. */
 	static final long CROWD_SEEN_MS = 3 * 60_000L;
 	/** Owner quiz 12.12: more bots at the quest's monsters than monsters x this = crowded. */
@@ -51,6 +57,10 @@ final class AiQuestWork
 	static final int SPOTS_GAP = 1200;
 
 	private static final Map<Long, Long> PASSED = new ConcurrentHashMap<>();
+	/** ADR-0058: quest step -> stuck bot -> when (the developer's signal only). */
+	private static final Map<Long, Map<String, Long>> STUCK = new ConcurrentHashMap<>();
+	/** ADR-0058: quest id -> when its last TROUBLE line was written. */
+	private static final Map<Integer, Long> TROUBLE_AT = new ConcurrentHashMap<>();
 	private static final Map<Integer, Map<String, Long>> HUNTING = new ConcurrentHashMap<>();
 	/** Quest item -> monsters whose kill gave it (learned on this server run, every bot's kills). */
 	private static final Map<Integer, Set<Integer>> DROPS = new ConcurrentHashMap<>();
@@ -119,6 +129,39 @@ final class AiQuestWork
 	{
 		final Long at = PASSED.get(key(questId, cond));
 		return (at != null) && ((now - at) <= PASS_WINDOW_MS);
+	}
+
+	// ---------------------------------------------------------------- trouble signal (ADR-0058, owner quiz 13.12)
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): whether the developer gets the TROUBLE log line of a quest step. Nothing of any bot's behavior
+	 * depends on the answer.
+	 * @param stuckBots different bots stuck at the step within {@value #TROUBLE_WINDOW_MS} ms, this one counted
+	 * @param passed some bot passed the step lately ({@link #passedLately}) - the step works
+	 * @param lastSignalAt when the quest's last TROUBLE line was written, {@code null} = never
+	 * @param now the clock
+	 * @return write the line
+	 */
+	static boolean troubleSignal(int stuckBots, boolean passed, Long lastSignalAt, long now)
+	{
+		return (stuckBots >= TROUBLE_BOTS) && !passed && ((lastSignalAt == null) || ((now - lastSignalAt) > TROUBLE_WINDOW_MS));
+	}
+
+	/**
+	 * ADR-0058: a bot is stuck at the step (counted for the developer's signal only).
+	 * @return the names of the stuck bots when the TROUBLE line is to be written now (once a window per quest), else {@code null}
+	 */
+	static synchronized Set<String> noteStuck(int questId, int cond, String bot, long now)
+	{
+		final Map<String, Long> bots = STUCK.computeIfAbsent(key(questId, cond), k -> new ConcurrentHashMap<>());
+		bots.values().removeIf(t -> (now - t) > TROUBLE_WINDOW_MS);
+		bots.put(bot, now);
+		if (!troubleSignal(bots.size(), passedLately(questId, cond, now), TROUBLE_AT.get(questId), now))
+		{
+			return null;
+		}
+		TROUBLE_AT.put(questId, now);
+		return new TreeSet<>(bots.keySet());
 	}
 
 	// ---------------------------------------------------------------- crowd

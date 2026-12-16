@@ -75,6 +75,8 @@ final class AiHunt
 	/** R3: a monster the current quest needs counts this much closer, and may be this many levels higher than usual. */
 	private static final int QUEST_TARGET_BONUS = 2500;
 	private static final int QUEST_LEVEL_ABOVE = 1;
+	/** 14.12 (owner quiz 14.12, AiFarm): a monster of the farm session counts this much closer (less than a quest monster). */
+	private static final int FARM_TARGET_BONUS = 1500;
 	/**
 	 * Inside a zone but no monster to hunt for this long = the zone is empty for this bot (all far below a cliff, behind
 	 * town walls...): it is avoided like an unreachable one. 29.10 log: Valar / Serra stood 11 min in Orc Town, "inside"
@@ -163,6 +165,11 @@ final class AiHunt
 	private volatile Set<Integer> _questMobs = Set.of();
 	private volatile boolean _questTravelOnly;
 	private volatile boolean _questBlocked; // The quest place cannot be reached / has nothing to hunt.
+	// 14.12 (owner quiz 14.12): the farm session of AiFarm - its place and monsters, set directly like the quest place (not a zone bonus).
+	private volatile AiData.Zone _farmZone;
+	private volatile Set<Integer> _farmMobs = Set.of();
+	/** 14.12: the last search for a farm monster instead of the autoplay's other target (at most every {@value #BETTER_RETRY_MS} ms). */
+	private long _farmTriedAt;
 	private long _lastDeath;
 	private long _noGkUntil;
 	/** R5-W: the journey line in the debug log at most every 30 s. */
@@ -227,7 +234,7 @@ final class AiHunt
 
 	AiData.Zone currentZone()
 	{
-		return _manualZone != null ? _manualZone : _questZone != null ? _questZone : _zone;
+		return _manualZone != null ? _manualZone : _questZone != null ? _questZone : _farmZone != null ? _farmZone : _zone;
 	}
 
 	/** Core 07.11b: zone id -> other bots hunting there now (party mates hunt together and are not counted), for AiRoutes.chooseZone. */
@@ -287,6 +294,53 @@ final class AiHunt
 		_questZone = zone;
 		_questMobs = mobs == null ? Set.of() : mobs;
 		_questTravelOnly = travelOnly;
+	}
+
+	/**
+	 * 14.12 (owner quiz 14.12): the place of AiFarm's session - set directly like the quest place ({@code null} clears it). A new place (by
+	 * id) starts its spots anew; no session before and after - nothing is reset.
+	 */
+	private void setFarmTarget(AiData.Zone zone, Set<Integer> mobs)
+	{
+		final AiData.Zone old = _farmZone;
+		if ((zone == null) && (old == null))
+		{
+			return;
+		}
+		if ((zone == null) || (old == null) || (zone.id() != old.id()))
+		{
+			_spot = null;
+			_failedSpots.clear();
+			_inZone = false;
+		}
+		_farmZone = zone;
+		_farmMobs = mobs == null ? Set.of() : mobs;
+	}
+
+	/**
+	 * 14.12 (owner quiz 14.12): asks AiFarm for this tick's farm session (AiFarm starts, keeps and ends it) and sets its place. Free for a
+	 * session: no party, no quest place, no manual / dungeon / revenge place, no karma, not a serving companion, not a lab bot.
+	 * @return the farm place, or {@code null}
+	 */
+	private AiData.Zone farmZone(Player player)
+	{
+		final String name = _bot.getName();
+		final boolean free = !player.isInParty() && (_questZone == null) && (_manualZone == null) && (_dungeonUntil == 0) && (_revengeUntil == 0) && (player.getKarma() == 0) && !AiCompanion.serving(_bot) && !AiCraftLab.isLab(name) && !AiQuestLab.is(name);
+		final long now = System.currentTimeMillis();
+		final AiFarm.Target target = AiFarm.tick(new AiFarm.Facts(_bot, player.getLevel(), free, player.isInParty(), _reflex.sweeping(), () -> workLevel(player), () -> capLevel(player.getLevel(), new int[0], false) + levelAbove(player) + _bot.getGroup().levelBonus(), () -> player.getKnownSkill(AiFarm.SPOIL_SKILL) != null, player.getX(), player.getY(), player.getZ(), now < _noGkUntil ? 0 : player.getAdena(), this::excludedZones, id -> player.getInventory().getInventoryItemCount(id, -1), now));
+		setFarmTarget(target == null ? null : target.zone(), target == null ? null : target.mobs());
+		return _farmZone;
+	}
+
+	/** The zones the hunt avoids now: failed lately (bad) and banned for every bot (R4-fix P2) - the zone choice and the farm check. */
+	private Set<Integer> excludedZones()
+	{
+		final Set<Integer> excluded = new HashSet<>();
+		final long now = System.currentTimeMillis();
+		_badZones.entrySet().removeIf(e -> e.getValue() < now);
+		excluded.addAll(_badZones.keySet());
+		excluded.addAll(AiLearned.bannedZones()); // R4-fix P2: zones another bot could not reach.
+		return excluded;
 	}
 
 	/** @return {@code true} if the quest place could not be reached or had nothing to hunt (the engine gives the step up) */
@@ -432,6 +486,7 @@ final class AiHunt
 		{
 			_recentDeaths.addLast(now);
 		}
+		AiFarm.onDeath(_bot.getName()); // 14.12: a death or an escape ends the farm session (the place turned dangerous).
 		if ((killer == null) || (org.l2jmobius.gameserver.entity.World.getPlayer(killer) == null))
 		{
 			_bot.getGroup().onFailure(escaped); // Phase 2: 2 deaths / escapes in half an hour -> look for a party (PvP deaths do not count).
@@ -2193,6 +2248,7 @@ final class AiHunt
 			_revengeUntil = 0;
 			_manualZone = null; // Core 17.11c: the revenge is over - zones by level again.
 		}
+		final AiData.Zone farm = farmZone(player); // 14.12: every tick - AiFarm keeps, ends (busy, party, away...) or starts its session.
 		AiData.Zone zone = _manualZone;
 		if ((zone != null) && (zone != _dungeonZone) && (level > (zone.lvlMax() + 3))) // Core 01.12b: an outgrown dungeon - AiSignsDungeon ends the outing ("outgrew").
 		{
@@ -2240,6 +2296,10 @@ final class AiHunt
 				dbg("QUEST", "quest place " + _questZone.name() + " blocked (" + _questBlockReason + ") - hunts for money / level meanwhile, adena " + player.getAdena() + (_questBlockFee > 0 ? "/" + _questBlockFee : ""));
 			}
 		}
+		if (farm != null)
+		{
+			return farm; // 14.12 (owner quiz 14.12): the farm session's place directly, ahead of the zone by level (the wish zones stay a bonus there).
+		}
 		zone = _zone;
 		final int biased = workLevel(player);
 		// Core 17.11 (user quiz; 17.11 12:56 Devil's Isle - three casters, no healer, wiped): a party without a healer keeps out of
@@ -2255,11 +2315,7 @@ final class AiHunt
 			{
 				_noHealerZoneTried.add(zone.id()); // Asked once per zone: when no other zone fits, the party stays.
 			}
-			final Set<Integer> excluded = new HashSet<>();
-			final long now = System.currentTimeMillis();
-			_badZones.entrySet().removeIf(e -> e.getValue() < now);
-			excluded.addAll(_badZones.keySet());
-			excluded.addAll(AiLearned.bannedZones()); // R4-fix P2: zones another bot could not reach.
+			final Set<Integer> excluded = excludedZones(); // Failed lately, banned for every bot (R4-fix P2).
 			final AiData.Zone chosen = AiRoutes.chooseZone(biased, player.getX(), player.getY(), player.getZ(), _bot.getGoals().getWishZones(), excluded, (System.currentTimeMillis() < _noGkUntil) || (player.getKarma() > 0) ? 0 : player.getAdena(), crowd(player), aggroLevels); // Core 16.11: a red name walks (AltKarmaPlayerCanUseGK = False).
 			if ((chosen != null) && (chosen != zone))
 			{
@@ -2946,7 +3002,7 @@ final class AiHunt
 			return;
 		}
 		_badZones.put(zone.id(), System.currentTimeMillis() + BAD_ZONE_MS);
-		if (player.getKarma() == 0)
+		if ((player.getKarma() == 0) && !AiGoalRoads.hasAny(zone.spots())) // E10: no ban for every bot of a zone with a goal road to a spot.
 		{
 			AiLearned.ban("zone:" + zone.id(), "zone #" + zone.id() + " " + zone.name(), _bot.getName(), zone.x(), zone.y()); // R4-fix P2: for every bot.
 		} // Core 16.11: a red name failed only because the gatekeepers refuse it - not a hole in the roads for everybody.
@@ -3043,6 +3099,7 @@ final class AiHunt
 		final int level = player.getLevel();
 		final WorldObject target = player.getTarget();
 		final Set<Integer> questMobs = zone == _questZone ? _questMobs : Set.of();
+		final Set<Integer> farmMobs = (zone != null) && (zone == _farmZone) ? _farmMobs : Set.of(); // 14.12: AiFarm's session.
 		final List<Monster> press = pressing(player);
 		if (!press.isEmpty())
 		{
@@ -3058,7 +3115,7 @@ final class AiHunt
 			}
 			return;
 		}
-		if ((target instanceof Monster m) && !m.isAlikeDead() && !engaged(player, m) && !questMobs.contains(m.getId()) && triesBetter(m.getLevel(), level, _betterTriedAt, System.currentTimeMillis()))
+		if ((target instanceof Monster m) && !m.isAlikeDead() && !engaged(player, m) && !questMobs.contains(m.getId()) && !farmMobs.contains(m.getId()) && triesBetter(m.getLevel(), level, _betterTriedAt, System.currentTimeMillis()))
 		{
 			// Autoplay picked the nearest monster, a much weaker one: take a better one if there is any. Owner 10.12 (quiz 10.12): a monster
 			// below the bot's level too - for one not below it within the choice's range (the press of Core 04.12b is handled above); that
@@ -3087,6 +3144,21 @@ final class AiHunt
 				if (dbg())
 				{
 					dbg("QUEST", "drops " + AiBot.describeObject(player, m) + " for the quest monster " + AiBot.describeObject(player, better));
+				}
+				engage(player, better);
+				return;
+			}
+		}
+		if (!farmMobs.isEmpty() && !_reflex.sweeping() && (target instanceof Monster m) && !m.isAlikeDead() && !farmMobs.contains(m.getId()) && !engaged(player, m) && ((System.currentTimeMillis() - _farmTriedAt) >= BETTER_RETRY_MS))
+		{
+			// 14.12 (owner quiz 14.12): the autoplay took another monster; the farm session wants its own ones (searched at most every BETTER_RETRY_MS).
+			_farmTriedAt = System.currentTimeMillis();
+			final Monster better = findTarget(player, zone, ENGAGE_RANGE * 2);
+			if ((better != null) && farmMobs.contains(better.getId()))
+			{
+				if (dbg())
+				{
+					dbg("FARM", "drops " + AiBot.describeObject(player, m) + " for the farm monster " + AiBot.describeObject(player, better));
 				}
 				engage(player, better);
 				return;
@@ -3646,7 +3718,8 @@ final class AiHunt
 		// R4-fix2: 0 above while weak; a party takes harder ones. Owner 10.12 (reviewer): a party leader counts from the senior member - its zone is chosen by him.
 		final int maxLevel = capLevel(level, partyLevels, leadsParty) + levelAbove(player) + _bot.getGroup().levelBonus();
 		final Set<Integer> questMobs = (zone != null) && (zone == _questZone) ? _questMobs : Set.of();
-		final List<Monster> found = new ArrayList<>(World.getVisibleObjectsInRange(player, Monster.class, range, m -> !m.isAlikeDead() && !m.isRaid() && (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel)) && ((m.getLevel() >= minLevel) || AiBot.onMe(m, player) || questMobs.contains(m.getId())) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && freeOrMine(m, player) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400))));
+		final Set<Integer> farmMobs = (zone != null) && (zone == _farmZone) ? _farmMobs : Set.of(); // 14.12: grey ones too, like the quest monsters.
+		final List<Monster> found = new ArrayList<>(World.getVisibleObjectsInRange(player, Monster.class, range, m -> !m.isAlikeDead() && !m.isRaid() && (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel)) && ((m.getLevel() >= minLevel) || AiBot.onMe(m, player) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId())) &&!m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && freeOrMine(m, player) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400))));
 		// R4-fix P3: one at a time - a monster standing in a pack counts farther (30.10: deaths to packs of werewolves).
 		final Map<Monster, Integer> crowd = new java.util.HashMap<>();
 		for (Monster m : found)
@@ -3658,10 +3731,10 @@ final class AiHunt
 			// R4-fix2b: AiCoach found "several monsters at once" - only monsters with no aggressive neighbour that could join.
 			found.removeIf(m -> !AiBot.onMe(m, player) && (World.getVisibleObjectsInRange(m, Monster.class, PULL_ONE_RANGE, o -> !o.isAlikeDead() && o.isAggressive() && !AiBot.onMe(o, player)).size() > 0));
 		}
-		found.sort(Comparator.comparingDouble(m -> player.calculateDistance2D(m) - (AiData.isSpoilable(m.getId()) ? SPOIL_TARGET_BONUS : 0) - (questMobs.contains(m.getId()) ? QUEST_TARGET_BONUS : 0) + (crowd.getOrDefault(m, 0) >= 2 ? CROWD_PENALTY : 0)));
+		found.sort(Comparator.comparingDouble(m -> player.calculateDistance2D(m) - (AiData.isSpoilable(m.getId()) ? SPOIL_TARGET_BONUS : 0) - (questMobs.contains(m.getId()) ? QUEST_TARGET_BONUS : 0) - (farmMobs.contains(m.getId()) ? FARM_TARGET_BONUS : 0) + (crowd.getOrDefault(m, 0) >= 2 ? CROWD_PENALTY : 0)));
 		// Owner 10.12 (quiz 10.12): the monsters not below the bot's level first (in the same order, the 5 nearest of them checked), a lower
 		// one (the 5 nearest) only when none of them can be reached; a quest monster and one that fights the bot count with the first.
-		final Predicate<Monster> high = m -> notBelow(m.getLevel(), level) || questMobs.contains(m.getId()) || AiBot.onMe(m, player);
+		final Predicate<Monster> high = m -> notBelow(m.getLevel(), level) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId()) || AiBot.onMe(m, player);
 		final List<Monster> ordered = higherFirst(found, high);
 		int highChecked = 0;
 		int lowChecked = 0;

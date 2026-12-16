@@ -173,6 +173,60 @@ final class AiClanRecruit
 		}
 	}
 
+	/**
+	 * ADR-0058 (owner quiz 13.12): a pupil who graduated from the academy of {@code s} (the core put him out of the clan) asks back at
+	 * once as a full member: a bot leader / officer decides by the usual rules ({@link #askToJoin}); a live leader / officer online
+	 * gets a whisper and the bot takes his next invitation (ASKED). No room, a refusal, nobody to ask - the bot is free, the usual
+	 * rules of choosing a clan go on. No "the clan does not take back for 2 h" for him.
+	 */
+	static void askBack(AiBot b, AiClan.State s)
+	{
+		final Clan clan = s == null ? null : s.clan();
+		final Player p = b.getPlayer();
+		if ((clan == null) || (p == null) || (p.getClan() != null))
+		{
+			return;
+		}
+		if (clan.getSubPledgeMembersCount(0) >= AiClanCore.maxMembers(clan))
+		{
+			b.event("clan", "в клане " + clan.getName() + " нет мест - вернуться рядовым некуда");
+			return;
+		}
+		final AiBot chief = AiClan.bot(AiClanCore.leaderName(clan)) != null ? AiClan.bot(AiClanCore.leaderName(clan)) : AiClan.bots(clan).stream().filter(x -> s.isOfficer(x.getName())).findFirst().orElse(null);
+		if (chief != null)
+		{
+			askToJoin(b, s, 1);
+			return;
+		}
+		final Player live = liveChief(s, clan);
+		if (live == null)
+		{
+			b.event("clan", "некого попросить вернуться в клан " + clan.getName());
+			return;
+		}
+		ASKED.put(key(b.getName()), clan.getId());
+		AiSocial.whisper(p, live, "Я выпустил" + b.getPersona().g("ся", "ась") + " из академии. Возьмёте обратно в клан " + clan.getName() + "? Киньте приглашение — вступлю.");
+		b.event("clan", "попросил" + b.getPersona().g("ся", "ась") + " обратно в клан " + clan.getName() + " у " + live.getName());
+	}
+
+	/** ADR-0058: a live leader of the clan online, else a live officer online, else {@code null}. */
+	private static Player liveChief(AiClan.State s, Clan clan)
+	{
+		final Player leader = AiClanCore.leader(clan);
+		if ((leader != null) && leader.isOnline() && !AiBotManager.getInstance().isBot(leader))
+		{
+			return leader;
+		}
+		for (Player o : AiClanCore.online(clan))
+		{
+			if (s.isOfficer(o.getName()) && o.isOnline() && !AiBotManager.getInstance().isBot(o))
+			{
+				return o;
+			}
+		}
+		return null;
+	}
+
 	/** A chief's yes by the clan's nature, its needs and his feelings. */
 	private static double acceptChance(AiClan.State s, Clan clan, AiBot chief, AiBot b)
 	{
@@ -258,7 +312,12 @@ final class AiClanRecruit
 				CONDITIONS.remove(key(bot.getName()));
 				ASKED.remove(key(bot.getName()));
 				final AiClan.State s = AiClan.ensure(clan);
-				AiClanLife.onJoined(s, clan, bot.getName(), "позвал " + inviter.getName());
+				final boolean pupil = AiClanCore.isAcademy(me); // ADR-0058 (owner quiz 13.12): the sub-unit of the invitation - maybe the academy.
+				if (pupil)
+				{
+					AiClanLife.academyWatch(bot, me);
+				}
+				AiClanLife.onJoined(s, clan, bot.getName(), (pupil ? "в академию, " : "") + "позвал " + inviter.getName());
 				talk(bot, inviter, "Ты принял" + bot.getPersona().g("", "а") + " приглашение " + inviter.getName() + " в клан " + clan.getName() + ". Скажи ему пару слов по характеру.", "Ладно, я с вами.");
 			}
 			return;
@@ -429,9 +488,9 @@ final class AiClanRecruit
 			{
 				continue; // Companion (09.12, owner quiz): on service she is not recruited.
 			}
-			if (t.isClanLeader())
+			if (t.isClanLeader() || AiClanCore.isAcademy(t))
 			{
-				continue;
+				continue; // ADR-0058 (owner quiz 13.12): a pupil of another clan's academy is not poached.
 			}
 			final double score = (t.getLevel() / 80.0) + (needs(clan, t) ? 0.3 : 0) + (recruiter.getPersona().affinity(t.getName()) / 100.0) + (t.getClan() == null ? 0.2 : 0) + (RND.nextDouble() * 0.2) + AiSiegeSmith.wanted(clan, t);
 			if (score > bestScore)
@@ -626,9 +685,9 @@ final class AiClanRecruit
 		final int avg = (int) mine.stream().mapToInt(b -> b.getPlayer().getLevel()).average().orElse(40);
 		for (Player t : AiClanCore.players())
 		{
-			if ((t.getClanId() == clan.getId()) || t.isClanLeader() || (t.getLevel() > (avg + 3)) || (t.getLevel() < (avg - 10)) || ((t.getClanId() > 0) && (clan.isAtWarWith(t.getClanId()) || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())))) || PRESS.containsKey(key(t.getName())) || AiCraftLab.isLab(t.getName()) || AiCompanion.serving(t.getName()))
+			if ((t.getClanId() == clan.getId()) || t.isClanLeader() || (t.getLevel() > (avg + 3)) || (t.getLevel() < (avg - 10)) || ((t.getClanId() > 0) && (clan.isAtWarWith(t.getClanId()) || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())))) || PRESS.containsKey(key(t.getName())) || AiCraftLab.isLab(t.getName()) || AiCompanion.serving(t.getName()) || AiClanCore.isAcademy(t))
 			{
-				continue; // Companion (09.12, owner quiz): on service she is not pressed into a clan.
+				continue; // Companion (09.12, owner quiz): on service she is not pressed into a clan. ADR-0058 (owner quiz 13.12): nor a pupil of an academy.
 			}
 			boolean kin = false;
 			for (AiBot b : mine)
@@ -811,12 +870,14 @@ final class AiClanRecruit
 		{
 			return;
 		}
+		// ADR-0058 (owner quiz 13.12): a death with an academy pupil on either side is no war death - the core does not count it.
+		final boolean war = clan.isAtWarWith(killer.getClanId()) && !AiClanCore.isAcademy(vp) && !AiClanCore.isAcademy(killer);
 		if (killer.getClanId() > 0)
 		{
 			// Core 30.11 (user quiz 30.11): a death in a fight over a hunting place weighs half - three of them are not a war yet.
-			AiClanWar.grievance(s, killer.getClanId(), clan.isAtWarWith(killer.getClanId()) ? 0 : AiRival.enemies(vp, killer) ? 3 : 6, killer.getName() + " убил " + victim.getName());
+			AiClanWar.grievance(s, killer.getClanId(), war ? 0 : AiRival.enemies(vp, killer) ? 3 : 6, killer.getName() + " убил " + victim.getName());
 		}
-		if (clan.isAtWarWith(killer.getClanId()) || AiSiege.busy(victim))
+		if (war || AiSiege.busy(victim))
 		{
 			return; // A war death - the war's own count; a siege - the siege.
 		}
@@ -912,8 +973,9 @@ final class AiClanRecruit
 		{
 			bonus += 0.12;
 		}
-		if ((me.getClanId() > 0) && (enemy.getClanId() > 0) && (me.getClan() != null) && me.getClan().isAtWarWith(enemy.getClanId()))
+		if ((me.getClanId() > 0) && (enemy.getClanId() > 0) && (me.getClan() != null) && me.getClan().isAtWarWith(enemy.getClanId()) && !AiClanCore.isAcademy(me) && !AiClanCore.isAcademy(enemy))
 		{
+			// ADR-0058 (owner quiz 13.12): an academy pupil on either side is out of the war (Player#onKillUpdatePvPKarma).
 			bonus += 0.15;
 		}
 		if (me.getClan() != null)

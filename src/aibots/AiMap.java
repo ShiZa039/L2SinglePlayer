@@ -245,7 +245,11 @@ final class AiMap
 				case "/api/traps/delete" -> AiDisputed.deleteTraps(body); // Core 07.12: a real trap deleted (the road graph is built again).
 				case "/api/gm/teleport" -> teleportGm(body);
 				case "/api/keepitems" -> post ? AiBag.saveKeep(body) : AiBag.keepJson(); // Core 03.12: the dear items (never to a merchant).
-				default -> path.startsWith(AiConsole.PREFIX) ? AiConsole.handle(path, post, q, body) : null; // ADR-0037: the "AI and companions" page.
+				default ->
+				{
+					final String api = AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.
+					yield api != null ? api : path.startsWith(AiConsole.PREFIX) ? AiConsole.handle(path, post, q, body) : null; // ADR-0037: the "AI and companions" page.
+				}
 			};
 			if (json == null)
 			{
@@ -604,7 +608,8 @@ final class AiMap
 		for (int i = 0; i < routes.size(); i++)
 		{
 			final AiLearned.Route r = routes.get(i);
-			sb.append(i > 0 ? "," : "").append("{\"i\":").append(i).append(",\"to\":").append(AiLlm.jsonString(r.to())).append(",\"npc\":").append(r.npcId()).append(",\"by\":").append(AiLlm.jsonString(r.by())).append(",\"how\":").append(AiLlm.jsonString(r.how())).append(",\"time\":").append(r.time()).append(",\"end\":[").append(r.x()).append(',').append(r.y()).append(',').append(r.z()).append("],\"pts\":[");
+			final String why = AiLearned.junkWhy(r); // ADR-0059: the editor's junk filter ("junk" = a reason is there, as AiLearned.junk).
+			sb.append(i > 0 ? "," : "").append("{\"i\":").append(i).append(",\"key\":").append(AiLlm.jsonString(AiLearned.key(r))).append(",\"junk\":").append(!why.isEmpty()).append(",\"why\":").append(AiLlm.jsonString(why)).append(",\"to\":").append(AiLlm.jsonString(r.to())).append(",\"npc\":").append(r.npcId()).append(",\"by\":").append(AiLlm.jsonString(r.by())).append(",\"how\":").append(AiLlm.jsonString(r.how())).append(",\"time\":").append(r.time()).append(",\"end\":[").append(r.x()).append(',').append(r.y()).append(',').append(r.z()).append("],\"pts\":[");
 			for (int k = 0; k < r.pts().size(); k++)
 			{
 				sb.append(k > 0 ? "," : "").append(r.pts().get(k)[0]).append(',').append(r.pts().get(k)[1]);
@@ -953,20 +958,28 @@ final class AiMap
 		return sb.append(',').append(to[0]).append(',').append(to[1]).append("]}").toString();
 	}
 
-	/** Saves a road edit (road / block / reshape) and applies it to the graph at once. */
+	/**
+	 * Saves a road edit and applies it to the graph at once: road / block (oneway - only pts[0] -> pts[last] closed) / reshape; ADR-0059 -
+	 * wall (a line of 2+ points) and move (exactly 2 points: the old place of a node and the new one).
+	 */
 	private static String addEdit(Object body) throws IOException
 	{
 		final String type = AiData.getString(body, "type", "");
-		if (!type.equals("road") && !type.equals("block") && !type.equals("reshape"))
+		if (!Set.of("road", "block", "reshape", "wall", "move").contains(type))
 		{
-			return "{\"ok\":false,\"why\":\"type must be road, block or reshape\"}";
+			return "{\"ok\":false,\"why\":\"type must be road, block, reshape, wall or move\"}";
 		}
 		final List<int[]> pts = points(body, "pts", AiData.getInt(body, "z") != 0 ? AiData.getInt(body, "z") : Short.MAX_VALUE);
 		if (pts.size() < 2)
 		{
 			return "{\"ok\":false,\"why\":\"at least 2 points\"}";
 		}
-		final AiRoutes.RouteEdit edit = new AiRoutes.RouteEdit("e" + Long.toString(System.currentTimeMillis(), 36), type, pts.toArray(new int[0][]), AiData.getBoolean(body, "oneway", false), AiData.getString(body, "note", ""), java.time.LocalDateTime.now().withNano(0).toString());
+		if (type.equals("move") && ((pts.size() != 2) || ((pts.get(0)[0] == pts.get(1)[0]) && (pts.get(0)[1] == pts.get(1)[1]))))
+		{
+			return "{\"ok\":false,\"why\":\"move needs exactly 2 different points: the old place of the node and the new one\"}";
+		}
+		final boolean oneway = !type.equals("wall") && !type.equals("move") && AiData.getBoolean(body, "oneway", false);
+		final AiRoutes.RouteEdit edit = new AiRoutes.RouteEdit("e" + Long.toString(System.currentTimeMillis(), 36), type, pts.toArray(new int[0][]), oneway, AiData.getString(body, "note", ""), java.time.LocalDateTime.now().withNano(0).toString());
 		final List<AiRoutes.RouteEdit> list = new ArrayList<>(AiRoutes.readEdits());
 		list.add(edit);
 		AiRoutes.writeEdits(list);

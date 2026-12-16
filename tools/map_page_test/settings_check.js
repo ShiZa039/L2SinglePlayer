@@ -1,0 +1,149 @@
+'use strict';
+/*
+ * 14.12 (owner): self-check of the page "server settings" (src\aibots\web\settings.js) under Node - the syntax of settings.js and ai.js
+ * (node --check), then the pure part of settings.js on made-up rows of /api/ai/state: the keys of a tab, the switch value of life.ini,
+ * the Russian words of GmShop, the tab of an address hash, the body of the save POST. No browser, no server.
+ * Run from the project root: node tools\map_page_test\settings_check.js (tools\console_test\run.ps1 runs it too).
+ * The last line is "SETTINGS CHECK ALL OK (N)" or "SETTINGS CHECK FAILED (k of N)"; the exit code 0 / 1.
+ */
+const path = require('path');
+const childProcess = require('child_process');
+
+let total = 0;
+let failed = 0;
+function check(ok, what) {
+	total++;
+	if (!ok) {
+		failed++;
+		console.log('FAIL: ' + what);
+	}
+}
+function eq(got, want, what) {
+	const a = JSON.stringify(got);
+	const b = JSON.stringify(want);
+	check(a === b, what + ' - got ' + a + ', want ' + b);
+}
+
+const web = path.join(__dirname, '..', '..', 'src', 'aibots', 'web');
+
+// ---------------------------------------------------------------- syntax (node --check)
+for (const name of ['settings.js', 'ai.js']) {
+	const r = childProcess.spawnSync(process.execPath, ['--check', path.join(web, name)], { encoding: 'utf8' });
+	check(r.status === 0, 'node --check ' + name + (r.status === 0 ? '' : ': ' + String(r.stderr || r.error).trim()));
+}
+
+let S;
+try {
+	S = require(path.join(web, 'settings.js'));
+} catch (e) {
+	console.log('FAIL: settings.js does not load under Node: ' + e.message);
+	console.log('SETTINGS CHECK FAILED (load)');
+	process.exit(1);
+}
+
+// ---------------------------------------------------------------- exports
+for (const name of ['forTab', 'boolOf', 'labelOf', 'paneOf', 'shapeOf', 'bodyOf', 'money', 'headOf', 'rateOf', 'goodCells', 'priceHint', 'traderBody', 'tradersShape']) {
+	check(typeof S[name] === 'function', 'exported function ' + name);
+}
+eq(S.PANES, ['server', 'traders', 'bots', 'phantoms'], 'the panes of settings.html in the order of the tab strip (Traders second)');
+eq(S.SETTINGS_PATH, '/api/ai/settings', 'the save path is the one of ai.js');
+eq(S.STATE_PATH, '/api/ai/state', 'the state path is the one of ai.js');
+eq(S.TRADERS_PATH, '/api/ai/traders', 'the path of the goods (T2)');
+
+// ---------------------------------------------------------------- the keys of a tab
+const rows = [
+	{ key: 'GmShop', value: 'true', note: '', group: 'Общие', tab: 'server', kind: 'bool', choices: null },
+	{ key: 'ProfessionFee1', value: '50000', note: 'Class Manager fees', group: 'Общие', tab: 'server', kind: 'number', choices: null },
+	{ key: 'PkPlayers', value: 'any', note: 'never | grudge | any', group: 'Общие', tab: 'bots', kind: 'choice', choices: ['never', 'grudge', 'any'] },
+	{ key: 'GoalRoads', value: 'True', note: 'goal roads', group: 'Общие', tab: 'bots', kind: 'bool', choices: null },
+	{ key: 'BanterMinMinutes', value: '3', note: 'minutes', group: 'Общие', tab: 'ai', kind: 'number', choices: null },
+	{ value: '1', tab: 'server', kind: 'number' }, // no key: skipped
+	null,
+];
+eq(S.forTab(rows, 'server').map((s) => s.key), ['GmShop', 'ProfessionFee1'], 'tab server: its keys in the order of the answer');
+eq(S.forTab(rows, 'bots').map((s) => s.key), ['PkPlayers', 'GoalRoads'], 'tab bots: its keys');
+eq(S.forTab(rows, 'phantoms'), [], 'tab phantoms: no keys');
+eq(S.forTab(rows, 'ai').map((s) => s.key), ['BanterMinMinutes'], 'tab ai keys are not on settings.html tabs (only ai)');
+eq(S.forTab(null, 'server'), [], 'no settings - nothing');
+eq(S.forTab([{ key: 'X', value: '1', kind: 'number' }], 'server'), [], 'a row without a tab is on no tab of settings.html');
+
+// ---------------------------------------------------------------- the switch value
+eq(['true', 'True', 'TRUE', ' true ', 'false', 'False', '', null, undefined, '1', 'yes'].map(S.boolOf), [true, true, true, true, false, false, false, false, false, false, false], 'only the word true (any case) is on');
+
+// ---------------------------------------------------------------- words
+eq(S.labelOf(rows[0]), { title: 'ГМ-шоп включён', hint: 'Выключено: торговец ГМ-шопа убран из мира для всех — ботов и игроков; боты добывают и крафтят вещи сами.' }, 'GmShop: the Russian title and explanation');
+eq(S.labelOf(rows[1]), { title: 'ProfessionFee1', hint: 'Class Manager fees' }, 'another key: the key and the comment of life.ini');
+eq(S.labelOf({ key: 'X' }), { title: 'X', hint: '' }, 'no comment - empty explanation');
+
+// ---------------------------------------------------------------- the tab of the address
+eq(['', '#server', '#traders', '#bots', '#phantoms', '#BOTS', '#Traders', '#ai', '#nope', null].map(S.paneOf), ['server', 'server', 'traders', 'bots', 'phantoms', 'bots', 'traders', 'server', 'server', 'server'], 'hash -> pane (ai is another file, anything else - the first tab)');
+
+// ---------------------------------------------------------------- rebuild or update
+check(S.shapeOf(rows) === S.shapeOf(rows.map((s) => (s && s.key === 'ProfessionFee1' ? Object.assign({}, s, { value: '1' }) : s))), 'a new value does not rebuild the rows');
+check(S.shapeOf(rows) !== S.shapeOf(rows.map((s) => (s && s.key === 'GmShop' ? Object.assign({}, s, { value: '' }) : s))), 'a value gone from life.ini rebuilds (the "no value" line)');
+check(S.shapeOf(rows) !== S.shapeOf(rows.map((s) => (s && s.key === 'GmShop' ? Object.assign({}, s, { tab: 'bots' }) : s))), 'a new tab rebuilds');
+
+// ---------------------------------------------------------------- the save body
+eq(S.bodyOf('GmShop', 'bool', false), { key: 'GmShop', value: 'false' }, 'switch off -> "false"');
+eq(S.bodyOf('GmShop', 'bool', true), { key: 'GmShop', value: 'true' }, 'switch on -> "true"');
+eq(S.bodyOf('ProfessionFee1', 'number', ' 0 '), { key: 'ProfessionFee1', value: '0' }, 'a number is trimmed; 0 is a value');
+eq(S.bodyOf('ChatLaneJobs', 'text', ''), { key: 'ChatLaneJobs', value: '' }, 'an empty text is a value');
+
+// ---------------------------------------------------------------- the tab "Traders" (T2): made-up blocks "traders" of /api/ai/state
+const goodAuto = { id: 728, name: 'Mana Potion', on: true, price: null, auto: 22500, ref: 3000, live: 22500 };
+const goodOwn = { id: 1459, name: 'Crystal: C-Grade', on: true, price: 30000, auto: 22500, ref: 3000, live: 30000 };
+const goodOff = { id: 1458, name: 'Crystal: D-Grade', on: false, price: null, auto: 4880, ref: 650, live: -1 };
+const goodNoRef = { id: 9999, name: 'Odd Thing', on: true, price: 500, auto: -1, ref: -1, live: 500 };
+
+// money: groups of three, a dash for "not sold" / no reference price
+eq([22500, 999, 1000, 1234567, 1, -1, 0, null, undefined, NaN, '500'].map(S.money), ['22 500', '999', '1 000', '1 234 567', '1', '—', '—', '—', '—', '—', '—'], 'money: groups of three; -1 / 0 / none / not a number - a dash');
+
+// the row of a good
+eq(S.goodCells(goodAuto), { id: 728, title: 'Mana Potion', idLine: 'id 728', on: true, live: '22 500', auto: '22 500', ref: '3 000', own: '', kind: 'авто' }, 'row: auto price - the own field empty, kind "авто"');
+eq(S.goodCells(goodOwn), { id: 1459, title: 'Crystal: C-Grade', idLine: 'id 1459', on: true, live: '30 000', auto: '22 500', ref: '3 000', own: '30000', kind: 'своя' }, 'row: own price - in the field as typed, kind "своя"');
+eq(S.goodCells(goodOff).live, '—', 'row: a good switched off - the price now is a dash');
+eq(S.goodCells(goodOff).on, false, 'row: a good switched off - the switch is off');
+eq([S.goodCells(goodNoRef).auto, S.goodCells(goodNoRef).ref, S.goodCells(goodNoRef).live], ['—', '—', '500'], 'row: no reference price - auto and reference are dashes');
+eq(S.goodCells({ id: 5, name: '', on: 'true' }).title, 'предмет', 'row: no name - a plain word, "true" as a string is not on');
+eq(S.goodCells({ id: 5, name: '', on: 'true' }).on, false, 'row: the switch is on only for true');
+eq(S.goodCells({ id: 5, name: 'X', price: 0 }).own, '0', 'row: a price 0 of the file is shown as 0 (not taken for auto)');
+
+// the status line: the GM shop on / off, no block
+eq(S.headOf({ open: false, goods: [] }), { text: 'ГМ-шоп включён — эти товары сейчас НЕ продаются, их продаёт ГМ-шоп', cls: 'warnline' }, 'head: the GM shop on - not sold now');
+eq(S.headOf({ open: true, goods: [] }), { text: 'ГМ-шоп выключен — товары продаются в Luxury Shop (Гиран, Alexandria)', cls: 'okline' }, 'head: the GM shop off - sold in the Luxury Shop');
+eq(S.headOf(null).cls, 'err', 'head: no block - an error line');
+eq(S.headOf({ open: 'true' }).cls, 'warnline', 'head: open only for true');
+eq(S.rateOf({ adenaRate: 25 }), 'Рейт адены: x25 — от него считаются авто-цены', 'rate: x25');
+eq(S.rateOf({ adenaRate: 0.5 }), 'Рейт адены: x0,5 — от него считаются авто-цены', 'rate: x0,5 with a comma');
+eq(S.rateOf({}), 'Рейт адены: неизвестен', 'rate: none');
+
+// the hint "below the reference price" (the server checks again)
+eq(S.priceHint('2999', 3000), 'ниже справочной (3 000) — сервер откажет', 'hint: below the reference price');
+eq(S.priceHint('3000', 3000), '', 'hint: equal to the reference price - fine');
+eq(S.priceHint(' 45000 ', 3000), '', 'hint: above, with spaces - fine');
+eq(S.priceHint('0', 3000), 'цена — от 1 адены', 'hint: 0 - from 1 adena');
+eq(S.priceHint('-5', 3000), 'цена — от 1 адены', 'hint: negative - from 1 adena');
+eq(S.priceHint('12.5', 3000), 'нужно целое число адены', 'hint: not whole');
+eq(S.priceHint('abc', 3000), 'нужно целое число адены', 'hint: garbage');
+eq(S.priceHint('', 3000), 'введите цену', 'hint: empty');
+eq(S.priceHint('100', -1), '', 'hint: no reference price - only from 1');
+
+// the bodies of POST /api/ai/traders
+eq(S.traderBody('on', 728), { op: 'on', id: 728 }, 'body: on - no price');
+eq(S.traderBody('off', 728), { op: 'off', id: 728 }, 'body: off');
+eq(S.traderBody('auto', 728, '5'), { op: 'auto', id: 728 }, 'body: auto - no price');
+eq(S.traderBody('remove', 728), { op: 'remove', id: 728 }, 'body: remove');
+eq(S.traderBody('price', 728, ' 30000 '), { op: 'price', id: 728, price: '30000' }, 'body: price - as typed, trimmed');
+eq(S.traderBody('price', 728, ''), { op: 'price', id: 728, price: '' }, 'body: price empty - sent, the server refuses');
+eq(S.traderBody('add', ' 4242 ', ''), { op: 'add', id: '4242' }, 'body: add without a price - auto (no price key)');
+eq(S.traderBody('add', '4242', '700'), { op: 'add', id: '4242', price: '700' }, 'body: add with a price');
+
+// rebuild or update the rows
+const block = { open: true, goods: [goodAuto, goodOwn] };
+check(S.tradersShape(block) === S.tradersShape({ open: false, goods: [Object.assign({}, goodAuto, { live: -1, on: false }), Object.assign({}, goodOwn, { price: 45000 })] }), 'traders: new prices / switches do not rebuild the rows');
+check(S.tradersShape(block) !== S.tradersShape({ goods: [goodAuto] }), 'traders: a good removed rebuilds');
+check(S.tradersShape(block) !== S.tradersShape({ goods: [goodOwn, goodAuto] }), 'traders: a new order rebuilds');
+eq(S.tradersShape(null), '[]', 'traders: no block - no rows');
+
+console.log(failed ? 'SETTINGS CHECK FAILED (' + failed + ' of ' + total + ')' : 'SETTINGS CHECK ALL OK (' + total + ')');
+process.exit(failed ? 1 : 0);
