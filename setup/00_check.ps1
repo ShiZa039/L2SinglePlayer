@@ -7,6 +7,16 @@ Section "OS / disk"
 Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}} | Format-Table -AutoSize | Out-String
 
 Section "git"
+# 14.12 (owner's quiz): the Git the setup steps use - setup\28_git_find.ps1 (PATH, the MinGit of the project tools\git, PATH of the
+# machine and of the user, the registry, the known folders); a Git found outside PATH goes in front of PATH of this check only.
+$gitFindFile = Join-Path $PSScriptRoot '28_git_find.ps1'
+if (Test-Path -LiteralPath $gitFindFile -PathType Leaf) {
+  try {
+    . $gitFindFile
+    $gitSeen = Use-L2GitInPath
+    if ($gitSeen) { "git found ($($gitSeen.Source)): $($gitSeen.Exe)" } else { "git not found (step 28 downloads MinGit into tools\git of the project)" }
+  } catch { "ERROR: $($_.Exception.Message)" }
+}
 Try-Run "git --version"
 "global user.name : " + (Try-Run "git config --global user.name").Trim()
 "global user.email: " + (Try-Run "git config --global user.email").Trim()

@@ -23,6 +23,8 @@ external/
 # ===== Инструменты и модели (скачиваются скриптами) =====
 tools/jdk-*/
 tools/apache-ant-*/
+# Переносной Git (MinGit) проекта: ставит setup\28_git
+tools/git/
 llm/bin/
 llm/models/
 llm/ngl_*.txt
@@ -65,6 +67,7 @@ kb/source/
 # Логи, присланные с другого ПК для разбора (01.12: обновление на втором ПК)
 logs_/
 /backup/
+setup/tmp/
 
 # ===== Бинарники, архивы, мусор =====
 *.exe
