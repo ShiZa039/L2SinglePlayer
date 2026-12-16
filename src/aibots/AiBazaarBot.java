@@ -297,6 +297,7 @@ final class AiBazaarBot
 			fill(p, wish);
 			list(p, wish);
 			order(p, wish);
+			AiFarmAsk.marketTick(_bot, p, wish, budget(p), this::orderUnit); // F2 (owner quiz 14.12): an outgrown item - a paid request to a bot of a fitting level.
 			propose(p, wish); // Core 16.11d
 		}
 		catch (Exception e)
@@ -475,6 +476,9 @@ final class AiBazaarBot
 		final int grade = AiBrain.gradeForLevel(p.getLevel());
 		final boolean nearNext = AiBrain.gradeForLevel(p.getLevel() + 3) > grade;
 		final long budget = budget(p);
+		final List<Integer> spares = AiEnchantSpare.sparesToGet(p); // A3 (owner quiz 14.12 evening): the enchant spare - after every upgrade (gain 1).
+		// A3 (review 14.12): the spare is bought only on the money left after the saving for the profession - as the trip plan (gearFund).
+		final long spareBudget = Math.max(0, budget - (p.isSubClassActive() ? 0 : AiBrain.professionFund(p.getPlayerClass().level(), p.getLevel())));
 		AiBazaar.Lot best = null;
 		int bestLine = -1;
 		long bestGain = 0;
@@ -500,7 +504,13 @@ final class AiBazaarBot
 				{
 					continue;
 				}
-				final long gain = gearGain(p, prof, worn, grade, nearNext, g);
+				final long upgrade = gearGain(p, prof, worn, grade, nearNext, g);
+				final boolean spare = (upgrade <= 0) && spares.contains(l.itemId);
+				if (spare && (price > spareBudget))
+				{
+					continue;
+				}
+				final long gain = spare ? 1 : upgrade;
 				if ((gain > bestGain) && (AiBazaar.available(lot)[i] > 0))
 				{
 					best = lot;
@@ -564,7 +574,7 @@ final class AiBazaarBot
 		final Set<Integer> petKeep = AiPet.stock(p).keySet();
 		for (AiBazaar.Lot lot : new ArrayList<>(AiBazaar.lotsFor(_bot.getName())))
 		{
-			if ((lot.kind != AiBazaar.Kind.BUY) || (lot.ownerId == p.getObjectId()) || !lot.visibleTo(p.getName()))
+			if ((lot.kind != AiBazaar.Kind.BUY) || (lot.ownerId == p.getObjectId()) || !lot.visibleTo(p.getName()) || AiFarmAsk.pinnedAway(lot.id, p.getName())) // F2: a request lot pinned to its executor.
 			{
 				continue;
 			}
@@ -600,19 +610,30 @@ final class AiBazaarBot
 			if (r.ok())
 			{
 				_sold++;
+				AiFarmAsk.onFilled(lot.id, p.getName(), q); // F2: a delivery to a request lot.
 				_bot.event("market", "продал" + _bot.getPersona().g("", "а") + " по заявке " + lot.owner + ": " + r.text().replace("Done: ", ""));
 				return;
 			}
 		}
 	}
 
-	/** Lists the surplus: stacks per unit (one lot, up to 8 lines), gear one lot each. Core 16.11b: no limit of lots (user). */
+	/**
+	 * Lists the surplus: stacks per unit, gear one lot each. Core 16.11b: no limit of lots (user) - still none. ADR-0058 (owner quiz 13.12):
+	 * one lot an item - the old duplicate lots are merged first ({@link AiBazaar#mergeStacks}); an item already in a lot of the bot gets its
+	 * new pieces in that lot ({@link AiBazaar#topUp}, the lot keeps its price); only the items in no lot go into one new lot (up to 8 lines).
+	 */
 	private void list(Player p, AiBrain.Wish wish)
 	{
+		final int merged = AiBazaar.mergeStacks(p); // ADR-0058 (owner quiz 13.12)
+		if ((merged > 0) && dbg())
+		{
+			dbg("LIST merged " + merged + " lots");
+		}
 		final List<AiBazaar.Lot> mine = AiBazaar.lotsOf(p.getObjectId());
 		int room = Integer.MAX_VALUE;
 		final Map<Integer, Long> listed = new HashMap<>();
 		final Set<Integer> listedObjects = new java.util.HashSet<>();
+		final Map<Integer, AiBazaar.Lot> home = homeLots(mine); // ADR-0058: item id -> its lot of the bot.
 		for (AiBazaar.Lot l : mine)
 		{
 			for (AiBazaar.Line x : l.lines)
@@ -632,6 +653,7 @@ final class AiBazaarBot
 		// Stacks.
 		final List<AiBazaar.Line> stacks = new ArrayList<>();
 		final Map<AiBazaar.Line, Long> uncapped = new java.util.IdentityHashMap<>(); // Owner report 11.12: the prices before the GM shop cap (debug).
+		final Set<Integer> placed = new HashSet<>(); // ADR-0058: one item once a tick - never two lines of it.
 		for (Map.Entry<Integer, Integer> e : AiMarket.surplusOf(_bot).entrySet())
 		{
 			final int id = e.getKey();
@@ -645,30 +667,19 @@ final class AiBazaarBot
 			{
 				continue;
 			}
-			final AiBazaar.Line l = new AiBazaar.Line(id, (int) Math.min(Integer.MAX_VALUE, free), 0, 0, 0);
 			final long raw = AiBazaar.marketRange(id) != null ? premium(id, 0, greed()) : Math.max(1, Math.round(value(id) * mult)); // Core 16.11c
-			l.unitAdena = ask(id, 0, raw);
-			uncapped.put(l, raw);
-			stacks.add(l);
-			if (stacks.size() >= AiBazaar.MAX_LINES)
-			{
-				break;
-			}
+			placeStack(p, id, free, raw, home, placed, stacks, uncapped);
 		}
 		// Core 16.11d: enchant scrolls - the bots never read them (user: "sell what they do not need"); one at a time, not stackable.
 		for (Map.Entry<Integer, Integer> e : scrolls(p).entrySet())
 		{
 			final int id = e.getKey();
 			final long free = Math.min(e.getValue(), AiBazaar.countFree(p, id)) - listed.getOrDefault(id, 0L);
-			if ((stacks.size() >= AiBazaar.MAX_LINES) || (free <= 0) || (value(id) <= 0))
+			if ((free <= 0) || (value(id) <= 0))
 			{
 				continue;
 			}
-			final AiBazaar.Line l = new AiBazaar.Line(id, (int) Math.min(Integer.MAX_VALUE, free), 0, 0, 0);
-			final long raw = premium(id, 0, greed());
-			l.unitAdena = ask(id, 0, raw);
-			uncapped.put(l, raw);
-			stacks.add(l);
+			placeStack(p, id, free, premium(id, 0, greed()), home, placed, stacks, uncapped);
 		}
 		// Core 28.11b (user quiz 28.11: "the extra life stones - to the Market; clan eggs, Lunargent, Moonstone Shards when not needed - to
 		// the Market"): the goods the KB does not price, at the item's reference price x (1.1 + 0.3 x greed).
@@ -676,15 +687,23 @@ final class AiBazaarBot
 		{
 			final int id = e.getKey();
 			final long free = Math.min(e.getValue(), AiBazaar.countFree(p, id)) - listed.getOrDefault(id, 0L);
-			if ((stacks.size() >= AiBazaar.MAX_LINES) || (free <= 0) || (value(id) <= 0))
+			if ((free <= 0) || (value(id) <= 0))
 			{
 				continue;
 			}
-			final AiBazaar.Line l = new AiBazaar.Line(id, (int) Math.min(Integer.MAX_VALUE, free), 0, 0, 0);
-			final long raw = premium(id, 0, greed());
-			l.unitAdena = ask(id, 0, raw);
-			uncapped.put(l, raw);
-			stacks.add(l);
+			placeStack(p, id, free, premium(id, 0, greed()), home, placed, stacks, uncapped);
+		}
+		// ADR-0058 (owner quiz 13.12): the spare manor seeds - not in the KB (value() is 0), the price is AiManor's; the same one-lot rule.
+		for (Map.Entry<Integer, Integer> e : AiManor.marketSeeds(p).entrySet())
+		{
+			final int id = e.getKey();
+			final long free = Math.min(e.getValue(), AiBazaar.countFree(p, id)) - listed.getOrDefault(id, 0L);
+			final long seedPrice = AiManor.seedAsk(id);
+			if ((free <= 0) || (seedPrice <= 0))
+			{
+				continue;
+			}
+			placeStack(p, id, free, seedPrice, home, placed, stacks, uncapped);
 		}
 		if (!stacks.isEmpty() && (room > 0))
 		{
@@ -711,9 +730,10 @@ final class AiBazaarBot
 				gear.add(it);
 			}
 		}
+		final Set<Integer> spares = AiEnchantSpare.spareObjects(p); // A3 (owner quiz 14.12 evening): the enchant spare of a worn piece is not listed.
 		for (Item it : p.getWarehouse().getItems())
 		{
-			if (it.isStackable() || !it.isTradeable() || it.isQuestItem())
+			if (it.isStackable() || !it.isTradeable() || it.isQuestItem() || spares.contains(it.getObjectId()))
 			{
 				continue;
 			}
@@ -783,6 +803,82 @@ final class AiBazaarBot
 		}
 	}
 
+	/**
+	 * ADR-0058 (owner quiz 13.12): the lot of the bot that holds each stack item - a per-unit public lot first, then the earliest (created,
+	 * then id). An item only in a private or bundle lot maps to it too: it is listed already, no second lot.
+	 */
+	private static Map<Integer, AiBazaar.Lot> homeLots(List<AiBazaar.Lot> mine)
+	{
+		final Map<Integer, AiBazaar.Lot> out = new HashMap<>();
+		for (AiBazaar.Lot l : mine)
+		{
+			if (l.kind != AiBazaar.Kind.SELL)
+			{
+				continue;
+			}
+			for (AiBazaar.Line x : l.lines)
+			{
+				if (x.objectId == 0)
+				{
+					out.merge(x.itemId, l, AiBazaarBot::betterHome);
+				}
+			}
+		}
+		return out;
+	}
+
+	/** ADR-0058: a lot that takes more pieces (per unit, public) wins; then the earlier one. */
+	private static AiBazaar.Lot betterHome(AiBazaar.Lot a, AiBazaar.Lot b)
+	{
+		final boolean openA = a.perUnit && (a.reservedFor == null);
+		final boolean openB = b.perUnit && (b.reservedFor == null);
+		if (openA != openB)
+		{
+			return openA ? a : b;
+		}
+		return (a.created < b.created) || ((a.created == b.created) && (a.id < b.id)) ? a : b;
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): one stack item of the surplus - in a lot of the bot already: its {@code free} pieces go into that lot
+	 * ({@link AiBazaar#topUp}, the lot's price stays); in no lot: a line of the new lot at {@code ask(raw)} while it has room (the rest - the
+	 * next market tick). An item is placed once a tick.
+	 */
+	private void placeStack(Player p, int id, long free, long raw, Map<Integer, AiBazaar.Lot> home, Set<Integer> placed, List<AiBazaar.Line> stacks, Map<AiBazaar.Line, Long> uncapped)
+	{
+		if (!placed.add(id))
+		{
+			return;
+		}
+		final AiBazaar.Lot lot = home.get(id);
+		if (lot != null)
+		{
+			if (!lot.perUnit || (lot.reservedFor != null))
+			{
+				if (dbg())
+				{
+					dbg("LIST keep " + AiBazaar.name(id) + ": in private / bundle lot #" + lot.id + " - no second lot");
+				}
+				return;
+			}
+			final int add = (int) Math.min(Integer.MAX_VALUE, free);
+			final AiBazaar.Result r = AiBazaar.topUp(p, lot.id, id, add);
+			if (dbg())
+			{
+				dbg("LIST top-up #" + lot.id + " " + AiBazaar.name(id) + " +" + add + ": " + r.text());
+			}
+			return;
+		}
+		if (stacks.size() >= AiBazaar.MAX_LINES)
+		{
+			return;
+		}
+		final AiBazaar.Line l = new AiBazaar.Line(id, (int) Math.min(Integer.MAX_VALUE, free), 0, 0, 0);
+		l.unitAdena = ask(id, 0, raw);
+		uncapped.put(l, raw);
+		stacks.add(l);
+	}
+
 	/** Core 26.11b: gear asked in the clan (item object id -> time); one piece is offered to the clan once in {@value #CLAN_ASK_HOURS} h. */
 	private static final Map<Integer, Long> CLAN_ASKED = new ConcurrentHashMap<>();
 	private static final int CLAN_ASK_HOURS = 6;
@@ -801,7 +897,7 @@ final class AiBazaarBot
 	private boolean clanFirst(Player p, Item it, long price)
 	{
 		final AiData.Gear g = AiData.getGear(it.getId());
-		if ((g == null) || (g.grade() < AiCraft.MIN_GRADE) || g.sealed() || (g.temp() > 0) || (p.getClan() == null) || it.isEquipped())
+		if ((g == null) || (g.grade() < AiCraft.GRADE_B) || g.sealed() || (g.temp() > 0) || (p.getClan() == null) || it.isEquipped())
 		{
 			return false;
 		}
@@ -877,6 +973,16 @@ final class AiBazaarBot
 		return true;
 	}
 
+	/**
+	 * The unit price of this bot's WTB order line: value x (1.2 - 0.3 greed). Owner report 11.12 (quiz 11.12): a buyer bot offers under the GM
+	 * shop's price (the cap at greed 1). F2: the same rule prices a request lot (AiFarmAsk).
+	 */
+	private long orderUnit(int itemId)
+	{
+		final long raw = Math.max(1, Math.round(value(itemId) * (1.2 - (0.3 * greed()))));
+		return AiBazaar.gmCapped(itemId, 0, raw, 1.0);
+	}
+
 	/** WTB orders for missing items no merchant sells (at most {@value #MAX_ORDERS}). */
 	private void order(Player p, AiBrain.Wish wish)
 	{
@@ -902,9 +1008,8 @@ final class AiBazaarBot
 				continue;
 			}
 			final AiBazaar.Line l = new AiBazaar.Line(e.getKey(), e.getValue(), 0, 0, 0);
-			// Owner report 11.12 (quiz 11.12): a buyer bot offers under the GM shop's price (the cap at greed 1).
 			final long raw = Math.max(1, Math.round(value(e.getKey()) * mult));
-			l.unitAdena = AiBazaar.gmCapped(e.getKey(), 0, raw, 1.0);
+			l.unitAdena = orderUnit(e.getKey());
 			uncapped.put(l, raw);
 			if ((l.unitAdena * l.count) > budget)
 			{
@@ -1102,8 +1207,9 @@ final class AiBazaarBot
 		final Talk open = _talks.get(key);
 		if ((open != null) && open.asked && (open.agreed > 0))
 		{
-			final boolean lot = low.matches("^(1|лот|lot|личный лот|lichnyi lot|rynok|рынок)\\b.*");
-			final boolean trade = low.matches("^(2|трейд|treyd|trade|trejd|встреча|vstrecha)\\b.*");
+			// Flag U: without it "\b" after a Russian word is never found (JDK 19+) - "лот" and "трейд" in Cyrillic went unheard (ADR-0058).
+			final boolean lot = low.matches("(?U)^(1|лот|lot|личный лот|lichnyi lot|rynok|рынок)\\b.*");
+			final boolean trade = low.matches("(?U)^(2|трейд|treyd|trade|trejd|встреча|vstrecha)\\b.*");
 			if (lot || trade)
 			{
 				_talks.remove(key);

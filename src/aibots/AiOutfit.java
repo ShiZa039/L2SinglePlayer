@@ -348,7 +348,7 @@ public final class AiOutfit
 			return false;
 		}
 		// An NPC merchant counts too: Gloves of Knowledge / Reinforced Leather Boots are not in the GM shop, town armorers sell them.
-		if (g.gmShop() || !g.recipes().isEmpty() || (g.coupon() > 0) || !AiKb.sellersOf(itemId).isEmpty())
+		if (AiGmShop.sellsGear(g) || !g.recipes().isEmpty() || (g.coupon() > 0) || !AiKb.sellersOf(itemId).isEmpty())
 		{
 			return true;
 		}

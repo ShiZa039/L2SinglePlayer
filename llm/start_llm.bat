@@ -9,6 +9,7 @@ rem     a quarter of the whole CPU and wrote 21 stories an hour; the 4B writes o
 rem     llm\use_8b.txt (any content) next to this script; the model file comes from setup\11_llm_8b.bat.
 rem A model that already runs (its port is busy) is not started twice. Logs: llm\logs\llm_4b.log, llm\logs\llm_8b.log.
 rem GPU layers of the 4B: llm\ngl_4b.txt (default 99); CPU threads: llm\threads_4b.txt (default 2), llm\threads_8b.txt (default 3).
+rem Slots of the 4B: llm\slots_4b.txt (default 2 - death analyses and memories run beside the chat, life.ini ParallelJobs; 1 - one slot as before).
 cd /d "%~dp0"
 if not exist "%~dp0logs" mkdir "%~dp0logs"
 

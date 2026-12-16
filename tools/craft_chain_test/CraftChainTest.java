@@ -346,7 +346,7 @@ public class CraftChainTest
 			final double income = (mid - (mid / 2) - (mid / 4)) / (double) AiCraft.MEANS_HOURS;
 			check(AiCraft.jewelTarget(middle, null, income) == A, "means " + mid + " between A and S (adena + bank + 10 h of income) -> A");
 			check(AiCraft.jewelTarget(middle, null, -1) == (((mid / 2) + (mid / 4)) >= costA ? A : B), "the same without the income (unknown = 0)");
-			check(AiCraft.jewelTarget(snap("NUKER", 50, kit("NUKER", 2), Integer.MAX_VALUE, new HashMap<>(), new HashMap<>()), null, 1e12) == 0, "below B (Lv 50) -> 0");
+			check(AiCraft.jewelTarget(snap("NUKER", 50, kit("NUKER", 2), Integer.MAX_VALUE, new HashMap<>(), new HashMap<>()), null, 1e12) == 2, "rich, Lv 50 -> C (owner 14.12: D and C are crafted too)");
 
 			System.out.println("C7 candidates: every role x B / A / S - no epic, jewels where the plan has a craftable one");
 			for (String role : ROLES)

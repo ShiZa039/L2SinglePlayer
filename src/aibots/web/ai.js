@@ -1,4 +1,5 @@
 // ADR-0037: the settings page "AI and companions". Reads GET /api/ai/state every 5 s; every change is a POST with the header X-AiMap.
+// 14.12: the tab "AI settings" of the page "server settings" (settings.html has the other tabs; the tab strip is plain links).
 // Server values go into the page as text only (textContent / value), never as markup.
 'use strict';
 
@@ -616,11 +617,13 @@
 		box.replaceChildren(...parts);
 	}
 
-	function renderSettings(list) {
-		if (!Array.isArray(list)) {
+	// 14.12: only the keys of the tab "AI" here; the tabs "server" and "bots" are drawn by settings.js (a server without tabs - every key).
+	function renderSettings(all) {
+		if (!Array.isArray(all)) {
 			text($('setErr'), 'Сервер не отдал параметры.');
 			return;
 		}
+		const list = all.filter((s) => s && (!s.tab || s.tab === 'ai'));
 		text($('setErr'), '');
 		const shape = JSON.stringify(list.map((s) => [s.key, s.group, s.kind, s.note]));
 		if (shape !== settingsShape) {

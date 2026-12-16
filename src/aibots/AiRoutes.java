@@ -192,6 +192,7 @@ public final class AiRoutes
 		costsChanged();
 		if (root == null)
 		{
+			AiWalls.set(List.of()); // ADR-0059: no graph - no edits applied, no walls either.
 			_graph = new Graph(new Node[0], List.of(), Map.of(), Map.of(), new int[0]);
 			costsChanged();
 			return;
@@ -289,6 +290,15 @@ public final class AiRoutes
 		costsChanged();
 	}
 
+	/**
+	 * E10: the goal roads were read again or anchored in a new graph (AiGoalRoads.load / reanchor), or life.ini GoalRoads was switched -
+	 * the exits of their goals changed, so the costs counted with the old ones (a field's town costs, the journeys) are dropped.
+	 */
+	static void goalRoadsChanged()
+	{
+		costsChanged();
+	}
+
 	/** ADR-0054: "fields: N built, M from the cache (K kept)" for //aibot list and the harness. */
 	static String fieldStats()
 	{
@@ -311,9 +321,9 @@ public final class AiRoutes
 	static final java.nio.file.Path EDITS_FILE = java.nio.file.Path.of("data", "aibots", "route_edits.json");
 	/** A road end this close (2D) to a road node (and within {@value #SNAP_DZ} in height) joins that node; farther - a new node. */
 	static final int SNAP = 600;
-	private static final int SNAP_DZ = 400;
+	static final int SNAP_DZ = 400;
 	/** A generated edge matches a "block" / "reshape" edit when both its ends are this close to the edit's ends (any direction). */
-	private static final int MATCH = 300;
+	static final int MATCH = 300;
 
 	/**
 	 * One edit of the map editor (U4).
@@ -323,6 +333,9 @@ public final class AiRoutes
 	 * <li>{@code block}: the road between the nodes at {@code pts[0]} and {@code pts[1]} is closed (both directions; matched by the
 	 * ends, so the edit survives a regenerated graph).</li>
 	 * <li>{@code reshape}: the road between the nodes at the first and the last point of {@code pts} is replaced by {@code pts}.</li>
+	 * <li>ADR-0059 ({@link AiRouteEdits}): {@code move} - the node at {@code pts[0]} moves to {@code pts[last]} (not a town gatekeeper or a
+	 * teleport arrival); {@code block} with {@code oneway} - only the direction {@code pts[0] -> pts[last]} is closed; {@code wall} - a
+	 * polyline on top of the geodata ({@link AiWalls}): applied after all other edits, it removes every edge crossing it.</li>
 	 * </ul>
 	 */
 	record RouteEdit(String id, String type, int[][] pts, boolean oneway, String note, String time)
@@ -402,17 +415,38 @@ public final class AiRoutes
 		_edits = List.copyOf(edits);
 	}
 
-	/** Applies the edits of route_edits.json to the freshly loaded graph. @return the next free edge id */
+	/**
+	 * Applies the edits of route_edits.json to the freshly loaded graph. ADR-0059: two passes - every edit but the walls in the file's
+	 * order, then the walls ({@link AiWalls#set} - always, an empty snapshot without walls) cut the edges crossing them.
+	 * @return the next free edge id
+	 */
 	private static int applyEdits(List<Node> nodes, List<List<Edge>> out, int edgeId)
 	{
 		EDIT_RESULT.clear();
 		int next = edgeId;
+		final List<RouteEdit> walls = new ArrayList<>();
 		for (RouteEdit e : readEdits())
 		{
 			final int[][] p = e.pts();
 			if ((p.length < 2) || (p[0].length < 3) || (p[p.length - 1].length < 3))
 			{
 				EDIT_RESULT.put(e.id(), "skipped: fewer than 2 points");
+				continue;
+			}
+			if (e.type().equals("wall"))
+			{
+				walls.add(e); // The second pass, below.
+				continue;
+			}
+			if (e.type().equals("move"))
+			{
+				EDIT_RESULT.put(e.id(), AiRouteEdits.move(nodes, out, p[0], p[p.length - 1]));
+				continue;
+			}
+			if (e.type().equals("block") && e.oneway())
+			{
+				final int removed = AiRouteEdits.blockOneWay(nodes, out, p[0], p[p.length - 1]);
+				EDIT_RESULT.put(e.id(), removed > 0 ? "closed " + removed + " directed edge(s), one way" : "no road from the first end to the last any more");
 				continue;
 			}
 			switch (e.type())
@@ -472,6 +506,14 @@ public final class AiRoutes
 				}
 			}
 		}
+		AiWalls.set(walls);
+		final Map<String, String> cut = new HashMap<>();
+		AiRouteEdits.cutByWalls(out, cut);
+		for (RouteEdit e : walls)
+		{
+			final int segments = AiWalls.segmentsOf(e.id());
+			EDIT_RESULT.put(e.id(), segments == 0 ? "skipped: the wall has no length" : "wall of " + segments + " segment(s), closed " + cut.getOrDefault(e.id(), "0") + " directed edge(s)");
+		}
 		return next;
 	}
 
@@ -527,7 +569,8 @@ public final class AiRoutes
 		return removed;
 	}
 
-	private static boolean near(Node n, int[] p)
+	/** A node matches an edit's point: within {@value #MATCH} in plan and {@value #SNAP_DZ} in height (AiRouteEdits matches the same way). */
+	static boolean near(Node n, int[] p)
 	{
 		return (Math.hypot(n.x() - p[0], n.y() - p[1]) <= MATCH) && ((p.length < 3) || (Math.abs(n.z() - p[2]) <= SNAP_DZ));
 	}
@@ -951,6 +994,12 @@ public final class AiRoutes
 			double best = Double.MAX_VALUE;
 			if (dist != null)
 			{
+				// E10: a goal with a goal road is left only along it (the anchor node + the road's length, no OFFROAD factor).
+				final double road = AiGoalRoads.exitCost(dist, tx, ty, tz);
+				if (road != AiGoalRoads.NO_ROAD)
+				{
+					return road;
+				}
 				final Node[] nodes = _graph.nodes();
 				boolean exit = false;
 				for (int i = 0; i < nodes.length; i++)
@@ -1427,9 +1476,17 @@ public final class AiRoutes
 		dijkstra(g, dist, pq, via, band, banned);
 		int exit = -1;
 		double best = Double.MAX_VALUE;
+		// E10: a goal with a goal road is left only along it - the anchor node, the road's length (no OFFROAD), its points appended below;
+		// no anchor reached (a town for a red name, a node behind a trap) - the blind exit rule, as before.
+		final AiGoalRoads.Exit road = AiGoalRoads.bestExit(AiGoalRoads.exits(gx, gy, gz), dist, banned);
+		if (road != null)
+		{
+			exit = road.node();
+			best = dist[exit] + road.len();
+		}
 		for (Node n : nodes)
 		{
-			if ((n == null) || (dist[n.id()] == Double.MAX_VALUE) || banned.contains(n.id()))
+			if ((n == null) || (road != null) || (dist[n.id()] == Double.MAX_VALUE) || banned.contains(n.id()))
 			{
 				continue;
 			}
@@ -1451,7 +1508,7 @@ public final class AiRoutes
 			edges.add(0, via[cur]);
 			cur = via[cur].from();
 		}
-		if (edges.isEmpty())
+		if (edges.isEmpty() && (road == null))
 		{
 			return null; // Entry = exit: the goal is near one node, walking straight is as good.
 		}
@@ -1469,6 +1526,11 @@ public final class AiRoutes
 			{
 				pts.add(e.pts()[i]);
 			}
+		}
+		if (road != null)
+		{
+			AiGoalRoads.appendTo(pts, road); // E10: one road to the goal itself.
+			return new Route(pts, best, entry.name(), AiGoalRoads.exitName(nodes[exit].name(), road));
 		}
 		return new Route(pts, best, entry.name(), nodes[exit].name());
 	}

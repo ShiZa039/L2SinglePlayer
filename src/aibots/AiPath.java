@@ -35,7 +35,8 @@ import org.l2jmobius.gameserver.geoengine.geodata.Cell;
  * (jumping off a ledge, dearer than walking); cells next to walls are dearer (paths keep off the walls); cells on or next to a
  * <b>closed door</b> are walls. The cell path is cut into hops of up to {@value #HOP}, each accepted by the core's own
  * {@code GeoEngine#canMoveToTarget} (doors and fences included) - so the core walks every hop straight, without its own search.
- * Results are cached for {@value #CACHE_MS} ms by start and goal (128-unit buckets).
+ * Results are cached for {@value #CACHE_MS} ms by start and goal (128-unit buckets); E10: so is "no path within the budget" (with
+ * the closed doors around the search). E10: {@link #searchNow} - the same search on the caller's thread, no span limit, its own budget.
  */
 final class AiPath
 {
@@ -55,6 +56,8 @@ final class AiPath
 	private static final int DOOR_CLEARANCE = 30;
 	/** A cell centre this close to an avoided point (where the bot got stuck) is a wall for this search. */
 	private static final int AVOID_RADIUS = 40;
+	/** ADR-0059: a cell centre closer than this to a wall of the map editor ({@link AiWalls}) is a wall. */
+	private static final int WALL_CLEARANCE = 24;
 	/**
 	 * 06.11 22:09 (Iska ran through a camp of skeletons to Peros and died): circles of aggressive monsters (their aggro range) cost
 	 * this many extra cells per cell walked inside them (x the danger weight of the monster) - a path goes round a camp when the way
@@ -92,6 +95,8 @@ final class AiPath
 		volatile int expanded;
 		volatile long ms;
 		volatile String why = "";
+		/** E10: no path because the search ran out of its budget of cells (not: the reachable cells ran out - no way at all). */
+		volatile boolean budget;
 
 		Ticket(int x, int y, int z, int tx, int ty, int tz, int arrive, int instanceId, List<int[]> avoid, List<int[]> danger, String who)
 		{
@@ -137,9 +142,138 @@ final class AiPath
 		}
 	}
 
-	private record Cached(List<int[]> pts, long time)
+	/**
+	 * {@code walls} - the {@link AiWalls#stamp} the path was searched with: another one, and the path is not served.
+	 * E10: {@code failed} - an answer "no path within the budget" ({@code pts} null), served only while the closed doors around the
+	 * search ({@code doors}, {@link #doorStamp}) are the same as when it was searched - an opened / closed door means a new search.
+	 */
+	private record Cached(List<int[]> pts, long time, int walls, boolean failed, long doors)
 	{
 	}
+
+	/**
+	 * E10: a closed door given as data, for a search without the server's DoorData (the offline tool kb\tools\goalroads): its id, the 4
+	 * outline nodes and its height range - a wall for the search like a closed door of the server ({@link #DOOR_CLEARANCE}).
+	 */
+	record DoorShape(int id, int[] nx, int[] ny, int zMin, int zMax)
+	{
+	}
+
+	/**
+	 * E10: no-go volumes given as data for a batch search ({@link #searchNow}; offline: deep water - a water cuboid of the datapack
+	 * from its bottom up to its surface minus the wading depth). A box is {minX, minY, maxX, maxY, zFrom, zTo}; a point is inside when
+	 * its x, y are in the box and zFrom &lt;= z &lt; zTo. Indexed by buckets; built once, then only read (by many threads).
+	 */
+	static final class NoGo
+	{
+		/** Bucket side 1 &lt;&lt; this (4096 world units). */
+		private static final int SHIFT = 12;
+		/** A walk is checked every this many units. */
+		private static final int STEP = 16;
+		private final Map<Long, int[][]> _cells = new java.util.HashMap<>();
+		private final int _count;
+
+		NoGo(List<int[]> boxes)
+		{
+			final Map<Long, List<int[]>> build = new java.util.HashMap<>();
+			int count = 0;
+			for (int[] b : boxes)
+			{
+				if ((b == null) || (b.length < 6) || (b[5] <= b[4]))
+				{
+					continue;
+				}
+				final int[] box =
+				{
+					Math.min(b[0], b[2]),
+					Math.min(b[1], b[3]),
+					Math.max(b[0], b[2]),
+					Math.max(b[1], b[3]),
+					b[4],
+					b[5]
+				};
+				count++;
+				for (int bx = box[0] >> SHIFT; bx <= (box[2] >> SHIFT); bx++)
+				{
+					for (int by = box[1] >> SHIFT; by <= (box[3] >> SHIFT); by++)
+					{
+						build.computeIfAbsent(bucket(bx, by), k -> new ArrayList<>(2)).add(box);
+					}
+				}
+			}
+			build.forEach((k, v) -> _cells.put(k, v.toArray(new int[0][])));
+			_count = count;
+		}
+
+		private static long bucket(int bx, int by)
+		{
+			return ((long) bx << 32) | (by & 0xFFFFFFFFL);
+		}
+
+		boolean isEmpty()
+		{
+			return _count == 0;
+		}
+
+		/** Boxes kept (those with a height range). */
+		int count()
+		{
+			return _count;
+		}
+
+		boolean inside(int x, int y, int z)
+		{
+			final int[][] list = _cells.get(bucket(x >> SHIFT, y >> SHIFT));
+			if (list == null)
+			{
+				return false;
+			}
+			for (int[] b : list)
+			{
+				if ((x >= b[0]) && (x <= b[2]) && (y >= b[1]) && (y <= b[3]) && (z >= b[4]) && (z < b[5]))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/** The first point of the straight walk x, y, z -> tx, ty, tz (every {@value #STEP} units, on the ground) inside a box, or {@code null}. */
+		int[] on(int x, int y, int z, int tx, int ty, int tz)
+		{
+			if (_count == 0)
+			{
+				return null;
+			}
+			final GeoEngine geo = GeoEngine.getInstance();
+			final double len = Math.hypot(tx - x, ty - y);
+			final int n = Math.max(1, (int) (len / STEP));
+			for (int k = 0; k <= n; k++)
+			{
+				final int px = x + (int) (((tx - x) * (long) k) / n);
+				final int py = y + (int) (((ty - y) * (long) k) / n);
+				final int pz = z + (int) (((tz - z) * (long) k) / n);
+				final int gz = geo.hasGeo(px, py) ? geo.getHeight(px, py, pz) : pz;
+				if (inside(px, py, gz))
+				{
+					return new int[]
+					{
+						px,
+						py,
+						gz
+					};
+				}
+			}
+			return null;
+		}
+	}
+
+	/** E10: the search box of the closed doors - start..goal plus this on every side. */
+	private static final int DOOR_MARGIN = 6000;
+	/** E10: a hop passing a door shape's outline closer than this crosses the door (a door is a 2-unit line in a doorway). */
+	private static final int SHAPE_CROSS = 4;
+	/** E10: the batch searches ({@link #searchNow}) - one search per calling thread, never the workers' own. */
+	private static final ThreadLocal<Search> BATCH = ThreadLocal.withInitial(Search::new);
 
 	private static final LinkedBlockingDeque<Ticket> QUEUE = new LinkedBlockingDeque<>();
 	private static final Map<String, Cached> CACHE = Collections.synchronizedMap(new LinkedHashMap<>(256, 0.75f, true)
@@ -192,12 +326,27 @@ final class AiPath
 		if (t.avoid.isEmpty() && t.danger.isEmpty())
 		{
 			final Cached c = CACHE.get(key(t));
-			if ((c != null) && ((System.currentTimeMillis() - c.time()) < CACHE_MS) && valid(c.pts(), x, y, z, instanceId))
+			if ((c != null) && ((System.currentTimeMillis() - c.time()) < CACHE_MS) && (c.walls() == AiWalls.stamp()))
 			{
-				t.pts = c.pts();
-				t.why = "cached";
-				t.done = true;
-				return t;
+				if (c.failed())
+				{
+					// E10: the same search ran out of its budget a moment ago (AiMove asks up to 4 times, ~0.85 s each) - not again
+					// while the walls and the closed doors around it are the same.
+					if (c.doors() == doorStamp(closedDoors(t.x, t.y, t.tx, t.ty, t.instanceId, t.pass)))
+					{
+						t.budget = true;
+						t.why = "cached: no path within the budget";
+						t.done = true;
+						return t;
+					}
+				}
+				else if (valid(c.pts(), x, y, z, instanceId))
+				{
+					t.pts = c.pts();
+					t.why = "cached";
+					t.done = true;
+					return t;
+				}
 			}
 		}
 		ensureWorker();
@@ -233,6 +382,160 @@ final class AiPath
 		return t;
 	}
 
+	/**
+	 * E10: a batch search on the calling thread (the offline tool of the goal roads, a background thread of the server) - the same A*
+	 * and hops as {@link #request}, but with no {@value #MAX_SPAN} limit, with its own budget of cells and its own search per thread
+	 * (the workers and their cache are not touched; the answer is not cached). The server's closed doors are walls, but those in
+	 * {@code pass}.
+	 * @param limit cells the search may expand ({@value #MAX_EXPAND} is the live budget)
+	 * @return the answered ticket ({@code pts} null - no path; {@link Ticket#budget} - the budget ran out), or {@code null} without
+	 *         geodata at one of the ends
+	 */
+	static Ticket searchNow(int x, int y, int z, int tx, int ty, int tz, int arrive, int limit, java.util.Set<Integer> pass)
+	{
+		return searchNow(x, y, z, tx, ty, tz, arrive, limit, pass, List.of());
+	}
+
+	/**
+	 * Same, with closed doors given as data ({@code shapes}: offline there is no DoorData) - walls for the cells and for the hops like
+	 * the server's closed doors; a shape whose id is in {@code pass} counts as open.
+	 */
+	static Ticket searchNow(int x, int y, int z, int tx, int ty, int tz, int arrive, int limit, java.util.Set<Integer> pass, List<DoorShape> shapes)
+	{
+		return searchNow(x, y, z, tx, ty, tz, arrive, limit, pass, shapes, null);
+	}
+
+	/**
+	 * Same, with no-go volumes given as data ({@code noGo}, {@code null} - none; offline: deep water) - a cell inside one is a wall, a
+	 * hop crossing one is not taken.
+	 */
+	static Ticket searchNow(int x, int y, int z, int tx, int ty, int tz, int arrive, int limit, java.util.Set<Integer> pass, List<DoorShape> shapes, NoGo noGo)
+	{
+		final GeoEngine geo = GeoEngine.getInstance();
+		if (!geo.hasGeo(x, y) || !geo.hasGeo(tx, ty))
+		{
+			return null;
+		}
+		final Ticket t = new Ticket(x, y, z, tx, ty, tz, arrive, 0, List.of(), List.of(), "batch", pass, false);
+		final Search search = BATCH.get();
+		search.limit = Math.max(1, limit);
+		search._shapeList = shapes == null ? List.of() : shapes;
+		search._noGo = (noGo == null) || noGo.isEmpty() ? null : noGo;
+		final long start = System.currentTimeMillis();
+		try
+		{
+			t.pts = search.find(t);
+		}
+		finally
+		{
+			search._shapeList = List.of();
+			search._noGo = null;
+		}
+		t.ms = System.currentTimeMillis() - start;
+		t.expanded = search.expanded;
+		if ((t.pts == null) && search.budget)
+		{
+			t.budget = true;
+			t.why = "out of budget";
+		}
+		t.done = true;
+		return t;
+	}
+
+	/** E10: the server's closed doors of a search from x, y to tx, ty - in its box ({@value #DOOR_MARGIN} around), not in {@code pass}. */
+	private static List<Door> closedDoors(int x, int y, int tx, int ty, int instanceId, java.util.Set<Integer> pass)
+	{
+		final int minX = Math.min(x, tx) - DOOR_MARGIN;
+		final int maxX = Math.max(x, tx) + DOOR_MARGIN;
+		final int minY = Math.min(y, ty) - DOOR_MARGIN;
+		final int maxY = Math.max(y, ty) + DOOR_MARGIN;
+		final List<Door> doors = new ArrayList<>();
+		for (Door door : DoorData.getInstance().getDoors())
+		{
+			if (blocking(door, instanceId) && !pass.contains(door.getId()) && (door.getX(0) >= minX) && (door.getX(0) <= maxX) && (door.getY(0) >= minY) && (door.getY(0) <= maxY))
+			{
+				doors.add(door);
+			}
+		}
+		return doors;
+	}
+
+	private static long doorStamp(List<Door> doors)
+	{
+		final int[] ids = new int[doors.size()];
+		for (int i = 0; i < ids.length; i++)
+		{
+			ids[i] = doors.get(i).getId();
+		}
+		return doorStamp(ids);
+	}
+
+	/** E10: a stamp of a set of closed door ids - the same for the same set in any order, another one when a door opens or closes. */
+	static long doorStamp(int[] ids)
+	{
+		long stamp = ids.length;
+		for (int id : ids)
+		{
+			long m = (id + 0x9E3779B97F4A7C15L) * 0xBF58476D1CE4E5B9L;
+			m ^= m >>> 31;
+			stamp += m * 0x94D049BB133111EBL;
+		}
+		return stamp;
+	}
+
+	/** E10: a straight walk from x, y, z to tx, ty, tz crosses one of the door shapes (but those in {@code pass}). */
+	static boolean crossesShape(List<DoorShape> shapes, java.util.Set<Integer> pass, int x, int y, int z, int tx, int ty, int tz)
+	{
+		for (int s = 0; s < shapes.size(); s++)
+		{
+			final DoorShape d = shapes.get(s);
+			if (pass.contains(d.id()) || (Math.max(z, tz) < (d.zMin() - 64)) || (Math.min(z, tz) > (d.zMax() + 64)))
+			{
+				continue;
+			}
+			for (int i = 0; i < 4; i++)
+			{
+				final int j = (i + 1) % 4;
+				if (segmentsDistance(x, y, tx, ty, d.nx()[i], d.ny()[i], d.nx()[j], d.ny()[j]) < SHAPE_CROSS)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Distance from a point to a door shape's outline (4 nodes). */
+	private static double shapeDistance(DoorShape d, int x, int y)
+	{
+		double best = Double.MAX_VALUE;
+		for (int i = 0; i < 4; i++)
+		{
+			final int j = (i + 1) % 4;
+			best = Math.min(best, segmentDistance(x, y, d.nx()[i], d.ny()[i], d.nx()[j], d.ny()[j]));
+		}
+		return best;
+	}
+
+	/** Shortest distance between segments a-b and c-d (0 when they cross). */
+	private static double segmentsDistance(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy)
+	{
+		final double d1 = cross(ax, ay, bx, by, cx, cy);
+		final double d2 = cross(ax, ay, bx, by, dx, dy);
+		final double d3 = cross(cx, cy, dx, dy, ax, ay);
+		final double d4 = cross(cx, cy, dx, dy, bx, by);
+		if ((((d1 > 0) && (d2 < 0)) || ((d1 < 0) && (d2 > 0))) && (((d3 > 0) && (d4 < 0)) || ((d3 < 0) && (d4 > 0))))
+		{
+			return 0;
+		}
+		return Math.min(Math.min(segmentDistance(ax, ay, cx, cy, dx, dy), segmentDistance(bx, by, cx, cy, dx, dy)), Math.min(segmentDistance(cx, cy, ax, ay, bx, by), segmentDistance(dx, dy, ax, ay, bx, by)));
+	}
+
+	private static double cross(double ax, double ay, double bx, double by, double px, double py)
+	{
+		return ((bx - ax) * (py - ay)) - ((by - ay) * (px - ax));
+	}
+
 	/** Searches made / found, average time - for the debug status. */
 	static String stats()
 	{
@@ -253,7 +556,7 @@ final class AiPath
 			return false;
 		}
 		final int[] p = pts.get(0);
-		return GeoEngine.getInstance().canMoveToTarget(x, y, z, p[0], p[1], p[2], instanceId);
+		return GeoEngine.getInstance().canMoveToTarget(x, y, z, p[0], p[1], p[2], instanceId) && (!AiWalls.any() || !AiWalls.crosses(x, y, z, p[0], p[1], p[2]));
 	}
 
 	private static synchronized void ensureWorker()
@@ -287,18 +590,30 @@ final class AiPath
 					continue;
 				}
 				final long start = System.currentTimeMillis();
+				final int walls = AiWalls.stamp(); // ADR-0059: taken BEFORE the search - a path found across a change of walls is not served.
 				final List<int[]> pts = search.find(t);
 				t.ms = System.currentTimeMillis() - start;
 				t.expanded = search.expanded;
 				t.pts = pts;
 				_searches.incrementAndGet();
 				_totalMs.addAndGet(t.ms);
+				final boolean cacheable = t.avoid.isEmpty() && t.danger.isEmpty() && !t.plan && t.pass.isEmpty();
 				if (pts != null)
 				{
 					_found.incrementAndGet();
-					if (t.avoid.isEmpty() && t.danger.isEmpty() && !t.plan && t.pass.isEmpty())
+					if (cacheable)
 					{
-						CACHE.put(key(t), new Cached(pts, System.currentTimeMillis()));
+						CACHE.put(key(t), new Cached(pts, System.currentTimeMillis(), walls, false, 0));
+					}
+				}
+				else if (search.budget)
+				{
+					// E10: "no path within the budget" is remembered too (with the closed doors the search saw), not "no way at all".
+					t.budget = true;
+					t.why = "out of budget";
+					if (cacheable)
+					{
+						CACHE.put(key(t), new Cached(null, System.currentTimeMillis(), walls, true, search.doorStamp));
 					}
 				}
 				t.done = true;
@@ -533,28 +848,39 @@ final class AiPath
 		private final java.util.HashMap<Long, Float> _danger = new java.util.HashMap<>();
 		private int _sgx;
 		private int _sgy;
+		/** ADR-0059: the map editor has walls ({@link AiWalls#any}, read once per search) - only then are they checked. */
+		private boolean _walls;
+		/** E10: the last search stopped on its {@link #limit} (not: every reachable cell expanded). */
+		boolean budget;
+		/** E10: {@link AiPath#doorStamp} of the server's closed doors the last search walked around. */
+		long doorStamp;
+		/** E10: door shapes given to a batch search ({@link AiPath#searchNow}), empty for the workers. */
+		List<DoorShape> _shapeList = List.of();
+		/** E10: those of {@link #_shapeList} in the search box, not in its pass. */
+		private final List<DoorShape> _shapes = new ArrayList<>();
+		/** E10: no-go volumes of a batch search ({@link AiPath#searchNow}), {@code null} for the workers. */
+		NoGo _noGo;
 
 		List<int[]> find(Ticket t)
 		{
 			_geo = GeoEngine.getInstance();
+			_walls = AiWalls.any();
 			expanded = 0;
+			budget = false;
 			_index.clear();
 			_count = 0;
 			_open.clear();
 			_avoid = t.avoid;
 			buildDanger(t.danger);
 			// Closed doors in the search box (start..goal + margin).
-			final int margin = 6000;
-			final int minX = Math.min(t.x, t.tx) - margin;
-			final int maxX = Math.max(t.x, t.tx) + margin;
-			final int minY = Math.min(t.y, t.ty) - margin;
-			final int maxY = Math.max(t.y, t.ty) + margin;
-			_doors = new ArrayList<>();
-			for (Door door : DoorData.getInstance().getDoors())
+			_doors = closedDoors(t.x, t.y, t.tx, t.ty, t.instanceId, t.pass);
+			doorStamp = doorStamp(_doors);
+			_shapes.clear();
+			for (DoorShape d : _shapeList)
 			{
-				if (blocking(door, t.instanceId) && !t.pass.contains(door.getId()) && (door.getX(0) >= minX) && (door.getX(0) <= maxX) && (door.getY(0) >= minY) && (door.getY(0) <= maxY))
+				if (!t.pass.contains(d.id()) && (d.nx()[0] >= (Math.min(t.x, t.tx) - DOOR_MARGIN)) && (d.nx()[0] <= (Math.max(t.x, t.tx) + DOOR_MARGIN)) && (d.ny()[0] >= (Math.min(t.y, t.ty) - DOOR_MARGIN)) && (d.ny()[0] <= (Math.max(t.y, t.ty) + DOOR_MARGIN)))
 				{
-					_doors.add(door);
+					_shapes.add(d);
 				}
 			}
 			final int sgx = GeoEngine.getGeoX(t.x);
@@ -594,6 +920,7 @@ final class AiPath
 				}
 				if (++expanded > limit)
 				{
+					budget = true;
 					break;
 				}
 				final boolean n = _geo.checkNearestNswe(cx, cy, cz, Cell.NSWE_NORTH);
@@ -648,7 +975,7 @@ final class AiPath
 				t.z
 			} : hops.get(hops.size() - 1);
 			final int gz = _geo.hasGeo(t.tx, t.ty) ? _geo.getHeight(t.tx, t.ty, t.tz) : t.tz;
-			if (((last[0] != t.tx) || (last[1] != t.ty)) && (Math.hypot(t.tx - last[0], t.ty - last[1]) <= HOP) && _geo.canMoveToTarget(last[0], last[1], last[2], t.tx, t.ty, gz, t.instanceId))
+			if (((last[0] != t.tx) || (last[1] != t.ty)) && (Math.hypot(t.tx - last[0], t.ty - last[1]) <= HOP) && _geo.canMoveToTarget(last[0], last[1], last[2], t.tx, t.ty, gz, t.instanceId) && (!_walls || !AiWalls.crosses(last[0], last[1], last[2], t.tx, t.ty, gz)) && (_shapes.isEmpty() || !crossesShape(_shapes, t.pass, last[0], last[1], last[2], t.tx, t.ty, gz)) && ((_noGo == null) || (_noGo.on(last[0], last[1], last[2], t.tx, t.ty, gz) == null)))
 			{
 				hops.add(new int[]
 				{
@@ -754,7 +1081,7 @@ final class AiPath
 			return _geo.hasGeoPos(gx, gy) && (Math.abs(_geo.getNearestZ(gx, gy, z) - z) <= CONTINUITY);
 		}
 
-		/** A closed door or an avoided point is here. */
+		/** A closed door, an avoided point or (ADR-0059) a wall of the map editor is here. */
 		private boolean blocked(int wx, int wy, int z)
 		{
 			for (int i = 0; i < _doors.size(); i++)
@@ -765,6 +1092,18 @@ final class AiPath
 					return true;
 				}
 			}
+			for (int i = 0; i < _shapes.size(); i++)
+			{
+				final DoorShape d = _shapes.get(i);
+				if ((z >= (d.zMin() - 64)) && (z <= (d.zMax() + 64)) && (Math.abs(d.nx()[0] - wx) < 400) && (Math.abs(d.ny()[0] - wy) < 400) && (shapeDistance(d, wx, wy) < DOOR_CLEARANCE))
+				{
+					return true;
+				}
+			}
+			if ((_noGo != null) && _noGo.inside(wx, wy, z))
+			{
+				return true; // E10: a no-go volume of a batch search (offline: deep water).
+			}
 			for (int i = 0; i < _avoid.size(); i++)
 			{
 				final int[] p = _avoid.get(i);
@@ -773,7 +1112,7 @@ final class AiPath
 					return true;
 				}
 			}
-			return false;
+			return _walls && AiWalls.near(wx, wy, z, WALL_CLEARANCE);
 		}
 
 		/** Danger circles -> buckets: each bucket keeps the highest weight of the circles covering its centre. */
@@ -886,7 +1225,7 @@ final class AiPath
 					{
 						continue; // The straight hop would cut through a monster camp the cell path went round.
 					}
-					if (_geo.canMoveToTarget(cur[0], cur[1], cur[2], c[0], c[1], c[2], instanceId))
+					if (_geo.canMoveToTarget(cur[0], cur[1], cur[2], c[0], c[1], c[2], instanceId) && (!_walls || !AiWalls.crosses(cur[0], cur[1], cur[2], c[0], c[1], c[2])) && (_shapes.isEmpty() || !crossesShape(_shapes, java.util.Set.of(), cur[0], cur[1], cur[2], c[0], c[1], c[2])) && ((_noGo == null) || (_noGo.on(cur[0], cur[1], cur[2], c[0], c[1], c[2]) == null)))
 					{
 						best = j;
 						break;

@@ -1,0 +1,11 @@
+{"format": 1,
+ "comment": "Goods of the Giran Luxury Shop (NPC 30098), sold only while the GM shop is closed (life.ini GmShop = false). on - sold; price - adena a piece of your own (1 or more, not below the reference price); no price - auto: the reference price x 1.5 x sqrt(the adena rate). Written by the settings page; after a hand edit - //aibot reload.",
+ "traders": [{"npc": 30098, "goods": [
+   {"id": 728, "name": "Mana Potion", "on": true},
+   {"id": 5592, "name": "Greater CP Potion", "on": true},
+   {"id": 1458, "name": "Crystal: D-Grade", "on": true},
+   {"id": 1459, "name": "Crystal: C-Grade", "on": true},
+   {"id": 1460, "name": "Crystal: B-Grade", "on": true},
+   {"id": 1461, "name": "Crystal: A-Grade", "on": true},
+   {"id": 1462, "name": "Crystal: S Grade", "on": true}
+ ]}]}

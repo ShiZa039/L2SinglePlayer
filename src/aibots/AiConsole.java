@@ -3,6 +3,9 @@
  * Companion (09.12, ADR-0037 section 3, the second note, item 1): the console of the settings page "AI and companions" (ai.html) - the
  * paths /api/ai/* of the map editor's web server. Logic only: no Mobius core API, no state of its own; the cloud through AiCloud, the
  * modes and the companions through AiCompanion, the voice through AiVoice, life.ini through AiLife.
+ * 14.12 (owner): the page "server settings" (settings.html, tabs server / bots / phantoms, ai.html as the tab "AI") reads the same state;
+ * every life.ini key carries its tab ({@link #TABS}). No new path.
+ * T2 (owner 14.12): the tab "Traders" - the block "traders" of the state (AiTraders.state) and POST /api/ai/traders (AiConsoleTraders).
  */
 package org.l2jmobius.gameserver.aibots;
 
@@ -48,8 +51,10 @@ final class AiConsole
 	static final String RELEASE = "/api/ai/companions/release";
 	static final String PUPPETS_RELEASE = "/api/ai/puppets/release";
 	static final String SETTINGS_PATH = "/api/ai/settings";
+	/** T2 (owner 14.12): the goods of the Luxury Shop - the tab "Traders" of settings.html (AiConsoleTraders). */
+	static final String TRADERS_PATH = "/api/ai/traders";
 	/** Every path of the console. */
-	static final Set<String> PATHS = Set.of(STATE, CLOUD_SETTINGS, CLOUD_KEY, CLOUD_TEST, CLOUD_MODELS, CLOUD_USAGE_RESET, MODES, RELEASE, PUPPETS_RELEASE, SETTINGS_PATH);
+	static final Set<String> PATHS = Set.of(STATE, CLOUD_SETTINGS, CLOUD_KEY, CLOUD_TEST, CLOUD_MODELS, CLOUD_USAGE_RESET, MODES, RELEASE, PUPPETS_RELEASE, SETTINGS_PATH, TRADERS_PATH);
 
 	/** The name of the changer in the logs and the journal of powers. */
 	static final String BY = "browser";
@@ -78,6 +83,15 @@ final class AiConsole
 
 	/** The choices of {@code PkPlayers} (the comment of the life.ini template). */
 	static final List<String> PK_PLAYERS = List.of("never", "grudge", "any");
+
+	/** The tab of the page "server settings" (settings.html) a key is shown on: the server's rules for everybody. */
+	static final String TAB_SERVER = "server";
+	/** The tab of the bots' life and economy (settings.html). */
+	static final String TAB_BOTS = "bots";
+	/** The models, the cloud, the translit, the companions' banter - the tab "AI settings" (ai.html). */
+	static final String TAB_AI = "ai";
+	/** Every tab a key may have. */
+	static final List<String> TAB_IDS = List.of(TAB_SERVER, TAB_BOTS, TAB_AI);
 
 	/** The keys of life.ini the page may change, in the order of the template. */
 	static final Map<String, Kind> SETTINGS;
@@ -115,12 +129,36 @@ final class AiConsole
 		m.put("ChatLaneJobs", Kind.TEXT);
 		m.put("ChatJobsPerMinute", Kind.NUMBER);
 		m.put("ChatJobQuietSeconds", Kind.NUMBER);
+		m.put("ParallelJobs", Kind.BOOL); // owner quiz 14.12 evening: ChatLaneJobs in the second slot of the chat model (AiLlm.parallelJobs)
 		// ADR-0038: the players' translit for the model, the swearing tempers, the pause of the companions' banter (minutes; max 0 - off).
 		m.put("TranslitToCyrillic", Kind.BOOL);
+		m.put("ChatTranslitToLatin", Kind.BOOL); // step 26: the bots' chat to the client in Latin letters (true / false)
 		m.put("CompanionSwearing", Kind.BOOL);
 		m.put("BanterMinMinutes", Kind.NUMBER);
 		m.put("BanterMaxMinutes", Kind.NUMBER);
+		m.put("GoalRoads", Kind.BOOL); // E10: the goal roads on / off (AiGoalRoads.on).
+		m.put("GmShop", Kind.BOOL); // 14.12: the GM shop merchant in the world for everybody (false - removed)
 		SETTINGS = Collections.unmodifiableMap(m);
+	}
+
+	/** The tab of every key of {@link #SETTINGS} (one of {@link #TAB_IDS}); a key of SETTINGS is put on exactly one tab here. */
+	static final Map<String, String> TABS;
+	static
+	{
+		final Map<String, String> t = new LinkedHashMap<>();
+		for (String key : List.of("GmShop", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce"))
+		{
+			t.put(key, TAB_SERVER);
+		}
+		for (String key : List.of("PkPerHour", "PkPlayers", "DuelPerHour", "PvpPerHour", "BotProfessionFee1", "BotProfessionFee2", "BotProfessionFee3", "BotCraftFeePercent", "SupplyHoursMin", "SupplyHoursBase", "SupplyHoursMax", "SupplySharePercent", "ClanChatMinutes", "AmbientTalkMinutes", "StrategyMinutes", "ChronicleWeight", "ChronicleMinutes", "GoalRoads"))
+		{
+			t.put(key, TAB_BOTS);
+		}
+		for (String key : List.of("LlmTimeoutSeconds", "LifeTimeoutSeconds", "OnlyWhenIdle", "ChatLaneJobs", "ChatJobsPerMinute", "ChatJobQuietSeconds", "ParallelJobs", "TranslitToCyrillic", "ChatTranslitToLatin", "CompanionSwearing", "BanterMinMinutes", "BanterMaxMinutes"))
+		{
+			t.put(key, TAB_AI);
+		}
+		TABS = Collections.unmodifiableMap(t);
 	}
 
 	/** A piece of JSON text put into the answer as it is (the state of the cloud and of the voice). */
@@ -171,6 +209,7 @@ final class AiConsole
 				case RELEASE -> release(body);
 				case PUPPETS_RELEASE -> releasePuppets(body);
 				case SETTINGS_PATH -> setting(body);
+				case TRADERS_PATH -> AiConsoleTraders.handle(body);
 				default -> null;
 			};
 		}
@@ -184,7 +223,7 @@ final class AiConsole
 
 	// ---------------------------------------------------------------- the state
 
-	/** {@code {"cloud", "modes", "companions", "puppets", "banter", "voice", "local", "settings"}}. */
+	/** {@code {"cloud", "modes", "companions", "puppets", "banter", "voice", "local", "settings", "traders"}}. */
 	static String state()
 	{
 		final Map<String, Object> m = new LinkedHashMap<>();
@@ -208,6 +247,7 @@ final class AiConsole
 			return local;
 		}));
 		m.put("settings", section("settings", AiConsole::settings));
+		m.put("traders", section("traders", AiTraders::state)); // T2: the goods of the Luxury Shop (settings.html, the tab "Traders")
 		return json(m);
 	}
 
@@ -315,7 +355,10 @@ final class AiConsole
 		return new Raw(AiVoice.statusJson());
 	}
 
-	/** {@code [{"key", "value", "note", "group", "kind", "choices"}]} - the keys of {@link #SETTINGS} with the values of life.ini. */
+	/**
+	 * {@code [{"key", "value", "note", "group", "tab", "kind", "choices"}]} - the keys of {@link #SETTINGS} with the values of life.ini;
+	 * {@code tab} - the tab of {@link #TABS} the key is shown on (settings.html: server, bots; ai.html: ai).
+	 */
 	private static List<Object> settings()
 	{
 		final Map<String, IniKey> ini = readIni();
@@ -333,6 +376,7 @@ final class AiConsole
 			m.put("value", k == null ? "" : k.value());
 			m.put("note", k == null ? "" : k.note());
 			m.put("group", GROUP);
+			m.put("tab", TABS.get(e.getKey()));
 			m.put("kind", e.getValue().name().toLowerCase(Locale.ROOT));
 			m.put("choices", e.getValue() == Kind.CHOICE ? new ArrayList<Object>(PK_PLAYERS) : null);
 			out.add(m);

@@ -307,7 +307,7 @@ final class AiPvp
 			return;
 		}
 		_nextCheck = now + CHECK_MS + Rnd.get(0, 10_000);
-		if ((_offer != null) || (_duelWith != null) || (now < _ownUntil) || !free(p))
+		if ((_offer != null) || (_duelWith != null) || (now < _ownUntil) || !free(p) || AiQuestLab.is(_bot.getName())) // ADR-0059: a quest lab bot starts no duel and no PvP.
 		{
 			return;
 		}
@@ -317,7 +317,7 @@ final class AiPvp
 		double bestD = Double.MAX_VALUE;
 		for (Player o : World.getVisibleObjectsInRange(p, Player.class, TALK_RANGE))
 		{
-			if ((o == p) || o.isDead() || o.isInDuel() || o.isInOlympiadMode() || o.isOnEvent() || o.isInsideZone(ZoneId.PEACE) || (o.getLevel() < MIN_LEVEL) || (Math.abs(o.getLevel() - p.getLevel()) > LEVEL_BAND) || (o.getCurrentHpPercent() < 70) || fightingMob(o))
+			if ((o == p) || o.isDead() || o.isInDuel() || o.isInOlympiadMode() || o.isOnEvent() || o.isInsideZone(ZoneId.PEACE) || (o.getLevel() < MIN_LEVEL) || (Math.abs(o.getLevel() - p.getLevel()) > LEVEL_BAND) || (o.getCurrentHpPercent() < 70) || fightingMob(o) || AiQuestLab.is(o.getName())) // ADR-0059: a quest lab bot is no duel partner and no PvP mark of a bot.
 			{
 				continue;
 			}

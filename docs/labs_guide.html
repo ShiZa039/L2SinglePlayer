@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Лаборатории ботов&nbsp;— квесты и крафт</title>
+<style>
+	@page { size: A4; margin: 15mm 15mm 16mm 15mm; }
+	* { box-sizing: border-box; }
+	body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.3pt; line-height: 1.45; color: #1b1f24; margin: 0; }
+	h1 { font-size: 25pt; margin: 0 0 1.5mm 0; letter-spacing: -0.3pt; color: #14263a; }
+	h2 { font-size: 14pt; margin: 8mm 0 2.5mm 0; padding-bottom: 1mm; border-bottom: 1.2pt solid #2f4f6f; color: #1d3550; break-after: avoid; }
+	h2.part { font-size: 17pt; border-bottom: 2pt solid #1d3550; margin-top: 0; break-before: page; }
+	h2.part.flow { break-before: auto; margin-top: 11mm; }
+	h2.part + h2 { margin-top: 5mm; }
+	table.keep { break-inside: avoid; }
+	h3 { font-size: 11.2pt; margin: 4.5mm 0 1.5mm 0; color: #1d3550; break-after: avoid; }
+	p { margin: 0 0 2.2mm 0; }
+	ul, ol { margin: 0 0 2.4mm 0; padding-left: 5.5mm; }
+	li { margin-bottom: 0.9mm; }
+	.lead { font-size: 12pt; color: #38424d; margin-bottom: 3mm; }
+	.meta { color: #5d6670; font-size: 9pt; margin-bottom: 5mm; }
+	table { width: 100%; border-collapse: collapse; margin: 1.5mm 0 3.5mm 0; }
+	thead { display: table-header-group; }
+	tr { break-inside: avoid; }
+	th, td { border: 0.6pt solid #b9c2cc; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+	th { background: #e8eef4; font-weight: 600; font-size: 9.4pt; color: #1d3550; }
+	td { font-size: 9.8pt; }
+	code { font-family: Consolas, "Courier New", monospace; font-size: 9.4pt; background: #f0f2f5; padding: 0.2mm 1.1mm; border-radius: 1mm; overflow-wrap: anywhere; }
+	pre { font-family: Consolas, "Courier New", monospace; font-size: 8.8pt; background: #f0f2f5; padding: 2mm 2.5mm; border-radius: 1.2mm; margin: 1mm 0 3mm 0; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; }
+	.note, .warn, .ok { padding: 2mm 3mm; margin: 2mm 0 3.5mm 0; break-inside: avoid; }
+	.note { border-left: 2.4pt solid #c58a1a; background: #fbf5e6; }
+	.warn { border-left: 2.4pt solid #a83232; background: #faecec; }
+	.ok { border-left: 2.4pt solid #2f7d5b; background: #eaf5ef; }
+	.note p:last-child, .warn p:last-child, .ok p:last-child, .note ul:last-child, .warn ul:last-child, .ok ul:last-child { margin-bottom: 0; }
+	.small { font-size: 9pt; color: #555e68; }
+	.steps li { margin-bottom: 1.5mm; }
+	.toc { columns: 2; column-gap: 9mm; margin: 0 0 2mm 0; padding-left: 0; list-style: none; }
+	.toc li { break-inside: avoid; margin-bottom: 0.3mm; }
+	.toc b { color: #1d3550; }
+	figure { margin: 2.5mm 0 4mm 0; break-inside: avoid; }
+	figure svg { width: 100%; height: auto; display: block; }
+	figcaption { font-size: 9pt; color: #555e68; margin-top: 1.2mm; }
+	svg text { font-family: "Segoe UI", Arial, sans-serif; }
+	.btn { font-size: 9.4pt; border: 0.6pt solid #7d8894; border-radius: 1mm; padding: 0 1.3mm; background: #eef1f4; white-space: nowrap; }
+	.pass { color: #1f6b49; font-weight: 600; }
+	.fail { color: #a83232; font-weight: 600; }
+	.skip { color: #6b7280; font-weight: 600; }
+	@media screen { body { max-width: 190mm; margin: 0 auto; padding: 10mm 8mm; } }
+</style>
+</head>
+<body>
+
+<h1>Лаборатории ботов</h1>
+<p class="lead">Как быстро проверить, проходят ли боты квесты и правильно ли крафтят снаряжение,&nbsp;— на тестовых персонажах, не трогая обычных ботов.</p>
+<p class="meta">Lineage&nbsp;2 Interlude, оффлайн-сервер с ИИ-ботами. Версия гайда: 13.12.2026. Составлен по коду модуля ботов. Лаборатория крафта работает с конца ноября и уже запускалась в игре. Лаборатория квестов и страница «Квесты»&nbsp;— от 13.12&nbsp;и в игре ещё не проверены: если что-то работает не так, как здесь написано, это ошибка, а не «так задумано».</p>
+
+<h2 style="margin-top:0">Две лаборатории&nbsp;— коротко</h2>
+<table class="keep">
+	<thead><tr><th style="width:21%">&nbsp;</th><th style="width:39.5%">Лаборатория квестов</th><th>Лаборатория крафта</th></tr></thead>
+	<tbody>
+	<tr><td><b>На какой вопрос отвечает</b></td><td>Может ли бот пройти этот квест от начала до конца?</td><td>Правильно ли боты выбирают, добывают, крафтят и надевают снаряжение грейдов B, A, S?</td></tr>
+	<tr><td><b>Тестовые боты</b></td><td>По одному на квест: нужной расы, класса и уровня. Имя <code>Ql&lt;№ квеста&gt;&lt;класс&gt;</code>.</td><td>31&nbsp;бот&nbsp;— по одному каждой второй профессии, 51&#8288;–&#8288;75&nbsp;уровня. Имя <code>Lb&lt;уровень&gt;&lt;класс&gt;</code>.</td></tr>
+	<tr><td><b>Ускорение</b></td><td>Нет: квестовые предметы падают как на сервере.</td><td>Да, только этим ботам: дроп и спойл ×100, количество ×200, адена ×50.</td></tr>
+	<tr><td><b>Подготовка</b></td><td>Не нужна.</td><td>Перед запуском&nbsp;— <code>setup\14_craftlab_rates.bat</code>, после&nbsp;— откат.</td></tr>
+	<tr><td><b>Запуск</b></td><td><code>//aibot questlab …</code> или страница «Квесты» в браузере.</td><td><code>//aibot craftlab start</code> или Alt+B → Lab.</td></tr>
+	<tr><td><b>Сколько длится</b></td><td>Один квест&nbsp;— до 40&nbsp;минут. Все квесты&nbsp;— до ~16&nbsp;часов.</td><td>1&#8288;–&#8288;2&nbsp;часа: отчёты сами пишутся на 60-й и 120-й минуте.</td></tr>
+	<tr><td><b>Результат</b></td><td>Вердикт на квест: PASS, FAIL с кодом причины, SKIP.</td><td>Десять проверок на каждого бота: пройдена, провалена, ещё не случилась.</td></tr>
+	<tr><td><b>Конец</b></td><td>Бот удаляется сам, как только у его квеста есть вердикт.</td><td><code>//aibot craftlab end confirm</code> удаляет всех ботов лаборатории.</td></tr>
+	</tbody>
+</table>
+<div class="ok"><b>Обе лаборатории отрезаны от живого мира.</b> Тестовый бот не вступает в чужие кланы, не ходит в пати с обычными ботами и игроками, не торгует с ними, не участвует в рейдах, осадах и войнах. Его неудача не закрывает место или NPC для остальных. Удаляются только персонажи, которых завела сама лаборатория.</div>
+
+<ul class="toc">
+	<li><b>Часть А. Лаборатория квестов</b></li>
+	<li>А1. Зачем она и как устроена</li>
+	<li>А2. Запуск: в игре и в браузере</li>
+	<li>А3. Вердикты и коды причин</li>
+	<li>А4. Страница «Квесты»</li>
+	<li>А5. Квесты живого бота</li>
+	<li>А6. Правила и ограничения</li>
+	<li><b>Часть Б. Лаборатория крафта</b></li>
+	<li>Б1. Зачем она и как устроена</li>
+	<li>Б2. Запуск по шагам</li>
+	<li>Б3. Десять проверок</li>
+	<li>Б4. Как читать страницу Lab и отчёт</li>
+	<li>Б5. Правила и ограничения</li>
+	<li><b>Шпаргалка: команды и файлы</b></li>
+</ul>
+
+<h2 class="part">Часть А. Лаборатория квестов</h2>
+
+<h2>А1. Зачем она и как устроена</h2>
+<p>Обычный бот берёт квест, когда дорастёт до него и окажется рядом,&nbsp;— ждать этого можно днями. Лаборатория отвечает быстрее: создаёт «быстрого честного» бота под конкретный квест и смотрит, пройдёт ли он его сам.</p>
+<ul>
+	<li><b>Быстрый</b>&nbsp;— сразу нужной расы, класса и уровня, одет и поставлен в город стартового NPC.</li>
+	<li><b>Честный</b>&nbsp;— дальше всё делает сам, как обычный бот: идёт, говорит с NPC, бьёт мобов. Квестовые предметы ему не выдаются и падают как на сервере.</li>
+</ul>
+
+<figure>
+<svg viewBox="0 0 720 138" role="img" aria-label="Жизнь тестового бота лаборатории квестов: очередь, создан и одет, у гейткипера, проходит квест, вердикт, удалён">
+	<g font-size="12">
+		<path d="M6 20 H104 L120 54 L104 88 H6 Z" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="56" y="50" text-anchor="middle" font-weight="600" fill="#1d3550">Очередь</text>
+		<text x="56" y="66" text-anchor="middle" font-size="10.5" fill="#33404c">квест ждёт</text>
+
+		<path d="M126 20 H224 L240 54 L224 88 H126 L142 54 Z" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="186" y="50" text-anchor="middle" font-weight="600" fill="#1d3550">Создан</text>
+		<text x="186" y="66" text-anchor="middle" font-size="10.5" fill="#33404c">раса, класс</text>
+
+		<path d="M246 20 H344 L360 54 L344 88 H246 L262 54 Z" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="306" y="50" text-anchor="middle" font-weight="600" fill="#1d3550">Одет</text>
+		<text x="306" y="66" text-anchor="middle" font-size="10.5" fill="#33404c">шмот, банки</text>
+
+		<path d="M366 20 H464 L480 54 L464 88 H366 L382 54 Z" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="426" y="50" text-anchor="middle" font-weight="600" fill="#1d3550">В городе</text>
+		<text x="426" y="66" text-anchor="middle" font-size="10.5" fill="#33404c">у гейткипера</text>
+
+		<path d="M486 20 H584 L600 54 L584 88 H486 L502 54 Z" fill="#fbf5e6" stroke="#c58a1a"/>
+		<text x="546" y="50" text-anchor="middle" font-weight="600" fill="#8a5f0c">Квест</text>
+		<text x="546" y="66" text-anchor="middle" font-size="10.5" fill="#33404c">сам, до 40&nbsp;мин</text>
+
+		<path d="M606 20 H714 V88 H606 L622 54 Z" fill="#eaf5ef" stroke="#2f7d5b"/>
+		<text x="668" y="50" text-anchor="middle" font-weight="600" fill="#1f5a41">Вердикт</text>
+		<text x="668" y="66" text-anchor="middle" font-size="10.5" fill="#33404c">бот удалён</text>
+	</g>
+	<text x="360" y="118" font-size="11.5" fill="#33404c" text-anchor="middle">Одновременно идут до 10&nbsp;квестов. Новый бот появляется раз в 3&nbsp;секунды, состояние проверяется раз в 30&nbsp;секунд.</text>
+</svg>
+</figure>
+
+<h3>Каким создаётся тестовый бот</h3>
+<table class="keep">
+	<thead><tr><th style="width:21%">Что</th><th>Как выбирается</th></tr></thead>
+	<tbody>
+	<tr><td><b>Раса и класс</b></td><td>Класс из плана квеста, подходящий уровню по ступени профессии. Нет такого&nbsp;— базовый класс нужной расы. Нет и расы&nbsp;— раса деревни стартового NPC. Иначе&nbsp;— человек-воин.</td></tr>
+	<tr><td><b>Уровень</b></td><td>Минимальный уровень квеста плюс 2, но не выше максимального.</td></tr>
+	<tr><td><b>Снаряжение</b></td><td>По грейду уровня из плана шмота его класса: оружие, полный сет, щит (если класс его носит), бижутерия.</td></tr>
+	<tr><td><b>Расходники</b></td><td>50&nbsp;банок HP, 2&nbsp;свитка возврата, 1&nbsp;000&nbsp;зарядов; лучнику ещё 2&nbsp;000&nbsp;стрел.</td></tr>
+	<tr><td><b>Адена</b></td><td>По грейду уровня: 10&nbsp;тыс. (без грейда), 100&nbsp;тыс. (D), 500&nbsp;тыс. (C), 1,5&nbsp;млн (B), 4&nbsp;млн (A), 15&nbsp;млн (S)&nbsp;— на телепорты, взносы квеста и банки.</td></tr>
+	<tr><td><b>Место</b></td><td>У гейткипера города, ближайшего к стартовому NPC квеста.</td></tr>
+	<tr><td><b>Задание</b></td><td>Только этот квест. Бот не выбирает другие, не уходит качаться или за профессией, не откладывает квест «на потом».</td></tr>
+	</tbody>
+</table>
+
+<h2>А2. Запуск: в игре и в браузере</h2>
+<p>Управлять можно двумя способами&nbsp;— они равноценны и принимают одни и те же слова.</p>
+<ul>
+	<li><b>В игре</b>, с GM-персонажа: команда <code>//aibot questlab …</code>.</li>
+	<li><b>В браузере</b> на компьютере сервера: страница «Квесты», <code>http://127.0.0.1:8787/quests.html</code>. На неё же ведёт ссылка «Квесты →» в редакторе карты.</li>
+</ul>
+<table class="keep">
+	<thead><tr><th style="width:27%">Команда в игре</th><th style="width:29%">Кнопка на странице</th><th>Что делает</th></tr></thead>
+	<tbody>
+	<tr><td><code>//aibot questlab 257</code></td><td><span class="btn">Прогнать</span> у поля «Прогнать один квест №»; <span class="btn">Прогнать в лаборатории</span> в карточке квеста</td><td>Ставит один квест в очередь.</td></tr>
+	<tr><td><code>//aibot questlab all</code></td><td><span class="btn">Прогнать все</span></td><td>Ставит в очередь все квесты плана ботов.</td></tr>
+	<tr><td><code>//aibot questlab status</code></td><td><span class="btn">Состояние прогона</span></td><td>Очередь, идущие квесты, счёт PASS / FAIL / SKIP.</td></tr>
+	<tr><td><code>//aibot questlab report</code></td><td>—</td><td>То же и список провалов: квест, код, шаг, место, минуты, бот, смерти.</td></tr>
+	<tr><td><code>//aibot questlab stop</code></td><td><span class="btn">Остановить очередь</span></td><td>Новые квесты не начинать; идущие доходят до вердикта.</td></tr>
+	<tr><td><code>//aibot questlab end</code></td><td><span class="btn">Убрать ботов лаборатории</span></td><td>Закончить сразу: идущие квесты закрываются как SKIP с кодом GM, боты удаляются.</td></tr>
+	<tr><td><code>//aibot questlab clear</code></td><td><span class="btn">Стереть результаты</span></td><td>Стирает все вердикты. Откажет, пока остался хоть один неудалённый бот лаборатории.</td></tr>
+	</tbody>
+</table>
+
+<h3>Первый запуск: один квест</h3>
+<ol class="steps">
+	<li>Запустите сервер и зайдите GM-персонажем.</li>
+	<li>Наберите <code>//aibot questlab 257</code>&nbsp;— подойдёт номер любого квеста из плана ботов.</li>
+	<li>У гейткипера города стартового NPC появится бот с именем на <code>Ql257…</code>, одетый по уровню. Он сам пойдёт к NPC и начнёт квест.</li>
+	<li>Следите: <code>//aibot questlab status</code> в игре или блок «Сейчас идут» на странице «Квесты»&nbsp;— там бот, шаг, время и место.</li>
+	<li>Когда квест сдан, брошен или вышли 40&nbsp;минут&nbsp;— в журнале и на странице появится вердикт, а бот исчезнет.</li>
+</ol>
+
+<h3>Полный прогон: все квесты</h3>
+<div class="warn"><b>Полный прогон идёт до ~16&nbsp;часов</b>&nbsp;— пачками по 10&nbsp;ботов, до 40&nbsp;минут на квест. Запускайте его на ночь и лучше на мире без обычных ботов: тестовые боты считаются наравне с обычными, когда сервер решает, не «болен» ли мир, и их массовое застревание на сломанных квестах может исказить эту оценку.</div>
+<ul>
+	<li>Сервер перезапустили посреди прогона&nbsp;— ничего не теряется: готовые вердикты сохранены, идущие квесты возвращаются в начало очереди, их боты удаляются и создаются заново.</li>
+	<li>Нужно прерваться&nbsp;— <code>stop</code> (дождаться идущих) или <code>end</code> (убрать всех сразу). Очередь можно запустить снова.</li>
+</ul>
+
+<h2>А3. Вердикты и коды причин</h2>
+<table class="keep">
+	<thead><tr><th style="width:21%">Вердикт и код</th><th style="width:41%">Что произошло</th><th>Что делать</th></tr></thead>
+	<tbody>
+	<tr><td><span class="pass">PASS</span></td><td>Бот сдал квест.</td><td>Ничего: квест проходим.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>TIMEOUT</code></td><td>Вышли 40&nbsp;минут. В записи&nbsp;— шаг квеста и место, где бот был в этот момент.</td><td>Посмотреть место на карте. Долгий квест с большим сбором&nbsp;— это ещё не поломка.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>NO_PATH</code></td><td>Не дошёл до NPC или мобов квеста: дороги нет.</td><td>Чинить дорогу в редакторе карты (гайд «Дороги ботов»).</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>NO_MONEY</code></td><td>Дорога есть, но на телепорт не хватило адены.</td><td>Обычно квест рассчитан на бота богаче. Сообщить разработчику.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>STUCK_STEP</code></td><td>Бот опросил всех NPC квеста и побил всех его мобов, а шаг не сменился. Либо NPC трижды не принял сдачу.</td><td>Ошибка в плане квеста: сообщить разработчику номер квеста и шаг.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>DIED</code></td><td>Мобы квеста слишком сильны: бот погиб там дважды.</td><td>Квест не по силам боту этого уровня&nbsp;— сообщить разработчику.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>NPC_REFUSED</code></td><td>Стартовый NPC отказал: бот не подходит по уровню, классу или расе.</td><td>Ошибка подбора персонажа или плана квеста.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>PREREQ</code></td><td>Стартовый NPC отказал, хотя уровень, класс и раса подходят.</td><td>У квеста есть условие, которого нет в плане: другой квест, предмет.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>OTHER</code></td><td>Иная причина: NPC нет на месте, скрипт квеста не загружен, ошибка в коде.</td><td>Подробность&nbsp;— в строке журнала <code>questlab.log</code>.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>CAST</code></td><td>Не удалось подобрать персонажа под квест.</td><td>Сообщить разработчику.</td></tr>
+	<tr><td><span class="fail">FAIL</span> <code>EXCEPTION</code></td><td>Бот не создался за 10&nbsp;минут или создание упало с ошибкой.</td><td>Лог сервера и <code>questlab.log</code>&nbsp;— разработчику.</td></tr>
+	<tr><td><span class="skip">SKIP</span> <code>NOT_IN_PLAN</code></td><td>Квеста нет в плане ботов&nbsp;— они его не проходят вовсе.</td><td>Ничего.</td></tr>
+	<tr><td><span class="skip">SKIP</span> <code>GM</code></td><td>Прогон прерван командой <code>end</code>.</td><td>Запустить квест снова.</td></tr>
+	</tbody>
+</table>
+<p>Смерти бота считаются и видны в отчёте, но сами по себе провалом не являются. В списке кодов журнала есть ещё <code>CROWDED</code> («слишком много ботов на мобах квеста»): как причина отказа он не ставится&nbsp;— такой квест бот просто пропускает до лучших времён.</p>
+
+<h2>А4. Страница «Квесты»</h2>
+<p>Страница собирает в одном месте три независимых взгляда на каждый квест. Вместе они показывают больше, чем по отдельности.</p>
+<table class="keep">
+	<thead><tr><th style="width:19%">Источник</th><th style="width:41%">Откуда берётся</th><th>О чём говорит</th></tr></thead>
+	<tbody>
+	<tr><td><b>Аудит</b></td><td>Проверка без игры: сверяет план квестов с базой знаний, скриптами квестов и проходимостью дорог. Вердикт OK, WARN, FAIL или SKIP.</td><td>Что не так «на бумаге»: нет спавна моба, шаг недостижим, моб опасен по уровню.</td></tr>
+	<tr><td><b>Лаборатория</b></td><td>Тестовый бот в живом мире.</td><td>Проходим ли квест на деле&nbsp;— и где именно бот встал.</td></tr>
+	<tr><td><b>Живые боты</b></td><td>Журнал обычных ботов: взят, сдан, брошен, отказ NPC&nbsp;— с кодом причины и местом.</td><td>Что происходит с квестом в обычной игре.</td></tr>
+	</tbody>
+</table>
+<h3>Блоки страницы</h3>
+<ul>
+	<li><b>Сводка по квестам</b>&nbsp;— таблица всех квестов: №, название, аудит, лаборатория, живые боты, последний отказ. Сортируется по любому столбцу. Фильтры: по номеру или названию, по вердикту аудита и лаборатории, по коду причины, «только с отказами».</li>
+	<li><b>Карточка квеста</b>&nbsp;— клик по строке: находки аудита, запись лаборатории, счётчики живых ботов, события журнала. Здесь же кнопка <span class="btn">Прогнать в лаборатории</span>. Ссылка «на карте» открывает редактор карты в месте отказа.</li>
+	<li><b>Лаборатория квестов</b>&nbsp;— что идёт сейчас (бот, квест, шаг, время, место), итог по кодам, кнопки команд.</li>
+	<li><b>Журнал событий живых ботов</b>&nbsp;— последние события с фильтром по боту и виду события.</li>
+</ul>
+<div class="note"><b>Самый полезный фильтр&nbsp;— «только расхождения»:</b> аудит говорит OK, а лаборатория&nbsp;— FAIL, или наоборот. Это квесты, где «бумага» и мир не сходятся: либо ошибка в плане, либо дорога, которую аудит считает проходимой, а бот пройти не может.</div>
+<p>Журнал и лаборатория обновляются сами раз в 10&nbsp;секунд. Если отчёта аудита ещё нет, страница покажет готовую команду для его сборки:</p>
+<pre>powershell -NoProfile -ExecutionPolicy Bypass -File tools\quest_audit_test\run.ps1 -Publish</pre>
+
+<h2>А5. Квесты живого бота</h2>
+<p>Эти команды&nbsp;— для обычных ботов, не для тестовых. Ими удобно разобраться, почему конкретный бот не берёт или бросает квест.</p>
+<table class="keep">
+	<thead><tr><th style="width:39%">Команда GM</th><th>Что делает</th></tr></thead>
+	<tbody>
+	<tr><td><code>//aibot quest &lt;бот&gt; status</code></td><td>Что у бота с квестами сейчас и его последние события из журнала.</td></tr>
+	<tr><td><code>//aibot quest &lt;бот&gt; take &lt;№&gt;</code></td><td>Бот возьмёт этот квест следующим. После сдачи или отказа живёт как обычно.</td></tr>
+	<tr><td><code>//aibot quest &lt;бот&gt; drop</code></td><td>Бот бросит текущий квест; в журнале это отказ с кодом GM.</td></tr>
+	<tr><td><code>//aibot quest &lt;бот&gt; reset</code></td><td>Снимает личные паузы бота на квесты&nbsp;— он выбирает заново прямо сейчас.</td></tr>
+	</tbody>
+</table>
+
+<h2>А6. Правила и ограничения</h2>
+<ul>
+	<li><b>Имя&nbsp;— признак.</b> Бот лаборатории&nbsp;— это имя вида <code>Ql…</code>, которое лаборатория сама завела. Пока удаление такого бота не подтверждено, он остаётся «лабораторным», даже после перезапуска сервера: иначе персонаж с выданным шмотом превратился бы в обычного бота.</li>
+	<li><b>Удаление необратимо</b>&nbsp;— персонаж стирается из базы. Касается только ботов лаборатории. Не удалился с первого раза&nbsp;— попытка повторяется раз в 5&nbsp;минут.</li>
+	<li><b>В пати и на дуэль с ним не выйдет</b>&nbsp;— живому игроку он откажет. Трейд с обычными ботами закрыт в обе стороны.</li>
+	<li><b>Журнал живых ботов он не засоряет</b>&nbsp;— события тестовых ботов идут только в результаты лаборатории.</li>
+</ul>
+<p class="small">Файлы: вердикты и очередь&nbsp;— <code>server\game\data\aibots\questlab.json</code>; текстовый журнал&nbsp;— <code>server\game\log\aibots\questlab.log</code>; журнал живых ботов&nbsp;— <code>server\game\data\aibots\quest_log.json</code>.</p>
+
+<h2 class="part flow">Часть Б. Лаборатория крафта</h2>
+
+<h2>Б1. Зачем она и как устроена</h2>
+<p>Путь бота к снаряжению грейдов B, A и S в обычной игре занимает недели: дорасти до порога, выбрать цель, нафармить рецепты и куски, докупить недостающее, скрафтить, надеть, продать старое. Лаборатория сжимает это до одного-двух часов и сама отмечает, какие звенья цепочки сработали.</p>
+
+<figure>
+<svg viewBox="0 0 720 178" role="img" aria-label="Четыре группы ботов лаборатории крафта: каждая на один уровень ниже своего порога">
+	<g font-size="12">
+		<rect x="6" y="8" width="168" height="124" rx="6" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="90" y="34" text-anchor="middle" font-size="19" font-weight="700" fill="#1d3550">51 → 52</text>
+		<text x="90" y="56" text-anchor="middle" font-weight="600" fill="#1d3550">порог грейда B</text>
+		<text x="90" y="80" text-anchor="middle" font-size="11" fill="#33404c">старт в C-шмоте</text>
+		<text x="90" y="96" text-anchor="middle" font-size="11" fill="#33404c">1,5&nbsp;млн адены</text>
+		<text x="90" y="118" text-anchor="middle" font-size="11" fill="#5d6670">цель: сет и оружие B</text>
+
+		<rect x="186" y="8" width="168" height="124" rx="6" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="270" y="34" text-anchor="middle" font-size="19" font-weight="700" fill="#1d3550">60 → 61</text>
+		<text x="270" y="56" text-anchor="middle" font-weight="600" fill="#1d3550">порог грейда A</text>
+		<text x="270" y="80" text-anchor="middle" font-size="11" fill="#33404c">старт в B-шмоте</text>
+		<text x="270" y="96" text-anchor="middle" font-size="11" fill="#33404c">4&nbsp;млн адены</text>
+		<text x="270" y="118" text-anchor="middle" font-size="11" fill="#5d6670">цель: сет и оружие A</text>
+
+		<rect x="366" y="8" width="168" height="124" rx="6" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="450" y="34" text-anchor="middle" font-size="19" font-weight="700" fill="#1d3550">69 → 70</text>
+		<text x="450" y="56" text-anchor="middle" font-weight="600" fill="#1d3550">начало копилки S</text>
+		<text x="450" y="80" text-anchor="middle" font-size="11" fill="#33404c">старт в B-шмоте</text>
+		<text x="450" y="96" text-anchor="middle" font-size="11" fill="#33404c">8&nbsp;млн адены</text>
+		<text x="450" y="118" text-anchor="middle" font-size="11" fill="#5d6670">копит рецепты и куски S</text>
+
+		<rect x="546" y="8" width="168" height="124" rx="6" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="630" y="34" text-anchor="middle" font-size="19" font-weight="700" fill="#1d3550">75 → 76</text>
+		<text x="630" y="56" text-anchor="middle" font-weight="600" fill="#1d3550">порог грейда S</text>
+		<text x="630" y="80" text-anchor="middle" font-size="11" fill="#33404c">старт в A-шмоте</text>
+		<text x="630" y="96" text-anchor="middle" font-size="11" fill="#33404c">15&nbsp;млн адены</text>
+		<text x="630" y="118" text-anchor="middle" font-size="11" fill="#5d6670">цель: сет и оружие S</text>
+	</g>
+	<text x="360" y="158" font-size="11.5" fill="#33404c" text-anchor="middle">Каждый бот стартует на один уровень ниже своего порога и за час-два переходит его сам.</text>
+</svg>
+</figure>
+
+<h3>Кто участвует</h3>
+<ul>
+	<li><b>31&nbsp;бот</b>&nbsp;— по одному каждой второй профессии. Уровни раздаются по кругу: 51, 60, 69, 75.</li>
+	<li><b>Имя</b>&nbsp;— <code>Lb&lt;уровень&gt;&lt;класс&gt;</code>, например <code>Lb60Gladiator</code>.</li>
+	<li><b>На старте</b>&nbsp;— уровень, профессия, умения, шмот плана своего класса на грейд ниже цели и адена, как у живого бота этого уровня. Каждый второй бот 75&nbsp;уровня получает из A-грейда только оружие и грудь: сначала он должен дособрать свой A-сет.</li>
+	<li><b>Не выдаётся ничего для крафта</b>&nbsp;— ни рецептов, ни кусков, ни ресурсов. Всё это бот добывает и покупает сам; в этом и состоит проверка.</li>
+	<li><b>Место</b>&nbsp;— площадь Гирана. <b>Клан</b>&nbsp;— все в клане <code>CraftLab</code> 4&nbsp;уровня: старый шмот сначала предлагается соклановцу со скидкой.</li>
+</ul>
+
+<h3>Что ускорено</h3>
+<table class="keep">
+	<thead><tr><th style="width:36%">Что</th><th style="width:22%">Во сколько раз</th><th>Кому</th></tr></thead>
+	<tbody>
+	<tr><td>Шанс дропа и спойла</td><td>×100</td><td rowspan="5">Только ботам лаборатории: им выдаётся Premium-статус ядра. У обычных ботов и игроков рейты прежние.</td></tr>
+	<tr><td>Количество дропа и спойла</td><td>×200</td></tr>
+	<tr><td>Адена с мобов</td><td>×50</td></tr>
+	<tr><td>Квестовые предметы</td><td>×20</td></tr>
+	<tr><td>Как часто бот заглядывает на Рынок, торгует с ботами, предлагает вещи клану</td><td>×4</td></tr>
+	<tr><td>Опыт</td><td>×1&nbsp;— не ускорен</td><td>—</td></tr>
+	</tbody>
+</table>
+<div class="note">Шаг подготовки меняет ещё одну настройку, общую для всего сервера: с одного моба может упасть до 5&nbsp;разных предметов вместо 2 (<code>DropMaxOccurrencesNormal</code>). При обычных рейтах это почти незаметно; откат возвращает прежнее значение.</div>
+
+<h2>Б2. Запуск по шагам</h2>
+<ol class="steps">
+	<li><b>Остановите сервер.</b></li>
+	<li><b>Включите рейты лаборатории:</b> запустите <code>setup\14_craftlab_rates.bat</code>. Скрипт сохранит прежние настройки в <code>server\backup\craftlab</code> и включит Premium. Лог&nbsp;— <code>setup\logs\14_craftlab_rates.log</code>, в конце должно быть <code>SETUP 14 FINISHED</code>.</li>
+	<li><b>Запустите сервер</b> (<code>start_server.bat</code>) и зайдите GM-персонажем.</li>
+	<li><b>Начните лабораторию:</b> <code>//aibot craftlab start</code>&nbsp;— или Alt+B → <span class="btn">Lab</span> → <span class="btn">Start lab</span>. Боты появляются на площади Гирана по одному раз в 3&nbsp;секунды, всего около двух минут.</li>
+	<li><b>Наблюдайте:</b> Alt+B → <span class="btn">Lab</span>&nbsp;— таблица проверок по каждому боту; <code>//aibot craftlab status</code>&nbsp;— сводка в чат.</li>
+	<li><b>Отчёты</b> пишутся сами на 60-й и 120-й минуте. Нужен раньше&nbsp;— <code>//aibot craftlab report</code> или кнопка <span class="btn">Report</span>. Файл&nbsp;— <code>server\game\log\aibots\craftlab_report.txt</code>.</li>
+	<li><b>Закончите:</b> <code>//aibot craftlab end confirm</code>. Будет записан последний отчёт, клан распущен, боты удалены вместе с их лотами на Рынке и памятью.</li>
+	<li><b>Верните рейты:</b> остановите сервер, запустите <code>setup\14_craftlab_rates_undo.bat</code>, запустите сервер.</li>
+</ol>
+<div class="warn"><b>Не забудьте шаг 8.</b> Пока рейты лаборатории включены, на сервере работает Premium-система. Обычным ботам и игрокам Premium не выдаётся, но настройки сервера остаются изменёнными, пока вы не выполните откат.</div>
+<ul>
+	<li>Если Premium не включён, <code>start</code> не начнёт лабораторию, а напомнит про шаг 2.</li>
+	<li>Сервер перезапустили&nbsp;— лаборатория продолжится сама: её состояние хранится в файле.</li>
+	<li><code>//aibot craftlab level &lt;бот&gt; &lt;уровень&gt;</code> поднимает уровень одного бота лаборатории&nbsp;— чтобы не ждать, пока он перейдёт порог. Только вверх.</li>
+	<li><code>//aibot craftlab end</code> без слова <code>confirm</code> ничего не удаляет&nbsp;— только объясняет, что будет удалено.</li>
+</ul>
+
+<h2>Б3. Десять проверок</h2>
+<p>Раз в минуту лаборатория смотрит на каждого бота и отмечает, что уже случилось. Проверка, которая прошла, остаётся пройденной; провал шага остаётся виден.</p>
+<table class="keep">
+	<thead><tr><th style="width:13%">Проверка</th><th style="width:47%">Когда считается пройденной</th><th>О чём говорит провал или пустая клетка</th></tr></thead>
+	<tbody>
+	<tr><td><b>GOAL</b></td><td>Цель крафта бота&nbsp;— вещь того грейда, который положен ему по правилам: сначала дособрать текущий сет, не выше грейда уровня.</td><td>Провал&nbsp;— три минуты подряд цель не того грейда: бот выбирает неправильно.</td></tr>
+	<tr><td><b>STEP</b></td><td>Через 4&nbsp;минуты после перехода порога (52, 61, 70, 76) цель сменилась на новую. На 70&nbsp;— появилась копилка S.</td><td>Провал&nbsp;— бот перешёл порог и не перестроился.</td></tr>
+	<tr><td><b>FARM</b></td><td>Рецепт или кусок для цели прибавился без покупки&nbsp;— с дропа, спойла или квеста.</td><td>Пусто&nbsp;— бот не добывает нужное сам: смотреть, где он охотится.</td></tr>
+	<tr><td><b>STOCK</b></td><td>Прибавилось в копилке S или взят квест на S-рецепты (617, 619, 623).</td><td>Пусто у бота 70+&nbsp;— копилка не наполняется.</td></tr>
+	<tr><td><b>BUY</b></td><td>Бот купил нужное: на Рынке, у другого бота или у торговцев (кристаллы, самоцветы для крафта).</td><td>Пусто&nbsp;— не докупает недостающее.</td></tr>
+	<tr><td><b>SELL</b></td><td>Бот продал что-то на Рынке или другому боту.</td><td>Пусто&nbsp;— излишки не уходят.</td></tr>
+	<tr><td><b>CRAFT</b></td><td>Бот скрафтил вещь у крафтера в Гиране.</td><td>Пусто&nbsp;— цепочка не дошла до крафта.</td></tr>
+	<tr><td><b>WEAR</b></td><td>Скрафченная вещь (или её распечатанный вид) надета.</td><td>Пусто после CRAFT&nbsp;— скрафтил, но не надел.</td></tr>
+	<tr><td><b>CLAN</b></td><td>Старая вещь после апгрейда предложена соклановцу со скидкой.</td><td>Пусто&nbsp;— старое не доходит до своих.</td></tr>
+	<tr><td><b>QUEST</b></td><td>Взят квест на рецепты или ресурсы: 358, 617, 619, 623, 627, 631, 640&nbsp;или 647.</td><td>Пусто&nbsp;— бот не пользуется квестами как источником.</td></tr>
+	</tbody>
+</table>
+<div class="note">Не каждая проверка обязана пройти у каждого бота: бот 51&nbsp;уровня не дойдёт до копилки S, а бот, которому хватило дропа, ничего не купит. Смотрите на картину в целом: каждая проверка должна пройти хотя бы у нескольких ботов, а провалов <code>FAIL</code> быть не должно.</div>
+
+<h2>Б4. Как читать страницу Lab и отчёт</h2>
+<h3>Страница Alt+B → Lab</h3>
+<ul>
+	<li>Сверху&nbsp;— сводка: по каждой проверке сколько ботов её прошли, провалили и ещё ждут.</li>
+	<li>Ниже&nbsp;— строка на бота: имя, уровень «старт–сейчас», грейд сета, крафты «удачных / всего» и десять клеток проверок.</li>
+	<li>В клетке: <b>+</b>&nbsp;— пройдена, <b style="color:#a83232">x</b>&nbsp;— провалена, <b>.</b>&nbsp;— ещё не случилась.</li>
+</ul>
+<h3>Отчёт <code>craftlab_report.txt</code></h3>
+<ul>
+	<li><b>Summary</b>&nbsp;— та же сводка по проверкам.</li>
+	<li><b>Bots</b>&nbsp;— таблица: бот, класс, уровень, сет, крафты и неудачи, покупки, продажи, добыто, пройдено проверок, адена, текущая цель. Пометка <code>S stock</code>&nbsp;— у бота есть копилка S, <code>B path</code>&nbsp;— бот идёт к цели через полный B-грейд.</li>
+	<li><b>По каждому боту</b>&nbsp;— его проверки с подробностями и лента событий: смена цели, переход порога, покупки, крафты, что надел.</li>
+</ul>
+<p>Подробные строки о смене цели пишутся и в общий журнал ботов <code>debug.log</code>, категория <code>CRAFT</code>: «PRIORITY Lv N: было → стало&nbsp;— почему».</p>
+
+<h2>Б5. Правила и ограничения</h2>
+<ul>
+	<li><b>Свой Рынок.</b> Боты лаборатории торгуют только друг с другом, обычные боты и игроки&nbsp;— никогда с ними: ускоренный дроп не попадает в экономику сервера.</li>
+	<li><b>Закрытый мирный клан.</b> В <code>CraftLab</code> никто не вступит, его боты не идут в другие кланы. Ни войн, ни альянсов, ни вербовки, ни клановых поручений. Напали&nbsp;— отбиваются на месте.</li>
+	<li><b>Удаление необратимо.</b> <code>end confirm</code> стирает персонажей из базы&nbsp;— но только тех, что завела лаборатория.</li>
+	<li><b>Одна лаборатория за раз.</b> Повторный <code>start</code> при идущей лаборатории ничего не создаёт, а показывает её состояние.</li>
+</ul>
+
+<h2>Шпаргалка: команды и файлы</h2>
+<table class="keep">
+	<thead><tr><th style="width:44%">Команда GM</th><th>Коротко</th></tr></thead>
+	<tbody>
+	<tr><td><code>//aibot questlab &lt;№&gt;</code> · <code>all</code></td><td>Прогнать один квест · все квесты.</td></tr>
+	<tr><td><code>//aibot questlab status</code> · <code>report</code></td><td>Состояние · состояние и список провалов.</td></tr>
+	<tr><td><code>//aibot questlab stop</code> · <code>end</code> · <code>clear</code></td><td>Не начинать новые · убрать ботов · стереть результаты.</td></tr>
+	<tr><td><code>//aibot quest &lt;бот&gt; status</code> · <code>take &lt;№&gt;</code> · <code>drop</code> · <code>reset</code></td><td>Квесты обычного бота.</td></tr>
+	<tr><td><code>//aibot craftlab start</code> · <code>status</code> · <code>report</code></td><td>Начать · сводка · отчёт в файл.</td></tr>
+	<tr><td><code>//aibot craftlab level &lt;бот&gt; &lt;уровень&gt;</code></td><td>Поднять уровень бота лаборатории.</td></tr>
+	<tr><td><code>//aibot craftlab end confirm</code></td><td>Закончить и удалить ботов лаборатории.</td></tr>
+	</tbody>
+</table>
+<table class="keep">
+	<thead><tr><th style="width:50%">Файл (внутри <code>server\game\</code>)</th><th>Что в нём</th></tr></thead>
+	<tbody>
+	<tr><td><code>data\aibots\questlab.json</code></td><td>Очередь, идущие квесты и вердикты лаборатории квестов.</td></tr>
+	<tr><td><code>log\aibots\questlab.log</code></td><td>Текстовый журнал лаборатории квестов.</td></tr>
+	<tr><td><code>data\aibots\quest_log.json</code></td><td>Журнал квестов обычных ботов.</td></tr>
+	<tr><td><code>data\aibots\reports\</code></td><td>Отчёт аудита квестов для страницы «Квесты».</td></tr>
+	<tr><td><code>data\aibots\craftlab.json</code></td><td>Состояние лаборатории крафта; удаляется по <code>end confirm</code>.</td></tr>
+	<tr><td><code>log\aibots\craftlab.log</code></td><td>Журнал событий лаборатории крафта.</td></tr>
+	<tr><td><code>log\aibots\craftlab_report.txt</code></td><td>Последний отчёт лаборатории крафта.</td></tr>
+	</tbody>
+</table>
+<p class="small">Страницы в браузере&nbsp;— только на компьютере сервера и только при запущенном сервере: <code>http://127.0.0.1:8787/quests.html</code>&nbsp;— квесты, <code>http://127.0.0.1:8787/</code>&nbsp;— карта дорог. Как править дороги по отказам квестов&nbsp;— в гайде «Дороги ботов».</p>
+
+</body>
+</html>

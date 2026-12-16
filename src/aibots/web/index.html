@@ -14,7 +14,7 @@
 		<header class="brand">
 			<b>Карта дорог ботов</b>
 			<span id="graphInfo" class="muted"></span>
-			<a href="ai.html" style="color:var(--accent);text-decoration:none">ИИ и спутники →</a>
+			<span class="links"><a href="settings.html" style="color:var(--accent);text-decoration:none">Настройки сервера →</a> <a href="ai.html" style="color:var(--accent);text-decoration:none">ИИ и спутники →</a><a href="quests.html" style="color:var(--accent);text-decoration:none">Квесты →</a></span>
 		</header>
 		<nav class="tabs">
 			<button data-tab="layers" class="on">Слои</button>
@@ -25,6 +25,7 @@
 			<button data-tab="siege">Осада</button>
 			<button data-tab="keep">Дорогие</button>
 			<button data-tab="disputed">Спорные</button>
+			<button data-tab="reports">Отчёты</button>
 			<button data-tab="help">?</button>
 		</nav>
 
@@ -140,6 +141,30 @@
 			<div id="dispList" class="list"></div>
 		</section>
 
+		<section id="tab-reports" class="tab">
+			<p class="muted">Подсказки для правок карты: мусор среди выученных путей, горячие точки ходьбы, покрытие графа, битые рёбра, отказы квестов. Сами по себе ничего не меняют — правите вы. Слои включаются на вкладке «Слои».</p>
+			<details class="item" open>
+				<summary class="t">Выученные пути: мусор и выбор</summary>
+				<div id="junkBox"></div>
+			</details>
+			<details class="item" open>
+				<summary class="t">Горячие точки</summary>
+				<div id="hotBox"></div>
+			</details>
+			<details class="item">
+				<summary class="t">Покрытие графа</summary>
+				<div id="covBox"></div>
+			</details>
+			<details class="item">
+				<summary class="t">Битые рёбра</summary>
+				<div id="badBox"></div>
+			</details>
+			<details class="item">
+				<summary class="t">Отказы квестов</summary>
+				<div id="qfBox"></div>
+			</details>
+		</section>
+
 		<section id="tab-help" class="tab help">
 			<h4>Как пользоваться</h4>
 			<ul>
@@ -148,7 +173,13 @@
 				<li><b>Перерисовать дорогу</b>: выберите дорогу → «Перерисовать». Тяните точки, клик по полупрозрачной точке на середине отрезка — добавить точку, правый клик по точке — удалить. Концы привязаны к узлам.</li>
 				<li><b>Новая дорога</b>: режим «Новая дорога», кликайте точки по пути (клик рядом с узлом цепляет к узлу). Enter или «Готово» — закончить, Backspace — убрать последнюю точку, Esc — отмена. Концы дальше чем в 600 от узла станут новыми узлами.</li>
 				<li><b>Проверить</b>: каждый отрезок проверяется так же, как ядро ведёт бота: прямое движение по геодате (зелёный), обход собственным поиском пути ядра (жёлтый — обычно ступеньки и склоны, бот проходит) или никак (красный, красная точка — где бот упрётся). «Исправить по геодате» заменит красные отрезки путём поиска по геодате (как у ботов).</li>
-				<li><b>Закрыть дорогу</b>: боты перестанут по ней ходить (в обе стороны).</li>
+				<li><b>Закрыть дорогу</b>: боты перестанут по ней ходить (в обе стороны). Флажок «только в одну сторону» в карточке дороги закрывает лишь направление от первой точки к последней — на карте стрелка.</li>
+				<li><b>Стена</b>: режим «Стена» сверху (или «Начать стену здесь» в карточке горячей точки) — кликайте точки ломаной, Enter — готово. Боты её не пересекают, рёбра графа сквозь неё закрываются; на карте — толстая красная линия, итог правки — в списке правок.</li>
+				<li><b>Сдвинуть узел</b>: карточка узла → «Сдвинуть узел» → клик в новое место → «Сдвинуть».</li>
+				<li><b>Убрать точку черновика</b>: Alt+клик (или правый клик) по точке ломаной убирает именно её.</li>
+				<li><b>Выученные пути</b>: карточка → «Сделать дорогой» (черновик новой дороги из его точек; сам путь остаётся). Мусорные (короткие, повторяют ребро, сквозь стену) — розовый пунктир; фильтр и счётчики — вкладка «Отчёты». Shift+клик по пути — в выбор / из выбора, панель «Выбрано N» внизу слева удаляет выбранные.</li>
+				<li><b>Новые слои</b>: «Покрытие графа» (клетки 512 цветом причины дыры, список дыр и областей — «Отчёты»), «Битые рёбра» (красный — непроходимо, оранжевый — обходом), «Горячие точки» (где боты дёргаются; обновляются раз в 30 с), «Отказы квестов» (метка «№ · код»).</li>
+				<li>Черновик правки не мешает выбирать объекты, пока не идёт добавление точек. Адрес <code>index.html?goto=x,y,z</code> переносит карту в точку и ставит метку.</li>
 				<li><b>GM сюда</b>: телепортирует вашего GM-персонажа в игре в точку — посмотреть место глазами.</li>
 				<li>Колесо — масштаб, перетаскивание — сдвиг. Shift + рамка — увеличить область.</li>
 			</ul>
@@ -161,6 +192,7 @@
 			<div class="seg" id="modes">
 				<button data-mode="select" class="on" title="Esc">Выбор</button>
 				<button data-mode="draw" title="Кликайте точки новой дороги">Новая дорога</button>
+				<button data-mode="wall" title="Кликайте точки стены: боты её не пересекут">Стена</button>
 				<button data-mode="ab" title="Клик A, клик B">A → B</button>
 			</div>
 			<label class="gm">GM <select id="gmSel"><option value="">нет в игре</option></select></label>
@@ -170,10 +202,12 @@
 		<div id="map"></div>
 		<div id="card" class="hidden"></div>
 		<div id="draftBar" class="hidden"></div>
+		<div id="learnedSel" class="hidden"></div>
 		<div id="toast" class="hidden"></div>
 	</main>
 </div>
 <script src="leaflet.js"></script>
+<script src="map_tools.js"></script>
 <script src="map.js"></script>
 </body>
 </html>
