@@ -1922,7 +1922,8 @@ final class AiHunt
 		final int weapon = AiSocial.weaponGrade(player);
 		final org.l2jmobius.gameserver.entity.item.instance.Item chest = player.getInventory().getPaperdollItem(org.l2jmobius.gameserver.entity.itemcontainer.Inventory.PAPERDOLL_CHEST);
 		final AiData.Gear cg = chest == null ? null : AiData.getGear(chest.getId());
-		final int armor = cg == null ? 0 : cg.grade();
+		// ADR-0077 (owner quiz 16.12): the No grade robe the D row of the bot's plan names (Devotion) counts as D.
+		final int armor = cg == null ? 0 : (cg.grade() == 0) && (expected >= 1) ? AiBrain.planGrade(AiSocial.profile(player), cg, player.getLevel()) : cg.grade();
 		return Math.min(12, (Math.max(0, expected - weapon) * 5) + (Math.max(0, expected - armor) * 2));
 	}
 

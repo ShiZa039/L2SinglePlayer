@@ -574,11 +574,13 @@ final class AiBazaarBot
 
 	/**
 	 * The bot can pay this barter item without touching its goal. Core 06.12c (owner quiz 06.12: "keep the raw materials for your own plan"):
-	 * nor what its plan takes by count (AiBrain.Wish.plan - counted on the bag + the warehouse, like countFree).
+	 * nor what its plan takes by count (AiBrain.Wish.plan - counted on the bag + the warehouse, like countFree). ADR-0076 (owner quiz 16.12): nor
+	 * the crystals of its next piece of the Luxury Shop (AiMarket.luxuryKept).
 	 */
 	private static boolean canPay(Player p, AiBrain.Wish wish, int itemId, int count, int minEnchant)
 	{
-		return (itemId == AiBazaar.ADENA) || (!wish.items().contains(itemId) && ((AiBazaar.countFree(p, itemId, minEnchant) - wish.plan().getOrDefault(itemId, 0)) >= count));
+		final int luxury = (itemId == AiPet.CRYSTAL_D) || (itemId == AiPet.CRYSTAL_C) ? AiMarket.luxuryKept(p).getOrDefault(itemId, 0) : 0;
+		return (itemId == AiBazaar.ADENA) || (!wish.items().contains(itemId) && ((AiBazaar.countFree(p, itemId, minEnchant) - wish.plan().getOrDefault(itemId, 0) - luxury) >= count));
 	}
 
 	/** Fills others' BUY orders with its surplus. */

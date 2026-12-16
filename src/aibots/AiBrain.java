@@ -315,10 +315,39 @@ public final class AiBrain
 	/** @return 1 / 2 if the item is a part of the role's 1st / 2nd preferred set of its grade, 0 otherwise */
 	public static int planSet(Profile p, AiData.Gear g)
 	{
-		final AiData.GearPlan plan = (p == null) || (p.role().isEmpty() && (p.outfit() == null)) || (g == null) ? null : p.plan(g.grade());
+		final int set = g == null ? 0 : planSetOf(p, g, g.grade());
+		return (set == 0) && (g != null) ? planSetOf(p, g, planGrade(p, g, Integer.MAX_VALUE)) : set;
+	}
+
+	/** ADR-0077: {@link #planSet(Profile, AiData.Gear)} at a level - by the grade the piece counts as there ({@link #planGrade}). */
+	public static int planSet(Profile p, AiData.Gear g, int level)
+	{
+		return g == null ? 0 : planSetOf(p, g, planGrade(p, g, level));
+	}
+
+	/** The armor slots {@link #planGrade} is about. */
+	private static final Set<String> BODY_SLOTS = Set.of("chest", "legs", "head", "gloves", "feet");
+
+	/**
+	 * ADR-0077 (owner quiz 16.12: "Devotion for the battle mages until C"): the grade a piece counts as - a No grade armor piece the D row of the
+	 * bot's plan names is a D piece from the level of D on; everything else - its own grade.
+	 */
+	static int planGrade(Profile p, AiData.Gear g, int level)
+	{
+		if ((p == null) || (g.grade() != 0) || !BODY_SLOTS.contains(g.slot()) || (gradeForLevel(level) < 1))
+		{
+			return g.grade();
+		}
+		final AiData.GearPlan d = p.plan(1);
+		return (d != null) && (d.set1().contains(g.id()) || d.set2().contains(g.id())) ? 1 : 0;
+	}
+
+	private static int planSetOf(Profile p, AiData.Gear g, int grade)
+	{
+		final AiData.GearPlan plan = (p == null) || (p.role().isEmpty() && (p.outfit() == null)) ? null : p.plan(grade);
 		if (plan == null)
 		{
-			return (p != null) && p.mage() && (g != null) && castSetParts().contains(g.id()) ? 1 : 0;
+			return (p != null) && p.mage() && castSetParts().contains(g.id()) ? 1 : 0;
 		}
 		return plan.set1().contains(g.id()) ? 1 : plan.set2().contains(g.id()) ? 2 : 0;
 	}
@@ -367,12 +396,13 @@ public final class AiBrain
 		{
 			return 0;
 		}
-		final long base = rawScore(g, p);
+		final int counted = planGrade(p, g, level); // ADR-0077.
+		final long base = rawScore(g, p, counted);
 		if ((base <= 0) || g.slot().equals("weapon"))
 		{
 			return base;
 		}
-		final int set = planSet(p, g);
+		final int set = planSetOf(p, g, counted);
 		return base + (set == 1 ? PLAN_SET_BONUS_1 : set == 2 ? PLAN_SET_BONUS_2 : 0);
 	}
 
@@ -384,10 +414,11 @@ public final class AiBrain
 	 */
 	static final long EPIC_BONUS = 200_000_000L;
 
-	private static long rawScore(AiData.Gear g, Profile p)
+	/** @param counted the grade the piece counts as ({@link #planGrade}) */
+	private static long rawScore(AiData.Gear g, Profile p, int counted)
 	{
 		final int[] st = AiData.gearStats(g.id());
-		final long grade = g.grade() * 1_000_000_000L;
+		final long grade = counted * 1_000_000_000L;
 		switch (g.slot())
 		{
 			case "weapon":
@@ -419,7 +450,7 @@ public final class AiBrain
 			case "legs":
 			{
 				// Core 08.12: the armor type of the variant the bot picked for the grade; a typed piece of another type is no use.
-				final String type = p.armorFor(g.grade());
+				final String type = p.armorFor(counted);
 				if ((!g.atype().isEmpty() && !g.atype().equals(type)) || ((p.outfit() != null) && p.outfit().foreign(g.id(), type)))
 				{
 					return 0;
@@ -445,7 +476,7 @@ public final class AiBrain
 			}
 			default:
 			{
-				final String type = p.armorFor(g.grade());
+				final String type = p.armorFor(counted);
 				if ((p.outfit() != null) && p.outfit().foreign(g.id(), type))
 				{
 					return 0; // Core 08.12: a piece of one armor type (kb "piece_type") never goes with another.
@@ -487,14 +518,34 @@ public final class AiBrain
 	/**
 	 * @param smith Core 14.11: a blacksmith job (unseal a crafted piece, a special ability) - AiCraft.smithJobs
 	 * @param botMarket Core 14.11: buy missing goal items from another bot in town (AiMarket)
+	 * @param luxury ADR-0076 (owner quiz 16.12): the piece of {@code gmGear} exchanged for crystals in the Luxury Shop of Giran (item id), 0 - none
 	 */
-	public record TripPlan(Map<Integer, Integer> supplies, List<Integer> gmGear, List<Integer> crafts, boolean giran, int sellJunk, boolean warehouse, boolean market, String reason, int saveAdena, int fromBank, int supplyFromBank, boolean smith, boolean botMarket)
+	public record TripPlan(Map<Integer, Integer> supplies, List<Integer> gmGear, List<Integer> crafts, boolean giran, int sellJunk, boolean warehouse, boolean market, String reason, int saveAdena, int fromBank, int supplyFromBank, boolean smith, boolean botMarket, int luxury)
 	{
 		public static final TripPlan NONE = new TripPlan(Map.of(), List.of(), List.of(), false, 0, false, false, "", 0, 0, 0, false, false);
 
 		public TripPlan(Map<Integer, Integer> supplies, List<Integer> gmGear, List<Integer> crafts, boolean giran, int sellJunk, boolean warehouse, boolean market, String reason, int saveAdena, int fromBank, int supplyFromBank)
 		{
-			this(supplies, gmGear, crafts, giran, sellJunk, warehouse, market, reason, saveAdena, fromBank, supplyFromBank, false, false);
+			this(supplies, gmGear, crafts, giran, sellJunk, warehouse, market, reason, saveAdena, fromBank, supplyFromBank, false, false, 0);
+		}
+
+		/** The plan without the Luxury Shop. */
+		public TripPlan(Map<Integer, Integer> supplies, List<Integer> gmGear, List<Integer> crafts, boolean giran, int sellJunk, boolean warehouse, boolean market, String reason, int saveAdena, int fromBank, int supplyFromBank, boolean smith, boolean botMarket)
+		{
+			this(supplies, gmGear, crafts, giran, sellJunk, warehouse, market, reason, saveAdena, fromBank, supplyFromBank, smith, botMarket, 0);
+		}
+
+		/** The trip goes to Giran - ADR-0076: for the Luxury Shop too. */
+		@Override
+		public boolean giran()
+		{
+			return giran || (luxury != 0);
+		}
+
+		/** ADR-0076: the gear bought for adena in a town (the steps GM_SHOP and GEAR_SHOP) - {@link #gmGear} without the piece of the Luxury Shop. */
+		public List<Integer> townGear()
+		{
+			return luxury == 0 ? gmGear : gmGear.stream().filter(id -> id != luxury).toList();
 		}
 
 		public boolean isEmpty()
@@ -504,29 +555,30 @@ public final class AiBrain
 		
 		public TripPlan withoutJunk()
 		{
-			return new TripPlan(supplies, gmGear, crafts, giran, 0, warehouse, market, reason, saveAdena, fromBank, supplyFromBank, smith, botMarket);
+			return new TripPlan(supplies, gmGear, crafts, giran, 0, warehouse, market, reason, saveAdena, fromBank, supplyFromBank, smith, botMarket, luxury);
 		}
 
 		/** R4-fix2: the GM shop list planned again after the junk was sold (30.10: Ulion sold a Gladius for 27 050 and bought a cap). */
-		public TripPlan withGear(List<Integer> gear, int bank, int save)
+		public TripPlan withGear(List<Integer> gear, int bank, int save, int luxuryPiece)
 		{
-			return new TripPlan(supplies, gear, crafts, giran, sellJunk, warehouse, market, reason, save, bank, supplyFromBank, smith, botMarket);
+			return new TripPlan(supplies, gear, crafts, giran, sellJunk, warehouse, market, reason, save, bank, supplyFromBank, smith, botMarket, luxuryPiece);
 		}
 
 		/**
 		 * Core 14.11: the goal can be crafted now ({@code craftReady} - to Giran), a blacksmith job ({@code smith} - to Giran: gems,
-		 * GM shop, blacksmith in one town), a bot sells missing goal items ({@code botMarket}).
+		 * GM shop, blacksmith in one town), a bot sells missing goal items ({@code botMarket}). ADR-0076 (review 16.12): a trip that crafts
+		 * the goal takes no piece of the Luxury Shop - the crystals are the craft's; the piece waits for the next trip.
 		 */
 		public TripPlan withCraft(boolean craftReady, boolean smithJob, boolean botDeal, String why)
 		{
 			final boolean g = giran || craftReady || smithJob;
-			return new TripPlan(supplies, gmGear, crafts, g, sellJunk, warehouse || craftReady, market, (reason + (why.isEmpty() ? "" : " " + why)).trim(), saveAdena, fromBank, supplyFromBank, smithJob, botDeal);
+			return new TripPlan(supplies, craftReady ? townGear() : gmGear, crafts, g, sellJunk, warehouse || craftReady, market, (reason + (why.isEmpty() ? "" : " " + why)).trim(), saveAdena, fromBank, supplyFromBank, smithJob, botDeal, craftReady ? 0 : luxury);
 		}
 
 		/** Core 28.11b: the warehouse holds a better piece than the one worn (a burnt one, an empty slot) - the trip takes it out. */
 		public TripPlan withWarehouse(String why)
 		{
-			return new TripPlan(supplies, gmGear, crafts, giran, sellJunk, true, market, (reason + (why.isEmpty() ? "" : " " + why)).trim(), saveAdena, fromBank, supplyFromBank, smith, botMarket);
+			return new TripPlan(supplies, gmGear, crafts, giran, sellJunk, true, market, (reason + (why.isEmpty() ? "" : " " + why)).trim(), saveAdena, fromBank, supplyFromBank, smith, botMarket, luxury);
 		}
 	}
 	
@@ -549,10 +601,24 @@ public final class AiBrain
 	 *            weapon of the level's grade is bought before the saving for the fee (AiGearDeal.weaponFirst)
 	 * @param spares A3 (owner quiz 14.12 evening): the item ids of the worn pieces whose enchant spare is nowhere (AiEnchantSpare.sparesToGet) -
 	 *            bought after the gear on the money left (AiGearDeal.pickBuys) or a craft goal (AiCraft); empty when none
+	 * @param luxuryOff ADR-0076: the Luxury Shop failed this bot lately (AiGearDeal.luxuryOff) - no way for a piece now
+	 * @param craftCrystals ADR-0076: the D / C crystals of the bot's craft plan (AiMultisell.craftCrystals) - they pay for no armor / jewel of that shop
 	 * The bag and the warehouse hold no gear the bot cannot put on (A2: AiSocial.countsAsGear).
 	 */
-	public record Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund, Map<Integer, AiSupply.Use> reagents, boolean profByQuest, List<Integer> spares)
+	public record Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund, Map<Integer, AiSupply.Use> reagents, boolean profByQuest, List<Integer> spares, boolean luxuryOff, Map<Integer, Integer> craftCrystals)
 	{
+		/** The snapshot of a bot without a craft plan (harnesses). */
+		public Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund, Map<Integer, AiSupply.Use> reagents, boolean profByQuest, List<Integer> spares, boolean luxuryOff)
+		{
+			this(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, full, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents, profByQuest, spares, luxuryOff, Map.of());
+		}
+
+		/** The snapshot of a bot the Luxury Shop is open for. */
+		public Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund, Map<Integer, AiSupply.Use> reagents, boolean profByQuest, List<Integer> spares)
+		{
+			this(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, full, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents, profByQuest, spares, false);
+		}
+
 		/** The snapshot without the skills' reagents (harnesses). */
 		public Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund)
 		{
@@ -568,7 +634,21 @@ public final class AiBrain
 		/** Core 08.11: the same bag taken as not full (a town trip could not lighten it - AiTrip waits before trying again). */
 		public Snapshot withoutFull()
 		{
-			return new Snapshot(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, false, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents, profByQuest, spares);
+			return new Snapshot(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, false, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents, profByQuest, spares, luxuryOff, craftCrystals);
+		}
+
+		/** ADR-0076: the same bot without the Luxury Shop (its crystals go into one piece a trip - AiGearDeal.pickBuys). */
+		Snapshot withoutLuxury()
+		{
+			return new Snapshot(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, full, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents, profByQuest, spares, true, craftCrystals);
+		}
+
+		/** ADR-0076: the same bot without these pieces of its bag (the crystals of the shot kit - AiShotKit.bagCrystals). */
+		Snapshot without(Map<Integer, Integer> spent)
+		{
+			final Map<Integer, Integer> left = new HashMap<>(bag);
+			spent.forEach((id, n) -> left.computeIfPresent(id, (k, v) -> v > n ? v - n : null));
+			return new Snapshot(level, profile, adena, left, wh, worn, weaponGrade, bow, junk, toStore, tradeables, full, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents, profByQuest, spares, luxuryOff, craftCrystals);
 		}
 
 		/** Core 15.11: adena in the warehouse. */
@@ -1328,13 +1408,19 @@ public final class AiBrain
 				}
 			}
 		}
+		// ADR-0076 (second pass, "leave the craft as it is"): a trip with a craft takes no piece of the Luxury Shop - its crystals may be the craft's; the
+		// crystals of the shot kit pay for none either. A weapon of that shop alone waits for the next trip then: its price stays out of the gear money,
+		// the crystals go into no other piece.
+		final Snapshot afterKit = s.without(AiShotKit.bagCrystals(s, rates, buy));
+		final Snapshot gearOf = crafts.isEmpty() && (AiGearDeal.weaponToBuy(afterKit) || !AiGearDeal.weaponToBuy(s)) ? afterKit : s.withoutLuxury();
+		final int waits = (hold > 0) && !AiGearDeal.weaponToBuy(gearOf) ? hold : 0;
 		// N1 (31.10: 15 of 19 bots had no profession - everything went on gear): the profession fee due soon is not gear money.
-		final int gearFund = Math.max(0, budget + saveAdena + bank - reserve - s.professionFund()); // Crafts fees already left the budget.
+		final int gearFund = Math.max(0, budget + saveAdena + bank - reserve - s.professionFund() - waits); // Crafts fees already left the budget.
 		// A2 (owner quiz 14.12 evening): the profession earned by the class quests - the weapon of the level's grade before the saving for it.
-		final int weaponFund = AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve) : gearFund;
+		final int weaponFund = AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve - waits) : gearFund;
 		// G1b (owner 14.12): the GM shop, a merchant, the Market or a craft goal - one way a piece and a slot (AiGearDeal; the rules of the
 		// slot shares, the mage's set part and the saving for a weapon moved there as they were).
-		final AiGearDeal.Buys buys = AiGearDeal.pickBuys(s, counts, planned, gearFund, weaponFund, why);
+		final AiGearDeal.Buys buys = AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, weaponFund, (long) budget + saveAdena + bank, why);
 		final List<Integer> gm = buys.ids();
 		final int gearCost = buys.cost();
 		// Pay for the gear: this trip's money first (the planned saving goes to gear instead), then the warehouse.
@@ -1423,7 +1509,7 @@ public final class AiBrain
 		{
 			why.append(" (").append(saved).append(" to the bank for gear)");
 		}
-		return new TripPlan(buy, gm, crafts, giran, sell, warehouse || (sell > 0 && s.toStore() > 0), market, why.toString().trim(), saved, fromBank, supplyFromBank);
+		return new TripPlan(buy, gm, crafts, giran, sell, warehouse || (sell > 0 && s.toStore() > 0), market, why.toString().trim(), saved, fromBank, supplyFromBank, false, false, buys.luxury());
 	}
 	
 	/**
@@ -1493,7 +1579,7 @@ public final class AiBrain
 			}
 			if ((score(g, s.profile(), s.level()) / 1_000_000_000L) > (worn / 1_000_000_000L))
 			{
-				return "пора переодеться в " + AiData.GRADES.get(g.grade()) + "-грейд - купить " + g.name(); // R4-fix2b: dress as it levels.
+				return "пора переодеться в " + AiData.GRADES.get(planGrade(s.profile(), g, s.level())) + "-грейд - купить " + g.name(); // R4-fix2b: dress as it levels.
 			}
 		}
 		return null;

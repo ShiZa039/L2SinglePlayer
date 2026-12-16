@@ -364,6 +364,15 @@
    запретов зон нет, память о зоне без опыта личная. **Убийца** в смерти бота — через `AiBotManager.killerOf` (за саммона отвечает
    владелец). **Случайность внутри сравнения при сортировке** запрещена: вес считается до сортировки (`AiClanTalk.sortByWeight`).
    Запрос истории к модели — в пределе `LEGEND_MAX_CHARS`, очередь — по кругу, неудача откладывает бота, а не очередь.
+   C-грейд из Luxury Shop за кристаллы (16.12, ADR-0076, ARCHITECTURE 18zzy). Цена вещи Luxury для бота — только
+   `AiMultisell.luxuryPrice` (недостающие кристаллы по цене торговца, свои — 0, −1 — пути нет); каталог — `AiKb.luxury` (NPC 30097 и
+   30098, `kb\shops.json`); обмен — только `AiMultisell.luxuryExchange`. **Одна вещь Luxury за поход** (`TripPlan.luxury`): свои кристаллы
+   платят один раз; списки шагов `GM_SHOP` / `GEAR_SHOP` — `TripPlan.townGear`, не `gmGear`. Новый шаг похода, который тратит кристаллы, ставится
+   после `LUXURY`. Кристаллы плана крафта (`Snapshot.craftCrystals`) и набора зарядов — не свои; оружие план крафта не ждёт. Новый путь, который продаёт или меняет кристаллы бота, спрашивает `AiMarket.luxuryKept`. Отказ — личный, 2 часа, в
+   памяти (`AiGearDeal.luxuryFailed`); общего запрета не вводить.
+   Devotion боевым магам до C (16.12, ADR-0077, ARCHITECTURE 18zzz). **Вещь брони No grade, которую таблица класса называет в строке D, —
+   вещь D** на уровнях, где D доступен: одно правило `AiBrain.planGrade`, по нему считают оценка вещи, полный сет (`AiOutfitFit`) и «шмот
+   отстаёт» (`AiHunt.gearLag`). Новый подсчёт грейда брони бота идёт через него. Остальные строки таблицы (A в S, C в B / D) правило не трогает.
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
 5. Не выдумывать содержимое файла, который не открывался в этой сессии.
 
@@ -747,7 +756,8 @@
   `-Dstdout.encoding=UTF-8` при прямом вызове уезжает в имя класса.
 - Проверка Core 07.12 без игры: `tools\supply_test\SupplyTest.java` (запуск из `server\game` — KB; банки HP одной линией, замена, пауза 2 ч, обмен 10–30 % — ALL OK, 147), `tools\trip_seller_test\TripSellerTest.java` (`AiTrip.sellerTown`, `flightItems` — ALL OK, 19), `tools\world_health_test\WorldHealthTest.java` (запуск из ПУСТОЙ папки — пишет `data\aibots`; пороги «больного мира», настоящий дедлок двух потоков, `AiBotManager.coreStopping` на классе `Shutdown` из `server\libs`, хранилище спорных — ALL OK, 74). Компилировать только JDK 27 (`tools\jdk-27+35`; в `tools` есть и более старый JDK — им `GameServer.jar` не читается). Крючки без сборки ядра: блок шага 09 (`Apply-Hook` + строки H16a / H18) выполнить на копиях файлов из `git -C L2J_Mobius show HEAD:<путь>` и собрать их против `server\libs\*`.
 
-- Проверка Core 08.12 без игры: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\outfit_test\run.ps1` (сам собирает модуль JDK 27; `OutfitFitTest` 61,
+- Проверка Core 08.12 без игры: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\outfit_test\run.ps1 [-DepsRoot <папка с
+  tools\jdk-27* и server\>]` (сам собирает модуль JDK 27; 16.12 — и `DevotionTest`, ADR-0077; `OutfitFitTest` 61,
   `OutfitPickTest` 77, `OutfitWireTest` 56, `OutfitAskTest` 25 — заглушка ЛЛМ на своих свободных портах, нужен Python; `ScoreDump` — оценки профилей без выбора
   равны HEAD, исходники HEAD берутся `git archive --format=zip`), `tools\aggro_test\run.ps1` (скрипты эффектов «как сервер» + `AggroRuleTest` — ALL OK, 47),
   `python tools\class_gear_table_test\check.py` (ALL OK, 9097). Харнессам с KB из `server\game` до шага 09 подкладывать новый `kb\class_gear.json` во временную копию.
@@ -911,6 +921,10 @@
   `tools\run_fixes_test` (убийца-саммон, легенды, сортировка кланов). Числа — `docs\CHANGELOG.md`, 16.12. Гонять после правок
   `AiCraft*`, `AiGearDeal`, `AiSupply`, `AiBrain.planTrip / professionFund`, `AiBazaarBot.budget`; `AiHunt.workLevel / chooseZone`,
   `AiRoutes.chooseZone`; `AiLife.legend`, `AiPersona`, `AiClanTalk`, `AiBotManager.onCreatureDeath`. Поведение в мире — только в игре.
+- Проверка Luxury Shop без игры (16.12, ADR-0076): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\luxury_test\run.ps1
+  [-DepsRoot <папка с tools\jdk-27* и server\>]` — каталог на настоящем `kb\shops.json`, цена по своим кристаллам, выбор пути, одна вещь за
+  поход, что не продаётся, порядок шагов, порчи. Числа — `docs\CHANGELOG.md`, 16.12. Гонять после правок `AiGearDeal`, `AiMultisell`, `AiTripGear`,
+  `AiMarket.surplusOf`, порядка шагов `AiTrip.TripStep`, `kb\shops.json`. Обмен у NPC, покупка кристаллов на Рынке и отказы — только в игре.
 - `python tools\class_gear_table_test\check.py` (14.12): база сравнения по умолчанию — HEAD, а проверка написана под коммит
   до появления таблицы — на любом дереве даёт `FAIL, 1 of 9102`; зелёный запуск — с ключом `--base 723b93a~1` (`ALL OK,
   9097`). Задача в STATUS.
