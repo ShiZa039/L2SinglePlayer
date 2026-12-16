@@ -52,7 +52,11 @@ final class AiCraftGrade
 	/** The lowest grade worn over the slots (an empty slot 0); the shield only for a shield role. */
 	private static int wornGrade(AiBrain.Snapshot s, String[] slots)
 	{
-		final AiBrain.Profile p = s.profile();
+		return wornGrade(s.profile(), s.worn(), slots);
+	}
+
+	private static int wornGrade(AiBrain.Profile p, long[] worn, String[] slots)
+	{
 		int min = Integer.MAX_VALUE;
 		for (String slot : slots)
 		{
@@ -60,10 +64,10 @@ final class AiCraftGrade
 			{
 				continue;
 			}
-			final int si = AiBrain.worstSlot(slot, s.worn());
+			final int si = AiBrain.worstSlot(slot, worn);
 			if (si >= 0)
 			{
-				min = Math.min(min, (int) (s.worn()[si] / 1_000_000_000L));
+				min = Math.min(min, (int) (worn[si] / 1_000_000_000L));
 			}
 		}
 		return min == Integer.MAX_VALUE ? 0 : min;
@@ -76,6 +80,12 @@ final class AiCraftGrade
 	static int setGrade(AiBrain.Snapshot s)
 	{
 		return wornGrade(s, AiCraft.SLOTS);
+	}
+
+	/** ADR-0074: the same by the profile and the worn scores alone (AiSocial.snapshot - before the snapshot is built). */
+	static int setGrade(AiBrain.Profile p, long[] worn)
+	{
+		return wornGrade(p, worn, AiCraft.SLOTS);
 	}
 
 	/** Core 26.11c: the lowest grade worn over the armor slots (and the shield of a shield role). */
@@ -201,6 +211,69 @@ final class AiCraftGrade
 			return levelGrade >= GRADE_A ? GRADE_A : Math.max(floorFor(levelGrade), Math.min(levelGrade, w + 1));
 		}
 		return armorTarget(s, bot) >= AiCraft.GRADE_S ? Math.min(levelGrade, w + 1) : w;
+	}
+
+	/**
+	 * ADR-0074 (owner quiz 16.12: "the weapon first"): the best grade of a weapon the bot can really get - up to C the one a town sells
+	 * (AiGearDeal.townWeaponPrice), else a craftable weapon of its plan whose recipe is not hard (AiCraft.hard). Of the crafted grades above
+	 * C only A is a must: S comes with the S armor ({@link #weaponTarget}, owner quiz 26.11), B is no step a bot of 52-60 has to make ("55
+	 * in C lives as before") - 40-60: C, 61+: A where the plan has such a weapon (a Gladiator's duals have no recipe - C). 0 below D.
+	 */
+	static int weaponReach(AiBrain.Snapshot s)
+	{
+		final AiBrain.Profile p = s.profile();
+		for (int grade = p == null ? 0 : Math.min(GRADE_A, AiBrain.gradeForLevel(s.level())); grade >= AiCraft.CRAFT_FROM; grade--)
+		{
+			if (grade == AiCraft.GRADE_B)
+			{
+				continue;
+			}
+			if (((grade < AiCraft.GRADE_B) && (AiGearDeal.townWeaponPrice(p, grade) >= 0)) || !openRecipes(s, grade).isEmpty())
+			{
+				return grade;
+			}
+		}
+		return 0;
+	}
+
+	/** ADR-0074: the recipes of the plan's weapons of a grade that are not hard - those of the first pass (they drop) if any, else by every source. */
+	static List<AiData.Recipe> openRecipes(AiBrain.Snapshot s, int grade)
+	{
+		final AiBrain.Profile p = s.profile();
+		final AiData.GearPlan plan = (p == null) || p.role().isEmpty() ? null : p.plan(grade);
+		final List<AiData.Recipe> drops = new ArrayList<>();
+		final List<AiData.Recipe> rare = new ArrayList<>();
+		final List<AiData.Gear> rareOf = new ArrayList<>();
+		for (int id : plan == null ? List.<Integer> of() : plan.weapons())
+		{
+			final AiData.Gear g = AiData.getGear(id);
+			for (int rid : g == null ? List.<Integer> of() : g.recipes())
+			{
+				final AiData.Recipe r = AiData.getRecipe(rid);
+				if (r == null)
+				{
+					continue;
+				}
+				if (!AiCraft.dropsRarely(r))
+				{
+					drops.add(r);
+					continue;
+				}
+				rare.add(r);
+				rareOf.add(g);
+			}
+		}
+		if (drops.isEmpty())
+		{
+			for (int i = 0; i < rare.size(); i++)
+			{
+				if (!AiCraft.hard(rareOf.get(i), rare.get(i), s))
+				{
+					drops.add(rare.get(i));
+				}
+			}
+		}
+		return drops;
 	}
 
 	/** Core 26.11c: the grades in words - "B" or "B, weapon A". */

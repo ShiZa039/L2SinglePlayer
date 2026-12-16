@@ -43,6 +43,8 @@ final class AiPersona
 	static final int MAX_TALK = 14;
 	static final int MAX_MEMORIES = 24;
 	static final int MAX_CHAPTERS = 10;
+	/** ADR-0075 (run 16.12): a failed legend request of a bot is not repeated sooner (milliseconds); the other bots go on meanwhile. */
+	static final long LEGEND_RETRY_MS = 1_800_000;
 	/** Core 18.11: facts remembered about one person. */
 	static final int MAX_FACTS = 12;
 	private static final long SAVE_EVERY_MS = 60_000;
@@ -155,6 +157,8 @@ final class AiPersona
 	private volatile boolean _dirty;
 	private volatile long _lastSave;
 	private volatile long _bioTriedAt;
+	/** ADR-0075 (run 16.12): when the last legend request of this bot failed (0 - it did not). Memory only, not in the file. */
+	private volatile long _legendFailedAt;
 
 	private AiPersona(String name)
 	{
@@ -555,25 +559,75 @@ final class AiPersona
 	/** More than {@value #MAX_CHAPTERS} lines: the oldest half should be pressed into the legend ({@link AiLife}). */
 	synchronized boolean needsLegend()
 	{
-		return _chapters.size() > MAX_CHAPTERS;
+		return legendDue(_chapters.size(), _legendFailedAt, System.currentTimeMillis());
 	}
 
-	/** The oldest half of the chapters, to be pressed into the legend. */
-	synchronized List<String> oldChapters()
+	/** ADR-0075 (run 16.12): the rule of {@link #needsLegend} - enough chapters and no failed request within {@value #LEGEND_RETRY_MS} ms. */
+	static boolean legendDue(int chapters, long failedAt, long now)
 	{
-		final List<String> list = new ArrayList<>(_chapters);
-		return list.subList(0, list.size() / 2);
+		return (chapters > MAX_CHAPTERS) && ((failedAt == 0) || ((now - failedAt) >= LEGEND_RETRY_MS));
 	}
 
-	/** Replaces the given (oldest) chapters with the new legend. */
-	synchronized void setLegend(String legend, List<String> pressed)
+	/** ADR-0075 (run 16.12): the legend request of this bot gave nothing - it waits {@value #LEGEND_RETRY_MS} ms. */
+	void legendFailed()
 	{
-		for (int i = 0; i < pressed.size(); i++)
+		_legendFailedAt = System.currentTimeMillis();
+	}
+
+	/**
+	 * The chapters to be pressed into the legend now: from the oldest half, the oldest first, as many as fit {@code maxChars}.
+	 * ADR-0075 (run 16.12): was the whole half - 260 chapters of Ralis made a prompt longer than the model's context.
+	 */
+	synchronized List<String> oldChapters(int maxChars)
+	{
+		return legendPortion(new ArrayList<>(_chapters), maxChars);
+	}
+
+	/** ADR-0075 (run 16.12): the rule of {@link #oldChapters}. Never empty when there is an oldest half: one chapter goes even if it is longer. */
+	static List<String> legendPortion(List<String> chapters, int maxChars)
+	{
+		final List<String> portion = new ArrayList<>();
+		int chars = 0;
+		for (String chapter : chapters.subList(0, chapters.size() / 2))
 		{
-			_chapters.pollFirst();
+			chars += chapter.length() + 1; // One space between the chapters.
+			if (!portion.isEmpty() && (chars > maxChars))
+			{
+				break;
+			}
+			portion.add(chapter);
+		}
+		return portion;
+	}
+
+	/**
+	 * Replaces the given (oldest) chapters with the new legend; the other ones stay.
+	 * @return ADR-0075 (run 16.12): {@code false} if these chapters are not the oldest ones any more (pressed already) - nothing changes
+	 */
+	synchronized boolean setLegend(String legend, List<String> pressed)
+	{
+		if (!dropPressed(_chapters, pressed))
+		{
+			return false;
 		}
 		_legend = legend.trim();
+		_legendFailedAt = 0;
 		_dirty = true;
+		return true;
+	}
+
+	/** ADR-0075 (run 16.12): removes exactly {@code pressed} from the head of {@code chapters}; all of them or nothing. */
+	static boolean dropPressed(Deque<String> chapters, List<String> pressed)
+	{
+		if (pressed.isEmpty() || (chapters.size() < pressed.size()) || !new ArrayList<>(chapters).subList(0, pressed.size()).equals(pressed))
+		{
+			return false;
+		}
+		for (int i = 0; i < pressed.size(); i++)
+		{
+			chapters.pollFirst();
+		}
+		return true;
 	}
 
 	/** Biography for prompts: bio + legend + last lines, cut to {@code max} chars. */

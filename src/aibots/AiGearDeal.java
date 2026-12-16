@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntToLongFunction;
 
 /**
@@ -21,6 +22,7 @@ import java.util.function.IntToLongFunction;
  * the Market, a craft (the missing leaves of its chain at their value, the Resource Crafter fees, the bot's craft fee; held items cost 0) -
  * and one way for it ({@link #decide}); one way a slot: a slot with a craft goal below B buys nothing ({@link #pickBuys}), a slot whose
  * first piece of the plan is bought gets no craft goal ({@link #craftPieces}). B and up stay as before G1b: the craft goals of AiCraft.
+ * ADR-0074 (owner quiz 16.12): "the weapon first" - {@link #weaponBehind} and what follows from it.
  */
 final class AiGearDeal
 {
@@ -79,6 +81,33 @@ final class AiGearDeal
 	/** The live GM shop price of an item (-1 - not sold for adena / closed); a harness puts its own instead of the core's multisells. */
 	static volatile IntToLongFunction gmLive = AiMultisell::gmPrice;
 
+	/** ADR-0074: the cheapest town weapon of a grade by the weapon kinds of a role is remembered this long (ms) - the KB and the merchants change on a reload. */
+	private static final long TOWN_WEAPON_MS = 5 * 60_000L;
+	/** ADR-0074: kinds + grade + the GM shop open -> {price, remembered until (ms)}. */
+	private static final Map<String, long[]> TOWN_WEAPONS = new ConcurrentHashMap<>();
+	/** ADR-0074 (owner quiz 16.12: "goes to town at once and buys"): an own trip for the weapon at most once in this many ms (other trips - AiTrip.TRIP_MIN_INTERVAL_MS). */
+	static final long WEAPON_TRIP_MS = 10 * 60_000L;
+
+	/**
+	 * ADR-0074 (second pass 16.12): what the Market must know of a bot whose weapon is behind - written by its trip check (AiTrip), so the Market
+	 * builds no snapshot of its own.
+	 * @param price the town price of the weapon it saves for, 0 - no town sells one
+	 * @param hand the grade of the weapon it fights with ({@link #handGrade})
+	 * @param at when it was written (ms)
+	 */
+	record Saving(long price, int hand, long at)
+	{
+	}
+
+	/** ADR-0074: bot name -> its {@link Saving}; no entry - the weapon is not behind. */
+	private static final Map<String, Saving> SAVING = new ConcurrentHashMap<>();
+	/** ADR-0074: a {@link Saving} no trip check renewed this long (ms) says nothing (a bot that only follows a player, a deleted bot). */
+	static final long SAVING_TTL_MS = 60 * 60_000L;
+	/** ADR-0074 (lead 16.12): while it saves for the weapon, one deal on the Market costs at most this part of the weapon's price (as {@link #pickBuys}). */
+	static final int SAVING_PART = 20;
+	/** ADR-0074 (review 16.12): a weapon of a lower grade on the way to the town one - of a higher grade than the hand's and at most this part of its price. */
+	static final int STEP_PART = 4;
+
 	private AiGearDeal()
 	{
 	}
@@ -134,6 +163,10 @@ final class AiGearDeal
 		{
 			return Deal.NONE;
 		}
+		if (g.slot().equals("weapon") && (g.grade() > handGrade(s)) && weaponNow(s) && (g.grade() == townWeaponGrade(s)) && (townPrice(g) >= 0) && (townPrice(g) <= weaponMoney(s)) && suits(s.profile(), g))
+		{
+			return townDeal(g, weaponMoney(s)); // ADR-0074 (owner quiz 16.12): the money is there - bought at once, whatever the craft or the Market costs.
+		}
 		return decide(prices(g, s, bot), means(s));
 	}
 
@@ -141,6 +174,247 @@ final class AiGearDeal
 	static Prices prices(AiData.Gear g, AiBrain.Snapshot s, String bot)
 	{
 		return new Prices(gmPrice(g), merchantPrice(g.id()), marketPrice(g, bot), craftPrice(g, s));
+	}
+
+	// ---------------------------------------------------------------- the weapon first (ADR-0074)
+
+	/**
+	 * ADR-0074: the grade of the weapon the bot fights with - the lasting one (Snapshot.worn), the one in its hand (a Shadow weapon too) or, with
+	 * Shadow weapons for {@value AiBrain#SHADOW_COVER_HOURS} h in the bag, their grade (Core 08.11: the armor first then).
+	 */
+	static int handGrade(AiBrain.Snapshot s)
+	{
+		final int hand = Math.max(AiCraftGrade.weaponGrade(s), s.weaponGrade());
+		final int shop = Math.min(AiBrain.gradeForLevel(s.level()), AiCraft.GRADE_B - 1);
+		return (hand < shop) && (AiBrain.shadowHours(s.bag(), shop) >= AiBrain.SHADOW_COVER_HOURS) ? shop : hand;
+	}
+
+	/**
+	 * ADR-0074 (owner quiz 16.12: "the weapon first"), the one predicate: the weapon is below the best grade the bot can get
+	 * (AiCraftGrade.weaponReach). While it is, the consumables are for 2 hours (AiSupply), the special ability, the re-rolls of the augment
+	 * (AiCraft.smithJobs, waitsForWeapon) and the craft of the jewels ({@link #jewelWaits}) wait, the trip saves for the weapon ({@link #pickBuys}).
+	 */
+	static boolean weaponBehind(AiBrain.Snapshot s)
+	{
+		return weaponToBuy(s) || (AiCraftGrade.weaponReach(s) > handGrade(s));
+	}
+
+	/** ADR-0074: a town sells a weapon of a higher grade than the one in hand (up to C). */
+	static boolean weaponToBuy(AiBrain.Snapshot s)
+	{
+		return townWeaponGrade(s) > handGrade(s);
+	}
+
+	/** ADR-0074: the best grade (D or C) up to the grade of the level of a weapon a town sells for the role; 0 - none. */
+	static int townWeaponGrade(AiBrain.Snapshot s)
+	{
+		for (int grade = Math.min(AiBrain.gradeForLevel(s.level()), AiCraft.GRADE_B - 1); grade >= AiCraft.CRAFT_FROM; grade--)
+		{
+			if (townWeaponPrice(s.profile(), grade) >= 0)
+			{
+				return grade;
+			}
+		}
+		return 0;
+	}
+
+	/** ADR-0074: adena for the weapon - {@link #means} without the saving for the 1st / 2nd profession (owner quiz 03.12), unless {@link #weaponFirst}. */
+	static long weaponMoney(AiBrain.Snapshot s)
+	{
+		return Math.max(0, means(s) - (weaponFirst(s) ? 0 : s.professionFund()));
+	}
+
+	/** ADR-0074 (owner quiz 16.12): the money pays for a weapon of the best town grade - it is bought on a trip now. */
+	static boolean weaponNow(AiBrain.Snapshot s)
+	{
+		return weaponToBuy(s) && (townWeaponPrice(s.profile(), townWeaponGrade(s)) <= weaponMoney(s));
+	}
+
+	/** ADR-0074: adena of the bag and the bank a trip keeps for the weapon before the consumables (AiBrain.planTrip); 0 - no weapon is bought now. */
+	static long weaponHold(AiBrain.Snapshot s)
+	{
+		return weaponNow(s) ? townWeaponPrice(s.profile(), townWeaponGrade(s)) : 0;
+	}
+
+	/**
+	 * ADR-0074 (review 16.12): what a weapon may cost while the bot saves for the one of the best town grade: that one - anything, one of a higher grade
+	 * than the hand's - 1/{@value #STEP_PART} of its price (No grade - a cheap D on the way to C), any other - 1/{@value #SAVING_PART}.
+	 */
+	static long stepLimit(AiBrain.Snapshot s, AiData.Gear g, int townGrade)
+	{
+		return g.grade() >= townGrade ? Long.MAX_VALUE : townWeaponPrice(s.profile(), townGrade) / (g.grade() > handGrade(s) ? STEP_PART : SAVING_PART);
+	}
+
+	/** ADR-0074: the trip check tells the Market about the weapon of the bot ({@link #marketLimit}, {@link #stockWaits}). */
+	static void noteSaving(String bot, AiBrain.Snapshot s)
+	{
+		if (weaponBehind(s))
+		{
+			SAVING.put(bot, new Saving(weaponToBuy(s) ? townWeaponPrice(s.profile(), townWeaponGrade(s)) : 0, handGrade(s), System.currentTimeMillis()));
+		}
+		else
+		{
+			SAVING.remove(bot);
+		}
+	}
+
+	private static Saving savingOf(String bot)
+	{
+		final Saving v = SAVING.get(bot);
+		return (v == null) || ((System.currentTimeMillis() - v.at()) > SAVING_TTL_MS) ? null : v;
+	}
+
+	/**
+	 * ADR-0074 (second pass 16.12): adena of one deal on the Market - while a town sells the weapon the bot lacks, 1/{@value #SAVING_PART} of its price
+	 * at most; a weapon of a better grade and a piece for an empty slot - all it may spend.
+	 * @param g the piece it buys, {@code null} - something else
+	 * @param worn AiSocial.lastingScores, {@code null} - not known
+	 * @param funds adena the bot may spend
+	 */
+	static long marketLimit(String bot, AiData.Gear g, long[] worn, long funds)
+	{
+		final Saving v = savingOf(bot);
+		if ((v == null) || (v.price() <= 0) || ((g != null) && g.slot().equals("weapon") && (g.grade() > v.hand())))
+		{
+			return funds;
+		}
+		final int slot = (g == null) || (worn == null) ? -1 : AiBrain.worstSlot(g.slot(), worn);
+		return (slot >= 0) && (worn[slot] == 0) ? funds : Math.min(funds, v.price() / SAVING_PART);
+	}
+
+	/** ADR-0074 (second pass 16.12): the weapon is behind - the stock of the next grade (AiCraft.stock) is not bought on the Market. */
+	static boolean stockWaits(String bot)
+	{
+		return savingOf(bot) != null;
+	}
+
+	/** ADR-0074: a weapon the role fights with - of its kinds or its plan; a caster's weapon is none for a fighter (as AiBrain.score judges it). */
+	private static boolean suits(AiBrain.Profile p, AiData.Gear g)
+	{
+		if ((p == null) || !g.slot().equals("weapon") || (g.temp() > 0) || (AiBrain.score(g, p, Integer.MAX_VALUE) <= 0))
+		{
+			return false;
+		}
+		final int[] st = AiData.gearStats(g.id()); // {P.Atk, M.Atk, ...}
+		return p.mage() || (st[1] <= st[0]) || inPlan(p, g);
+	}
+
+	/** ADR-0074: what the piece costs in a town - the cheaper of the GM shop and the merchants; {@link #NO_PRICE} - no town sells it. */
+	static long townPrice(AiData.Gear g)
+	{
+		final long gm = gmPrice(g);
+		final long merchant = merchantPrice(g.id());
+		return (gm < 0) || ((merchant >= 0) && (merchant < gm)) ? merchant : gm;
+	}
+
+	/** ADR-0074: the purchase of a piece in a town alone (no craft, no Market). */
+	private static Deal townDeal(AiData.Gear g, long money)
+	{
+		return decide(new Prices(gmPrice(g), merchantPrice(g.id()), NO_PRICE, NO_PRICE), money);
+	}
+
+	/**
+	 * ADR-0074: the cheapest weapon of a grade a town sells for the role ({@link #suits}); {@link #NO_PRICE} - none. The weapons of the role's kinds
+	 * are looked through once in {@value #TOWN_WEAPON_MS} ms, the plan's own every time.
+	 */
+	static long townWeaponPrice(AiBrain.Profile p, int grade)
+	{
+		if ((p == null) || (grade < 0) || (grade >= AiCraft.GRADE_B))
+		{
+			return NO_PRICE;
+		}
+		final long now = System.currentTimeMillis();
+		final String key = p.weapons() + "|" + p.mage() + "|" + grade + "|" + AiGmShop.open() + "|" + System.identityHashCode(gmLive);
+		long[] known = TOWN_WEAPONS.get(key);
+		if ((known == null) || (known[1] < now))
+		{
+			final AiBrain.Profile kinds = new AiBrain.Profile(p.weapons(), p.armor(), p.shield(), p.mage(), "");
+			long best = NO_PRICE;
+			for (AiData.Gear g : AiData.getAllGear())
+			{
+				if ((g.grade() == grade) && suits(kinds, g))
+				{
+					best = cheaper(best, townPrice(g));
+				}
+			}
+			known = new long[]
+			{
+				best,
+				now + TOWN_WEAPON_MS
+			};
+			TOWN_WEAPONS.put(key, known);
+		}
+		long best = known[0];
+		final AiData.GearPlan plan = p.plan(grade);
+		for (int id : plan == null ? List.<Integer> of() : plan.weapons())
+		{
+			final AiData.Gear g = AiData.getGear(id);
+			if ((g != null) && suits(p, g))
+			{
+				best = cheaper(best, townPrice(g));
+			}
+		}
+		return best;
+	}
+
+	/** The lower of two prices, {@link #NO_PRICE} - no price. */
+	private static long cheaper(long a, long b)
+	{
+		return a < 0 ? b : (b < 0) || (a <= b) ? a : b;
+	}
+
+	/**
+	 * ADR-0074: what the weapon the bot lacks costs it - in a town, else the cheapest craft of its plan whose recipe is not hard (the missing leaves
+	 * at their value and the fees); 0 - the weapon is not behind.
+	 */
+	static long weaponCost(AiBrain.Snapshot s)
+	{
+		if (weaponToBuy(s))
+		{
+			return townWeaponPrice(s.profile(), townWeaponGrade(s));
+		}
+		if (!weaponBehind(s))
+		{
+			return 0;
+		}
+		long best = NO_PRICE;
+		for (AiData.Recipe r : AiCraftGrade.openRecipes(s, AiCraftGrade.weaponReach(s)))
+		{
+			best = cheaper(best, recipeCost(r, s));
+		}
+		return Math.max(0, best);
+	}
+
+	/**
+	 * ADR-0074 (owner quiz 16.12: "the craft of the jewels waits for the weapon"): the craft of this piece for {@code cost} adena waits - a jewel while
+	 * the weapon is behind, unless the money left after it still pays for the weapon ({@link #weaponCost}).
+	 */
+	static boolean jewelWaits(AiBrain.Snapshot s, int itemId, long cost)
+	{
+		final AiData.Gear g = AiData.getGear(itemId);
+		return (g != null) && AiBrain.isJewel(g.slot()) && weaponBehind(s) && ((weaponMoney(s) - Math.max(0, cost)) < weaponCost(s));
+	}
+
+	/**
+	 * ADR-0074 (owner quiz 16.12: "enough for a weapon of its grade - the bot goes to town at once"): the gear of a planned trip has a weapon of a
+	 * higher grade than the one in hand and the last trip started {@value #WEAPON_TRIP_MS} ms ago or more - the hourly pause does not hold.
+	 * @param gear the gear the trip buys (AiBrain.TripPlan.gmGear without the pieces nobody sold - AiTripGear.unpaused)
+	 */
+	static boolean weaponTripDue(AiBrain.Snapshot s, List<Integer> gear, long sinceLast)
+	{
+		if ((sinceLast < WEAPON_TRIP_MS) || !weaponBehind(s))
+		{
+			return false;
+		}
+		for (int id : gear)
+		{
+			final AiData.Gear g = AiData.getGear(id);
+			if ((g != null) && g.slot().equals("weapon") && (g.grade() > handGrade(s)))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// ---------------------------------------------------------------- the ways
@@ -232,14 +506,16 @@ final class AiGearDeal
 			{
 				continue;
 			}
-			final AiCraftChain.Bom bom = AiCraftChain.expand(AiCraftChain.needOf(r, 1), AiCraftChain.holdings(s), -1);
-			final long cost = bom.value() + bom.fees() + AiSocial.botCraftFee(r.fee());
-			if ((best < 0) || (cost < best))
-			{
-				best = cost;
-			}
+			best = cheaper(best, recipeCost(r, s));
 		}
 		return best;
+	}
+
+	/** One craft for the bot: the missing leaves of its chain at their value, the Resource Crafter fees, the bot's fee (a held item costs 0). */
+	private static long recipeCost(AiData.Recipe r, AiBrain.Snapshot s)
+	{
+		final AiCraftChain.Bom bom = AiCraftChain.expand(AiCraftChain.needOf(r, 1), AiCraftChain.holdings(s), -1);
+		return bom.value() + bom.fees() + AiSocial.botCraftFee(r.fee());
 	}
 
 	/** The piece is in the bot's plan of its grade (kb\class_gear.json or the bot's choice: the weapons, the sets, the shields, the jewels). */
@@ -259,10 +535,16 @@ final class AiGearDeal
 	/**
 	 * G1b: of the plan's pieces for one slot (the plan order) those the bot crafts now. The way of the slot is the deal of its first piece
 	 * the bot would wear over {@code worn}, does not hold and has a way for: a craft - the pieces whose deal is a craft; a purchase - none
-	 * (the slot is bought). Pieces of B and up - all of them (the craft goals of AiCraft as before).
+	 * (the slot is bought). Pieces of B and up - all of them (the craft goals of AiCraft as before). ADR-0074: a D / C weapon the money pays for
+	 * in a town now ({@link #weaponNow}) is bought, not crafted - also when it is not the plan's first one.
 	 */
 	static List<Integer> craftPieces(AiBrain.Snapshot s, String bot, long worn, List<Integer> ids)
 	{
+		final AiData.Gear first = ids.isEmpty() ? null : AiData.getGear(ids.get(0));
+		if ((first != null) && first.slot().equals("weapon") && (first.grade() < AiCraft.GRADE_B) && weaponNow(s))
+		{
+			return List.of();
+		}
 		final List<Integer> out = new ArrayList<>();
 		Way slot = null;
 		for (int id : ids)
@@ -307,7 +589,7 @@ final class AiGearDeal
 		for (AiCraft.Target t : AiCraft.candidates(s, null))
 		{
 			final AiData.Gear g = AiData.getGear(t.item());
-			if ((g != null) && (g.grade() < AiCraft.GRADE_B) && !s.spares().contains(t.item()))
+			if ((g != null) && (g.grade() < AiCraft.GRADE_B) && !t.hard() && !s.spares().contains(t.item())) // ADR-0074: a hard piece is no goal - bought then.
 			{
 				out.add(t.slot());
 			}
@@ -331,7 +613,10 @@ final class AiGearDeal
 	 * The gear of a trip (AiBrain.planTrip, step 2): for every paperdoll slot the best piece over the planned one whose deal is a purchase in
 	 * town (the GM shop or a merchant: {@link #deal}), within the slot's share of the gear fund; a mage's set part may take the rest of the
 	 * fund, a weapon out of reach is saved for (R4-fix2b, Core 06.11, 07.11, 08.11 - the rules as they were with the GM shop alone). A slot
-	 * with a craft goal below B ({@link #craftSlots}) and a piece the Market sells cheapest buy nothing here.
+	 * with a craft goal below B ({@link #craftSlots}) and a piece the Market sells cheapest buy nothing here. ADR-0074 (owner quiz 16.12: "the weapon
+	 * first"): while a town sells a weapon of a higher grade ({@link #weaponToBuy}) it is bought with the money kept for it ({@link #weaponHold});
+	 * the money does not reach it - the bot saves for it whatever it costs (was: at most 4 times the fund), only empty slots and things below
+	 * 1/20 of its price are bought.
 	 * @param counts the bag + the warehouse
 	 * @param planned the worn scores with the crafts of the trip and the set parts of the bag - changed: the bought pieces are put in
 	 * @param gearFund adena for the gear
@@ -344,16 +629,20 @@ final class AiGearDeal
 		final Set<String> crafted = craftSlots(s);
 		final int levelGrade = AiBrain.gradeForLevel(s.level());
 		final boolean firstWeapon = weaponFund > gearFund;
+		final boolean weaponToBuy = weaponToBuy(s); // ADR-0074.
+		final int townGrade = townWeaponGrade(s);
+		final long hold = weaponHold(s);
 		final Set<String> boughtSlots = new HashSet<>();
 		final Map<String, List<AiData.Gear>> bySlot = new HashMap<>();
 		final Map<Integer, Deal> deals = new HashMap<>();
 		for (AiData.Gear g : AiData.getAllGear())
 		{
-			if ((g.grade() >= AiCraft.GRADE_B) || crafted.contains(g.slot()) || (AiBrain.score(g, p, s.level()) <= 0) || (counts.getOrDefault(g.id(), 0) != 0) || !AiBrain.slotOpen(p, g))
+			final boolean townWeapon = weaponToBuy && g.slot().equals("weapon") && (g.grade() == townGrade); // ADR-0074: saved for beside a craft goal too.
+			if ((g.grade() >= AiCraft.GRADE_B) || (crafted.contains(g.slot()) && !townWeapon) || (townWeapon && !suits(p, g)) || (AiBrain.score(g, p, s.level()) <= 0) || (counts.getOrDefault(g.id(), 0) != 0) || !AiBrain.slotOpen(p, g))
 			{
 				continue;
 			}
-			final Deal d = deal(g, s, null);
+			final Deal d = townWeapon ? townDeal(g, weaponMoney(s)) : deal(g, s, null);
 			if (d.inTown() && (d.price() <= Integer.MAX_VALUE))
 			{
 				deals.put(g.id(), d);
@@ -390,6 +679,7 @@ final class AiGearDeal
 			// A2: a weapon of the level's grade on the weapon fund (the saving for the profession earned by quests does not stop it).
 			final boolean weaponSlot = slot.equals("weapon") && firstWeapon;
 			final int levelBudget = weaponSlot ? Math.max(0, Math.min(weaponFund - gearCost, weaponFund / share)) : slotBudget;
+			final boolean town = weaponToBuy && slot.equals("weapon"); // ADR-0074: a weapon of the best town grade - with the money kept for it.
 			AiData.Gear wanted = null;
 			boolean bought = false;
 			for (AiData.Gear g : candidates)
@@ -404,10 +694,15 @@ final class AiGearDeal
 					continue;
 				}
 				final int price = (int) deals.get(g.id()).price();
+				if (town && (planned[slotIndex] > 0) && (price > stepLimit(s, g, townGrade)))
+				{
+					continue; // ADR-0074 (review 16.12): the saving for the town weapon does not go on one in between.
+				}
 				// A mage's casting-speed set part may take the rest of the fund (06.11: Leather Helmet of the Devotion set was over the
 				// 1/10 head share, a Wooden Helmet was bought instead).
 				final boolean castPart = AiBrain.planSet(p, g) == 1; // Core 07.11: the class plan's set (was: a mage's casting-speed set).
-				if (price > (castPart ? Math.max(0, gearFund - gearCost) : (g.grade() == levelGrade) ? levelBudget : slotBudget))
+				final long budget = castPart ? Math.max(0, gearFund - gearCost) : (g.grade() == levelGrade) ? levelBudget : slotBudget;
+				if (price > (town && (g.grade() == townGrade) ? Math.max(budget, hold) : budget))
 				{
 					if (wanted == null)
 					{
@@ -444,6 +739,11 @@ final class AiGearDeal
 				savingFor = (int) deals.get(wanted.id()).price();
 				why.append(" (saving for ").append(wanted.name()).append(' ').append(savingFor).append(')');
 			}
+			if (town && ((planned[slotIndex] / 1_000_000_000L) < townGrade))
+			{
+				savingFor = (int) Math.min(Integer.MAX_VALUE, townWeaponPrice(p, townGrade));
+				why.append(" (the weapon first: saving for a ").append(AiData.GRADES.get(townGrade)).append(" weapon ").append(savingFor).append(')');
+			}
 		}
 		// A3 (owner quiz 14.12 evening: "the spare is a goal"): a copy of a worn piece to enchant above +3 - after the gear, on the money left,
 		// the way of any piece (a deal in town); a slot that changes on this trip or has a craft goal below B gets none.
@@ -455,7 +755,7 @@ final class AiGearDeal
 				continue;
 			}
 			final Deal d = deal(g, s, null);
-			if (!d.inTown() || (d.price() > Math.max(0, gearFund - gearCost)))
+			if (!d.inTown() || (d.price() > Math.max(0, gearFund - gearCost)) || ((savingFor > 0) && (d.price() > (savingFor / 20)))) // ADR-0074: not while saving for the weapon.
 			{
 				continue;
 			}
