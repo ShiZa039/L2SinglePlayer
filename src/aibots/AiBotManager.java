@@ -120,6 +120,8 @@ public class AiBotManager
 		AiLife.init(); // R4: life.ini, world canon and chronicle, background jobs (biographies, memories, chapters, strategy).
 		AiPanel.installBoard(); // Core 07.11: the GM panel is the GM's Alt+B Home page.
 		AiBazaar.init(); // Core 15.11e: the Market (lots, history, login messages).
+		AiTraders.load(adenaRate()); // T1 (owner 14.12): the Luxury Shop goods (traders.json) and the adena rate their auto prices follow.
+		farmLevelGap(); // F1 (owner 14.12): the level gap rule of drop and spoil for the targeted farm.
 		AiLearned.load(); // R4-fix: learned routes and dead-end reports.
 		AiDisputed.load(); // Core 07.12 (user quiz 07.12): traps and dead ends noted in a sick world (route_disputed.json).
 		AiWorldHealth.start(() -> (int) _bots.values().stream().filter(AiBot::isSpawned).count(), AiBotManager::coreStopping); // Core 07.12: deadlock / frozen bots / shutdown detector (own daemon thread).
@@ -131,6 +133,18 @@ public class AiBotManager
 		AiCraftLab.init(); // Core 26.11b: a running craft lab goes on after a restart (craftlab.json).
 		AiQuestLab.init(); // ADR-0059: the quest lab (questlab.json: the active quests back in the queue, their bots deleted; the sink of AiQuestLog).
 		AiSiegeSmith.init(); // Core 27.11 (user quiz 27.11): a Warsmith for every bot clan without one (3 min after the start).
+		dynamicLoad(); // Owner quiz 14.12 evening: a running //aibot dynamic plan goes on after a restart (dynamic.json).
+		ThreadPool.scheduleAtFixedRate(() ->
+		{
+			try
+			{
+				dynamicTick(); // Owner quiz 14.12 evening: the due batches of the //aibot dynamic plan.
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBotManager: dynamic plan tick failed", e);
+			}
+		}, 60_000, DYNAMIC_TICK_MS);
 		ThreadPool.scheduleAtFixedRate(() ->
 		{
 			try
@@ -413,6 +427,202 @@ public class AiBotManager
 				gm.sendMessage(result);
 			}
 		}, delayMs);
+	}
+
+	// ---------------------------------------------------------------- //aibot dynamic (owner quiz 14.12 evening)
+
+	private static final String DYNAMIC_USAGE = "Usage: //aibot dynamic <total> <max per batch> <hours> <min step minutes> [now]";
+	private static final long DYNAMIC_TICK_MS = 30_000; // ms: how often the due batches are looked for
+	private static final long DYNAMIC_GAP_MS = 2000; // ms: between two new bots, as //aibot roster
+	private final Object _dynamicLock = new Object();
+	private AiDynamic _dynamic; // the running plan, or null (guarded by _dynamicLock)
+	private boolean _dynamicBusy; // a chain of bot creations of the plan runs (guarded by _dynamicLock)
+
+	/** Owner quiz 14.12 evening: the plan of dynamic.json at the start, caught up after the downtime. */
+	private void dynamicLoad()
+	{
+		final AiDynamic plan = AiDynamic.load(AiDynamic.FILE, System.currentTimeMillis());
+		if (plan == null)
+		{
+			return;
+		}
+		synchronized (_dynamicLock)
+		{
+			_dynamic = plan;
+			plan.save(AiDynamic.FILE);
+		}
+		LOGGER.info("AiBotManager: dynamic plan goes on - " + plan.summary());
+	}
+
+	/** Owner quiz 14.12 evening: every {@value #DYNAMIC_TICK_MS} ms - starts the chain of bot creations if a batch is due. */
+	private void dynamicTick()
+	{
+		final AiDynamic plan;
+		synchronized (_dynamicLock)
+		{
+			plan = _dynamic;
+			if ((plan == null) || _dynamicBusy)
+			{
+				return;
+			}
+			final long now = System.currentTimeMillis();
+			if (plan.catchUp(now))
+			{
+				plan.save(AiDynamic.FILE);
+			}
+			if (!plan.hasWork(now))
+			{
+				return;
+			}
+			_dynamicBusy = true;
+		}
+		dynamicStep(plan);
+	}
+
+	/** One bot of the plan (calling from the never reset round of AiCareer.ROSTER), the file written, the next one in 2 s. */
+	private void dynamicStep(AiDynamic plan)
+	{
+		final int index;
+		final boolean done;
+		synchronized (_dynamicLock)
+		{
+			if (_dynamic != plan)
+			{
+				return; // stopped (stop clears the busy flag)
+			}
+			try
+			{
+				index = plan.takeOne(System.currentTimeMillis(), AiCareer.ROSTER.length);
+				done = plan.done();
+				if (done)
+				{
+					_dynamic = null;
+					_dynamicBusy = false;
+					AiDynamic.remove(AiDynamic.FILE);
+					LOGGER.info("AiBotManager: dynamic plan done - " + plan.summary());
+				}
+				else if (index < 0)
+				{
+					_dynamicBusy = false;
+					return; // the batch is over, the next one is not due yet
+				}
+				else
+				{
+					plan.save(AiDynamic.FILE);
+				}
+			}
+			catch (RuntimeException e)
+			{
+				_dynamicBusy = false;
+				throw e;
+			}
+		}
+		if (index >= 0)
+		{
+			newBotOf(AiCareer.ROSTER[index], 0, null);
+		}
+		if (!done)
+		{
+			ThreadPool.schedule(() ->
+			{
+				try
+				{
+					dynamicStep(plan);
+				}
+				catch (Exception e)
+				{
+					LOGGER.log(Level.WARNING, "AiBotManager: dynamic plan step failed", e);
+				}
+			}, DYNAMIC_GAP_MS);
+		}
+	}
+
+	/** Owner quiz 14.12 evening: {@code //aibot dynamic <total> <max per batch> <hours> <min step minutes> [now] | status | stop}. */
+	private boolean dynamicCommand(List<String> words, Player gm)
+	{
+		final String first = words.isEmpty() ? "" : words.get(0).toLowerCase();
+		if (first.equals("status"))
+		{
+			synchronized (_dynamicLock)
+			{
+				if (_dynamic == null)
+				{
+					gm.sendMessage("No dynamic plan. " + DYNAMIC_USAGE);
+					return true;
+				}
+				for (String line : _dynamic.statusLines(System.currentTimeMillis(), java.time.ZoneId.systemDefault()))
+				{
+					gm.sendMessage(line);
+				}
+			}
+			return true;
+		}
+		if (first.equals("stop"))
+		{
+			synchronized (_dynamicLock)
+			{
+				if (_dynamic == null)
+				{
+					gm.sendMessage("No dynamic plan.");
+					return true;
+				}
+				final AiDynamic plan = _dynamic;
+				_dynamic = null;
+				_dynamicBusy = false;
+				AiDynamic.remove(AiDynamic.FILE);
+				LOGGER.info("AiBotManager: dynamic plan stopped by " + gm.getName() + " - " + plan.summary());
+				gm.sendMessage(plan.stopText());
+			}
+			return true;
+		}
+		if ((words.size() < 4) || (words.size() > 5))
+		{
+			gm.sendMessage(DYNAMIC_USAGE + " | status | stop - e.g. //aibot dynamic 400 12 48 15 62");
+			return false;
+		}
+		final int[] n = new int[5];
+		for (int i = 0; i < words.size(); i++)
+		{
+			try
+			{
+				n[i] = Integer.parseInt(words.get(i));
+			}
+			catch (NumberFormatException e)
+			{
+				gm.sendMessage("Not a number: '" + words.get(i) + "'. " + DYNAMIC_USAGE);
+				return false;
+			}
+		}
+		final String wrong = AiDynamic.checkArgs(n[0], n[1], n[2], n[3], n[4]);
+		if (wrong != null)
+		{
+			gm.sendMessage("Wrong numbers: " + wrong + ". " + DYNAMIC_USAGE);
+			return false;
+		}
+		synchronized (_dynamicLock)
+		{
+			if (_dynamic != null)
+			{
+				gm.sendMessage("A dynamic plan is running (//aibot dynamic status) - stop it first: //aibot dynamic stop");
+				return false;
+			}
+			final AiDynamic.Build build = AiDynamic.build(n[0], n[1], n[2], n[3], n[4], System.currentTimeMillis(), 0, new java.util.Random());
+			if (build.plan() == null)
+			{
+				gm.sendMessage("Does not fit: " + build.refusal() + ".");
+				return false;
+			}
+			final AiDynamic plan = build.plan();
+			_dynamic = plan;
+			LOGGER.info("AiBotManager: dynamic plan started by " + gm.getName() + " - " + n[0] + " " + n[1] + " " + n[2] + " " + n[3] + " " + n[4] + ", " + plan.batches.size() + " batch(es)");
+			gm.sendMessage(plan.startText(java.time.ZoneId.systemDefault()));
+			if (!plan.save(AiDynamic.FILE))
+			{
+				gm.sendMessage("The plan file " + AiDynamic.FILE + " could not be written (see the server log) - the plan runs, but a restart ends it.");
+			}
+		}
+		dynamicTick(); // the bots of "now" start at once
+		return true;
 	}
 
 	/** N1b: lower-case names of wiped bots (never given to a new bot - the chronicle and players remember them). */
@@ -753,6 +963,24 @@ public class AiBotManager
 			LOGGER.log(Level.WARNING, "AiBotManager: the autoplay target socket (core hook H17) could not be plugged in", e);
 		}
 		return false;
+	}
+
+	/**
+	 * T1 (owner 14.12): the adena rate of the server for the Luxury Shop auto prices (AiTraders) - the multiplier of item 57 in Rates.ini
+	 * DropAmountMultiplierByItemId (core RatesConfig.RATE_DROP_AMOUNT_BY_ID, Map of Integer to Float); no record of 57 - the common
+	 * DeathDropAmountMultiplier, as the core itself takes for adena then (NpcTemplate, the drop amount).
+	 */
+	private static double adenaRate()
+	{
+		final Map<Integer, Float> byId = org.l2jmobius.gameserver.config.RatesConfig.RATE_DROP_AMOUNT_BY_ID;
+		final Float rate = byId == null ? null : byId.get(57);
+		return rate == null ? org.l2jmobius.gameserver.config.RatesConfig.RATE_DEATH_DROP_AMOUNT_MULTIPLIER : rate.doubleValue();
+	}
+
+	/** F1 (owner 14.12): the core's level gap rule of drop and spoil (Rates.ini) for the targeted farm - AiFarm reads no core itself. */
+	private static void farmLevelGap()
+	{
+		AiFarm.setLevelGap(org.l2jmobius.gameserver.config.RatesConfig.DROP_ITEM_MIN_LEVEL_DIFFERENCE, org.l2jmobius.gameserver.config.RatesConfig.DROP_ITEM_MAX_LEVEL_DIFFERENCE, org.l2jmobius.gameserver.config.RatesConfig.DROP_ITEM_MIN_LEVEL_GAP_CHANCE);
 	}
 
 	/**
@@ -2523,6 +2751,9 @@ public class AiBotManager
 	 * //aibot roster [n]                N1b: n new Lv 1 bots, callings over all 31 2nd professions (default 31 = each once)
 	 * //aibot add &lt;profession&gt; [n]      11.12: n (1-100, default 1) new Lv 1 bots with one calling - a 2nd profession by id, name,
 	 *                                   short name or the start of the name: add hawkeye 5, add 9 5, add ee 3, add silver ranger 2
+	 * //aibot dynamic &lt;total&gt; &lt;max per batch&gt; &lt;hours&gt; &lt;min step minutes&gt; [now]   owner quiz 14.12 evening: [now] bots at once
+	 *                                   (on top), then total in random batches of 1..max over the hours, batches at least the step apart;
+	 *                                   callings round robin over the 31 2nd professions; survives a restart (dynamic.json); status | stop
 	 * //aibot populate &lt;n&gt;              n (1-5) new Lv 1 bots of every base class, no calling given
 	 * //aibot wipe confirm              N1b: delete every bot character, archive their memory; learned routes/skills/traps stay;
 	 *                                   N1c: each becomes an ancestor (legacy.json), every new bot hears the stories of 1-2 of them
@@ -2730,6 +2961,20 @@ public class AiBotManager
 					roster(count, gm);
 					return true;
 				}
+				case "dynamic":
+				{
+					// Owner quiz 14.12 evening: //aibot dynamic <total> <max per batch> <hours> <min step minutes> [now] | status | stop.
+					final List<String> words = new ArrayList<>();
+					if (arg != null)
+					{
+						words.add(arg);
+					}
+					while (st.hasMoreTokens())
+					{
+						words.add(st.nextToken());
+					}
+					return dynamicCommand(words, gm);
+				}
 				case "add":
 				{
 					// Owner request 11.12 (quiz 11.12): //aibot add <2nd profession: name or id> [count] - new Lv 1 bots with this calling.
@@ -2894,6 +3139,9 @@ public class AiBotManager
 					AiWeb.init();
 					AiLife.init();
 					AiCursed.auraSync(); // Core 12.12: life.ini CursedAura changed - the holders' clients are told at once.
+					AiGmShop.sync(); // G1a: life.ini GmShop - the GM shop NPCs out of / back into the world, the open windows closed.
+					AiTraders.load(adenaRate()); // T1: traders.json edited by hand, the adena rate of Rates.ini.
+					farmLevelGap(); // F1: the level gap rule of Rates.ini.
 					AiKb.loadAsync();
 					gm.sendMessage("KB reloaded: " + AiData.getZones().size() + " hunting zones, tempers, epic doubles, powers; agent.ini, synonyms.txt and the tool KB are reloading in the background.");
 					return true;
@@ -3149,6 +3397,7 @@ public class AiBotManager
 				{
 					// Owner request 11.12: every command of the switch above, by topic (one chat line each - a long line is cut by the client).
 					gm.sendMessage("//aibot - bots: spawn <name> [classId] | despawn <name>|all | add <2nd profession> [n] | roster [n] | populate <n> | classes | list | goto <name> | recall <name> | wipe confirm");
+					gm.sendMessage("//aibot - bots over time: dynamic <total> <max per batch> <hours> <min step minutes> [now] | dynamic status | dynamic stop");
 					gm.sendMessage("//aibot - one bot: panel (GM window, Alt+B) | skill <bot> <skill in words> | bio <bot> | career <bot> | strategy <bot> | tactics <bot> | signs <bot> | guide <bot> [level] | talk <bot> <bot> | fight <bot> <player>");
 					gm.sendMessage("//aibot - world: chronicle [n] | ssq [next] | routes [reload|clearbans] | rdbg | map [reload] | doorpacket classic|mobius | smiths | craftlab start|status|report|level <bot> <lv>|end confirm | clanlevel <0-8> | crestref");
 					gm.sendMessage("//aibot - clan raids: raid | raid cancel <clan> | raid other <clan> [boss name]");

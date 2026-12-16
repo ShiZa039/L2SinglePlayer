@@ -1,10 +1,19 @@
 """L2_Bot_Build economy data generator (stdlib only). Source: the server datapack (kb/source/datapack.zip unpacked).
 Writes into kb/ (deployed to server\\game\\data\\aibots\\kb by setup\\09/10):
-  crafting.json - Giran crafter NPCs 50110-50121, their pages and every Recipes.xml entry they perform
-                  (ingredients exactly as the datapack: B/A/S recipes consume the recipe item itself), fee, success rate;
+  crafting.json - Giran crafter NPCs 50110-50121, their pages and every Recipes.xml entry they perform, fee, success rate.
+                  Ingredients as the datapack (its B/A/S recipes consume the recipe item itself); 14.12 (owner): the D / C gear
+                  recipes (crafters armD, armC, weapD, weapC - jewels included) consume the recipe item too - [recipeItem, 1] is
+                  added to their ingredients; the resource / supply recipes (res, cons) stay as the datapack;
   gear.json     - every weapon/armor/jewel: grade, slot, weapon kind / armor type, reference price, GM shop flag, recipes;
   travel.json   - town gatekeepers and their NORMAL teleports between towns (fee), for multi-hop travel;
-  supplies.json - consumables bots buy (potions, SOE, shots, arrows): price and the merchant NPC ids that sell them.
+  supplies.json - consumables bots buy (potions, SOE, shots, arrows): price and the merchant NPC ids that sell them;
+  trade.json    - trade goods (parts, recipes, materials, crystals, gems, ores): class, value, top, products, zones
+                  [[zone id, drop+spoil weight]] and (14.12) mobs - the monsters to farm it from: [[zone id, npc id, npc level,
+                  "drop" | "spoil", eff (expected items per 100 kills, percent as item_sources.json; summed over the npc's
+                  drop groups), number of that npc in the zone]] - only spawned monsters of hunting_zones.json zones, best
+                  yield (eff x number) first, at most MOBS_PER_GOOD records.
+Inputs from <kb_dir>: hunting_zones.json, item_sources.json (read only). It writes all five files above - for one change take
+from its output only the file needed (gear.json / travel.json are post-processed by kb_class_gear.py / teleport_fees.py).
 Usage: python gen_economy.py <datapack_dir> <kb_dir>"""
 import glob, json, os, sys, xml.etree.ElementTree as ET
 
@@ -74,11 +83,13 @@ def nice(v):
     return int(round(v / 10 ** s) * 10 ** s)
 
 def fee_of(r, cat):
+    # 14.12: the 15.11 division was applied to the already rounded fees of kb/crafting.json - nice(nice(fee) / 3); the generator
+    # rounds the same way, so it reproduces the deployed fees (one rounding gave +-1 step on 232 of 741 recipes).
     d = items[r['prod']]
     value = price(r['prod']) * r['cnt']
     if cat in ('res', 'cons'):
-        return nice(value * 0.10 / FEE_DIVISOR)
-    return nice(value * FEE_SHARE[d.get('crystal_type', 'NONE')] / FEE_DIVISOR)
+        return nice(nice(value * 0.10) / FEE_DIVISOR)
+    return nice(nice(value * FEE_SHARE[d.get('crystal_type', 'NONE')]) / FEE_DIVISOR)
 
 def category(r):
     d = items.get(r['prod'])
@@ -130,7 +141,16 @@ for n, g in enumerate(['D', 'C', 'B', 'A', 'S']):
 for n, g in enumerate(['D', 'C', 'B', 'A', 'S']):
     CRAFTERS.append((50117 + n, names_w[n], g + '-grade Weaponsmith', 'weap' + g, WEAPON_PAGES))
 
+# 14.12 (owner): the D / C gear recipes need the recipe item and use it up, like B / A / S (the datapack lists it only for B / A / S).
+RECIPE_CONSUMED = ('armD', 'armC', 'weapD', 'weapC')
+def ingredients_of(r, cat):
+    ing = [list(p) for p in r['ing']]
+    if cat in RECIPE_CONSUMED and not any(i == r['recipeItem'] for i, _ in ing):
+        ing.insert(0, [r['recipeItem'], 1])  # first, where the datapack puts it in the B / A / S recipes
+    return ing
+
 out_recipes = {}
+datapack_ing = {}  # recipe id -> ingredients as Recipes.xml lists them (before ingredients_of)
 crafters = []
 for npc, nm, title, cat, pages in CRAFTERS:
     mine = [r for r in recipes if category(r) == cat]
@@ -142,9 +162,11 @@ for npc, nm, title, cat, pages in CRAFTERS:
         pg.append(dict(title=ptitle, recipes=[r['id'] for r in lst]))
         for r in lst:
             d = items[r['prod']]
+            ing = ingredients_of(r, cat)
+            datapack_ing[str(r['id'])] = r['ing']
             out_recipes[str(r['id'])] = dict(prod=r['prod'], cnt=r['cnt'], name=d['name'], grade=d.get('crystal_type', 'NONE'),
-                                             rate=r['rate'], recipeItem=r['recipeItem'], ing=r['ing'], fee=fee_of(r, cat),
-                                             ingNames=[name(i) for i, _ in r['ing']])
+                                             rate=r['rate'], recipeItem=r['recipeItem'], ing=ing, fee=fee_of(r, cat),
+                                             ingNames=[name(i) for i, _ in ing])
     placed = sum(len(p['recipes']) for p in pg)
     crafters.append(dict(npc=npc, name=nm, title=title, category=cat, pages=pg))
     print('%-22s %3d recipes in %d pages' % (title, placed, len(pg)))
@@ -272,8 +294,8 @@ for i in SUPPLIES:
 # ------------------------------------------------------------------ trade goods (what bots keep, store, trade or sell)
 gear_by_id = {g['id']: g for g in gear}
 products_of = {}   # ingredient id -> set of product ids
-for r in out_recipes.values():
-    for i, _ in r['ing']:
+for k, r in out_recipes.items():
+    for i, _ in datapack_ing[k]:  # 14.12: the datapack ingredients - the added D / C recipe item is a 'recipe' good anyway
         products_of.setdefault(i, set()).add(r['prod'])
 recipe_items = {r['recipeItem']: r['prod'] for r in out_recipes.values()}
 CRYSTALS = {1458, 1459, 1460, 1461, 1462}
@@ -302,6 +324,26 @@ def best_zones(i):
             score[zid] = score.get(zid, 0) + s['eff'] * cnt * (1.0 if s['how'] == 'drop' else 0.8)
     return [[z, round(v, 2)] for z, v in sorted(score.items(), key=lambda kv: -kv[1])[:6]]
 
+# 14.12 (owner): the monsters a bot farms a recipe / part from - zone, npc, level, drop / spoil, eff, number in the zone.
+MOBS_PER_GOOD = 12
+mob_level = {}
+for z in zones:
+    for m in z['mobs']:
+        mob_level[m['id']] = m['level']
+
+def farm_mobs(i):
+    eff = {}  # (npc, how) -> eff summed over the npc's drop groups
+    for s in sources.get(i, []):
+        if s['how'] not in ('drop', 'spoil') or not s.get('spawned'):
+            continue
+        eff[(s['npc'], s['how'])] = eff.get((s['npc'], s['how']), 0) + s['eff']
+    rows = []
+    for (npc, how), e in eff.items():
+        for zid, cnt in mob_zones.get(npc, []):
+            rows.append([zid, npc, mob_level[npc], how, round(e, 4), cnt])
+    rows.sort(key=lambda w: (-w[4] * w[5], w[0], w[1], w[3]))
+    return rows[:MOBS_PER_GOOD]
+
 goods = {}
 ids = set(products_of) | set(recipe_items) | CRYSTALS | GEMS | ORES
 for i in ids:
@@ -327,7 +369,8 @@ for i in ids:
             top = any(g['top'] for g in gear_prods)
         else:
             cls, top = 'material', False
-    goods[str(i)] = dict(name=d['name'], cls=cls, value=price(i), top=top, products=sorted(prods) if cls in ('part', 'recipe') else [], zones=best_zones(i))
+    goods[str(i)] = dict(name=d['name'], cls=cls, value=price(i), top=top, products=sorted(prods) if cls in ('part', 'recipe') else [], zones=best_zones(i),
+                       mobs=farm_mobs(i))
 from collections import Counter
 print('trade goods:', Counter((v['cls'], v['top']) for v in goods.values()))
 

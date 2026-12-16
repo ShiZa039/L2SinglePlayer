@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Настройки сервера — L2 Interlude</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="ai.css">
+</head>
+<body>
+<header class="top">
+	<a class="back" href="index.html">← Карта</a>
+	<h1>Настройки сервера</h1>
+	<span id="conn" role="status" aria-live="polite">загрузка…</span>
+</header>
+<nav class="pagetabs" aria-label="Разделы настроек">
+	<a href="#server" data-tab="server">Настройки сервера</a>
+	<a href="#traders" data-tab="traders">Торговцы</a>
+	<a href="#bots" data-tab="bots">Настройки ботов</a>
+	<a href="#phantoms" data-tab="phantoms">Настройки фантомов</a>
+	<a href="ai.html">Настройки ИИ</a>
+</nav>
+
+<main class="cards">
+	<section class="card wide tabpane" id="pane-server" data-pane="server" aria-labelledby="serverTitle">
+		<h2 id="serverTitle">Настройки сервера</h2>
+		<p class="note">Правила мира для всех — игроков и ботов. Переключатель сохраняется сразу по щелчку; число и текст — кнопкой «Сохранить» или Enter. Часть параметров применяется после <code>//aibot reload</code> или перезапуска сервера.</p>
+		<div id="serverErr" class="err" role="alert"></div>
+		<div id="serverList" class="opts"></div>
+	</section>
+
+	<section class="card wide tabpane" id="pane-traders" data-pane="traders" aria-labelledby="tradersTitle" hidden>
+		<h2 id="tradersTitle">Торговцы</h2>
+		<p class="note">Товары Luxury Shop в Гиране (торговка Alexandria) — для ботов и игроков по одной цене. Продаются, только пока ГМ-шоп выключен. Цена — адена за штуку. Авто-цена: справочная × 1,5 × √(рейт адены), вверх до трёх значащих цифр. Своя цена — целое число не ниже справочной: цену ниже сервер не примет и напишет причину. Переключатель сохраняется сразу по щелчку; цена — кнопкой «Сохранить» или Enter.</p>
+		<div id="tradersHead" class="line" role="status"></div>
+		<div id="tradersRate" class="line muted"></div>
+		<div id="tradersErr" class="err" role="alert"></div>
+		<table class="grid traders">
+			<thead>
+				<tr><th>Товар</th><th>Продаётся</th><th>Цена сейчас</th><th>Авто-цена</th><th>Справочная</th><th>Своя цена</th><th>Убрать</th><th>Итог</th></tr>
+			</thead>
+			<tbody id="tradersList"></tbody>
+		</table>
+		<h3>Добавить товар</h3>
+		<div class="btns addgood">
+			<label for="tradersAddId">ID предмета</label>
+			<input id="tradersAddId" inputmode="numeric" autocomplete="off" spellcheck="false">
+			<label for="tradersAddPrice">Цена (необязательно; пусто — авто)</label>
+			<input id="tradersAddPrice" inputmode="numeric" autocomplete="off" spellcheck="false">
+			<button type="button" id="tradersAddBtn" class="primary">Добавить</button>
+			<span id="tradersAddRes" class="res" role="status"></span>
+		</div>
+	</section>
+
+	<section class="card wide tabpane" id="pane-bots" data-pane="bots" aria-labelledby="botsTitle" hidden>
+		<h2 id="botsTitle">Настройки ботов</h2>
+		<p class="note">Жизнь и хозяйство ботов. Переключатель сохраняется сразу по щелчку; число и текст — кнопкой «Сохранить» или Enter. Часть параметров применяется после <code>//aibot reload</code> или перезапуска сервера.</p>
+		<div id="botsErr" class="err" role="alert"></div>
+		<div id="botsList" class="opts"></div>
+	</section>
+
+	<section class="card wide tabpane" id="pane-phantoms" data-pane="phantoms" aria-labelledby="phantomsTitle" hidden>
+		<h2 id="phantomsTitle">Настройки фантомов</h2>
+		<p class="empty">Фантомы ещё не реализованы — настройки появятся вместе с ними.</p>
+	</section>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>

@@ -334,7 +334,7 @@ final class AiSigns
 			j.stops.add(new Stop(priestName, n -> mine.contains(n.getId()), (p, npc) -> contribute(bot, p)));
 			return j;
 		}
-		// 4. A dungeon outing (solo; 1 roll of 3 a town visit; Core 01.12b: AiSignsDungeon, the buffs first - busy while it buys them).
+		// 4. A dungeon outing (solo, or 14.12 a bot party's leader - AiSignsParty; 1 roll of 3 a town visit; Core 01.12b: the buffs first - busy while it buys them).
 		final Job outing = AiSignsDungeon.pick(bot, me);
 		if ((outing != null) || AiSignsDungeon.busy(bot))
 		{
@@ -344,6 +344,14 @@ final class AiSigns
 		final Job trade = AiSignsTrade.pick(bot, me, cabal);
 		// 6. The manor: the crops to the castle, the seeds of the land.
 		return trade != null ? trade : AiManor.pick(bot, me);
+	}
+
+	/** 14.12 (AiSignsParty): the bot's current job outside the HUNT mode (a party member assists its leader). @return {@code true} while it drives the bot */
+	static boolean runJob(AiBot bot, Player me)
+	{
+		final State st = state(bot);
+		final Job job = st.job;
+		return (job != null) && jobTick(bot, me, st, job);
 	}
 
 	/** Runs the current job: the road, the next NPC (walk, talk, act). */

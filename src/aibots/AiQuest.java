@@ -155,8 +155,8 @@ final class AiQuest
 	private static final int REASKS_PER_COND = 6;
 	private final Map<Integer, Long> _banned = new ConcurrentHashMap<>();
 	private volatile long _nextChoose; // ADR-0059: the GM's thread writes it too (force, unforce, resetBans).
-	private Boolean _profByQuest; // Decision for the current tier: earn (true) or buy (false); null = not decided.
-	private int _profTier = -1;
+	private volatile Boolean _profByQuest; // Decision for the current tier: earn (true) or buy (false); null = not decided.
+	private volatile int _profTier = -1;
 	private String _activity;
 	// R4-fix P2: time spent on side quests vs time online.
 	private long _lastTick;
@@ -254,6 +254,17 @@ final class AiQuest
 	 * time is less than the fee; with all proofs already in the bag it never pays. Decided once per tier (logged with the numbers).
 	 * @return {@code true} if AiReflex must not buy the profession
 	 */
+	/**
+	 * A2 (owner quiz 14.12 evening): the decision {@link #prefersQuest} already made for the current tier - read only, no new decision (the
+	 * planner's snapshot is built on other bots' threads too: AiGroup, AiCraftLab).
+	 */
+	boolean profByQuestNow()
+	{
+		final Player player = _bot.getPlayer();
+		final Boolean decided = _profByQuest;
+		return (player != null) && (decided != null) && decided && (_profTier == player.getPlayerClass().level());
+	}
+
 	boolean prefersQuest()
 	{
 		final Player player = _bot.getPlayer();
@@ -1139,7 +1150,8 @@ final class AiQuest
 		{
 			// Core 06.11b (Bezique): a learned way to this NPC (a player showed it to some bot) - travel to where it begins (road,
 			// gatekeeper), then walk it; such an NPC is never "no way".
-			final int[] entry = AiLearned.entryTo(xyz[0], xyz[1]);
+			// E10: an NPC with a goal road is walked to along it (the usual travel) - not to the start of a learned way.
+			final int[] entry = AiGoalRoads.has(xyz[0], xyz[1], xyz[2]) ? null : AiLearned.entryTo(xyz[0], xyz[1]);
 			if (entry != null)
 			{
 				final String who = npcText(npcId);
@@ -1179,7 +1191,7 @@ final class AiQuest
 					needHelp(plan, "нужно к " + who + " (" + why + "), но не могу найти к нему дорогу - нужен кто-то, кто проведёт («иди за мной, покажу»)", xyz, who, 0, true);
 				}
 				rescueOrDrop(fee > 0 ? AiRescue.Kind.NO_MONEY : AiRescue.Kind.NO_WAY, reason.isEmpty() ? "не смог дойти до " + who : reason, "NPC " + npcId + " at " + xyz[0] + "," + xyz[1] + " unreachable / too far: " + reason, fee > 0 ? AiQuestLog.CODE_NO_MONEY : AiQuestLog.CODE_NO_PATH);
-				if (!_bot.getRescue().holds() && !reason.startsWith("далеко"))
+				if (!_bot.getRescue().holds() && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
 				{
 					AiLearned.ban("npc:" + npcId, "NPC " + npcId + " (quest " + plan.name() + ")", _bot.getName(), xyz[0], xyz[1]); // P2: for every bot - only once the rescue gave up.
 				}

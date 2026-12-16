@@ -138,7 +138,8 @@ public final class HuntFixesTest
 			}
 		}
 		// AiBot - the gear of a new character; AiPanel - the GM's own clicks. A new file here must take the rule (or a reason) first.
-		final Set<String> known = new TreeSet<>(Set.of("AiAct.java", "AiBot.java", "AiEnchant.java", "AiGearGift.java", "AiPanel.java", "AiPkDrop.java", "AiSignsTrade.java", "AiSocial.java"));
+		// A3 (owner quiz 14.12 evening): AiEnchantSpare.wearHigher puts the higher enchanted copy on - it asks mayChange of both copies first.
+		final Set<String> known = new TreeSet<>(Set.of("AiAct.java", "AiBot.java", "AiEnchant.java", "AiEnchantSpare.java", "AiGearGift.java", "AiPanel.java", "AiPkDrop.java", "AiSignsTrade.java", "AiSocial.java"));
 		check(files.equals(known), "the files of the module that change worn gear are the known ones: " + files + " vs " + known);
 		final String social = src(root, "AiSocial.java");
 		check(social.contains("static boolean handsLocked(Player player)") && social.contains("player.isCursedWeaponEquipped()"), "AiSocial.handsLocked asks the core's flag");
@@ -153,6 +154,8 @@ public final class HuntFixesTest
 		check(count(method(act, "static String unequip(AiBot bot, String what)"), "AiSocial.mayChange(me, item)") == 1, "AiAct.unequip asks the rule");
 		final String enchant = src(root, "AiEnchant.java");
 		check(method(enchant, "static Item target(Player p, EnchantScroll t)").contains("!AiSocial.mayChange(p, it)"), "AiEnchant.target: no hand piece of a holder");
+		final String wear = method(src(root, "AiEnchantSpare.java"), "static boolean wearHigher(Player p, AiEnchant enchant)");
+		check(wear.contains("!AiSocial.mayChange(p, w) || !AiSocial.mayChange(p, best)") && (wear.indexOf("!AiSocial.mayChange(p, w)") < wear.indexOf("equipItem(best)")), "AiEnchantSpare.wearHigher: both copies ask the rule before the swap");
 		check(method(enchant, "static boolean wantsStone(Player p)").contains("!AiSocial.handsLocked(p)"), "AiEnchant.wantsStone: not for a holder");
 		check(method(enchant, "static String augment(Player p, Npc smith, AiBot bot)").contains("AiSocial.handsLocked(p) || !augmentable(w)"), "AiEnchant.augment: not for a holder");
 		check(src(root, "AiGearGift.java").contains("if (AiSocial.handsLocked(me))"), "AiGearGift: the gift waits while the hands are locked");

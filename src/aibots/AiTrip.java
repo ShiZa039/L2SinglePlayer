@@ -65,6 +65,8 @@ final class AiTrip
 		RECOVERY,
 		BANK_OUT, // R4-fix2b: adena out of the warehouse for GM shop gear (the bank is the gear fund).
 		GM_SHOP,
+		/** G1b (owner 14.12): the gear of the plan a merchant of this town sells (AiTripGear; the GM shop closed, or the merchant cheaper). */
+		GEAR_SHOP,
 		TRAVEL,
 		MARKET_BUY,
 		/** Core 14.11: buy missing goal items from another bot - it comes to this town (AiMarket, AiMeet sale). */
@@ -117,6 +119,7 @@ final class AiTrip
 
 	private final AiBot _bot;
 	private final AiGoals _goals;
+	private final AiTripGear _gear; // G1b: the steps GM_SHOP and GEAR_SHOP.
 	private AiBrain.TripPlan _trip;
 	private boolean _forced;
 	private boolean _escapeTried;
@@ -162,6 +165,8 @@ final class AiTrip
 	 */
 	private Map<Integer, Integer> _goalMade = Map.of();
 	private boolean _goalOut;
+	/** S (owner quiz 14.12): the shots' kit of this trip (AiShotKit) with its crafts left; null - none. */
+	private AiShotKit.Kit _kit;
 	/** Core 14.11: SMITH - the jobs of this visit, worked one by one. */
 	private List<AiCraft.SmithJob> _smithJobs;
 	private long _lastWtb;
@@ -172,9 +177,10 @@ final class AiTrip
 	{
 		_bot = bot;
 		_goals = goals;
+		_gear = new AiTripGear(bot, this);
 	}
 
-	private boolean dbg()
+	boolean dbg()
 	{
 		return AiDebugLog.on(_bot.getName());
 	}
@@ -185,7 +191,7 @@ final class AiTrip
 		return Math.max(0, me.getAdena() - AiBuffs.owedBy(me.getName()));
 	}
 
-	private void dbg(String category, String message)
+	void dbg(String category, String message)
 	{
 		AiDebugLog.log(_bot.getName(), category, message);
 	}
@@ -279,6 +285,7 @@ final class AiTrip
 			case CLAN_SHOP -> "идёшь в ГМ-шоп за вещами для клана";
 			case CLAN_MASTER -> "идёшь к магистру: уровень клана и клановые умения";
 			case GM_SHOP -> "идёшь в ГМ-шоп за экипировкой";
+			case GEAR_SHOP -> "идёшь к торговцу за экипировкой";
 			case TRAVEL -> "добираешься до Гирана через телепортистов";
 			case MARKET_BUY -> "ищешь на рынке Гирана: " + describe(_wish.missing());
 			case BOT_MARKET -> "покупаешь у другого бота то, чего не хватает на " + String.join(", ", _wish.targets());
@@ -293,7 +300,7 @@ final class AiTrip
 	}
 
 	/** Nearest NPC of the filter within the search range that the bot has not failed to reach during this trip. */
-	private Npc find(Player me, Predicate<Npc> filter)
+	Npc find(Player me, Predicate<Npc> filter)
 	{
 		return AiSocial.findNpc(me, NPC_SEARCH_RANGE, n -> !_unreachable.contains(n.getObjectId()) && !AiLearned.isNpcBanned(n.getId()) && filter.test(n)); // R4-fix P2: banned for every bot
 	}
@@ -389,7 +396,7 @@ final class AiTrip
 			}
 			// Core 05.12: the meter of the consumables (use per hour, income per hour) - Core 06.12: read by AiBot over the hours of fighting.
 			final AiSupply.Rates rates = _bot.getSupply().rates();
-			AiBrain.TripPlan plan = AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates);
+			AiBrain.TripPlan plan = _gear.unpaused(AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates)); // G1b: no gear nobody here sold.
 			// Core 14.11: the craft goal ready to be made, a blacksmith job, a bot that sells missing goal items.
 			final boolean craftReady = AiCraftChain.readyCost(snap, wish) >= 0;
 			final List<AiCraft.SmithJob> smithJobs = new ArrayList<>(AiCraft.smithJobs(snap, weaponId(me)));
@@ -409,6 +416,12 @@ final class AiTrip
 			if (!whGear.isEmpty())
 			{
 				plan = plan.withWarehouse("со склада: " + whGear.stream().map(it -> it.getTemplate().getName()).toList());
+			}
+			// A3 (owner quiz 14.12 evening): the enchant spare of a worn piece lies in the warehouse - the trip takes it (AiSocial.takeUseful).
+			final List<Item> spareWh = AiEnchantSpare.sparesInWarehouse(me);
+			if (!spareWh.isEmpty())
+			{
+				plan = plan.withWarehouse("запасная для заточки со склада: " + spareWh.stream().map(it -> it.getTemplate().getName() + " +" + it.getEnchantLevel()).toList());
 			}
 			// R4-fix P3: own trips only by need (supplies running out, full bag); gear, crafts, bank and market go along.
 			// R4-fix2: also gear for an empty slot / a much better weapon, and the death penalty (AiBrain.tripNeed / gearNeed).
@@ -505,6 +518,7 @@ final class AiTrip
 			_escapeWalkLogged = false;
 			_unreachable.clear();
 			_couponTried.clear();
+			_gear.reset();
 			_bot.getMove().reset();
 			_trip = plan;
 			_toBuy.clear();
@@ -516,6 +530,7 @@ final class AiTrip
 			_goalBuy = null;
 			_goalMade = Map.of();
 			_goalOut = false;
+			_kit = null;
 			_smithJobs = null;
 			_recoveryTown = -1;
 			_recoveryRead = 0;
@@ -666,26 +681,10 @@ final class AiTrip
 				break;
 			}
 			case GM_SHOP:
+			case GEAR_SHOP:
 			{
-				final Npc shop = find(me, n -> n.getId() == GM_SHOP);
-				if (dbg() && (shop == null))
+				if (_gear.step(me, _tripStep == TripStep.GM_SHOP, _trip.gmGear())) // G1b: AiTripGear.
 				{
-					dbg("NPC", "GM_SHOP: GM shop " + GM_SHOP + " NOT FOUND within " + NPC_SEARCH_RANGE + " of " + AiBot.pos(me) + " - skipping gear " + _trip.gmGear());
-				}
-				if ((shop == null) || walkTo(me, shop))
-				{
-					if (shop != null)
-					{
-						for (int itemId : _trip.gmGear())
-						{
-							final AiData.Gear g = AiData.getGear(itemId);
-							if ((g != null) && AiSocial.buyFromNpc(me, itemId, 1, g.gmPrice(), shop))
-							{
-								LOGGER.info("AiBot: " + _bot.getName() + " bought " + g.name() + " for " + g.gmPrice() + " adena in the GM shop.");
-								_bot.event("buy", "купил в ГМ-шопе " + g.name() + " за " + g.gmPrice());
-							}
-						}
-					}
 					nextStep();
 				}
 				break;
@@ -734,9 +733,15 @@ final class AiTrip
 							}
 						}
 						final AiData.Recipe shots = AiBrain.shotRecipe(AiBrain.shotFor(AiSocial.profile(me), AiSocial.weaponGrade(me)));
-						for (int i = 0; (shots != null) && (i < 3) && (AiSocial.missingForCraft(me, shots) == null); i++)
+						int made = 0;
+						for (; (shots != null) && (made < AiShotKit.craftsNow(_kit, shots)) && (AiSocial.missingForCraft(me, shots) == null); made++) // S: 3 without a kit, else its crafts left, 10 a tick
 						{
 							AiSocial.craft(me, shots, crafter);
+						}
+						_kit = AiShotKit.crafted(_bot, _kit, shots, made, (shots != null) && (AiSocial.missingForCraft(me, shots) == null));
+						if (_kit != null)
+						{
+							break; // S: the rest of the kit's crafts on the next tick.
 						}
 						_toCraft.removeIf(id -> (shots != null) && (id == shots.id()));
 					}
@@ -835,6 +840,7 @@ final class AiTrip
 				{
 					markUnsold(me, "the shopping ran out of time");
 				}
+				_kit = AiShotKit.crafted(_bot, _kit, null, 0, false); // S: a kit not crafted to the end - the shots paused.
 				// Core 05.12: the purchases are in the bag - the meter's next window starts here.
 				final AiBrain.Snapshot after = AiSocial.snapshot(me, minutesSinceMarket(), _wish.items());
 				_bot.getSupply().mark(now, after.bag(), AiSupply.tracked(after), me.getAdena());
@@ -959,7 +965,8 @@ final class AiTrip
 				case CLAN_SHOP -> AiClanLife.shopWork(_bot);
 				case CLAN_MASTER -> AiClanLife.masterWork(_bot);
 				case BANK_OUT -> _trip.fromBank() > 0; // N1: gear, or the profession fee.
-				case GM_SHOP -> !_trip.gmGear().isEmpty();
+				case GM_SHOP -> AiGmShop.open() && !_trip.gmGear().isEmpty(); // G1a: a closed GM shop - no step.
+				case GEAR_SHOP -> _gear.left(_trip.gmGear()); // G1b: what the GM shop did not sell.
 				case TRAVEL, CRYSTALLIZE, WAREHOUSE_OUT -> _trip.giran();
 				// Core 15.11e (user: "no time wasted sitting in stores - the chat and the Market"): the Giran stores and the meeting sales
 				// are replaced by the Market (AiBazaarBot, every ~10 min out of a fight) - these steps are never taken.
@@ -1050,7 +1057,7 @@ final class AiTrip
 	}
 
 	/** @return {@code true} when standing next to the NPC; otherwise walks towards it (an unreachable NPC is skipped) */
-	private boolean walkTo(Player me, Npc npc)
+	boolean walkTo(Player me, Npc npc)
 	{
 		if (me.calculateDistance2D(npc) <= INTERACT)
 		{
@@ -1205,14 +1212,14 @@ final class AiTrip
 	 */
 	private int bestPrice(Player me, int itemId)
 	{
-		final int gm = AiBrain.gmBotPrice(itemId);
+		final int gm = AiTraders.counterPrice(itemId); // T1 (owner 14.12): the counter - the GM shop, the Luxury Shop while it is closed.
 		final Npc m = cheapestMerchant(me, itemId);
 		final int mp = m == null ? -1 : AiBrain.botPrice(itemId, AiKb.shopPrice(m.getId(), itemId));
 		if ((mp > 0) && ((gm < 0) || (mp <= gm)))
 		{
 			return mp;
 		}
-		return (gm > 0) && (find(me, npc -> npc.getId() == AiBrain.GM_SHOP_NPC) != null) ? gm : mp;
+		return (gm > 0) && (find(me, npc -> npc.getId() == AiTraders.counterNpc()) != null) ? gm : mp;
 	}
 
 	/** The merchant in reach that sells the item cheapest (KB buylists), or null. */
@@ -1242,9 +1249,9 @@ final class AiTrip
 	/** The NPC this item is bought from here: the cheapest merchant, the GM shop when it is cheaper or the only one; null - nobody. */
 	private Npc sellerOf(Player me, int itemId)
 	{
-		final int gm = AiBrain.gmBotPrice(itemId);
+		final int gm = AiTraders.counterPrice(itemId); // T1: the counter (the GM shop / the Luxury Shop while it is closed).
 		final Npc m = cheapestMerchant(me, itemId);
-		final Npc gmShop = gm > 0 ? find(me, npc -> npc.getId() == AiBrain.GM_SHOP_NPC) : null;
+		final Npc gmShop = gm > 0 ? find(me, npc -> npc.getId() == AiTraders.counterNpc()) : null;
 		if (m == null)
 		{
 			return gmShop;
@@ -1266,7 +1273,7 @@ final class AiTrip
 		for (Map.Entry<Integer, Integer> e : new ArrayList<>(_toBuy.entrySet()))
 		{
 			final int here = bestPrice(me, e.getKey());
-			final int price = here < 0 ? AiSupply.price(e.getKey()) : here; // bestPrice -1 - nobody here; 0 / 1 - nothing is cheaper on the Market.
+			final int price = here < 0 ? AiShotKit.marketPrice(e.getKey()) : here; // bestPrice -1 - nobody here (S: a kit's shots - up to their craft cost); 0 / 1 - nothing is cheaper on the Market.
 			if (price <= 1)
 			{
 				continue;
@@ -1297,6 +1304,12 @@ final class AiTrip
 		{
 			_marketTried = true;
 			marketSupplies(me);
+			final AiData.Recipe shots = AiBrain.shotRecipe(AiBrain.shotFor(AiSocial.profile(me), AiSocial.weaponGrade(me)));
+			if (AiShotKit.applies(shots, _toBuy, _trip.giran(), id -> sellerOf(me, id) != null)) // S (owner quiz 14.12): the shots nobody sells - a kit for the Supply Crafter.
+			{
+				_kit = AiShotKit.swap(_bot.getName(), _toBuy, shots, AiSocial.bagCounts(me), AiSocial.junkCrystals(me, AiShotKit.crystalOf(shots)));
+				marketSupplies(me); // The kit's crystals and ore: own junk (CRYSTALLIZE) first, the Market, then the counter / a merchant.
+			}
 		}
 		standIns(me);
 		Npc target = null;
@@ -1385,15 +1398,15 @@ final class AiTrip
 			{
 				continue; // Bought from another NPC of this town (cheaper / the only one) - the next visit.
 			}
-			final int price = npcId == AiBrain.GM_SHOP_NPC ? AiBrain.gmBotPrice(e.getKey()) : AiBrain.botPrice(e.getKey(), AiKb.shopPrice(npcId, e.getKey()));
-			final int n = Math.min(e.getValue(), spendable(me) / Math.max(1, price));
+			final int price = (npcId == AiTraders.counterNpc()) && (AiTraders.counterPrice(e.getKey()) > 0) ? AiTraders.counterPrice(e.getKey()) : AiBrain.botPrice(e.getKey(), AiKb.shopPrice(npcId, e.getKey()));
+			final int n = Math.min(Math.min(e.getValue(), AiTraders.luxuryAt(npcId) ? AiTraders.MAX_COUNT : Integer.MAX_VALUE), spendable(me) / Math.max(1, price));
 			if (dbg() && (n < e.getValue()))
 			{
 				dbg("SHOP", "wants " + AiSupply.name(e.getKey()) + " x" + e.getValue() + " at " + price + " but can afford " + n + " (adena " + me.getAdena() + ")");
 			}
-			if ((n > 0) && AiSocial.buyFromNpc(me, e.getKey(), n, price, target))
+			if ((n > 0) && (AiTraders.luxuryAt(npcId) ? AiTraders.buy(me, target, e.getKey(), n) == null : AiSocial.buyFromNpc(me, e.getKey(), n, price, target))) // T1: the Luxury Shop goods only by AiTraders.buy.
 			{
-				LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiSupply.name(e.getKey()) + " x" + n + " at " + price + (npcId == AiBrain.GM_SHOP_NPC ? " in the GM shop" : "") + ".");
+				LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiSupply.name(e.getKey()) + " x" + n + " at " + price + (npcId == AiGmShop.NPC_ID ? " in the GM shop" : AiTraders.luxuryAt(npcId) ? " in the Luxury Shop" : "") + ".");
 				_bot.event("buy", "купил" + _bot.getPersona().g("", "а") + " " + AiSupply.name(e.getKey()) + " x" + n + " у " + target.getName() + " по " + price + " адены");
 			}
 			else if (n <= 0)
@@ -1407,7 +1420,7 @@ final class AiTrip
 			LOGGER.info("AiBot: " + _bot.getName() + " sold junk for " + sold + " adena.");
 			_bot.event("sell", "продал хлам торговцу " + target.getName() + " за " + sold + " адены");
 			// R4-fix2: the money from the junk goes to gear - the GM shop list is planned again with the new adena.
-			final AiBrain.TripPlan fresh = AiBrain.planTrip(AiSocial.snapshot(me, minutesSinceMarket(), _wish.items()), _bot.getCareer().saveShare(), _bot.getSupply().rates());
+			final AiBrain.TripPlan fresh = _gear.unpaused(AiBrain.planTrip(AiSocial.snapshot(me, minutesSinceMarket(), _wish.items()), _bot.getCareer().saveShare(), _bot.getSupply().rates()));
 			if (!fresh.gmGear().equals(_trip.gmGear()))
 			{
 				if (dbg())
@@ -1499,7 +1512,7 @@ final class AiTrip
 	private static Map<Integer, Integer> townPrices(int itemId, Set<Integer> gmTowns)
 	{
 		final Map<Integer, Integer> out = new HashMap<>();
-		final int gm = AiBrain.gmBotPrice(itemId);
+		final int gm = AiTraders.counterPrice(itemId); // T1: the counter's price (gmTowns - the towns of the counter NPC).
 		if (gm > 0)
 		{
 			for (int town : gmTowns)
@@ -1550,7 +1563,7 @@ final class AiTrip
 				}
 				return false;
 			}
-			final Set<Integer> gmTowns = AiSocial.townsWith(List.of(AiBrain.GM_SHOP_NPC));
+			final Set<Integer> gmTowns = AiSocial.townsWith(List.of(AiTraders.counterNpc())); // T1: the GM shop's towns, Giran for the Luxury Shop.
 			final Map<Integer, Long> costs = new java.util.TreeMap<>();
 			final Map<Integer, Integer> covers = new HashMap<>();
 			for (Map.Entry<Integer, Integer> e : wanted.entrySet())
@@ -2142,7 +2155,7 @@ final class AiTrip
 					continue;
 				}
 				final AiData.Supply sup = AiData.getSupply(ing[0]);
-				if ((sup == null) || sup.sellers().isEmpty())
+				if ((sup == null) || (AiGmShop.sellers(sup.sellers()).isEmpty() && !AiShotKit.counterSells(sup))) // G1a: what only a closed GM shop sells - S: unless the Luxury Shop does.
 				{
 					if (dbg())
 					{
@@ -2152,7 +2165,7 @@ final class AiTrip
 					return;
 				}
 				buy.put(ing[0], lack);
-				cost += (long) AiBrain.botPrice(ing[0], sup.price()) * lack;
+				cost += (long) AiShotKit.goalPrice(sup) * lack; // S: the counter's price for a Luxury Shop leaf.
 			}
 			final long bank = me.getWarehouse().getInventoryItemCount(57, -1);
 			if ((me.getAdena() + bank) < cost)
@@ -2211,7 +2224,7 @@ final class AiTrip
 				long cost = AiSocial.craftFee(me, r) + queuedFees(me);
 				for (Map.Entry<Integer, Integer> e : _goalBuy.entrySet())
 				{
-					cost += (long) AiBrain.botPrice(e.getKey(), AiData.getSupply(e.getKey()).price()) * e.getValue();
+					cost += (long) AiShotKit.goalPrice(AiData.getSupply(e.getKey())) * e.getValue();
 				}
 				final long bank = me.getWarehouse().getInventoryItemCount(57, -1);
 				if ((me.getAdena() < cost) && (bank > 0))
@@ -2225,7 +2238,7 @@ final class AiTrip
 		for (Map.Entry<Integer, Integer> e : new ArrayList<>(_goalBuy.entrySet()))
 		{
 			final AiData.Supply sup = AiData.getSupply(e.getKey());
-			final Npc seller = find(me, n -> sup.sellers().contains(n.getId()));
+			final Npc seller = find(me, n -> AiShotKit.sellsAt(sup, n.getId())); // S: a Luxury Shop leaf at 30098.
 			if (seller == null)
 			{
 				if (dbg())
@@ -2244,9 +2257,9 @@ final class AiTrip
 			for (Map.Entry<Integer, Integer> b : new ArrayList<>(_goalBuy.entrySet()))
 			{
 				final AiData.Supply bs = AiData.getSupply(b.getKey());
-				if (bs.sellers().contains(seller.getId()))
+				if (AiShotKit.sellsAt(bs, seller.getId()))
 				{
-					if (AiSocial.buyFromNpc(me, b.getKey(), b.getValue(), AiBrain.botPrice(b.getKey(), bs.price()), seller))
+					if (AiTraders.luxuryAt(seller.getId()) ? AiTraders.buy(me, seller, b.getKey(), b.getValue()) == null : AiSocial.buyFromNpc(me, b.getKey(), b.getValue(), AiBrain.botPrice(b.getKey(), bs.price()), seller)) // S: the Luxury Shop goods only by AiTraders.buy.
 					{
 						_bot.event("buy", "купил " + bs.name() + " x" + b.getValue() + " у " + seller.getName() + " на " + String.join(", ", _wish.targets()));
 					}

@@ -80,8 +80,8 @@ final class AiMove
 	private static final long STALL_MS = 4_000; // Wants to walk but stands (moved < STALL_MOVE) this long = stuck at an obstacle (R4-fix: was 8 s).
 	private static final int STALL_MOVE = 150;
 	private static final long LOST_MS = 90_000; // Walks but gets no closer this long = no way (a detour may lose ground for a while).
-	private static final int MAX_FAILURES = 5;
-	private static final int SAME_GOAL = 400; // A goal moved less than this is the same goal (a walking player, a monster).
+	static final int MAX_FAILURES = 5;
+	static final int SAME_GOAL = 400; // A goal moved less than this is the same goal (a walking player, a monster).
 	private static final int TABU_RADIUS = 450;
 	private static final int TABU_SIZE = 24;
 	private static final long RESUME_GAP_MS = 4500; // No go() call for longer than this = the walk was paused.
@@ -194,10 +194,18 @@ final class AiMove
 	 * re-plans - the way through there is closed: the goal is BLOCKED at once and the caller picks another spot / zone / way. 07.11:
 	 * Ulka on the ledge above the Hidden Veins (117 752, -182 568) and Kalek on the Orc Town plateau edge were stuck at the same point
 	 * dozens of times; each /unstuck started the 5-failure count from zero.
+	 * E10 (run 14.12: 1 692 REPEATED lines - three 4 s stalls in a row at one goal gave a walk up in ~10 s): what is counted are
+	 * separate stuck episodes ({@link #stuckEpisodes}) - stalls in a row at the same goal and place are one episode until the bot walks
+	 * farther than {@value #REPEAT_STUCK_RADIUS} away or takes another goal; one episode holds at most {@value #MAX_FAILURES} stalls.
 	 */
-	private static final int REPEAT_STUCK = 3;
-	private static final int REPEAT_STUCK_RADIUS = 500;
-	private static final long REPEAT_STUCK_MS = 20 * 60_000L;
+	static final int REPEAT_STUCK = 3;
+	static final int REPEAT_STUCK_RADIUS = 500;
+	static final long REPEAT_STUCK_MS = 20 * 60_000L;
+	/** E10: an entry of {@link #_stuckPlaces}: [x, y, time of the first stall, goal x, goal y, open 1 / 0, stalls in the episode]. */
+	static final int STUCK_OPEN = 5;
+	static final int STUCK_STALLS = 6;
+	/** E10: at most this many entries are kept in {@link #_stuckPlaces}. */
+	static final int STUCK_KEEP = 40;
 	/**
 	 * Core 08.11 (08.11 05:32-07:23: Torra stood 2 hours at 142 552, 26 056 on the Aden road to Vanor Silenos - "REPEATED ... BLOCKED"
 	 * every 6 s, 3 364 times by 8 bots): the BLOCKED answer of {@link #pump} reached nobody, and a bot that cannot leave the spot at all
@@ -214,8 +222,13 @@ final class AiMove
 	private int _pumpBlockedY;
 	/** ADR-0059: go() runs for {@link #pump} (between the caller's ticks) - the hot spot sampler takes one position per caller's tick only. */
 	private boolean _pumping;
-	/** [x, y, time] of the recent stuck points of this bot (any goal). */
+	/** The recent stuck episodes of this bot (any goal), oldest first - the entry layout at {@link #STUCK_OPEN}. */
 	private final Deque<long[]> _stuckPlaces = new ArrayDeque<>();
+	/** E10: [x, y, z] of the last move order of this walk (the current hop), {@code null} before the first one - the STUCK lines check it. */
+	private int[] _hop;
+	/** E10: the search {@link #dangerAhead} started (a way round aggressive monsters) and the monster it goes round. */
+	private AiPath.Ticket _geoDangerFor;
+	private int _geoDangerCamp;
 	/** Set by {@link #frozen} when the freeze was the {@value #REPEAT_STUCK}th stuck at one place: go() answers BLOCKED. */
 	private boolean _frozenBlocked;
 	/** The effort of the goal being walked (set by go(); the repeated stuck reports the place for the route editor). */
@@ -278,6 +291,7 @@ final class AiMove
 		_geoTicket = null;
 		_geoJoin = -1;
 		_geoJoinRoad = null;
+		_geoDangerFor = null;
 		_geoSearches = 0;
 		_geoGoalFailed = false;
 		_geoAvoid.clear();
@@ -466,6 +480,7 @@ final class AiMove
 			_anchorX = player.getX();
 			_anchorY = player.getY();
 			_anchorSince = now;
+			_hop = null;
 			final String[] oscillation = _bot.getIntent().newGoal(why, player.getX(), player.getY()); // Where the bot stands, not the goal.
 			if (oscillation != null)
 			{
@@ -491,6 +506,7 @@ final class AiMove
 		_gy = y;
 		_gz = z;
 		_why = why;
+		stuckWalked(_stuckPlaces, player.getX(), player.getY()); // E10: walked away from the last stuck place - its episode is over.
 		final Effort effort = effort(player, x, y, now);
 		_curEffort = effort;
 		final double dist = Math.hypot(x - player.getX(), y - player.getY());
@@ -561,7 +577,7 @@ final class AiMove
 			}
 			return Result.MOVING;
 		}
-		if (!_routeTried && !_learnedFailed && (dist > 600))
+		if (!_routeTried && !_learnedFailed && (dist > 600) && !AiGoalRoads.has(x, y, z)) // E10: a goal with a verified road is walked by AiRoutes.plan, not by a learned trail.
 		{
 			// R4-fix P1: a way some player showed / some bot found ends here - walk it first. 11.12 (walk quiz): only until it fails
 			// this goal once (dropLearned) - then the geodata path / the road graph as for any goal, not the same crooked line again.
@@ -679,7 +695,7 @@ final class AiMove
 			_status = "не могу пройти к цели (" + why + "), топчусь на месте";
 			if (dbg())
 			{
-				dbg("STUCK", why + ": BOUNCES within " + BOUNCE_RADIUS + " of " + _anchorX + "," + _anchorY + " for " + (BOUNCE_MS / 1000) + " s without progress, distance " + (int) dist + ", failure " + _failures + "/" + MAX_FAILURES + (_route != null ? ", " + roadText() : ""));
+				dbg("STUCK", why + ": BOUNCES within " + BOUNCE_RADIUS + " of " + _anchorX + "," + _anchorY + " for " + (BOUNCE_MS / 1000) + " s without progress, distance " + (int) dist + ", failure " + _failures + "/" + MAX_FAILURES + (_route != null ? ", " + roadText() : "") + hopCheck(player));
 			}
 			AiHotspots.note(_bot.getName(), AiHotspots.Why.BOUNCES, player.getX(), player.getY(), player.getZ(), why); // ADR-0059: a hint on the map.
 			if (repeatedStuck(player, now))
@@ -718,7 +734,7 @@ final class AiMove
 			_status = "не могу пройти к цели (" + why + "), упираюсь в препятствие уже " + ((now - _goalSince) / 1000) + " с";
 			if (dbg())
 			{
-				dbg("STUCK", why + ": stands at " + AiBot.pos(player) + " for " + (STALL_MS / 1000) + " s, distance " + (int) dist + ", failure " + _failures + "/" + MAX_FAILURES + (player.isMovementDisabled() ? ", MOVEMENT DISABLED" : "") + (_route != null ? ", " + roadText() : ""));
+				dbg("STUCK", why + ": stands at " + AiBot.pos(player) + " for " + (STALL_MS / 1000) + " s, distance " + (int) dist + ", failure " + _failures + "/" + MAX_FAILURES + (player.isMovementDisabled() ? ", MOVEMENT DISABLED" : "") + (_route != null ? ", " + roadText() : "") + hopCheck(player));
 			}
 			if ((dist > NEAR_GOAL) && !player.isMovementDisabled() && repeatedStuck(player, now))
 			{
@@ -824,6 +840,7 @@ final class AiMove
 		_geoTicket = t;
 		_geoJoin = join;
 		_geoJoinRoad = join >= 0 ? _route : null;
+		_geoDangerFor = forDanger ? t : null;
 		if (dbg())
 		{
 			dbg("MOVE", _why + ": geodata search #" + _geoSearches + " (" + reason + ") from " + AiBot.pos(player) + " to " + (join >= 0 ? "road point " + (join + 1) + "/" + _route.pts().size() : "the goal") + " " + tx + "," + ty + "," + tz + " (straight " + (int) Math.hypot(tx - player.getX(), ty - player.getY()) + ")" + (_geoAvoid.isEmpty() ? "" : ", avoiding " + _geoAvoid.size() + " stuck point(s)") + (danger.isEmpty() ? "" : ", keeping out of " + danger.size() + " aggressive monster(s)"));
@@ -861,6 +878,8 @@ final class AiMove
 		_geoTicket = null;
 		_geoJoin = -1;
 		_geoJoinRoad = null;
+		final boolean forDanger = (t != null) && (t == _geoDangerFor);
+		_geoDangerFor = null;
 		if (t == null)
 		{
 			return;
@@ -871,9 +890,23 @@ final class AiMove
 		}
 		if ((t.pts == null) || t.pts.isEmpty())
 		{
+			if (forDanger)
+			{
+				// E10: no way round the aggressive monsters within the search - the walk keeps its road / way and fights what comes;
+				// this monster is not searched round again on this goal (was: a new search every 5 s, the bot stopped for each).
+				_dangerKnown.add(_geoDangerCamp);
+				if (dbg())
+				{
+					dbg("MOVE", _why + ": no way round the aggressive monsters - keeps " + (_route != null ? roadText() : "the way to the goal") + " and walks on");
+				}
+			}
 			if ((join < 0) && t.avoid.isEmpty())
 			{
 				_geoGoalFailed = true; // No way on the geodata within the search: roads and hops as before (they may find a long way round).
+				if (t.budget)
+				{
+					AiGoalRoads.request(_gx, _gy, _gz, _npcId, _npcName, null, _bot.getName(), "out of budget: " + _why, null, false); // E10: no road - the server pierces one.
+				}
 			}
 			return;
 		}
@@ -957,6 +990,8 @@ final class AiMove
 	/** At most one "monsters ahead" search per this time, at most {@value #DANGER_MAX_REPLANS} per goal. */
 	private static final long DANGER_REPLAN_MS = 5000;
 	private static final int DANGER_MAX_REPLANS = 6;
+	/** A way round comes back to a road point at least this much farther from the camp than its aggro circle. */
+	static final int DANGER_JOIN_CLEAR = 300;
 	/** The scan is reused this long (several calls per tick). */
 	private static final long DANGER_CACHE_MS = 1500;
 	private List<int[]> _dangerCache;
@@ -1168,34 +1203,28 @@ final class AiMove
 		}
 		_dangerReplanAt = now;
 		_dangerReplans++;
+		// The first road point past the camp, within the search span - never one behind the point the bot walks to.
+		final int ahead = onRoad ? detourJoin(_route.pts(), segment, player.getX(), player.getY(), camp[0], camp[1], camp[2] + DANGER_JOIN_CLEAR, AiPath.MAX_SPAN - 500) : -1;
 		int join = -1;
-		if (Math.hypot(_gx - player.getX(), _gy - player.getY()) > (AiPath.MAX_SPAN - 500))
+		if (onRoad && !_geoRoad && (ahead >= 0))
+		{
+			join = ahead; // E10: on a road the way round comes back onto the road ahead (not a new way to the goal instead of the road).
+		}
+		else if (Math.hypot(_gx - player.getX(), _gy - player.getY()) > (AiPath.MAX_SPAN - 500))
 		{
 			// A far goal: to the first road point past the camp, within the search span.
-			join = -2;
-			if (onRoad)
-			{
-				final List<int[]> pts = _route.pts();
-				for (int k = segment; k < pts.size(); k++)
-				{
-					final int[] p = pts.get(k);
-					if ((Math.hypot(p[0] - player.getX(), p[1] - player.getY()) <= (AiPath.MAX_SPAN - 500)) && (Math.hypot(p[0] - camp[0], p[1] - camp[1]) > (camp[2] + 300)))
-					{
-						join = k;
-						break;
-					}
-				}
-			}
-			if (join < 0)
+			if (ahead < 0)
 			{
 				_dangerKnown.add(camp[4]); // No point to go round to: walk on (the bot fights what comes).
 				return false;
 			}
+			join = ahead;
 		}
 		if (dbg())
 		{
 			dbg("MOVE", _why + ": aggressive monsters ahead at " + camp[0] + "," + camp[1] + " (aggro " + camp[2] + ", " + (int) Math.hypot(camp[0] - player.getX(), camp[1] - player.getY()) + " away) - looking for a way round to " + (join >= 0 ? "road point " + (join + 1) : "the goal"));
 		}
+		_geoDangerCamp = camp[4]; // Before the request: a cached answer is applied inside it.
 		if (!requestGeo(player, join, "aggressive monsters ahead", true))
 		{
 			_dangerKnown.add(camp[4]);
@@ -1206,6 +1235,25 @@ final class AiMove
 			player.getAI().setIntentionActive(); // Do not walk into its range while the way round is searched (a moment).
 		}
 		return true;
+	}
+
+	/**
+	 * E10: the road point a way round a camp of aggressive monsters comes back to - the first point from index {@code from} (the point
+	 * the bot walks to or the one after it; never a point behind it) within {@code span} of the bot at px, py and farther than
+	 * {@code clear} from the camp at cx, cy. No core.
+	 * @return the index, or -1 if there is none
+	 */
+	static int detourJoin(List<int[]> pts, int from, int px, int py, int cx, int cy, int clear, int span)
+	{
+		for (int k = Math.max(0, from); k < pts.size(); k++)
+		{
+			final int[] p = pts.get(k);
+			if ((Math.hypot(p[0] - px, p[1] - py) <= span) && (Math.hypot(p[0] - cx, p[1] - cy) > clear))
+			{
+				return k;
+			}
+		}
+		return -1;
 	}
 
 	/**
@@ -1236,7 +1284,7 @@ final class AiMove
 		final org.l2jmobius.gameserver.entity.actor.instance.Door door = AiPath.closedDoorNear(player.getX(), player.getY(), player.getZ(), 80, player.getInstanceId());
 		if (dbg())
 		{
-			dbg("STUCK", _why + ": FROZEN - wants to walk but has not moved " + FROZEN_MOVE + " in " + (FROZEN_MS / 1000) + " s at " + AiBot.pos(player) + " (moving " + player.isMoving() + ", intention " + player.getAI().getIntention() + (door != null ? ", in the closed door " + door.getName() + " " + door.getId() : "") + ", time " + _frozenCount + ")");
+			dbg("STUCK", _why + ": FROZEN - wants to walk but has not moved " + FROZEN_MOVE + " in " + (FROZEN_MS / 1000) + " s at " + AiBot.pos(player) + " (moving " + player.isMoving() + ", intention " + player.getAI().getIntention() + (door != null ? ", in the closed door " + door.getName() + " " + door.getId() : "") + ", time " + _frozenCount + ")" + hopCheck(player));
 		}
 		AiHotspots.note(_bot.getName(), AiHotspots.Why.FROZEN, player.getX(), player.getY(), player.getZ(), _why); // ADR-0059: a hint on the map.
 		if ((door == null) && (Math.hypot(_gx - player.getX(), _gy - player.getY()) > NEAR_GOAL) && repeatedStuck(player, now))
@@ -1288,27 +1336,10 @@ final class AiMove
 	 */
 	private boolean repeatedStuck(Player player, long now)
 	{
-		while (!_stuckPlaces.isEmpty() && ((now - _stuckPlaces.peekFirst()[2]) > REPEAT_STUCK_MS))
+		final int times = stuckEpisodes(_stuckPlaces, player.getX(), player.getY(), _gx, _gy, now);
+		if (times == 0)
 		{
-			_stuckPlaces.pollFirst();
-		}
-		int times = 1;
-		for (long[] p : _stuckPlaces)
-		{
-			if (Math.hypot(p[0] - player.getX(), p[1] - player.getY()) <= REPEAT_STUCK_RADIUS)
-			{
-				times++;
-			}
-		}
-		_stuckPlaces.addLast(new long[]
-		{
-			player.getX(),
-			player.getY(),
-			now
-		});
-		while (_stuckPlaces.size() > 40)
-		{
-			_stuckPlaces.pollFirst();
+			return false; // E10: the same stuck episode goes on (same goal, same place) - not another event; MAX_FAILURES still ends the goal.
 		}
 		if (times < REPEAT_STUCK)
 		{
@@ -1347,9 +1378,109 @@ final class AiMove
 			effort.reported = true; // U3: the place goes to route_problems.json at once (the route editor), not after the usual minutes.
 			AiLearned.reportProblem(_bot.getName(), _npcName.isEmpty() ? _why : _npcName + " - " + _why, _gx, _gy, _gz, effort.from, effort.trail, effort.stuck, now - effort.since);
 		}
+		AiGoalRoads.request(_gx, _gy, _gz, _npcId, _npcName, null, _bot.getName(), "REPEATED: " + _why, effort == null ? null : effort.trail, true); // E10: no road - the server pierces one.
 		givenUp(player);
 		reset();
 		return true;
+	}
+
+	/**
+	 * E10: notes one stuck of the bot at x, y walking to gx, gy at {@code now} in {@code places} (entries at {@link #STUCK_OPEN}, oldest
+	 * first). A stuck within {@value #REPEAT_STUCK_RADIUS} of the open last episode at the same goal (moved less than {@value #SAME_GOAL})
+	 * goes on that episode while it holds fewer than {@value #MAX_FAILURES} stalls; else a new episode is opened. Entries older than
+	 * {@value #REPEAT_STUCK_MS} ms are dropped first, at most {@value #STUCK_KEEP} are kept. No core, no clock.
+	 * @return 0 if the stuck went on the last episode (not another event), else the number of episodes within
+	 *         {@value #REPEAT_STUCK_RADIUS} of x, y in the window, the new one included
+	 */
+	static int stuckEpisodes(Deque<long[]> places, int x, int y, int gx, int gy, long now)
+	{
+		while (!places.isEmpty() && ((now - places.peekFirst()[2]) > REPEAT_STUCK_MS))
+		{
+			places.pollFirst();
+		}
+		final long[] last = places.peekLast();
+		if ((last != null) && (last[STUCK_OPEN] == 1) && (last[STUCK_STALLS] < MAX_FAILURES) && (Math.hypot(last[3] - gx, last[4] - gy) <= SAME_GOAL) && (Math.hypot(last[0] - x, last[1] - y) <= REPEAT_STUCK_RADIUS))
+		{
+			last[STUCK_STALLS]++;
+			return 0;
+		}
+		int times = 1;
+		for (long[] p : places)
+		{
+			if (Math.hypot(p[0] - x, p[1] - y) <= REPEAT_STUCK_RADIUS)
+			{
+				times++;
+			}
+		}
+		if (last != null)
+		{
+			last[STUCK_OPEN] = 0;
+		}
+		places.addLast(new long[]
+		{
+			x,
+			y,
+			now,
+			gx,
+			gy,
+			1,
+			1
+		});
+		while (places.size() > STUCK_KEEP)
+		{
+			places.pollFirst();
+		}
+		return times;
+	}
+
+	/** E10: the bot stands at x, y - the open last episode of {@code places} is over once it is farther than {@value #REPEAT_STUCK_RADIUS} from its place. */
+	static void stuckWalked(Deque<long[]> places, int x, int y)
+	{
+		final long[] last = places.peekLast();
+		if ((last != null) && (last[STUCK_OPEN] == 1) && (Math.hypot(last[0] - x, last[1] - y) > REPEAT_STUCK_RADIUS))
+		{
+			last[STUCK_OPEN] = 0;
+		}
+	}
+
+	/** E10: notes the point just ordered as the current hop of this walk (for {@link #hopCheck}). */
+	private void noteHop(int x, int y, int z)
+	{
+		_hop = new int[]
+		{
+			x,
+			y,
+			z
+		};
+	}
+
+	/**
+	 * E10: the tail of a STUCK line - can the bot walk to its current hop from where it stands ({@link #reach}: direct / a core path /
+	 * no path / no geodata), and does a wall of the map editor cross the straight line. Called under {@code dbg()} only (a path search).
+	 */
+	private String hopCheck(Player player)
+	{
+		final int[] hop = _hop;
+		if (hop == null)
+		{
+			return hopText(null, player.getX(), player.getY(), null, false);
+		}
+		final String way = reach(player.getX(), player.getY(), player.getZ(), hop[0], hop[1], hop[2], player.getInstanceId());
+		final boolean wall = AiWalls.any() && AiWalls.crosses(player.getX(), player.getY(), player.getZ(), hop[0], hop[1], hop[2]);
+		return hopText(hop, player.getX(), player.getY(), way, wall);
+	}
+
+	/**
+	 * E10: the text {@link #hopCheck} appends: ", hop x,y,z (len N): direct" / "path K nodes" / "NO PATH" / "no geodata", plus
+	 * ", through a wall"; ", hop none" before the first order of the walk. No core.
+	 */
+	static String hopText(int[] hop, int px, int py, String way, boolean wall)
+	{
+		if (hop == null)
+		{
+			return ", hop none";
+		}
+		return ", hop " + hop[0] + "," + hop[1] + "," + hop[2] + " (len " + (int) Math.hypot(hop[0] - px, hop[1] - py) + "): " + (way == null ? "NO PATH" : way) + (wall ? ", through a wall" : "");
 	}
 
 	// ---------------------------------------------------------------- R4-fix: efforts, alternatives, learning
@@ -1390,6 +1521,7 @@ final class AiMove
 	/** Arrived: a way found after failures (or to a reported dead end) is taught to every bot (U2). */
 	private void arrived(Player player, Effort effort, long now)
 	{
+		AiGoalRoads.arrived(_gx, _gy, _gz, effort.trail, _bot.getName()); // E10: an arrival along a goal road proves it.
 		_efforts.remove(key(_gx, _gy));
 		// Only ways worth teaching: to an NPC after 2+ failures or one that was banned, or to a reported dead end - not every fence on a long walk.
 		final boolean hard = ((_npcId > 0) && ((effort.failures >= 2) || AiLearned.isNpcBanned(_npcId))) || effort.reported || AiLearned.isProblem(_gx, _gy);
@@ -1414,7 +1546,9 @@ final class AiMove
 	private void givenUp(Player player)
 	{
 		_retreat = null;
-		if (_npcId > 0)
+		final Effort effort = _curEffort;
+		AiGoalRoads.request(_gx, _gy, _gz, _npcId, _npcName, null, _bot.getName(), "given up: " + _why, effort == null ? null : effort.trail, true); // E10: no road - the server pierces one.
+		if ((_npcId > 0) && !AiGoalRoads.has(_gx, _gy, _gz)) // E10: no ban for every bot at a goal with a verified road.
 		{
 			AiLearned.ban("npc:" + _npcId, "NPC " + _npcName, _bot.getName(), _gx, _gy);
 		}
@@ -1798,6 +1932,7 @@ final class AiMove
 			dbg("MOVE", _why + ": from " + AiBot.pos(player) + " -> " + x + "," + y + "," + z + " (" + what + ", len " + (int) Math.hypot(x - player.getX(), y - player.getY()) + ")");
 		}
 		_bot.setLastMove(_why + " -> " + x + "," + y + "," + z);
+		noteHop(x, y, z);
 		player.getAI().setIntentionMoveTo(new Location(x, y, z));
 	}
 	
@@ -1882,6 +2017,7 @@ final class AiMove
 		_thresholdTries++;
 		if (Math.hypot(t.inX() - player.getX(), t.inY() - player.getY()) > THRESHOLD_AT)
 		{
+			noteHop(t.inX(), t.inY(), t.inZ());
 			player.getAI().setIntentionMoveTo(new Location(t.inX(), t.inY(), t.inZ()));
 			return true;
 		}
@@ -1908,6 +2044,7 @@ final class AiMove
 			}
 			_bot.setLastMove(_why + " -> " + hop.x() + "," + hop.y() + "," + hop.z());
 			addTabu(hop.x(), hop.y()); // Visited: later detours do not lead back here.
+			noteHop(hop.x(), hop.y(), hop.z());
 			player.getAI().setIntentionMoveTo(new Location(hop.x(), hop.y(), hop.z()));
 			return true;
 		}

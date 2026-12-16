@@ -2,7 +2,8 @@
  * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
  * Crafters on the Giran square (NPC 50110-50121, data: data/aibots/kb/crafting.json generated from Recipes.xml by
  * kb/tools/gen_economy.py). They perform any datapack recipe for a fee: the customer brings ALL ingredients exactly as in
- * Recipes.xml (B/A/S gear recipes list the recipe item itself, so the recipe is needed and used up), the success rate is
+ * crafting.json (D, C, B, A and S gear recipes list the recipe item itself, so the recipe is needed and used up - the datapack
+ * lists it for B/A/S, gen_economy.py adds it for D/C, owner 14.12), the success rate is
  * the recipe's rate, on failure the materials are lost (like dwarven crafting). The Supply Crafter also crystallizes items.
  * The craft itself is AiSocial.craft - the same code the AI bots use.
  */
@@ -197,9 +198,9 @@ public class GiranCrafters extends Script
 		final StringBuilder sb = new StringBuilder();
 		sb.append("Bring me <font color=\"LEVEL\">all materials</font> of a recipe and pay the fee - I craft it for you.<br1>");
 		sb.append("The chance is the recipe's own; on failure the materials are lost.<br1>");
-		if (!c.category().equals("res") && !c.category().equals("cons") && (c.category().endsWith("B") || c.category().endsWith("A") || c.category().endsWith("S")))
+		if (!c.category().equals("res") && !c.category().equals("cons"))
 		{
-			sb.append("<font color=\"FF9966\">B, A and S recipes need the recipe itself - it is used up.</font><br1>");
+			sb.append("<font color=\"FF9966\">D, C, B, A and S gear recipes need the recipe itself - it is used up.</font><br1>");
 		}
 		sb.append("<br>");
 		for (int i = 0; i < c.pageTitles().size(); i++)

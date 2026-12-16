@@ -1,0 +1,521 @@
+lines 9719686 from 2026-12-15 07:54:46 to 2026-12-15 17:57:43
+
+== per hour: bots, kills, deaths mob/pc, per bot-hour, stuck, idle>=300, noway, qdone, equips, craft
+07  bots  307  kills   1545  deaths   18/   2  d/bot-h 0.07  kills/bot-h   5.0  stuck    201  idle300   284  noway    53  qdone    5  equips   39  craft   74
+08  bots  307  kills  17617  deaths  297/  19  d/bot-h 1.03  kills/bot-h  57.4  stuck   2496  idle300  3726  noway   597  qdone   68  equips  419  craft  841
+09  bots  307  kills  14146  deaths  394/  93  d/bot-h 1.59  kills/bot-h  46.1  stuck   2867  idle300  4569  noway   584  qdone   34  equips  278  craft  677
+10  bots  307  kills  13505  deaths  374/  75  d/bot-h 1.46  kills/bot-h  44.0  stuck   3183  idle300  4707  noway   490  qdone   16  equips  209  craft  545
+11  bots  307  kills  12768  deaths  436/ 113  d/bot-h 1.79  kills/bot-h  41.6  stuck   3433  idle300  2764  noway   523  qdone   16  equips  261  craft  860
+12  bots  307  kills  12149  deaths  471/ 140  d/bot-h 1.99  kills/bot-h  39.6  stuck   2717  idle300  3759  noway   475  qdone   11  equips  241  craft  879
+13  bots  307  kills  12130  deaths  407/  96  d/bot-h 1.64  kills/bot-h  39.5  stuck   2206  idle300  3671  noway   416  qdone    8  equips  240  craft  618
+14  bots  307  kills  11459  deaths  594/ 169  d/bot-h 2.49  kills/bot-h  37.3  stuck   2479  idle300  3371  noway   625  qdone   11  equips  186  craft  828
+15  bots  307  kills  11580  deaths  545/ 200  d/bot-h 2.43  kills/bot-h  37.7  stuck   2446  idle300  4458  noway   422  qdone   15  equips  164  craft  589
+16  bots  307  kills  11710  deaths  484/ 139  d/bot-h 2.03  kills/bot-h  38.1  stuck   2717  idle300  3687  noway   497  qdone   10  equips  206  craft  593
+17  bots  307  kills  11363  deaths  482/ 172  d/bot-h 2.13  kills/bot-h  37.0  stuck   2954  idle300  4434  noway   434  qdone    9  equips  165  craft  460
+
+== mode distribution per hour (last STATE of each bot in the hour), %
+hour      HUNT    ASSIST     HUNT,
+07          64        29         6   n=307
+08          58        33         9   n=307
+09          54        37         9   n=307
+10          55        37         7   n=307
+11          59        36         5   n=307
+12          62        32         6   n=307
+13          59        36         5   n=307
+14          63        31         6   n=307
+15          69        22         8   n=307
+16          61        28        11   n=307
+17          68        26         6   n=307
+
+== bots 307 levels gained 2540
+level distribution end: [(20, 7), (30, 51), (40, 164), (50, 84), (70, 1)]
+adena start 159210729 end 214013949
+class changes in the window: 108
+
+== weapon grade vs need at the end (need, have) -> bots
+   ('D', 'NG') 25
+   ('D', 'D') 28
+   ('C', 'NG') 78
+   ('C', 'D') 122
+   ('C', 'C') 7
+   ('B', 'D') 18
+   ('B', 'C') 20
+   ('S', 'D') 1
+armor set grade from PRIORITY (need, set) -> bots
+   ('B', 'D') 27
+   ('B', 'NG') 2
+   ('C', 'D') 22
+   ('C', 'NG') 73
+   ('D', 'NG') 3
+   ('S', 'D') 1
+equips by (kind, grade): [(('armor', 'D'), 1013), (('jewel', 'D'), 434), (('armor', 'C'), 292), (('armor', 'NG'), 234), (('jewel', 'C'), 112), (('weapon', 'NG'), 95), (('weapon', 'D'), 88), (('jewel', 'NG'), 87), (('weapon', 'C'), 53)]
+equips vs level grade: [(('armor', 'at'), 930), (('armor', 'below'), 595), (('jewel', 'below'), 364), (('jewel', 'at'), 269), (('weapon', 'below'), 134), (('weapon', 'at'), 102), (('armor', 'above'), 14)]
+
+== CRAFT success lines by kind {'etc': 6877, 'jewel': 77, 'armor': 10} crafters 274 [('Marina', 140), ('Aerala', 119), ('Zarril', 117), ('Linsha', 117), ('Beldrin', 108), ('Nymzar', 92), ('Hodga', 86), ('Phera', 82), ('Dorys', 74), ('Yartar', 58)]
+crafted items (count):
+   7260 Cord
+   2100 Blessed Spiritshot: D-Grade
+   1820 Metallic Fiber
+   1500 Braided Hemp
+   1117 Leather
+   1040 Cokes
+    674 Steel
+    643 Coarse Bone Powder
+    329 High Grade Suede
+    285 Compound Braid
+    217 Crafted Leather
+    183 Varnish of Purity
+    177 Synthetic Cokes
+    161 Silver Mold
+     49 Elven Ring
+     41 Mithril Alloy
+     30 Steel Mold
+     28 Tiger's Eye Earring
+      4 Oriharukon
+      3 Reinforced Mithril Boots
+      3 Kite Shield
+      2 Brigandine Helmet
+      2 Mithril Stockings
+      1 Blacksmith's Frame
+crafted final gear:
+    2 ('Elven Ring', 'D', 'Xillyth')
+    2 ('Elven Ring', 'D', 'Galmund')
+    2 ('Elven Ring', 'D', 'Yartar')
+    2 ('Elven Ring', 'D', 'Myrra')
+    2 ('Elven Ring', 'D', 'Nezzra')
+    2 ('Elven Ring', 'D', 'Nalvald')
+    2 ('Elven Ring', 'D', 'Corden')
+    2 ("Tiger's Eye Earring", 'D', 'Skartha')
+    2 ('Elven Ring', 'D', 'Cedia')
+    2 ("Tiger's Eye Earring", 'D', 'Brobin')
+    2 ("Tiger's Eye Earring", 'D', 'Maedil')
+    1 ("Tiger's Eye Earring", 'D', 'Ludeth')
+    1 ("Tiger's Eye Earring", 'D', 'Ysaria')
+    1 ('Elven Ring', 'D', 'Alvynn')
+    1 ('Reinforced Mithril Boots', 'C', 'Soress')
+    1 ('Elven Ring', 'D', 'Sharia')
+    1 ('Kite Shield', 'D', 'Fenold')
+    1 ('Elven Ring', 'D', 'Liarin')
+    1 ('Elven Ring', 'D', 'Urdnia')
+    1 ('Elven Ring', 'D', 'Aerwen')
+    1 ('Kite Shield', 'D', 'Norda')
+    1 ('Elven Ring', 'D', 'Rolena')
+    1 ('Elven Ring', 'D', 'Nazzha')
+    1 ('Elven Ring', 'D', 'Edden')
+    1 ("Tiger's Eye Earring", 'D', 'Eluvyr')
+    1 ('Elven Ring', 'D', 'Aneala')
+    1 ("Tiger's Eye Earring", 'D', 'Ulden')
+    1 ('Elven Ring', 'D', 'Henia')
+    1 ('Elven Ring', 'D', 'Casora')
+    1 ('Reinforced Mithril Boots', 'C', 'Torton')
+    1 ('Brigandine Helmet', 'D', 'Vexzar')
+    1 ('Elven Ring', 'D', 'Jarzen')
+    1 ("Tiger's Eye Earring", 'D', 'Greisa')
+    1 ('Brigandine Helmet', 'D', 'Corana')
+    1 ('Elven Ring', 'D', 'Gheryn')
+    1 ('Elven Ring', 'D', 'Halden')
+    1 ('Elven Ring', 'D', 'Amaros')
+    1 ('Elven Ring', 'D', 'Ugdak')
+    1 ('Elven Ring', 'D', 'Ysaros')
+    1 ("Tiger's Eye Earring", 'D', 'Krubash')
+CRAFT_BUY lacks reasons {'no merchant sells it': 800}
+lacking items:
+     95 Silver Mold  bots 66
+     74 Recipe: Adamantite Ring (70%)  bots 30
+     73 Recipe: Ring of Ages  bots 37
+     40 Elven Ring Piece  bots 29
+     34 Varnish  bots 22
+     28 Leather  bots 20
+     27 Recipe: Plated Leather Boots  bots 13
+     27 Brigandine Gaiters Material  bots 10
+     23 Crafted Leather  bots 10
+     21 Steel  bots 12
+     20 Cord  bots 19
+     19 Recipe: Tower Shield  bots 9
+     17 Recipe: Karmian Gloves  bots 8
+     15 Steel Mold  bots 8
+     15 Brigandine Temper  bots 10
+     13 Titan Sword Blade  bots 4
+     13 Recipe: Homunkulus's Sword  bots 4
+     12 Theca Leather Boots Texture  bots 4
+     11 Recipe: Composite Helmet  bots 5
+     11 Recipe: Elven Bow of Nobility  bots 2
+     11 Recipe: Elven Ring  bots 10
+     11 Recipe: Divine Tunic  bots 4
+     11 Tarbar Head  bots 4
+      9 Mithril Tunic Fabric  bots 8
+      9 Ghost Staff Head  bots 2
+      8 Recipe: Zubei's Leather Gaiters (60%)  bots 2
+      7 Composite Helmet Design  bots 3
+      7 Recipe: War Axe  bots 2
+      7 Recipe: Avadon Boots (60%)  bots 2
+      7 Tempered Mithril Gaiters Fragment  bots 4
+crystallized: [('Leather Gauntlets', 25), ('Enchanted Ring', 20), ('Blue Buckskin Boots', 18), ('Leather Boots', 15), ('Ring of Devotion', 14), ('Red Crescent Earring', 13), ('Crafted Leather Gloves', 13), ('Bronze Helmet', 12), ('Bone Helmet', 11), ('Gauntlets', 8), ('Boots of Power', 5), ('Rip Gauntlets', 5), ('Bronze Shield', 4), ('Iron Boots', 4), ('Necklace of Devotion', 3)]
+smith: {'special': 7, 'AUGMENT': 17}
+   2026-12-15 09:01:13 Rolanne special ability Focus: Stormbringer(72) + [Green Soul Crystal - Stage 5(4645) x1, Gemstone C(2131) x97] + 291000 adena -> Stormbringer - Focus(4682) at Rupio, adena left 134626
+   2026-12-15 09:33:18 Cedden AUGMENT at Rupio: augment Cursed Dagger - Rsk. Haste with Mid-Grade Life Stone: level 49 -> Mid-Grade Life Stone: level 49 -> stats only (augmentation 483722245) - no useful skill; removed the old augmentation (95000 ade
+   2026-12-15 10:52:39 Cedden AUGMENT at Rupio: augment Cursed Dagger - Rsk. Haste with Life Stone: level 52 -> Life Stone: level 52 -> stats only (augmentation 549454091) - no useful skill; removed the old augmentation (95000 adena); lacks 20 gemsto
+   2026-12-15 11:05:36 Cedden AUGMENT at Duning: augment Cursed Dagger - Rsk. Haste with Life Stone: level 52 -> Life Stone: level 52 -> stats only (augmentation 489554145) - no useful skill; removed the old augmentation (95000 adena); no life stone
+   2026-12-15 11:31:10 Rylrak AUGMENT at Rupio: augment Bastard Sword*Sword of Revolution with Life Stone: level 46 -> Life Stone: level 46 -> stats only (augmentation 477167645) - no useful skill; no adena for the removal (95000)
+   2026-12-15 12:49:41 Beldrin special ability Rsk. Haste: Cursed Dagger(226) + [Blue Soul Crystal - Stage 5(4656) x1, Gemstone C(2131) x97] + 291000 adena -> Cursed Dagger - Rsk. Haste(4761) at Rupio, adena left 154470
+   2026-12-15 13:45:07 Rolanne AUGMENT at Rupio: augment Stormbringer - Focus with Life Stone: level 46 -> Life Stone: level 46 -> stats only (augmentation 477888581) - no useful skill; removed the old augmentation (95000 adena); no life stone
+   2026-12-15 14:11:32 Kelira AUGMENT at Rupio: augment Shamshir with Mid-Grade Life Stone: level 49 -> Mid-Grade Life Stone: level 49 -> stats only (augmentation 543556618) - no useful skill; no adena for the removal (95000)
+   2026-12-15 15:21:23 Berina AUGMENT at Rupio: augment Crystallized Ice Bow with Mid-Grade Life Stone: level 49 -> Mid-Grade Life Stone: level 49 -> stats only (augmentation 483787824) - no useful skill; no adena for the removal (95000)
+   2026-12-15 15:28:25 Rylrak AUGMENT at Rupio: augment Bastard Sword*Sword of Revolution with Life Stone: level 46 (re-roll, fee 95000) -> removed the old augmentation (95000 adena); Life Stone: level 46 -> stats only (augmentation 536870977) - no u
+   2026-12-15 15:50:33 Wilton special ability Magic Regeneration: Heavy Doom Hammer(191) + [Red Soul Crystal - Stage 5(4634) x1, Gemstone C(2131) x97] + 291000 adena -> Heavy Doom Hammer - Magic Regeneration(4864) at Rupio, adena left 408960
+   2026-12-15 16:25:07 Celiel special ability Rsk. Haste: Cursed Dagger(226) + [Blue Soul Crystal - Stage 5(4656) x1, Gemstone C(2131) x97] + 291000 adena -> Cursed Dagger - Rsk. Haste(4761) at Rupio, adena left 205155
+
+== enchant
+     60 EQUIP equips Enchanted Earring(N) score gain N | 2026-12-15 07:55:07 Meldir equips Enchanted Earring(848) score gain 3016
+     58 EQUIP equips Enchanted Ring(N) score gain N | 2026-12-15 08:03:19 Henard equips Enchanted Ring(879) score gain 2010
+     31 EQUIP equips Enchanted Necklace(N) score gain N | 2026-12-15 08:10:39 Brolda equips Enchanted Necklace(911) score gain 4021
+      6 ENCHANT Scroll: Enchant Armor (Grade D) on Elven Ring +N -> +N (chance N%) | 2026-12-15 09:18:41 Galmund Scroll: Enchant Armor (Grade D) on Elven Ring +0 -> +1 (chance 100%)
+      5 ENCHANT Scroll: Enchant Armor (Grade D) on Bronze Helmet +N -> +N (chance N%) | 2026-12-15 11:34:13 Durnar Scroll: Enchant Armor (Grade D) on Bronze Helmet +0 -> +1 (chance 100%)
+      4 ENCHANT Scroll: Enchant Armor (Grade D) on Bone Helmet +N -> +N (chance N%) | 2026-12-15 08:57:21 Brangar Scroll: Enchant Armor (Grade D) on Bone Helmet +0 -> +1 (chance 100%)
+      3 ENCHANT Scroll: Enchant Weapon (Grade C) on Crystallized Ice Bow +N -> +N (cha | 2026-12-15 15:53:11 Berina Scroll: Enchant Weapon (Grade C) on Crystallized Ice Bow +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Armor (Grade D) on Gauntlets +N -> +N (chance N%) | 2026-12-15 08:47:06 Zarnia Scroll: Enchant Armor (Grade D) on Gauntlets +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Armor (Grade D) on Rip Gauntlets +N -> +N (chance N%) | 2026-12-15 09:17:27 Amador Scroll: Enchant Armor (Grade D) on Rip Gauntlets +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Armor (Grade D) on Red Crescent Earring +N -> +N (chan | 2026-12-15 09:44:21 Treena Scroll: Enchant Armor (Grade D) on Red Crescent Earring +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Armor (Grade D) on Ring of Devotion +N -> +N (chance N | 2026-12-15 09:45:57 Treena Scroll: Enchant Armor (Grade D) on Ring of Devotion +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Armor (Grade D) on Tiger's Eye Earring +N -> +N (chanc | 2026-12-15 10:22:08 Branena Scroll: Enchant Armor (Grade D) on Tiger's Eye Earring +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Weapon (Grade D) on Bagh-Nakh +N -> +N (chance N%) | 2026-12-15 11:05:31 Tokzag Scroll: Enchant Weapon (Grade D) on Bagh-Nakh +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Armor (Grade D) on Crafted Leather Gloves +N -> +N (ch | 2026-12-15 11:32:41 Gheryn Scroll: Enchant Armor (Grade D) on Crafted Leather Gloves +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Armor (Grade D) on Black Pearl Ring +N -> +N (chance N | 2026-12-15 11:57:28 Gortar Scroll: Enchant Armor (Grade D) on Black Pearl Ring +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Weapon (Grade D) on Trident +N -> +N (chance N%) | 2026-12-15 12:08:21 Kelden Scroll: Enchant Weapon (Grade D) on Trident +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Weapon (Grade C) on Shamshir +N -> +N (chance N%) | 2026-12-15 15:58:56 Kelira Scroll: Enchant Weapon (Grade C) on Shamshir +0 -> +1 (chance 100%)
+      2 ENCHANT Scroll: Enchant Weapon (Grade D) on Heavy Sword +N -> +N (chance N%) | 2026-12-15 16:56:56 Rokgrim Scroll: Enchant Weapon (Grade D) on Heavy Sword +0 -> +1 (chance 100%)
+      1 ENCHANT Scroll: Enchant Weapon (Grade D) on Bastard Sword*Elven Sword +N -> +N | 2026-12-15 08:07:00 Zilzen Scroll: Enchant Weapon (Grade D) on Bastard Sword*Elven Sword +0 -> +1 (chance 100%)
+      1 ENCHANT Scroll: Enchant Armor (Grade D) on Leather Gauntlets +N -> +N (chance  | 2026-12-15 08:46:41 Dunena Scroll: Enchant Armor (Grade D) on Leather Gauntlets +0 -> +1 (chance 100%)
+      1 ENCHANT Scroll: Enchant Armor (Grade D) on Near Forest Necklace +N -> +N (chan | 2026-12-15 08:52:37 Hulruna Scroll: Enchant Armor (Grade D) on Near Forest Necklace +0 -> +1 (chance 100%)
+      1 ENCHANT Scroll: Enchant Armor (Grade D) on Helmet +N -> +N (chance N%) | 2026-12-15 09:43:47 Ragli Scroll: Enchant Armor (Grade D) on Helmet +0 -> +1 (chance 100%)
+      1 ENCHANT Scroll: Enchant Armor (Grade D) on Enchanted Earring +N -> +N (chance  | 2026-12-15 10:21:35 Branena Scroll: Enchant Armor (Grade D) on Enchanted Earring +0 -> +1 (chance 100%)
+      1 ENCHANT Scroll: Enchant Armor (Grade D) on Leather Boots +N -> +N (chance N%) | 2026-12-15 10:33:18 Edeth Scroll: Enchant Armor (Grade D) on Leather Boots +0 -> +1 (chance 100%)
+      1 ENCHANT Scroll: Enchant Armor (Grade D) on Mithril Banded Gaiters +N -> +N (ch | 2026-12-15 10:40:57 Cormund Scroll: Enchant Armor (Grade D) on Mithril Banded Gaiters +0 -> +1 (chance 100%)
+
+== professions (java0, whole day): bought 202 by class quest 44
+bought per hour [('00', 1), ('01', 7), ('02', 7), ('03', 12), ('04', 18), ('05', 10), ('06', 27), ('07', 27), ('08', 25), ('09', 14), ('10', 7), ('11', 8), ('12', 10), ('13', 8), ('14', 6), ('15', 7), ('16', 6), ('17', 2)]
+quest per hour [('01', 1), ('02', 2), ('03', 7), ('04', 4), ('05', 5), ('06', 8), ('07', 2), ('08', 5), ('09', 8), ('10', 1), ('12', 1)]
+bought by tier fee Counter({'250000': 126, '50000': 76})
+  fee 250000: levels min 40 p50 45 max 45 n 126
+  fee 50000: levels min 20 p50 25 max 25 n 76
+became by class quest:
+   ('01', 'Xillyth', 'PALUS_KNIGHT', 'Tobias')
+   ('02', 'Vyrvra', 'SHILLIEN_ORACLE', 'Tobias')
+   ('02', 'Ulden', 'WIZARD', 'Levian')
+   ('03', 'Marmund', 'WIZARD', 'Levian')
+   ('03', 'Greisa', 'CLERIC', 'Levian')
+   ('03', 'Dorana', 'WIZARD', 'Levian')
+   ('03', 'Casild', 'CLERIC', 'Levian')
+   ('03', 'Sabene', 'PALUS_KNIGHT', 'Tobias')
+   ('03', 'Alvynn', 'PALUS_KNIGHT', 'Tobias')
+   ('03', 'Malzra', 'ASSASSIN', 'Tobias')
+   ('04', 'Amador', 'ORACLE', 'Raymond')
+   ('04', 'Ghezha', 'ASSASSIN', 'Tobias')
+   ('04', 'Gilanna', 'ELVEN_KNIGHT', 'Rains')
+   ('04', 'Halden', 'WIZARD', 'Levian')
+   ('05', 'Brangar', 'WIZARD', 'Levian')
+   ('05', 'Vyrzha', 'SHILLIEN_ORACLE', 'Tobias')
+   ('05', 'Casora', 'WIZARD', 'Levian')
+   ('05', 'Urdlyth', 'PALUS_KNIGHT', 'Tobias')
+   ('05', 'Garwin', 'CLERIC', 'Levian')
+   ('06', 'Jarzen', 'ASSASSIN', 'Tobias')
+   ('06', 'Radela', 'CLERIC', 'Levian')
+   ('06', 'Gheryn', 'ASSASSIN', 'Tobias')
+   ('06', 'Anelia', 'ELVEN_SCOUT', 'Rains')
+   ('06', 'Nezzra', 'PALUS_KNIGHT', 'Tobias')
+   ('06', 'Cedela', 'WIZARD', 'Levian')
+   ('06', 'Arisha', 'ORACLE', 'Sylvain')
+   ('06', 'Darden', 'WIZARD', 'Levian')
+   ('07', 'Mardor', 'WIZARD', 'Levian')
+   ('07', 'Rhyzha', 'SHILLIEN_ORACLE', 'Tobias')
+   ('08', 'Myrra', 'PALUS_KNIGHT', 'Tobias')
+   ('08', 'Radgar', 'CLERIC', 'Levian')
+   ('08', 'Haria', 'CLERIC', 'Levian')
+   ('08', 'Zarnia', 'ASSASSIN', 'Tobias')
+   ('08', 'Xilra', 'ASSASSIN', 'Tobias')
+   ('09', 'Lialan', 'ORACLE', 'Raymond')
+   ('09', 'Edeth', 'WIZARD', 'Levian')
+   ('09', 'Almund', 'WIZARD', 'Levian')
+   ('09', 'Nyxira', 'ASSASSIN', 'Tobias')
+   ('09', 'Vexzar', 'PALUS_KNIGHT', 'Tobias')
+   ('09', 'Dhuynn', 'PALUS_KNIGHT', 'Tobias')
+   ('09', 'Eluril', 'ELVEN_SCOUT', 'Rains')
+   ('09', 'Corlyn', 'WIZARD', 'Levian')
+   ('10', 'Treren', 'CLERIC', 'Levian')
+   ('12', 'Amamir', 'ORACLE', 'Sylvain')
+debug: PROFESSION decisions
+   107 EARN by quest | quests first (quiz N.N): ~N min x N adena/min hunting = N vs | 2026-12-15 07:57:28 Marton PROFESSION FIGHTER -> WARRIOR: EARN by quest (quests first (quiz 03.12): ~54 min x 741 adena/min hunting = 40004 vs fee 50000, adena 121867 (reserve 1100); the fee from Lv 25)
+    11 BUY at the Class Manager | a proof quest of N is not in the plan | 2026-12-15 08:21:30 Branela PROFESSION CLERIC -> BISHOP: BUY at the Class Manager (a proof quest of 16 is not in the plan)
+     2 BUY at the Class Manager | no class change data for ORC_FIGHTER | 2026-12-15 08:03:42 Hakka PROFESSION ORC_FIGHTER -> ?: BUY at the Class Manager (no class change data for ORC_FIGHTER)
+     2 BUY at the Class Manager | no class change data for ORC_MAGE | 2026-12-15 08:40:57 Korgrim PROFESSION ORC_MAGE -> ?: BUY at the Class Manager (no class change data for ORC_MAGE)
+debug: PROFESSION at NPC
+   2026-12-15 08:08:57 Myrra PROFESSION at Tobias: DARK_FIGHTER -> event 0 (DarkElfChange1): CHANGED to PALUS_KNIGHT
+   2026-12-15 08:19:14 Radgar PROFESSION at Levian: MAGE -> event 15 (ElfHumanWizardChange1): CHANGED to CLERIC
+   2026-12-15 08:21:28 Haria PROFESSION at Levian: MAGE -> event 15 (ElfHumanWizardChange1): CHANGED to CLERIC
+   2026-12-15 08:29:24 Zarnia PROFESSION at Tobias: DARK_FIGHTER -> event 1 (DarkElfChange1): CHANGED to ASSASSIN
+   2026-12-15 08:42:42 Xilra PROFESSION at Tobias: DARK_FIGHTER -> event 1 (DarkElfChange1): CHANGED to ASSASSIN
+   2026-12-15 09:02:49 Lialan PROFESSION at Raymond: ELVEN_MAGE -> event 29 (ElfHumanWizardChange1): CHANGED to ORACLE
+   2026-12-15 09:07:39 Edeth PROFESSION at Levian: MAGE -> event 11 (ElfHumanWizardChange1): CHANGED to WIZARD
+   2026-12-15 09:24:03 Almund PROFESSION at Levian: MAGE -> event 11 (ElfHumanWizardChange1): CHANGED to WIZARD
+   2026-12-15 09:25:21 Nyxira PROFESSION at Tobias: DARK_FIGHTER -> event 1 (DarkElfChange1): CHANGED to ASSASSIN
+   2026-12-15 09:35:39 Vexzar PROFESSION at Tobias: DARK_FIGHTER -> event 0 (DarkElfChange1): CHANGED to PALUS_KNIGHT
+   2026-12-15 09:36:57 Dhuynn PROFESSION at Tobias: DARK_FIGHTER -> event 0 (DarkElfChange1): CHANGED to PALUS_KNIGHT
+   2026-12-15 09:40:47 Eluril PROFESSION at Rains: ELVEN_FIGHTER -> event 22 (ElfHumanFighterChange1): CHANGED to ELVEN_SCOUT
+   2026-12-15 09:47:42 Corlyn PROFESSION at Levian: MAGE -> event 11 (ElfHumanWizardChange1): CHANGED to WIZARD
+   2026-12-15 10:05:34 Treren PROFESSION at Levian: MAGE -> event 15 (ElfHumanWizardChange1): CHANGED to CLERIC
+   2026-12-15 12:25:25 Amamir PROFESSION at Sylvain: ELVEN_MAGE -> event 29 (ElfHumanWizardChange1): CHANGED to ORACLE
+debug: PROFESSION: buys after all
+   2026-12-15 07:59:48 Siggrim PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:03:39 Rolden PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:10:57 Vyrra PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:13:45 Thiwyn PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:18:06 Edden PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 08:18:11 Ludisa PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:21:30 Celiel PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:22:20 Aldren PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 08:28:58 Stemund PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 08:29:44 Alvrak PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:31:15 Torla PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:33:22 Garold PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:34:58 Ulathir PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:42:04 Soress PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:45:40 Drazha PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:48:22 Marton PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 08:52:11 Borela PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 08:57:49 Aerril PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 08:57:59 Thandra PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 08:59:05 Alvira PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 08:59:45 Tortor PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 09:02:07 Borold PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 09:09:04 Iondir PROFESSION: every proof quest given up - buys it
+   2026-12-15 09:12:05 Fenria PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 09:20:06 Ziless PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 09:23:53 Vexith PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 09:28:18 Nyxnyr PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 09:32:12 Aldmar PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 09:33:42 Maedil PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 09:41:23 Zhaara PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 09:42:01 Cormund PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 09:48:24 Stea PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 09:48:41 Yarmka PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 09:55:08 Norrik PROFESSION: still no proof items at Lv 25 - buys it after all
+   2026-12-15 10:06:16 Treena PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 10:07:03 Fendor PROFESSION: every proof quest given up - buys it
+   2026-12-15 10:10:22 Ularia PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 10:16:14 Perbert PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 10:25:53 Lordil PROFESSION: still no proof items at Lv 45 - buys it after all
+   2026-12-15 10:34:26 Dora PROFESSION: still no proof items at Lv 45 - buys it after all
+count buys-after-all kinds Counter({'PROFESSION: still no proof items at Lv N - buys it after all': 77, 'PROFESSION: every proof quest given up - buys it': 2})
+paid in debug window 94
+   2026-12-15 07:59:48 Siggrim paid 250000 for the profession, options [57], chosen 57
+   2026-12-15 08:03:39 Rolden paid 250000 for the profession, options [5, 6], chosen 6
+   2026-12-15 08:03:42 Hakka paid 50000 for the profession, options [47, 45], chosen 45
+   2026-12-15 08:10:57 Vyrra paid 250000 for the profession, options [36, 37], chosen 36
+   2026-12-15 08:13:45 Thiwyn paid 250000 for the profession, options [20, 21], chosen 21
+   2026-12-15 08:18:06 Edden paid 50000 for the profession, options [1, 4, 7], chosen 4
+   2026-12-15 08:18:11 Ludisa paid 250000 for the profession, options [3, 2], chosen 2
+   2026-12-15 08:21:30 Celiel paid 250000 for the profession, options [23, 24], chosen 23
+   2026-12-15 08:21:30 Branela paid 250000 for the profession, options [17, 16], chosen 16
+   2026-12-15 08:22:20 Aldren paid 50000 for the profession, options [1, 4, 7], chosen 4
+
+== profession state at the end (level check)
+bots past the profession level: 101 tiers Counter({1: 101})
+  + 5 Varzha       Lv45 ORC_RAIDER         tier1 adena   1454548  dueQuestLines    2  last quest: #220 Testimony of Glory cond 1 @ 12:47:40 | QUEST #220 Testimony of Glory: cond -1 -> 1 - hunt Trial of Vokian
+  + 5 Tzadar       Lv45 DARK_WIZARD        tier1 adena   1083386  dueQuestLines    0  last quest: #214 Trial of the Scholar cond 17 @ 17:00:33 | QUEST #214 Trial of the Scholar: cond 16 -> 17 - talk Return to Jurek
+  + 5 Tokuna       Lv45 ORC_SHAMAN         tier1 adena    299754  dueQuestLines    2  last quest: #215 Trial of the Pilgrim cond 3 @ 16:48:24 | QUEST #215 Trial of the Pilgrim PROBLEM (CONFUSED): timeout at cond 3 - not given up, resc
+  + 5 Ragrok       Lv45 ORC_SHAMAN         tier1 adena    164339  dueQuestLines    3  last quest: #215 Trial of the Pilgrim cond 3 @ 17:28:30 | QUEST #215 Trial of the Pilgrim GIVEN UP [TIMEOUT]: timeout at cond 3 (not chosen for 180 
+  + 5 Hodga        Lv45 ARTISAN            tier1 adena    766017  dueQuestLines    0  last quest: #216 Trial of the Guildsman cond 5 @ 15:26:27 | QUEST #216 Trial of the Guildsman: asked every quest NPC at cond 5, nothing changed - PROB
+  + 5 Caseth       Lv45 WIZARD             tier1 adena    815017  dueQuestLines    0  last quest: #214 Trial of the Scholar cond 28 @ 16:23:36 | QUEST #214 Trial of the Scholar: cond 27 -> 28 - hunt Casian's Magic Ingredient
+  + 4 Zugga        Lv44 ORC_SHAMAN         tier1 adena    655308  dueQuestLines    6  last quest: #215 Trial of the Pilgrim cond 3 @ 17:42:43 | QUEST #215 Trial of the Pilgrim PROBLEM (CONFUSED): timeout at cond 3 - not given up, resc
+  + 4 Velvra       Lv44 DARK_WIZARD        tier1 adena    271766  dueQuestLines    3  last quest: #219 Testimony of Fate cond 6 @ 16:54:46 | QUEST #219 Testimony of Fate: cond -1 -> 6 - hunt Ingredients of Belladonna
+  + 4 Sordrin      Lv44 ASSASSIN           tier1 adena    331652  dueQuestLines    2  last quest: #213 Trial of the Seeker cond 2 @ 15:49:55 | QUEST #213 Trial of the Seeker: cond -1 -> 2 - hunt Mutant Evil Spirits in the Execution G
+  + 4 Shyril       Lv44 PALUS_KNIGHT       tier1 adena    737274  dueQuestLines    2  last quest: #219 Testimony of Fate cond 6 @ 17:23:22 | QUEST #219 Testimony of Fate: cond -1 -> 6 - hunt Ingredients of Belladonna
+  + 4 Saedir       Lv44 ELVEN_WIZARD       tier1 adena   1108083  dueQuestLines    5  last quest: #218 Testimony of Life cond 2 @ 17:53:39 | QUEST #218 Testimony of Life: cond 1 -> 2 - talk The Water of Life
+  + 4 Ruarin       Lv44 ELVEN_WIZARD       tier1 adena    562775  dueQuestLines    1  last quest: #218 Testimony of Life cond 4 @ 17:40:19 | QUEST #218 Testimony of Life PROBLEM (CONFUSED): timeout at cond 4 - not given up, rescue 
+  + 4 Malzra       Lv44 ASSASSIN           tier1 adena   1097269  dueQuestLines    5  last quest: #213 Trial of the Seeker cond 2 @ 17:08:36 | QUEST #213 Trial of the Seeker: cond -1 -> 2 - hunt Mutant Evil Spirits in the Execution G
+  + 4 Korkul       Lv44 ORC_SHAMAN         tier1 adena    896741  dueQuestLines    6  last quest: #220 Testimony of Glory cond 1 @ 17:45:50 | QUEST #220 Testimony of Glory PROBLEM (CONFUSED): timeout at cond 1 - not given up, rescue
+  + 4 Korbash      Lv44 ORC_RAIDER         tier1 adena    613907  dueQuestLines    1  last quest: #220 Testimony of Glory cond 1 @ 17:40:22 | QUEST #220 Testimony of Glory: cond -1 -> 1 - hunt Trial of Vokian
+  + 4 Kelton       Lv44 ROGUE              tier1 adena    621565  dueQuestLines    1  last quest: #213 Trial of the Seeker cond 4 @ 17:26:50 | QUEST #213 Trial of the Seeker PROBLEM (CONFUSED): timeout at cond 4 - not given up, rescu
+  + 4 Jarzen       Lv44 ASSASSIN           tier1 adena   1604318  dueQuestLines    5  last quest: #213 Trial of the Seeker cond 4 @ 15:25:00 | QUEST #213 Trial of the Seeker: cond -1 -> 4 - hunt Hunt the Mutants
+  + 4 Hulruna      Lv44 SCAVENGER          tier1 adena   1273661  dueQuestLines    6  last quest: #216 Trial of the Guildsman cond 5 @ 17:52:10 | QUEST #216 Trial of the Guildsman: asked every quest NPC at cond 5, nothing changed - PROB
+  + 4 Ghara        Lv44 ORC_RAIDER         tier1 adena    532485  dueQuestLines    2  last quest: #211 Trial of the Challenger cond 6 @ 17:32:17 | QUEST #211 Trial of the Challenger: cond -1 -> 6 - hunt Defeat Baraham
+  + 4 Falbor       Lv44 ARTISAN            tier1 adena    715503  dueQuestLines    5  last quest: #216 Trial of the Guildsman cond 5 @ 15:44:55 | QUEST #216 Trial of the Guildsman: asked every quest NPC at cond 5, nothing changed - PROB
+  + 4 Eluriel      Lv44 ELVEN_KNIGHT       tier1 adena    683170  dueQuestLines    1  last quest: #218 Testimony of Life cond 4 @ 16:17:44 | QUEST #218 Testimony of Life: cond -1 -> 4 - hunt Ingredients of the Grail
+  + 4 Elkira       Lv44 DARK_WIZARD        tier1 adena   1107958  dueQuestLines    5  last quest: #219 Testimony of Fate cond 6 @ 17:45:40 | QUEST #219 Testimony of Fate: cond 5 -> 6 - hunt Ingredients of Belladonna
+  + 4 Dorys        Lv44 WIZARD             tier1 adena    612419  dueQuestLines    1  last quest: #214 Trial of the Scholar cond 28 @ 17:41:50 | QUEST #214 Trial of the Scholar PROBLEM (CONFUSED): timeout at cond 28 - not given up, res
+  + 4 Corana       Lv44 WARRIOR            tier1 adena    900577  dueQuestLines    5  last quest: #217 Testimony of Trust cond 2 @ 17:30:39 | QUEST #217 Testimony of Trust PROBLEM (CONFUSED): timeout at cond 2 - not given up, rescue
+  + 4 Cedela       Lv44 WIZARD             tier1 adena   1310404  dueQuestLines    5  last quest: #214 Trial of the Scholar cond 17 @ 17:43:51 | QUEST #214 Trial of the Scholar PROBLEM (CONFUSED): timeout at cond 17 - not given up, res
+  + 4 Caeldir      Lv44 ELVEN_WIZARD       tier1 adena    113650  dueQuestLines    1  last quest: #218 Testimony of Life cond 4 @ 16:08:33 | QUEST #218 Testimony of Life: cond -1 -> 4 - hunt Ingredients of the Grail
+  + 4 Borgul       Lv44 ORC_SHAMAN         tier1 adena    433541  dueQuestLines    4  last quest: #215 Trial of the Pilgrim cond 3 @ 17:26:12 | QUEST #215 Trial of the Pilgrim PROBLEM (CONFUSED): timeout at cond 3 - not given up, resc
+  + 4 Balgret      Lv44 ARTISAN            tier1 adena     67263  dueQuestLines    2  last quest: #216 Trial of the Guildsman cond 5 @ 17:47:50 | QUEST #216 Trial of the Guildsman: asked every quest NPC at cond 5, nothing changed - PROB
+  + 4 Anethas      Lv44 ELVEN_SCOUT        tier1 adena    710304  dueQuestLines    1  last quest: #218 Testimony of Life cond 4 @ 16:36:03 | QUEST #218 Testimony of Life: cond -1 -> 4 - hunt Ingredients of the Grail
+  + 4 Anerin       Lv44 ELVEN_KNIGHT       tier1 adena   1117885  dueQuestLines    5  last quest: #218 Testimony of Life cond 4 @ 11:04:37 | QUEST #218 Testimony of Life: cond -1 -> 4 - hunt Ingredients of the Grail
+  + 4 Alvynn       Lv44 PALUS_KNIGHT       tier1 adena    854283  dueQuestLines    8  last quest: #219 Testimony of Fate cond 6 @ 16:25:32 | QUEST #219 Testimony of Fate PROBLEM (CONFUSED): timeout at cond 6 - not given up, rescue 
+  + 3 Ysaria       Lv43 ELVEN_SCOUT        tier1 adena    762892  dueQuestLines    4  last quest: #218 Testimony of Life cond 4 @ 13:27:16 | QUEST #218 Testimony of Life: cond 3 -> 4 - hunt Ingredients of the Grail
+  + 3 Xillyth      Lv43 PALUS_KNIGHT       tier1 adena    273947  dueQuestLines    5  last quest: #211 Trial of the Challenger cond 4 @ 17:03:08 | QUEST #211 Trial of the Challenger: cond -1 -> 4 - hunt Defeat Gorr
+  + 3 Torvra       Lv43 DARK_WIZARD        tier1 adena   1010917  dueQuestLines    4  last quest: #214 Trial of the Scholar cond 28 @ 17:53:11 | QUEST #214 Trial of the Scholar: cond 27 -> 28 - hunt Casian's Magic Ingredient
+  + 3 Sigmund      Lv43 WIZARD             tier1 adena    713742  dueQuestLines    2  last quest: #214 Trial of the Scholar cond 16 @ 17:31:18 | QUEST #214 Trial of the Scholar: cond -1 -> 16 - hunt Who Has the Power?
+  + 3 Rolena       Lv43 ROGUE              tier1 adena    382122  dueQuestLines    6  last quest: #217 Testimony of Trust cond 2 @ 17:44:09 | QUEST #217 Testimony of Trust: cond -1 -> 2 - hunt Captains of the Insane Spirits
+  + 3 Rakrka       Lv43 ORC_SHAMAN         tier1 adena    126147  dueQuestLines    2  last quest: #220 Testimony of Glory cond 1 @ 17:42:36 | QUEST #220 Testimony of Glory: cond -1 -> 1 - hunt Trial of Vokian
+  + 3 Rakga        Lv43 ORC_MONK           tier1 adena    529271  dueQuestLines    5  last quest: #211 Trial of the Challenger cond 6 @ 17:13:42 | QUEST #211 Trial of the Challenger PROBLEM (CONFUSED): timeout at cond 6 - not given up, r
+  + 3 Marmund      Lv43 WIZARD             tier1 adena   1074213  dueQuestLines    6  last quest: #217 Testimony of Trust cond 2 @ 17:40:26 | QUEST #217 Testimony of Trust: cond -1 -> 2 - hunt Captains of the Insane Spirits
+  + 3 Lodruna      Lv43 ARTISAN            tier1 adena    922889  dueQuestLines    4  last quest: #216 Trial of the Guildsman cond 5 @ 17:57:06 | QUEST #216 Trial of the Guildsman: quest items changed at cond 5 by a talk (given) - the o
+  + 3 Kelden       Lv43 WARRIOR            tier1 adena    505229  dueQuestLines    4  last quest: #211 Trial of the Challenger cond 4 @ 17:57:15 | QUEST #211 Trial of the Challenger PROBLEM (CONFUSED): timeout at cond 4 - not given up, r
+  + 3 Ionwyn       Lv43 ELVEN_WIZARD       tier1 adena   1027226  dueQuestLines    6  last quest: #218 Testimony of Life cond 4 @ 17:27:06 | QUEST #218 Testimony of Life: cond 3 -> 4 - hunt Ingredients of the Grail
+  + 3 Ilathas      Lv43 ELVEN_SCOUT        tier1 adena    631908  dueQuestLines    5  last quest: #218 Testimony of Life cond 4 @ 14:50:16 | QUEST #218 Testimony of Life: cond 3 -> 4 - hunt Ingredients of the Grail
+  + 3 Henrik       Lv43 WARRIOR            tier1 adena    706875  dueQuestLines    1  last quest: #211 Trial of the Challenger cond 4 @ 17:52:54 | QUEST #211 Trial of the Challenger: cond -1 -> 4 - hunt Defeat Gorr
+  + 3 Henia        Lv43 WARRIOR            tier1 adena   1237977  dueQuestLines    4  last quest: #217 Testimony of Trust cond 2 @ 15:23:42 | QUEST #217 Testimony of Trust PROBLEM (CONFUSED): timeout at cond 2 - not given up, rescue
+  + 3 Gheryn       Lv43 ASSASSIN           tier1 adena    643165  dueQuestLines    4  last quest: #213 Trial of the Seeker cond 2 @ 16:42:02 | QUEST #213 Trial of the Seeker: cond -1 -> 2 - hunt Mutant Evil Spirits in the Execution G
+  + 3 Galmund      Lv43 ROGUE              tier1 adena   1525258  dueQuestLines    4  last quest: #213 Trial of the Seeker cond 4 @ 15:20:32 | QUEST #213 Trial of the Seeker: cond -1 -> 4 - hunt Hunt the Mutants
+  + 3 Fineth       Lv43 ELVEN_WIZARD       tier1 adena    544343  dueQuestLines    4  last quest: #214 Trial of the Scholar cond 21 @ 17:42:20 | QUEST #214 Trial of the Scholar: cond 20 -> 21 - talk Finding the Astrologer Again
+  + 3 Darden       Lv43 WIZARD             tier1 adena   1083048  dueQuestLines    4  last quest: #214 Trial of the Scholar cond 16 @ 17:47:06 | QUEST #214 Trial of the Scholar: cond -1 -> 16 - hunt Who Has the Power?
+  + 3 Corden       Lv43 WARRIOR            tier1 adena   1187532  dueQuestLines    4  last quest: #217 Testimony of Trust cond 2 @ 17:00:49 | QUEST #217 Testimony of Trust: cond -1 -> 2 - hunt Captains of the Insane Spirits
+  + 3 Balla        Lv43 SCAVENGER          tier1 adena    824441  dueQuestLines    4  last quest: #216 Trial of the Guildsman cond 5 @ 17:45:41 | QUEST #216 Trial of the Guildsman: asked every quest NPC at cond 5, nothing changed - PROB
+  + 3 Anelia       Lv43 ELVEN_SCOUT        tier1 adena   1106014  dueQuestLines    4  last quest: #213 Trial of the Seeker cond 4 @ 16:25:27 | QUEST #213 Trial of the Seeker: cond -1 -> 4 - hunt Hunt the Mutants
+  + 3 Alvess       Lv43 ASSASSIN           tier1 adena    545840  dueQuestLines    4  last quest: #219 Testimony of Fate cond 6 @ 17:56:57 | QUEST #219 Testimony of Fate PROBLEM (CONFUSED): timeout at cond 6 - not given up, rescue 
+  + 3 Aerril       Lv43 ELVEN_WIZARD       tier1 adena    957527  dueQuestLines    9  last quest: #214 Trial of the Scholar cond 16 @ 17:50:49 | QUEST #214 Trial of the Scholar: cond 15 -> 16 - hunt Who Has the Power?
+  + 2 Zuggrim      Lv42 ORC_SHAMAN         tier1 adena    196652  dueQuestLines    4  last quest: #220 Testimony of Glory cond 1 @ 16:46:12 | QUEST #220 Testimony of Glory: cond -1 -> 1 - hunt Trial of Vokian
+  + 2 Ysaros       Lv42 ELVEN_KNIGHT       tier1 adena    489755  dueQuestLines    3  last quest: #218 Testimony of Life cond 4 @ 17:28:41 | QUEST #218 Testimony of Life: cond -1 -> 4 - hunt Ingredients of the Grail
+  + 2 Stemund      Lv42 WARRIOR            tier1 adena    922056  dueQuestLines    8  last quest: #217 Testimony of Trust cond 2 @ 17:49:56 | QUEST #217 Testimony of Trust PROBLEM (CONFUSED): timeout at cond 2 - not given up, rescue
+  + 2 Shynyr       Lv42 DARK_WIZARD        tier1 adena    867364  dueQuestLines    3  last quest: #214 Trial of the Scholar cond 28 @ 17:56:56 | QUEST #214 Trial of the Scholar: cond 27 -> 28 - hunt Casian's Magic Ingredient
+  + 2 Sabene       Lv42 PALUS_KNIGHT       tier1 adena    606619  dueQuestLines    3  last quest: #219 Testimony of Fate cond 6 @ 17:36:41 | QUEST #219 Testimony of Fate PROBLEM (CONFUSED): timeout at cond 6 - not given up, rescue 
+  + 2 Nyxira       Lv42 ASSASSIN           tier1 adena    572271  dueQuestLines    4  last quest: #213 Trial of the Seeker cond 2 @ 17:55:15 | QUEST #213 Trial of the Seeker PROBLEM (CONFUSED): timeout at cond 2 - not given up, rescu
+
+== class quests (ids 211-235, 401-420)
+  #211 Trial of the Challenger          bots  35 done   0 problems {'CONFUSED': 31, 'NO_WAY': 36} given {'TIMEOUT': 20, 'DIED': 1, 'NO_PATH': 12} trouble conds [6] aside 0 rescue {'START quest #N Trial of the Challenger (': 67, 'RESUME quest #N Trial of the Challenger ': 65, 'quest #N Trial of the Challenger': 33}
+  #212 Trial of Duty                    bots  10 done   0 problems {'CONFUSED': 17} given {'TIMEOUT': 6, 'DIED': 2} trouble conds [2] aside 0 rescue {'RESUME quest #N Trial of Duty after LATE': 17, 'START quest #N Trial of Duty (climb N/N)': 17, 'quest #N Trial of Duty': 8}
+  #213 Trial of the Seeker              bots  40 done   0 problems {'CONFUSED': 30} given {'TIMEOUT': 22} trouble conds [4] aside 0 rescue {'START quest #N Trial of the Seeker (clim': 30, 'RESUME quest #N Trial of the Seeker afte': 28, 'quest #N Trial of the Seeker': 22}
+  #214 Trial of the Scholar             bots  54 done   0 problems {'CONFUSED': 47, 'TOO_STRONG': 9, 'NO_WAY': 2} given {'TIMEOUT': 32, 'NO_PATH': 2} trouble conds [16, 27] aside 0 rescue {'START quest #N Trial of the Scholar (cli': 58, 'RESUME quest #N Trial of the Scholar aft': 56, 'quest #N Trial of the Scholar': 34}
+  #215 Trial of the Pilgrim             bots  26 done   0 problems {'CONFUSED': 48} given {'TIMEOUT': 19} trouble conds [3] aside 0 rescue {'START quest #N Trial of the Pilgrim (cli': 48, 'RESUME quest #N Trial of the Pilgrim aft': 46, 'quest #N Trial of the Pilgrim': 19}
+  #216 Trial of the Guildsman           bots  15 done   0 problems {'CONFUSED': 12} given {'TIMEOUT': 8, 'NO_PATH': 1} trouble conds [5] aside 0 rescue {'RESUME quest #N Trial of the Guildsman a': 12, 'START quest #N Trial of the Guildsman (c': 12, 'quest #N Trial of the Guildsman': 9}
+  #217 Testimony of Trust               bots  30 done   0 problems {'CONFUSED': 45} given {'TIMEOUT': 19} trouble conds [6] aside 0 rescue {'START quest #N Testimony of Trust (climb': 45, 'RESUME quest #N Testimony of Trust after': 42, 'quest #N Testimony of Trust': 19}
+  #218 Testimony of Life                bots  23 done   0 problems {'CONFUSED': 24} given {'TIMEOUT': 11} trouble conds [4] aside 0 rescue {'RESUME quest #N Testimony of Life after ': 24, 'START quest #N Testimony of Life (climb ': 24, 'quest #N Testimony of Life': 11}
+  #219 Testimony of Fate                bots  20 done   0 problems {'CONFUSED': 24, 'TOO_STRONG': 1} given {'TIMEOUT': 12, 'NO_PATH': 1} trouble conds [6] aside 0 rescue {'START quest #N Testimony of Fate (climb ': 25, 'RESUME quest #N Testimony of Fate after ': 24, 'quest #N Testimony of Fate': 13}
+  #220 Testimony of Glory               bots  26 done   0 problems {'CONFUSED': 36, 'NO_WAY': 1} given {'TIMEOUT': 19} trouble conds [1] aside 0 rescue {'START quest #N Testimony of Glory (climb': 37, 'RESUME quest #N Testimony of Glory after': 34, 'quest #N Testimony of Glory': 19}
+  #221 Testimony of Prosperity          bots   3 done   0 problems {'NO_MONEY': 3, 'NO_WAY': 3, 'CONFUSED': 1} given {'NO_PATH': 2, 'NO_MONEY': 2} trouble conds [] aside 0 rescue {'START quest #N Testimony of Prosperity (': 7, 'RESUME quest #N Testimony of Prosperity ': 7, 'quest #N Testimony of Prosperity': 4}
+  #222 Test of the Duelist              bots   3 done   0 problems {'NO_WAY': 1, 'CONFUSED': 3} given {'NO_PATH': 2, 'TIMEOUT': 1} trouble conds [] aside 0 rescue {'RESUME quest #N Test of the Duelist afte': 5, 'START quest #N Test of the Duelist (clim': 4, 'quest #N Test of the Duelist': 3}
+  #223 Test of the Champion             bots   4 done   0 problems {'CONFUSED': 7, 'TOO_STRONG': 1} given {'NO_PATH': 1, 'TIMEOUT': 1} trouble conds [2] aside 0 rescue {'START quest #N Test of the Champion (cli': 8, 'RESUME quest #N Test of the Champion aft': 7, 'quest #N Test of the Champion': 2}
+  #224 Test of Sagittarius              bots   1 done   0 problems {'CONFUSED': 2} given {} trouble conds [] aside 0 rescue {'START quest #N Test of Sagittarius (clim': 2, 'RESUME quest #N Test of Sagittarius afte': 2}
+  #233 Test of the War Spirit           bots   2 done   0 problems {'CONFUSED': 3} given {'NO_PATH': 1, 'TIMEOUT': 1} trouble conds [] aside 0 rescue {'RESUME quest #N Test of the War Spirit a': 4, 'START quest #N Test of the War Spirit (c': 3, 'quest #N Test of the War Spirit': 2}
+  #235 Mimir's Elixir                   bots   1 done   0 problems {} given {} trouble conds [] aside 0 rescue {}
+  #401 Path to a Warrior                bots   7 done   0 problems {'CONFUSED': 8} given {'TIMEOUT': 7} trouble conds [2] aside 0 rescue {'START quest #N Path to a Warrior (climb ': 8, 'RESUME quest #N Path to a Warrior after ': 8, 'quest #N Path to a Warrior': 7}
+  #402 Path to a Human Knight           bots   7 done   0 problems {'CONFUSED': 11} given {'TIMEOUT': 7} trouble conds [1] aside 0 rescue {'START quest #N Path to a Human Knight (c': 11, 'RESUME quest #N Path to a Human Knight a': 11, 'quest #N Path to a Human Knight': 7}
+  #403 Path to a Rogue                  bots   4 done   0 problems {'TOO_STRONG': 1, 'CONFUSED': 3} given {'TIMEOUT': 4} trouble conds [] aside 0 rescue {'RESUME quest #N Path to a Rogue after LA': 5, 'START quest #N Path to a Rogue (climb N/': 4, 'quest #N Path to a Rogue': 4}
+  #404 Path to a Human Wizard           bots   3 done   3 problems {} given {} trouble conds [] aside 0 rescue {}
+  #405 Path to a Cleric                 bots   3 done   3 problems {} given {} trouble conds [] aside 0 rescue {}
+  #406 Path to an Elven Knight          bots   2 done   2 problems {'CONFUSED': 2} given {} trouble conds [] aside 0 rescue {'START quest #N Path to an Elven Knight (': 2, 'RESUME quest #N Path to an Elven Knight ': 2}
+  #407 NEEDS HELP                       bots   3 done   1 problems {'NO_WAY': 4} given {'NO_PATH': 2} trouble conds [] aside 0 rescue {'START quest #N Path to an Elven Scout (c': 4, 'RESUME quest #N Path to an Elven Scout a': 4, 'quest #N Path to an Elven Scout': 2}
+  #408 Path to an Elven Wizard          bots   5 done   0 problems {'CONFUSED': 7} given {'STUCK_STEP': 2, 'TIMEOUT': 3} trouble conds [1] aside 0 rescue {'START quest #N Path to an Elven Wizard (': 7, 'RESUME quest #N Path to an Elven Wizard ': 7, 'quest #N Path to an Elven Wizard': 5}
+  #409 Path to an Elven Oracle          bots   1 done   1 problems {'CONFUSED': 1} given {} trouble conds [] aside 0 rescue {'START quest #N Path to an Elven Oracle (': 1, 'RESUME quest #N Path to an Elven Oracle ': 1}
+  #410 Path to a Palus Knight           bots   3 done   3 problems {'TOO_STRONG': 1} given {} trouble conds [] aside 0 rescue {'START quest #N Path to a Palus Knight (c': 1, 'RESUME quest #N Path to a Palus Knight a': 1}
+  #411 Path to an Assassin              bots   3 done   3 problems {} given {} trouble conds [] aside 0 rescue {}
+  #412 Path to a Dark Wizard            bots   6 done   0 problems {'CONFUSED': 6} given {'TIMEOUT': 5} trouble conds [1] aside 0 rescue {'RESUME quest #N Path to a Dark Wizard af': 7, 'START quest #N Path to a Dark Wizard (cl': 6, 'quest #N Path to a Dark Wizard': 5}
+  #413 Path to a Shillien Oracle        bots   1 done   0 problems {} given {'NPC_REFUSED': 1} trouble conds [] aside 0 rescue {}
+  #418 Path to an Artisan               bots   3 done   0 problems {'CONFUSED': 3} given {'TIMEOUT': 3} trouble conds [] aside 0 rescue {'START quest #N Path to an Artisan (climb': 3, 'RESUME quest #N Path to an Artisan after': 3, 'quest #N Path to an Artisan': 3}
+
+== other quests: done top
+    33 #113 Status of the Beacon Tower
+    20 #121 Pavel the Giant
+    17 #112 Walk of Fate
+    15 #257 The Guard is Busy
+    14 #258 Bring Wolf Pelts
+    14 #343 Under the Shadow of the Ivory Tower
+    13 #167 Dwarven Kinship
+     9 #355 Family Honor
+     7 #156 Millennium Love
+     7 #151 Cure for Fever Disease
+     7 #362 Bard's Mandolin
+     6 #164 Blood Fiend
+     6 #365 Devil's Legacy
+     3 #410 Path to a Palus Knight
+     3 #170 Dangerous Seduction
+     3 #405 Path to a Cleric
+     3 #411 Path to an Assassin
+     3 #404 Path to a Human Wizard
+     3 #354 Conquest of Alligator Island
+     2 #155 Find Sir Windawood
+     2 #276 Totem of the Hestui
+     2 #406 Path to an Elven Knight
+     2 #646 NEEDS HELP
+     1 #293 The Hidden Veins
+     1 #409 Path to an Elven Oracle
+quests with trouble: {211: [6], 162: [1], 215: [3], 365: [1], 213: [4], 216: [5], 220: [1], 214: [16, 27], 330: [1], 345: [1], 354: [1], 219: [6], 408: [1], 217: [6], 218: [4], 412: [1], 647: [1], 402: [1], 212: [2], 660: [2], 401: [2], 356: [1], 223: [2], 221: [], 222: [], 224: [], 233: [], 235: [], 403: [], 404: [], 405: [], 406: [], 407: [], 409: [], 410: [], 411: [], 413: [], 418: []}
+quests given up: [(40, 660, 'Aiding the Floran Village.', {'STUCK_STEP': 35, 'TIMEOUT': 5}), (34, 214, 'Trial of the Scholar', {'TIMEOUT': 32, 'NO_PATH': 2}), (33, 211, 'Trial of the Challenger', {'TIMEOUT': 20, 'DIED': 1, 'NO_PATH': 12}), (26, 365, "Devil's Legacy", {'NO_MONEY': 5, 'TIMEOUT': 19, 'NO_PATH': 2}), (22, 213, 'Trial of the Seeker', {'TIMEOUT': 22}), (19, 220, 'Testimony of Glory', {'TIMEOUT': 19}), (19, 217, 'Testimony of Trust', {'TIMEOUT': 19}), (19, 215, 'Trial of the Pilgrim', {'TIMEOUT': 19}), (17, 330, 'Adept of Taste', {'TIMEOUT': 17}), (13, 219, 'Testimony of Fate', {'TIMEOUT': 12, 'NO_PATH': 1}), (11, 646, 'NEEDS HELP', {'NO_PATH': 2, 'NO_MONEY': 1, 'TIMEOUT': 8}), (11, 218, 'Testimony of Life', {'TIMEOUT': 11}), (10, 162, 'Curse of the Underground Fortress', {'TIMEOUT': 10}), (9, 355, 'Family Honor', {'TIMEOUT': 9}), (9, 216, 'Trial of the Guildsman', {'TIMEOUT': 8, 'NO_PATH': 1}), (9, 164, 'Blood Fiend', {'TIMEOUT': 9}), (8, 212, 'Trial of Duty', {'TIMEOUT': 6, 'DIED': 2}), (7, 402, 'Path to a Human Knight', {'TIMEOUT': 7}), (7, 401, 'Path to a Warrior', {'TIMEOUT': 7}), (5, 412, 'Path to a Dark Wizard', {'TIMEOUT': 5}), (5, 408, 'Path to an Elven Wizard', {'STUCK_STEP': 2, 'TIMEOUT': 3}), (5, 170, 'Dangerous Seduction', {'STUCK_STEP': 3, 'TIMEOUT': 2}), (4, 403, 'Path to a Rogue', {'TIMEOUT': 4}), (4, 221, 'Testimony of Prosperity', {'NO_PATH': 2, 'NO_MONEY': 2}), (3, 418, 'Path to an Artisan', {'TIMEOUT': 3})]
+
+== goal roads: debug request lines per hour [('07', 11), ('08', 155), ('09', 204), ('10', 145), ('11', 158), ('12', 97), ('13', 78), ('14', 97), ('15', 69), ('16', 98), ('17', 145)]
+goal road other lines
+     944 MOVE идёт на охоту: квест «Trial of the Challenger» (Defeat Barah
+     372 MOVE идёт на охоту: квест «Trial of the Pilgrim» (Essence of Flam
+     358 MOVE идёт на охоту: квест «Blood Fiend» (Creamees' Revenge): GEO 
+     316 MOVE идёт на охоту: квест «Blood Fiend» (Creamees' Revenge): ROAD
+     116 MOVE идёт на охоту: квест «Aiding the Floran Village.» (Eliminate
+     107 MOVE идёт на охоту: квест «Dangerous Seduction» (мобы квеста: Mer
+     104 MOVE идёт за игроком Urdlyth: GEO PATH geodata -> qN + goal road 
+      86 MOVE идёт на охоту: квест «Trial of the Challenger» (Cave of the 
+      54 MOVE идёт на охоту: NPC N (квест «Path to a Dark Wizard»): GEO PA
+      49 MOVE идёт на охоту: квест «Testimony of Fate» (Little Sister's As
+      48 MOVE идёт на охоту: NPC N (квест «Under the Shadow of the Ivory T
+      46 MOVE идёт за игроком Linsha: GEO PATH geodata -> N.xml + goal roa
+      45 STUCK идёт на охоту: квест «Trial of the Pilgrim» (Essence of Flam
+      42 MOVE идёт на охоту: квест «Path to an Elven Wizard» (мобы квеста:
+      42 MOVE идёт к место сбора рейда на Leader of Cat Gang: ROAD N.xml -
+   2026-12-15 07:54:57 MOVE Berela идёт на охоту: квест «Trial of the Challenger» (Defeat Baraham): ROAD Bee Hive -> Bee Hive + goal road spot:q211/6#0, 19 points, length 17514 (straight 9341), joins at point 8 (way left 12414)
+   2026-12-15 07:54:57 MOVE Berela идёт на охоту: квест «Trial of the Challenger» (Defeat Baraham): GEO PATH geodata -> Bee Hive + goal road spot:q211/6#0, 28 points, length 11214 (straight 9341)
+   2026-12-15 07:55:11 MOVE Nalvald идёт на охоту: квест «Path to an Artisan» (The First Blacksmith Test): GEO PATH geodata -> Abandoned Coal Mines + goal road spot:q418/1#0, 47 points, length 37021 (straight 5164), joins at point 5 (way left 37301)
+   2026-12-15 07:55:11 MOVE Rhyzha идёт на охоту: квест «Dangerous Seduction» (мобы квеста: Merkenis): ROAD  -> Stink Zombie / Omen Beast (Darkelven Town) #4 + goal road xyz:-47938,49195,-5720, 57 points, length 53736 (straight 25150)
+   2026-12-15 07:55:11 MOVE Rhyzha идёт на охоту: квест «Dangerous Seduction» (мобы квеста: Merkenis): GEO PATH geodata -> Stink Zombie / Omen Beast (Darkelven Town) #4 + goal road xyz:-47938,49195,-5720, 64 points, length 56570 (straight 25150)
+   2026-12-15 07:55:12 MOVE Berela идёт на охоту: квест «Trial of the Challenger» (Defeat Baraham): ROAD Bee Hive -> Bee Hive + goal road spot:q211/6#0, 19 points, length 17514 (straight 9477), joins at point 8 (way left 12324)
+   2026-12-15 07:55:14 MOVE Berela идёт на охоту: квест «Trial of the Challenger» (Defeat Baraham): GEO PATH geodata -> Bee Hive + goal road spot:q211/6#0, 23 points, length 14573 (straight 9745)
+   2026-12-15 07:55:16 MOVE Nalvald идёт на охоту: квест «Path to an Artisan» (The First Blacksmith Test): no way round the aggressive monsters - keeps road geodata -> Abandoned Coal Mines + goal road spot:q418/1#0, point 5/47 and walks on
+java GOAL ROAD per hour
+   00 {'found': 6, 'failed': 2}
+   01 {'found': 21}
+   02 {'proved': 4, 'found': 34, 'failed': 2}
+   03 {'found': 46, 'proved': 7}
+   04 {'found': 47, 'proved': 2}
+   05 {'found': 33, 'proved': 2}
+   06 {'found': 54, 'proved': 4}
+   07 {'found': 65, 'proved': 5}
+   08 {'found': 55, 'proved': 3}
+   09 {'proved': 3, 'found': 29}
+   10 {'proved': 8, 'found': 10}
+   11 {'found': 34, 'proved': 1}
+   12 {'proved': 7, 'found': 14}
+   13 {'proved': 5, 'found': 16}
+   14 {'found': 14, 'proved': 6}
+   15 {'found': 41, 'proved': 5}
+   16 {'found': 46, 'proved': 5}
+   17 {'found': 49, 'proved': 4}
+java GOAL ROAD failed samples
+   00 AiGoalRoads: GOAL ROAD failed to xyz:76382,194412,-3120 from : Garold, Borela, Osena did not get through, nobody arrived - the next anchor is tried.
+   00 AiGoalRoads: GOAL ROAD failed to xyz:76382,194412,-3120 from Field of Whispers: Garold, Borela, Osena did not get through, nobody arrived - the next anchor is tried.
+   02 AiGoalRoads: GOAL ROAD failed - the kb road(s) to spot:q211/1#0 switched off: Vokthak, Alild, Arinor did not get through, nobody arrived.
+   02 AiGoalRoads: GOAL ROAD failed - the kb road(s) to npc:30611@-93523,152513,-3623 switched off: Ermden, Xiless, Vexynn did not get through, nobody arrived.
+
+== stuck kinds
+    1903  идёт на охоту
+    1269  квест «Under the Shadow of the Ivory Tower» (Nebulite Orb)
+    1045  no exp and within N of N,N,-N for N min (mode HUNT, last or
+     959  stands at N,N,-N for N s, distance N, failure N/N, MOVEMENT
+     890  stands at N,N,-N for N s, distance N, failure N/N, road geo
+     669  Delu Lizardman Supplier / Roughly Hewn Rock Golem (Dion Cas
+     613  still no progress after N min, moved at most N from N,N,-N 
+     540  no exp and within N of -N,N,-N for N min (mode HUNT, last o
+     422  идёт поднять выпавшее у Caeldir -> N,N,-N, load N%
+     380  stands at -N,N,-N for N s, distance N, failure N/N, MOVEMEN
+     352  stands at N,N,-N for N s, distance N, failure N/N, hop N,N,
+     349  NO WAY from N,N,-N towards N,N,-N (N hop(s) tried), failure
+     331  бродит по месту охоты в поисках мобов -> N,N,-N, load N%
+     324  бродит по месту охоты в поисках мобов -> N,N,-N, MOVEMENT D
+     321  BLOCKED - giving up this goal after N s
+     313  core says moving to N,N,-N but the bot stands at N,N,-N for
+     307  идёт к место сбора рейда на Leader of Cat Gang -> N,N,-N, l
+     302  still no progress after N min, moved at most N from -N,N,-N
+     286  The Town of Gludio (охота
+     281  Enchanted Monstereye / Enchanted Stone Golem (Oren Castle T
+stuck top bots [('Alvess', 2254), ('Dormund', 459), ('Berela', 339), ('Perbert', 311), ('Zilra', 304), ('Nymrak', 298), ('Anelia', 289), ('Eredor', 270), ('Sigard', 244), ('Claude', 238), ('Henrik', 234), ('Norrik', 228)]
+idle>=300 top bots [('Lorwen', 2325), ('Balruna', 2273), ('Mellas', 2270), ('Malzar', 2099), ('Gilanna', 2047), ('Treela', 1573), ('Hodga', 1518), ('Morgret', 1364), ('Fenriel', 1341), ('Dorlyn', 1110), ('Marina', 1074), ('Thiwen', 981)]
+
+== trips: NOT NEEDED lines 14459 bots with "weapon before saving" NOT NEEDED 174 GEAR_SHOP lines 120 bots with a weapon-plan trip that went 170
+top mob killers of bots [('Wasp Worker', 146), ('Cat Gang', 138), ("Zaken's Pikeman", 92), ("Zaken's Elite Pikeman", 76), ('Lienrik Lad', 73), ('Tarnak', 72), ("Zaken's Elite Archer", 65), ('Talakin Raider', 60), ('Hatu Windsus', 59), ('Pirate Zombie', 51), ('Cursed Seer', 49), ('Mechanic Golem', 46), ('Lorsha', 46), ('Lord of the Plains', 42), ('Talakin', 41)]
+KILL first words [('killed', 117933), ('SWEEP', 79109), ('Sweeper', 12037), ('SWEPT', 2)]

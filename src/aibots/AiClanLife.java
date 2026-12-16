@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.l2jmobius.gameserver.entity.actor.Npc;
@@ -264,6 +265,12 @@ final class AiClanLife
 		{
 			return null;
 		}
+		if (gmShopOnly(e) && !AiGmShop.open())
+		{
+			// T1 (owner 14.12): an errand of GM shop purchases only while the shop is closed - dropped, no trip for it.
+			AiClan.errandDone(s, bot, "ГМ-шоп закрыт - не купил: " + e.why);
+			return null;
+		}
 		return "дела клана: " + e.why;
 	}
 
@@ -472,13 +479,14 @@ final class AiClanLife
 		}
 		// 2. Spare gear of the bot - a gift to the clan or lent (user 18.11: "give it to wear until they buy their own, or gift it").
 		final double generous = 0.3 + (0.5 * t.honor()) - (0.4 * t.greed()) + (s.style == AiClan.Style.KIND ? 0.2 : 0);
+		final Set<Integer> spares = AiEnchantSpare.spareObjects(me); // A3 (review 14.12): the enchant spare is not spare gear - it stays.
 		int given = 0;
 		for (Item item : new ArrayList<>(me.getInventory().getItems()))
 		{
-			final AiData.Gear g = item.isEquipped() ? null : AiData.getGear(item.getId());
+			final AiData.Gear g = item.isEquipped() || spares.contains(item.getObjectId()) ? null : AiData.getGear(item.getId());
 			// Core 26.11b (user 26.11: crafted grades go to a clanmate with a discount, else the market - AiBazaarBot.clanFirst): gifts and
 			// loans to the clan warehouse are D - C gear only.
-			if ((g == null) || (g.grade() < 1) || (g.grade() >= AiCraft.MIN_GRADE) || g.sealed() || (g.temp() > 0) || (given >= 3) || s.lent.containsKey(item.getObjectId()))
+			if ((g == null) || (g.grade() < 1) || (g.grade() >= AiCraft.GRADE_B) || g.sealed() || (g.temp() > 0) || (given >= 3) || s.lent.containsKey(item.getObjectId()))
 			{
 				continue;
 			}
@@ -622,11 +630,17 @@ final class AiClanLife
 		bot.getPersona().adjust(AiClanCore.leaderName(clan), 6, 4, "клан дал денег в долг");
 	}
 
-	/** The leader has GM shop purchases to make. */
+	/** The leader has GM shop purchases to make (T1, owner 14.12: none while the GM shop is closed - no CLAN_SHOP step). */
 	static boolean shopWork(AiBot bot)
 	{
 		final AiClan.Errand e = myErrand(bot);
-		return (e != null) && !e.bought && !e.buy.isEmpty();
+		return (e != null) && !e.bought && !e.buy.isEmpty() && AiGmShop.open();
+	}
+
+	/** T1: an errand that is GM shop purchases only (no clan level, no clan skills at a village master). */
+	private static boolean gmShopOnly(AiClan.Errand e)
+	{
+		return !e.buy.isEmpty() && !e.levelUp && !e.learn;
 	}
 
 	/** At the GM shop: the errand's items (bots only - AiClan prices). @return lines for the journal */

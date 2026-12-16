@@ -290,6 +290,15 @@ public final class AiRoutes
 		costsChanged();
 	}
 
+	/**
+	 * E10: the goal roads were read again or anchored in a new graph (AiGoalRoads.load / reanchor), or life.ini GoalRoads was switched -
+	 * the exits of their goals changed, so the costs counted with the old ones (a field's town costs, the journeys) are dropped.
+	 */
+	static void goalRoadsChanged()
+	{
+		costsChanged();
+	}
+
 	/** ADR-0054: "fields: N built, M from the cache (K kept)" for //aibot list and the harness. */
 	static String fieldStats()
 	{
@@ -985,6 +994,12 @@ public final class AiRoutes
 			double best = Double.MAX_VALUE;
 			if (dist != null)
 			{
+				// E10: a goal with a goal road is left only along it (the anchor node + the road's length, no OFFROAD factor).
+				final double road = AiGoalRoads.exitCost(dist, tx, ty, tz);
+				if (road != AiGoalRoads.NO_ROAD)
+				{
+					return road;
+				}
 				final Node[] nodes = _graph.nodes();
 				boolean exit = false;
 				for (int i = 0; i < nodes.length; i++)
@@ -1461,9 +1476,17 @@ public final class AiRoutes
 		dijkstra(g, dist, pq, via, band, banned);
 		int exit = -1;
 		double best = Double.MAX_VALUE;
+		// E10: a goal with a goal road is left only along it - the anchor node, the road's length (no OFFROAD), its points appended below;
+		// no anchor reached (a town for a red name, a node behind a trap) - the blind exit rule, as before.
+		final AiGoalRoads.Exit road = AiGoalRoads.bestExit(AiGoalRoads.exits(gx, gy, gz), dist, banned);
+		if (road != null)
+		{
+			exit = road.node();
+			best = dist[exit] + road.len();
+		}
 		for (Node n : nodes)
 		{
-			if ((n == null) || (dist[n.id()] == Double.MAX_VALUE) || banned.contains(n.id()))
+			if ((n == null) || (road != null) || (dist[n.id()] == Double.MAX_VALUE) || banned.contains(n.id()))
 			{
 				continue;
 			}
@@ -1485,7 +1508,7 @@ public final class AiRoutes
 			edges.add(0, via[cur]);
 			cur = via[cur].from();
 		}
-		if (edges.isEmpty())
+		if (edges.isEmpty() && (road == null))
 		{
 			return null; // Entry = exit: the goal is near one node, walking straight is as good.
 		}
@@ -1503,6 +1526,11 @@ public final class AiRoutes
 			{
 				pts.add(e.pts()[i]);
 			}
+		}
+		if (road != null)
+		{
+			AiGoalRoads.appendTo(pts, road); // E10: one road to the goal itself.
+			return new Route(pts, best, entry.name(), AiGoalRoads.exitName(nodes[exit].name(), road));
 		}
 		return new Route(pts, best, entry.name(), nodes[exit].name());
 	}
