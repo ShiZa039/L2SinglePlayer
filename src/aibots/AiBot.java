@@ -794,6 +794,7 @@ public class AiBot
 				_group.sample(p);
 				_buffs.watchEffects(p); // Core 02.12 (quiz 02.12): buffs stripped at once (a monster's Cancel), monsters' debuffs - debug only.
 				_supply.tick(System.currentTimeMillis(), !p.isDead() && (p.isInCombat() || _combat.isFighting())); // Core 06.12: fight hours only.
+				_coach.tick(); // Owner quiz 14.12: a model analysis refused by a busy chat model waits here (retry 15 s, up to 10 min).
 				if ((++_slowTick % SLOW_TICKS) == 0)
 				{
 					// Companion (09.12, owner quiz): on service no supply meter, no shout for help, no paid profession (her level and professions follow the owner).

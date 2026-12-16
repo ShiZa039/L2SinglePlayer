@@ -777,7 +777,7 @@ final class AiClan
 		}
 		// Core 18.11d (user quiz 18.11 #2): the leader's own supplies - 500+ Gemstone C for the siege headquarters (free in the bot
 		// shop, never sold), a Strategy Guide for a command channel of several squads (the bot shop at its reference price).
-		if ((s.errand == null) && ((now - s.num("supplyAt", 0)) > 1_800_000L))
+		if (AiGmShop.open() && (s.errand == null) && ((now - s.num("supplyAt", 0)) > 1_800_000L)) // 14.12: no GM shop - no errand to it.
 		{
 			s.set("supplyAt", now);
 			final Player lp = lb.getPlayer();
@@ -878,7 +878,7 @@ final class AiClan
 			}
 		}
 		final int bishops = bishops(clan);
-		if ((bishops > 0) && (treasury > 3_000_000) && (manaOf(clan) < (MANA_STOCK * bishops)))
+		if (AiGmShop.open() && (bishops > 0) && (treasury > 3_000_000) && (manaOf(clan) < (MANA_STOCK * bishops))) // 14.12: the clan buys mana in the GM shop only.
 		{
 			options.add(new String[]
 			{
@@ -957,7 +957,7 @@ final class AiClan
 		}
 		if (s.goal.equals("MANA"))
 		{
-			return manaOf(clan) >= (MANA_STOCK * Math.max(1, bishops(clan)));
+			return !AiGmShop.open() || (manaOf(clan) >= (MANA_STOCK * Math.max(1, bishops(clan)))); // 14.12: the GM shop closed - the goal is dropped, not repeated.
 		}
 		return AiClanHall.goalDone(s, clan) || AiSiege.goalDone(s, clan);
 	}

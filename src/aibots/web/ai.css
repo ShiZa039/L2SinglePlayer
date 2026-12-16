@@ -100,6 +100,27 @@ table.grid td.temper { font-style: italic; white-space: nowrap; }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
 
+/* 14.12: the page "server settings" - one tab strip over settings.html (server, bots, phantoms) and ai.html (AI); plain links. */
+.pagetabs { display: flex; gap: 2px; padding: 8px 16px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.pagetabs a { padding: 6px 14px; border: 1px solid var(--line); border-bottom: none; border-radius: 6px 6px 0 0; background: var(--panel); color: var(--muted); text-decoration: none; margin-bottom: -1px; }
+.pagetabs a:hover { color: var(--text); }
+.pagetabs a.on { background: var(--panel2); color: var(--text); font-weight: 600; border-color: #4b5a70; border-bottom: 1px solid var(--panel2); }
+.tabpane[hidden] { display: none; }
+
+/* 14.12: one setting of settings.html - the switch or the field, the name and the comment of life.ini, the result. */
+.opts { display: flex; flex-direction: column; }
+.opt { display: grid; grid-template-columns: 220px minmax(0, 1fr) 200px; gap: 4px 14px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.opt:last-child { border-bottom: none; }
+.opt .ctl { display: flex; gap: 6px; align-items: center; }
+.opt .ctl input:not(.switch), .opt .ctl select { width: 150px; }
+.opt .what .t { font-weight: 600; }
+.opt .what .k { color: var(--muted); font-size: 11px; }
+.opt .what .s { color: var(--muted); font-size: 12px; white-space: pre-wrap; }
+.opt .res { font-size: 12px; word-break: break-word; }
+.opt .res.ok { color: var(--ok); }
+.opt .res.bad { color: var(--bad); font-weight: 600; }
+.empty { color: var(--muted); padding: 8px 0; }
+
 table.settings td.key { white-space: nowrap; font-weight: 600; }
 table.settings td.val { width: 190px; }
 table.settings td.val input, table.settings td.val select { width: 180px; }
@@ -108,3 +129,14 @@ table.settings td.note { color: var(--muted); font-size: 12px; }
 table.settings td.res { font-size: 12px; min-width: 80px; }
 table.settings td.res.ok { color: var(--ok); }
 table.settings td.res.bad { color: var(--bad); font-weight: 600; }
+
+/* 14.12 (T2): the tab "Traders" of settings.html - the goods of the Luxury Shop: the status line, the table, the row "add a good". */
+.warnline { color: var(--warn); font-weight: 600; white-space: pre-wrap; margin: 6px 0; }
+table.traders td { vertical-align: middle; }
+table.traders td.own { white-space: nowrap; }
+table.traders td.own input, .addgood input { width: 110px; margin-right: 4px; }
+table.traders .gname { font-weight: 600; }
+table.traders td.res, .addgood .res { font-size: 12px; min-width: 120px; word-break: break-word; }
+table.traders td.res.ok, .addgood .res.ok { color: var(--ok); }
+table.traders td.res.bad, .addgood .res.bad { color: var(--bad); font-weight: 600; }
+.addgood label { color: var(--muted); }

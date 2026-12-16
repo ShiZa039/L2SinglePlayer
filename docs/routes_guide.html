@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Дороги ботов&nbsp;— как устроены и как ими управлять</title>
+<style>
+	@page { size: A4; margin: 15mm 15mm 16mm 15mm; }
+	* { box-sizing: border-box; }
+	body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.3pt; line-height: 1.45; color: #1b1f24; margin: 0; }
+	h1 { font-size: 25pt; margin: 0 0 1.5mm 0; letter-spacing: -0.3pt; color: #14263a; }
+	h2 { font-size: 14pt; margin: 8mm 0 2.5mm 0; padding-bottom: 1mm; border-bottom: 1.2pt solid #2f4f6f; color: #1d3550; break-after: avoid; }
+	h3 { font-size: 11.2pt; margin: 4.5mm 0 1.5mm 0; color: #1d3550; break-after: avoid; }
+	p { margin: 0 0 2.2mm 0; }
+	ul, ol { margin: 0 0 2.4mm 0; padding-left: 5.5mm; }
+	li { margin-bottom: 0.9mm; }
+	.lead { font-size: 12pt; color: #38424d; margin-bottom: 3mm; }
+	.meta { color: #5d6670; font-size: 9pt; margin-bottom: 5mm; }
+	table { width: 100%; border-collapse: collapse; margin: 1.5mm 0 3.5mm 0; }
+	thead { display: table-header-group; }
+	tr { break-inside: avoid; }
+	table.keep { break-inside: avoid; }
+	table.files td:first-child code { white-space: nowrap; }
+	th, td { border: 0.6pt solid #b9c2cc; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+	th { background: #e8eef4; font-weight: 600; font-size: 9.4pt; color: #1d3550; }
+	td { font-size: 9.8pt; }
+	code { font-family: Consolas, "Courier New", monospace; font-size: 9.4pt; background: #f0f2f5; padding: 0.2mm 1.1mm; border-radius: 1mm; overflow-wrap: anywhere; }
+	pre { font-family: Consolas, "Courier New", monospace; font-size: 8.8pt; background: #f0f2f5; padding: 2mm 2.5mm; border-radius: 1.2mm; margin: 1mm 0 3mm 0; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; }
+	.note, .warn, .ok { padding: 2mm 3mm; margin: 2mm 0 3.5mm 0; break-inside: avoid; }
+	.note { border-left: 2.4pt solid #c58a1a; background: #fbf5e6; }
+	.warn { border-left: 2.4pt solid #a83232; background: #faecec; }
+	.ok { border-left: 2.4pt solid #2f7d5b; background: #eaf5ef; }
+	.note p:last-child, .warn p:last-child, .ok p:last-child, .note ul:last-child, .warn ul:last-child, .ok ul:last-child { margin-bottom: 0; }
+	.small { font-size: 9pt; color: #555e68; }
+	.steps li { margin-bottom: 1.5mm; }
+	.toc { columns: 2; column-gap: 9mm; margin: 0 0 2mm 0; }
+	.toc li { break-inside: avoid; }
+	.answers { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 2mm 0 5mm 0; }
+	.answers > div { border: 0.7pt solid #b9c2cc; border-top: 2.4pt solid #2f4f6f; border-radius: 1.2mm; padding: 2.5mm 3mm; break-inside: avoid; }
+	.answers h4 { margin: 0 0 1mm 0; font-size: 10.3pt; color: #1d3550; }
+	.answers p { margin: 0; font-size: 9.8pt; }
+	figure { margin: 2.5mm 0 4mm 0; break-inside: avoid; }
+	figure svg { width: 100%; height: auto; display: block; }
+	figcaption { font-size: 9pt; color: #555e68; margin-top: 1.2mm; }
+	svg text { font-family: "Segoe UI", Arial, sans-serif; }
+	.sw { display: inline-block; width: 7mm; height: 0; border-top: 2.2pt solid #000; vertical-align: middle; margin-right: 1.2mm; }
+	.sw.dash { border-top-style: dashed; }
+	.sw.dot { border-top-style: dotted; }
+	.pt { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: 50%; vertical-align: middle; margin-right: 1mm; border: 0.5pt solid #333; }
+	.key { font-family: "Segoe UI", Arial, sans-serif; font-size: 8.8pt; border: 0.6pt solid #8a949e; border-bottom-width: 1.4pt; border-radius: 1mm; padding: 0 1.2mm; background: #fafbfc; white-space: nowrap; }
+	.btn { font-size: 9.4pt; border: 0.6pt solid #7d8894; border-radius: 1mm; padding: 0 1.3mm; background: #eef1f4; white-space: nowrap; }
+	.num { display: inline-block; width: 4.4mm; height: 4.4mm; line-height: 4.4mm; text-align: center; border-radius: 50%; background: #1d3550; color: #fff; font-size: 8.4pt; font-weight: 600; margin-right: 1mm; }
+	@media screen { body { max-width: 190mm; margin: 0 auto; padding: 10mm 8mm; } }
+</style>
+</head>
+<body>
+
+<h1>Дороги ботов</h1>
+<p class="lead">Как бот находит путь, откуда берутся дороги, как за ними следить и как их править. Lineage&nbsp;2 Interlude, оффлайн-сервер с ИИ-ботами.</p>
+<p class="meta">Версия гайда: 13.12.2026. Составлен по коду модуля ботов и по странице редактора карты. Сам редактор работает с ноября; инструменты от 13.12&nbsp;— стена, сдвиг узла, запрет одного направления, горячие точки, вкладка «Отчёты»&nbsp;— в игре ещё не проверены: если что-то работает не так, как здесь написано, это ошибка, а не «так задумано».</p>
+
+<div class="answers">
+	<div><h4>Есть ли описание логики маршрутов?</h4><p>Отдельного не было&nbsp;— теперь это оно. Подробности для разработчика лежат в <code>docs\ARCHITECTURE.md</code> (разделы 17a, 17c, 18o, 18zzp, 18zzt), короткая справка&nbsp;— на вкладке «?» самого редактора.</p></div>
+	<div><h4>Маршруты завязаны на нейросеть?</h4><p><b>Нет.</b> Путь всегда считает код&nbsp;— по геодате сервера и графу дорог. Нейросеть разговаривает и решает, <i>куда и зачем</i> идти; <i>как</i> туда дойти, она не решает. С выключенной моделью боты ходят так же.</p></div>
+	<div><h4>Как дороги пополняются?</h4><p>Четырьмя путями: вы правите их в редакторе карты; боты сами запоминают найденный путь; вы показываете дорогу боту в игре; разработчик пересобирает граф из геодаты.</p></div>
+	<div><h4>Где ими управлять?</h4><p>В редакторе карты&nbsp;— это страница в браузере на компьютере сервера: <code>http://127.0.0.1:8787/</code>. В игре её открывает команда <code>//aibot map</code>.</p></div>
+</div>
+
+<ol class="toc">
+	<li>Из чего сделаны дороги</li>
+	<li>Как бот идёт к цели</li>
+	<li>Где здесь нейросеть</li>
+	<li>Как дороги пополняются</li>
+	<li>Редактор карты: открыть и осмотреться</li>
+	<li>Правки дорог: рецепты</li>
+	<li>Как следить за дорогами</li>
+	<li>Отладчик маршрутов прямо в игре</li>
+	<li>Проверки без игры</li>
+	<li>Если что-то не так</li>
+	<li>Шпаргалка: файлы и команды</li>
+</ol>
+
+<h2>1. Из чего сделаны дороги</h2>
+<p>Всё, что бот знает о мире, лежит в нескольких слоях. Нижние даны заранее и не меняются, верхние пополняются по ходу игры&nbsp;— вами и самими ботами.</p>
+
+<figure>
+<svg viewBox="0 0 720 262" role="img" aria-label="Слои знаний о дорогах: геодата, граф дорог, ваши правки, телепорты и входы, опыт ботов">
+	<g font-size="13">
+		<rect x="60" y="6" width="420" height="44" rx="6" fill="#eaf5ef" stroke="#2f7d5b"/>
+		<text x="76" y="26" font-weight="600" fill="#1f5a41">Опыт ботов</text>
+		<text x="76" y="42" font-size="11.5" fill="#33404c">выученные пути · ловушки · тупики · запреты · горячие точки</text>
+		<rect x="60" y="56" width="420" height="44" rx="6" fill="#f3eefb" stroke="#7a55b5"/>
+		<text x="76" y="76" font-weight="600" fill="#553788">Телепорты и входы</text>
+		<text x="76" y="92" font-size="11.5" fill="#33404c">гейткиперы, NPC-телепортисты, входы в катакомбы</text>
+		<rect x="60" y="106" width="420" height="44" rx="6" fill="#e6f6fa" stroke="#1c8aa6"/>
+		<text x="76" y="126" font-weight="600" fill="#12667c">Ваши правки</text>
+		<text x="76" y="142" font-size="11.5" fill="#33404c">новые и закрытые дороги, стены, сдвинутые узлы</text>
+		<rect x="60" y="156" width="420" height="44" rx="6" fill="#fbf5e6" stroke="#c58a1a"/>
+		<text x="76" y="176" font-weight="600" fill="#8a5f0c">Граф дорог</text>
+		<text x="76" y="192" font-size="11.5" fill="#33404c">готовая сеть: узлы и дороги между ними</text>
+		<rect x="60" y="206" width="420" height="44" rx="6" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="76" y="226" font-weight="600" fill="#1d3550">Геодата сервера</text>
+		<text x="76" y="242" font-size="11.5" fill="#33404c">проходимость мира по клеткам: стены, обрывы, ступеньки</text>
+	</g>
+	<g font-size="11.5" fill="#33404c">
+		<text x="500" y="24">пишут боты,</text><text x="500" y="39">чистите вы</text>
+		<text x="500" y="74">генератор;</text><text x="500" y="89">входы&nbsp;— вручную</text>
+		<text x="500" y="124" font-weight="600" fill="#12667c">правите вы</text><text x="500" y="139">в редакторе карты</text>
+		<text x="500" y="174">генератор</text><text x="500" y="189">(разработчик)</text>
+		<text x="500" y="232">не меняется</text>
+	</g>
+	<g stroke="#8a949e" stroke-width="1.2" fill="none">
+		<path d="M34 244 V16"/><path d="M29 24 L34 14 L39 24"/>
+	</g>
+	<text x="24" y="150" font-size="11" fill="#5d6670" transform="rotate(-90 24 150)" text-anchor="middle">меняется чаще</text>
+</svg>
+<figcaption>Каждый верхний слой накладывается на нижние. Граф и геодату правки не трогают: удалили правку&nbsp;— всё вернулось.</figcaption>
+</figure>
+
+<table class="keep files">
+	<thead><tr><th style="width:17%">Слой</th><th>Что это</th><th style="width:26%">Файл</th></tr></thead>
+	<tbody>
+	<tr><td><b>Геодата</b></td><td>Карта проходимости мира по клеткам 16&nbsp;× 16: где стена, обрыв, ступенька, вода. Та же, по которой ходит ядро сервера.</td><td>папка <code>geodata\</code></td></tr>
+	<tr><td><b>Граф дорог</b></td><td>Сеть готовых дорог. <b>Узлы</b>&nbsp;— гейткиперы городов, точки прилёта телепортов, стоянки мобов в зонах охоты, сетка с шагом 2&nbsp;000&nbsp;по всему миру, квестовые NPC. <b>Дороги</b> (в редакторе&nbsp;— «рёбра»)&nbsp;— ломаные между узлами, заранее проложенные по геодате. На 11.12.2026&nbsp;— 21&nbsp;727&nbsp;узлов и 69&nbsp;410&nbsp;дорог.</td><td><code>kb\routes.json</code></td></tr>
+	<tr><td><b>Ваши правки</b></td><td>Новые дороги, закрытые дороги, стены, сдвинутые узлы. Ложатся поверх графа, сам граф не меняется.</td><td><code>route_edits.json</code></td></tr>
+	<tr><td><b>Телепорты и входы</b></td><td>Гейткиперы и NPC-телепортисты с ценами; входы через NPC туда, куда пешком не попасть (катакомбы и некрополи Семи Печатей).</td><td><code>kb\teleports.json</code><br><code>kb\route_links.json</code></td></tr>
+	<tr><td><b>Опыт ботов</b></td><td>Выученные пути и ловушки, тупики, спорные записи, горячие точки. Общие запреты живут только в памяти сервера.</td><td><code>learned_routes.json</code><br><code>route_problems.json</code><br><code>route_disputed.json</code><br><code>hotspots.json</code></td></tr>
+	</tbody>
+</table>
+<div class="note"><b>Где лежат файлы.</b> Файлы, названные без папки,&nbsp;— в <code>server\game\data\aibots\</code>, геодата&nbsp;— в <code>server\game\data\geodata\</code>. Файлы <code>kb\…</code> правятся в папке <code>kb</code> проекта, на сервер их копирует сборка (<code>setup\09_build_bots.bat</code>). Править копию на сервере бесполезно: следующая сборка её затрёт.</div>
+
+<h2>2. Как бот идёт к цели</h2>
+<p>Бот идёт как игрок, который кликает по земле. Он получает цель&nbsp;— NPC, моба, место&nbsp;— выбирает способ по расстоянию и на каждом шаге проверяет, приближается ли. Дальняя дорога складывается из кусков разного вида:</p>
+
+<figure>
+<svg viewBox="0 0 720 150" role="img" aria-label="Дальняя дорога по кускам: по геодате до узла, по графу, телепорт, по графу, по геодате до цели">
+	<g font-size="12" fill="#33404c">
+		<circle cx="34" cy="70" r="11" fill="#1d3550"/><text x="34" y="74.5" text-anchor="middle" fill="#fff" font-size="11" font-weight="600">Б</text>
+		<text x="34" y="100" text-anchor="middle">бот</text>
+		<circle cx="686" cy="70" r="11" fill="#a83232"/><text x="686" y="74.5" text-anchor="middle" fill="#fff" font-size="11" font-weight="600">Ц</text>
+		<text x="686" y="100" text-anchor="middle">цель</text>
+	</g>
+	<g fill="none" stroke-width="5" stroke-linecap="round">
+		<path d="M48 70 H140" stroke="#1c8aa6"/>
+		<path d="M150 70 H300" stroke="#3b82c4"/>
+		<path d="M310 70 H420" stroke="#7a55b5" stroke-dasharray="2 9"/>
+		<path d="M430 70 H580" stroke="#3b82c4"/>
+		<path d="M590 70 H672" stroke="#1c8aa6"/>
+	</g>
+	<g fill="#fff" stroke="#33404c" stroke-width="1.5">
+		<circle cx="145" cy="70" r="5"/><circle cx="305" cy="70" r="5"/><circle cx="425" cy="70" r="5"/><circle cx="585" cy="70" r="5"/>
+	</g>
+	<g font-size="12" text-anchor="middle">
+		<text x="94" y="42" fill="#12667c" font-weight="600">по геодате</text><text x="94" y="57" fill="#33404c" font-size="11">до узла</text>
+		<text x="225" y="42" fill="#2a629a" font-weight="600">по графу дорог</text><text x="225" y="57" fill="#33404c" font-size="11">от точки к точке</text>
+		<text x="365" y="42" fill="#553788" font-weight="600">телепорт</text><text x="365" y="57" fill="#33404c" font-size="11">гейткипер, свиток</text>
+		<text x="505" y="42" fill="#2a629a" font-weight="600">по графу дорог</text><text x="505" y="57" fill="#33404c" font-size="11">от точки прилёта</text>
+		<text x="631" y="42" fill="#12667c" font-weight="600">по геодате</text><text x="631" y="57" fill="#33404c" font-size="11">к цели</text>
+	</g>
+	<g font-size="11" fill="#5d6670" text-anchor="middle">
+		<text x="145" y="92">узел</text><text x="305" y="92">гейткипер</text><text x="425" y="92">прилёт</text><text x="585" y="92">узел</text>
+	</g>
+	<text x="360" y="134" font-size="11.5" fill="#33404c" text-anchor="middle">Бот выполняет только первый кусок плана. После телепорта план строится заново&nbsp;— с нового места и с остатком адены.</text>
+</svg>
+</figure>
+
+<table>
+	<thead><tr><th style="width:30%">Цель</th><th>Что делает бот</th></tr></thead>
+	<tbody>
+	<tr><td>Рядом, по прямой пройти можно</td><td>Идёт прямо.</td></tr>
+	<tr><td>До 9&nbsp;000, но прямо не пройти</td><td>Ищет точный путь по геодате: вокруг домов, вниз с плато, мимо закрытых дверей и лагерей агрессивных мобов. Поиск ведёт сам модуль ботов&nbsp;— без лимита ядра сервера, которое видит путь только на ~3&nbsp;500.</td></tr>
+	<tr><td>Дальше 3&nbsp;500</td><td>Идёт по графу дорог: до ближайшего узла (ищет его в 5&nbsp;000&nbsp;вокруг), по дорогам от точки к точке, от последнего узла&nbsp;— к цели.</td></tr>
+	<tr><td>Другой город, остров, подземелье</td><td>Строит путешествие: пешие куски, телепорты гейткиперов и других NPC, свиток возврата или <code>/unstuck</code>, вход через NPC. Считает, на что хватит адены: телепорт, на который денег нет, в план не попадает.</td></tr>
+	<tr><td>К цели есть выученный путь</td><td>Пробует его первым. Не вышло один раз&nbsp;— дальше идёт обычным порядком, а не той же кривой снова.</td></tr>
+	</tbody>
+</table>
+<p class="small">Расстояния здесь и дальше&nbsp;— в игровых единицах координат (тех же, что показывает <code>/loc</code>); одна клетка геодаты&nbsp;— 16.</p>
+
+<h3>Что влияет на выбор дороги</h3>
+<ul>
+	<li><b>Длина.</b> При прочих равных&nbsp;— самая короткая.</li>
+	<li><b>Опасность.</b> Дорога мимо агрессивных мобов сильнее бота считается длиннее: мобы сильнее на 4&#8288;–&#8288;8&nbsp;уровней&nbsp;— на 60&nbsp;% за каждый уровень, сильнее чем на 8&nbsp;— в восемь раз. Поэтому бот идёт в обход, если обход не чересчур длинен, и напрямик, если другого пути нет.</li>
+	<li><b>Ловушки.</b> Дорога через место, из которого бот однажды не выбрался, становится в десятки раз «длиннее»&nbsp;— по ней идут, только если иначе никак.</li>
+	<li><b>Ваши правки.</b> Закрытая дорога исчезает из сети; стену бот не пересекает ни по дороге, ни напрямик.</li>
+	<li><b>Деньги.</b> Каждый телепорт стоит адены и «времени» (считается как 2&nbsp;000&nbsp;шагов пешком).</li>
+</ul>
+
+<h3>Что происходит, когда бот застрял</h3>
+<figure>
+<svg viewBox="0 0 720 214" role="img" aria-label="Схема: застрял, другой обход, затем один из четырёх исходов">
+	<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5d6670"/></marker></defs>
+	<g font-size="12">
+		<rect x="10" y="78" width="120" height="56" rx="6" fill="#faecec" stroke="#a83232"/>
+		<text x="70" y="101" text-anchor="middle" font-weight="600" fill="#7c2323">Застрял</text>
+		<text x="70" y="118" text-anchor="middle" font-size="11" fill="#33404c">стоит 4&nbsp;секунды</text>
+		<rect x="170" y="78" width="140" height="56" rx="6" fill="#e8eef4" stroke="#2f4f6f"/>
+		<text x="240" y="101" text-anchor="middle" font-weight="600" fill="#1d3550">Другой обход</text>
+		<text x="240" y="118" text-anchor="middle" font-size="11" fill="#33404c">до пяти попыток</text>
+
+		<rect x="390" y="4" width="320" height="44" rx="6" fill="#eaf5ef" stroke="#2f7d5b"/>
+		<text x="404" y="23" font-weight="600" fill="#1f5a41">Дошёл после неудач</text>
+		<text x="404" y="39" font-size="11" fill="#33404c">след → выученный путь, им пользуются все боты</text>
+		<rect x="390" y="58" width="320" height="44" rx="6" fill="#fbf5e6" stroke="#c58a1a"/>
+		<text x="404" y="77" font-weight="600" fill="#8a5f0c">Не дошёл за 10&nbsp;минут</text>
+		<text x="404" y="93" font-size="11" fill="#33404c">отчёт «тупик»&nbsp;— сообщение вам</text>
+		<rect x="390" y="112" width="320" height="44" rx="6" fill="#f3eefb" stroke="#7a55b5"/>
+		<text x="404" y="131" font-weight="600" fill="#553788">Бросил NPC или зону охоты</text>
+		<text x="404" y="147" font-size="11" fill="#33404c">общий запрет на 3&nbsp;часа для всех ботов</text>
+		<rect x="390" y="166" width="320" height="44" rx="6" fill="#faecec" stroke="#a83232"/>
+		<text x="404" y="185" font-weight="600" fill="#7c2323">Ни к одной цели отсюда не выйти</text>
+		<text x="404" y="201" font-size="11" fill="#33404c">ловушка на карте, бот уходит в город</text>
+	</g>
+	<g stroke="#5d6670" stroke-width="1.4" fill="none" marker-end="url(#arr)">
+		<path d="M130 106 H168"/>
+		<path d="M310 96 C350 96 350 26 388 26"/>
+		<path d="M310 102 C350 102 350 80 388 80"/>
+		<path d="M310 110 C350 110 350 134 388 134"/>
+		<path d="M310 116 C350 116 350 188 388 188"/>
+	</g>
+</svg>
+</figure>
+<ol>
+	<li><b>Стоит 4&nbsp;секунды, хотя хочет идти,</b>&nbsp;— это неудача: бот выбирает другой обход. Возле цели (ближе 1&nbsp;500) неудачей считаются 25&nbsp;секунд без продвижения: бот пробует подойти с другой стороны, вернуться по своему следу, а к NPC&nbsp;— пойти так, как идёт игрок по клику.</li>
+	<li><b>Пять неудач подряд</b>&nbsp;— цель считается недостижимой, бот берёт другое дело.</li>
+	<li><b>Дошёл после нескольких неудач</b>&nbsp;— его след сохраняется как выученный путь.</li>
+	<li><b>Не дошёл за 10&nbsp;минут</b>&nbsp;— появляется отчёт «тупик»: кто шёл, куда, откуда, по какому следу и где стоял.</li>
+	<li><b>Бросил NPC или зону охоты</b>&nbsp;— общий запрет на 3&nbsp;часа: остальные боты туда пока не ходят и квесты с этим NPC не берут. Запрет снимается сам, командой или появлением выученного пути.</li>
+	<li><b>Трижды за 20&nbsp;минут застрял в одном месте</b> (в радиусе 500), и ни к одной цели оттуда не выйти&nbsp;— место записывается как ловушка, бот уходит в город через <code>/unstuck</code>.</li>
+</ol>
+<div class="note"><b>«Больной мир».</b> Если сервер в этот момент нездоров&nbsp;— завис поток, разом застыла пятая часть ботов или идёт выключение,&nbsp;— ловушки и тупики на веру не принимаются. Они уходят в «спорные» (вкладка «Спорные» редактора), боты их не учитывают, а решение за вами: подтвердить или удалить.</div>
+
+<h2>3. Где здесь нейросеть</h2>
+<table class="keep">
+	<thead><tr><th style="width:50%">Делает код&nbsp;— без модели</th><th>Делает нейросеть</th></tr></thead>
+	<tbody>
+	<tr><td>
+		<ul>
+			<li>ищет путь по геодате и по графу дорог;</li>
+			<li>выбирает телепорты и считает адену;</li>
+			<li>обходит опасных мобов, ловушки, стены;</li>
+			<li>замечает, что бот застрял, и меняет подход;</li>
+			<li>запоминает пути, ловушки, тупики;</li>
+			<li>ловит короткие команды в чате: «за мной», «стой», «иди за мной, покажу», «вот он».</li>
+		</ul>
+	</td><td>
+		<ul>
+			<li>ведёт разговор;</li>
+			<li>по просьбе игрока решает, куда пойти: «сходи к…», «телепортируйся в…»;</li>
+			<li>на вопрос «как добраться до…» отвечает честно: спрашивает у кода готовый маршрут и пересказывает его;</li>
+			<li>принимает урок «туда не ходи»&nbsp;— бот на 3&nbsp;часа исключает эту зону охоты для себя.</li>
+		</ul>
+	</td></tr>
+	</tbody>
+</table>
+<div class="ok">Модель выключена, занята или отвечает медленно&nbsp;— боты ходят как обычно. Дорогу нельзя «объяснить» боту словами в чате: её показывают ногами (раздел 4) или рисуют в редакторе (раздел 6).</div>
+
+<h2>4. Как дороги пополняются</h2>
+
+<h3>Способ 1. Вы правите в редакторе карты</h3>
+<p>Главный способ: нарисовать дорогу, закрыть плохую, поставить стену. Правка действует сразу, без перезапуска сервера. Подробно&nbsp;— разделы 5&nbsp;и 6.</p>
+
+<h3>Способ 2. Боты учатся сами</h3>
+<p>Бот дошёл до цели после нескольких неудач&nbsp;— его след сохраняется как выученный путь, и с этой минуты им пользуются все боты. Сервер сам такие пути не удаляет и их число не ограничивает: порядок наводите вы (раздел 7).</p>
+
+<h3>Способ 3. Вы показываете дорогу в игре</h3>
+<ol class="steps">
+	<li>Подойдите к боту и скажите: «иди за мной, покажу». В чате клиента&nbsp;— латиницей: <code>idi za mnoi pokazhu</code> или просто <code>pokazhu</code>; по-английски&nbsp;— <code>i will show you</code>.</li>
+	<li>Ведите его пешком до места. Телепортами не пользуйтесь: путь должен быть пройден ногами.</li>
+	<li>На месте, рядом с NPC или мобом, скажите «вот он» или «пришли» (<code>vot on</code>, <code>prishli</code>, <code>here it is</code>). Бот в этот момент должен быть рядом с вами&nbsp;— не дальше 1&nbsp;500.</li>
+	<li>Путь от первой фразы до второй становится выученным путём к тому, что стоит рядом. Его узнают все боты, а сам бот вернётся к своим делам.</li>
+</ol>
+<p><b>Способ без слов.</b> Если боты не смогли дойти до какого-то NPC (он в общем запрете или в тупиках), просто дойдите до него сами и возьмите его в цель с расстояния не больше 200&nbsp;— последние 90&nbsp;секунд вашего пути станут дорогой к нему.</p>
+
+<h3>Способ 4. Пересборка графа</h3>
+<p>Делает разработчик, и редко: когда сменилась геодата, зоны охоты или список телепортов. Генератор заново прокладывает дороги по геодате, это около 40&nbsp;минут. Ваши правки при этом сохраняются&nbsp;— они привязаны к координатам, а не к номерам узлов.</p>
+
+<h2>5. Редактор карты: открыть и осмотреться</h2>
+
+<h3>Как открыть</h3>
+<ul>
+	<li>В игре, с GM-персонажа: <code>//aibot map</code>&nbsp;— страница откроется в браузере этого же компьютера (переключитесь из игры через Alt+Tab). То же делает кнопка <span class="btn">Map</span> в панели GM (Alt+B).</li>
+	<li>Напрямую: <code>http://127.0.0.1:8787/</code> в любом браузере на компьютере сервера.</li>
+</ul>
+<div class="note">Редактор работает, только пока запущен сервер, и только с компьютера сервера: с других машин адрес не открывается. Интернет не нужен. Порт задаёт ключ <code>MapPort</code> в <code>data\aibots\life.ini</code> (8787; 0&nbsp;— редактор выключен). Страница не открывается&nbsp;— порт занят другой программой, причина будет в логе сервера.</div>
+
+<figure>
+<svg viewBox="0 0 720 372" role="img" aria-label="Схема окна редактора карты">
+	<rect x="1" y="1" width="718" height="370" rx="6" fill="#fff" stroke="#8a949e"/>
+	<!-- side panel -->
+	<rect x="1" y="1" width="196" height="370" fill="#eef1f5" stroke="#8a949e"/>
+	<text x="12" y="22" font-size="12.5" font-weight="700" fill="#14263a">Карта дорог ботов</text>
+	<g font-size="10.5" fill="#1d3550">
+		<rect x="10" y="32" width="40" height="19" rx="3" fill="#1d3550"/><text x="30" y="45.5" text-anchor="middle" fill="#fff">Слои</text>
+		<rect x="53" y="32" width="52" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="79" y="45.5" text-anchor="middle">Правки</text>
+		<rect x="108" y="32" width="42" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="129" y="45.5" text-anchor="middle">A&nbsp;→&nbsp;B</text>
+		<rect x="153" y="32" width="38" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="172" y="45.5" text-anchor="middle">Поиск</text>
+		<rect x="10" y="54" width="36" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="28" y="67.5" text-anchor="middle">Боты</text>
+		<rect x="49" y="54" width="42" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="70" y="67.5" text-anchor="middle">Осада</text>
+		<rect x="94" y="54" width="52" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="120" y="67.5" text-anchor="middle">Дорогие</text>
+		<rect x="10" y="76" width="54" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="37" y="89.5" text-anchor="middle">Спорные</text>
+		<rect x="67" y="76" width="50" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="92" y="89.5" text-anchor="middle">Отчёты</text>
+		<rect x="120" y="76" width="20" height="19" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="130" y="89.5" text-anchor="middle">?</text>
+	</g>
+	<g font-size="10.5" fill="#33404c">
+		<rect x="12" y="108" width="9" height="9" fill="#1d3550"/><text x="27" y="116.5">Подписи</text>
+		<rect x="12" y="124" width="9" height="9" fill="#fff" stroke="#5d6670"/><text x="27" y="132.5">Граф дорог: рёбра</text>
+		<rect x="12" y="140" width="9" height="9" fill="#fff" stroke="#5d6670"/><text x="27" y="148.5">Граф дорог: узлы</text>
+		<rect x="12" y="156" width="9" height="9" fill="#1d3550"/><text x="27" y="164.5">Выученные пути</text>
+		<rect x="12" y="172" width="9" height="9" fill="#1d3550"/><text x="27" y="180.5">Тупики ботов</text>
+		<rect x="12" y="188" width="9" height="9" fill="#1d3550"/><text x="27" y="196.5">Горячие точки</text>
+		<rect x="12" y="204" width="9" height="9" fill="#1d3550"/><text x="27" y="212.5">Боты</text>
+		<text x="12" y="234" fill="#5d6670">… ещё 16&nbsp;слоёв</text>
+		<text x="12" y="262">Уровень для опасности</text>
+		<rect x="140" y="250" width="44" height="17" rx="2" fill="#fff" stroke="#b9c2cc"/><text x="162" y="262.5" text-anchor="middle">20</text>
+		<rect x="12" y="282" width="172" height="20" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="98" y="296" text-anchor="middle">Обновить всё с сервера</text>
+	</g>
+	<!-- toolbar -->
+	<rect x="197" y="1" width="522" height="34" fill="#f7f8fa" stroke="#8a949e"/>
+	<g font-size="10.5">
+		<rect x="206" y="8" width="48" height="20" rx="3" fill="#1d3550"/><text x="230" y="22" text-anchor="middle" fill="#fff">Выбор</text>
+		<rect x="256" y="8" width="88" height="20" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="300" y="22" text-anchor="middle" fill="#1d3550">Новая дорога</text>
+		<rect x="346" y="8" width="46" height="20" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="369" y="22" text-anchor="middle" fill="#1d3550">Стена</text>
+		<rect x="394" y="8" width="50" height="20" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="419" y="22" text-anchor="middle" fill="#1d3550">A&nbsp;→&nbsp;B</text>
+		<text x="462" y="22" fill="#33404c">GM</text>
+		<rect x="482" y="8" width="74" height="20" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="519" y="22" text-anchor="middle" fill="#33404c">Admin ▾</text>
+		<text x="566" y="22" fill="#5d6670">x, y · масштаб</text>
+	</g>
+	<!-- map -->
+	<rect x="198" y="36" width="520" height="334" fill="#dfe8d8"/>
+	<path d="M198 250 C290 220 330 300 430 280 C520 262 590 300 718 270 V370 H198 Z" fill="#cbd9c1"/>
+	<path d="M560 36 C540 90 600 120 580 170 C566 206 640 220 718 200 V36 Z" fill="#c3d3e6"/>
+	<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M250 300 L300 262 L352 246 L410 210 L452 160" stroke="#e0b93a" stroke-width="3"/>
+		<path d="M352 246 L392 286 L468 300 L520 330" stroke="#f08a1d" stroke-width="3"/>
+		<path d="M410 210 L474 214 L530 190" stroke="#d93838" stroke-width="3"/>
+		<path d="M250 300 L236 340" stroke="#22b8d4" stroke-width="3"/>
+		<path d="M300 262 L286 200 L318 150 L372 120" stroke="#3aa657" stroke-width="2.5" stroke-dasharray="7 5"/>
+		<path d="M474 240 L504 268" stroke="#c81e1e" stroke-width="6"/>
+	</g>
+	<g stroke="#1b1f24" stroke-width="1">
+		<circle cx="250" cy="300" r="5.5" fill="#2563eb"/>
+		<circle cx="352" cy="246" r="4.5" fill="#a3e635"/>
+		<circle cx="410" cy="210" r="4.5" fill="#94a3b8"/>
+		<circle cx="452" cy="160" r="4.5" fill="#a855f7"/>
+		<circle cx="520" cy="330" r="4.5" fill="#fb923c"/>
+		<circle cx="530" cy="190" r="4.5" fill="#a3e635"/>
+	</g>
+	<circle cx="372" cy="120" r="6" fill="#f59e0b" stroke="#1b1f24"/>
+	<circle cx="330" cy="254" r="5" fill="#60a5fa" stroke="#fff" stroke-width="1.5"/>
+	<text x="338" y="270" font-size="10" fill="#14263a">Orard</text>
+	<text x="204" y="303.5" font-size="10.5" fill="#14263a" font-weight="600">Gludio</text>
+	<!-- card -->
+	<rect x="546" y="46" width="162" height="124" rx="5" fill="#fff" stroke="#5d6670"/>
+	<text x="556" y="64" font-size="11" font-weight="700" fill="#14263a">Дорога #412 → #977</text>
+	<g font-size="10" fill="#33404c">
+		<text x="556" y="80">длина 2&nbsp;340 · агро до 24&nbsp;ур.</text>
+		<rect x="556" y="88" width="86" height="18" rx="3" fill="#1d3550"/><text x="599" y="100.5" text-anchor="middle" fill="#fff">Перерисовать</text>
+		<rect x="556" y="110" width="142" height="18" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="627" y="122.5" text-anchor="middle">Проверить по геодате</text>
+		<rect x="556" y="132" width="100" height="18" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="606" y="144.5" text-anchor="middle">Закрыть дорогу</text>
+		<text x="556" y="163">☐ только в одну сторону</text>
+	</g>
+	<!-- draft bar -->
+	<rect x="262" y="338" width="336" height="24" rx="5" fill="#fff" stroke="#5d6670"/>
+	<g font-size="10" fill="#33404c">
+		<text x="272" y="354">Черновик: 6&nbsp;точек</text>
+		<rect x="366" y="342" width="62" height="16" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="397" y="353.5" text-anchor="middle">Проверить</text>
+		<rect x="432" y="342" width="66" height="16" rx="3" fill="#1d3550"/><text x="465" y="353.5" text-anchor="middle" fill="#fff">Сохранить</text>
+		<rect x="502" y="342" width="88" height="16" rx="3" fill="#fff" stroke="#b9c2cc"/><text x="546" y="353.5" text-anchor="middle">Отмена (Esc)</text>
+	</g>
+	<!-- callouts -->
+	<g font-size="11" font-weight="700" fill="#fff" text-anchor="middle">
+		<circle cx="184" cy="96" r="9" fill="#a83232"/><text x="184" y="100">1</text>
+		<circle cx="452" cy="42" r="9" fill="#a83232"/><text x="452" y="46">2</text>
+		<circle cx="548" cy="36" r="9" fill="#a83232"/><text x="548" y="40">3</text>
+		<circle cx="432" cy="246" r="9" fill="#a83232"/><text x="432" y="250">4</text>
+		<circle cx="708" cy="172" r="9" fill="#a83232"/><text x="708" y="176">5</text>
+		<circle cx="262" cy="338" r="9" fill="#a83232"/><text x="262" y="342">6</text>
+	</g>
+</svg>
+<figcaption>Схема окна (не снимок экрана). <span class="num">1</span>вкладки боковой панели · <span class="num">2</span>режимы работы с картой · <span class="num">3</span>ваш GM-персонаж для кнопок «GM сюда» · <span class="num">4</span>карта: дороги, узлы, боты, стена · <span class="num">5</span>карточка выбранного объекта с действиями · <span class="num">6</span>панель черновика правки.</figcaption>
+</figure>
+
+<h3>Вкладки боковой панели</h3>
+<table class="keep">
+	<thead><tr><th style="width:16%">Вкладка</th><th>Для чего</th></tr></thead>
+	<tbody>
+	<tr><td><b>Слои</b></td><td>Включить и выключить слои карты; задать уровень, для которого дороги красятся по опасности; кнопка «Обновить всё с сервера».</td></tr>
+	<tr><td><b>Правки</b></td><td>Список ваших правок: показать на карте, удалить.</td></tr>
+	<tr><td><b>A&nbsp;→&nbsp;B</b></td><td>Как бот пойдёт из точки в точку: пешком и телепортами, с учётом уровня и адены.</td></tr>
+	<tr><td><b>Поиск</b></td><td>Найти NPC или монстра по имени, титулу или id; перейти к координатам.</td></tr>
+	<tr><td><b>Боты</b></td><td>Список ботов, их дороги, слежение за выбранным.</td></tr>
+	<tr><td><b>Спорные</b></td><td>Ловушки и тупики, записанные в «больном мире»: подтвердить или удалить.</td></tr>
+	<tr><td><b>Отчёты</b></td><td>Подсказки для правок: мусор среди выученных путей, горячие точки, покрытие графа, битые рёбра, отказы квестов.</td></tr>
+	<tr><td><b>?</b></td><td>Короткая справка по управлению.</td></tr>
+	<tr><td class="small">Осада, Дорогие</td><td class="small">К дорогам не относятся: планы осад с постами и список «дорогих» предметов, которые боты не продают в магазин.</td></tr>
+	</tbody>
+</table>
+
+<h3>Что нарисовано на карте</h3>
+<p>Подложка рисуется из геодаты сервера: цвет&nbsp;— высота, тёмные клетки&nbsp;— стены и обрывы, синее&nbsp;— геодаты нет.</p>
+<table class="keep">
+	<thead><tr><th style="width:34%">Линия или точка</th><th>Значение</th></tr></thead>
+	<tbody>
+	<tr><td><span class="sw" style="border-color:#e0b93a"></span>жёлтая дорога</td><td>Агрессивных мобов нет, либо они слабее на 8&nbsp;уровней и больше.</td></tr>
+	<tr><td><span class="sw" style="border-color:#f08a1d"></span>оранжевая</td><td>Агрессивные мобы около уровня: от −7&nbsp;до +3.</td></tr>
+	<tr><td><span class="sw" style="border-color:#d93838"></span>красная</td><td>Агрессивные мобы сильнее на 4&nbsp;уровня и больше.</td></tr>
+	<tr><td><span class="sw dash" style="border-color:#d946ef"></span>пунктир</td><td>Дорога идёт через ловушку&nbsp;— бот там застревал.</td></tr>
+	<tr><td><span class="sw" style="border-color:#22b8d4"></span>голубая</td><td>Сделана вашей правкой.</td></tr>
+	<tr><td><span class="sw dot" style="border-color:#e0b93a"></span>точками</td><td>Дорога в одну сторону.</td></tr>
+	<tr><td><span class="sw" style="border-color:#c81e1e;border-top-width:3.4pt"></span>толстая красная</td><td>Стена.</td></tr>
+	<tr><td><span class="pt" style="background:#2563eb"></span>город <span class="pt" style="background:#a855f7"></span>прилёт <span class="pt" style="background:#a3e635"></span>охота<br><span class="pt" style="background:#94a3b8"></span>сетка <span class="pt" style="background:#fb923c"></span>квест <span class="pt" style="background:#22d3ee"></span>правка</td><td>Виды узлов графа.</td></tr>
+	</tbody>
+</table>
+<p>«Сильнее» и «слабее» считаются от уровня, который вы задали на вкладке «Слои» в поле «Уровень для опасности дорог»: поставьте уровень бота, за которым следите,&nbsp;— увидите мир его глазами.</p>
+<div class="note"><b>Граф дорог по умолчанию скрыт.</b> Включите слои «Граф дорог: рёбра» и «Граф дорог: узлы». Издалека вместо дорог видны прямые от узла к узлу; настоящие ломаные появляются с масштаба −2.</div>
+
+<h3>Слои</h3>
+<table class="keep">
+	<thead><tr><th style="width:19%">Группа</th><th>Слои</th><th style="width:19%">При открытии</th></tr></thead>
+	<tbody>
+	<tr><td><b>Мир</b></td><td>Подписи (города, подземелья) · Мобы зон охоты · Области мира · Мирные зоны · Зоны охоты (контуры) · Телепорты · Двери</td><td>включены</td></tr>
+	<tr><td><b>Дороги</b></td><td>Граф дорог: рёбра · Граф дорог: узлы</td><td>выключены</td></tr>
+	<tr><td></td><td>Правки: закрытые дороги, стены, сдвиги</td><td>включён</td></tr>
+	<tr><td><b>Опыт ботов</b></td><td>Выученные пути · Ловушки · Тупики ботов · Спорные · Горячие точки</td><td>включены</td></tr>
+	<tr><td><b>Отчёты</b></td><td>Покрытие графа · Битые рёбра · Отказы квестов</td><td>выключены</td></tr>
+	<tr><td><b>Живое</b></td><td>Боты · Игроки · Найденные NPC · Осада</td><td>включены</td></tr>
+	</tbody>
+</table>
+
+<h3>Управление</h3>
+<ul>
+	<li>Колесо мыши&nbsp;— масштаб, перетаскивание&nbsp;— сдвиг, <span class="key">Shift</span> + рамка&nbsp;— увеличить область.</li>
+	<li>Клик по дороге, узлу, телепорту, двери, боту&nbsp;— карточка с действиями. Клик по пустому месту&nbsp;— координаты и высота по геодате.</li>
+	<li>Опасные действия подтверждаются вторым нажатием той же кнопки, отдельного окна «Вы уверены?» нет.</li>
+	<li><span class="btn">GM сюда</span> телепортирует вашего GM-персонажа в игре в точку&nbsp;— посмотреть место глазами. Персонаж выбирается в списке «GM» над картой.</li>
+	<li>Адрес <code>index.html?goto=x,y,z</code> открывает карту в нужной точке и ставит там метку.</li>
+</ul>
+
+<h2>6. Правки дорог: рецепты</h2>
+<div class="ok"><b>Правка действует сразу</b>&nbsp;— сервер перезапускать не нужно: боты возьмут новую сеть, когда в следующий раз будут планировать путь. Исходный граф не меняется. Любую правку можно удалить на вкладке «Правки», и всё вернётся как было.</div>
+
+<h3>Проверить дорогу</h3>
+<p>Режим <span class="btn">Выбор</span> → клик по дороге → <span class="btn">Проверить по геодате</span>. Каждый отрезок проверяется так же, как ядро сервера поведёт бота:</p>
+<ul>
+	<li><b style="color:#2f7d5b">зелёный</b>&nbsp;— бот пройдёт прямо;</li>
+	<li><b style="color:#b98a00">жёлтый</b>&nbsp;— пройдёт обходом: ступеньки и склоны, ядро ведёт своим поиском пути. Это нормально;</li>
+	<li><b style="color:#a83232">красный</b>&nbsp;— не пройдёт; красная точка показывает, где бот упрётся.</li>
+</ul>
+
+<h3>Перерисовать дорогу</h3>
+<ol class="steps">
+	<li>Клик по дороге → <span class="btn">Перерисовать</span>. Дорога становится черновиком, её концы остаются привязанными к узлам.</li>
+	<li>Тяните точки мышью. Клик по полупрозрачной точке в середине отрезка добавляет точку. Правый клик или <span class="key">Alt</span> + клик по точке убирает её.</li>
+	<li><span class="btn">Проверить</span>. Остались красные отрезки&nbsp;— <span class="btn">Исправить по геодате</span>: редактор заменит их путём, который нашёл бы сам бот. Если концы не дальше 14&nbsp;000, есть и <span class="btn">Проложить целиком по геодате</span>.</li>
+	<li><span class="btn">Сохранить</span>. С красными отрезками сохранение сработает только со второго нажатия&nbsp;— это страховка, а не ошибка.</li>
+</ol>
+
+<h3>Нарисовать новую дорогу</h3>
+<ol class="steps">
+	<li>Режим <span class="btn">Новая дорога</span> над картой (или кнопка «Новая дорога отсюда» в карточке узла или точки).</li>
+	<li>Кликайте точки по пути. Клик рядом с узлом цепляет дорогу к нему. <span class="key">Backspace</span> убирает последнюю точку, <span class="key">Esc</span>&nbsp;— отмена.</li>
+	<li><span class="key">Enter</span> или <span class="btn">Готово</span>&nbsp;— закончить. Дальше как при перерисовке: проверить, исправить, сохранить.</li>
+</ol>
+<p>Конец дороги, который лежит ближе 600&nbsp;к узлу, привязывается к этому узлу. Конец дальше 600&nbsp;становится новым узлом. Флажок «в одну сторону» делает дорогу только в направлении рисования&nbsp;— для места, где можно спрыгнуть, но нельзя залезть обратно.</p>
+
+<h3>Закрыть дорогу</h3>
+<p>Клик по дороге → <span class="btn">Закрыть дорогу</span> → второе нажатие. Боты перестанут по ней ходить в обе стороны. Флажок «только в одну сторону» в карточке закрывает лишь направление от первой точки к последней&nbsp;— на карте появится стрелка.</p>
+
+<h3>Поставить стену</h3>
+<ol class="steps">
+	<li>Режим <span class="btn">Стена</span> над картой&nbsp;— или кнопка «Начать стену здесь» в карточке горячей точки.</li>
+	<li>Кликайте точки ломаной поперёк места, где боты лезут зря. <span class="key">Enter</span>&nbsp;— готово, затем сохранить.</li>
+	<li>В списке правок появится запись с числом дорог, которые стена закрыла.</li>
+</ol>
+<p>Стену бот не пересекает ни по дороге, ни напрямик: дороги графа сквозь неё закрываются, поиск пути по геодате её обходит. Геодата при этом не меняется. Стена действует в своём окне высоты&nbsp;— на 150&nbsp;ниже и на 250&nbsp;выше линии,&nbsp;— так что этаж над ней и под ней остаётся свободным.</p>
+<div class="warn"><b>Стена&nbsp;— для дороги, а не для боя.</b> В погоне за мобом и в бою бот может её пересечь: там движением управляет ядро сервера. Стена не замена геодате и не забор для охоты.</div>
+
+<h3>Сдвинуть узел</h3>
+<p>Клик по узлу → <span class="btn">Сдвинуть узел</span> → клик в новое место → <span class="btn">Сдвинуть</span>. Высота берётся из геодаты. Узлы городов и точек прилёта телепортов не двигаются: это настоящие места в мире.</p>
+
+<h3>Убедиться, что помогло: A&nbsp;→&nbsp;B</h3>
+<p>Режим <span class="btn">A&nbsp;→&nbsp;B</span>: первый клик&nbsp;— откуда, второй&nbsp;— куда. На вкладке «A&nbsp;→&nbsp;B» задайте уровень и адену бота и нажмите <span class="btn">Проложить</span>. Редактор покажет ровно тот путь, который выберет бот: пешие куски и телепорты, на которые хватит денег. В карточке бота и в карточке тупика есть готовые кнопки «Как дойдёт» и «Как пойдёт бот»&nbsp;— они сами подставляют точки, уровень и адену.</p>
+
+<h3>Какую правку выбрать</h3>
+<table class="keep">
+	<thead><tr><th style="width:23%">Правка</th><th style="width:37%">Что делает</th><th>Когда выбирать</th></tr></thead>
+	<tbody>
+	<tr><td><b>Новая дорога</b></td><td>Добавляет дорогу в сеть.</td><td>Проход есть, а боты о нём не знают.</td></tr>
+	<tr><td><b>Перерисованная дорога</b></td><td>Заменяет форму старой дороги нарисованной.</td><td>Дорога есть, но ведёт в стену, через толпу мобов или по неудобному склону.</td></tr>
+	<tr><td><b>Закрытая дорога</b></td><td>Боты по ней не ходят.</td><td>Дорога непроходима или вредна, а чинить её незачем.</td></tr>
+	<tr><td><b>Закрытая в одну сторону</b></td><td>Закрыто направление от первой точки к последней.</td><td>Вниз спрыгнуть можно, обратно не залезть.</td></tr>
+	<tr><td><b>Стена</b></td><td>Линия, которую бот не пересекает в пути.</td><td>Боты упорно лезут через одно место&nbsp;— угол, перила, край обрыва,&nbsp;— которое геодата считает проходимым.</td></tr>
+	<tr><td><b>Сдвиг узла</b></td><td>Переносит узел сети.</td><td>Узел стоит в стене, на крыше или в воде.</td></tr>
+	</tbody>
+</table>
+
+<h2>7. Как следить за дорогами</h2>
+
+<h3>Боты на карте</h3>
+<p>Слой «Боты» обновляется раз в 3&nbsp;секунды. На вкладке «Боты» включите «показывать дороги ботов»&nbsp;— у каждого идущего бота видна его линия:</p>
+<ul>
+	<li><span class="sw" style="border-color:#60a5fa"></span>синяя&nbsp;— идёт по графу дорог;</li>
+	<li><span class="sw" style="border-color:#22d3ee"></span>голубая&nbsp;— по пути, найденному поиском по геодате;</li>
+	<li><span class="sw" style="border-color:#4ade80"></span>зелёная&nbsp;— по выученному пути;</li>
+	<li><span class="pt" style="background:#ef4444"></span>красные точки&nbsp;— где бот недавно застревал.</li>
+</ul>
+<p>Клик по боту открывает карточку: режим, зачем идёт, чем идёт («точка 7&nbsp;из 31»), цель, сколько раз недавно застревал. Кнопки: <span class="btn">Следить</span>&nbsp;— карта едет за ботом, <span class="btn">GM к боту</span>, <span class="btn">Как дойдёт (A&nbsp;→&nbsp;B)</span>.</p>
+
+<h3>Сигналы и что с ними делать</h3>
+<table>
+	<thead><tr><th style="width:17%">Сигнал</th><th style="width:31%">Что значит</th><th>Что делать</th></tr></thead>
+	<tbody>
+	<tr><td><b>Тупик</b><br><span class="small">слой «Тупики ботов»</span></td><td>Бот 10&nbsp;минут шёл к цели и не дошёл. В карточке&nbsp;— оранжевый след и красные точки застреваний.</td><td><span class="btn">Как пойдёт бот (A&nbsp;→&nbsp;B)</span>&nbsp;— увидеть план. <span class="btn">GM где застрял</span>&nbsp;— посмотреть место. Затем новая дорога, перерисовка или стена. Починили&nbsp;— <span class="btn">Удалить отчёт</span>.</td></tr>
+	<tr><td><b>Ловушка</b><br><span class="small">слой «Ловушки»</span></td><td>Бот не выбрался с этого места; дороги рядом боты обходят.</td><td>Место на самом деле нормальное&nbsp;— <span class="btn">Удалить ловушку</span>. Место плохое&nbsp;— оставить и добавить стену или закрыть дорогу, чтобы туда не заходили.</td></tr>
+	<tr><td><b>Общий запрет</b><br><span class="small">только в игре</span></td><td>NPC или зона охоты на 3&nbsp;часа закрыты для всех ботов.</td><td>Список&nbsp;— <code>//aibot routes</code>. Починили дорогу&nbsp;— <code>//aibot routes clearbans</code> снимает запреты сразу.</td></tr>
+	<tr><td><b>Выученный путь</b><br><span class="small">слой «Выученные пути»</span></td><td>След, которым кто-то дошёл до цели. Розовый пунктир&nbsp;— возможный мусор.</td><td>Хороший путь&nbsp;— <span class="btn">Сделать дорогой</span>: из него получится черновик новой дороги. Мусорный&nbsp;— удалить.</td></tr>
+	<tr><td><b>Спорная запись</b><br><span class="small">вкладка «Спорные»</span></td><td>Ловушка или тупик, записанные, пока сервер был нездоров. Боты их не учитывают.</td><td><span class="btn">Подтвердить</span>&nbsp;— запись станет настоящей. <span class="btn">Удалить</span>&nbsp;— исчезнет. После сбоя сервера обычно&nbsp;— «Удалить все».</td></tr>
+	<tr><td><b>Горячая точка</b><br><span class="small">слой «Горячие точки»</span></td><td>Место, где боты дёргаются, застывают или застревают снова. Только подсказка: на ходьбу не влияет.</td><td><span class="btn">GM сюда</span>&nbsp;— посмотреть. <span class="btn">Начать стену здесь</span>&nbsp;— отгородить. <span class="btn">Убрать точку</span>&nbsp;— когда разобрались.</td></tr>
+	</tbody>
+</table>
+
+<h3>Выученные пути: наведение порядка</h3>
+<p>Сервер сам ничего не удаляет&nbsp;— он только помечает путь как «потенциально мусорный» по одной из трёх причин:</p>
+<ul>
+	<li><b>короткий</b>&nbsp;— меньше 4&nbsp;точек или короче 800;</li>
+	<li><b>повторяет граф</b>&nbsp;— оба конца лежат рядом с узлами одной и той же дороги;</li>
+	<li><b>сквозь стену</b>&nbsp;— пересекает стену, которую вы поставили. Такой путь боты и так не используют.</li>
+</ul>
+<p>Вкладка «Отчёты» → «Выученные пути: мусор и выбор»: счётчики, фильтр «только потенциально мусорные», кнопка <span class="btn">Выбрать все мусорные</span>. На карте <span class="key">Shift</span> + клик добавляет путь в выбор или убирает из него. Внизу слева появляется панель «Выбрано N» с кнопкой <span class="btn">Удалить выбранные</span>.</p>
+
+<h3>Вкладка «Отчёты»: подсказки от проверок без игры</h3>
+<table class="keep">
+	<thead><tr><th style="width:21%">Отчёт и слой</th><th>Что показывает</th></tr></thead>
+	<tbody>
+	<tr><td><b>Покрытие графа</b></td><td>Куда боты могут дойти по сети, а куда нет. Клетки на карте окрашены по причине дыры: вода, другой этаж, отрезанный остров, место за NPC-входом, достижимо только в одну сторону, нет узла рядом, узел рядом&nbsp;— пути нет. В списке&nbsp;— области и самые большие дыры.</td></tr>
+	<tr><td><b>Битые рёбра</b></td><td>Дороги графа и выученные пути, которые не проходят проверку геодатой: красные&nbsp;— непроходимо, оранжевые&nbsp;— только обходом.</td></tr>
+	<tr><td><b>Отказы квестов</b></td><td>Места, где боты бросили квест: метка «№ квеста · код причины». Подробности&nbsp;— на странице «Квесты» (ей посвящён гайд по лабораториям).</td></tr>
+	</tbody>
+</table>
+<p>Отчёты о покрытии и рёбрах пишут проверки из раздела 9. Пока отчёта нет, вкладка показывает готовую команду для его сборки.</p>
+
+<h3>Команды в игре</h3>
+<table class="keep">
+	<thead><tr><th style="width:36%">Команда GM</th><th>Что делает</th></tr></thead>
+	<tbody>
+	<tr><td><code>//aibot map</code></td><td>Открывает редактор карты в браузере.</td></tr>
+	<tr><td><code>//aibot map reload</code></td><td>Перечитывает граф вместе с правками&nbsp;— нужно, только если <code>route_edits.json</code> правили руками.</td></tr>
+	<tr><td><code>//aibot routes</code></td><td>Сводка: сколько выученных путей, тупиков, спорных записей; первые десять путей; список общих запретов.</td></tr>
+	<tr><td><code>//aibot routes reload</code></td><td>Перечитывает с диска выученные пути и спорные записи.</td></tr>
+	<tr><td><code>//aibot routes clearbans</code></td><td>Снимает все общие запреты.</td></tr>
+	<tr><td><code>//aibot rdbg</code></td><td>Отладчик выученных путей в игре (раздел 8).</td></tr>
+	<tr><td><code>//aibot goto &lt;бот&gt;</code></td><td>Телепорт к боту&nbsp;— посмотреть, где он стоит.</td></tr>
+	</tbody>
+</table>
+
+<h3>Журнал</h3>
+<p>Подробный журнал ботов&nbsp;— <code>server\game\log\aibots\debug.log</code>. Включается командой <code>//aibot debug on</code>, выключается <code>//aibot debug off</code>. Чтобы не утонуть в строках, сузьте его: <code>//aibot debug bots Orard</code>&nbsp;— только один бот, <code>//aibot debug cats MOVE STUCK</code>&nbsp;— только нужные категории.</p>
+<table class="keep">
+	<thead><tr><th style="width:17%">Категория</th><th>О чём строки</th></tr></thead>
+	<tbody>
+	<tr><td><code>MOVE</code></td><td>Какой путь выбран, найден ли путь по геодате, «way FOUND»&nbsp;— бот сам нашёл дорогу и запомнил её.</td></tr>
+	<tr><td><code>STUCK</code></td><td>Застревания: <code>BOUNCES</code>&nbsp;— топчется на месте, <code>FROZEN</code>&nbsp;— хочет идти и не двигается, <code>REPEATED</code>&nbsp;— опять в том же месте, <code>CAUGHT</code>&nbsp;— пойман, записана ловушка, <code>BLOCKED</code>&nbsp;— цель брошена.</td></tr>
+	<tr><td><code>ZONE</code></td><td>Выбор зоны охоты и дорога к ней.</td></tr>
+	<tr><td><code>SYS</code></td><td>Раз в 5&nbsp;минут&nbsp;— строка <code>PERF</code>: сколько раз дороги считались заново и сколько раз ответ взят из кэша. Растёт первое число&nbsp;— боты много планируют, процессор нагружен сильнее.</td></tr>
+	</tbody>
+</table>
+
+<h2>8. Отладчик маршрутов прямо в игре</h2>
+<p><code>//aibot rdbg</code> показывает выученные пути метками на земле и позволяет исправить кусок пути, просто пройдя его правильно. Метки видит только ваш GM: это ненастоящие предметы, их нельзя поднять, и никто другой их не видит.</p>
+<p>Что значат метки на земле (число на метке&nbsp;— номер точки пути):</p>
+<ul>
+	<li><b>кристалл D</b>&nbsp;— выученные пути рядом, в радиусе 6&nbsp;000;</li>
+	<li><b>кристалл A</b>&nbsp;— выбранный путь;</li>
+	<li><b>кристалл S</b>&nbsp;— участок, который будет заменён;</li>
+	<li><b>адена</b>&nbsp;— ваш новый след;</li>
+	<li><b>самоцвет B</b>&nbsp;— конец пути, его цель.</li>
+</ul>
+<ol class="steps">
+	<li><code>//aibot rdbg</code>&nbsp;— открыть панель, <span class="btn">Показать</span>. Выберите путь из списка или нажмите <span class="btn">Ближайший</span>.</li>
+	<li>Встаньте там, где путь начинает идти неправильно, и нажмите <span class="btn">Записать участок отсюда</span>. До пути должно быть не дальше 1&nbsp;500.</li>
+	<li>Пройдите правильной дорогой. Там, где она снова встречается со старым путём, нажмите <span class="btn">Закончить здесь</span>.</li>
+	<li>Панель покажет предпросмотр: какие точки заменятся. <span class="btn">Сохранить</span>&nbsp;— боты пойдут по исправленному пути сразу. Последнее сохранение можно отменить кнопкой в той же панели.</li>
+</ol>
+<div class="note">Панель отладчика написана по-русски. В клиенте без русского шрифта (его ставит шаг <code>setup\26_client_ru.bat</code>) текст не читается&nbsp;— в таком случае пользуйтесь редактором в браузере: он умеет то же и больше.</div>
+
+<h2>9. Проверки без игры</h2>
+<p>Три проверки читают геодату и файлы дорог и отвечают на вопрос «везде ли боты дойдут», не запуская игру. Они нужны после заметных изменений: пересборки графа, большой серии правок, смены геодаты.</p>
+<div class="warn"><b>Только при остановленном сервере.</b> Проверки на минуты занимают весь процессор; проверка покрытия сама откажется работать, если сервер запущен. Запускать из корня проекта, в PowerShell.</div>
+<table>
+	<thead><tr><th style="width:23%">Проверка</th><th>Что даёт</th></tr></thead>
+	<tbody>
+	<tr><td><b>Покрытие и рёбра</b><br><span class="small">около 40&nbsp;секунд</span></td><td>Какая часть мира достижима по сети и почему остальное&nbsp;— нет; какие дороги и выученные пути не проходят по геодате. Ключ <code>-Publish</code> кладёт отчёт туда, где его увидит вкладка «Отчёты».<pre>powershell -NoProfile -ExecutionPolicy Bypass -File tools\coverage_test\run.ps1 -Mode all -Publish</pre>Последние строки вывода: <code>COVERAGE DONE …</code> и <code>EDGES DONE …</code></td></tr>
+	<tr><td><b>Достижимость</b></td><td>Может ли бот пройти каждый шаг каждого квеста и дойти до каждой зоны охоты от каждого города. Заодно пересматривает историю ботов: тупики, ловушки, выученные пути.<pre>powershell -NoProfile -ExecutionPolicy Bypass -File tools\reach_test\run.ps1</pre>Последняя строка: <code>REACH DONE pairs=N ok=N fail=N</code>. Отчёт&nbsp;— <code>tools\reach_test\out\reach_report.json</code>.</td></tr>
+	<tr><td><b>Аудит квестов</b><br><span class="small">нужен Python</span></td><td>Сверяет план квестов ботов с базой знаний, скриптами квестов и отчётом достижимости. Запускать после проверки достижимости.<pre>powershell -NoProfile -ExecutionPolicy Bypass -File tools\quest_audit_test\run.ps1 -Publish</pre>Последняя строка: <code>QUEST AUDIT DONE …</code>. Результат виден на странице «Квесты».</td></tr>
+	</tbody>
+</table>
+<p><b>Порядок после правок дорог:</b> покрытие и рёбра → достижимость → аудит квестов. Затем запустить сервер, открыть редактор, нажать «Обновить всё с сервера» и включить слои отчётов.</p>
+<div class="note"><b>Чистка устаревшей истории.</b> Проверка достижимости с ключом <code>-Prune</code> убирает из файлов тупики и выученные пути, которые после ваших правок потеряли смысл. Перед этим она сама делает копию в <code>server\game\data\aibots\backup_reach\</code>; вернуть как было&nbsp;— <code>tools\reach_test\run_prune_undo.ps1</code>. Оба действия&nbsp;— только при остановленном сервере.</div>
+
+<h2>10. Если что-то не так</h2>
+<table>
+	<thead><tr><th style="width:37%">Что видно</th><th>Что сделать</th></tr></thead>
+	<tbody>
+	<tr><td>Редактор не открывается.</td><td>Сервер запущен? Открываете с компьютера сервера? В <code>life.ini</code> ключ <code>MapPort</code> не 0? Порт 8787&nbsp;может быть занят другой программой&nbsp;— тогда причина в логе сервера.</td></tr>
+	<tr><td>На карте нет дорог.</td><td>Слои графа выключены по умолчанию: вкладка «Слои» → «Граф дорог: рёбра» и «узлы».</td></tr>
+	<tr><td>Боты толпятся и дёргаются в одном месте.</td><td>Слой «Горячие точки» → карточка → «GM сюда», посмотреть. Обычно помогает стена поперёк ложного прохода или перерисованная дорога.</td></tr>
+	<tr><td>Бот не может дойти до NPC или зоны.</td><td>Слой «Тупики ботов» → карточка → «Как пойдёт бот (A&nbsp;→&nbsp;B)». Найти отрезок, где план расходится с миром, и поправить. Быстрее всего&nbsp;— показать дорогу ногами (раздел 4, способ 3).</td></tr>
+	<tr><td>Боты обходят место, где пройти можно.</td><td>Рядом ловушка (слой «Ловушки»)&nbsp;— удалите её. Либо действует общий запрет: <code>//aibot routes</code>, затем <code>//aibot routes clearbans</code>.</td></tr>
+	<tr><td>После зависания или сбоя сервера на карте полно новых ловушек.</td><td>Они не настоящие: вкладка «Спорные» → «Удалить все».</td></tr>
+	<tr><td>Бот идёт через лагерь сильных мобов.</td><td>На вкладке «Слои» поставьте его уровень: красные дороги&nbsp;— опасные для него. Если другого пути нет&nbsp;— нарисуйте обход либо закройте опасную дорогу.</td></tr>
+	<tr><td>Правка сохранилась, а бот идёт по-старому.</td><td>Бот возьмёт новую сеть при следующем планировании. Проверьте режимом «A&nbsp;→&nbsp;B», что план изменился. Если нет&nbsp;— в списке правок посмотрите итог правки: возможно, старая дорога между этими концами не нашлась.</td></tr>
+	<tr><td>Стена не останавливает бота.</td><td>В бою и в погоне за мобом стена не действует. В пути&nbsp;— проверьте высоту: стена работает от 150&nbsp;ниже до 250&nbsp;выше своей линии.</td></tr>
+	<tr><td>Процессор загружен, боты «тормозят».</td><td>Сначала замер, потом выводы: строка <code>PERF</code> в <code>debug.log</code>. Тяжёлые проверки из раздела 9&nbsp;при работающем сервере не запускать.</td></tr>
+	</tbody>
+</table>
+
+<h2>11. Шпаргалка: файлы и команды</h2>
+<table class="keep files">
+	<thead><tr><th style="width:41%">Файл</th><th>Что в нём</th><th style="width:25%">Можно ли удалить</th></tr></thead>
+	<tbody>
+	<tr><td><code>kb\routes.json</code></td><td>Граф дорог из генератора.</td><td>Нет. Без него у ботов нет дальних дорог.</td></tr>
+	<tr><td><code>data\aibots\route_edits.json</code></td><td>Ваши правки.</td><td>Да&nbsp;— пропадут все правки.</td></tr>
+	<tr><td><code>data\aibots\learned_routes.json</code></td><td>Выученные пути и ловушки.</td><td>Да&nbsp;— боты начнут учиться заново.</td></tr>
+	<tr><td><code>data\aibots\route_problems.json</code></td><td>Тупики.</td><td>Да.</td></tr>
+	<tr><td><code>data\aibots\route_disputed.json</code></td><td>Спорные записи.</td><td>Да.</td></tr>
+	<tr><td><code>data\aibots\hotspots.json</code></td><td>Горячие точки.</td><td>Да.</td></tr>
+	<tr><td><code>data\aibots\reports\</code></td><td>Отчёты проверок без игры для вкладки «Отчёты».</td><td>Да.</td></tr>
+	<tr><td><code>data\aibots\map_cache\</code></td><td>Кэш картинок карты.</td><td>Да&nbsp;— нарисуется заново.</td></tr>
+	<tr><td><code>data\aibots\life.ini</code></td><td>Настройки, среди них <code>MapPort</code>.</td><td>Нет.</td></tr>
+	</tbody>
+</table>
+<p class="small">Все пути <code>data\aibots\…</code>&nbsp;— внутри <code>server\game\</code>. Удалять файлы&nbsp;— только при остановленном сервере: работающий сервер держит их содержимое в памяти и запишет обратно.</p>
+<table class="keep">
+	<thead><tr><th style="width:36%">Команда GM</th><th>Коротко</th></tr></thead>
+	<tbody>
+	<tr><td><code>//aibot map</code> · <code>map reload</code></td><td>Редактор карты · перечитать граф с правками.</td></tr>
+	<tr><td><code>//aibot routes</code> · <code>routes reload</code> · <code>routes clearbans</code></td><td>Сводка · перечитать файлы · снять общие запреты.</td></tr>
+	<tr><td><code>//aibot rdbg</code></td><td>Отладчик выученных путей в игре.</td></tr>
+	<tr><td><code>//aibot debug on</code> · <code>off</code> · <code>bots …</code> · <code>cats …</code></td><td>Журнал <code>debug.log</code> и его фильтры.</td></tr>
+	<tr><td><code>//aibot goto &lt;бот&gt;</code> · <code>list</code></td><td>Телепорт к боту · список ботов с местом и делом.</td></tr>
+	</tbody>
+</table>
+
+</body>
+</html>

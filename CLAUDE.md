@@ -294,6 +294,65 @@
    рейд, общий запрет места), обязан спросить `AiCraftLab.isLab` либо `AiQuestLab.is`; удаляет такого персонажа только
    `AiQuestLab.removeNow`; имя остаётся «лабораторным» до подтверждённого удаления (список `remove` в `questlab.json`).
    Отчёты оффлайн-харнессов лежат в `server\game\data\aibots\reports` (вне git), сервер отдаёт их по белому списку `AiMapApi`.
+   Дороги целей и очередь разборов (14.12, ADR-0061, ADR-0062, ARCHITECTURE 18zzu). Семья с фасадом — вне трёх файлов зовётся
+   только `AiGoalRoads.*`; логика, ядро не вызывают: `AiGoalRoads.java` (снимок дорог, индекс по цели, выходы с графа через
+   якорь, точки для ходьбы, точка сбора рейда), `AiGoalRoadsFile.java` (чтение `kb\goal_roads.json` и
+   `data\aibots\goal_roads_found.json`, отложенная запись второго), `AiGoalRoadsPierce.java` (дозапись дорог потоком-демоном).
+   Правила. **`kb\goal_roads.json` руками не править и сервером не писать**: его пишет только полный оффлайн-расчёт
+   `tools\goal_roads_test\run.ps1 -Mode build` после зелёной проверки `check`; сервер пишет только `goal_roads_found.json`.
+   **Цель с дорогой** (`AiGoalRoads.has`): выход с графа — только узел-якорь, цена — длина дороги; для такой цели выученная
+   дорога не берётся и общий запрет места `AiLearned.ban` не ставится — новый «водитель» к NPC, месту квеста или боссу
+   сначала спрашивает `AiGoalRoads.has`. Смена состояния дорог целей → `AiRoutes.goalRoadsChanged()`; якоря после правок дорог
+   пересчитывает `AiGoalRoads.reanchor` (из `AiData.reloadRoutes`). `AiPath.searchNow` (поиск без предела дальности на
+   вызывающем потоке) — только оффлайн-инструмент и поток дозаписи; живая ходьба зовёт `AiPath.request`. Выключатель —
+   `life.ini` `GoalRoads` (потребитель — `AiGoalRoads.on()`); `false` — поведение как до ADR-0062. **Разбор смерти моделью** —
+   один ждущий на бота (`AiCoach.waitStep`, повтор 15 с, до 10 мин); вторую модель ради разборов не возвращать.
+   Крафт D / C и выключатель ГМ-шопа (14.12, ADR-0063, ARCHITECTURE 18zzv). Тело, ядро разрешено: `AiGmShopBody.java` (убрать /
+   вернуть NPC 50100, закрыть открытые списки ГМ-шопа у игроков). Логика, ядро не вызывают: `AiGmShop.java` (public-фасад для
+   скрипта `LiveServer`: `open()`, что шоп продаёт, места NPC), `AiCraftGrade.java` (грейд цели крафта), `AiGearDeal.java`
+   («купить или скрафтить» вещь NG–C), `AiTripGear.java` (шаги шмота в походе; покупка — `AiSocial`), `AiTraders.java`
+   (public-фасад для скрипта `LuxuryGoods`: товары NPC 30098, файл `data\aibots\traders.json`, цены, единый путь покупки),
+   `AiConsoleTraders.java` (ручка `POST /api/ai/traders`), `AiFarm.java` (целевой фарм куска / рецепта), `AiFarmAsk.java`
+   («просьба» — BUY-лот, закреплённый за исполнителем), `AiShotKit.java` (заряды крафтом без ГМ-шопа), `AiSignsParty.java`
+   (катакомбы и некрополи пачкой).
+   Правила ADR-0063. **ГМ-шоп выключается** ключом `life.ini` `GmShop` (по умолчанию `true`; выключает только слово `false`) —
+   для ботов и для живого игрока: новый путь, который покупает в ГМ-шопе, считает его цену или ставит NPC 50100, спрашивает
+   `AiGmShop.open()` (список продавцов — через `AiGmShop.sellers`, потолок цены — `AiMultisell.gmPrice`); из мира NPC убирает
+   и возвращает только `AiGmShopBody.sync`; крючка ядра ради выключателя нет. **Две константы грейда**: `AiCraft.CRAFT_FROM`
+   (1, нижний грейд цели крафта — D) и `AiCraft.GRADE_B` (3, займы клана, `holdsB`) — не смешивать. **Рецепт вещи D / C
+   нужен и сгорает** — рецепт-предмет первым ингредиентом в `kb\crafting.json` (пишет `kb\tools\gen_economy.py`; правило
+   одно для ботов и игрока — скрипт `GiranCrafters`). **Товары Luxury Shop** продаются только при выключенном ГМ-шопе;
+   покупка ботом — только `AiTraders.buy`, цена — `AiTraders.price / counterPrice` (авто-цена = справочная × 1,5 × √рейта
+   адены; своя цена ниже справочной не принимается); `traders.json` пишут только методы записи `AiTraders` (вкладка
+   «Торговцы»); готовых зарядов в Luxury нет — при выключенном шопе заряды только крафтом (`AiShotKit`; слово владельца
+   14.12). **Целевой фарм**: «моб подходит боту» — одно правило `AiFarm.fits` (правило ядра о разнице уровней; три числа
+   конфига передаёт `AiBotManager.farmLevelGap`); флага «к предмету не возвращаться» нет — вердикт (`AiFarm.verdict`)
+   считается заново при каждой попытке; зону и мобов фарма ставит только `AiHunt.setFarmTarget`; запасной комплект входит в
+   план желания (`AiFarm.keepPlan`) — излишком не продаётся. **«Просьба»** берётся только ботом с вердиктом `MOBS`
+   (`AiFarmAsk.canServe`); закрепление лота — в памяти, действует на ботов. **Катакомбы пачкой**: входит уже собранная пати
+   по приказу лидера (`AiSignsParty.order / tick`), новой пати под подземелье модуль не собирает; Разлом закрыт по-прежнему.
+   Страница «Настройки сервера» — `http://127.0.0.1:8787/settings.html`: правило прежнее — GET только состояние, остальное
+   POST; у настройки в `AiConsole.SETTINGS` обязательна вкладка (`TABS`). Из ревью 14.12: **цена «−1» — это «NPC этого не
+   продаёт», а не «даром»** — `AiSocial.buyFromNpc` отказывает при отрицательной цене (ноль остаётся ценой); **ключ
+   `life.ini`, который читают потоки ботов и который меняет поведение при значении не по умолчанию** (`GmShop`,
+   `GoalRoads`), `AiLife.readConfig` копит в локальной переменной и пишет в поле один раз, после чтения файла, — иначе
+   каждое сохранение страницы на миг возвращает значение по умолчанию всем читателям.
+   Итерация А по шести пунктам 14.12 (ADR-0066, ARCHITECTURE 18zzw). Логика, ядро не вызывают: `AiDynamic.java` (план
+   `//aibot dynamic`: пачки, круг профессий, догон после перезапуска; файл `data\aibots\dynamic.json` пишет только он, через
+   `.tmp` и замену; бота создаёт `AiBotManager.newBotOf`), `AiEnchantLadder.java` (лесенка заточки: оружие +16, броня и
+   бижутерия +10, до +3 сразу, выше — только с копией того же уровня), `AiLlmSlots.java` (только JDK: число слотов
+   чат-модели из `/props`, правило «фоновое дело во второй слот»). Тело, ядро разрешено: `AiEnchantSpare.java` (запасная:
+   что купить, что забрать со склада, что не продавать, обмен надетой и копии).
+   Правила итерации А. **Вещь считается шмотом бота только через `AiSocial.countsAsGear`** (надета, не шмот или
+   `wearable`) — новый подсчёт «что есть» для плана шмота, склада или Рынка идёт через него; нужная ненадеваемая вещь
+   лежит на складе. Снимок (`AiSocial.snapshot`) строят и чужие потоки — решения квеста в нём только читаются
+   (`AiQuest.profByQuestNow`), `prefersQuest` оттуда не звать. **Запасная** (одна копия на надетую вещь,
+   `AiEnchantSpare.spareObjects`) не продаётся, не выставляется на Рынок, не уходит на склад как лишняя и в подарки / займы
+   клана; покупается только на деньги сверх копилки на профессию (поход и Рынок); новый путь, который отдаёт или продаёт
+   шмот бота, спрашивает `spareObjects`; заточка выше +3
+   без копии того же уровня — никогда; обмен надетой и копии — обе через `AiSocial.mayChange`. **Второй слот** — только
+   для дел из `ChatLaneJobs`, при `total_slots` ≥ 2 и `ParallelJobs`; реплика игрока его не обрывает, разом — одно дело;
+   слоты задаёт `llm\slots_4b.txt` (1 — прежнее поведение).
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
 5. Не выдумывать содержимое файла, который не открывался в этой сессии.
 
@@ -734,6 +793,52 @@
   `EDGES DONE …`; `-SelfTest` — проверка самого инструмента на малом мире); `tools\quest_audit_test\run.ps1 [-Publish]` — аудит
   `quest_plan.json` (Python; читает `tools\reach_test\out\reach_report.json` — сначала свежий `reach_test`; последняя строка
   `QUEST AUDIT DONE …`). Гонять после пересборки `routes.json`, правок дорог и стен, смены геодаты, пересборки `quest_plan.json`.
+- Проверка дорог целей и очереди разборов без игры (14.12, ADR-0061, ADR-0062; каждый `run.ps1` сам собирает модуль JDK 27 в
+  свою `build`, запуск — `powershell -NoProfile -ExecutionPolicy Bypass -File tools\<имя>\run.ps1`): `tools\coach_wait_test`
+  (шаг ожидания разбора на своих часах), `tools\move_stuck_test` (эпизоды остановок, порог `REPEATED`, возврат обхода на
+  дорогу), `tools\goal_roads_load_test` (чтение обоих файлов, формат, якоря, стены), `tools\goal_roads_plan_test` (цена и
+  выходы, план до цели, сбор рейда), `tools\goal_roads_pierce_test` (дозапись на своих часах, сбой записи, перезапуск),
+  `tools\goal_roads_test\run.ps1` без ключей (`-Mode selftest` — генератор и `AiPath.searchNow` на малом мире). 14.12: COACH
+  WAIT TEST ALL OK (35), MOVE STUCK TEST ALL OK (75), GOAL ROADS LOAD / PLAN / PIERCE TEST ALL OK (95 / 67 / 100), GOAL ROADS
+  SELFTEST ALL OK (299). Гонять после правок `AiCoach`, `AiMove` (остановки, обход агра), `AiPath` (кэш отказа, `searchNow`),
+  `AiGoalRoads*`, `AiRoutes` / `AiJourney` (выходы с графа), `AiRaid.rally`. Ходьба по дороге цели, сбор рейда и дозапись на
+  живом сервере проверяются только в игре.
+- Оффлайн-расчёт дорог целей (14.12, ADR-0062; только при остановленном сервере — отказывается, пока слушает порт 7777):
+  `tools\goal_roads_test\run.ps1 -Mode build [-Limit N] [-Threads N] [-Cells N] [-HeapGb N] [-Publish]` — без `-Limit` пишет
+  `kb\goal_roads.json` (после своей проверки), отчёт — `tools\goal_roads_test\out\goal_roads_report.json`; около 80 минут на
+  8 потоках, занимает весь процессор и до 15 ГБ памяти. `-Mode check [-File <путь>]` — проверка готового файла хоп за хопом
+  (20 с; 14.12: GOAL ROADS CHECK ALL OK (36387)). Последняя строка расчёта — `GOAL ROADS DONE goals=N road=N none=N (…)
+  ongraph=N roads=N hops=N badHops=0 time=Ns` (14.12: goals 1650, road 826, none 152, ongraph 672, roads 1646). Нужен
+  Python 3. Пересчитывать после смены геодаты, `kb\routes.json`, `kb\quest_plan.json`, датапака.
+- Проверка крафта D / C, выключателя ГМ-шопа и товаров Luxury без игры (14.12, ADR-0063; каждый `run.ps1` сам собирает модуль
+  JDK 27 в свою `build`, базу знаний берёт копией `kb\*.json`): `tools\gm_shop_test` (ключ `GmShop`, ворота, места NPC),
+  `tools\console_test` (страница настроек: пути, «только POST», вкладки ключей, ручка «Торговцы»; тем же запуском под Node —
+  `tools\map_page_test\settings_check.js`), `tools\craft_kb_test` (рецепт-предмет у рецептов D / C, ключ `mobs`; нужен
+  Python), `tools\gear_deal_test` («купить или скрафтить», один путь на слот), `tools\farm_test` (правило разницы уровней,
+  вердикты, сессия и паузы на своих часах, запас), `tools\farm_ask_test` (просьба: кто берёт, торг, закрепление, срок),
+  `tools\traders_test` (файл `traders.json`, авто-цена, отказ своей цены, скрипт и окно по тексту), `tools\shot_kit_test`
+  (набор зарядов, цена крафтом, поход бойца 45 при закрытом шопе), `tools\signs_test` (с 14.12 — свой `run.ps1`:
+  `SignsWindowTest` + `SignsPartyTest`). 14.12: GM SHOP TEST ALL OK (138), ConsoleTest ALL OK 483 + SETTINGS CHECK ALL OK
+  (74), CRAFT KB TEST ALL OK (48), GEAR DEAL TEST ALL OK (97), FARM TEST ALL OK (115), FARM ASK TEST ALL OK (106), TRADERS
+  TEST ALL OK (229), SHOT KIT TEST ALL OK (604), SignsWindowTest ALL OK 70 + SIGNS PARTY TEST ALL OK (98). Гонять после
+  правок `AiGmShop*`, `AiConsole*` и `src\aibots\web\settings.*`, `gen_economy.py` / `kb\crafting.json` / `kb\trade.json`,
+  `AiCraft*` / `AiGearDeal` / `AiTripGear`, `AiFarm*` и врезок фарма в `AiHunt`, `AiTraders` / `LuxuryGoods` / `30098.htm`,
+  `AiShotKit` и шагов похода `SHOP` / `CRYSTALLIZE` / `CRAFT_BUY` в `AiTrip`, `AiSigns*`. Харнесс, который строит цену шмота
+  при открытом шопе без сервера, подменяет `AiGearDeal.gmLive` (иначе рефлексия в `MultisellData` ядра). Исчезновение NPC
+  ГМ-шопа, окно Luxury Shop, фарм и просьба в мире, вход пати в катакомбы проверяются только в игре.
+- Проверка итерации А по шести пунктам 14.12 без игры (ADR-0066; каждый `run.ps1` сам собирает модуль JDK 27 в свою
+  `build`): `tools\dynamic_test` (план `//aibot dynamic`, круг профессий, файл и перезапуск, догон, команды по тексту
+  `AiBotManager`), `tools\gear_fix_test` (баг No Grade на посохе 7825, `countsAsGear` и `weaponFirst`, лесенка заточки,
+  запасная, врезки по тексту исходников), `tools\llm_lane_test` (с 14.12 — свой `run.ps1`: `/props`, второй слот на
+  заглушке `fake_llm.py`, откат на один слот; нужен Python), дополненные `hunt_fixes_test` (`AiEnchantSpare` в списке
+  надевающих) и `gear_deal_test`. 14.12: DYNAMIC TEST ALL OK (94), GEAR FIX TEST ALL OK (116), LLM LANE TEST ALL OK (109),
+  HUNT FIXES TEST ALL OK (296), GEAR DEAL TEST ALL OK (97). Гонять после правок `AiDynamic` и команды `dynamic`,
+  `AiSocial.countsAsGear` / `snapshot` / `sortBag`, `AiGearDeal.pickBuys`, `AiEnchant*`, `AiLlm` / `AiLlmSlots` /
+  `llm\run_4b.bat`. Влезает ли `-np 2` в видеокарту, заточка и запасная в мире, пачки ботов на живом сервере проверяются
+  только в игре.
+- `python tools\class_gear_table_test\check.py` (14.12): база сравнения по умолчанию — HEAD, а проверка написана под коммит
+  до появления таблицы — на любом дереве даёт `FAIL, 1 of 9102`; зелёный запуск — с ключом `--base 723b93a~1` (`ALL OK,
+  9097`). Задача в STATUS.
 - Замер нагрузки (12.12, ADR-0054) — до любого вывода «что грузит»: (1) по процессам — два снимка `Get-Process` (`CPU` в секундах)
   через N секунд, разность / (N × 12 потоков); (2) профиль игрового сервера —
   `tools\jdk-27+35\bin\jcmd.exe <pid GameServer> JFR.start duration=300s settings=profile filename=<файл>.jfr`, затем

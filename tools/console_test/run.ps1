@@ -3,6 +3,10 @@
 # Compiles the module (src\aibots) with JDK 27 against server\libs into a temp folder, then the test, and runs it in an empty temp folder
 # (data\aibots and log\aibots are written there) with -Daibots.vault=<temp folder> (real DPAPI, never the owner's key).
 # -Exclude: file names of src\aibots left out of the compile (a file of another work in progress that does not compile yet).
+# 14.12: also the page "server settings" (settings.html / settings.js by their text in ConsoleTest; under Node - node --check of
+# settings.js and ai.js and tools\map_page_test\settings_check.js; code 2 = only the Node part failed).
+# T2 (owner 14.12, the tab "Traders"): the run folder gets data\aibots\kb - a copy of kb\*.json (AiTraders.add asks the item base);
+# traders.json is made there by the test, never in server\.
 # Writes nothing into the project: everything goes to %TEMP%\l2bot_console_test. Exit code 0 = ALL OK, 1 = failed.
 param([string[]]$Exclude = @())
 $ErrorActionPreference = 'Stop'
@@ -35,6 +39,10 @@ Write-Output 'compile: test'
 & $javacExe -proc:none -nowarn -encoding UTF-8 -d $testDir -cp "$modDir;$libs" (Join-Path $PSScriptRoot 'ConsoleTest.java')
 if ($LASTEXITCODE -ne 0) { Write-Output 'CONSOLE TEST FAILED: test does not compile'; exit 1 }
 
+$kbCopy = Join-Path $runDir 'data\aibots\kb'
+New-Item -ItemType Directory -Force $kbCopy | Out-Null
+Copy-Item -Path (Join-Path $projectDir 'kb\*.json') -Destination $kbCopy
+
 $classPath = "$testDir;$modDir;$libs"
 Write-Output '--- ConsoleTest'
 $errLog = Join-Path $tempDir 'console_stderr.log'
@@ -49,6 +57,25 @@ finally
 {
 	Pop-Location
 }
+
+# 14.12: the page "server settings" under Node - node --check of settings.js and ai.js and the pure part of settings.js
+# (tools\map_page_test\settings_check.js). No Node in PATH - said in the output, the Java part decides alone.
+$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if ($null -eq $nodeCmd)
+{
+	Write-Output 'node: not found in PATH - settings.js / ai.js NOT checked under Node'
+}
+else
+{
+	Write-Output '--- settings_check.js (node)'
+	& $nodeCmd.Source (Join-Path $projectDir 'tools\map_page_test\settings_check.js')
+	if ($LASTEXITCODE -ne 0)
+	{
+		Write-Output 'settings_check.js failed'
+		if ($testCode -eq 0) { $testCode = 2 }
+	}
+}
+
 if ($testCode -eq 0)
 {
 	Write-Output 'CONSOLE TEST: ALL OK'

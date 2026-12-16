@@ -26,6 +26,7 @@ import org.l2jmobius.commons.time.SchedulingPattern;
 import org.l2jmobius.gameserver.aibots.AiBazaarBoard;
 import org.l2jmobius.gameserver.aibots.AiBrain;
 import org.l2jmobius.gameserver.aibots.AiData;
+import org.l2jmobius.gameserver.aibots.AiGmShop;
 import org.l2jmobius.gameserver.config.PlayerConfig;
 import org.l2jmobius.gameserver.config.ServerConfig;
 import org.l2jmobius.gameserver.data.xml.ClassListData;
@@ -116,6 +117,16 @@ public class LiveServer extends Script
 					continue;
 				}
 				used.add(pos);
+				if (npcId == GM_SHOP)
+				{
+					// G1a (owner 14.12): the place is kept by the module (life.ini GmShop brings the GM shop back here); the server start
+					// reads life.ini after this script - the NPC stands and AiGmShop's sync takes it away if the shop is off.
+					AiGmShop.place(pos[0], pos[1], pos[2], gk[3] & 0xFFFF);
+					if (!AiGmShop.open())
+					{
+						continue; // The GM shop is off (this script loaded again after life.ini was read): only the place.
+					}
+				}
 				addSpawn(npcId, pos[0], pos[1], pos[2], gk[3] & 0xFFFF, false, 0);
 				spawned++;
 			}
