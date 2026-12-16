@@ -39,6 +39,9 @@
 #    step 28 without a question, step 8 is not blocked without Git, the line git_project; the paragraph of an old branch q_upd_nogit
 #    (Add-L2GitLost / Get-L2TipKnowsGit / Add-L2GitNote with stand-ins of Test-L2GitInNewWindow / Test-L2GitTipKnowsProject: source x
 #    new window x the tip knows x every kind of the question, the memos), with the real texts and in the worst window. Spoils of each.
+#  - 16.12 (owner's decision): step 7 "Client" and Russian chat (setup\26_client_ru_state.ps1, step 26) on made-up states - the status of
+#    the step never changes, the lines and buttons after the ones of Fire.dll, nothing without a client, the log - the newest of three,
+#    the worst set of four buttons, the texts. The states themselves: tools\client_ru_test\ClientRuTest.ps1. Spoils of each.
 # The hints of the log view on the real logs of step 23: tools\setup_test\UpdateTest.ps1.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\UpdateWizardTest.ps1
 $ErrorActionPreference = 'Stop'
@@ -62,7 +65,7 @@ function Get-FunctionAst {
   return $fn
 }
 # A function of the wizard: the window (00_wizard.ps1) or the steps (00_wizard_steps.ps1) - round 6 split them.
-function Find-WizardFile { param($functionName) foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi) { $errs = $null; $tokens = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs); if ($ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $functionName) }, $true) | Select-Object -First 1) { return $file } }; throw "No function $functionName in the wizard" }
+function Find-WizardFile { param($functionName) foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi, $RuUi) { $errs = $null; $tokens = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs); if ($ast.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $functionName) }, $true) | Select-Object -First 1) { return $file } }; throw "No function $functionName in the wizard" }
 function Get-Body { param($scriptFile, $functionName) return (Get-FunctionAst $scriptFile $functionName).Body.GetScriptBlock() }
 # PowerShell names are case-blind: $pendingFile IS $PendingFile. Files dot-sourced together share the script scope, so a script-scope
 # name ($x outside any function, or $script:x) must have one spelling in all of them; inside one function, one spelling per name.
@@ -143,6 +146,7 @@ $Wizard = Join-Path $Setup '00_wizard.ps1'
 $Steps = Join-Path $Setup '00_wizard_steps.ps1'
 $WorldUi = Join-Path $Setup '00_wizard_world.ps1'
 $VoiceUi = Join-Path $Setup '00_wizard_voice.ps1'
+$RuUi = Join-Path $Setup '26_client_ru_state.ps1'
 $WorldScript = Join-Path $Setup '23_world.ps1'
 $Step23 = Join-Path $Setup '23_update.ps1'
 $Engine = Join-Path $Setup '23_update_tree.ps1'
@@ -158,7 +162,7 @@ foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2Updat
   'New-L2RestoreAction', 'Get-L2CopyArg', 'Get-L2SwitchArgs', 'Get-L2RestoreArgs', 'New-L2Dialog', 'Add-L2DialogPart', 'New-L2WrapLabel', 'New-L2Choice', 'Get-L2PartHeight',
   'Set-L2DialogLayout', 'New-L2SwitchDialog', 'Read-L2SwitchDialog', 'New-L2RestoreDialog', 'Read-L2RestoreDialog', 'Add-L2TipFacts', 'Get-L2BranchAge', 'Test-L2CopyName',
   'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs', 'Add-L2GitLost', 'Get-L2TipKnowsGit', 'Add-L2GitNote',
-  'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus', 'Get-L2VoiceState', 'Get-L2VoiceStep', 'Start-L2OpenAction', 'Get-L2VoiceWorstActs') {
+  'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus', 'Get-L2VoiceState', 'Get-L2VoiceStep', 'Start-L2OpenAction', 'Get-L2VoiceWorstActs', 'Get-L2ClientRuPart') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
 }
 function Invoke-TestGit {
@@ -211,11 +215,11 @@ try {
   Check 'spoil: the general catch of Test-L2StepLock is there (one), the spoiled text has no unwrapping left' (([regex]::Matches($lockText, $newCatch).Count -eq 1) -and (-not $spoiledLock.Contains('$failure')) -and $spoiledLock.Contains('catch [IO.IOException] { $state.Held = $true }'))
   $spoiledRun = Invoke-LockProbeChild $spoiledLock 'spoiled' $lockCalls
   Check "spoil caught: the typed catch of the old text misses a held lock in some of the $lockCalls + $lockCalls calls ($(if ($spoiledRun) { "held $($spoiledRun.HeldContinue) + $($spoiledRun.HeldStop)" } else { 'the child did not answer' }))" ([bool]($spoiledRun -and (($spoiledRun.HeldContinue -lt $lockCalls) -or ($spoiledRun.HeldStop -lt $lockCalls))))
-  $wizardText = [IO.File]::ReadAllText($Wizard) + [IO.File]::ReadAllText($Steps) + [IO.File]::ReadAllText($WorldUi) + [IO.File]::ReadAllText($VoiceUi)
+  $wizardText = [IO.File]::ReadAllText($Wizard) + [IO.File]::ReadAllText($Steps) + [IO.File]::ReadAllText($WorldUi) + [IO.File]::ReadAllText($VoiceUi) + [IO.File]::ReadAllText($RuUi)
   $wizardUrl = [regex]::Match($wizardText, "(?m)^\`$UpdateRepo = '([^']+)'").Groups[1].Value
   $stepUrl = [regex]::Match([IO.File]::ReadAllText($Step23), "\[string\]\`$RepoUrl = '([^']+)'").Groups[1].Value
   Check 'the wizard asks the same main repository as the default of step 23' (($wizardUrl -ne '') -and ($wizardUrl -eq $stepUrl))
-  foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi, $RecordScript, $FirePeScript) {
+  foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi, $RuUi, $RecordScript, $FirePeScript) {
     $errs = $null; $tokens = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errs)
     $name = Split-Path -Leaf $file
@@ -229,7 +233,7 @@ try {
   $recordAst = [System.Management.Automation.Language.Parser]::ParseFile($RecordScript, [ref]$null, [ref]$null)
   $recordLoose = @($recordAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   Check '03.12: 09_build_record.ps1 has only functions; 00_wizard.ps1 and 09_build_bots.ps1 dot-source it' (($recordLoose.Count -eq 0) -and (-not $recordAst.ParamBlock) -and ([IO.File]::ReadAllText($Wizard) -match "(?m)^\. \(Join-Path \`$Setup '09_build_record\.ps1'\)") -and ([IO.File]::ReadAllText($Step09) -match "(?m)^  \. \`$recordScript"))
-  foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi) { Check "round 6: $(Split-Path -Leaf $file) is well under 800 lines ($(@([IO.File]::ReadAllLines($file)).Count))" (@([IO.File]::ReadAllLines($file)).Count -lt 700) }
+  foreach ($file in $Wizard, $Steps, $WorldUi, $VoiceUi, $RuUi) { Check "round 6: $(Split-Path -Leaf $file) is well under 800 lines ($(@([IO.File]::ReadAllLines($file)).Count))" (@([IO.File]::ReadAllLines($file)).Count -lt 700) }
   $worldUiAst = [System.Management.Automation.Language.Parser]::ParseFile($WorldUi, [ref]$null, [ref]$null)
   $worldUiLoose = @($worldUiAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   $wizardSource = [IO.File]::ReadAllText($Wizard)
@@ -240,6 +244,18 @@ try {
   $voiceLoadForm = "(?m)^\. \(Join-Path \`$Setup '00_wizard_world\.ps1'\)\r?\n(#[^\r\n]*\r?\n)?\. \(Join-Path \`$Setup '00_wizard_voice\.ps1'\)"
   Check '10.12: 00_wizard_voice.ps1 has only functions; 00_wizard.ps1 dot-sources it right after 00_wizard_world.ps1' (($voiceUiLoose.Count -eq 0) -and (-not $voiceUiAst.ParamBlock) -and ($wizardSource -match $voiceLoadForm))
   Check 'spoil caught: 00_wizard.ps1 without the line that dot-sources 00_wizard_voice.ps1' (-not ($wizardSource.Replace(". (Join-Path `$Setup '00_wizard_voice.ps1')", '') -match $voiceLoadForm))
+
+  # 16.12 (owner's decision): setup\26_client_ru_state.ps1 - only functions, dot-sourced and in the print, its memo made in 00_wizard.ps1, the
+  # state taken by Get-L2State from the client and the project folder.
+  $ruUiAst = [System.Management.Automation.Language.Parser]::ParseFile($RuUi, [ref]$null, [ref]$null)
+  $ruUiLoose = @($ruUiAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
+  $ruLoad = ". (Join-Path `$Setup '26_client_ru_state.ps1')"
+  function Test-RuWiring {
+    param($windowText, $stateText)
+    return (($windowText -match ('(?m)^' + [regex]::Escape($ruLoad) + '\r?$')) -and ($windowText -match '(?m)^\$script:RuMemo = @\{\}\r?$') -and ((Get-L2WizardPrint $Setup) -match '(^|;)26_client_ru_state\.ps1=[0-9A-F]{64}(;|$)') -and ($stateText -match '(?m)^  \$st\.Ru = Get-L2ClientRuView -ClientDir \(Join-Path \$Root ''client''\) -RootDir \$Root\b') -and ($stateText -match '(?m)^  \$st\.RuGame = Test-L2ClientRuGame\r?$'))
+  }
+  Check '16.12: 26_client_ru_state.ps1 has only functions; 00_wizard.ps1 dot-sources it, keeps it in the print and makes its memo; Get-L2State takes the state and the sign of a running game' (($ruUiLoose.Count -eq 0) -and (-not $ruUiAst.ParamBlock) -and (Test-RuWiring $wizardSource ([IO.File]::ReadAllText($Steps))))
+  Check 'spoil caught (16.12): 00_wizard.ps1 that does not load 26_client_ru_state.ps1' ($wizardSource.Contains($ruLoad) -and (-not (Test-RuWiring $wizardSource.Replace($ruLoad, '') ([IO.File]::ReadAllText($Steps)))))
 
   "== the state of step 8 on temporary repositories (finding 13)"
   $seed = Join-Path $Work 'seed'
@@ -1019,6 +1035,120 @@ try {
   Set-Item function:Get-SpoiledGameSteps (New-SpoiledBlock $stepsText ($gameLine + "`r`n      else {") 'if ($false) { } else {')
   Check 'spoil caught: the a_fire button while the game runs' (@((Get-TestStep (Get-FireTestState $needFire $true $true) 'client' 'Get-SpoiledGameSteps').Actions | Where-Object { $_.Label -eq 'a_fire' }).Count -eq 1)
 
+  "== step 7 of the wizard and Russian chat (16.12, owner's decision; Get-L2Steps on made-up states)"
+  # Acts: the buttons Russian chat may add while no game runs.
+  function New-RuView { param($state, [bool]$changed, [bool]$good, $why = '', $badCopies = @(), $readOnly = @()) return @{ State = $state; Why = $why; Changed = $changed; Backup = $good; BadCopies = @($badCopies); ReadOnly = @($readOnly) } }
+  $ruViews = [ordered]@{
+    'need'                   = New-RuView 'need' $false $false
+    'need, a spoiled copy'   = New-RuView 'need' $false $false '' 'X:\kept'
+    'need, a read-only file' = New-RuView 'need' $false $true '' @() 'X:\locked'
+    'partial'                = New-RuView 'partial' $true $true
+    'partial, no originals'  = New-RuView 'partial' $true $false
+    'partial, read-only'     = New-RuView 'partial' $true $true '' @() 'X:\locked'
+    'patched'                = New-RuView 'patched' $true $true
+    'patched, no originals'  = New-RuView 'patched' $true $false
+    'notex'                  = New-RuView 'notex' $false $true
+    'notex, changed'         = New-RuView 'notex' $true $true
+    'unknown'                = New-RuView 'unknown' $false $false 'another build'
+    'nofile'                 = New-RuView 'nofile' $false $false 'no nwindow.dll'
+    'bad'                    = New-RuView 'bad' $false $false 'held'
+  }
+  $ruOffers = @{ 'need' = 'a_ru'; 'partial' = 'a_ru,a_ru_undo'; 'partial, no originals' = 'a_ru'; 'partial, read-only' = 'a_ru_undo'; 'patched' = 'a_ru_undo'; 'notex, changed' = 'a_ru_undo' }
+  $ruFires = [ordered]@{ 'need' = $needFire; 'patched' = $patchedFire; 'clean' = @{ State = 'clean'; Why = '' } }
+  # For every Fire.dll state x hosts x game (of this client - GameRunning; of any - RuGame) x client there or not x Russian chat: the step with Ru against the same step without it - the
+  # same status and log, its lines and buttons first and unchanged, the ones of Russian chat after them; without a client nothing is added.
+  function Find-WrongRuSteps {
+    param($stepsFn)
+    $wrong = @(); $script:RuCases = 0; $statuses = @{}
+    foreach ($fireName in $ruFires.Keys) {
+      foreach ($hostsOk in $true, $false) {
+        foreach ($gameOf in 'none', 'another', 'this') {
+          $gameOn = ($gameOf -eq 'this')
+          foreach ($clientOk in $true, $false) {
+            $made = Get-FireTestState $ruFires[$fireName] $hostsOk $gameOn
+            $made.Client = $clientOk
+            $made.RuGame = ($gameOf -ne 'none')
+            $bare = Get-TestStep $made 'client' $stepsFn
+            $statuses[$bare.Status] = $true
+            foreach ($ruName in $ruViews.Keys) {
+              $script:RuCases++
+              $made.Ru = $ruViews[$ruName]
+              $full = Get-TestStep $made 'client' $stepsFn
+              $bareLines = @($bare.Lines); $fullLines = @($full.Lines)
+              $bareActs = @($bare.Actions | ForEach-Object { $_.Label }); $fullActs = @($full.Actions | ForEach-Object { $_.Label })
+              $ruLinesNow = @($fullLines | Select-Object -Skip $bareLines.Count); $ruActsNow = @($fullActs | Select-Object -Skip $bareActs.Count)
+              $good = ($full.Status -eq $bare.Status) -and ($full.Log -eq $bare.Log) -and ((@($fullLines | Select-Object -First $bareLines.Count) -join '|') -ceq ($bareLines -join '|')) -and ((@($fullActs | Select-Object -First $bareActs.Count) -join '|') -ceq ($bareActs -join '|'))
+              if ($clientOk) { $good = $good -and ($ruLinesNow.Count -ge 1) -and (-not ($ruLinesNow | Where-Object { $_ -notlike 'client_ru_*' })) -and (($ruActsNow -join ',') -ceq $(if ($made.RuGame) { '' } else { "$($ruOffers[$ruName])" })) -and ((@($ruLinesNow) -contains 'client_ru_game') -eq ($made.RuGame -and $ruOffers.ContainsKey($ruName))) }
+              else { $good = $good -and ($ruLinesNow.Count -eq 0) -and ($ruActsNow.Count -eq 0) }
+              if (-not $good) { $wrong += "fire $fireName, hosts $hostsOk, game $gameOf, client ${clientOk}: $ruName" }
+            }
+            $made.Remove('Ru')
+          }
+        }
+      }
+    }
+    $script:RuStatuses = (@($statuses.Keys) | Sort-Object) -join ','
+    return @($wrong)
+  }
+  $wrongRu = @(Find-WrongRuSteps 'Get-L2Steps')
+  Check "Russian chat never changes the status ($($script:RuStatuses)) nor the lines and buttons before it; at most one a_ru, then one a_ru_undo, none while any game runs; without a client - nothing of it ($($script:RuCases) cases)$(if ($wrongRu) { ': ' + (@($wrongRu | Select-Object -First 5) -join '; ') })" (($wrongRu.Count -eq 0) -and ($script:RuCases -eq (3 * 2 * 3 * 2 * $ruViews.Count)) -and ($script:RuStatuses -eq 'blocked,done,fix,ready'))
+  $ruState = Get-FireTestState $needFire $false $false
+  $ruState.Ru = $ruViews['need']
+  $ruStep = Get-TestStep $ruState 'client'
+  Check 'step 7, no hosts, Fire.dll and Russian chat needed: client_ready, client_fire_need, client_ru_need; a_client, a_fire, a_ru (26_client_ru.bat, run)' (($ruStep.Status -eq 'ready') -and ((@($ruStep.Lines) -join ',') -eq 'client_ready,client_fire_need,client_ru_need') -and ((@($ruStep.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_client,a_fire,a_ru') -and ("$($ruStep.Actions[2].File)" -like '*\setup\26_client_ru.bat') -and ($ruStep.Actions[2].Kind -eq 'run'))
+  $ruState = Get-FireTestState @{ State = 'clean'; Why = '' } $true $false
+  $ruState.Ru = $ruViews['need']
+  $ruStep = Get-TestStep $ruState 'client'
+  Check 'step 7, everything else done, Russian chat off: done (green), client_ru_need with the button a_ru' (($ruStep.Status -eq 'done') -and (@($ruStep.Lines)[-1] -eq 'client_ru_need') -and ((@($ruStep.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_ru'))
+  $ruState.Ru = $ruViews['patched']
+  $ruStep = Get-TestStep $ruState 'client'
+  Check 'step 7, Russian chat on: done, client_ru_patched, a_ru_undo (26_client_ru_undo.bat, confirm, q_ru_undo)' (($ruStep.Status -eq 'done') -and (@($ruStep.Lines)[-1] -eq 'client_ru_patched|http://127.0.0.1:8787/ai.html') -and ($ruStep.Actions.Count -eq 1) -and ($ruStep.Actions[0].Label -eq 'a_ru_undo') -and ("$($ruStep.Actions[0].File)" -like '*\setup\26_client_ru_undo.bat') -and ($ruStep.Actions[0].Kind -eq 'confirm') -and ($ruStep.Actions[0].Question -eq 'q_ru_undo'))
+  $ruState.Voice = @{ PageUrl = 'http://127.0.0.1:9191/ai.html' }
+  $ruStep = Get-TestStep $ruState 'client'
+  Check 'step 7, another MapPort: the address of the page in the line is the one of step 6 (Voice.PageUrl)' (@($ruStep.Lines)[-1] -ceq 'client_ru_patched|http://127.0.0.1:9191/ai.html')
+  # A game of another folder: step 26 refuses, step 22 does not - the Fire.dll button stays, the ones of Russian chat go.
+  $ruState.Fire = $needFire
+  $ruState.RuGame = $true
+  $ruStep = Get-TestStep $ruState 'client'
+  Check 'step 7, the game of another client runs: the a_fire button stays, client_ru_game instead of a_ru_undo' ((@($ruStep.Lines)[-1] -eq 'client_ru_game') -and ((@($ruStep.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_fire'))
+  $ruState.RuGame = $false
+  $ruState.Ru = $ruViews['partial']
+  $ruStep = Get-TestStep $ruState 'client'
+  Check 'step 7, Russian chat half done with good originals: a_fire, a_ru, a_ru_undo' (((@($ruStep.Actions | ForEach-Object { $_.Label }) -join ',') -eq 'a_fire,a_ru,a_ru_undo'))
+  $partLine = '$lines += $ruPart.Lines; $acts += $ruPart.Acts'
+  Check 'spoil: the line of step 7 that adds Russian chat is there' $stepsText.Contains($partLine)
+  Set-Item function:Get-SpoiledRuSteps (New-SpoiledBlock $stepsText $partLine ($partLine + '; if ($st.Ru -and ($st.Ru.State -eq ''need'')) { $status = ''fix'' }'))
+  Check 'spoil caught: Russian chat that is off makes the step "fix"' (@(Find-WrongRuSteps 'Get-SpoiledRuSteps').Count -gt 0)
+  $gamePart = '-GameRunning $st.RuGame'
+  Set-Item function:Get-SpoiledRuSteps (New-SpoiledBlock $stepsText $gamePart '-GameRunning $st.GameRunning')
+  $gameWrong = @(Find-WrongRuSteps 'Get-SpoiledRuSteps')
+  Check "spoil caught: the game of another client not seen - the button step 26 would refuse ($($gameWrong.Count) cases)" ($stepsText.Contains($gamePart) -and ($gameWrong.Count -gt 0) -and (-not ($gameWrong | Where-Object { $_ -notmatch 'game another, client True' })))
+  Set-Item function:Get-SpoiledRuSteps (New-SpoiledBlock $stepsText $partLine '$lines = @($ruPart.Lines) + $lines; $acts = @($ruPart.Acts) + $acts')
+  Check 'spoil caught: Russian chat before the hosts and Fire.dll' (@(Find-WrongRuSteps 'Get-SpoiledRuSteps').Count -gt 0)
+  # The log of step 7: the newest of the logs of steps 03, 22 and 26 (each of them the newest once; only 26 there; none).
+  $clientLogs = @('03_client.log', '22_client_fire_dll.log', '26_client_ru.log')
+  function Find-WrongLogs {
+    param($stepsFn)
+    $wrong = @()
+    foreach ($logName in $clientLogs) { Remove-Item -LiteralPath (Join-Path $Logs $logName) -Force -ErrorAction SilentlyContinue }
+    if ((Get-TestStep $needHosts 'client' $stepsFn).Log -ne '03_client.log') { $wrong += 'none' }
+    [IO.File]::WriteAllText((Join-Path $Logs '26_client_ru.log'), "26`r`n", $Utf8)
+    if ((Get-TestStep $needHosts 'client' $stepsFn).Log -ne '26_client_ru.log') { $wrong += 'only 26' }
+    foreach ($logName in $clientLogs) { [IO.File]::WriteAllText((Join-Path $Logs $logName), "$logName`r`n", $Utf8) }
+    foreach ($newest in $clientLogs) {
+      $back = 10
+      foreach ($logName in $clientLogs) { $back += 5; [IO.File]::SetLastWriteTimeUtc((Join-Path $Logs $logName), [DateTime]::UtcNow.AddMinutes($(if ($logName -eq $newest) { -1 } else { -$back }))) }
+      if ((Get-TestStep $needHosts 'client' $stepsFn).Log -ne $newest) { $wrong += "newest $newest" }
+    }
+    foreach ($logName in $clientLogs) { Remove-Item -LiteralPath (Join-Path $Logs $logName) -Force -ErrorAction SilentlyContinue }
+    return @($wrong)
+  }
+  $wrongLogs = @(Find-WrongLogs 'Get-L2Steps')
+  Check "step 7 log: the newest of 03 / 22 / 26, only 26 - 26, none - 03$(if ($wrongLogs) { ': ' + ($wrongLogs -join '; ') })" ($wrongLogs.Count -eq 0)
+  $logPart = "(Get-L2NewerLog (Get-L2NewerLog '03_client.log' '22_client_fire_dll.log') '26_client_ru.log')"
+  Set-Item function:Get-SpoiledRuSteps (New-SpoiledBlock $stepsText $logPart "(Get-L2NewerLog '03_client.log' '22_client_fire_dll.log')")
+  Check 'spoil caught: the log of step 26 never shown' ($stepsText.Contains($logPart) -and ((@(Find-WrongLogs 'Get-SpoiledRuSteps') -join ',') -eq 'only 26,newest 26_client_ru.log'))
+
   "== 10.12 (owner's quiz): step 4 - the quest help of l2db.ru and Python (made-up states; the real Get-L2L2dbCount, Get-L2PyView, Get-L2PythonState)"
   $PyFindScript = Join-Path $Setup '27_python_find.ps1'
   $pyCases = [ordered]@{
@@ -1321,7 +1451,7 @@ public static class L2WizardFakePython {
   $gitFindAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Setup '28_git_find.ps1'), [ref]$null, [ref]$null)
   $gitFindLoose = @($gitFindAst.EndBlock.Statements | Where-Object { -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
   Check '28_git_find.ps1: only functions; 00_wizard.ps1 dot-sources it and keeps it in the print of its files' (($gitFindLoose.Count -eq 0) -and (-not $gitFindAst.ParamBlock) -and ($wizardNow -match "(?m)^\. \(Join-Path \`$Setup '28_git_find\.ps1'\)") -and ($wizardPrintNames -contains '28_git_find.ps1'))
-  $loadedTogether = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1', '28_git_find.ps1')
+  $loadedTogether = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1')
   function Get-FunctionClashes {
     param($sources)
     $owners = @{}
@@ -2318,7 +2448,7 @@ public static class L2WizardFakePython {
   Check "the texts of step 9: the $($voiceKeys.Count) keys asked for by 00_wizard_voice.ps1 ($($voiceAsked.Count)), {0} where the address / the count go, the questions name 640 MB, setup\25_voice_undo.bat (there) and voice\voice.ini - ru and en" (($voiceAsked.Count -eq $voiceKeys.Count) -and ($voiceArgs.Count -eq 2) -and (Test-Path -LiteralPath (Join-Path $Setup '25_voice_undo.bat')) -and (Test-Path -LiteralPath (Join-Path $Setup '25_voice.bat')))
 
   "== names of variables: no two spellings of one name across the files dot-sourced together (section 9)"
-  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1', '28_git_find.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '28_git_find.ps1'))) {
+  foreach ($group in @(@('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1'), @('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '28_git_find.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
     Check "$($group -join ' + '): no script-scope name with another case anywhere, no two spellings inside one function$(if ($clashes) { ': ' + ($clashes -join '; ') })" ($clashes.Count -eq 0)
   }
@@ -2394,6 +2524,23 @@ public static class L2WizardFakePython {
   Check 'spoil caught: q_mariadb of en without the undo' (((Test-MariaTexts (ConvertFrom-Json $rawTexts.Replace('Undo - setup\\29_mariadb_undo.bat', 'Undo - the undo'))) -lt 2) -and $rawTexts.Contains('Undo - setup\\29_mariadb_undo.bat'))
   $enNoneNow = "The button 'Install MariaDB' installs MariaDB 12.3 as a Windows service (step 29)"
   Check 'spoil caught: db_none of en with the site again' ($rawTexts.Contains($enNoneNow) -and ((Test-MariaTexts (ConvertFrom-Json $rawTexts.Replace($enNoneNow, 'Download MariaDB 12 (mariadb.org -> Download -> MSI, x64)'))) -lt 2))
+  # 16.12 (owner's decision): Russian chat - every key asked for; {0} where a reason, a file or the address of the page goes and nowhere
+  # else; the lines name the exact places (the originals, both places of the font file), the question - the ini that loses its changes.
+  $chatKeys = @('client_ru_need', 'client_ru_partial', 'client_ru_patched', 'client_ru_nocopies', 'client_ru_notex', 'client_ru_badcopy', 'client_ru_readonly', 'client_ru_bad', 'client_ru_unread', 'client_ru_game', 'a_ru', 'a_ru_undo', 'q_ru_undo')
+  $chatArgs = @('client_ru_patched', 'client_ru_badcopy', 'client_ru_readonly', 'client_ru_bad', 'client_ru_unread')
+  $chatMissing = @($chatKeys | Where-Object { -not $asked.Contains($_) })
+  function Test-ChatTexts {
+    param($set)
+    return @(@('ru', 'en') | Where-Object {
+      $part = $set.$_
+      $badArgs = @($chatKeys | Where-Object { $chatText = "$($part.$_)"; (-not $chatText) -or ($(if ($chatArgs -contains $_) { ($chatText -replace '^([^{}]*)\{0\}([^{}]*)$', '$1$2') -eq $chatText } else { $chatText -match '[{}]' })) })
+      ($badArgs.Count -eq 0) -and "$($part.client_ru_need)".Contains('client\backups\ru_font') -and "$($part.client_ru_nocopies)".Contains('client\backups\ru_font') -and "$($part.client_ru_notex)".Contains('l2font-r.utx') -and "$($part.client_ru_notex)".Contains('client\systextures') -and "$($part.client_ru_notex)".Contains('client_ru_patch\systextures') -and "$($part.client_ru_patched)".Contains('ChatTranslitToLatin') -and "$($part.q_ru_undo)".Contains('Localization.ini') -and ("$($part.client_ru_bad)" -cne "$($part.client_ru_unread)") -and ("$($part.a_ru)" -cne "$($part.a_ru_undo)")
+    }).Count
+  }
+  Check "Russian chat in the texts: the $($chatKeys.Count) keys asked for, {0} once in $($chatArgs.Count) of them and in no other, the folders, the files and the key named - ru and en$(if ($chatMissing) { ': not asked ' + ($chatMissing -join ', ') })" (($chatMissing.Count -eq 0) -and ((Test-ChatTexts $texts) -eq 2))
+  Check 'spoil caught: client_ru_bad of en without the reason' ($rawTexts.Contains('Russian chat cannot be turned on: {0}.') -and ((Test-ChatTexts (ConvertFrom-Json $rawTexts.Replace('Russian chat cannot be turned on: {0}.', 'Russian chat cannot be turned on.'))) -eq 1))
+  Check 'spoil caught: client_ru_patched of en with a fixed port' ($rawTexts.Contains('open the AI settings page ({0})') -and ((Test-ChatTexts (ConvertFrom-Json $rawTexts.Replace('open the AI settings page ({0})', 'open the AI settings page (http://127.0.0.1:8787/ai.html)'))) -eq 1))
+  Check 'spoil caught: q_ru_undo of en without the changes of the ini that are lost' ($rawTexts.Contains('changes made to Localization.ini later will be lost') -and ((Test-ChatTexts (ConvertFrom-Json $rawTexts.Replace('changes made to Localization.ini later will be lost', 'changes made later will be lost'))) -eq 1))
   $enStaleEnd = 'open the wizard again: setup\\{0}.'
   Check 'spoil: the end of the English wizard_stale is there' $rawTexts.Contains($enStaleEnd)
   Check 'spoil caught: the English wizard_stale without setup\{0}' (-not (Test-StaleText (ConvertFrom-Json $rawTexts.Replace($enStaleEnd, 'open the wizard again.'))))
@@ -2438,7 +2585,7 @@ public static class L2WizardFakePython {
   foreach ($old in '20_wizard.bat', '20_wizard.ps1', '20_wizard_text.json') { Check "setup\$old is gone" (-not (Test-Path -LiteralPath (Join-Path $Setup $old))) }
   $callers = @(Get-ChildItem -LiteralPath $Setup -File | Where-Object { $_.Extension -in '.bat', '.ps1', '.json' } | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '20_wizard(\.bat|\.ps1|_text)' } | ForEach-Object { $_.Name })
   Check "no file of setup\ calls the old 20_wizard$(if ($callers) { ': ' + ($callers -join ', ') })" ($callers.Count -eq 0)
-  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '27_python_find.ps1', '28_git_find.ps1', '28_git.ps1', '28_git.bat', '28_git_undo.bat', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
+  foreach ($name in '00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '22_client_fire_dll.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '28_git.ps1', '28_git.bat', '28_git_undo.bat', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '09_build_bots.ps1', '10_server_rules.ps1', '10_rules_keep.ps1', '00_wizard.bat', '23_update.bat', '23_update_undo.bat') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $Setup $name))
     Check "$name is ASCII only" (-not ($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1))
   }
@@ -2475,7 +2622,7 @@ public static class L2WizardFakePython {
   # Spoiled copy: the strip of buttons keeps its old fixed height - the smoke test must name the cut buttons and exit 1.
   $smokeSetup = Join-Path $Work 'smoke\setup'
   New-Item -ItemType Directory -Force -Path $smokeSetup | Out-Null
-  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1', '28_git_find.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
+  foreach ($name in '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '23_world.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '19_find_mariadb.ps1', '00_wizard_text.json') { Copy-Item -LiteralPath (Join-Path $Setup $name) -Destination $smokeSetup }
   $rowsLine = '$panel.Height = [math]::Max(42, $wanted.Height)'
   $wizardBody = [IO.File]::ReadAllText($Wizard)
   Check 'spoil: the height line of Set-L2ButtonRows is there' $wizardBody.Contains($rowsLine)
@@ -2530,6 +2677,15 @@ public static class L2WizardFakePython {
       @{ Got = @($dbWorst | ForEach-Object { $_.Label }); Want = @((T 'a_mariadb'), (T 'a_find_db')); Kinds = @($dbWorst | ForEach-Object { $_.Kind }) -join ',' }
     }
     Check "the worst set of step 2 ($code): '$($dbLabels.Got -join "' | '")' (confirm, run)" ((($dbLabels.Got -join '|') -ceq ($dbLabels.Want -join '|')) -and ($dbLabels.Got.Count -eq 2) -and ($dbLabels.Kinds -eq 'confirm,run') -and (-not ($dbLabels.Got -match '^a_')))
+    # 16.12 (owner's decision): the worst set of step 7 - hosts, the longer of the two Fire.dll buttons, both of Russian chat (half done).
+    $clientLabels = & {
+      New-Item -Path function:local:T -Value $realT | Out-Null
+      $AllText = $texts
+      $script:Lang = $code
+      $longer = { param($oneKey, $otherKey) $one = T $oneKey; $other = T $otherKey; if ($other.Length -gt $one.Length) { $other } else { $one } }
+      @{ Got = @(@(Get-L2WorstButtons | Where-Object { $_.Name -eq 'client' })[0].Acts | ForEach-Object { $_.Label }); Want = @((T 'a_client'), (& $longer 'a_fire' 'a_fire_undo'), (T 'a_ru'), (T 'a_ru_undo')) }
+    }
+    Check "the worst set of step 7 ($code): '$($clientLabels.Got -join "' | '")'" ((($clientLabels.Got -join '|') -ceq ($clientLabels.Want -join '|')) -and ($clientLabels.Got.Count -eq 4) -and (-not ($clientLabels.Got -match '^a_')))
     # 10.12 (owner's quiz): the worst set of step 9 - the longest of install / resume / start (one at a time), the page, the guide, the undo.
     $voiceLabels = & {
       New-Item -Path function:local:T -Value $realT | Out-Null

@@ -34,6 +34,8 @@ $script:HashMemo = @{}
 # 03.12: the state of client\system\Fire.dll by the length / time of Fire.dll, nosleep.dll there or not, the length / time of its backup -
 # Get-L2FireView parses the PE again only when one of them changes.
 $script:FireMemo = @{}
+# 16.12 (owner's decision): the state of Russian chat of the client (step 26) by the length / time of its files - Get-L2ClientRuView.
+$script:RuMemo = @{}
 # 03.12: whether a downloaded tip of a branch is ahead of HEAD or not ("<head>|<tip>" -> Age, Behind; Get-L2UpdateState) - two commits
 # never change their relation, git is asked once per pair.
 $script:AgeMemo = @{}
@@ -58,7 +60,7 @@ function Get-L2WizardPrint {
   $printParts = @()
   try {
     # In the order of loading, this file last.
-    foreach ($partName in '19_find_mariadb.ps1', '00_wizard_text.json', '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '27_python_find.ps1', '28_git_find.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '00_wizard.ps1') {
+    foreach ($partName in '19_find_mariadb.ps1', '00_wizard_text.json', '00_wizard_steps.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '00_wizard.ps1') {
       $partFile = Join-Path $SetupDir $partName
       $mark = 'none'
       if (Test-Path -LiteralPath $partFile -PathType Leaf) {
@@ -181,6 +183,8 @@ function Get-L2L2dbCount {
 . (Join-Path $Setup '09_build_record.ps1')
 # 03.12: the PE functions of step 22 (Get-L2FireState, Test-L2GameRunning - step 7 "Client").
 . (Join-Path $Setup '22_client_fire_pe.ps1')
+# 16.12 (owner's decision): Russian chat of the client - the state of step 26, its line and button (Get-L2ClientRuView / Part, step 7).
+. (Join-Path $Setup '26_client_ru_state.ps1')
 # 10.12 (owner's quiz): where Python 3 is (setup\27_python_find.ps1 - Get-L2PythonState, step 4 "Bot module": the l2db.ru button).
 . (Join-Path $Setup '27_python_find.ps1')
 # 12.12 (owner's quiz, ADR-0064; 14.12 - MinGit of tools\git): where Git is (setup\28_git_find.ps1 - Use-L2GitInPath, steps 1 "Build" and
@@ -469,7 +473,7 @@ function Get-L2CutHeadings {
 
 # -SmokeTest: the longest sets of buttons whatever the PC has - step 9: the three "Switch", the undo or the put-back of a stopped
 # run (never both - the longer label of the two in this language) and the return of the bots' data; step 8: every button of it;
-# 03.12: step 7 - hosts and Fire.dll; 10.12: step 4 - the build and the l2db.ru help; step 6 - voice (Get-L2VoiceWorstActs);
+# 03.12: step 7 - hosts and Fire.dll (16.12: and Russian chat); 10.12: step 4 - the build and the l2db.ru help; step 6 - voice (Get-L2VoiceWorstActs);
 # 12.12: step 1 - the build and the Git download (14.12: run, no question); step 2 - the MariaDB install and the list of servers.
 function Get-L2WorstButtons {
   param()
@@ -493,7 +497,8 @@ function Get-L2WorstButtons {
   $fireLabel = T 'a_fire'
   $fireUndoLabel = T 'a_fire_undo'
   if ($fireUndoLabel.Length -gt $fireLabel.Length) { $fireLabel = $fireUndoLabel }
-  $clientSet = @((New-L2Action (T 'a_client') $Setup '' 'run'), (New-L2Action $fireLabel $Setup '' 'run'))
+  # 16.12: and both buttons of Russian chat (half done: turn on and turn off).
+  $clientSet = @(foreach ($clientLabel in (T 'a_client'), $fireLabel, (T 'a_ru'), (T 'a_ru_undo')) { New-L2Action $clientLabel $Setup '' 'run' })
   # 10.12 (owner's quiz): step 4 - the build and the quest help of l2db.ru.
   $botsSet = @((New-L2Action (T 'a_bots') $Setup '' 'run'), (New-L2Action (T 'a_l2db') $Setup '' 'confirm' ''))
   $buildSet = @((New-L2Action (T 'a_build') $Setup '' 'run'), (New-L2Action (T 'a_git') $Setup '' 'run'))

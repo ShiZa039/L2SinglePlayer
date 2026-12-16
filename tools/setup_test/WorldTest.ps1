@@ -444,14 +444,14 @@ try {
 
   "== names of variables of the files dot-sourced together (Get-NameClashes of UpdateWizardTest.ps1)"
   Set-Item function:Get-NameClashes (Get-Body (Join-Path $Root 'tools\setup_test\UpdateWizardTest.ps1') 'Get-NameClashes')
-  foreach ($group in @(@('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '23_world.ps1', '23_update_overlay.ps1'),@('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '23_world.ps1'))) {
+  foreach ($group in @(@('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '23_world.ps1', '23_update_overlay.ps1'),@('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
     Check "$($group -join ' + '): no name with two spellings$(if ($clashes) { ': ' + ($clashes -join '; ') })" ($clashes.Count -eq 0)
   }
   $spoiledWorld = Join-Path $Work '23_world.ps1'
   [IO.File]::WriteAllText($spoiledWorld, ([IO.File]::ReadAllText($WorldScript)).Replace('$fromRel = Get-L2WorldRel $RootDir $CopyDir', '$FromRel = Get-L2WorldRel $RootDir $CopyDir'), $Utf8)
   Check 'spoil caught ($FromRel beside $fromRel in one function)' (@(Get-NameClashes @($spoiledWorld)).Count -gt 0)
-  $others = @('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '23_update_overlay.ps1')
+  $others = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '23_update_overlay.ps1')
   $taken = @($others | ForEach-Object { (Get-Tree (Join-Path $Setup $_)).FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name } })
   $twice = @($WorldFunctions | Where-Object { $taken -contains $_ })
   Check "no function of 23_world.ps1 has the name of a function of the step or of the wizard$(if ($twice) { ': ' + ($twice -join ', ') })" ($twice.Count -eq 0)

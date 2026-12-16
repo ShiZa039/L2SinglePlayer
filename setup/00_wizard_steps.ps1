@@ -261,6 +261,8 @@ function Get-L2State {
   $st.Client = Test-Path -LiteralPath (Join-Path $Root 'client\system\l2.exe')
   # 03.12: Fire.dll of the client (step 22) and whether its game runs (then step 22 refuses - no button).
   $st.Fire = Get-L2FireView (Join-Path $Root 'client')
+  $st.Ru = Get-L2ClientRuView -ClientDir (Join-Path $Root 'client') -RootDir $Root   # 16.12: Russian chat (step 26)
+  $st.RuGame = Test-L2ClientRuGame
   $st.GameRunning = $false
   try { $st.GameRunning = [bool](Test-L2GameRunning -ClientDir (Join-Path $Root 'client')) } catch { }
   $st.Hosts = $false
@@ -509,9 +511,12 @@ function Get-L2Steps {
     elseif ($fireState -eq 'nosleep') { $lines += (T 'client_fire_nosleep') }
     elseif ($fireState -eq 'clean') { $lines += (T 'client_fire_ok') }
     elseif ($fireState -in 'nofile', 'bad') { $lines += (T 'client_fire_bad' "$($fire.Why)") }
+    # 16.12 (owner's decision): Russian chat (step 26; setup\26_client_ru_state.ps1) - at will, the status of the step never depends on it.
+    $ruPart = Get-L2ClientRuPart -View $st.Ru -GameRunning $st.RuGame -PageUrl "$($st.Voice.PageUrl)"
+    $lines += $ruPart.Lines; $acts += $ruPart.Acts
   }
-  # 03.12: the log of the step is the newer of 03_client.log and 22_client_fire_dll.log (after the Fire.dll button - the log of step 22).
-  $steps += (New-L2Step 'client' $status $lines $acts (Get-L2NewerLog '03_client.log' '22_client_fire_dll.log'))
+  # The log of the step is the newest of 03_client.log, 22_client_fire_dll.log (03.12) and 26_client_ru.log (16.12): of the last button.
+  $steps += (New-L2Step 'client' $status $lines $acts (Get-L2NewerLog (Get-L2NewerLog '03_client.log' '22_client_fire_dll.log') '26_client_ru.log'))
 
   # 8. Launch
   $lines = @(); $acts = @()
