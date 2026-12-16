@@ -533,8 +533,13 @@ public final class AiBrain
 	 * @param professionFund N1: the Class Manager fee of a profession due within a few levels ({@link #professionFund}), 0 = none
 	 * @param reagents Core 05.12: what the bot's skills and pet burn (ore, Cursed Bone, Energy Stone, crystals, the pet's shots) -> its
 	 *            group and use per hour before the meter knows it (AiSocial.reagents); empty when nothing
+	 * @param profByQuest A2 (owner quiz 14.12 evening): the bot earns the profession due by the class quests (AiQuest.prefersQuest) - the
+	 *            weapon of the level's grade is bought before the saving for the fee (AiGearDeal.weaponFirst)
+	 * @param spares A3 (owner quiz 14.12 evening): the item ids of the worn pieces whose enchant spare is nowhere (AiEnchantSpare.sparesToGet) -
+	 *            bought after the gear on the money left (AiGearDeal.pickBuys) or a craft goal (AiCraft); empty when none
+	 * The bag and the warehouse hold no gear the bot cannot put on (A2: AiSocial.countsAsGear).
 	 */
-	public record Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund, Map<Integer, AiSupply.Use> reagents)
+	public record Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund, Map<Integer, AiSupply.Use> reagents, boolean profByQuest, List<Integer> spares)
 	{
 		/** The snapshot without the skills' reagents (harnesses). */
 		public Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund)
@@ -542,10 +547,16 @@ public final class AiBrain
 			this(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, full, minutesSinceMarket, travelReserve, deathPenalty, professionFund, Map.of());
 		}
 
+		/** The snapshot of Core 05.12 (the reagents; the profession bought, no spare wanted). */
+		public Snapshot(int level, Profile profile, int adena, Map<Integer, Integer> bag, Map<Integer, Integer> wh, long[] worn, int weaponGrade, boolean bow, int junk, int toStore, int tradeables, boolean full, long minutesSinceMarket, int travelReserve, int deathPenalty, int professionFund, Map<Integer, AiSupply.Use> reagents)
+		{
+			this(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, full, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents, false, List.of());
+		}
+
 		/** Core 08.11: the same bag taken as not full (a town trip could not lighten it - AiTrip waits before trying again). */
 		public Snapshot withoutFull()
 		{
-			return new Snapshot(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, false, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents);
+			return new Snapshot(level, profile, adena, bag, wh, worn, weaponGrade, bow, junk, toStore, tradeables, false, minutesSinceMarket, travelReserve, deathPenalty, professionFund, reagents, profByQuest, spares);
 		}
 
 		/** Core 15.11: adena in the warehouse. */
@@ -656,16 +667,16 @@ public final class AiBrain
 	 */
 	private static final Set<Integer> GM_CONSUMABLES = Set.of(1835, 1463, 1464, 1465, 1466, 1467, 2509, 2510, 2511, 2512, 2513, 2514, 3947, 3948, 3949, 3950, 3951, 3952, 17, 1341, 1342, 1343, 1344, 1345, 6645, 6646, 6647, 1458, 1459, 1460, 1461, 1462, 1785, 3031, 2508, 5589, 8874, 8873, 8615, 1539, 5592, 728, 2131);
 
-	/** Core 05.12: what one piece costs in the GM shop (bots and players) - the reference price, the Mana Potion {@value #MANA_PRICE}; -1 - not sold there. */
+	/** Core 05.12: what one piece costs in the GM shop (bots and players) - the reference price, the Mana Potion {@value #MANA_PRICE}; -1 - not sold there (G1a: or the shop is closed). */
 	public static int gmBotPrice(int itemId)
 	{
 		return isGmShopItem(itemId) ? AiSupply.price(itemId) : -1;
 	}
 
-	/** Core 05.12: a consumable the GM shop sells (to everybody, for adena). */
+	/** Core 05.12: a consumable the GM shop sells (to everybody, for adena); G1a (owner 14.12): none while life.ini GmShop is false. */
 	public static boolean isGmShopItem(int itemId)
 	{
-		return GM_CONSUMABLES.contains(itemId);
+		return AiGmShop.open() && GM_CONSUMABLES.contains(itemId);
 	}
 
 	/** Core 27.11f: the bot's mana potions before a real siege - casters {@value #MANA_SIEGE_CASTER}, fighters {@value #MANA_SIEGE_FIGHTER}. */
@@ -912,8 +923,9 @@ public final class AiBrain
 	}
 
 	/**
-	 * Core 16.11: a part / recipe a merchant may get when the warehouse has no free slot for it - not top, every product below B
-	 * (resource recipes, No grade - C gear). Materials, crystals, gems and ore never: they are the crafters' stock.
+	 * Core 16.11: a part / recipe a merchant may get when the warehouse has no free slot for it - not top, every product below D
+	 * (resource recipes, No grade gear; G1b, owner 14.12: the D / C parts and recipes are the bots' craft goals now, never merchant's junk).
+	 * Materials, crystals, gems and ore never: they are the crafters' stock.
 	 */
 	public static boolean cheapGood(int itemId)
 	{
@@ -925,7 +937,7 @@ public final class AiBrain
 		for (int product : good.products())
 		{
 			final AiData.Gear g = AiData.getGear(product);
-			if ((g != null) && (g.grade() >= AiCraft.MIN_GRADE))
+			if ((g != null) && (g.grade() >= AiCraft.CRAFT_FROM))
 			{
 				return false;
 			}
@@ -933,8 +945,23 @@ public final class AiBrain
 		return true;
 	}
 	
-	/** Asking price in the bot's private store. */
+	/** Asking price in the bot's private store (the bot's greed unknown - the middle greed 0.5 for the GM shop cap). */
 	public static int askPrice(int itemId)
+	{
+		return askPrice(itemId, 0.5);
+	}
+
+	/**
+	 * Asking price in the bot's private store. Owner report 11.12 (quiz 11.12): an item the GM shop sells - under the live GM shop price
+	 * by the bot's {@code greed} (AiBazaar.gmCapped: 75 % at greed 0 .. 95 % at greed 1); a lower price stays.
+	 */
+	public static int askPrice(int itemId, double greed)
+	{
+		return (int) AiBazaar.gmCapped(itemId, 0, storePrice(itemId), greed);
+	}
+
+	/** The private store's price rule before the GM shop cap (goods: value x 1.2, at least 100; gear: 80 % sealed / 90 %; unknown 1 000). */
+	public static int storePrice(int itemId)
 	{
 		final AiData.Good good = AiData.getGood(itemId);
 		if (good != null)
@@ -944,13 +971,16 @@ public final class AiBrain
 		final AiData.Gear gear = AiData.getGear(itemId);
 		return gear == null ? 1000 : (int) (gear.price() * (gear.sealed() ? 0.8 : 0.9));
 	}
-	
-	/** Highest price the bot pays for an item it needs (others' stores). */
+
+	/**
+	 * Highest price the bot pays for an item it needs (others' stores). Owner report 11.12 (quiz 11.12), assumption of the lead: an item the
+	 * GM shop sells - under the live GM shop price (the cap at greed 1, 95 %; the cap of +0 also for an enchanted piece).
+	 */
 	public static int maxBuyPrice(int itemId)
 	{
 		final AiData.Good good = AiData.getGood(itemId);
 		final int value = good != null ? good.value() : AiData.getGear(itemId) != null ? AiData.getGear(itemId).price() : 0;
-		return (int) Math.min(Integer.MAX_VALUE, value * 1.6);
+		return (int) AiBazaar.gmCapped(itemId, 0, Math.min(Integer.MAX_VALUE, (long) (value * 1.6)), 1.0);
 	}
 	
 	// ---------------------------------------------------------------- craft goals (top B-S gear)
@@ -1021,14 +1051,12 @@ public final class AiBrain
 	 */
 	public static Wish wishlist(Snapshot s, String bot, double income)
 	{
-		if ((s.profile() != null) && !s.profile().role().isEmpty() && (s.profile().plan(MIN_CRAFT_GRADE) != null))
+		if ((s.profile() != null) && !s.profile().role().isEmpty() && (s.profile().plan(AiCraft.CRAFT_FROM) != null))
 		{
 			return AiCraft.wish(s, bot, income);
 		}
 		return topWishlist(s);
 	}
-
-	private static final int MIN_CRAFT_GRADE = AiCraft.MIN_GRADE;
 
 	private static Wish topWishlist(Snapshot s)
 	{
@@ -1191,6 +1219,7 @@ public final class AiBrain
 		{
 			why.append(' ').append(supplies.why());
 		}
+		budget = AiShotKit.plan(s, rates, buy, budget, why); // S (owner quiz 14.12): the GM shop closed - the shots nobody sells by a kit, at its cost.
 		budget = want(buy, s.bag(), SOE, 4, budget, why); // R4-fix2: 4 (bought below 2) - the escape scroll saves lives now (AiHunt.panic).
 		if (s.level() >= 20)
 		{
@@ -1203,7 +1232,7 @@ public final class AiBrain
 		final int recoveryId = recoveryFor(s.level());
 		final AiData.Supply recovery = AiData.getSupply(recoveryId);
 		final int scrolls = s.deathPenalty() - s.bag().getOrDefault(recoveryId, 0);
-		if ((scrolls > 0) && (recovery != null) && !recovery.sellers().isEmpty())
+		if ((scrolls > 0) && buyable(recovery))
 		{
 			final int n = Math.min(scrolls, ((budget * 4) / 5) / Math.max(1, recovery.price()));
 			if (n > 0)
@@ -1238,7 +1267,7 @@ public final class AiBrain
 			why.append(" (").append(s.travelReserve()).append(" kept for the road)");
 		}
 
-		// 2. Gear: crafts first (bag + warehouse), then the GM shop.
+		// 2. Gear: crafts first (bag + warehouse), then the GM shop or a merchant (G1b: TripPlan.gmGear - the gear bought in town, AiTripGear).
 		// R4-fix2b (user): the bank is the gear fund - the bot dresses as it levels (No grade, then D, C... of its class; the GM shop
 		// sells up to C at half price, B and up come from crafts and the market, R5). Fund = the free adena of this trip (the share it
 		// would save included) + the adena in the warehouse.
@@ -1246,7 +1275,6 @@ public final class AiBrain
 		final int cash = budget + saveAdena;
 		final int fund = cash + bank;
 		final int reserve = Math.min(budget / 5, 200_000);
-		final List<Integer> gm = new ArrayList<>();
 		final List<Integer> crafts = pickCrafts(s.level(), p, counts, s.worn(), budget - reserve, why);
 		for (int id : crafts)
 		{
@@ -1255,7 +1283,8 @@ public final class AiBrain
 		final long[] planned = s.worn().clone();
 		if (p.outfit() != null)
 		{
-			AiOutfitFit.raiseByBag(planned, s.bag().keySet(), id -> score(AiData.getGear(id), p, s.level()), id -> AiData.getGear(id) == null ? null : AiData.getGear(id).slot()); // Core 08.12: a set part gathered in the bag.
+			// Core 08.12: a set part gathered in the bag. A2: s.bag() holds no gear the bot cannot put on (AiSocial.countsAsGear).
+			AiOutfitFit.raiseByBag(planned, s.bag().keySet(), id -> score(AiData.getGear(id), p, s.level()), id -> AiData.getGear(id) == null ? null : AiData.getGear(id).slot());
 		}
 		for (int id : crafts)
 		{
@@ -1269,91 +1298,15 @@ public final class AiBrain
 				}
 			}
 		}
-		final Map<String, List<AiData.Gear>> bySlot = new HashMap<>();
-		for (AiData.Gear g : AiData.getAllGear())
-		{
-			if (g.gmShop() && (score(g, p, s.level()) > 0) && (counts.getOrDefault(g.id(), 0) == 0) && slotOpen(p, g))
-			{
-				bySlot.computeIfAbsent(g.slot(), k -> new ArrayList<>()).add(g);
-			}
-		}
-		int gearCost = 0;
 		// N1 (31.10: 15 of 19 bots had no profession - everything went on gear): the profession fee due soon is not gear money.
 		final int gearFund = Math.max(0, budget + saveAdena + bank - reserve - s.professionFund()); // Crafts fees already left the budget.
-		// Core 06.11 (user: "for a mage the weapon always comes before armor"): the weapon may take the whole fund; a mage whose next
-		// weapon is not affordable yet saves for it - no armor for slots already covered, only cheap things (< 1/20 of the weapon).
-		int savingFor = 0;
-		// Core 08.11 (08.11: at 55-66 every bot wore D armor and a Shadow C weapon from the class-change coupons, while it saved
-		// 300 000+ "for" a lasting C weapon of ~2 000 000; 458 of 679 deaths at 45+ came from monsters 5+ levels below): while Shadow
-		// weapons of the grade the GM shop could sell cover the weapon slot for hours, the armor comes first - no saving for a
-		// weapon, and a lasting weapon may take a third of the fund at most.
-		final int shopGrade = Math.min(gradeForLevel(s.level()), 2);
-		final int shadowHours = shadowHours(s.bag(), shopGrade);
-		final boolean shadowCovered = shadowHours >= SHADOW_COVER_HOURS;
-		if (shadowCovered)
-		{
-			why.append(" (weapon: Shadow ~").append(shadowHours).append(" h - armor first)");
-		}
-		for (int slotIndex = 0; slotIndex < SLOTS.length; slotIndex++)
-		{
-			final String slot = SLOTS[slotIndex];
-			final List<AiData.Gear> candidates = bySlot.getOrDefault(slot, new ArrayList<>());
-			candidates.sort((x, y) -> Long.compare(score(y, p, s.level()), score(x, p, s.level())));
-			final int share = slot.equals("weapon") ? (shadowCovered ? 3 : 1) : (slot.equals("chest") || slot.equals("legs")) ? 4 : 10;
-			final int slotBudget = Math.max(0, Math.min(gearFund - gearCost, gearFund / share));
-			AiData.Gear wanted = null;
-			boolean bought = false;
-			for (AiData.Gear g : candidates)
-			{
-				final long sc = score(g, p, s.level());
-				if (sc <= planned[slotIndex])
-				{
-					break;
-				}
-				if ((g.full() && !slot.equals("chest")) || gm.contains(g.id()))
-				{
-					continue;
-				}
-				// A mage's casting-speed set part may take the rest of the fund (06.11: Leather Helmet of the Devotion set was over the
-				// 1/10 head share, a Wooden Helmet was bought instead).
-				final boolean castPart = planSet(p, g) == 1; // Core 07.11: the class plan's set (was: a mage's casting-speed set).
-				if (g.gmPrice() > (castPart ? Math.max(0, gearFund - gearCost) : slotBudget))
-				{
-					if (wanted == null)
-					{
-						wanted = g; // The best upgrade (sorted best first) that the money does not reach yet.
-					}
-					continue;
-				}
-				if ((savingFor > 0) && (planned[slotIndex] > 0) && (g.gmPrice() > (savingFor / 20)))
-				{
-					continue; // Saving for the weapon: this slot is covered already.
-				}
-				if ((wanted != null) && (planSet(p, wanted) == 1) && (planned[slotIndex] > 0) && (wanted.gmPrice() <= (gearFund * 3L)))
-				{
-					if (!why.toString().contains("saving for " + wanted.name()))
-					{
-						why.append(" (saving for ").append(wanted.name()).append(')');
-					}
-					break; // Saving for the set part: the slot is covered, no lesser piece in between.
-				}
-				bought = true;
-				gm.add(g.id());
-				gearCost += g.gmPrice();
-				planned[slotIndex] = sc;
-				if (g.full())
-				{
-					planned[2] = sc;
-				}
-				why.append(" buy ").append(g.name());
-				break;
-			}
-			if (slot.equals("weapon") && !bought && (wanted != null) && (wanted.gmPrice() <= (gearFund * 4L)) && !shadowCovered)
-			{
-				savingFor = wanted.gmPrice();
-				why.append(" (saving for ").append(wanted.name()).append(' ').append(wanted.gmPrice()).append(')');
-			}
-		}
+		// A2 (owner quiz 14.12 evening): the profession earned by the class quests - the weapon of the level's grade before the saving for it.
+		final int weaponFund = AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve) : gearFund;
+		// G1b (owner 14.12): the GM shop, a merchant, the Market or a craft goal - one way a piece and a slot (AiGearDeal; the rules of the
+		// slot shares, the mage's set part and the saving for a weapon moved there as they were).
+		final AiGearDeal.Buys buys = AiGearDeal.pickBuys(s, counts, planned, gearFund, weaponFund, why);
+		final List<Integer> gm = buys.ids();
+		final int gearCost = buys.cost();
 		// Pay for the gear: this trip's money first (the planned saving goes to gear instead), then the warehouse.
 		int saveLeft = saveAdena;
 		int fromBank = 0;
@@ -1432,7 +1385,7 @@ public final class AiBrain
 		{
 			why.append(" bag full");
 		}
-		final boolean giran = !crafts.isEmpty() || market || (resCrafts >= 5);
+		final boolean giran = !crafts.isEmpty() || market || (resCrafts >= 5) || (AiShotKit.planned(s, rates, buy) != null); // S: the kit at the Supply Crafter of Giran.
 		final boolean anything = !buy.isEmpty() || !gm.isEmpty() || giran || warehouse;
 		final int sell = (anything || (s.junk() >= 5)) ? s.junk() : 0;
 		final int saved = saveLeft >= MIN_SAVE ? saveLeft : 0;
@@ -1466,7 +1419,7 @@ public final class AiBrain
 			return "сумка полная";
 		}
 		final int free = Math.max(0, s.adena() - s.travelReserve());
-		final String supplies = AiSupply.need(s, rates, free, s.bank());
+		final String supplies = AiSupply.need(s, AiShotKit.tripRates(s, rates), free, s.bank()); // S: a kit not one craft of which is paid starts no trip.
 		if (supplies != null)
 		{
 			return supplies;
@@ -1530,7 +1483,7 @@ public final class AiBrain
 	public static boolean tripUrgent(Snapshot s, AiSupply.Rates rates)
 	{
 		final boolean heavyPenalty = (s.deathPenalty() >= 2) && (recoveryAffordable(s) > 0);
-		return s.full() || heavyPenalty || AiSupply.urgent(s, rates, Math.max(0, s.adena() - s.travelReserve()), s.bank());
+		return s.full() || heavyPenalty || AiSupply.urgent(s, AiShotKit.tripRates(s, rates), Math.max(0, s.adena() - s.travelReserve()), s.bank()); // S: as tripNeed.
 	}
 
 	/**
@@ -1542,7 +1495,7 @@ public final class AiBrain
 		final int id = recoveryFor(s.level());
 		final AiData.Supply recovery = AiData.getSupply(id);
 		final int need = s.deathPenalty() - s.bag().getOrDefault(id, 0);
-		if ((need <= 0) || (recovery == null) || recovery.sellers().isEmpty())
+		if ((need <= 0) || !buyable(recovery))
 		{
 			return 0;
 		}
@@ -1617,11 +1570,20 @@ public final class AiBrain
 		return null;
 	}
 	
+	/**
+	 * T1 (owner 14.12): a supply a trip can buy now - a merchant or the open GM shop sells it (AiGmShop.sellers), or the Luxury Shop while
+	 * the GM shop is closed (AiTraders.counterPrice); what only the closed GM shop sold is not planned.
+	 */
+	private static boolean buyable(AiData.Supply s)
+	{
+		return (s != null) && (!AiGmShop.sellers(s.sellers()).isEmpty() || (!AiGmShop.open() && (AiTraders.counterPrice(s.itemId()) > 0)));
+	}
+
 	/** Core 06.11: {@code add} = top up an item already on the list (potions bought in two rounds: a few first, the rest after the shots). */
 	private static int want(Map<Integer, Integer> buy, Map<Integer, Integer> counts, int itemId, int keep, int budget, StringBuilder why, boolean add)
 	{
 		final AiData.Supply s = AiData.getSupply(itemId);
-		if (!add || (s == null) || s.sellers().isEmpty() || (counts.getOrDefault(itemId, 0) >= keep))
+		if (!add || !buyable(s) || (counts.getOrDefault(itemId, 0) >= keep))
 		{
 			return add ? budget : want(buy, counts, itemId, keep, budget, why);
 		}
@@ -1638,7 +1600,7 @@ public final class AiBrain
 	private static int want(Map<Integer, Integer> buy, Map<Integer, Integer> counts, int itemId, int keep, int budget, StringBuilder why)
 	{
 		final AiData.Supply s = AiData.getSupply(itemId);
-		if ((s == null) || s.sellers().isEmpty() || (counts.getOrDefault(itemId, 0) >= (keep / 2)))
+		if (!buyable(s) || (counts.getOrDefault(itemId, 0) >= (keep / 2)))
 		{
 			return budget;
 		}

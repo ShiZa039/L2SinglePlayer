@@ -29,6 +29,7 @@ import org.l2jmobius.gameserver.data.SpawnTable;
 import org.l2jmobius.gameserver.entity.spawns.Spawn;
 import org.l2jmobius.gameserver.network.serverpackets.AskJoinParty;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
+import org.l2jmobius.gameserver.entity.item.enums.BodyPart;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.network.enums.ChatType;
@@ -350,7 +351,7 @@ public final class AiSocial
 	 */
 	static int giveAdena(Player donor, Player receiver, int amount)
 	{
-		if ((donor == null) || (receiver == null) || (amount <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE) || (donor.getAdena() < amount))
+		if ((donor == null) || (receiver == null) || (amount <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE) || (donor.getAdena() < amount) || (AiQuestLab.is(donor.getName()) != AiQuestLab.is(receiver.getName()))) // ADR-0059: what the quest lab gave stays with its bots, and nobody pays a test bot.
 		{
 			return 0;
 		}
@@ -567,6 +568,10 @@ public final class AiSocial
 		{
 			return bot.getName() + " is already in a party.";
 		}
+		if (AiQuestLab.is(bot.getName()) || AiQuestLab.is(requestor.getName()))
+		{
+			return "A quest lab bot plays its quest alone - no party."; // ADR-0059: the test of a quest is not helped and helps nobody.
+		}
 		if (hitBy(bot, requestor))
 		{
 			return bot.getName() + " was attacked by " + requestor.getName() + " lately - no party.";
@@ -625,6 +630,10 @@ public final class AiSocial
 		if (target.isInParty())
 		{
 			return (bot.getParty() == target.getParty()) ? null : "уже в другой пати";
+		}
+		if (AiQuestLab.is(bot.getName()) || AiQuestLab.is(target.getName()))
+		{
+			return "бот лаборатории квестов - без пати"; // ADR-0059: the test of a quest is not helped and helps nobody.
 		}
 		if (hitBy(bot, target) || hitBy(target, bot))
 		{
@@ -846,7 +855,7 @@ public final class AiSocial
 	 */
 	static int giveItem(Player donor, Player receiver, int itemId, int count)
 	{
-		if ((donor == null) || (receiver == null) || (count <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE))
+		if ((donor == null) || (receiver == null) || (count <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE) || (AiQuestLab.is(donor.getName()) != AiQuestLab.is(receiver.getName()))) // ADR-0059: the quest lab's items do not leave its bots, nor come to them.
 		{
 			return 0;
 		}
@@ -1104,6 +1113,20 @@ public final class AiSocial
 		return !item.isEquipped() && !item.isQuestItem() && t.isCrystallizable() && (t.getCrystalType().getLevel() > 0) && (item.getCrystalCount() > 0);
 	}
 	
+	/** @return how many crystals of this kind the bot's own junk gives at the Supply Crafter - the count {@link #crystallize} hands out (14.12, shot kit) */
+	public static int junkCrystals(Player player, int crystalId)
+	{
+		int sum = 0;
+		for (Item item : junk(player, profile(player)))
+		{
+			if (canCrystallize(item) && (item.getTemplate().getCrystalItemId() == crystalId))
+			{
+				sum += item.getCrystalCount();
+			}
+		}
+		return sum;
+	}
+
 	/** Crystallization service (the dwarf skill as an NPC service): the item is destroyed, its crystals are given. */
 	public static synchronized CraftResult crystallize(Player player, int objectId, WorldObject npc)
 	{
@@ -1276,11 +1299,12 @@ public final class AiSocial
 	public static boolean buyFromNpc(Player player, int itemId, int count, int unitPrice, WorldObject npc)
 	{
 		final long cost = (long) unitPrice * count;
-		if ((count <= 0) || (cost > player.getAdena()) || !AiBag.roomFor(player, itemId, count, 0, "buy at " + (npc == null ? "-" : npc.getName()))) // Core 01.12c
+		// 14.12: a negative price is "this NPC does not sell it" (AiKb.shopPrice -1, a closed shop) - never a free item; 0 stays a price (rule C9).
+		if ((count <= 0) || (unitPrice < 0) || (cost > player.getAdena()) || !AiBag.roomFor(player, itemId, count, 0, "buy at " + (npc == null ? "-" : npc.getName()))) // Core 01.12c
 		{
 			if (dbg(player))
 			{
-				dbg(player, "SHOP", "CANNOT buy " + itemName(itemId) + " x" + count + " for " + cost + " at " + (npc == null ? "-" : npc.getName()) + ": " + (count <= 0 ? "count 0" : cost > player.getAdena() ? "adena " + player.getAdena() + " < " + cost : "no inventory slot"));
+				dbg(player, "SHOP", "CANNOT buy " + itemName(itemId) + " x" + count + " for " + cost + " at " + (npc == null ? "-" : npc.getName()) + ": " + (count <= 0 ? "count 0" : unitPrice < 0 ? "no price here (" + unitPrice + ")" : cost > player.getAdena() ? "adena " + player.getAdena() + " < " + cost : "no inventory slot"));
 			}
 			return false;
 		}
@@ -1552,7 +1576,7 @@ public final class AiSocial
 		for (Item it : player.getInventory().getItems())
 		{
 			owned.add(it.getId());
-			if (it.isEquipped() || wearable(player, it))
+			if (countsAsGear(player, it)) // A2: one rule - worn, or the bot may put it on.
 			{
 				wearable.add(it.getId());
 			}
@@ -1623,13 +1647,17 @@ public final class AiSocial
 		return chain;
 	}
 	
-	/** @return item id -> count of the items in the bag that are NOT equipped */
+	/**
+	 * @return item id -> count of the items in the bag that are NOT equipped; an equipped stack counts (owner report 11.12: the core
+	 *         puts the arrows of a worn bow into the left hand, the stack was "equipped" and the supplies read "0 arrows left" - an archer
+	 *         bought arrows on every trip, 883 000 in a day)
+	 */
 	public static Map<Integer, Integer> bagCounts(Player player)
 	{
 		final Map<Integer, Integer> counts = new HashMap<>();
 		for (Item item : player.getInventory().getItems())
 		{
-			if (!item.isEquipped())
+			if (!item.isEquipped() || item.isStackable())
 			{
 				counts.merge(item.getId(), item.getCount(), Integer::sum);
 			}
@@ -1675,7 +1703,7 @@ public final class AiSocial
 			long best = 0;
 			for (Item item : player.getInventory().getItems())
 			{
-				final AiData.Gear b = item.isEquipped() ? null : AiData.getGear(item.getId());
+				final AiData.Gear b = item.isEquipped() || !countsAsGear(player, item) ? null : AiData.getGear(item.getId()); // A2
 				if ((b != null) && (b.temp() <= 0) && b.slot().equals(g.slot()))
 				{
 					best = Math.max(best, AiBrain.score(b, profile, player.getLevel()));
@@ -1762,6 +1790,7 @@ public final class AiSocial
 		final java.util.Set<Integer> petKeep = reagents(player).keySet(); // Core 15.11e: the summoner's crystals / pet shots stay in the bag; Core 05.12: every reagent of its skills too.
 		final boolean whFull = player.getWarehouse().getSize() >= (player.getWareHouseLimit() - WH_FREE_SLOTS); // Core 16.11
 		final AiBag.Context bagCtx = AiBag.context(player, profile, whFull); // Core 28.11b: what of the unknown items the bot keeps.
+		final java.util.Set<Integer> spares = AiEnchantSpare.spareObjects(player); // A3 (owner quiz 14.12 evening): the enchant spare is kept.
 		final boolean roomy = AiBag.freeSlots(player) >= AiBag.ROOM_HOLD;
 		// Core 01.12c (bug report 01.12 #1): a bag at 80 %+ of its slots holds no gear for the Market; the warehouse's free slots are used up
 		// by the new stacks this pass sends there (AiBag.unloadTo).
@@ -1791,8 +1820,11 @@ public final class AiSocial
 				}
 				// Still growing into it: gear of the next grade for the class is kept for later, not sold.
 				better |= (sc == 0) && (AiBrain.score(g, profile, 99) > 0) && (g.grade() == (AiBrain.gradeForLevel(player.getLevel()) + 1));
+				better |= spares.contains(item.getObjectId()); // A3: the copy of a worn piece kept for the enchant ladder - not sold, listed or stored.
 			}
-			AiBrain.Use use = AiBrain.use(item.getId(), better, wish);
+			// A2 (owner quiz 14.12 evening): a piece the bot would keep but cannot put on (a datapack condition - the PK count of the Traveler's
+			// weapons) lies in the warehouse, not in the bag (it is not counted - countsAsGear).
+			AiBrain.Use use = better && !countsAsGear(player, item) ? AiBrain.Use.STORE : AiBrain.use(item.getId(), better, wish);
 			// Core 28.11b (user quiz 28.11: "unload the bag, keep only the useful"): an item the KB does not know and the bag supplies -
 			// life stones, enchant scrolls, spellbooks, clan eggs, old shots / arrows, dyes, keys... - AiBag decides (before: KEEP forever,
 			// the bags reached the 250 slots and no recipe, crystal or material could come in).
@@ -1935,7 +1967,7 @@ public final class AiSocial
 	{
 		final AiBrain.Profile profile = profile(player);
 		final Map<AiBrain.Use, List<Item>> bag = sortBag(player, profile, wish);
-		final Map<Integer, Integer> wh = warehouseCounts(player);
+		final Map<Integer, Integer> wh = plannerCounts(player, player.getWarehouse().getItems()); // A2: no gear the bot cannot put on.
 		int tradeables = bag.get(AiBrain.Use.TRADE).size();
 		for (Item item : player.getWarehouse().getItems())
 		{
@@ -1947,7 +1979,11 @@ public final class AiSocial
 		// Core 01.12c: the slots by AiBag.mustUnload (80 % and more - before: more than 80 %, Player#isInventoryUnder80).
 		final boolean full = AiBag.mustUnload(AiBag.stacks(player), player.getInventoryLimit()) || (player.getCurrentLoad() > (player.getMaxLoad() * 0.7));
 		// Core 16.11e: the money the bot owes live players (paid for buffs it could not give) is not for its shopping.
-		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), bagCounts(player), wh, lastingScores(player, profile, null), weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), player.isSubClassActive() ? 0 : AiBrain.professionFund(player.getPlayerClass().level(), player.getLevel(), weaponGrade(player)), reagents(player));
+		final int fund = player.isSubClassActive() ? 0 : AiBrain.professionFund(player.getPlayerClass().level(), player.getLevel(), weaponGrade(player));
+		// A2 (owner quiz 14.12 evening): the profession earned by the class quests - asked only near it (AiQuest decides from the same level).
+		final AiBot bot = fund <= 0 ? null : AiBotManager.getInstance().getBot(player.getName());
+		final boolean byQuest = (bot != null) && (player.getLevel() >= (AiBrain.professionLevel(player.getPlayerClass().level()) - AiQuest.PROF_QUEST_BEFORE)) && bot.getQuest().profByQuestNow();
+		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), plannerCounts(player, player.getInventory().getItems()), wh, lastingScores(player, profile, null), weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), fund, reagents(player), byQuest, AiEnchantSpare.sparesToGet(player));
 	}
 	
 	// ---------------------------------------------------------------- warehouse (same rules as the client packets)
@@ -2051,7 +2087,7 @@ public final class AiSocial
 		for (Item it : player.getWarehouse().getItems())
 		{
 			final AiData.Gear g = AiData.getGear(it.getId());
-			if ((g == null) || it.isStackable() || (g.temp() > 0))
+			if ((g == null) || it.isStackable() || (g.temp() > 0) || !countsAsGear(player, it)) // A2: what the bot cannot put on stays there.
 			{
 				continue;
 			}
@@ -2101,6 +2137,14 @@ public final class AiSocial
 			{
 				scrolls++;
 				out.add(it.getTemplate().getName());
+			}
+		}
+		// A3 (owner quiz 14.12 evening): the enchant spare of a worn piece lying here goes to the bag (after the scrolls - they make it wanted).
+		for (Item it : AiEnchantSpare.sparesInWarehouse(player))
+		{
+			if (player.getInventory().validateCapacity(1) && (player.getWarehouse().transferItem(ItemProcessType.TRANSFER, it.getObjectId(), 1, player.getInventory(), player, keeper) != null))
+			{
+				out.add(it.getTemplate().getName() + " +" + it.getEnchantLevel() + " (запасная для заточки)");
 			}
 		}
 		if (dbg(player) && !out.isEmpty())
@@ -2214,18 +2258,22 @@ public final class AiSocial
 		list.clear();
 		list.setPackaged(false);
 		int listed = 0;
+		// Owner report 11.12 (quiz 11.12): the store asks under the GM shop's price by the bot's greed (AiBrain.askPrice).
+		final AiBot owner = AiBotManager.getInstance().getBot(player.getName());
+		final double greed = owner == null ? 0.5 : AiBuffs.greedOf(owner);
 		for (Item item : goods)
 		{
 			if ((listed >= player.getPrivateSellStoreLimit()) || !item.isTradeable() || item.isEquipped())
 			{
 				continue;
 			}
-			if (list.addItem(item.getObjectId(), item.getCount(), AiBrain.askPrice(item.getId())) != null)
+			final int price = AiBrain.askPrice(item.getId(), greed);
+			if (list.addItem(item.getObjectId(), item.getCount(), price) != null)
 			{
 				listed++;
 				if (dbg(player))
 				{
-					dbg(player, "MARKET", "  store item " + item.getTemplate().getName() + "(" + item.getId() + ") x" + item.getCount() + " at " + AiBrain.askPrice(item.getId()) + " each");
+					dbg(player, "MARKET", "  store item " + item.getTemplate().getName() + "(" + item.getId() + ") x" + item.getCount() + " at " + price + " each" + AiBazaar.gmNote(item.getId(), AiBrain.storePrice(item.getId()), price));
 				}
 			}
 		}
@@ -2337,6 +2385,65 @@ public final class AiSocial
 		return request.size();
 	}
 	
+	/**
+	 * ADR-0055 (owner quiz 12.12: "the holder hits with the sword, the hands are locked"): a bot that holds a cursed weapon. The core
+	 * refuses a weapon / shield change only in the client packet (UseItem: "Don't allow weapon/shield equipment if a cursed weapon is
+	 * equipped"); the module puts things on by Player#useEquippableItem / the inventory, past that check - bots took their own
+	 * weapon back while they held the sword. Every path of the module that changes a hand asks {@link #mayChange} first.
+	 */
+	public static boolean handsLocked(Player player)
+	{
+		return (player != null) && player.isCursedWeaponEquipped();
+	}
+	
+	/** A weapon or a shield: the body parts the core check of UseItem names (R_HAND, L_HAND, LR_HAND). */
+	public static boolean handPiece(Item item)
+	{
+		if (item == null)
+		{
+			return false;
+		}
+		final BodyPart part = item.getTemplate().getBodyPart();
+		return (part == BodyPart.R_HAND) || (part == BodyPart.L_HAND) || (part == BodyPart.LR_HAND);
+	}
+	
+	/** The rule itself (pure, tools\hunt_fixes_test): with locked hands nothing goes into a hand or out of it; armor and jewels change as usual. */
+	static boolean mayChange(boolean handsLocked, boolean handPiece)
+	{
+		return !(handsLocked && handPiece);
+	}
+	
+	/** The bot may put this item on / take it off now (ADR-0055: not a weapon or a shield while it holds a cursed weapon). */
+	public static boolean mayChange(Player player, Item item)
+	{
+		return mayChange(handsLocked(player), handPiece(item));
+	}
+	
+	/**
+	 * A2 (owner quiz 14.12 evening): the one rule "gear the bot cannot put on does not count" - an item counts as the bot's gear when it is
+	 * worn, is not gear (the KB does not know it as gear) or passes its equip conditions ({@link #wearable}: the PK count of the Traveler's /
+	 * Apprentice Adventurer's pieces...). What does not count is not in the planner's bag / warehouse ({@link #snapshot}), is not taken out
+	 * of the warehouse ({@link #warehouseGear}) and lies there ({@link #sortBag}).
+	 */
+	public static boolean countsAsGear(Player player, Item item)
+	{
+		return item.isEquipped() || (AiData.getGear(item.getId()) == null) || wearable(player, item);
+	}
+
+	/** A2: item id -> count the planner sees ({@link #bagCounts} / {@link #warehouseCounts} without what {@link #countsAsGear} leaves out). */
+	private static Map<Integer, Integer> plannerCounts(Player player, Iterable<Item> items)
+	{
+		final Map<Integer, Integer> counts = new HashMap<>();
+		for (Item item : items)
+		{
+			if ((!item.isEquipped() || item.isStackable()) && countsAsGear(player, item))
+			{
+				counts.merge(item.getId(), item.getCount(), Integer::sum);
+			}
+		}
+		return counts;
+	}
+
 	/** Core 07.11: an item a player may wear - not a pet's / NPC's item, its equip conditions (class category, level...) pass. */
 	public static boolean wearable(Player player, Item item)
 	{
@@ -2367,7 +2474,7 @@ public final class AiSocial
 		for (int slot = 0; slot < Inventory.PAPERDOLL_TOTALSLOTS; slot++)
 		{
 			final Item worn = player.getInventory().getPaperdollItem(slot);
-			if ((worn != null) && worn.getTemplate().isForNpc())
+			if ((worn != null) && worn.getTemplate().isForNpc() && mayChange(player, worn))
 			{
 				player.getInventory().unEquipItemInSlot(slot);
 				if (dbg(player))
@@ -2392,7 +2499,8 @@ public final class AiSocial
 			final List<Item> items = new ArrayList<>();
 			for (Item item : player.getInventory().getItems())
 			{
-				if (!item.isEquipped() && !tried.contains(item.getObjectId()) && wearable(player, item) && (AiData.getGear(item.getId()) != null))
+				// ADR-0055: a holder of a cursed weapon gets no weapon and no shield as a candidate - its hands are locked.
+				if (!item.isEquipped() && !tried.contains(item.getObjectId()) && wearable(player, item) && mayChange(player, item) && (AiData.getGear(item.getId()) != null))
 				{
 					items.add(item);
 				}
@@ -2472,6 +2580,10 @@ public final class AiSocial
 			if (e.getValue() == 0)
 			{
 				final Item worn = player.getInventory().getPaperdollItem(PAPERDOLL[index]);
+				if (!mayChange(player, worn))
+				{
+					continue; // ADR-0055: the hands of a cursed weapon holder stay as they are.
+				}
 				player.getInventory().unEquipItemInSlot(PAPERDOLL[index]);
 				off++;
 				if ((worn != null) && dbg(player))
@@ -2488,7 +2600,7 @@ public final class AiSocial
 					part = item;
 				}
 			}
-			if (part != null)
+			if ((part != null) && mayChange(player, part)) // ADR-0055: a set's shield waits while the bot holds a cursed weapon.
 			{
 				player.useEquippableItem(part, true);
 				put += part.isEquipped() ? 1 : 0;
@@ -2538,20 +2650,127 @@ public final class AiSocial
 		{
 			return near;
 		}
+		// ADR-0054: the miss is looked up in the cells around the bot (npcIndex) - the scan of every object of the world for every
+		// search was 14-23 % of the game server's CPU (AiTrip.cheapestMerchant asks once per seller of an item, most of them in other
+		// towns). The checks are the same and live (instance, spawned, distance); the cheap filter goes before the zone lookup of
+		// isPrivateNpc - both are pure, the answer is the same.
 		Npc best = null;
 		double bestDistance = range;
-		for (WorldObject o : World.getVisibleObjects())
+		NPC_SEARCHES.increment();
+		final Map<Long, Npc[]> cells = npcIndex().cells();
+		final int reach = Math.max(0, range) + NPC_DRIFT;
+		final int x = player.getX();
+		final int y = player.getY();
+		final int toX = npcCellOf(x + reach);
+		final int toY = npcCellOf(y + reach);
+		for (int cx = npcCellOf(x - reach); cx <= toX; cx++)
 		{
-			if ((o instanceof Npc npc) && (npc.getInstanceId() == player.getInstanceId()) && npc.isSpawned())
+			for (int cy = npcCellOf(y - reach); cy <= toY; cy++)
 			{
-				final double d = player.calculateDistance2D(npc);
-				if ((d <= bestDistance) && !isPrivateNpc(npc) && filter.test(npc))
+				final Npc[] cell = cells.get(npcCell(cx, cy));
+				if (cell == null)
 				{
-					bestDistance = d;
-					best = npc;
+					continue;
+				}
+				for (Npc npc : cell)
+				{
+					if ((npc.getInstanceId() == player.getInstanceId()) && npc.isSpawned())
+					{
+						final double d = player.calculateDistance2D(npc);
+						if ((d <= bestDistance) && filter.test(npc) && !isPrivateNpc(npc))
+						{
+							bestDistance = d;
+							best = npc;
+						}
+					}
 				}
 			}
 		}
 		return best;
+	}
+
+	// ---------------------------------------------------------------- ADR-0054: the NPCs of the world by place
+
+	/** The NPCs are kept in square cells of 4096 units (the side of a cell = 1 shl this). */
+	static final int NPC_CELL_SHIFT = 12;
+	/** The index is rebuilt at most this often: an NPC that appeared far from the bot is found this much later at most. */
+	static final long NPC_INDEX_MS = 3000;
+	/** A monster may have walked this far from the cell it was counted in (two rebuilds apart) - the search looks this much wider. */
+	static final int NPC_DRIFT = 2048;
+
+	private record NpcIndex(long at, Map<Long, Npc[]> cells)
+	{
+	}
+
+	private static volatile NpcIndex _npcIndex = new NpcIndex(0, Map.of());
+	private static final java.util.concurrent.locks.ReentrantLock NPC_INDEX_LOCK = new java.util.concurrent.locks.ReentrantLock();
+
+	/** ADR-0054: searches answered by the index / rebuilds of the index, since the start (the PERF line of the debug log). */
+	private static final java.util.concurrent.atomic.LongAdder NPC_SEARCHES = new java.util.concurrent.atomic.LongAdder();
+	private static final java.util.concurrent.atomic.LongAdder NPC_REBUILDS = new java.util.concurrent.atomic.LongAdder();
+
+	/** ADR-0054: "NPC index: N searches, M rebuilds (K cells)" for the PERF line of the debug log. */
+	static String npcIndexStats()
+	{
+		return "NPC index: " + NPC_SEARCHES.sum() + " searches, " + NPC_REBUILDS.sum() + " rebuilds (" + _npcIndex.cells().size() + " cells)";
+	}
+
+	/** The number of the cell a coordinate falls in (floor: the negative ones too). */
+	static int npcCellOf(int coordinate)
+	{
+		return coordinate >> NPC_CELL_SHIFT;
+	}
+
+	/** Key of the cell (cx, cy) - cell numbers, not coordinates. */
+	static long npcCell(int cx, int cy)
+	{
+		return (((long) cx) << 32) | (cy & 0xffffffffL);
+	}
+
+	/**
+	 * The spawned NPCs of the world by cell, one pass over the world at most every {@value #NPC_INDEX_MS} ms (it was one pass per
+	 * search). While one thread rebuilds it the others use the previous one; only the very first one is waited for.
+	 */
+	private static NpcIndex npcIndex()
+	{
+		NpcIndex index = _npcIndex;
+		final long now = System.currentTimeMillis();
+		if ((index.at() != 0) && (((now - index.at()) < NPC_INDEX_MS) || !NPC_INDEX_LOCK.tryLock()))
+		{
+			return index;
+		}
+		if (index.at() == 0)
+		{
+			NPC_INDEX_LOCK.lock();
+		}
+		try
+		{
+			index = _npcIndex;
+			if ((index.at() != 0) && ((System.currentTimeMillis() - index.at()) < NPC_INDEX_MS))
+			{
+				return index; // Another thread has just rebuilt it.
+			}
+			final Map<Long, List<Npc>> lists = new HashMap<>();
+			for (WorldObject o : World.getVisibleObjects())
+			{
+				if ((o instanceof Npc npc) && npc.isSpawned())
+				{
+					lists.computeIfAbsent(npcCell(npcCellOf(npc.getX()), npcCellOf(npc.getY())), k -> new ArrayList<>()).add(npc);
+				}
+			}
+			final Map<Long, Npc[]> cells = new HashMap<>(lists.size() * 2);
+			for (Map.Entry<Long, List<Npc>> e : lists.entrySet())
+			{
+				cells.put(e.getKey(), e.getValue().toArray(new Npc[0]));
+			}
+			NPC_REBUILDS.increment();
+			index = new NpcIndex(Math.max(1, System.currentTimeMillis()), cells);
+			_npcIndex = index;
+			return index;
+		}
+		finally
+		{
+			NPC_INDEX_LOCK.unlock();
+		}
 	}
 }

@@ -82,6 +82,8 @@ final class AiClanCore
 	/** Ranks (power grade): 1 leader (core), 2 officers of the bots, 5 members (RequestAnswerJoinPledge). */
 	static final int GRADE_OFFICER = 2;
 	static final int GRADE_MEMBER = 5;
+	/** ADR-0058 (owner quiz 13.12): rank of an academy pupil (RequestAnswerJoinPledge). */
+	static final int GRADE_ACADEMY = 9;
 	private static final int WAREHOUSE_FEE = 30;
 
 	private AiClanCore()
@@ -125,12 +127,119 @@ final class AiClanCore
 	/** Names of all members (online or not). */
 	static List<String> members(Clan clan)
 	{
+		return members(clan, true);
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): names of the members, the academy pupils with them or without them (AiClan.bots - the full members
+	 * who carry the clan's duties; AiClan.everyBot - everybody who talks and gets help).
+	 */
+	static List<String> members(Clan clan, boolean withAcademy)
+	{
 		final List<String> names = new ArrayList<>();
 		if (clan != null)
 		{
 			for (ClanMember m : clan.getMembers())
 			{
-				names.add(m.getName());
+				if (withAcademy || !academyType(m.getPledgeType()))
+				{
+					names.add(m.getName());
+				}
+			}
+		}
+		return names;
+	}
+
+	// ---------------------------------------------------------------- ADR-0058 (owner quiz 13.12): the clan academy
+
+	/**
+	 * What a clan asks of a member. An academy pupil is a pupil "as on the retail server": no entry share and no regular shares, no
+	 * loans, no raids, sieges and wars, no votes, never an officer or the leader, no clan errands and duties; he hears the clan chat and
+	 * answers it, gets the clanmates' help and buffs, levels and goes to his 2nd profession like any bot.
+	 */
+	enum ClanPart
+	{
+		SHARE,
+		LOAN,
+		RAID,
+		SIEGE,
+		WAR,
+		VOTE,
+		OFFICER,
+		ERRAND,
+		DUTY,
+		CHAT,
+		HELP
+	}
+
+	/** ADR-0058 (pure, harness): is this sub-unit the academy. */
+	static boolean academyType(int pledgeType)
+	{
+		return pledgeType == Clan.SUBUNIT_ACADEMY;
+	}
+
+	/** ADR-0058 (pure, harness): the rank a new member gets by the sub-unit he joins - as RequestAnswerJoinPledge sets it (academy 9, else 5). */
+	static int gradeFor(int pledgeType)
+	{
+		return academyType(pledgeType) ? GRADE_ACADEMY : GRADE_MEMBER;
+	}
+
+	/** ADR-0058 (pure, harness): may a member of this sub-unit take this part of the clan's life. */
+	static boolean partOpen(int pledgeType, ClanPart part)
+	{
+		if (!academyType(pledgeType))
+		{
+			return true;
+		}
+		return (part == ClanPart.CHAT) || (part == ClanPart.HELP);
+	}
+
+	/** ADR-0058: may this member take this part of the clan's life (a clanless player - always). */
+	static boolean may(Player p, ClanPart part)
+	{
+		return !isAcademy(p) || partOpen(Clan.SUBUNIT_ACADEMY, part);
+	}
+
+	/** ADR-0058: the player is a pupil of his clan's academy. */
+	static boolean isAcademy(Player p)
+	{
+		return (p != null) && (p.getClan() != null) && academyType(p.getPledgeType());
+	}
+
+	/** ADR-0058: the member {@code name} of {@code clan} is a pupil of its academy. */
+	static boolean isAcademy(Clan clan, String name)
+	{
+		final ClanMember m = (clan == null) || (name == null) ? null : clan.getClanMember(name);
+		return (m != null) && academyType(m.getPledgeType());
+	}
+
+	/**
+	 * ADR-0058: a mutual war counts between these two players - as the core decides it (Player#onKillUpdatePvPKarma, Player#getRelation:
+	 * an academy member on either side is out of the war, his kill gives karma).
+	 */
+	static boolean warFoes(Player a, Player b)
+	{
+		return (a != null) && (b != null) && !isAcademy(a) && !isAcademy(b) && mutualWar(a.getClan(), b.getClan());
+	}
+
+	/** ADR-0058: pupils of the clan's academy (for the Clans tab). */
+	static int academyCount(Clan clan)
+	{
+		return clan == null ? 0 : clan.getSubPledgeMembersCount(Clan.SUBUNIT_ACADEMY);
+	}
+
+	/** ADR-0058: names of the pupils of the clan's academy (for the Clans tab). */
+	static List<String> academyNames(Clan clan)
+	{
+		final List<String> names = new ArrayList<>();
+		if (clan != null)
+		{
+			for (ClanMember m : clan.getMembers())
+			{
+				if (academyType(m.getPledgeType()))
+				{
+					names.add(m.getName());
+				}
 			}
 		}
 		return names;
@@ -233,6 +342,17 @@ final class AiClanCore
 	 */
 	static String join(Clan clan, Player p)
 	{
+		return join(clan, p, 0);
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): adds {@code p} to the sub-unit {@code pledgeType} of {@code clan} (0 the main clan, -1 the academy,
+	 * the royal guards, the knights) the way RequestAnswerJoinPledge does: an academy pupil gets rank 9 and the level he joined at
+	 * (the core graduates him by it at the 2nd profession), anybody else rank 5; the limit is the sub-unit's.
+	 * @return {@code null} on success, or why not
+	 */
+	static String join(Clan clan, Player p, int pledgeType)
+	{
 		if ((clan == null) || (p == null))
 		{
 			return "нет клана";
@@ -241,19 +361,31 @@ final class AiClanCore
 		{
 			return p.getClan() == clan ? null : "уже в клане " + p.getClan().getName();
 		}
+		if (AiQuestLab.is(p.getName()))
+		{
+			return "бот лаборатории квестов - без клана"; // ADR-0059: the test bot joins no clan, the craft lab's one included.
+		}
 		if (AiCraftLab.isLabClan(clan.getId()) != AiCraftLab.isLab(p.getName()))
 		{
 			return AiCraftLab.isLab(p.getName()) ? "бот лаборатории крафта - только в " + AiCraftLab.CLAN_NAME : "клан " + clan.getName() + " закрыт (лаборатория крафта)"; // Core 26.11c
 		}
-		if (clan.getSubPledgeMembersCount(0) >= clan.getMaxNrOfMembers(0))
+		if ((pledgeType != 0) && (clan.getSubPledge(pledgeType) == null))
 		{
-			return "клан полон (" + clan.getMaxNrOfMembers(0) + ")";
+			return "в клане " + clan.getName() + " нет такого подразделения";
+		}
+		if (clan.getSubPledgeMembersCount(pledgeType) >= clan.getMaxNrOfMembers(pledgeType))
+		{
+			return (pledgeType == 0 ? "клан полон (" : academyType(pledgeType) ? "академия полна (" : "подразделение полно (") + clan.getMaxNrOfMembers(pledgeType) + ")";
 		}
 		p.setClanJoinExpiryTime(0);
 		clan.setCharPenaltyExpiryTime(0);
 		p.sendPacket(new JoinPledge(clan.getId()));
-		p.setPledgeType(0);
-		p.setPowerGrade(GRADE_MEMBER);
+		p.setPledgeType(pledgeType);
+		p.setPowerGrade(gradeFor(pledgeType));
+		if (academyType(pledgeType))
+		{
+			p.setLvlJoinedAcademy(p.getLevel());
+		}
 		clan.addClanMember(p);
 		p.setClanPrivileges(clan.getRankPrivs(p.getPowerGrade()));
 		p.sendPacket(SystemMessageId.ENTERED_THE_CLAN);
@@ -353,9 +485,9 @@ final class AiClanCore
 	static void setGrade(Clan clan, String name, int grade)
 	{
 		final ClanMember m = clan == null ? null : clan.getClanMember(name);
-		if ((m == null) || (m.getObjectId() == clan.getLeaderId()) || (m.getPowerGrade() == grade))
+		if ((m == null) || (m.getObjectId() == clan.getLeaderId()) || (m.getPowerGrade() == grade) || academyType(m.getPledgeType()))
 		{
-			return;
+			return; // ADR-0058 (owner quiz 13.12): an academy pupil keeps rank 9, like RequestPledgeSetMemberPowerGrade refuses it.
 		}
 		if ((grade == GRADE_OFFICER) && ((clan.getRankPrivs(GRADE_OFFICER).getMask() & ClanAccess.INVITE_MEMBER.getMask()) == 0))
 		{
@@ -401,17 +533,19 @@ final class AiClanCore
 		String why = null;
 		if (yes)
 		{
+			// ADR-0058 (owner quiz 13.12): the bot joins the sub-unit the inviter named in his invitation (academy, guards, knights, main).
+			final int type = inviter.getRequest().getRequestPacket() instanceof RequestJoinPledge request ? request.getPledgeType() : 0;
 			if (bot.getClan() != null)
 			{
 				why = "уже в клане";
 			}
-			else if ((clan == null) || !clan.checkClanJoinCondition(inviter, bot, 0))
+			else if ((clan == null) || !clan.checkClanJoinCondition(inviter, bot, type))
 			{
-				why = "клан не может принять";
+				why = academyType(type) ? "в академию не подходит" : "клан не может принять";
 			}
 			else
 			{
-				why = join(clan, bot);
+				why = join(clan, bot, type);
 			}
 		}
 		else
@@ -425,8 +559,9 @@ final class AiClanCore
 	}
 
 	/**
-	 * The bot (leader or officer) invites {@code target}: another bot joins at once by the caller's own decision; a live player
-	 * gets the game's clan invitation window (AskJoinPledge) and answers it himself.
+	 * The bot (leader or officer) invites {@code target}: another bot joins at once by the caller's own decision; a live player who
+	 * agreed in words joins at once too (ADR-0055); one who did not gets the game's clan invitation window (AskJoinPledge) and answers
+	 * it himself.
 	 * @return {@code null} when joined / asked, or why not
 	 */
 	static String invite(Player bot, Player target, boolean targetAgreed)
@@ -443,6 +578,13 @@ final class AiClanCore
 		if (AiBotManager.getInstance().isBot(target))
 		{
 			return targetAgreed ? join(clan, target) : "не согласился";
+		}
+		if (targetAgreed)
+		{
+			// ADR-0055 (owner report and quiz 12.12): a live player who agreed in words is in at once. The client's window failed him:
+			// the core forgets a join request after 15 s (RequestPartner.REQUEST_TIMEOUT) and then drops his "Yes" without a word, an
+			// older request's timer clears a newer one earlier still, and the window needs the inviter in his sight.
+			return join(clan, target);
 		}
 		if (bot.getRequest().isProcessingRequest() || target.getRequest().isProcessingRequest())
 		{

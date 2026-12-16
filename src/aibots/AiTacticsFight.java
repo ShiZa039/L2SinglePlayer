@@ -572,7 +572,7 @@ final class AiTacticsFight
 			Skill best = null; // No profile: the strongest single target damage skill that is not weak.
 			for (Skill s : me.getAllSkills())
 			{
-				if (s.isActive() && !s.isToggle() && s.isDamage() && (s.getTargetType() == TargetType.ONE) && !me.isSkillDisabled(s) && (s.getMpConsume() <= me.getCurrentMp()) && !weak(me, pr, s) && ((ok == null) || ok.test(s)) && ((best == null) || (s.getPower() > best.getPower())))
+				if (s.isActive() && !s.isToggle() && s.isDamage() && (s.getTargetType() == TargetType.ONE) && !me.isSkillDisabled(s) && (s.getMpConsume() <= me.getCurrentMp()) && fitsWeapon(me, s) && !weak(me, pr, s) && ((ok == null) || ok.test(s)) && ((best == null) || (s.getPower() > best.getPower())))
 				{
 					best = s;
 				}
@@ -738,6 +738,10 @@ final class AiTacticsFight
 		{
 			return false;
 		}
+		if (AiSocial.handsLocked(me))
+		{
+			return false; // ADR-0055: the holder of a cursed weapon hits by hand - no step back from a monster, no skills (the core refuses them).
+		}
 		final State st = state(bot);
 		final long now = System.currentTimeMillis();
 		final Profile pr = profile(me);
@@ -776,6 +780,23 @@ final class AiTacticsFight
 		if ((on != null) && addControl(bot, me, st, now))
 		{
 			return true;
+		}
+		final Summon shield = on == null ? null : shieldPet(me);
+		if (shield != null)
+		{
+			// ADR-0056 (owner quiz 12.12 "the pet first"): the monster turned to the owner - the pet is sent at it, the owner steps behind
+			// the pet and goes on casting from there; no kiting circles that drag the monster away from the pet.
+			petAttack(bot, me, on);
+			if (melee(on) && !held(on) && ((now - st.petShieldAt) > 3000))
+			{
+				final double[] spot = behindPet(me.getX(), me.getY(), shield.getX(), shield.getY(), on.getX(), on.getY());
+				if ((spot != null) && moveTo(me, new org.l2jmobius.gameserver.entity.Location((int) spot[0], (int) spot[1], shield.getZ())))
+				{
+					st.petShieldAt = now;
+					return true;
+				}
+			}
+			return false;
 		}
 		if ((on != null) && ri.kite())
 		{

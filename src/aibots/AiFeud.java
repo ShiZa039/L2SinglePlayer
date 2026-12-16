@@ -172,9 +172,13 @@ final class AiFeud
 		{
 			return; // Companion (09.12, owner quiz): on service she starts no feud over a place.
 		}
-		if (me.isInsideZone(ZoneId.PVP) || me.isInsideZone(ZoneId.SIEGE) || ((me.getClan() != null) && (killer.getClan() != null) && AiClanCore.mutualWar(me.getClan(), killer.getClan())))
+		if (me.isInsideZone(ZoneId.PVP) || me.isInsideZone(ZoneId.SIEGE) || AiClanCore.warFoes(me, killer))
 		{
-			return;
+			return; // ADR-0058 (owner quiz 13.12): a war death only as the core counts it - an academy pupil on either side is out of the war.
+		}
+		if (!AiRival.dividesPlace(me.getLevel(), killer.getLevel()))
+		{
+			return; // ADR-0055 (owner quiz 12.12): below level 12 nobody fights over a hunting place - no feud of rounds either.
 		}
 		if ((me.isInParty() && ((me.getParty().getLeader() == null) || (AiBotManager.getInstance().getBot(me.getParty().getLeader().getName()) == null))) || AiConflict.yields(victim, killer))
 		{

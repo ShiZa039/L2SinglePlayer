@@ -148,6 +148,17 @@ public class AiBot
 	/** Core 07.11c: after a journey escape no other one for this long (the planner walks or takes a gatekeeper). */
 	static final long ESCAPE_COOLDOWN_MS = 10 * 60_000L;
 	private volatile long _journeyEscapeAt;
+	/**
+	 * ADR-0055 (owner report 12.12: "new bots cast /unstuck right inside the gremlin ground - it returns them to the same ground";
+	 * quiz 12.12: "judge SoE / unstuck by where it lands - for every location"): the core picks the landing by the RespawnZone the
+	 * player stands in (MapRegionData#getNearestTownRespawn: the zone wins over the map tile), and the starter grounds - Cedric's
+	 * Training Hall, Einhovant's School of Magic, Mothertree Glade, the temples of Shilen and Paagrio, the Quarry - restart in
+	 * themselves. Measured on the datapack and kb\travel.json (tools\hunt_fixes_test): a restart point of every town lies within 5 180
+	 * of the module's town point, of every other restart region - 7 596 or farther.
+	 */
+	static final int LANDING_TOWN = 6400;
+	/** ADR-0055: the last reading of SoE / /unstuck was broken by a fight (not finished) - AiTrip reads again. */
+	private volatile boolean _escapeBroken;
 	private final AiMemory _memory = new AiMemory(this);
 	// Debug log state (AiDebugLog): used only while the debug log is on.
 	private int _dbgTicks;
@@ -678,12 +689,20 @@ public class AiBot
 			{
 				return;
 			}
+			if (_hunt.sweeping())
+			{
+				return; // Owner report 11.12 (quiz 11.12): the sweep walks and casts - no deal, behaviour or walk of another goal meanwhile.
+			}
 			if (_buffs.pump(p))
 			{
 				_move.pump(p); // Phase 2: a buff deal (talk, walk, pay, casts) runs at the pump's pace.
 				return;
 			}
 			_goals.behaviorPump(); // Core 06.11b: a behaviour skill reacts every 0.6 s.
+			if (AiTacticsPos.huntSpread(this, p))
+			{
+				return; // ADR-0055 (owner quiz 12.12): a hunting bot outside a party steps out of a heap / runs to the monster by its own way.
+			}
 			_move.pump(p);
 		}
 		catch (Exception e)
@@ -775,6 +794,7 @@ public class AiBot
 				_group.sample(p);
 				_buffs.watchEffects(p); // Core 02.12 (quiz 02.12): buffs stripped at once (a monster's Cancel), monsters' debuffs - debug only.
 				_supply.tick(System.currentTimeMillis(), !p.isDead() && (p.isInCombat() || _combat.isFighting())); // Core 06.12: fight hours only.
+				_coach.tick(); // Owner quiz 14.12: a model analysis refused by a busy chat model waits here (retry 15 s, up to 10 min).
 				if ((++_slowTick % SLOW_TICKS) == 0)
 				{
 					// Companion (09.12, owner quiz): on service no supply meter, no shout for help, no paid profession (her level and professions follow the owner).
@@ -818,6 +838,7 @@ public class AiBot
 			if ((p != null) && AiSignsDungeon.riftTick(this, p))
 			{
 				// Core 06.12 (owner quiz 06.12): out of the Dimensional Rift - TEMPORARY until the rift is implemented.
+				// 11.12 (ADR-0049): keep this call even then - riftTick's first line watches the dungeon guests and loads the class.
 				// Owner 10.12: above the fight - rift rooms respawn aggressive monsters, a bot fighting them never reached this.
 				_wdSince = 0;
 				return;
@@ -843,6 +864,12 @@ public class AiBot
 				_hunt.panic(p); // R4-fix2b: running away from monsters, then SoE / unstuck - whatever mode the bot is in.
 				return;
 			}
+			if ((p != null) && !p.isDead() && _hunt.sweeping())
+			{
+				// Owner report 11.12 (quiz 11.12): a spoiled corpse is swept before anything else leads the bot away (the follow of the leader,
+				// a new spot, a quest walk, a clan duty) - a few seconds; the sweep queue lets go by itself (AiReflex).
+				return;
+			}
 			if ((p != null) && AiCompanion.serving(this))
 			{
 				// Companion (09.12, owner quiz): on service the business of the other bots (clan, siege, festival, feud, meetings, deals, groups, the "no exp" watchdog) does not take her.
@@ -850,6 +877,14 @@ public class AiBot
 				{
 					_goals.tick();
 				}
+				_wdSince = 0;
+				return;
+			}
+			if ((p != null) && !p.isDead() && p.isInDuel() && _pvp.tick(p))
+			{
+				// ADR-0056 (a player's report 12.12: "the bot offered a duel and did not fight in it" while its party gathered for a raid):
+				// a duel that has started comes before the clan duties, the festival, the meetings - they returned from the tick first and
+				// the duel step below was never reached.
 				_wdSince = 0;
 				return;
 			}
@@ -1147,6 +1182,12 @@ public class AiBot
 		if (dbg())
 		{
 			dbg("WATER", "in water for " + (inWater / 1000) + " s at " + pos(p) + ", HP " + (int) p.getCurrentHp() + "/" + p.getMaxHp() + " - escapes before drowning");
+		}
+		// ADR-0056 (run 12.12: 53 escapes from water, 41 of them in the lake on the road to Thalia - the same bots walked the same road
+		// into it again and again, quest 408 passed by nobody): the place is remembered as a trap, the roads over it are avoided.
+		if (AiLearned.addTrap(p.getX(), p.getY(), p.getZ(), _name) && dbg())
+		{
+			dbg("WATER", "TRAP saved at " + pos(p) + " - the roads through this water are avoided by every bot");
 		}
 		_move.reset();
 		_hunt.replan("drowning in water");
@@ -2067,6 +2108,45 @@ public class AiBot
 		}
 	}
 
+	/** ADR-0055, the rule (pure): a landing point this far from the nearest town point of the module is a town. */
+	static boolean landsInTown(double landingToTown)
+	{
+		return landingToTown <= LANDING_TOWN;
+	}
+	
+	/**
+	 * ADR-0055: a Scroll of Escape / /unstuck read here and now would put the bot into a town ({@link #LANDING_TOWN}). {@code false} -
+	 * it lands on this same ground (a starter ground, the Colosseum, a festival oracle...): who wants a town walks towards it first and
+	 * reads where the escape works ({@code AiTrip.escapeStep}, {@code AiHunt.townReplan}, {@code AiErrand.toTown}). The landing is the
+	 * core's own choice (Creature#teleToLocation(TOWN) asks the same method). A red name is not judged: it is thrown outside any town.
+	 */
+	boolean escapeLandsInTown()
+	{
+		final Player p = _player;
+		if ((p == null) || (p.getKarma() > 0))
+		{
+			return true;
+		}
+		final Location loc = MapRegionData.getInstance().getTeleToLocation(p, TeleportWhereType.TOWN);
+		if (loc == null)
+		{
+			return true;
+		}
+		final int t = AiRoutes.nearestTownAnyDistance(loc.getX(), loc.getY());
+		if (t < 0)
+		{
+			return true;
+		}
+		final AiData.Town town = AiData.getTowns().get(t);
+		return landsInTown(Math.hypot(town.x() - loc.getX(), town.y() - loc.getY()));
+	}
+	
+	/** ADR-0055: the last reading was broken by a fight and nothing was read since ({@code AiTrip.escapeStep} reads again). */
+	boolean escapeBroken()
+	{
+		return _escapeBroken;
+	}
+	
 	/** @return {@code true} while the bot reads SoE / casts /unstuck, or clears the monsters off itself to read (Core 04.12) */
 	boolean isEscaping()
 	{
@@ -2115,6 +2195,10 @@ public class AiBot
 		{
 			return true;
 		}
+		if (!AiAct.canUseItems(p))
+		{
+			return false; // Owner report 11.12: no scroll and no /unstuck while stunned / asleep / paralyzed - like a player; the next tick asks again.
+		}
 		if (scroll && !hasEscapeScroll())
 		{
 			return false;
@@ -2154,6 +2238,7 @@ public class AiBot
 		p.getAI().setIntentionActive();
 		_escapeScroll = scroll;
 		_escapeWhy = why;
+		_escapeBroken = false;
 		_escapeFirm = why.startsWith("PANIC") || why.startsWith("drowning") || (p.getCurrentHp() < (p.getMaxHp() * ESCAPE_FIRM_HP));
 		_escapeUntil = System.currentTimeMillis() + ms;
 		p.broadcastPacket(new org.l2jmobius.gameserver.network.serverpackets.MagicSkillUse(p, p, scroll ? 2013 : 1050, 1, (int) ms, 0));
@@ -2188,6 +2273,7 @@ public class AiBot
 		final boolean reading = _escapeUntil > 0;
 		_escapeUntil = 0;
 		_clearing = false; // Core 04.12: a fight of its own (AiCombat) takes over the clearing too.
+		_escapeBroken = true; // ADR-0055: the town trip reads again (AiTrip.readAgain).
 		if ((p != null) && reading)
 		{
 			p.broadcastPacket(new org.l2jmobius.gameserver.network.serverpackets.MagicSkillCanceled(p.getObjectId()));
@@ -2492,7 +2578,7 @@ public class AiBot
 	int useRecoveryScrolls()
 	{
 		final Player player = _player;
-		if ((player == null) || player.isDead() || player.isInCombat() || (player.getDeathPenaltyBuffLevel() <= 0))
+		if ((player == null) || player.isDead() || player.isInCombat() || (player.getDeathPenaltyBuffLevel() <= 0) || !AiAct.canUseItems(player))
 		{
 			return 0;
 		}
@@ -2652,12 +2738,22 @@ public class AiBot
 		_hunt.focusAttacker(player);
 	}
 
-	/** A monster this bot killed (AiBotManager): journal, Sweeper after own Spoil - see {@link AiHunt#onKill}. */
+	/** A monster this bot killed (AiBotManager): the kill journal and counters - see {@link AiHunt#onKill}. */
 	void onKill(Attackable mob)
 	{
 		_hunt.onKill(mob);
+		_quest.onKill(mob.getId()); // ADR-0056: kills by monster kind - the quest engine's probe and the source of quest items.
 		_group.onKill(mob);
 		AiManor.onKill(this, _player, mob); // Core 19.11b: the Harvester on a monster it sowed; the seeds it buys are for these monsters.
+	}
+
+	/**
+	 * Owner report 11.12 (quiz 11.12): a monster this bot spoiled died - killed by it, a party mate, a pet or a summon (AiBotManager); the
+	 * corpse goes into the sweep queue ({@link AiHunt#onSpoiledCorpse}).
+	 */
+	void onSpoiledCorpse(Attackable mob, String killer)
+	{
+		_hunt.onSpoiledCorpse(mob, killer);
 	}
 	
 	/** Hunting zone will be chosen again (e.g. the craft wish list changed). */

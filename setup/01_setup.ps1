@@ -1,6 +1,12 @@
 # Step 01: portable JDK 27 + Apache Ant, sparse clone of L2J Mobius (C6 Interlude only), build.
-# Installs nothing system-wide: everything goes to L2_Bot_Build\tools. No admin rights needed.
-# Does not touch global git config, MySQL or any passwords.
+# JDK and Ant go to L2_Bot_Build\tools. Git: when none answers (setup\28_git_find.ps1) and the folder of the project is fine, step 28
+# downloads MinGit (the portable Git, about 50 MB) into tools\git of the project, as JDK and Ant (14.12, owner's quiz) - nothing is
+# installed outside the project folder any more. No admin rights needed. Does not touch global git config, MySQL or any passwords.
+# 13.12: the core is the pinned commit of setup\01_core_pin.ps1; -CoreUrl / -CoreCommit only for the harness (empty - the pinned ones).
+# For the harness (tools\setup_test\GitStepTest.ps1): -GitRegistryRoots / -GitKnownDirs / -GitMachinePath / -GitUserPath - the places
+# where Git is looked for (see 28_git_find.ps1); without them the real ones.
+param([string]$CoreUrl = '', [string]$CoreCommit = '', [string[]]$GitRegistryRoots = $null, [string[]]$GitKnownDirs = $null, $GitMachinePath = $null,
+  $GitUserPath = $null)
 # 'Continue': in Windows PowerShell 5.1 stderr of native tools (git, java) would otherwise abort the script.
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -24,11 +30,35 @@ $problems = @()
 if ($Root -match '\s') { $problems += "The project folder has a space in its path: `"$Root`". Move the whole folder to a plain path, for example C:\L2SinglePlayer or D:\L2Offline." }
 if ($Root -match '[^\x00-\x7F]') { $problems += "The project folder has non-English letters in its path: `"$Root`". Move it to a path of English letters only." }
 if ($Root -match '(?i)\\Program Files') { $problems += "The project folder is inside Program Files - Windows protects it. Move it out, for example to C:\L2SinglePlayer." }
-cmd /c "git --version >nul 2>&1"
-if ($LASTEXITCODE -ne 0) { $problems += "Git is not installed (the server core is downloaded with it). Install Git for Windows from https://git-scm.com/download/win with the default options, then run this step again." }
+# 12.12 / 14.12 (owner's quiz): Git is looked for by setup\28_git_find.ps1 (PATH, the MinGit of the project tools\git\cmd, PATH of the
+# machine and of the user, the registry, the known folders) - a Git found outside PATH of this process goes in front of it: a git of
+# an entry of PATH with its own folder, the MinGit of the project, one of the registry or the known folders with its cmd folder only.
+# None and no other problem: step 28 downloads MinGit into tools\git (its own process, no pipe: nothing it starts may hold this step),
+# then Git is looked for again. Without the find file - the old probe of the command git.
+$gitFindFile = Join-Path $PSScriptRoot '28_git_find.ps1'
+$step28 = Join-Path $PSScriptRoot '28_git.ps1'
+$gitSeen = $null
+if (Test-Path -LiteralPath $gitFindFile -PathType Leaf) {
+  . $gitFindFile
+  $gitSeen = Use-L2GitInPath -RegistryRoots $GitRegistryRoots -KnownDirs $GitKnownDirs -MachinePath $GitMachinePath -UserPath $GitUserPath
+  if ((-not $gitSeen) -and ($problems.Count -eq 0) -and (Test-Path -LiteralPath $step28 -PathType Leaf)) {
+    "  Git not found - running step 28 (setup\28_git.ps1: MinGit, about 50 MB, into tools\git; its log setup\logs\28_git.log)"
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $step28
+    "  step 28 ended with code $LASTEXITCODE"
+    $gitSeen = Use-L2GitInPath -RegistryRoots $GitRegistryRoots -KnownDirs $GitKnownDirs -MachinePath $GitMachinePath -UserPath $GitUserPath
+  }
+  if ($gitSeen) { "  git found ($($gitSeen.Source)): $($gitSeen.Exe)$(if ($gitSeen.PathDir) { " - $($gitSeen.PathDir) put in front of PATH of this step" })" }
+} else {
+  cmd /c "git --version >nul 2>&1"
+  if ($LASTEXITCODE -eq 0) { $gitSeen = 'path' }
+}
+if (-not $gitSeen) {
+  if ($problems.Count -gt 0) { $problems += "Git is not installed (the server core is downloaded with it) - once the problems above are fixed, this step downloads MinGit into tools\git by step 28 (setup\28_git.bat, its log setup\logs\28_git.log)." }
+  else { $problems += "Git is not installed (the server core is downloaded with it) and step 28 did not download MinGit into tools\git - the reason is at the end of setup\logs\28_git.log; run setup\28_git.bat, then this step again." }
+}
 if ($problems.Count -gt 0) {
   $problems | ForEach-Object { "  - $_" }
-  throw "the install cannot go on: $($problems.Count) problem(s) above - fix them and run this step again. Nothing was downloaded."
+  throw "the install cannot go on: $($problems.Count) problem(s) above - fix them and run this step again. JDK, Ant and the server core were not downloaded."
 }
 "  git: " + (cmd /c "git --version 2>&1")
 "  folder: $Root"
@@ -70,12 +100,16 @@ $env:ANT_HOME = $Ant
 $env:PATH = "$Ant\bin;$env:PATH"
 Run 'ant -version'
 
-# ---------- 3. Sparse clone of L2J Mobius ----------
-Step "git clone (sparse, C6 Interlude only)"
-if (-not (Test-Path (Join-Path $Repo '.git'))) {
-  Run "git clone --depth 1 --filter=blob:none --sparse https://gitlab.com/MobiusDevelopment/L2J_Mobius.git `"$Repo`""
-  if ($rc -ne 0) { throw "git clone failed with exit code $rc" }
-}
+# ---------- 3. L2J Mobius at the pinned commit (sparse, C6 Interlude only) ----------
+# 13.12 (owner quiz): never the newest master - setup\01_core_pin.ps1 names the commit; an installed other core is switched only after
+# step 09 failed on it (its mark setup\logs\09_core_unfit.txt).
+Step "L2J Mobius core (pinned commit, C6 Interlude only)"
+$pinScript = Join-Path $PSScriptRoot '01_core_pin.ps1'
+if (-not (Test-Path -LiteralPath $pinScript -PathType Leaf)) { throw "setup\01_core_pin.ps1 not found - the setup folder is incomplete; update the project again (setup\23_update.bat) or take the whole folder." }
+. $pinScript
+if (-not $CoreUrl) { $CoreUrl = $L2CoreUrl }
+if (-not $CoreCommit) { $CoreCommit = $L2CoreCommit }
+Sync-L2Core -Root $Root -CoreUrl $CoreUrl -CoreCommit $CoreCommit
 Push-Location $Repo
 "Top-level folders in repository:"
 $dirs = cmd /c "git ls-tree -d --name-only HEAD"
@@ -83,10 +117,6 @@ $dirs
 $C6 = $dirs | Where-Object { $_ -match 'Interlude' -and $_ -notmatch 'Classic' } | Select-Object -First 1
 if (-not $C6) { throw "Interlude folder not found in repository - see list above." }
 "Selected chronicle folder: $C6"
-Run "git sparse-checkout set `"$C6`""
-# Repo-local identity only (home account). Global config is never touched.
-Run 'git config --local user.name L2SinglePlayer'
-Run 'git config --local user.email l2singleplayer@users.noreply.github.com'
 "HEAD commit: " + (cmd /c "git log -1 --format=%h_%cd --date=short")
 Pop-Location
 

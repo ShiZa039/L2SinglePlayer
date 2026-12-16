@@ -68,9 +68,32 @@ public final class AiData
 		{
 			return spotDistance(px, py) <= range;
 		}
+		
+		/** A spot this far above / below is another floor of the world: the bot is not "at" it ({@link #near(int, int, int, int)}). */
+		public static final int FLOOR_GAP = 800;
+		
+		/**
+		 * ADR-0056 (owner report 12.12: three bots ran about a mountain for 37 minutes - the quest monster Kirunak stands 1 000 below
+		 * them, the bots were "inside the zone" by x / y and found no monster): the bot has arrived only at a spot of its own floor.
+		 * @return {@code true} if (px, py, pz) is within {@code range} of a spot not more than {@value #FLOOR_GAP} above or below
+		 */
+		public boolean near(int px, int py, int pz, int range)
+		{
+			for (int[] s : spots)
+			{
+				if ((Math.hypot(s[0] - px, s[1] - py) <= range) && ((s.length < 3) || (Math.abs(s[2] - pz) <= FLOOR_GAP)))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
 	}
 	
-	/** One Recipes.xml entry performed by the Giran crafters (kb\crafting.json). Ingredients as in the datapack (B/A/S consume the recipe item). */
+	/**
+	 * One Recipes.xml entry performed by the Giran crafters (kb\crafting.json). Ingredients as in the datapack, except that the D / C gear and
+	 * B / A / S consume the recipe item (14.12, owner: kb\tools\gen_economy.py adds it to the D / C gear recipes; resources and supplies do not).
+	 */
 	public record Recipe(int id, int product, int count, String name, int grade, int rate, int recipeItem, int[][] ingredients, List<String> ingredientNames, int fee)
 	{
 	}
@@ -122,6 +145,14 @@ public final class AiData
 	public record Good(int id, String name, String cls, int value, boolean top, List<Integer> products, List<int[]> zones)
 	{
 	}
+
+	/**
+	 * 14.12 (owner): a monster to farm a trade good from (kb\trade.json key "mobs", best yield first): the hunting zone, the npc, its level,
+	 * drop or spoil, the expected items per 100 kills (percent, as kb\item_sources.json "eff") and how many of that npc the zone spawns.
+	 */
+	public record FarmMob(int zoneId, int npcId, int level, boolean spoil, double chance, int count)
+	{
+	}
 	
 	private static volatile List<Zone> _zones = List.of();
 	private static volatile Map<Integer, Zone> _zoneById = Map.of();
@@ -129,6 +160,8 @@ public final class AiData
 	private static volatile java.util.Set<Integer> _spoilable = java.util.Set.of();
 	private static volatile Map<Integer, Double> _zoneAdena = Map.of(); // Zone id -> adena earned per kill at server rates.
 	private static volatile Map<Integer, Good> _goods = Map.of();
+	/** 14.12: trade good id -> its farm monsters (kb\trade.json "mobs"); a good without the key is absent. */
+	private static volatile Map<Integer, List<FarmMob>> _farmMobs = Map.of();
 	private static volatile java.util.Set<Integer> _topGear = java.util.Set.of();
 	/** Core 16.11c: market prices of an x25 server (kb/market_prices.json, gen_market_prices.py): item id -> {low, mid, high}. */
 	private static volatile Map<Integer, long[]> _market = Map.of();
@@ -186,6 +219,7 @@ public final class AiData
 	{
 		AiRoutes.load(readKb("routes.json"));
 		AiRoutes.setDanger(_zoneAggro);
+		AiGoalRoads.reanchor(); // E10: the goal roads' anchors found again in the new graph (after its edits and walls).
 	}
 
 	/** Loads the KB parts used at runtime. Safe to call again (reload). */
@@ -193,6 +227,7 @@ public final class AiData
 	{
 		_loaded = true;
 		AiRoutes.load(readKb("routes.json"));
+		AiGoalRoads.load(); // E10: kb\goal_roads.json + data\aibots\goal_roads_found.json, anchored to the graph just loaded.
 		Object root = readKb("hunting_zones.json");
 		if (root != null)
 		{
@@ -360,8 +395,10 @@ public final class AiData
 				towns.add(new Town(getInt(t, "gk"), getInt(t, "x"), getInt(t, "y"), getInt(t, "z"), hops));
 			}
 			_towns = Collections.unmodifiableList(towns);
+			AiRoutes.townsChanged(); // ADR-0054: a cached walking field keeps its costs to the towns.
 		}
 		AiJourney.load(readKb("teleports.json")); // R5-W: every teleporter a player may use (after the towns: the fallback uses them).
+		loadRouteLinks(KB_DIR.resolve("route_links.json")); // 11.12 (owner quiz 11.12c): the NPC entrances over the built-in ones.
 		AiSkills.load(); // R5-S: the action cards (kb\actions.json) and the learned skills.
 		root = readKb("supplies.json");
 		if ((root != null) && (get(root, "items") instanceof Map<?, ?> map))
@@ -383,6 +420,7 @@ public final class AiData
 		if ((root != null) && (get(root, "items") instanceof Map<?, ?> map))
 		{
 			final Map<Integer, Good> goods = new HashMap<>();
+			final Map<Integer, List<FarmMob>> farmMobs = new HashMap<>();
 			for (Map.Entry<?, ?> e : map.entrySet())
 			{
 				final Object g = e.getValue();
@@ -403,8 +441,14 @@ public final class AiData
 				}
 				final int id = Integer.parseInt(String.valueOf(e.getKey()));
 				goods.put(id, new Good(id, getString(g, "name", "?"), getString(g, "cls", ""), getInt(g, "value"), getBoolean(g, "top", false), products, zones));
+				final List<FarmMob> mobs = farmMobsOf(getList(g, "mobs"));
+				if (!mobs.isEmpty())
+				{
+					farmMobs.put(id, mobs);
+				}
 			}
 			_goods = Collections.unmodifiableMap(goods);
+			_farmMobs = Collections.unmodifiableMap(farmMobs);
 		}
 		loadMarketPrices();
 		AiTactics.load(); // Core 19.11: kb\class_combat.json - the combat profiles of the classes.
@@ -796,6 +840,29 @@ public final class AiData
 		}
 	}
 	
+	/**
+	 * 11.12 (owner quiz 11.12c): kb\route_links.json (hand-written, {@code "format": 1}) to AiJourney over its built-in entrances. No file -
+	 * quietly the built-in ones only; unreadable / not JSON - one warning, the built-in ones only.
+	 */
+	static void loadRouteLinks(Path file)
+	{
+		if (!Files.exists(file))
+		{
+			AiJourney.loadLinks(null, file.toString());
+			return;
+		}
+		Object root = null;
+		try
+		{
+			root = parseJson(Files.readString(file, StandardCharsets.UTF_8));
+		}
+		catch (Exception e)
+		{
+			LOGGER.warning("AiData: " + file.toAbsolutePath() + " is not readable JSON (" + e.getMessage() + ") - no entrances read from it.");
+		}
+		AiJourney.loadLinks(root, file.toString());
+	}
+
 	private static void ensureLoaded()
 	{
 		if (!_loaded)
@@ -897,6 +964,35 @@ public final class AiData
 	{
 		ensureLoaded();
 		return _goods.get(itemId);
+	}
+
+	/**
+	 * 14.12 (owner): where a recipe / part / material drops or is spoiled - kb\trade.json "mobs", best yield (chance x count) first, at most 12.
+	 * @return the farm monsters of the trade good, empty if it has none (or the KB has no "mobs" key)
+	 */
+	public static List<FarmMob> getFarmMobs(int itemId)
+	{
+		ensureLoaded();
+		return _farmMobs.getOrDefault(itemId, List.of());
+	}
+
+	/** 14.12: the rows [zone, npc, level, "drop" | "spoil", eff, count] of a trade good's "mobs"; a malformed row is skipped. */
+	private static List<FarmMob> farmMobsOf(List<?> rows)
+	{
+		final List<FarmMob> mobs = new ArrayList<>();
+		for (Object row : rows)
+		{
+			if (!(row instanceof List<?> w) || (w.size() < 6) || !(w.get(0) instanceof Double zone) || !(w.get(1) instanceof Double npc) || !(w.get(2) instanceof Double level) || !(w.get(3) instanceof String how) || !(w.get(4) instanceof Double chance) || !(w.get(5) instanceof Double count))
+			{
+				continue;
+			}
+			if (!"drop".equals(how) && !"spoil".equals(how))
+			{
+				continue;
+			}
+			mobs.add(new FarmMob(zone.intValue(), npc.intValue(), level.intValue(), "spoil".equals(how), chance, count.intValue()));
+		}
+		return mobs.isEmpty() ? List.of() : Collections.unmodifiableList(mobs);
 	}
 	
 	/** @return {@code true} if the item is one of the 2 best craftable items of its grade/slot/type (B-S) */

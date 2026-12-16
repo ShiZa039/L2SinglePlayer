@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Квесты — L2 Interlude</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="quests.css">
+</head>
+<body>
+<header class="top">
+	<a class="back" href="index.html">← Карта</a>
+	<h1>Квесты</h1>
+	<label class="check" for="auto"><input type="checkbox" id="auto" class="switch" checked> Автообновление журнала и лаборатории (10 с)</label>
+	<button type="button" id="reload">Обновить</button>
+	<span id="conn" role="status" aria-live="polite">загрузка…</span>
+</header>
+
+<main class="qlayout">
+	<section class="card" id="sumCard" aria-labelledby="sumTitle">
+		<h2 id="sumTitle">Сводка по квестам</h2>
+		<div id="memLine" class="warnline" role="alert"></div>
+		<div id="auditLine" class="note"></div>
+		<pre id="auditHint" class="hintcmd" hidden></pre>
+		<div id="sumErr" class="err" role="alert"></div>
+		<div id="counters" class="counters"></div>
+
+		<div class="filters">
+			<div class="f">
+				<label for="fText">№ или название</label>
+				<input id="fText" type="search" spellcheck="false" autocomplete="off" placeholder="например 35 или Wolf">
+			</div>
+			<div class="f">
+				<label for="fAudit">Аудит</label>
+				<select id="fAudit">
+					<option value="">любой</option>
+					<option value="OK">OK</option>
+					<option value="WARN">WARN</option>
+					<option value="FAIL">FAIL</option>
+					<option value="SKIP">SKIP</option>
+					<option value="NONE">нет в аудите</option>
+				</select>
+			</div>
+			<div class="f">
+				<label for="fLab">Лаборатория</label>
+				<select id="fLab">
+					<option value="">любая</option>
+					<option value="PASS">PASS</option>
+					<option value="FAIL">FAIL</option>
+					<option value="SKIP">SKIP</option>
+					<option value="RUN">идёт сейчас</option>
+					<option value="NONE">не гонялся</option>
+				</select>
+			</div>
+			<div class="f">
+				<label for="fCode">Код причины</label>
+				<select id="fCode"><option value="">любой код</option></select>
+			</div>
+			<label class="check" for="fFails"><input type="checkbox" id="fFails"> только с отказами</label>
+			<label class="check" for="fMismatch"><input type="checkbox" id="fMismatch"> только расхождения (аудит OK — лаборатория FAIL и наоборот)</label>
+			<button type="button" id="fReset">Сбросить фильтры</button>
+		</div>
+		<div id="shown" class="note"></div>
+
+		<div class="scroll tall">
+			<table class="grid" id="qTable">
+				<thead>
+					<tr>
+						<th aria-sort="none"><button type="button" class="sort" data-sort="id">№<span class="arrow"></span></button></th>
+						<th aria-sort="none"><button type="button" class="sort" data-sort="name">Название<span class="arrow"></span></button></th>
+						<th aria-sort="none"><button type="button" class="sort" data-sort="audit">Аудит<span class="arrow"></span></button></th>
+						<th aria-sort="none"><button type="button" class="sort" data-sort="lab">Лаборатория<span class="arrow"></span></button></th>
+						<th aria-sort="none"><button type="button" class="sort" data-sort="live">Живые боты<span class="arrow"></span></button></th>
+						<th aria-sort="none"><button type="button" class="sort" data-sort="fail">Последний отказ<span class="arrow"></span></button></th>
+					</tr>
+				</thead>
+				<tbody id="qBody"></tbody>
+			</table>
+		</div>
+		<div id="qEmpty" class="note"></div>
+	</section>
+
+	<aside class="card" id="qCard" aria-labelledby="qTitle">
+		<h2 id="qTitle">Квест не выбран</h2>
+		<div class="btns">
+			<button type="button" id="qRun" class="primary" disabled>Прогнать в лаборатории</button>
+		</div>
+		<div id="qOut" class="line" role="status"></div>
+		<div id="qErr" class="err" role="alert"></div>
+		<div id="cardBody"></div>
+	</aside>
+
+	<section class="card" id="labCard" aria-labelledby="labTitle">
+		<h2 id="labTitle">Лаборатория квестов</h2>
+		<div id="labErr" class="err" role="alert"></div>
+		<div id="labRun"></div>
+		<div id="labRunNote" class="note"></div>
+
+		<h3>Сейчас идут</h3>
+		<div class="scroll">
+			<table class="grid">
+				<thead><tr><th>Бот</th><th>Квест</th><th>Шаг</th><th>Идёт</th><th>Место</th></tr></thead>
+				<tbody id="labActive"></tbody>
+			</table>
+		</div>
+		<div id="labActiveEmpty" class="note"></div>
+
+		<h3>Итог по кодам</h3>
+		<table class="grid narrow">
+			<thead><tr><th>Код</th><th>Квестов</th></tr></thead>
+			<tbody id="labCodes"></tbody>
+		</table>
+		<div id="labCodesEmpty" class="note"></div>
+
+		<h3>Команды</h3>
+		<div class="btns">
+			<button type="button" id="labAll" class="primary">Прогнать все</button>
+			<button type="button" id="labStatus">Состояние прогона</button>
+			<button type="button" id="labStop">Остановить очередь</button>
+			<button type="button" id="labEnd" class="danger">Убрать ботов лаборатории</button>
+			<button type="button" id="labClear" class="danger">Стереть результаты</button>
+		</div>
+		<p class="note">Полный прогон — до ~16 часов, пачками по 10 ботов, предел 40 минут на квест. Лучше запускать, когда обычных ботов в мире нет.</p>
+		<div class="row2">
+			<label for="labOne" class="lbl">Прогнать один квест №</label>
+			<input id="labOne" inputmode="numeric" spellcheck="false" autocomplete="off" maxlength="5">
+			<button type="button" id="labOneGo">Прогнать</button>
+		</div>
+		<div id="labCmdErr" class="err" role="alert"></div>
+		<pre id="labOut" class="line out" role="status"></pre>
+	</section>
+
+	<section class="card" id="logCard" aria-labelledby="logTitle">
+		<h2 id="logTitle">Журнал событий живых ботов</h2>
+		<div id="logErr" class="err" role="alert"></div>
+		<div class="filters">
+			<div class="f">
+				<label for="lBot">Бот</label>
+				<select id="lBot"><option value="">все боты</option></select>
+			</div>
+			<div class="f">
+				<label for="lKind">Событие</label>
+				<select id="lKind">
+					<option value="">все события</option>
+					<option value="TAKEN">взят (TAKEN)</option>
+					<option value="COND">шаг (COND)</option>
+					<option value="DONE">сдан (DONE)</option>
+					<option value="DROPPED">брошен (DROPPED)</option>
+					<option value="PROBLEM">проблема (PROBLEM)</option>
+					<option value="REFUSED">отказ NPC (REFUSED)</option>
+					<option value="TIMEOUT">таймаут (TIMEOUT)</option>
+				</select>
+			</div>
+		</div>
+		<div id="logInfo" class="note"></div>
+		<div class="scroll tall" id="logTable"></div>
+		<div id="logEmpty" class="note"></div>
+	</section>
+</main>
+<script src="quests.js"></script>
+</body>
+</html>
