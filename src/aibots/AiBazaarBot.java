@@ -225,8 +225,21 @@ final class AiBazaarBot
 		return AiBuffs.greedOf(_bot);
 	}
 
-	/** Adena the bot may spend on the market: bag + bank minus the buff wallet and the road. */
+	/** ADR-0074 (second pass 16.12): adena of one deal on the market - {@link #funds}, a small part of them while the bot saves for its weapon. */
 	private long budget(Player p)
+	{
+		return AiGearDeal.marketLimit(_bot.getName(), null, null, funds(p));
+	}
+
+	/** ADR-0074: the same for an item - the weapon of a better grade and a piece for an empty slot are not held by the saving. */
+	private long budget(Player p, int itemId)
+	{
+		final AiBrain.Profile prof = AiSocial.profile(p);
+		return AiGearDeal.marketLimit(_bot.getName(), AiData.getGear(itemId), prof == null ? null : AiSocial.lastingScores(p, prof, null), funds(p));
+	}
+
+	/** Adena the bot may spend on the market: bag + bank minus the buff wallet and the road. */
+	private long funds(Player p)
 	{
 		return Math.max(0, AiBazaar.adenaOf(p) - AiBuffs.walletFor(p.getLevel()) - AiRoutes.travelReserve(p.getLevel(), p.getX(), p.getY(), p.getAdena()));
 	}
@@ -349,7 +362,7 @@ final class AiBazaarBot
 	private static Map<Integer, Integer> needs(AiBrain.Wish wish, Player p)
 	{
 		final Map<Integer, Integer> out = needs(wish);
-		if (!wish.stock().isEmpty() && (AiBazaar.adenaOf(p) >= STOCK_BUY_MIN))
+		if (!wish.stock().isEmpty() && (AiBazaar.adenaOf(p) >= STOCK_BUY_MIN) && !AiGearDeal.stockWaits(p.getName())) // ADR-0074: the weapon first.
 		{
 			for (Map.Entry<Integer, Integer> e : wish.stock().entrySet())
 			{
@@ -441,7 +454,7 @@ final class AiBazaarBot
 				}
 				price = lot.adena;
 			}
-			if ((useful <= 0) || !barterOk || (price > budget(p)))
+			if ((useful <= 0) || !barterOk || (price > (lot.lines.size() == 1 ? budget(p, lot.lines.get(0).itemId) : budget(p)))) // ADR-0074: the saving for the weapon.
 			{
 				continue;
 			}
@@ -478,7 +491,8 @@ final class AiBazaarBot
 		final long budget = budget(p);
 		final List<Integer> spares = AiEnchantSpare.sparesToGet(p); // A3 (owner quiz 14.12 evening): the enchant spare - after every upgrade (gain 1).
 		// A3 (review 14.12): the spare is bought only on the money left after the saving for the profession - as the trip plan (gearFund).
-		final long spareBudget = Math.max(0, budget - (p.isSubClassActive() ? 0 : AiBrain.professionFund(p.getPlayerClass().level(), p.getLevel())));
+		final long spareBudget = Math.max(0, budget - (p.isSubClassActive() ? 0 : AiBrain.professionFund(p.getPlayerClass().level(), p.getLevel(), AiSocial.weaponGrade(p), AiCraftGrade.setGrade(prof, worn)))); // ADR-0074
+		final long funds = funds(p);
 		AiBazaar.Lot best = null;
 		int bestLine = -1;
 		long bestGain = 0;
@@ -500,7 +514,7 @@ final class AiBazaarBot
 				// Core 16.11c: B+ - at most the market's middle price (was the reference price - 20 times under the x25 market for A).
 				// Owner report 11.12 (quiz 11.12): and under the live GM shop price (the cap at greed 1; the KB gmPrice may differ from it).
 				final long limit = AiBazaar.gmCapped(l.itemId, l.enchant, g.grade() <= 2 ? Math.round(g.gmPrice() * (1 + (ENCHANT_STEP * l.enchant))) : AiBazaar.fair(l.itemId, l.enchant), 1.0);
-				if ((price <= 0) || (price > limit) || (price > budget))
+				if ((price <= 0) || (price > limit) || (price > AiGearDeal.marketLimit(_bot.getName(), g, worn, funds)))
 				{
 					continue;
 				}
@@ -1064,7 +1078,7 @@ final class AiBazaarBot
 		// Owner report 11.12 (quiz 11.12): under the live GM shop price (the KB gmPrice above may differ from what the GM shop has now).
 		final long rawPrice = price;
 		price = want > 0 ? AiBazaar.gmCapped(want, 0, price, 1.0) : price;
-		if ((want <= 0) || (price <= 0) || ordered.contains(want) || (price > budget))
+		if ((want <= 0) || (price <= 0) || ordered.contains(want) || (price > ((budget + budget(p, want)) - budget(p)))) // ADR-0074: the weapon is not held by the saving for it.
 		{
 			return;
 		}

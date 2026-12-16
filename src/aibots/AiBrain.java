@@ -108,6 +108,18 @@ public final class AiBrain
 		// (was: the 2nd only with a weapon of the level's grade, the 3rd with an A one).
 		return professionFund(tier, level);
 	}
+
+	/**
+	 * ADR-0074 (owner quiz 16.12: "for the 3rd profession the bot saves only when its weapon and armor are C or better and there is nothing left to
+	 * put the money into"; 16.12: 102 bots of 74+ bought no gear at all - the fee of 25 000 000 took the whole gear fund): the 3rd profession is
+	 * not saved for while a slot of the set (the weapon, the armor, the shield of a shield role) is worn below C - a town sells them all up to
+	 * C, so a weapon still to buy there counts too. The 1st and the 2nd profession as before (quiz 03.12).
+	 * @param setGrade the lowest grade worn over the set (AiCraftGrade.setGrade)
+	 */
+	public static int professionFund(int tier, int level, int weaponGrade, int setGrade)
+	{
+		return (tier == 2) && (setGrade < (AiCraft.GRADE_B - 1)) ? 0 : professionFund(tier, level, weaponGrade);
+	}
 	
 	/**
 	 * Picks one of the possible next professions; the same bot always picks the same branch.
@@ -1198,6 +1210,15 @@ public final class AiBrain
 	 */
 	public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates)
 	{
+		return planTrip(s, saveShare, rates, false);
+	}
+
+	/**
+	 * @param weaponUnsold ADR-0074 (review 16.12): nobody in reach sold the bot its weapon lately (AiTripGear.weaponUnsold) - its price is not kept from
+	 *            the consumables meanwhile
+	 */
+	public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)
+	{
 		final Profile p = s.profile();
 		final Map<Integer, Integer> buy = new LinkedHashMap<>();
 		// 0. Money for the road first (R1): the gatekeeper to the next hunting zone is never spent on supplies.
@@ -1205,14 +1226,21 @@ public final class AiBrain
 		// Core 08.11: the essentials may be paid from the warehouse too - Core 05.12: only the first hour of HP potions, shots / arrows
 		// and the pet's supplies (AiSupply.BANK_HOURS); what the bag cannot pay is taken out before the shop (TripPlan.supplyFromBank).
 		final int bank0 = s.wh().getOrDefault(57, 0);
-		int budget = cash0 + bank0;
+		// ADR-0074 (owner quiz 16.12: "enough for a weapon of its grade - it goes to town at once and buys"): the price of that weapon is kept from
+		// the consumables and the scrolls, they are paid from the rest (0 - no weapon is bought now).
+		final long money = (long) cash0 + bank0;
+		final int hold = weaponUnsold ? 0 : (int) Math.min(Math.min(money, Integer.MAX_VALUE), AiGearDeal.weaponHold(s));
+		final int supplyCash = (int) Math.min(cash0, money - hold);
+		final int supplyBank = (int) Math.min(bank0, money - hold - supplyCash);
+		final int supplyMoney = (int) Math.min(Integer.MAX_VALUE, money - hold);
+		int budget = supplyMoney;
 		final StringBuilder why = new StringBuilder();
 		final Map<Integer, Integer> counts = new HashMap<>(s.bag());
 		s.wh().forEach((k, v) -> counts.merge(k, v, Integer::sum));
 		// 1. Core 05.12 (user quiz 05.12): the consumables - HP / CP potions, the weapon's shots, the bow's arrows, the pet's supplies, the
 		// reagents of the skills - in hours of the bot's own use, every one paid at its price, at most SupplySharePercent % of the bag
 		// beyond the first hour (AiSupply.plan). Was: Core 06.11 - 27.11b free shots / arrows / potions / crystals and 1-adena ore.
-		final AiSupply.Plan supplies = AiSupply.plan(s, rates, cash0, bank0, false);
+		final AiSupply.Plan supplies = AiSupply.plan(s, rates, supplyCash, supplyBank, false);
 		supplies.buy().forEach((k, v) -> buy.merge(k, v, Integer::sum));
 		budget -= (int) Math.min(Integer.MAX_VALUE, supplies.cost());
 		if (!supplies.why().isEmpty())
@@ -1243,7 +1271,7 @@ public final class AiBrain
 			}
 		}
 		// Core 08.11: the essentials are planned; what the bag could not pay comes out of the bank, the rest of the bank stays the gear fund.
-		final int essentials = (cash0 + bank0) - budget;
+		final int essentials = supplyMoney - budget;
 		final int supplyFromBank = Math.max(0, Math.min(bank0, essentials - cash0));
 		budget = Math.max(0, cash0 - essentials);
 		if (supplyFromBank > 0)
@@ -1258,7 +1286,7 @@ public final class AiBrain
 		// N1: saving for a profession - the money stays in the bag (the Class Manager takes it from there), nothing goes to the bank.
 		// Core 08.11: after the essentials (was before them - the bag kept too little for shots and buffs); money taken out of the bank
 		// for supplies on this trip is not put back. The bag keeps the buff money of the level (AiBuffs.walletFor).
-		final int saving = (s.worn()[0] == 0) || (s.worn()[1] == 0) || (s.professionFund() > 0) || (supplyFromBank > 0) ? 0 : saveShare;
+		final int saving = (s.worn()[0] == 0) || (s.worn()[1] == 0) || (s.professionFund() > 0) || (supplyFromBank > 0) || (hold > 0) ? 0 : saveShare; // ADR-0074: the weapon is bought now - its shots from what is left.
 		final int save = (Math.max(0, budget - AiBuffs.walletFor(s.level())) * Math.max(0, Math.min(90, saving))) / 100;
 		final int saveAdena = save >= MIN_SAVE ? save : 0;
 		budget -= saveAdena;
@@ -1275,7 +1303,9 @@ public final class AiBrain
 		final int cash = budget + saveAdena;
 		final int fund = cash + bank;
 		final int reserve = Math.min(budget / 5, 200_000);
-		final List<Integer> crafts = pickCrafts(s.level(), p, counts, s.worn(), budget - reserve, why);
+		// ADR-0074 (owner quiz 16.12: "the weapon first"): the crafts leave the money kept for the weapon; the jewels wait for it.
+		final int craftBudget = hold > 0 ? Math.min(budget - reserve, fund - hold) : budget - reserve;
+		final List<Integer> crafts = pickCrafts(s.level(), p, counts, s.worn(), craftBudget, why, (id, fee) -> !AiGearDeal.jewelWaits(s, id, fee));
 		for (int id : crafts)
 		{
 			budget -= AiData.getRecipe(id).fee();
@@ -1506,6 +1536,15 @@ public final class AiBrain
 	/** Crafts possible right now with bag + warehouse (best item per slot, fee within the budget). */
 	public static List<Integer> pickCrafts(int level, Profile p, Map<Integer, Integer> counts, long[] worn, int budget, StringBuilder why)
 	{
+		return pickCrafts(level, p, counts, worn, budget, why, (id, fee) -> true);
+	}
+
+	/**
+	 * The same, only the pieces {@code allowed} (item id, the bot's fee) - ADR-0074 (owner quiz 16.12): the jewels wait while the weapon is behind
+	 * (AiGearDeal.jewelWaits).
+	 */
+	public static List<Integer> pickCrafts(int level, Profile p, Map<Integer, Integer> counts, long[] worn, int budget, StringBuilder why, java.util.function.BiPredicate<Integer, Integer> allowed)
+	{
 		final List<Integer> crafts = new ArrayList<>();
 		final long[] planned = worn.clone();
 		final List<AiData.Gear> candidates = new ArrayList<>();
@@ -1529,7 +1568,7 @@ public final class AiBrain
 			for (int recipeId : g.recipes())
 			{
 				final AiData.Recipe r = AiData.getRecipe(recipeId);
-				if ((r != null) && hasAll(r, left) && (AiSocial.botCraftFee(r.fee()) <= budget)) // Core 14.11: the bots' share of the fee.
+				if ((r != null) && hasAll(r, left) && (AiSocial.botCraftFee(r.fee()) <= budget) && allowed.test(g.id(), AiSocial.botCraftFee(r.fee()))) // Core 14.11: the bots' share of the fee.
 				{
 					crafts.add(recipeId);
 					budget -= AiSocial.botCraftFee(r.fee());

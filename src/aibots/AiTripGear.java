@@ -29,6 +29,8 @@ final class AiTripGear
 
 	/** A piece no NPC in reach sold is left out of the trips for this long (ms; the pause of the consumables, AiSupply.UNSOLD_PAUSE_MS). */
 	static final long UNSOLD_PAUSE_MS = AiSupply.UNSOLD_PAUSE_MS;
+	/** ADR-0074 (review 16.12): a weapon whose purchase failed is left out of the trips for this long (ms) - as the pause between ordinary trips. */
+	static final long FAILED_PAUSE_MS = 60 * 60_000L;
 
 	private final AiBot _bot;
 	private final AiTrip _trip;
@@ -41,6 +43,45 @@ final class AiTripGear
 	{
 		_bot = bot;
 		_trip = trip;
+	}
+
+	/**
+	 * ADR-0074 (review 16.12): a weapon nobody in reach sold, or whose purchase failed, is paused now - its price is not kept from the consumables
+	 * (AiBrain.planTrip) and it starts no trip of its own.
+	 */
+	boolean weaponUnsold()
+	{
+		final long now = System.currentTimeMillis();
+		for (Map.Entry<Integer, Long> e : _unsold.entrySet())
+		{
+			if ((e.getValue() > now) && isWeapon(e.getKey()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isWeapon(int itemId)
+	{
+		final AiData.Gear g = AiData.getGear(itemId);
+		return (g != null) && g.slot().equals("weapon");
+	}
+
+	/**
+	 * ADR-0074 (review 16.12): the purchase failed (the bag, the weight, the money gone on the way) - a weapon is not planned again for
+	 * {@value #FAILED_PAUSE_MS} ms, or its own trip would repeat every 10 minutes.
+	 */
+	private void failed(int itemId)
+	{
+		if (isWeapon(itemId))
+		{
+			_unsold.put(itemId, System.currentTimeMillis() + FAILED_PAUSE_MS);
+			if (_trip.dbg())
+			{
+				_trip.dbg("NPC", "GEAR: the purchase of " + AiBrain.itemName(itemId) + " failed - not planned again for " + (FAILED_PAUSE_MS / 60_000) + " min");
+			}
+		}
 	}
 
 	/** A new trip: nothing is done yet. */
@@ -133,6 +174,10 @@ final class AiTripGear
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + g.name() + " for " + price + " adena in the GM shop.");
 				_bot.event("buy", "купил в ГМ-шопе " + g.name() + " за " + price);
 			}
+			else
+			{
+				failed(itemId);
+			}
 		}
 		return true;
 	}
@@ -184,6 +229,10 @@ final class AiTripGear
 			{
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiBrain.itemName(itemId) + " for " + price + " adena at " + target.getName() + ".");
 				_bot.event("buy", "купил" + _bot.getPersona().g("", "а") + " " + AiBrain.itemName(itemId) + " у " + target.getName() + " за " + price);
+			}
+			else
+			{
+				failed(itemId);
 			}
 		}
 		return false; // The next tick: the next merchant, or the step is done.

@@ -450,7 +450,7 @@ public class GearFixTest
 		r.put("A2 one rule: wearable( only in countsAsGear and equipBest", count(code(social), "wearable(player, ") == 2 ? "" : count(code(social), "wearable(player, ") + " calls");
 		r.put("A2 snapshot asks the quest decision", snapshot.contains("bot.getQuest().profByQuestNow()") && snapshot.contains("AiQuest.PROF_QUEST_BEFORE") ? "" : "not so");
 		final String brain = src.getOrDefault("AiBrain.java", "");
-		final String plan = body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates)");
+		final String plan = body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)");
 		r.put("A2 planTrip: the weapon fund by AiGearDeal.weaponFirst", plan.contains("AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve) : gearFund") && plan.contains("AiGearDeal.pickBuys(s, counts, planned, gearFund, weaponFund, why)") ? "" : "not so");
 		final String deal = src.getOrDefault("AiGearDeal.java", "");
 		final String buys = body(deal, "static Buys pickBuys(");
@@ -459,7 +459,7 @@ public class GearFixTest
 		final int spareLoop = buys.indexOf("for (int id : s.spares())");
 		r.put("A3 pickBuys: the spares after the slots, on the money left", (spareLoop > buys.indexOf("for (int slotIndex = 0;")) && buys.substring(Math.max(0, spareLoop)).contains("Math.max(0, gearFund - gearCost)") ? "" : "not so");
 		r.put("A3 craftSlots: a spare goal does not close its slot", body(deal, "static Set<String> craftSlots(AiBrain.Snapshot s)").contains("!s.spares().contains(t.item())") ? "" : "not so");
-		r.put("A3 AiCraft: the spare goal only without a goal of the plan", body(src.getOrDefault("AiCraft.java", ""), "private static List<Target> candidatesAt(").contains("out.isEmpty() ? s.spares() : List.<Integer> of()") ? "" : "not so");
+		r.put("A3 AiCraft: the spare goal only without a goal of the plan", body(src.getOrDefault("AiCraft.java", ""), "private static List<Target> candidatesAt(").contains("out.stream().allMatch(Target::hard) ? s.spares() : List.<Integer> of()") ? "" : "not so");
 		r.put("A3 snapshot: the spares of AiEnchant", snapshot.contains("AiEnchantSpare.sparesToGet(player)") ? "" : "not so");
 		r.put("A3 sortBag keeps the spare", sort.contains("AiEnchantSpare.spareObjects(player)") && sort.contains("better |= spares.contains(item.getObjectId())") ? "" : "not so");
 		r.put("A3 takeUseful takes the spare out of the warehouse", body(social, "public static List<String> takeUseful(Player player, Npc keeper)").contains("AiEnchantSpare.sparesInWarehouse(player)") ? "" : "not so");
@@ -469,7 +469,7 @@ public class GearFixTest
 		final String buyGear = body(bazaar, "private boolean buyGear(Player p)");
 		r.put("A3 AiBazaarBot.buyGear buys a spare after the upgrades", buyGear.contains("final boolean spare = (upgrade <= 0) && spares.contains(l.itemId);") && buyGear.contains("final long gain = spare ? 1 : upgrade;") ? "" : "not so");
 		// Review 14.12: the spare on the Market only on the money left after the saving for the profession (the trip plan: gearFund).
-		r.put("A3 AiBazaarBot.buyGear: the spare not on the saving for the profession", buyGear.contains("budget - (p.isSubClassActive() ? 0 : AiBrain.professionFund(p.getPlayerClass().level(), p.getLevel()))") && buyGear.contains("if (spare && (price > spareBudget))") ? "" : "not so");
+		r.put("A3 AiBazaarBot.buyGear: the spare not on the saving for the profession", buyGear.contains("budget - (p.isSubClassActive() ? 0 : AiBrain.professionFund(p.getPlayerClass().level(), p.getLevel(), AiSocial.weaponGrade(p), AiCraftGrade.setGrade(prof, worn)))") && buyGear.contains("if (spare && (price > spareBudget))") ? "" : "not so");
 		// Review 14.12: the clan's gifts and loans of spare gear (AiClanLife.gear, step 2) do not take the enchant spare.
 		r.put("A3 AiClanLife.gear keeps the spare", body(src.getOrDefault("AiClanLife.java", ""), "private static void gear(AiBot bot, Player me, AiClan.State s, Clan clan, Npc keeper, List<String> done)").contains("item.isEquipped() || spares.contains(item.getObjectId()) ? null : AiData.getGear(item.getId())") ? "" : "not so");
 		final String enchant = src.getOrDefault("AiEnchant.java", "");

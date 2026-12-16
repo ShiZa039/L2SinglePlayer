@@ -527,7 +527,7 @@ public class GearDealTest
 		final String gear = src.getOrDefault("AiTripGear.java", "");
 		r.put("AiTripGear buys only through AiSocial.buyFromNpc", (count(gear, "AiSocial.buyFromNpc(") == 2) && !Pattern.compile("addItem\\(|reduceAdena\\(|transferItem\\(|destroyItem|giveItem|giveAdena").matcher(gear).find() ? "" : "another way to move items / adena");
 		final String brain = src.getOrDefault("AiBrain.java", "");
-		r.put("AiBrain.planTrip takes the gear of AiGearDeal.pickBuys", body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates)").contains("AiGearDeal.pickBuys(s, counts, planned, gearFund, weaponFund, why)") ? "" : "not so"); // A2 (14.12 evening): + the weapon fund
+		r.put("AiBrain.planTrip takes the gear of AiGearDeal.pickBuys", body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)").contains("AiGearDeal.pickBuys(s, counts, planned, gearFund, weaponFund, why)") ? "" : "not so"); // A2 (14.12 evening): + the weapon fund
 		r.put("AiCraft.candidatesAt filters every list through AiGearDeal.craftPieces", count(body(craft, "private static List<Target> candidatesAt("), "AiGearDeal.craftPieces(") == 4 ? "" : "not 4 calls");
 		final String trip = src.getOrDefault("AiTrip.java", "");
 		r.put("AiTrip: GM_SHOP and GEAR_SHOP by AiTripGear; the plan unpaused twice", trip.contains("_gear.step(me, _tripStep == TripStep.GM_SHOP, _trip.gmGear())") && trip.contains("case GEAR_SHOP -> _gear.left(_trip.gmGear());") && (count(trip, "_gear.unpaused(AiBrain.planTrip(") == 2) ? "" : "not so");

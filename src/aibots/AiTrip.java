@@ -394,14 +394,16 @@ final class AiTrip
 			{
 				snap = snap.withoutFull(); // Core 08.11: the last trip could not lighten the bag - no new trip for it yet.
 			}
+			AiGearDeal.noteSaving(_bot.getName(), snap); // ADR-0074 (second pass 16.12): the Market knows of the weapon the bot saves for.
 			// Core 05.12: the meter of the consumables (use per hour, income per hour) - Core 06.12: read by AiBot over the hours of fighting.
 			final AiSupply.Rates rates = _bot.getSupply().rates();
-			AiBrain.TripPlan plan = _gear.unpaused(AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates)); // G1b: no gear nobody here sold.
+			AiBrain.TripPlan plan = _gear.unpaused(AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates, _gear.weaponUnsold())); // G1b: no gear nobody here sold.
 			// Core 14.11: the craft goal ready to be made, a blacksmith job, a bot that sells missing goal items.
-			final boolean craftReady = AiCraftChain.readyCost(snap, wish) >= 0;
+			final int readyCost = AiCraftChain.readyCost(snap, wish);
+			final boolean craftReady = (readyCost >= 0) && !AiGearDeal.jewelWaits(snap, wish.item(), readyCost); // ADR-0074 (owner quiz 16.12): a jewel waits for the weapon.
 			final List<AiCraft.SmithJob> smithJobs = new ArrayList<>(AiCraft.smithJobs(snap, weaponId(me)));
 			final AiCraft.SmithJob augment = AiEnchant.augmentJob(me); // Core 28.11b: a life stone for the weapon (town blacksmith).
-			if (augment != null)
+			if ((augment != null) && !AiCraft.waitsForWeapon(augment, snap)) // ADR-0074: a paid re-roll waits for the weapon.
 			{
 				smithJobs.add(augment);
 			}
@@ -489,7 +491,8 @@ final class AiTrip
 			// Core 01.12c (bug report 01.12 #1): a bag at 80 %+ of its slots - the unload does not wait for the hourly pause (AiBag.unloadNow).
 			final boolean bagUrgent = AiBag.unloadNow(AiBag.stacks(me), me.getInventoryLimit(), now, _fullIgnoredUntil);
 			final boolean urgent = bagUrgent || AiClanLife.errandUrgent(_bot) || AiBrain.tripUrgent(snap, rates) || _bot.getHunt().diedWithoutSupplies() || (_bot.getHunt().diedUndergeared() && (AiBrain.gearNeed(snap, plan) != null)) || ((_bot.getEnchant().burntRecently() || AiSocial.bareSlot(me)) && (!whGear.isEmpty() || (AiBrain.gearNeed(snap, plan) != null)));
-			final boolean tooSoon = !plan.isEmpty() && !_forced && !cheap && !urgent && (_lastTripStart > 0) && (sinceLast < TRIP_MIN_INTERVAL_MS);
+			final boolean weaponDue = AiGearDeal.weaponTripDue(snap, plan.gmGear(), sinceLast); // ADR-0074 (owner quiz 16.12): the money for the weapon is there - at once.
+			final boolean tooSoon = !plan.isEmpty() && !_forced && !cheap && !urgent && !weaponDue && (_lastTripStart > 0) && (sinceLast < TRIP_MIN_INTERVAL_MS);
 			if (tooSoon)
 			{
 				if (dbg())
@@ -1420,7 +1423,7 @@ final class AiTrip
 			LOGGER.info("AiBot: " + _bot.getName() + " sold junk for " + sold + " adena.");
 			_bot.event("sell", "продал хлам торговцу " + target.getName() + " за " + sold + " адены");
 			// R4-fix2: the money from the junk goes to gear - the GM shop list is planned again with the new adena.
-			final AiBrain.TripPlan fresh = _gear.unpaused(AiBrain.planTrip(AiSocial.snapshot(me, minutesSinceMarket(), _wish.items()), _bot.getCareer().saveShare(), _bot.getSupply().rates()));
+			final AiBrain.TripPlan fresh = _gear.unpaused(AiBrain.planTrip(AiSocial.snapshot(me, minutesSinceMarket(), _wish.items()), _bot.getCareer().saveShare(), _bot.getSupply().rates(), _gear.weaponUnsold()));
 			if (!fresh.gmGear().equals(_trip.gmGear()))
 			{
 				if (dbg())
@@ -1960,7 +1963,7 @@ final class AiTrip
 		final long bank = me.getWarehouse().getInventoryItemCount(57, -1);
 		final AiCraftChain.Made made = AiCraftChain.make(_wish.make(), counts, AiCraftChain.tripBudget(me.getAdena(), bank));
 		final List<Integer> crafts = new ArrayList<>(made.crafts());
-		for (int id : AiBrain.pickCrafts(s.level(), s.profile(), made.left(), s.worn(), (int) Math.max(0, Math.min(Integer.MAX_VALUE, (me.getAdena() + bank) - 100_000)), null))
+		for (int id : AiBrain.pickCrafts(s.level(), s.profile(), made.left(), s.worn(), (int) Math.max(0, Math.min(Integer.MAX_VALUE, (me.getAdena() + bank) - 100_000)), null, (id, fee) -> !AiGearDeal.jewelWaits(s, id, fee))) // ADR-0074
 		{
 			crafts.add(id);
 		}
@@ -2177,6 +2180,15 @@ final class AiTrip
 				nextStep();
 				return;
 			}
+			if (AiGearDeal.jewelWaits(s, _wish.item(), cost)) // ADR-0074 (owner quiz 16.12): no jewel before the weapon.
+			{
+				if (dbg())
+				{
+					dbg("CRAFT", "CRAFT_BUY: goal " + _wish.targets() + " waits - the weapon first");
+				}
+				nextStep();
+				return;
+			}
 			_goalBuy = buy;
 			_goalMade = made;
 			_goalOut = false;
@@ -2322,9 +2334,10 @@ final class AiTrip
 	{
 		if (_smithJobs == null)
 		{
-			_smithJobs = new ArrayList<>(AiCraft.smithJobs(AiSocial.snapshot(me, minutesSinceMarket(), _wish.items()), weaponId(me)));
+			final AiBrain.Snapshot s = AiSocial.snapshot(me, minutesSinceMarket(), _wish.items());
+			_smithJobs = new ArrayList<>(AiCraft.smithJobs(s, weaponId(me)));
 			final AiCraft.SmithJob augment = AiEnchant.augmentJob(me); // Core 28.11b: a life stone into the weapon.
-			if (augment != null)
+			if ((augment != null) && !AiCraft.waitsForWeapon(augment, s)) // ADR-0074: a paid re-roll waits for the weapon.
 			{
 				_smithJobs.add(augment);
 			}
