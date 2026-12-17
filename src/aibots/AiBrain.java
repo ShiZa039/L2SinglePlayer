@@ -954,6 +954,12 @@ public final class AiBrain
 					// Core 16.11 (user: "a lot not sold - the bot must not sell the resources to a shop; the pieces and recipes of the top sets
 					// and weapons neither, above all from A grade up"): no part or recipe goes to a merchant - the warehouse and the market
 					// (AiBazaarBot lists it again); only the cheapest ones (below B, not top) when the warehouse is full (AiSocial.sortBag).
+					// ADR-0078 (owner quiz 17.12, the run of 17.12: 4 033 No grade / D recipes on the Market, none bought): a recipe of No grade
+					// gear, and a D / No grade one nobody needs (no bot's goal, no BUY lot) - the merchant (AiMarket.toMerchant); top, C+ as before; a shot recipe only after its time on the Market (AiMarket.toMerchant with the owner, AiSocial.sortBag).
+					if (AiMarket.toMerchant(itemId, wish))
+					{
+						return Use.SELL;
+					}
 					return good.top() ? Use.TRADE : Use.STORE;
 				}
 				default:
@@ -1017,7 +1023,10 @@ public final class AiBrain
 	/**
 	 * Core 16.11: a part / recipe a merchant may get when the warehouse has no free slot for it - not top, every product below D
 	 * (resource recipes, No grade gear; G1b, owner 14.12: the D / C parts and recipes are the bots' craft goals now, never merchant's junk).
-	 * Materials, crystals, gems and ore never: they are the crafters' stock.
+	 * Materials, crystals, gems and ore never: they are the crafters' stock. ADR-0078 (owner quiz 17.12): a recipe nobody needs goes to the
+	 * merchant anyway ({@link #use} - AiMarket.toMerchant); this rule is left for what stays in the warehouse - the recipes of C+ non-gear
+	 * products, the No grade resources somebody needs - and for the parts; the shot recipes not by this rule (owner 17.12: dear recipes) - only after their time on the
+	 * Market, unsold and with no demand (AiMarket.toMerchant with the owner).
 	 */
 	public static boolean cheapGood(int itemId)
 	{
@@ -1025,6 +1034,11 @@ public final class AiBrain
 		if ((good == null) || good.top() || !("part".equals(good.cls()) || "recipe".equals(good.cls())))
 		{
 			return false;
+		}
+		final AiMarket.RecipeFate fate = AiMarket.recipeFate(itemId);
+		if ((fate == AiMarket.RecipeFate.SHOTS) || (fate == AiMarket.RecipeFate.UNKNOWN)) // UNKNOWN: the KB (AiKb) not loaded yet - the shot packages are known by name only (review 17.12).
+		{
+			return false; // ADR-0078 (owner 17.12: "the soulshot and spiritshot recipes are dear in the usual game"): not for a full warehouse - only after its time on the Market (AiMarket.toMerchant with the owner).
 		}
 		for (int product : good.products())
 		{

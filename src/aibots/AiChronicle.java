@@ -600,6 +600,20 @@ final class AiChronicle
 		return chapter;
 	}
 
+	/**
+	 * ADR-0078 (owner quiz 17.12): removes events from the queue without a chapter - the events of a chapter the model got wrong
+	 * three times in a row (on the run of 17.12 the queue stood 11 hours on them). Saved the same way as after {@link #addChapter}.
+	 * @param used the events given to the rejected chapter
+	 * @return how many of them were still waiting
+	 */
+	static synchronized int dropEvents(List<Event> used)
+	{
+		final int before = PENDING.size();
+		PENDING.removeAll(used);
+		save();
+		return before - PENDING.size();
+	}
+
 	static synchronized List<Chapter> lastChapters(int n)
 	{
 		return new ArrayList<>(CHAPTERS.subList(Math.max(0, CHAPTERS.size() - n), CHAPTERS.size()));

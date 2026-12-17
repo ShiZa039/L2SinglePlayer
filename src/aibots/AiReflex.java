@@ -20,6 +20,7 @@ import org.l2jmobius.gameserver.entity.Location;
 import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.WorldObject;
 import org.l2jmobius.gameserver.entity.actor.Attackable;
+import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
@@ -330,7 +331,8 @@ final class AiReflex
 			{
 				return; // Core 17.11 (Norus 12:16: two Spoil casts at 42% HP with a mob on him, died): survival first, the casts go to damage.
 			}
-			if ((AiBot.victimOf(mob) != null) && (AiBot.victimOf(mob) != player) && AiBot.victimOf(mob).isPlayable())
+			final Creature victim = AiBot.victimOf(mob); // ADR-0078 (run 17.12: three reads - the target was gone by the third, NullPointerException).
+			if ((victim != null) && (victim != player) && victim.isPlayable())
 			{
 				return; // Somebody else's fight.
 			}
