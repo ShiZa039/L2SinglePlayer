@@ -39,7 +39,7 @@ import java.util.logging.Logger;
  * if the disk cannot keep up, lines are dropped and the drop count is written, the game thread never waits.</li>
  * </ul>
  * Categories: SYS STATE MOVE STUCK IDLE ZONE HUNT COMBAT KILL DEATH TELEPORT LEVEL EQUIP MODE PLAN TRIP NPC SHOP WH CRAFT MARKET
- * CHAT LLM PARTY QUEST CLOUD VOICE PUPPET POWER WITNESS.
+ * CHAT LLM PARTY QUEST CLOUD VOICE PUPPET POWER WITNESS RAID (P5, ADR-0059: the whole story of a clan raid - AiRaid).
  */
 public final class AiDebugLog
 {

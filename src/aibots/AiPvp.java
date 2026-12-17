@@ -307,7 +307,7 @@ final class AiPvp
 			return;
 		}
 		_nextCheck = now + CHECK_MS + Rnd.get(0, 10_000);
-		if ((_offer != null) || (_duelWith != null) || (now < _ownUntil) || !free(p))
+		if ((_offer != null) || (_duelWith != null) || (now < _ownUntil) || !free(p) || AiQuestLab.is(_bot.getName())) // ADR-0059: a quest lab bot starts no duel and no PvP.
 		{
 			return;
 		}
@@ -317,7 +317,7 @@ final class AiPvp
 		double bestD = Double.MAX_VALUE;
 		for (Player o : World.getVisibleObjectsInRange(p, Player.class, TALK_RANGE))
 		{
-			if ((o == p) || o.isDead() || o.isInDuel() || o.isInOlympiadMode() || o.isOnEvent() || o.isInsideZone(ZoneId.PEACE) || (o.getLevel() < MIN_LEVEL) || (Math.abs(o.getLevel() - p.getLevel()) > LEVEL_BAND) || (o.getCurrentHpPercent() < 70) || fightingMob(o))
+			if ((o == p) || o.isDead() || o.isInDuel() || o.isInOlympiadMode() || o.isOnEvent() || o.isInsideZone(ZoneId.PEACE) || (o.getLevel() < MIN_LEVEL) || (Math.abs(o.getLevel() - p.getLevel()) > LEVEL_BAND) || (o.getCurrentHpPercent() < 70) || fightingMob(o) || AiQuestLab.is(o.getName())) // ADR-0059: a quest lab bot is no duel partner and no PvP mark of a bot.
 			{
 				continue;
 			}
@@ -494,7 +494,7 @@ final class AiPvp
 		final int diff = requestor.getLevel() - p.getLevel();
 		final boolean friend = _bot.getPersona().affinity(requestor.getName()) >= 25;
 		final double will = (t.sociability() * 0.4) + (t.bravery() * 0.35) + (friend ? 0.2 : 0) - (Math.max(0, diff) * 0.04) + 0.05;
-		final boolean busy = _bot.getGoals().hasStep() || _bot.getCombat().isFighting() || _bot.isUnderAttack() || _bot.getBuffs().isDealing() || _bot.isEscaping() || p.isInParty() && _bot.getGroup().isManaged() && _bot.isUnderAttack();
+		final boolean busy = AiRaid.busy(_bot) || AiSiege.busy(_bot) || AiFestival.busy(_bot) || _bot.getGoals().hasStep() || _bot.getCombat().isFighting() || _bot.isUnderAttack() || _bot.getBuffs().isDealing() || _bot.isEscaping() || p.isInParty() && _bot.getGroup().isManaged() && _bot.isUnderAttack();
 		final boolean yes = !busy && (will >= 0.4);
 		if (yes)
 		{

@@ -9,9 +9,11 @@
 package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.l2jmobius.gameserver.data.AugmentationData;
 import org.l2jmobius.gameserver.data.xml.EnchantItemData;
@@ -37,8 +39,10 @@ import org.l2jmobius.gameserver.network.enums.ChatType;
 /**
  * Enchanting and augmenting the bot's own gear (ARCHITECTURE 18zv).
  * <ol>
- * <li><b>Enchant</b> ({@link #tick}, from the bot's slow tick, out of a fight): an enchant scroll in the bag that fits a worn piece below
- * +{@value #MAX_ENCHANT} is read on it - the weapon first, then the lowest enchanted piece; one scroll every {@value #GAP_MS} ms. A failed
+ * <li><b>Enchant</b> ({@link #tick}, from the bot's slow tick, out of a fight): an enchant scroll in the bag that fits a worn piece or its
+ * copy in the bag is read by the ladder (A3, AiEnchantLadder: the weapon +16, the armor and the jewels +10, up to +3 at once, above only
+ * with a copy as high, one by one; the higher copy is worn, the other is the spare - a goal of the trips, {@link AiEnchantSpare#sparesToGet}) - the
+ * weapon first, then the lowest enchanted piece; one scroll every {@value #GAP_MS} ms. A failed
  * normal scroll crystallizes the piece (the core's rule), a blessed one resets it to +0; the bot puts on the best piece of its bag at once
  * and its next trip takes a piece out of the warehouse, buys one in the GM shop or crafts one ({@link #burntRecently} makes the trip
  * urgent).</li>
@@ -50,8 +54,11 @@ import org.l2jmobius.gameserver.network.enums.ChatType;
  */
 final class AiEnchant
 {
-	/** User 28.11: "up to +6, not more" - weapon, armor and jewels. */
-	static final int MAX_ENCHANT = 6;
+	/**
+	 * A3 (owner quiz 14.12 evening; was 6 - user 28.11): the highest of the limits - the weapon +16, the armor and the jewels +10, each by
+	 * {@link AiEnchantLadder#max}; tools\enchant_test reads this one.
+	 */
+	static final int MAX_ENCHANT = AiEnchantLadder.MAX_WEAPON;
 	/** One scroll at a time, like a player reading them. */
 	static final long GAP_MS = 6_000;
 	/** A burnt piece makes the next trip urgent for this long (the replacement). */
@@ -82,30 +89,110 @@ final class AiEnchant
 
 	// ---------------------------------------------------------------- enchant
 
-	/** A scroll the bot reads now: a worn piece below +{@value #MAX_ENCHANT} takes it. */
+	/**
+	 * A scroll the bot keeps (AiBag, AiBazaarBot, the warehouse): it fits a worn piece below its limit. A3: the ladder may wait for a spare
+	 * before it reads it (AiEnchantLadder.may) - the scroll stays, it is what makes the spare a goal ({@link AiEnchantSpare#sparesToGet}).
+	 */
 	static boolean usableScroll(Player p, Item scroll)
 	{
 		final EnchantScroll t = EnchantItemData.getInstance().getEnchantScroll(scroll);
-		return (t != null) && (target(p, t) != null);
+		if (t == null)
+		{
+			return false;
+		}
+		for (Item it : worn(p))
+		{
+			if ((it.getEnchantLevel() < AiEnchantLadder.max(kind(it))) && t.isValid(it))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
-	/** The worn piece a scroll goes on: the weapon first, then the lowest enchant (armor, jewels), never above +{@value #MAX_ENCHANT} - 1. */
+	/**
+	 * A3 (owner quiz 14.12 evening): the piece a scroll goes on - a worn piece or its copy in the bag, by the ladder (AiEnchantLadder.pick:
+	 * the weapon +16, the armor and the jewels +10; up to +3 at once; above only with another copy as high; the lowest first, a tie - the
+	 * worn one). {@code null} - none now.
+	 */
 	static Item target(Player p, EnchantScroll t)
 	{
-		Item best = null;
-		for (int slot = 0; slot < Inventory.PAPERDOLL_TOTALSLOTS; slot++)
+		final List<Item> items = copies(p);
+		final List<AiEnchantLadder.Copy> all = records(items);
+		final List<Integer> fits = new ArrayList<>();
+		for (int i = 0; i < items.size(); i++)
 		{
-			final Item it = p.getInventory().getPaperdollItem(slot);
-			if ((it == null) || (it.getEnchantLevel() >= MAX_ENCHANT) || it.isShadowItem() || it.isHeroItem() || it.isTimeLimitedItem() || !t.isValid(it))
+			final Item it = items.get(i);
+			// ADR-0055: the hands of a cursed weapon holder are locked - a failed scroll takes the piece off and puts it on again.
+			if (!t.isValid(it) || (it.isEquipped() && !AiSocial.mayChange(p, it)))
 			{
 				continue;
 			}
-			if ((best == null) || (it.isWeapon() && !best.isWeapon()) || ((it.isWeapon() == best.isWeapon()) && (it.getEnchantLevel() < best.getEnchantLevel())))
+			fits.add(i);
+		}
+		final int at = AiEnchantLadder.pick(all, fits);
+		return at < 0 ? null : items.get(at);
+	}
+
+	/** A3: a piece of the ladder - gear, not stackable, not a Shadow / hero / time limited item. */
+	static boolean ladderPiece(Item it)
+	{
+		return (it != null) && !it.isStackable() && !it.isShadowItem() && !it.isHeroItem() && !it.isTimeLimitedItem();
+	}
+
+	/** A3: weapon / armor / jewel (the gear.json slot; an item the KB does not know and not a weapon - armor). */
+	static AiEnchantLadder.Kind kind(Item it)
+	{
+		if (it.isWeapon())
+		{
+			return AiEnchantLadder.Kind.WEAPON;
+		}
+		final AiData.Gear g = AiData.getGear(it.getId());
+		return (g != null) && AiBrain.isJewel(g.slot()) ? AiEnchantLadder.Kind.JEWEL : AiEnchantLadder.Kind.ARMOR;
+	}
+
+	/** A3: the worn pieces of the ladder (a two-hand weapon or a full armor once). */
+	static List<Item> worn(Player p)
+	{
+		final List<Item> out = new ArrayList<>();
+		for (int slot = 0; slot < Inventory.PAPERDOLL_TOTALSLOTS; slot++)
+		{
+			final Item it = p.getInventory().getPaperdollItem(slot);
+			if (ladderPiece(it) && !out.contains(it))
 			{
-				best = it;
+				out.add(it);
 			}
 		}
-		return best;
+		return out;
+	}
+
+	/** A3: the worn pieces of the ladder, then their copies in the bag (the same item id, not worn). */
+	static List<Item> copies(Player p)
+	{
+		final List<Item> out = worn(p);
+		final Set<Integer> ids = new HashSet<>();
+		for (Item it : out)
+		{
+			ids.add(it.getId());
+		}
+		for (Item it : p.getInventory().getItems())
+		{
+			if (!it.isEquipped() && ids.contains(it.getId()) && ladderPiece(it))
+			{
+				out.add(it);
+			}
+		}
+		return out;
+	}
+
+	static List<AiEnchantLadder.Copy> records(List<Item> items)
+	{
+		final List<AiEnchantLadder.Copy> out = new ArrayList<>(items.size());
+		for (Item it : items)
+		{
+			out.add(new AiEnchantLadder.Copy(it.getId(), it.getEnchantLevel(), it.isEquipped(), kind(it)));
+		}
+		return out;
 	}
 
 	/** The bot's slow tick: one scroll on one worn piece when the bot is free (no fight, no siege / raid, no trade, not casting). */
@@ -117,6 +204,10 @@ final class AiEnchant
 			return;
 		}
 		_next = now + GAP_MS;
+		if (AiEnchantSpare.wearHigher(p, this)) // A3: a spare from the warehouse higher than the worn copy goes on first.
+		{
+			return;
+		}
 		for (Item scroll : new ArrayList<>(p.getInventory().getItems()))
 		{
 			if (scroll.isEquipped() || !AiBazaarBot.isEnchantScroll(scroll.getTemplate()))
@@ -138,12 +229,15 @@ final class AiEnchant
 	{
 		final String name = item.getTemplate().getName();
 		final int was = item.getEnchantLevel();
+		final boolean wasWorn = item.isEquipped(); // A3: a copy in the bag is enchanted too (the ladder).
+		final String where = wasWorn ? "" : " (spare in the bag)";
 		final double chance = t.getChance(p, item);
 		if (p.getInventory().destroyItem(ItemProcessType.FEE, scroll.getObjectId(), 1, p, item) == null)
 		{
 			return;
 		}
 		final String scrollName = scroll.getTemplate().getName();
+		boolean burnt = false;
 		synchronized (item)
 		{
 			if ((item.getOwnerId() != p.getObjectId()) || !item.isEnchantable())
@@ -173,53 +267,92 @@ final class AiEnchant
 					}
 				}
 				p.broadcastUserInfo();
-				log(scrollName + " on " + name + " +" + was + " -> +" + item.getEnchantLevel() + " (chance " + Math.round(chance) + "%)");
-				_bot.event("enchant", "заточил" + _bot.getPersona().g("", "а") + " " + name + " на +" + item.getEnchantLevel());
-				if (item.getEnchantLevel() == MAX_ENCHANT)
+				log(scrollName + " on " + name + where + " +" + was + " -> +" + item.getEnchantLevel() + " (chance " + Math.round(chance) + "%)");
+				_bot.event("enchant", "заточил" + _bot.getPersona().g("", "а") + " " + name + " на +" + item.getEnchantLevel() + (wasWorn ? "" : " (запасную)"));
+				final int max = AiEnchantLadder.max(kind(item));
+				if (item.getEnchantLevel() == max)
 				{
-					AiSocial.say(p, ChatType.GENERAL, "+" + MAX_ENCHANT + " " + name + "!");
+					AiSocial.say(p, ChatType.GENERAL, "+" + max + " " + name + "!");
 				}
+			}
+			else if (t.isSafe()) // FAILURE.
+			{
+				log(scrollName + " on " + name + where + " +" + was + ": failed, safe scroll - stays +" + was);
 				return;
 			}
-			// FAILURE.
-			if (t.isSafe())
+			else if (burn(p, item, t, scrollName, name, was, wasWorn))
 			{
-				log(scrollName + " on " + name + " +" + was + ": failed, safe scroll - stays +" + was);
+				burnt = true;
+			}
+			else
+			{
 				return;
 			}
-			if (item.isEquipped())
-			{
-				p.getInventory().unEquipItemInSlotAndRecord(item.getLocationSlot());
-			}
-			if (t.isBlessed())
-			{
-				item.setEnchantLevel(0);
-				item.updateDatabase();
-				p.getInventory().equipItem(item);
-				p.broadcastUserInfo();
-				log(scrollName + " on " + name + " +" + was + ": failed, blessed - +0, worn again");
-				_bot.event("enchant", "не заточил" + _bot.getPersona().g("", "а") + " " + name + " (благословлённый свиток) - теперь +0");
-				return;
-			}
-			final ItemTemplate tpl = item.getTemplate();
-			final int crystals = Math.max(1, item.getCrystalCount() - ((tpl.getCrystalCount() + 1) / 2));
-			if (p.getInventory().destroyItem(ItemProcessType.DESTROY, item, p, null) == null)
-			{
-				log(scrollName + " on " + name + " +" + was + ": failed, the core could not destroy it");
-				return;
-			}
-			if ((tpl.getCrystalItemId() != 0) && tpl.isCrystallizable())
-			{
-				p.getInventory().addItem(ItemProcessType.COMPENSATE, tpl.getCrystalItemId(), crystals, p, item);
-			}
-			_burntAt = System.currentTimeMillis();
-			_burnt = name + " +" + was;
-			log(scrollName + " on " + name + " +" + was + ": FAILED - crystallized (" + crystals + " crystals); the best piece of the bag goes on, the next trip replaces it");
-			_bot.event("enchant", "сжёг" + _bot.getPersona().g("", "ла") + " " + name + " +" + was + " заточкой - надо замену");
-			AiSocial.say(p, ChatType.GENERAL, "эх, сгорел" + (item.isWeapon() ? "о" : "") + " " + name + " +" + was + "...");
 		}
-		p.broadcastUserInfo();
-		_bot.equipBestNow();
+		if (burnt)
+		{
+			p.broadcastUserInfo();
+			_bot.equipBestNow(); // The worn piece burnt: the best of the bag goes on (its spare first - the same piece).
+		}
+		else if (!wasWorn)
+		{
+			AiEnchantSpare.wearHigher(p, this); // A3: the copy of the bag is now higher than the worn one - it goes on (the higher one is always worn).
+		}
+	}
+
+	/**
+	 * The failure of a normal / blessed scroll: blessed - +0 (worn again if it was worn); normal - crystals (the core's rule). @return a worn
+	 * piece burnt (the caller puts on the best of the bag)
+	 */
+	private boolean burn(Player p, Item item, EnchantScroll t, String scrollName, String name, int was, boolean wasWorn)
+	{
+		final String where = wasWorn ? "" : " (spare in the bag)";
+		if (wasWorn)
+		{
+			p.getInventory().unEquipItemInSlotAndRecord(item.getLocationSlot());
+		}
+		if (t.isBlessed())
+		{
+			item.setEnchantLevel(0);
+			item.updateDatabase();
+			if (wasWorn)
+			{
+				p.getInventory().equipItem(item);
+			}
+			p.broadcastUserInfo();
+			log(scrollName + " on " + name + where + " +" + was + ": failed, blessed - +0" + (wasWorn ? ", worn again" : ""));
+			_bot.event("enchant", "не заточил" + _bot.getPersona().g("", "а") + " " + name + " (благословлённый свиток) - теперь +0");
+			if (wasWorn)
+			{
+				AiEnchantSpare.wearHigher(p, this); // A3: the spare is higher now - it goes on.
+			}
+			return false;
+		}
+		final ItemTemplate tpl = item.getTemplate();
+		final int crystals = Math.max(1, item.getCrystalCount() - ((tpl.getCrystalCount() + 1) / 2));
+		if (p.getInventory().destroyItem(ItemProcessType.DESTROY, item, p, null) == null)
+		{
+			log(scrollName + " on " + name + where + " +" + was + ": failed, the core could not destroy it");
+			return false;
+		}
+		if ((tpl.getCrystalItemId() != 0) && tpl.isCrystallizable())
+		{
+			p.getInventory().addItem(ItemProcessType.COMPENSATE, tpl.getCrystalItemId(), crystals, p, item);
+		}
+		if (!wasWorn)
+		{
+			// A3: the spare burnt - the worn piece stays; the ladder asks for another spare (sparesToGet), no urgent trip.
+			log(scrollName + " on " + name + where + " +" + was + ": FAILED - crystallized (" + crystals + " crystals); the worn copy stays, a new spare is a goal again");
+			_bot.event("enchant", "сжёг" + _bot.getPersona().g("", "ла") + " запасную " + name + " +" + was + " заточкой - нужна новая запасная");
+			p.broadcastUserInfo();
+			return false;
+		}
+		_burntAt = System.currentTimeMillis();
+		_burnt = name + " +" + was;
+		log(scrollName + " on " + name + " +" + was + ": FAILED - crystallized (" + crystals + " crystals); the best piece of the bag goes on, the next trip replaces it");
+		_bot.event("enchant", "сжёг" + _bot.getPersona().g("", "ла") + " " + name + " +" + was + " заточкой - надо замену");
+		AiSocial.say(p, ChatType.GENERAL, "эх, сгорел" + (item.isWeapon() ? "о" : "") + " " + name + " +" + was + "...");
+		return true;
 	}
 
 	/** A piece burnt in the last {@value #BURNT_URGENT_MS} ms - the trip for its replacement does not wait (AiTrip). */
@@ -233,7 +366,7 @@ final class AiEnchant
 		return _burnt;
 	}
 
-	private void log(String line)
+	void log(String line)
 	{
 		AiDebugLog.log(_bot.getName(), "ENCHANT", line);
 	}
@@ -255,7 +388,7 @@ final class AiEnchant
 	static boolean wantsStone(Player p)
 	{
 		final Item w = p.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
-		return augmentable(w) && (!w.isAugmented() || (usefulSkill(w.getAugmentation(), mage(p), lsOf(p)) == null));
+		return !AiSocial.handsLocked(p) && augmentable(w) && (!w.isAugmented() || (usefulSkill(w.getAugmentation(), mage(p), lsOf(p)) == null)); // ADR-0055
 	}
 
 	private static boolean mage(Player p)
@@ -368,7 +501,7 @@ final class AiEnchant
 		for (int roll = 0; roll < ROLLS_PER_VISIT; roll++)
 		{
 			final Item w = p.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
-			if (!augmentable(w))
+			if (AiSocial.handsLocked(p) || !augmentable(w)) // ADR-0055: a cursed weapon stays in the hand, the smith does not touch it.
 			{
 				out.add("no weapon to augment");
 				break;

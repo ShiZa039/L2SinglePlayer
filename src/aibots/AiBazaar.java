@@ -603,6 +603,80 @@ public final class AiBazaar
 		return (g == null) || (g.grade() >= 3) || AiBrain.keptGear(g) ? m : null;
 	}
 
+	// ---------------------------------------------------------------- the GM shop cap (owner report 11.12, quiz 11.12)
+
+	/**
+	 * Owner report 11.12 (quiz 11.12: "a bot sold Crystal D at 781 while the GM shop has it at 650 - the bots must sell cheaper than the
+	 * GM shop, by the GM shop itself, not by fixed prices"). Assumption of the lead (not in the quiz; the owner sees it in the ADR): a
+	 * seller bot asks at most this part of the GM shop's price at greed 0 ...
+	 */
+	static final double GM_SHARE_MIN = 0.75;
+	/** ... and at most this part at greed 1 (between them by greed); a buyer bot pays at most this part (the cap at greed 1). */
+	static final double GM_SHARE_MAX = 0.95;
+
+	/**
+	 * Owner report 11.12 (quiz 11.12): the highest price a bot may name for an item the GM shop sells at {@code gmPrice} adena a piece:
+	 * the GM shop's price x (0.75 .. 0.95 by greed), always strictly under the GM shop's price, never under 1 adena (assumption: a GM shop
+	 * price of 0 or 1 gives the cap 1 - a lot of 0 adena is not posted); enchant (assumption): the cap is for +0, +12% a level on top
+	 * (AiBazaarBot.ENCHANT_STEP - the GM shop sells +0 only). {@code gmPrice} &lt; 0 (not sold by the GM shop) - {@link Long#MAX_VALUE}.
+	 */
+	static long gmCap(long gmPrice, double greed, int enchant)
+	{
+		if (gmPrice < 0)
+		{
+			return Long.MAX_VALUE;
+		}
+		final double share = GM_SHARE_MIN + ((GM_SHARE_MAX - GM_SHARE_MIN) * Math.max(0, Math.min(1, greed)));
+		final long base = Math.max(1, Math.min(gmPrice - 1, (long) Math.floor(gmPrice * share)));
+		return enchant <= 0 ? base : Math.max(base, Math.round(base * (1 + (AiBazaarBot.ENCHANT_STEP * enchant))));
+	}
+
+	/** Owner report 11.12 (quiz 11.12): {@code price} cut down to the GM shop cap of a +0 item ({@link #gmCap}); a lower price stays as it is. */
+	static long underGm(long price, long gmPrice, double greed)
+	{
+		return underGm(price, gmPrice, greed, 0);
+	}
+
+	/** Owner report 11.12 (quiz 11.12): {@code price} cut down to the GM shop cap ({@link #gmCap}); not in the GM shop / lower - unchanged. */
+	static long underGm(long price, long gmPrice, double greed, int enchant)
+	{
+		return gmPrice < 0 ? price : Math.min(price, gmCap(gmPrice, greed, enchant));
+	}
+
+	/**
+	 * Owner report 11.12 (quiz 11.12): {@link #underGm} by the live price of the server's GM shop ({@link AiMultisell#gmPrice}). A seller bot
+	 * passes its greed; a buyer bot passes 1 (it pays at most {@value #GM_SHARE_MAX} of the GM shop's price).
+	 */
+	static long gmCapped(int itemId, int enchant, long price, double greed)
+	{
+		return underGm(price, AiMultisell.gmPrice(itemId), greed, enchant);
+	}
+
+	/**
+	 * Owner report 11.12 (quiz 11.12), assumption of the lead: in a barter ("worth to me") an item of the GM shop is worth at most the GM
+	 * shop's price (+12% a level of enchant on top, AiBazaarBot.ENCHANT_STEP); not in the GM shop - {@code value} unchanged.
+	 */
+	static long worthUnderGm(long value, long gmPrice, int enchant)
+	{
+		if (gmPrice < 0)
+		{
+			return value;
+		}
+		return Math.min(value, enchant <= 0 ? gmPrice : Math.round(gmPrice * (1 + (AiBazaarBot.ENCHANT_STEP * enchant))));
+	}
+
+	/** Owner report 11.12 (quiz 11.12): {@link #worthUnderGm} by the live GM shop price. */
+	static long gmWorth(int itemId, int enchant, long value)
+	{
+		return worthUnderGm(value, AiMultisell.gmPrice(itemId), enchant);
+	}
+
+	/** Owner report 11.12 (quiz 11.12): the debug mark of a price cut by the GM shop cap - " (GM cap 650)", or "" if it was not cut. */
+	static String gmNote(int itemId, long before, long after)
+	{
+		return after < before ? " (GM cap " + AiMultisell.gmPrice(itemId) + ")" : "";
+	}
+
 	/** Core 15.11g: the exact items (object ids) in the SELL lots of an owner. */
 	static Set<Integer> listedObjects(int ownerId)
 	{
@@ -837,6 +911,214 @@ public final class AiBazaar
 			dropOffers(lotId, "the lot was removed");
 			save();
 			return new Result(true, "Lot #" + lotId + " removed.", lotId);
+		}
+	}
+
+	// ---------------------------------------------------------------- ADR-0058 (owner quiz 13.12): one lot an item
+
+	/**
+	 * ADR-0058 (owner quiz 13.12: "only merge the lots" - one lot an item, a new batch goes into the same lot): adds {@code add} pieces to
+	 * the stack line of {@code itemId} in the owner's per-unit SELL lot. The lot keeps its id, price, offers and time; the owner must hold
+	 * the pieces not listed yet (the lots reserve nothing: free = countFree - listed, as in {@link #post}).
+	 */
+	static Result topUp(Player owner, int lotId, int itemId, int add)
+	{
+		if (owner == null)
+		{
+			return Result.fail("No owner.");
+		}
+		if (add <= 0)
+		{
+			return Result.fail("Nothing to add.");
+		}
+		synchronized (LOCK)
+		{
+			final String why = busy(owner);
+			if (why != null)
+			{
+				return Result.fail(why);
+			}
+			final Lot lot = LOTS.get(lotId);
+			if (lot == null)
+			{
+				return Result.fail("No such lot.");
+			}
+			if (lot.ownerId != owner.getObjectId())
+			{
+				return Result.fail("Not your lot.");
+			}
+			if ((lot.kind != Kind.SELL) || !lot.perUnit)
+			{
+				return Result.fail("Only a per-unit sale lot takes more pieces.");
+			}
+			final long now = System.currentTimeMillis();
+			if ((lot.expires < now) || (lot.reservedFor != null))
+			{
+				return Result.fail("The lot is over or private.");
+			}
+			Line line = null;
+			for (Line l : lot.lines)
+			{
+				if ((l.itemId == itemId) && (l.objectId == 0))
+				{
+					line = l;
+					break;
+				}
+			}
+			if (line == null)
+			{
+				return Result.fail(name(itemId) + " is not in lot #" + lotId + ".");
+			}
+			final long free = countFree(owner, itemId) - listedBy(owner.getObjectId(), Kind.SELL).getOrDefault(itemId, 0L);
+			if (free < add)
+			{
+				return Result.fail(name(itemId) + ": you have " + Math.max(0, free) + " not listed yet.");
+			}
+			if (((long) line.count + add) > Integer.MAX_VALUE)
+			{
+				return Result.fail(name(itemId) + ": the line is full.");
+			}
+			line.count += add;
+			save();
+			if (AiDebugLog.on(owner.getName()))
+			{
+				AiDebugLog.log(owner.getName(), "MARKET", "lot #" + lotId + " TOPPED UP: " + name(itemId) + " +" + add + " = " + line.count);
+			}
+			return new Result(true, "Lot #" + lotId + ": " + name(itemId) + " +" + fmt(add) + " (" + fmt(line.count) + " in all).", lotId);
+		}
+	}
+
+	/** ADR-0058: one stack line of an owner's SELL lot for {@link #planMerge}; {@code free} - the whole lot may be changed. */
+	record MergeRow(int lotId, long created, int line, int itemId, long count, boolean free)
+	{
+	}
+
+	/** ADR-0058: move {@code count} of {@code itemId} from line {@code fromLine} of lot {@code fromLot} to line {@code toLine} of lot {@code toLot}. */
+	record MergeMove(int fromLot, int fromLine, int toLot, int toLine, int itemId, long count)
+	{
+	}
+
+	/** ADR-0058: the moves and the lots left with no line. */
+	record MergePlan(List<MergeMove> moves, Set<Integer> emptied)
+	{
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): the pure core of {@link #mergeStacks}. Every item of the free lots goes into its line in the earliest free
+	 * lot that holds it (created, then lot id, then line); the other lines of that item (later lots, or a second line in the same lot) move
+	 * there and leave. A lot not free is neither a source nor a target. A move that would push a line past {@link Integer#MAX_VALUE} is not
+	 * made. A lot is emptied when every one of its rows moved.
+	 * @param rows every line of the owner's SELL lots (rows of the lots not free too: they only count for the emptiness)
+	 */
+	static MergePlan planMerge(List<MergeRow> rows)
+	{
+		final List<MergeRow> sorted = new ArrayList<>(rows);
+		sorted.sort(Comparator.comparingLong(MergeRow::created).thenComparingInt(MergeRow::lotId).thenComparingInt(MergeRow::line));
+		final Map<Integer, MergeRow> target = new HashMap<>();
+		final Map<Integer, Long> total = new HashMap<>();
+		final Map<Integer, Integer> rowsOf = new HashMap<>();
+		final Map<Integer, Integer> movedOf = new HashMap<>();
+		final List<MergeMove> moves = new ArrayList<>();
+		for (MergeRow r : sorted)
+		{
+			rowsOf.merge(r.lotId(), 1, Integer::sum);
+			if (!r.free() || (r.count() <= 0))
+			{
+				continue;
+			}
+			final MergeRow to = target.get(r.itemId());
+			if (to == null)
+			{
+				target.put(r.itemId(), r);
+				total.put(r.itemId(), r.count());
+				continue;
+			}
+			final long sum = total.get(r.itemId()) + r.count();
+			if (sum > Integer.MAX_VALUE)
+			{
+				continue;
+			}
+			total.put(r.itemId(), sum);
+			moves.add(new MergeMove(r.lotId(), r.line(), to.lotId(), to.line(), r.itemId(), r.count()));
+			movedOf.merge(r.lotId(), 1, Integer::sum);
+		}
+		final Set<Integer> emptied = new HashSet<>();
+		for (Map.Entry<Integer, Integer> e : movedOf.entrySet())
+		{
+			if (e.getValue().equals(rowsOf.get(e.getKey())))
+			{
+				emptied.add(e.getKey());
+			}
+		}
+		return new MergePlan(moves, emptied);
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12: the bots bring their old duplicate lots to the rule themselves): the per-unit SELL lots of the owner made
+	 * of stack lines only (no exact item, no barter, not private, no open offer - an offer counts its pieces by the line numbers) give every
+	 * item to its line in the earliest such lot (its price stays); the emptied lots go.
+	 * @return the number of the lots removed
+	 */
+	static int mergeStacks(Player owner)
+	{
+		if (owner == null)
+		{
+			return 0;
+		}
+		synchronized (LOCK)
+		{
+			final long now = System.currentTimeMillis();
+			final Map<Integer, Lot> mine = new HashMap<>();
+			final List<MergeRow> rows = new ArrayList<>();
+			for (Lot l : LOTS.values())
+			{
+				if ((l.ownerId != owner.getObjectId()) || (l.kind != Kind.SELL))
+				{
+					continue;
+				}
+				boolean free = l.perUnit && !l.barter() && (l.reservedFor == null) && (l.expires >= now) && offersFor(l.id).isEmpty();
+				for (Line x : l.lines)
+				{
+					free &= (x.objectId == 0) && (x.count > 0);
+				}
+				mine.put(l.id, l);
+				for (int i = 0; i < l.lines.size(); i++)
+				{
+					final Line x = l.lines.get(i);
+					rows.add(new MergeRow(l.id, l.created, i, x.itemId, x.count, free));
+				}
+			}
+			final MergePlan plan = planMerge(rows);
+			if (plan.moves().isEmpty())
+			{
+				return 0;
+			}
+			// The line numbers of the plan are the ones read above: add first, remove the moved lines after (by identity).
+			final Set<Line> gone = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+			final Set<Integer> sources = new HashSet<>();
+			for (MergeMove m : plan.moves())
+			{
+				final Line from = mine.get(m.fromLot()).lines.get(m.fromLine());
+				final Line to = mine.get(m.toLot()).lines.get(m.toLine());
+				to.count += (int) m.count();
+				gone.add(from);
+				sources.add(m.fromLot());
+			}
+			for (int id : sources)
+			{
+				mine.get(id).lines.removeIf(gone::contains);
+			}
+			for (int id : plan.emptied())
+			{
+				LOTS.remove(id);
+				dropOffers(id, "merged into an earlier lot of the seller");
+			}
+			save();
+			if (AiDebugLog.on(owner.getName()))
+			{
+				AiDebugLog.log(owner.getName(), "MARKET", "MERGED " + plan.moves().size() + " line(s), " + plan.emptied().size() + " lot(s) removed");
+			}
+			return plan.emptied().size();
 		}
 	}
 

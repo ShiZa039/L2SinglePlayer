@@ -480,12 +480,12 @@ final class AiCraftChain
 		long cost = AiSocial.botCraftFee(r.fee()) + bom.fees();
 		for (Map.Entry<Integer, Integer> e : bom.leaves().entrySet())
 		{
-			final AiData.Supply sup = AiData.getSupply(e.getKey());
-			if ((sup == null) || sup.sellers().isEmpty())
+			final int unit = leafPrice(e.getKey());
+			if (unit < 0)
 			{
 				return -1;
 			}
-			cost += (long) AiBrain.botPrice(e.getKey(), sup.price()) * e.getValue();
+			cost += (long) unit * e.getValue();
 		}
 		final long money = s.adena() + s.wh().getOrDefault(57, 0);
 		return cost <= (money - s.travelReserve()) ? (int) cost : -1;
@@ -519,10 +519,23 @@ final class AiCraftChain
 
 	// ---------------------------------------------------------------- where
 
+	/** T1 (owner 14.12): a merchant or the open GM shop sells it now (a closed GM shop is no seller). */
 	private static boolean shopSells(int itemId)
 	{
+		return leafPrice(itemId) >= 0;
+	}
+
+	/**
+	 * T1 (owner 14.12): what one piece of a leaf costs a bot in a shop now - the bot price of the reference one (supplies.json; 0 is a legal
+	 * price) when a merchant or the open GM shop sells it (AiGmShop.sellers); S (owner quiz 14.12): else, while the GM shop is closed, the
+	 * Luxury Shop's price of the counter (AiTraders.counterPrice - the crystals D - S); -1 - nobody sells it now. The same sellers and prices
+	 * AiTrip CRAFT_BUY buys the goal's leaves at (AiShotKit.sellsAt / goalPrice).
+	 */
+	private static int leafPrice(int itemId)
+	{
 		final AiData.Supply sup = AiData.getSupply(itemId);
-		return (sup != null) && !sup.sellers().isEmpty();
+		final int shop = (sup != null) && !AiGmShop.sellers(sup.sellers()).isEmpty() ? AiBrain.botPrice(itemId, sup.price()) : -1;
+		return (shop < 0) && (sup != null) && !AiGmShop.open() ? AiTraders.counterPrice(itemId) : shop;
 	}
 
 	/**
@@ -533,9 +546,10 @@ final class AiCraftChain
 	static String source(int itemId, int level)
 	{
 		final AiData.Supply sup = AiData.getSupply(itemId);
-		if ((sup != null) && !sup.sellers().isEmpty())
+		final List<Integer> sellers = sup == null ? List.of() : AiGmShop.sellers(sup.sellers()); // G1a: a closed GM shop is no seller.
+		if (!sellers.isEmpty())
 		{
-			return sup.sellers().contains(50100) ? "GM shop" : "shop";
+			return sellers.contains(AiGmShop.NPC_ID) ? "GM shop" : "shop";
 		}
 		for (AiData.CraftQuest q : AiData.getCraftQuests())
 		{

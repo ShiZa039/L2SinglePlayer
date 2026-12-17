@@ -436,9 +436,9 @@ final class AiClanTrial
 	/** A kill by a live player: his trial for every bot clan at mutual war with the victim's clan. */
 	static void onKill(Player killer, Player victim)
 	{
-		if ((killer == null) || (victim == null) || (victim.getClan() == null) || AiBotManager.getInstance().isBot(killer))
+		if ((killer == null) || (victim == null) || (victim.getClan() == null) || AiBotManager.getInstance().isBot(killer) || AiClanCore.isAcademy(victim) || AiClanCore.isAcademy(killer))
 		{
-			return;
+			return; // ADR-0058 (owner quiz 13.12): a kill with an academy pupil on either side is no war kill (the core does not count it).
 		}
 		final long now = System.currentTimeMillis();
 		final List<Integer> botClans = AiClan.states().stream().filter(s -> (s.clan() != null) && AiClan.botLed(s.clan())).map(s -> s.id).toList();
@@ -635,7 +635,7 @@ final class AiClanTrial
 		{
 			return AiClanTrialWords.noPlace();
 		}
-		return AiClanTrialWords.invited(AiClanCore.invite(me, player, false));
+		return AiClanTrialWords.invited(AiClanCore.invite(me, player, true)); // ADR-0055 (owner quiz 12.12): he asked to be taken in - in at once, no window.
 	}
 
 	private static boolean hasWars(Clan clan)

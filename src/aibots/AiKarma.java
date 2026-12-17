@@ -159,12 +159,13 @@ final class AiKarma
 		return !lacking(s).isEmpty();
 	}
 
-	/** The bot price of {@code n} of an item (Core 05.12: the GM shop's reference price, else the merchant's). */
+	/** The bot price of {@code n} of an item (Core 05.12: the GM shop's reference price, else the merchant's; T1: the Luxury Shop's while the GM shop is closed). */
 	private static long price(int itemId, int n)
 	{
-		if (AiBrain.isGmShopItem(itemId))
+		final int counter = AiTraders.counterPrice(itemId);
+		if (counter > 0)
 		{
-			return (long) AiBrain.gmBotPrice(itemId) * n;
+			return (long) counter * n;
 		}
 		final AiData.Supply s = AiData.getSupply(itemId);
 		return s == null ? 0 : (long) AiBrain.botPrice(itemId, s.price()) * n;

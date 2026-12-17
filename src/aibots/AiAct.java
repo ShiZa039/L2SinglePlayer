@@ -464,6 +464,10 @@ final class AiAct
 			final Item worn = findBagItem(me, what, i -> i.isEquipable() && i.isEquipped());
 			return worn != null ? worn.getName() + " уже на мне" : "не надел «" + what + "»: в сумке нет такой вещи, которую можно надеть";
 		}
+		if (!AiSocial.mayChange(me, item))
+		{
+			return "не надел " + item.getName() + ": в руках проклятое оружие, его не сменить"; // ADR-0055: the core's UseItem rule.
+		}
 		me.useEquippableItem(item, true);
 		bot.manualGear();
 		return item.isEquipped() ? "надел " + item.getName() : "не смог надеть " + item.getName() + " (игра не дала: класс, грейд или вес)";
@@ -481,9 +485,23 @@ final class AiAct
 		{
 			return "не снял «" + what + "»: на мне такого нет";
 		}
+		if (!AiSocial.mayChange(me, item))
+		{
+			return "не снял " + item.getName() + ": в руках проклятое оружие, его не снять"; // ADR-0055: the core's UseItem rule.
+		}
 		me.useEquippableItem(item, true);
 		bot.manualGear();
 		return item.isEquipped() ? "не смог снять " + item.getName() : "снял " + item.getName();
+	}
+
+	/**
+	 * Owner report 11.12 (quiz 11.12: "everything, like a player"): may the bot use an item now - the condition of the core's UseItem
+	 * packet (stunned, paralyzed, sleeping, control blocked, dead). The item handlers do not check it themselves, so every direct
+	 * {@code IItemHandler#onItemUse} of the module asks here first (the core's auto use has the same check of its own).
+	 */
+	static boolean canUseItems(Player me)
+	{
+		return (me != null) && !me.isStunned() && !me.isParalyzed() && !me.isSleeping() && !me.isControlBlocked() && !me.isAlikeDead();
 	}
 
 	/** Uses an item of the bag like a double click: potions, scrolls, elixirs, recipes, boxes (its item handler). */
@@ -493,6 +511,10 @@ final class AiAct
 		if (me == null)
 		{
 			return "не в игре";
+		}
+		if (!canUseItems(me))
+		{
+			return "не использовал «" + what + "»: сейчас не могу (стан, сон, паралич или страх)";
 		}
 		final Item item = findBagItem(me, what, i -> !i.isEquipped());
 		if (item == null)

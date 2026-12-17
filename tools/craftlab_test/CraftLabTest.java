@@ -390,7 +390,7 @@ public class CraftLabTest
 			}
 			check(!AiCraftLab.isLabClan(0), "no lab clan id 0");
 			System.out.println("T12 quest item bonus outside the lab");
-			check(AiCraftLab.questItemBonus(null) == 1f, "1 for nobody / a non-lab player");
+			check(AiCraftLab.questItemBonus((org.l2jmobius.gameserver.entity.actor.Player) null) == 1f, "1 for nobody / a non-lab player"); // ADR-0059 added the overload by name: a bare null is ambiguous.
 			check(AiCraftLab.speed("SomeBot") == 1, "speed 1 outside the lab");
 		}
 		catch (Throwable e)

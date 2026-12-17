@@ -112,6 +112,7 @@ public class AiBotManager
 		AiData.loadKb();
 		plugAutoPlayTarget(); // Core 04.12c: the socket of core hook H17 - the bots' choice of the autoplay's new target.
 		plugTradeRange(); // Core 10.12 (owner quiz 10.12): the socket of core hook H19 - the trade distance x2.
+		plugCursedAura(); // Core 12.12 (owner quiz 12.12): the socket of core hook H20 - no aura of a cursed sword (life.ini CursedAura).
 		// Core 19.11 (user 19.11: "the healer killed in focus lies and waits for the allies' resurrection"): an offline-play player (a bot) is
 		// no longer logged out 10 s after death (Custom\OfflinePlay.ini OfflinePlayLogoutOnDeath - set here at run time, the ini stays).
 		org.l2jmobius.gameserver.config.custom.OfflinePlayConfig.OFFLINE_PLAY_LOGOUT_ON_DEATH = false;
@@ -119,6 +120,8 @@ public class AiBotManager
 		AiLife.init(); // R4: life.ini, world canon and chronicle, background jobs (biographies, memories, chapters, strategy).
 		AiPanel.installBoard(); // Core 07.11: the GM panel is the GM's Alt+B Home page.
 		AiBazaar.init(); // Core 15.11e: the Market (lots, history, login messages).
+		AiTraders.load(adenaRate()); // T1 (owner 14.12): the Luxury Shop goods (traders.json) and the adena rate their auto prices follow.
+		farmLevelGap(); // F1 (owner 14.12): the level gap rule of drop and spoil for the targeted farm.
 		AiLearned.load(); // R4-fix: learned routes and dead-end reports.
 		AiDisputed.load(); // Core 07.12 (user quiz 07.12): traps and dead ends noted in a sick world (route_disputed.json).
 		AiWorldHealth.start(() -> (int) _bots.values().stream().filter(AiBot::isSpawned).count(), AiBotManager::coreStopping); // Core 07.12: deadlock / frozen bots / shutdown detector (own daemon thread).
@@ -128,7 +131,20 @@ public class AiBotManager
 		AiFestival.init(); // Core 19.11b: the Festival of Darkness teams of the bots (the coordinator, every minute).
 		AiManor.init(); // Core 19.11b: the manor of the castles without an owner, the lords' manor by character.
 		AiCraftLab.init(); // Core 26.11b: a running craft lab goes on after a restart (craftlab.json).
+		AiQuestLab.init(); // ADR-0059: the quest lab (questlab.json: the active quests back in the queue, their bots deleted; the sink of AiQuestLog).
 		AiSiegeSmith.init(); // Core 27.11 (user quiz 27.11): a Warsmith for every bot clan without one (3 min after the start).
+		dynamicLoad(); // Owner quiz 14.12 evening: a running //aibot dynamic plan goes on after a restart (dynamic.json).
+		ThreadPool.scheduleAtFixedRate(() ->
+		{
+			try
+			{
+				dynamicTick(); // Owner quiz 14.12 evening: the due batches of the //aibot dynamic plan.
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBotManager: dynamic plan tick failed", e);
+			}
+		}, 60_000, DYNAMIC_TICK_MS);
 		ThreadPool.scheduleAtFixedRate(() ->
 		{
 			try
@@ -208,6 +224,24 @@ public class AiBotManager
 		return _llm;
 	}
 
+	/** Owner report 11.12: the running bot whose player has this object id, {@code null} - none (a live player, a bot logged out). */
+	private AiBot botByObjectId(int objectId)
+	{
+		if (objectId == 0)
+		{
+			return null;
+		}
+		for (AiBot bot : _bots.values())
+		{
+			final Player player = bot.getPlayer();
+			if ((player != null) && (player.getObjectId() == objectId))
+			{
+				return bot;
+			}
+		}
+		return null;
+	}
+
 	private void onCreatureDeath(OnCreatureDeath event)
 	{
 		final Creature target = event.getTarget();
@@ -244,12 +278,22 @@ public class AiBotManager
 		{
 			AiRival.onMobKilled(target.asAttackable(), event.getAttacker().asPlayer()); // Core 17.11c: a monster taken near a hunting bot.
 		}
+		if ((target != null) && target.isAttackable() && target.asAttackable().isSpoiled())
+		{
+			// Owner report 11.12 (quiz 11.12): the bot that spoiled the monster sweeps it, whoever finished it - itself, a party mate, a pet
+			// or a summon (was: only a kill by the bot itself; 38 of 133 spoiled kills "spoiled by someone else", pet kills not seen at all).
+			final AiBot spoiler = botByObjectId(target.asAttackable().getSpoilerObjectId());
+			if (spoiler != null)
+			{
+				spoiler.onSpoiledCorpse(target.asAttackable(), event.getAttacker() == null ? "?" : event.getAttacker().getName());
+			}
+		}
 		if ((target != null) && target.isAttackable() && (event.getAttacker() != null) && event.getAttacker().isPlayer())
 		{
 			final AiBot killer = _bots.get(event.getAttacker().getName().toLowerCase());
 			if ((killer != null) && (killer.getPlayer() == event.getAttacker()))
 			{
-				killer.onKill(target.asAttackable()); // Sweeper after own Spoil.
+				killer.onKill(target.asAttackable()); // The kill journal and counters (the sweep is the spoiler's, above).
 			}
 			return;
 		}
@@ -352,19 +396,233 @@ public class AiBotManager
 	{
 		for (int i = 0; i < count; i++)
 		{
-			final int target = AiCareer.ROSTER[i % AiCareer.ROSTER.length];
-			final int base = AiCareer.baseOf(target);
+			newBotOf(AiCareer.ROSTER[i % AiCareer.ROSTER.length], 2000L * i, gm);
+		}
+	}
+
+	/**
+	 * Owner request 11.12 ({@code //aibot add <profession> [count]}): {@code count} new Lv 1 bots with one calling - the 2nd profession
+	 * {@code target} of {@link AiCareer#ROSTER} - of the base class it grows from, at that race's starting village, one every 2 s. Like
+	 * {@link #roster}: no level and no profession is given, the bots grow into it themselves.
+	 */
+	public void addOfClass(int target, int count, Player gm)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			newBotOf(target, 2000L * i, gm);
+		}
+	}
+
+	/** One new Lv 1 bot with the calling {@code target} after {@code delayMs} ({@link #roster}, {@link #addOfClass}). */
+	private void newBotOf(int target, long delayMs, Player gm)
+	{
+		final int base = AiCareer.baseOf(target);
+		ThreadPool.schedule(() ->
+		{
+			final String name = randomName(base);
+			final String result = name == null ? "No free name - the bot was not created (see the server log)." : spawnBot(name, base, null, target);
+			LOGGER.info("AiBotManager: roster - " + result);
+			if (gm != null)
+			{
+				gm.sendMessage(result);
+			}
+		}, delayMs);
+	}
+
+	// ---------------------------------------------------------------- //aibot dynamic (owner quiz 14.12 evening)
+
+	private static final String DYNAMIC_USAGE = "Usage: //aibot dynamic <total> <max per batch> <hours> <min step minutes> [now]";
+	private static final long DYNAMIC_TICK_MS = 30_000; // ms: how often the due batches are looked for
+	private static final long DYNAMIC_GAP_MS = 2000; // ms: between two new bots, as //aibot roster
+	private final Object _dynamicLock = new Object();
+	private AiDynamic _dynamic; // the running plan, or null (guarded by _dynamicLock)
+	private boolean _dynamicBusy; // a chain of bot creations of the plan runs (guarded by _dynamicLock)
+
+	/** Owner quiz 14.12 evening: the plan of dynamic.json at the start, caught up after the downtime. */
+	private void dynamicLoad()
+	{
+		final AiDynamic plan = AiDynamic.load(AiDynamic.FILE, System.currentTimeMillis());
+		if (plan == null)
+		{
+			return;
+		}
+		synchronized (_dynamicLock)
+		{
+			_dynamic = plan;
+			plan.save(AiDynamic.FILE);
+		}
+		LOGGER.info("AiBotManager: dynamic plan goes on - " + plan.summary());
+	}
+
+	/** Owner quiz 14.12 evening: every {@value #DYNAMIC_TICK_MS} ms - starts the chain of bot creations if a batch is due. */
+	private void dynamicTick()
+	{
+		final AiDynamic plan;
+		synchronized (_dynamicLock)
+		{
+			plan = _dynamic;
+			if ((plan == null) || _dynamicBusy)
+			{
+				return;
+			}
+			final long now = System.currentTimeMillis();
+			if (plan.catchUp(now))
+			{
+				plan.save(AiDynamic.FILE);
+			}
+			if (!plan.hasWork(now))
+			{
+				return;
+			}
+			_dynamicBusy = true;
+		}
+		dynamicStep(plan);
+	}
+
+	/** One bot of the plan (calling from the never reset round of AiCareer.ROSTER), the file written, the next one in 2 s. */
+	private void dynamicStep(AiDynamic plan)
+	{
+		final int index;
+		final boolean done;
+		synchronized (_dynamicLock)
+		{
+			if (_dynamic != plan)
+			{
+				return; // stopped (stop clears the busy flag)
+			}
+			try
+			{
+				index = plan.takeOne(System.currentTimeMillis(), AiCareer.ROSTER.length);
+				done = plan.done();
+				if (done)
+				{
+					_dynamic = null;
+					_dynamicBusy = false;
+					AiDynamic.remove(AiDynamic.FILE);
+					LOGGER.info("AiBotManager: dynamic plan done - " + plan.summary());
+				}
+				else if (index < 0)
+				{
+					_dynamicBusy = false;
+					return; // the batch is over, the next one is not due yet
+				}
+				else
+				{
+					plan.save(AiDynamic.FILE);
+				}
+			}
+			catch (RuntimeException e)
+			{
+				_dynamicBusy = false;
+				throw e;
+			}
+		}
+		if (index >= 0)
+		{
+			newBotOf(AiCareer.ROSTER[index], 0, null);
+		}
+		if (!done)
+		{
 			ThreadPool.schedule(() ->
 			{
-				final String name = randomName(base);
-				final String result = name == null ? "No free name - the bot was not created (see the server log)." : spawnBot(name, base, null, target);
-				LOGGER.info("AiBotManager: roster - " + result);
-				if (gm != null)
+				try
 				{
-					gm.sendMessage(result);
+					dynamicStep(plan);
 				}
-			}, 2000L * i);
+				catch (Exception e)
+				{
+					LOGGER.log(Level.WARNING, "AiBotManager: dynamic plan step failed", e);
+				}
+			}, DYNAMIC_GAP_MS);
 		}
+	}
+
+	/** Owner quiz 14.12 evening: {@code //aibot dynamic <total> <max per batch> <hours> <min step minutes> [now] | status | stop}. */
+	private boolean dynamicCommand(List<String> words, Player gm)
+	{
+		final String first = words.isEmpty() ? "" : words.get(0).toLowerCase();
+		if (first.equals("status"))
+		{
+			synchronized (_dynamicLock)
+			{
+				if (_dynamic == null)
+				{
+					gm.sendMessage("No dynamic plan. " + DYNAMIC_USAGE);
+					return true;
+				}
+				for (String line : _dynamic.statusLines(System.currentTimeMillis(), java.time.ZoneId.systemDefault()))
+				{
+					gm.sendMessage(line);
+				}
+			}
+			return true;
+		}
+		if (first.equals("stop"))
+		{
+			synchronized (_dynamicLock)
+			{
+				if (_dynamic == null)
+				{
+					gm.sendMessage("No dynamic plan.");
+					return true;
+				}
+				final AiDynamic plan = _dynamic;
+				_dynamic = null;
+				_dynamicBusy = false;
+				AiDynamic.remove(AiDynamic.FILE);
+				LOGGER.info("AiBotManager: dynamic plan stopped by " + gm.getName() + " - " + plan.summary());
+				gm.sendMessage(plan.stopText());
+			}
+			return true;
+		}
+		if ((words.size() < 4) || (words.size() > 5))
+		{
+			gm.sendMessage(DYNAMIC_USAGE + " | status | stop - e.g. //aibot dynamic 400 12 48 15 62");
+			return false;
+		}
+		final int[] n = new int[5];
+		for (int i = 0; i < words.size(); i++)
+		{
+			try
+			{
+				n[i] = Integer.parseInt(words.get(i));
+			}
+			catch (NumberFormatException e)
+			{
+				gm.sendMessage("Not a number: '" + words.get(i) + "'. " + DYNAMIC_USAGE);
+				return false;
+			}
+		}
+		final String wrong = AiDynamic.checkArgs(n[0], n[1], n[2], n[3], n[4]);
+		if (wrong != null)
+		{
+			gm.sendMessage("Wrong numbers: " + wrong + ". " + DYNAMIC_USAGE);
+			return false;
+		}
+		synchronized (_dynamicLock)
+		{
+			if (_dynamic != null)
+			{
+				gm.sendMessage("A dynamic plan is running (//aibot dynamic status) - stop it first: //aibot dynamic stop");
+				return false;
+			}
+			final AiDynamic.Build build = AiDynamic.build(n[0], n[1], n[2], n[3], n[4], System.currentTimeMillis(), 0, new java.util.Random());
+			if (build.plan() == null)
+			{
+				gm.sendMessage("Does not fit: " + build.refusal() + ".");
+				return false;
+			}
+			final AiDynamic plan = build.plan();
+			_dynamic = plan;
+			LOGGER.info("AiBotManager: dynamic plan started by " + gm.getName() + " - " + n[0] + " " + n[1] + " " + n[2] + " " + n[3] + " " + n[4] + ", " + plan.batches.size() + " batch(es)");
+			gm.sendMessage(plan.startText(java.time.ZoneId.systemDefault()));
+			if (!plan.save(AiDynamic.FILE))
+			{
+				gm.sendMessage("The plan file " + AiDynamic.FILE + " could not be written (see the server log) - the plan runs, but a restart ends it.");
+			}
+		}
+		dynamicTick(); // the bots of "now" start at once
+		return true;
 	}
 
 	/** N1b: lower-case names of wiped bots (never given to a new bot - the chronicle and players remember them). */
@@ -708,6 +966,24 @@ public class AiBotManager
 	}
 
 	/**
+	 * T1 (owner 14.12): the adena rate of the server for the Luxury Shop auto prices (AiTraders) - the multiplier of item 57 in Rates.ini
+	 * DropAmountMultiplierByItemId (core RatesConfig.RATE_DROP_AMOUNT_BY_ID, Map of Integer to Float); no record of 57 - the common
+	 * DeathDropAmountMultiplier, as the core itself takes for adena then (NpcTemplate, the drop amount).
+	 */
+	private static double adenaRate()
+	{
+		final Map<Integer, Float> byId = org.l2jmobius.gameserver.config.RatesConfig.RATE_DROP_AMOUNT_BY_ID;
+		final Float rate = byId == null ? null : byId.get(57);
+		return rate == null ? org.l2jmobius.gameserver.config.RatesConfig.RATE_DEATH_DROP_AMOUNT_MULTIPLIER : rate.doubleValue();
+	}
+
+	/** F1 (owner 14.12): the core's level gap rule of drop and spoil (Rates.ini) for the targeted farm - AiFarm reads no core itself. */
+	private static void farmLevelGap()
+	{
+		AiFarm.setLevelGap(org.l2jmobius.gameserver.config.RatesConfig.DROP_ITEM_MIN_LEVEL_DIFFERENCE, org.l2jmobius.gameserver.config.RatesConfig.DROP_ITEM_MAX_LEVEL_DIFFERENCE, org.l2jmobius.gameserver.config.RatesConfig.DROP_ITEM_MIN_LEVEL_GAP_CHANCE);
+	}
+
+	/**
 	 * Core 10.12 (owner quiz 10.12: "the trade distance x2"): core hook H19 is a socket like H17 - the field
 	 * {@code TradeRequest.AIBOTS_TRADE_RANGE} (H19a) that TradeRequest (H19b) and TradeDone (H19c) read when it is set. The module plugs
 	 * {@link AiSocial#TRADE_RANGE} into it here, by reflection: a core without the hook (setup 09 not run yet) keeps its own 150.
@@ -729,6 +1005,32 @@ public class AiBotManager
 		catch (Exception e)
 		{
 			LOGGER.log(Level.WARNING, "AiBotManager: the trade distance socket (core hook H19) could not be plugged in - a trade works within the core's 150", e);
+		}
+		return false;
+	}
+
+	/**
+	 * Core 12.12 (owner quiz 12.12; a client fell in FNCursedWeaponEffect::Init drawing the aura of a cursed sword): plugs
+	 * {@link AiLife#cursedAuraLevel} into the socket of core hook H20 ({@code CursedWeaponsManager.AIBOTS_CURSED_AURA}) - CharInfo and
+	 * UserInfo tell the clients the level it returns (0 - no aura). By reflection: a core without the hook leaves the core's level.
+	 * @return {@code true} once the socket is plugged in
+	 */
+	static boolean plugCursedAura()
+	{
+		try
+		{
+			final java.util.function.IntUnaryOperator shown = AiLife::cursedAuraLevel;
+			Class.forName("org.l2jmobius.gameserver.managers.CursedWeaponsManager").getField("AIBOTS_CURSED_AURA").set(null, shown);
+			LOGGER.info("AiBotManager: the cursed weapon aura socket (core hook H20) is plugged in - life.ini CursedAura decides (false - no aura).");
+			return true;
+		}
+		catch (NoSuchFieldException e)
+		{
+			LOGGER.warning("AiBotManager: the core has no hook H20 (CursedWeaponsManager.AIBOTS_CURSED_AURA) - run setup 09; until then the aura of a cursed sword is drawn as in the core (some clients crash on it).");
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: the cursed weapon aura socket (core hook H20) could not be plugged in - the aura is drawn as in the core", e);
 		}
 		return false;
 	}
@@ -838,6 +1140,11 @@ public class AiBotManager
 			return false;
 		}
 		final AiBot bot = _bots.get(target.getName().toLowerCase());
+		if (AiQuestLab.is(target.getName()))
+		{
+			AiSocial.declinePartyInvite(requestor); // ADR-0059: a quest lab bot plays its quest alone - no party.
+			return true;
+		}
 		if (AiDebugLog.on(target.getName()))
 		{
 			AiDebugLog.log(target.getName(), "PARTY", "party invite from " + requestor.getName() + " Lv" + requestor.getLevel() + " (my Lv " + target.getLevel() + ", in party " + target.isInParty() + ")");
@@ -1103,6 +1410,11 @@ public class AiBotManager
 		{
 			return false;
 		}
+		if (AiQuestLab.is(target.getName()))
+		{
+			AiSocial.declineDuel(requester, target); // ADR-0059: a quest lab bot takes no duel.
+			return true;
+		}
 		bot.getPvp().onDuelRequest(requester);
 		return true;
 	}
@@ -1224,9 +1536,9 @@ public class AiBotManager
 		{
 			case WHISPER:
 			{
-				if (isBot(target) && AiClanRecruit.onWhisper(_bots.get(target.getName().toLowerCase()), sender, text))
+				if (isBot(target) && AiClanRecruit.onWord(_bots.get(target.getName().toLowerCase()), sender, text))
 				{
-					break; // Core 18.11c: "согласен" to a recruiter's offer - the clan invitation.
+					break; // Core 18.11c: "согласен" to a recruiter's offer. ADR-0055: to any bot of that clan, and he is in at once.
 				}
 				if (isBot(target) && AiClanTrial.onWord(_bots.get(target.getName().toLowerCase()), sender, text, true))
 				{
@@ -1278,6 +1590,10 @@ public class AiBotManager
 				if (AiDebugLog.on())
 				{
 					AiDebugLog.log("-", "CHAT", "  heard by " + listeners.stream().map(AiBot::getName).toList() + (party ? " (party)" : " (within " + HEAR_RANGE + ")") + ", named " + named.stream().map(AiBot::getName).toList() + ", conversation participants " + listeners.stream().filter(b -> room.isParticipant(b.getName())).map(AiBot::getName).toList() + (named.isEmpty() && listeners.stream().noneMatch(b -> room.isParticipant(b.getName())) ? " -> NOBODY ANSWERS (no bot named, none in the conversation)" : ""));
+				}
+				if (!party && AiClanRecruit.onWord(null, sender, text))
+				{
+					break; // ADR-0055 (owner quiz 12.12): "согласен" said aloud next to the recruiter counts too.
 				}
 				if (!party && AiClanTrial.onNear(sender, text, named))
 				{
@@ -2433,17 +2749,39 @@ public class AiBotManager
 	 * //aibot goto &lt;name&gt;             teleport yourself to the bot
 	 * //aibot recall &lt;name&gt;           teleport the bot to you and make your position its hunting home
 	 * //aibot roster [n]                N1b: n new Lv 1 bots, callings over all 31 2nd professions (default 31 = each once)
+	 * //aibot add &lt;profession&gt; [n]      11.12: n (1-100, default 1) new Lv 1 bots with one calling - a 2nd profession by id, name,
+	 *                                   short name or the start of the name: add hawkeye 5, add 9 5, add ee 3, add silver ranger 2
+	 * //aibot dynamic &lt;total&gt; &lt;max per batch&gt; &lt;hours&gt; &lt;min step minutes&gt; [now]   owner quiz 14.12 evening: [now] bots at once
+	 *                                   (on top), then total in random batches of 1..max over the hours, batches at least the step apart;
+	 *                                   callings round robin over the 31 2nd professions; survives a restart (dynamic.json); status | stop
+	 * //aibot populate &lt;n&gt;              n (1-5) new Lv 1 bots of every base class, no calling given
 	 * //aibot wipe confirm              N1b: delete every bot character, archive their memory; learned routes/skills/traps stay;
 	 *                                   N1c: each becomes an ancestor (legacy.json), every new bot hears the stories of 1-2 of them
 	 * //aibot kb &lt;text&gt;               what the LLM tool "kb" answers (slang, knowledge base, encyclopedia)
 	 * //aibot guide &lt;name&gt; [level]    what the LLM tool "guide" answers for the bot (its class guide)
 	 * //aibot web &lt;text&gt;              web search as the bots do it (agent.ini WebSearch), result cached
-	 * //aibot classes                   base class ids
+	 * //aibot classes                   base class ids and the 2nd professions with their ids
 	 * //aibot bio &lt;bot&gt;               traits, biography, relations, memories (R4)
 	 * //aibot career &lt;bot&gt;            calling, goals, strategy (R4); //aibot strategy &lt;bot&gt; - reconsider soon
 	 * //aibot chronicle [n]             the last n chapters of the world chronicle (R4)
 	 * //aibot talk &lt;bot&gt; &lt;bot&gt;         make two bots talk now; //aibot fight &lt;bot&gt; &lt;player&gt; - test a fight
+	 * //aibot panel                     the GM window on the Community Board; //aibot skill &lt;bot&gt; &lt;words&gt; - a new AI skill
+	 * //aibot tactics &lt;bot&gt;           its combat profile; //aibot signs &lt;bot&gt; - its Seven Signs side and the manor
+	 * //aibot ssq [next]                the Seven Signs state; next - the next period now
+	 * //aibot routes [reload|clearbans] learned routes, dead ends, shared bans; //aibot rdbg - the route debugger
+	 * //aibot map [reload]              the map editor in the browser; reload - the road graph with the edits
+	 * //aibot doorpacket classic|mobius how the doors are shown to the client
+	 * //aibot smiths                    delete the Warsmiths left by a test siege
+	 * //aibot craftlab ...              the craft lab: start | status | report | level &lt;bot&gt; &lt;lv&gt; | end confirm
+	 * //aibot questlab ...              ADR-0059: the quest lab: &lt;id&gt; | all | status | report | stop | end | clear
+	 * //aibot quest &lt;bot&gt; ...          ADR-0059: a bot's quests: take &lt;id&gt; | drop | status | reset
+	 * //aibot clanlevel &lt;0-8&gt;          the level of the GM's clan; //aibot crestref - the crest format of the client
+	 * //aibot raid [cancel|other] ...   ADR-0058: the clan raids now; cancel &lt;clan&gt; (no town); other &lt;clan&gt; [boss name]
+	 * //aibot reload                    the knowledge base and the settings again
+	 * //aibot translit on|off           bot chat in Latin letters
+	 * //aibot debug ...                 on | off | status | reload | bots &lt;names|*&gt; | cats &lt;names|*&gt;
 	 * </pre>
+	 * No argument or an unknown word prints this list in the game chat (four lines by topic).
 	 */
 	private class AdminAiBot implements IAdminCommandHandler
 	{
@@ -2623,6 +2961,48 @@ public class AiBotManager
 					roster(count, gm);
 					return true;
 				}
+				case "dynamic":
+				{
+					// Owner quiz 14.12 evening: //aibot dynamic <total> <max per batch> <hours> <min step minutes> [now] | status | stop.
+					final List<String> words = new ArrayList<>();
+					if (arg != null)
+					{
+						words.add(arg);
+					}
+					while (st.hasMoreTokens())
+					{
+						words.add(st.nextToken());
+					}
+					return dynamicCommand(words, gm);
+				}
+				case "add":
+				{
+					// Owner request 11.12 (quiz 11.12): //aibot add <2nd profession: name or id> [count] - new Lv 1 bots with this calling.
+					final List<String> words = new ArrayList<>();
+					if (arg != null)
+					{
+						words.add(arg);
+					}
+					while (st.hasMoreTokens())
+					{
+						words.add(st.nextToken());
+					}
+					int count = 1;
+					if ((words.size() > 1) && words.get(words.size() - 1).matches("\\d{1,3}"))
+					{
+						count = Math.max(1, Math.min(100, Integer.parseInt(words.remove(words.size() - 1))));
+					}
+					final int target = words.isEmpty() ? -1 : AiCareer.rosterClass(String.join(" ", words));
+					if (target < 0)
+					{
+						gm.sendMessage("Usage: //aibot add <2nd profession: name or id> [count 1-100] - new Lv 1 bots with this calling, e.g. //aibot add hawkeye 5");
+						gm.sendMessage("2nd professions: " + AiCareer.rosterText());
+						return false;
+					}
+					gm.sendMessage("Creating " + count + " Lv 1 bot(s) with the calling " + AiCareer.rosterName(target) + " (" + target + ") at the starting village, one every 2 s...");
+					addOfClass(target, count, gm);
+					return true;
+				}
 				case "doorpacket":
 				{
 					// Core 27.11d (hook H13): //aibot doorpacket classic | mobius - how the doors are shown to the client.
@@ -2650,6 +3030,92 @@ public class AiBotManager
 					}
 					return true;
 				}
+				case "questlab":
+				{
+					// ADR-0059: //aibot questlab <id> | all | status | report | stop | end | clear (the quest lab; the map editor's "Quests" page).
+					final StringBuilder rest = new StringBuilder();
+					while (st.hasMoreTokens())
+					{
+						rest.append(rest.length() == 0 ? "" : " ").append(st.nextToken());
+					}
+					for (String line : AiQuestLab.command(gm, arg, rest.toString()))
+					{
+						gm.sendMessage(AiSocial.transliterate(line));
+					}
+					return true;
+				}
+				case "quest":
+				{
+					// ADR-0059: //aibot quest <bot> take <id> | drop | status | reset - the quests of a live bot (not of a quest lab bot: take / drop).
+					final AiBot qbot = arg == null ? null : getBot(arg);
+					if (qbot == null)
+					{
+						gm.sendMessage(arg == null ? "Usage: //aibot quest <bot> take <id> | drop | status | reset" : "No such bot: " + arg);
+						return false;
+					}
+					final String verb = st.hasMoreTokens() ? st.nextToken().toLowerCase() : "status";
+					final boolean lab = AiQuestLab.is(qbot.getName());
+					switch (verb)
+					{
+						case "take":
+						{
+							int questId = 0;
+							try
+							{
+								questId = st.hasMoreTokens() ? Integer.parseInt(st.nextToken()) : 0;
+							}
+							catch (NumberFormatException e)
+							{
+								questId = 0;
+							}
+							if (lab)
+							{
+								gm.sendMessage(qbot.getName() + " is a quest lab bot - its quest is the lab's (//aibot questlab).");
+							}
+							else if (questId <= 0)
+							{
+								gm.sendMessage("Usage: //aibot quest <bot> take <quest id>");
+							}
+							else
+							{
+								final String why = qbot.getQuest().force(questId, false);
+								gm.sendMessage(AiSocial.transliterate(why.isEmpty() ? qbot.getName() + " takes quest #" + questId + " next." : qbot.getName() + ": " + why));
+							}
+							return true;
+						}
+						case "drop":
+						{
+							if (lab)
+							{
+								gm.sendMessage(qbot.getName() + " is a quest lab bot - //aibot questlab end removes the lab's bots.");
+							}
+							else
+							{
+								final String why = qbot.getQuest().gmDrop("GM " + gm.getName());
+								gm.sendMessage(AiSocial.transliterate(why.isEmpty() ? qbot.getName() + " gives up its quest on the next quest tick (code GM)." : qbot.getName() + ": " + why));
+							}
+							return true;
+						}
+						case "reset":
+						{
+							qbot.getQuest().resetBans();
+							gm.sendMessage(qbot.getName() + ": the quest pauses are lifted, the choice runs now.");
+							return true;
+						}
+						default:
+						{
+							for (String line : qbot.getQuest().status())
+							{
+								gm.sendMessage(AiSocial.transliterate(qbot.getName() + " " + line));
+							}
+							for (String line : AiQuestLog.botLines(qbot.getName()))
+							{
+								gm.sendMessage(AiSocial.transliterate(line));
+							}
+							return true;
+						}
+					}
+				}
 				case "wipe":
 				{
 					if ((arg == null) || !arg.equalsIgnoreCase("confirm"))
@@ -2669,8 +3135,13 @@ public class AiBotManager
 					AiTemper.reload(); // ADR-0038: kb\tempers.json (the tempers already chosen stay).
 					AiPuppet.reloadDoubles(); // ADR-0038: the map of the epic doubles (the doubles and their names).
 					AiPowers.load(); // ADR-0037: kb\powers.json (the catalog of powers).
+					AiMultisell.dropGmPrices(); // ADR-0052: the live GM shop prices are read again (after //reload multisell of the core).
 					AiWeb.init();
 					AiLife.init();
+					AiCursed.auraSync(); // Core 12.12: life.ini CursedAura changed - the holders' clients are told at once.
+					AiGmShop.sync(); // G1a: life.ini GmShop - the GM shop NPCs out of / back into the world, the open windows closed.
+					AiTraders.load(adenaRate()); // T1: traders.json edited by hand, the adena rate of Rates.ini.
+					farmLevelGap(); // F1: the level gap rule of Rates.ini.
 					AiKb.loadAsync();
 					gm.sendMessage("KB reloaded: " + AiData.getZones().size() + " hunting zones, tempers, epic doubles, powers; agent.ini, synonyms.txt and the tool KB are reloading in the background.");
 					return true;
@@ -2884,14 +3355,54 @@ public class AiBotManager
 					AiPanel.command(gm, "admin_aibot panel newskill " + command.replaceFirst("(?i)^\\s*admin_aibot\\s+skill\\s*", ""));
 					return true;
 				}
+				case "raid":
+				{
+					// ADR-0058 (owner quiz 13.12): //aibot raid - the clan raids now; raid cancel <clan> - the members go their own way where they
+					// stand (no town); raid other <clan> [boss name...] - the next fitting boss or the named one. <clan> - a name (any case) or an id.
+					final String action = arg == null ? "list" : arg.toLowerCase();
+					if (action.equals("list"))
+					{
+						final List<AiRaid.RaidRow> rows = AiRaid.raids();
+						gm.sendMessage("Clan raids now: " + rows.size());
+						for (AiRaid.RaidRow row : rows)
+						{
+							gm.sendMessage(AiRaid.rowText(row) + " [clan id " + row.clanId() + "]");
+						}
+						return true;
+					}
+					final String clanWord = st.hasMoreTokens() ? st.nextToken() : "";
+					final String bossWord = st.hasMoreTokens() ? st.nextToken("").trim() : "";
+					final int clanId = AiRaid.clanIdOf(clanWord);
+					if (!action.equals("cancel") && !action.equals("other"))
+					{
+						gm.sendMessage("Usage: //aibot raid | raid cancel <clan> | raid other <clan> [boss name]");
+						return false;
+					}
+					if (clanId <= 0)
+					{
+						gm.sendMessage("No clan '" + clanWord + "'. Usage: //aibot raid cancel <clan> | raid other <clan> [boss name] (a clan name or id)");
+						return false;
+					}
+					final boolean cancel = action.equals("cancel");
+					gm.sendMessage(AiRaid.orderText(cancel ? AiRaid.cancel(clanId, "ГМ") : AiRaid.switchBoss(clanId, bossWord, "ГМ"), cancel, clanId, bossWord));
+					return true;
+				}
 				case "classes":
 				{
-					gm.sendMessage("0 Human Fighter, 10 Human Mystic, 18 Elf Fighter, 25 Elf Mystic, 31 Dark Elf Fighter, 38 Dark Elf Mystic, 44 Orc Fighter, 49 Orc Mystic, 53 Dwarf Fighter");
+					gm.sendMessage("Base classes (//aibot spawn): 0 Human Fighter, 10 Human Mystic, 18 Elf Fighter, 25 Elf Mystic, 31 Dark Elf Fighter, 38 Dark Elf Mystic, 44 Orc Fighter, 49 Orc Mystic, 53 Dwarf Fighter");
+					gm.sendMessage("2nd professions (//aibot add): " + AiCareer.rosterText());
 					return true;
 				}
 				default:
 				{
-					gm.sendMessage("//aibot panel (GM window, Community Board) | skill <bot> <skill in words> | spawn <name> [classId] | despawn <name>|all | list | goto <name> | recall <name> | populate <n> | roster [n] | wipe confirm | reload | translit on|off | debug on|off|status | kb <text> | guide <bot> [level] | web <text> | classes | bio <bot> | career <bot> | strategy <bot> | chronicle [n] | talk <bot> <bot> | fight <bot> <player> | routes [reload|clearbans] | rdbg | map [reload]");
+					// Owner request 11.12: every command of the switch above, by topic (one chat line each - a long line is cut by the client).
+					gm.sendMessage("//aibot - bots: spawn <name> [classId] | despawn <name>|all | add <2nd profession> [n] | roster [n] | populate <n> | classes | list | goto <name> | recall <name> | wipe confirm");
+					gm.sendMessage("//aibot - bots over time: dynamic <total> <max per batch> <hours> <min step minutes> [now] | dynamic status | dynamic stop");
+					gm.sendMessage("//aibot - one bot: panel (GM window, Alt+B) | skill <bot> <skill in words> | bio <bot> | career <bot> | strategy <bot> | tactics <bot> | signs <bot> | guide <bot> [level] | talk <bot> <bot> | fight <bot> <player>");
+					gm.sendMessage("//aibot - world: chronicle [n] | ssq [next] | routes [reload|clearbans] | rdbg | map [reload] | doorpacket classic|mobius | smiths | craftlab start|status|report|level <bot> <lv>|end confirm | clanlevel <0-8> | crestref");
+					gm.sendMessage("//aibot - clan raids: raid | raid cancel <clan> | raid other <clan> [boss name]");
+					gm.sendMessage("//aibot - quests: quest <bot> take <id>|drop|status|reset | questlab <id>|all|status|report|stop|end|clear");
+					gm.sendMessage("//aibot - service: reload | translit on|off | debug on|off|status|reload|bots <names|*>|cats <names|*> | kb <text> | web <text>");
 					return true;
 				}
 			}

@@ -566,7 +566,7 @@ final class AiPkDrop
 	{
 		for (Item it : me.getInventory().getItems())
 		{
-			if (it.isEquipped() && goods.containsKey(it.getId()))
+			if (it.isEquipped() && goods.containsKey(it.getId()) && AiSocial.mayChange(me, it)) // ADR-0055: never out of a cursed weapon holder's hands.
 			{
 				me.getInventory().unEquipItemInSlot(it.getLocationSlot());
 			}

@@ -452,7 +452,7 @@ final class AiSignsTrade
 			// The weapon of a special ability / an upgrade goes in: taken off first like a player does (an equipped item is never taken),
 			// the new one put on at once; nothing bought - the old one on again.
 			final Item worn = me.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
-			final boolean weaponIn = (worn != null) && b.line().ingredients().containsKey(worn.getId());
+			final boolean weaponIn = (worn != null) && AiSocial.mayChange(me, worn) && b.line().ingredients().containsKey(worn.getId()); // ADR-0055: not a cursed weapon.
 			if (weaponIn)
 			{
 				me.getInventory().unEquipItemInSlot(Inventory.PAPERDOLL_RHAND);

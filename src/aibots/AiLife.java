@@ -94,6 +94,10 @@ final class AiLife
 		"PanelWidth = 950", //
 		"# Core 18.11c (clans): crests drawn for the bots' clans from the founding (user 18.11) (false - no crests, if the client shows them broken),", //
 		"ClanCrests = true", //
+		"# Core 12.12 (owner quiz 12.12): the aura of a cursed sword (Zariche, Akamanah) on its holder. false - no aura: some clients fall", //
+		"# with a General protection fault (FNCursedWeaponEffect::Init) when they draw it; the sword's skill, kills and power are the same.", //
+		"# true - the aura as in the core (from 10 kills). Needs core hook H20 (setup 09); works after //aibot reload or the settings page.", //
+		"CursedAura = false", //
 		"# a bot clan talks in its clan chat by itself about this often (minutes, 0 = only on events),", //
 		"ClanChatMinutes = 18", //
 		"# the daily siege (one castle a day in turn, user 18.11) starts at this hour of the server's clock, 2 hours long,", //
@@ -110,6 +114,10 @@ final class AiLife
 		"ChatLaneJobs = DEATH ANALYSIS, MEMORY", //
 		"ChatJobsPerMinute = 3", //
 		"ChatJobQuietSeconds = 60", //
+		"# Owner quiz 14.12 evening: the jobs of ChatLaneJobs run in the second slot of the chat model beside the chat (true / false, default", //
+		"# true) - at once, a player's line does not interrupt them; still one at a time and ChatJobsPerMinute. Works only when the chat model", //
+		"# has 2+ slots (llm\\slots_4b.txt, default 2); false or one slot - they wait for a free and quiet chat model as above.", //
+		"ParallelJobs = true", //
 		"# Companion (09.12, ADR-0037): the companion's talks with her owner may go to a cloud model (code phrase in the game). Off by default.", //
 		"# The key is not kept here: the settings page saves it encrypted by Windows (DPAPI) in %LOCALAPPDATA%\\L2SinglePlayer\\cloud_key.bin.", //
 		"CloudEnabled = false", //
@@ -147,7 +155,14 @@ final class AiLife
 		"# ADR-0038: the companions of one owner chat among themselves after this many minutes of his silence - a random pause between", //
 		"# BanterMinMinutes and BanterMaxMinutes (minutes, default 3 and 6); BanterMaxMinutes = 0 - no banter.", //
 		"BanterMinMinutes = 3", //
-		"BanterMaxMinutes = 6");
+		"BanterMaxMinutes = 6", //
+		"# E10: the bots walk to a quest NPC, a quest hunting spot or a raid boss along its checked goal road (kb\\goal_roads.json,", //
+		"# data\\aibots\\goal_roads_found.json) (true / false, default true); false - no goal road, the bots walk as before.", //
+		"GoalRoads = true", //
+		"# G1a (owner 14.12): the GM shop - its merchant by every town gatekeeper - for the bots and the live players (true / false,", //
+		"# default true); false - the merchant leaves the world, an open GM shop window stops selling, the bots plan no GM shop purchase.", //
+		"# Works at once after the settings page or //aibot reload, no restart.", //
+		"GmShop = true");
 
 	private static volatile int _timeout = 60;
 	private static volatile int _lifeTimeout = 1200;
@@ -180,6 +195,9 @@ final class AiLife
 	private static volatile java.util.Set<String> _chatLaneJobs = java.util.Set.of("DEATH ANALYSIS", "MEMORY");
 	private static volatile int _chatJobsPerMinute = 3;
 	private static volatile long _chatJobQuietMs = 60_000L;
+	/** Owner quiz 14.12 evening: life.ini ParallelJobs - the jobs of ChatLaneJobs in the second slot of the chat model; only "false" stops it. */
+	static final boolean PARALLEL_JOBS_DEFAULT = true;
+	private static volatile boolean _parallelJobs = PARALLEL_JOBS_DEFAULT;
 	/** Core 18.11c: clan settings (life.ini). */
 	private static volatile boolean _clanCrests = true;
 	private static volatile long _clanChatMs = 18 * 60_000L;
@@ -197,10 +215,50 @@ final class AiLife
 	private static volatile boolean _swearing = SWEARING_DEFAULT;
 	private static volatile int _banterMin = BANTER_MIN_DEFAULT;
 	private static volatile int _banterMax = BANTER_MAX_DEFAULT;
+	/** E10: life.ini GoalRoads - the goal roads are offered (AiGoalRoads.on); only "false" switches them off. */
+	static final boolean GOAL_ROADS_DEFAULT = true;
+	private static volatile boolean _goalRoads = GOAL_ROADS_DEFAULT;
+	/** G1a (owner 14.12): life.ini GmShop - the GM shop is open (AiGmShop.open); only "false" closes it. */
+	static final boolean GM_SHOP_DEFAULT = true;
+	private static volatile boolean _gmShop = GM_SHOP_DEFAULT;
+
+	/** @return life.ini GmShop (true / false, default true): the only consumer is AiGmShop.open */
+	static boolean gmShop()
+	{
+		return _gmShop;
+	}
+
+	/** @return life.ini GoalRoads (true / false, default true): the consumer is AiGoalRoads.on */
+	static boolean goalRoads()
+	{
+		return _goalRoads;
+	}
 
 	static boolean clanCrests()
 	{
 		return _clanCrests;
+	}
+
+	/** Core 12.12 (owner quiz 12.12): life.ini CursedAura - false until the file says "true" (a missing or broken value is "no aura"). */
+	private static volatile boolean _cursedAura;
+
+	/**
+	 * @return is the aura of a cursed sword shown to the clients (life.ini CursedAura; false - some clients crash drawing it)
+	 */
+	static boolean cursedAura()
+	{
+		return _cursedAura;
+	}
+
+	/**
+	 * Core 12.12: the function behind core hook H20 ({@code CursedWeaponsManager.AIBOTS_CURSED_AURA}) - runs inside the writing of
+	 * CharInfo / UserInfo, so it only reads one flag and never throws.
+	 * @param level the cursed weapon level of the core (kills / stage kills; 0 - no sword or its first stage)
+	 * @return the level told to the client: the core's one with the aura on, 0 (the client builds no aura) with it off
+	 */
+	static int cursedAuraLevel(int level)
+	{
+		return (_cursedAura && (level > 0)) ? level : 0;
 	}
 
 	static long clanChatMs()
@@ -300,11 +358,17 @@ final class AiLife
 			}
 			appendMissing();
 			// ADR-0038: the defaults count only for a key that is missing (0 / False are values).
+			_cursedAura = false; // Core 12.12: no aura unless the file says "true".
 			_translit = TRANSLIT_DEFAULT;
 			_chatTranslit = CHAT_TRANSLIT_DEFAULT;
 			_swearing = SWEARING_DEFAULT;
 			_banterMin = BANTER_MIN_DEFAULT;
 			_banterMax = BANTER_MAX_DEFAULT;
+			// 14.12 (review): these two are read by the bots' threads at any moment - the default goes into a local and the field is
+			// written once after the file (a closed GM shop must not open for a moment on every save of the settings page).
+			boolean goalRoads = GOAL_ROADS_DEFAULT; // E10: a missing key - the goal roads on.
+			boolean gmShop = GM_SHOP_DEFAULT; // G1a: a missing key - the GM shop open.
+			boolean parallelJobs = PARALLEL_JOBS_DEFAULT; // Owner quiz 14.12 evening: a missing key - the second slot used.
 			final java.util.function.BiConsumer<String, String> cloud = AiCloudSettings.reading(); // Companion (09.12): Cloud* to their defaults, then read by AiCloudSettings
 			for (String raw : Files.readAllLines(CONFIG, StandardCharsets.UTF_8))
 			{
@@ -340,6 +404,7 @@ final class AiLife
 					case "chatlanejobs" -> _chatLaneJobs = jobSet(value);
 					case "chatjobsperminute" -> _chatJobsPerMinute = Math.max(1, Math.min(20, (int) num(value, 3)));
 					case "chatjobquietseconds" -> _chatJobQuietMs = (long) (Math.max(0, Math.min(600, num(value, 60))) * 1000);
+					case "paralleljobs" -> parallelJobs = !value.equalsIgnoreCase("false");
 					case "botcraftfeepercent" -> _botCraftFeePercent = Math.max(0, Math.min(100, (int) num(value, 100)));
 					case "supplyhoursmin" -> _supplyHoursMin = Math.max(0.5, Math.min(48, num(value, 2)));
 					case "supplyhoursbase" -> _supplyHoursBase = Math.max(0.5, Math.min(48, num(value, 4)));
@@ -347,6 +412,7 @@ final class AiLife
 					case "supplysharepercent" -> _supplySharePercent = Math.max(0, Math.min(100, (int) num(value, 50)));
 					case "mapport" -> _mapPort = Math.max(0, Math.min(65535, (int) num(value, 8787)));
 					case "clancrests" -> _clanCrests = !value.equalsIgnoreCase("false");
+					case "cursedaura" -> _cursedAura = value.equalsIgnoreCase("true");
 					case "clanchatminutes" -> _clanChatMs = (long) (Math.max(0, num(value, 18)) * 60_000);
 					case "siegehour" -> _siegeHour = Math.max(0, Math.min(23, (int) num(value, 20)));
 					case "clanannounce" -> _clanAnnounce = !value.equalsIgnoreCase("false");
@@ -356,9 +422,14 @@ final class AiLife
 					case "companionswearing" -> _swearing = !value.equalsIgnoreCase("false");
 					case "banterminminutes" -> _banterMin = Math.max(0, Math.min(240, (int) num(value, BANTER_MIN_DEFAULT)));
 					case "bantermaxminutes" -> _banterMax = Math.max(0, Math.min(240, (int) num(value, BANTER_MAX_DEFAULT)));
+					case "goalroads" -> goalRoads = !value.equalsIgnoreCase("false");
+					case "gmshop" -> gmShop = !value.equalsIgnoreCase("false");
 					default -> cloud.accept(key, value); // Cloud* keys (the rest is ignored there)
 				}
 			}
+			_goalRoads = goalRoads;
+			_gmShop = gmShop;
+			_parallelJobs = parallelJobs;
 		}
 		catch (Exception e)
 		{
@@ -368,8 +439,9 @@ final class AiLife
 		AiSocial.setTranslit(_chatTranslit); // step 26: bot output to the client; //aibot translit on|off until a restart
 		AiTemper.setSwearing(_swearing);
 		AiBanter.setMinutes(_banterMin, _banterMax); // ADR-0038: max 0 - no banter (a legal value).
+		AiGmShop.settingRead(); // G1a: GmShop changed - the NPCs and the open windows in the thread pool, not under this lock.
 		LOGGER.info("AiLife: translit to Cyrillic for the model " + (_translit ? "on" : "off") + ", bot chat to Latin " + (_chatTranslit ? "on" : "off") + ", swearing tempers " + (_swearing ? "on" : "off") + ", companions' banter " + (_banterMax == 0 ? "off" : "after " + _banterMin + ".." + _banterMax + " min of the owner's silence") + ".");
-		LOGGER.info("AiLife: chat model " + _chatUrl + " (timeout " + _timeout + " s), background model " + (_lifeUrl.isEmpty() ? "none (shares chat)" : _lifeUrl + " (timeout " + _lifeTimeout + " s)") + ", strategy every " + (_strategyMs / 60_000) + " min, chapter at weight " + _chronicleWeight + ", not sooner than " + (_chronicleMs / 60_000) + " min after the last one, ambient talk " + (_ambientMs / 60_000) + " min, PK " + _pkPerHour + "/h (players: " + _pkPlayers + "), duel " + _duelPerHour + "/h, PvP " + _pvpPerHour + "/h, Class Manager players " + PROFESSION_FEES[0][0] + " / " + PROFESSION_FEES[0][1] + " / " + PROFESSION_FEES[0][2] + ", bots " + PROFESSION_FEES[1][0] + " / " + PROFESSION_FEES[1][1] + " / " + PROFESSION_FEES[1][2] + " adena, bots pay " + _botCraftFeePercent + "% of the crafters' fee, consumables " + _supplyHoursMin + " / " + _supplyHoursBase + " / " + _supplyHoursMax + " h, at most " + _supplySharePercent + "% of the bag a trip, on the chat model: " + (_chatLaneJobs.isEmpty() ? "none" : String.join(", ", new java.util.TreeSet<>(_chatLaneJobs)) + " (" + _chatJobsPerMinute + "/min, quiet " + (_chatJobQuietMs / 1000) + " s after a player)") + ".");
+		LOGGER.info("AiLife: chat model " + _chatUrl + " (timeout " + _timeout + " s), background model " + (_lifeUrl.isEmpty() ? "none (shares chat)" : _lifeUrl + " (timeout " + _lifeTimeout + " s)") + ", strategy every " + (_strategyMs / 60_000) + " min, chapter at weight " + _chronicleWeight + ", not sooner than " + (_chronicleMs / 60_000) + " min after the last one, ambient talk " + (_ambientMs / 60_000) + " min, PK " + _pkPerHour + "/h (players: " + _pkPlayers + "), duel " + _duelPerHour + "/h, PvP " + _pvpPerHour + "/h, Class Manager players " + PROFESSION_FEES[0][0] + " / " + PROFESSION_FEES[0][1] + " / " + PROFESSION_FEES[0][2] + ", bots " + PROFESSION_FEES[1][0] + " / " + PROFESSION_FEES[1][1] + " / " + PROFESSION_FEES[1][2] + " adena, bots pay " + _botCraftFeePercent + "% of the crafters' fee, consumables " + _supplyHoursMin + " / " + _supplyHoursBase + " / " + _supplyHoursMax + " h, at most " + _supplySharePercent + "% of the bag a trip, on the chat model: " + (_chatLaneJobs.isEmpty() ? "none" : String.join(", ", new java.util.TreeSet<>(_chatLaneJobs)) + " (" + _chatJobsPerMinute + "/min, quiet " + (_chatJobQuietMs / 1000) + " s after a player)") + ", second slot of the chat model " + (_parallelJobs ? "used when it has one" : "off (ParallelJobs false)") + ".");
 	}
 
 	/** Core 28.11: "DEATH ANALYSIS, MEMORY" -> {DEATH ANALYSIS, MEMORY} (upper case); empty -> none. */
@@ -418,6 +490,12 @@ final class AiLife
 	static long chatJobQuietMs()
 	{
 		return _chatJobQuietMs;
+	}
+
+	/** @return life.ini ParallelJobs (true / false, default true): the only consumer is AiLlm.parallelJobs (owner quiz 14.12 evening) */
+	static boolean parallelJobs()
+	{
+		return _parallelJobs;
 	}
 
 	/** Phase 2b: keys added after the file was written (DuelPerHour, PvpPerHour) are appended with their comments. */
@@ -625,15 +703,25 @@ final class AiLife
 				}
 			}
 			final AiLlm llm = manager.llm();
+			// ADR-0054: a story that runs on the chat model (all of them without the 8B, the ChatLaneJobs with it) starts only on an idle
+			// chat lane, and the decision queued just below kept it busy on 86 % of the ticks (run of 10-12.12). Every STORY_TURN-th tick
+			// is the stories' when one is due: no new decision then, the lane is free and one story starts.
+			final boolean storyTurn = storyTurn(++_tickNo, !bots.isEmpty() && storyDue(llm, bots));
+			if (((_tickNo % PERF_EVERY) == 0) && AiDebugLog.on("-"))
+			{
+				// ADR-0054: the meter of the caches - how many walking fields were counted and how many came from the cache, the NPC searches.
+				AiDebugLog.log("-", "SYS", "PERF " + AiRoutes.fieldStats() + "; " + AiSocial.npcIndexStats());
+			}
 			// Core 06.11: decisions first, on their own lane (the chat model on the GPU) - a quest the bot is stuck at, then the
 			// career strategy of the bot whose turn is the most overdue (never asked first). The stories below never hold them up.
-			if (!bots.isEmpty() && !llm.decisionBusy())
+			if (!bots.isEmpty() && !llm.decisionBusy() && !storyTurn)
 			{
 				decide(llm, bots);
 			}
 			// Core 28.11 (LLM quiz «вариант 2»): memories of talks on the chat model (ChatLaneJobs) do not wait behind the 8B's legends.
 			// Only when the chat model is free and quiet after a player's line, under its limit a minute (AiLlm.chatJobMayStart);
-			// a decision queued just above makes it wait for the next tick.
+			// a decision queued just above makes it wait for the next tick. Owner quiz 14.12 evening: with the second slot of the chat
+			// model it goes there at once, beside the chat.
 			final boolean memoryOnChat = onChatLane("MEMORY") && llm.chatUp();
 			if (memoryOnChat && !bots.isEmpty() && llm.chatJobMayStart())
 			{
@@ -672,11 +760,9 @@ final class AiLife
 			}
 			// 3. The next chapter of the chronicle. Core 20.11 (LLM quiz «починить и замедлить»): not sooner than ChronicleMinutes after the last
 			// chapter or attempt (on 19-20.11 every chapter timed out at 600 s and was asked again at once - the 8B burned the CPU for nothing).
-			final int weight = AiChronicle.pendingWeight();
-			final long gap = System.currentTimeMillis() - Math.max(AiChronicle.lastChapterTime(), _chapterAskedAt);
-			if (!_chronicleRunning && (weight > 0) && (gap >= _chronicleMs) && ((weight >= _chronicleWeight) || (gap >= (2 * _chronicleMs))))
+			// ADR-0054: a chapter the model did not take does not end the tick - the legends below get their chance.
+			if (chapterDue() && chapter(llm, bots.get(0).getName()))
 			{
-				chapter(llm, bots.get(0).getName());
 				return;
 			}
 			// 4. Legends of long biographies.
@@ -699,6 +785,76 @@ final class AiLife
 		{
 			LOGGER.log(Level.WARNING, "AiLife: tick failed", e);
 		}
+	}
+
+	/** ADR-0054: every this-many-th tick (15 s each) belongs to the stories on the chat model when one is due. */
+	static final int STORY_TURN = 4;
+	/** ADR-0054: the PERF line of the debug log every this many ticks (5 minutes). */
+	static final int PERF_EVERY = 20;
+	private static int _tickNo;
+
+	/** ADR-0054: is this tick the stories' (no new decision is queued, so the chat lane is free for one story)? */
+	static boolean storyTurn(int tickNo, boolean due)
+	{
+		return due && ((tickNo % STORY_TURN) == 0);
+	}
+
+	/** The next chapter of the chronicle may be asked now (the rule of step 3 of the tick). */
+	private static boolean chapterDue()
+	{
+		final int weight = AiChronicle.pendingWeight();
+		final long gap = System.currentTimeMillis() - Math.max(AiChronicle.lastChapterTime(), _chapterAskedAt);
+		return !_chronicleRunning && (weight > 0) && (gap >= _chronicleMs) && ((weight >= _chronicleWeight) || (gap >= (2 * _chronicleMs)));
+	}
+
+	/**
+	 * ADR-0054: does a story wait that would run on the CHAT model? Without the background server every story does; with it only the
+	 * jobs of life.ini ChatLaneJobs (by default the memories of talks). The 8B's own stories need no turn - it has its own lane.
+	 */
+	private static boolean storyDue(AiLlm llm, List<AiBot> bots)
+	{
+		if (!llm.chatUp())
+		{
+			return false;
+		}
+		// Without the background server every story shares the chat lane, one at a time: while one runs there (lifeBusy) nothing
+		// starts beside it and the turn would be wasted. With the server only the jobs of ChatLaneJobs come here.
+		final boolean shared = !llm.lifeServerUp();
+		if (shared && llm.lifeBusy())
+		{
+			return false;
+		}
+		// Owner quiz 14.12 evening: a job of ChatLaneJobs in the second slot of the chat model needs no free chat lane - no turn for it.
+		final boolean slot2 = llm.parallelJobs();
+		if (needsTurn("CHRONICLE", shared, slot2) && chapterDue())
+		{
+			return true;
+		}
+		final boolean bio = needsTurn("BIO", shared, slot2);
+		final boolean memory = needsTurn("MEMORY", shared, slot2);
+		final boolean legend = needsTurn("LEGEND", shared, slot2);
+		if (!bio && !memory && !legend)
+		{
+			return false;
+		}
+		for (AiBot b : bots)
+		{
+			final AiPersona p = b.getPersona();
+			if ((bio && p.needsBio()) || (legend && p.needsLegend()) || (memory && (p.talkReady() != null)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * ADR-0054 + owner quiz 14.12 evening: does a story of this kind need the stories' turn (a free chat lane)? A job of ChatLaneJobs
+	 * needs it only without the second slot; any other one - only when it shares the chat lane (no background server).
+	 */
+	static boolean needsTurn(String job, boolean shared, boolean slot2)
+	{
+		return onChatLane(job) ? !slot2 : shared;
 	}
 
 	private static String schema(String... fields)
@@ -828,12 +984,13 @@ final class AiLife
 	/** Core 20.11: titles of this many last chapters are forbidden (on 19.11 twelve chapters in a row were «Имя, что зовёт...: I..XII»). */
 	private static final int CHAPTER_TITLES = 5;
 
-	private static void chapter(AiLlm llm, String logBot)
+	/** @return {@code true} if the chapter was asked (the model took the request) */
+	private static boolean chapter(AiLlm llm, String logBot)
 	{
 		final List<AiChronicle.Event> events = AiChronicle.pending();
 		if (events.isEmpty())
 		{
-			return;
+			return false;
 		}
 		// Core 20.11: the heaviest events (the newest among equals), told in their order.
 		final List<AiChronicle.Event> chosen = new ArrayList<>(events);
@@ -882,6 +1039,7 @@ final class AiLife
 			"heroes:{\"type\":\"array\",\"maxItems\":6,\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"maxLength\":20},\"line\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"name\",\"line\"]}}", //
 			"threads:{\"type\":\"array\",\"maxItems\":2,\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"maxLength\":30},\"development\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"id\",\"development\"]}}");
 		_chronicleRunning = true;
+		final long askedBefore = _chapterAskedAt;
 		_chapterAskedAt = System.currentTimeMillis();
 		final boolean ok = llm.requestJson(logBot, "CHRONICLE chapter (" + chosen.size() + " events)", system, user.toString(), schema, 0.85, 900, json ->
 		{
@@ -942,8 +1100,12 @@ final class AiLife
 		});
 		if (!ok)
 		{
+			// ADR-0054: a request the model did not take (the chat lane was busy) is not an attempt - the chapter does not wait
+			// ChronicleMinutes for it; the pause is for chapters that ran and failed.
 			_chronicleRunning = false;
+			_chapterAskedAt = askedBefore;
 		}
+		return ok;
 	}
 
 	/** Core 20.11: a title without its numbering and punctuation («Имя, что зовёт: XII» -> «имя что зовёт»), to catch a repeated one. */

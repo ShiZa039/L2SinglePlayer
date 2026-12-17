@@ -243,6 +243,24 @@
 | База знаний | `kb\*.json`, лог `kb\build_kb.log`, генератор `kb\tools\*.py`, источник `kb\source\datapack.zip` |
 
 ## Проверенные факты
+- Ядро проекта — коммит Mobius `a4c31517cd0c428783650e008e199f2ac42a8434` (27.10.2026; закреплён в `setup\01_core_pin.ps1`,
+  ADR-0060). 13.12.2026 `master` Mobius — `164c4bb4` (лог пользователя `01_setup.log`): в нём изменён
+  `network\clientpackets\RequestJoinParty.java`, якорь крючка H2 не находится (`09_build_bots.log` двух пользователей). Что ещё
+  изменилось в ядре, датапаке и схеме между этими коммитами — **не проверено** (сеть агенту не разрешена).
+- git (13.12, пробы на временных репо, git 2.54): HEAD дерева читать `git --git-dir=<папка>\.git rev-parse` — `git -C <папка>`
+  в папке без `.git` внутри git-копии проекта отдаёт коммит самого проекта; коммит по идентификатору из локального bare-репо
+  отдаётся при `uploadpack.allowAnySHA1InWant` (GitLab коммит ядра по идентификатору отдаёт — проба 13.12:
+  `git fetch --depth 1 --filter=blob:none origin a4c31517…`, `FETCH_HEAD` = полный идентификатор); повторный первый `checkout` при sparse-checkout
+  поверх недописанного файла пишет предупреждение «already present and thus not updated», но файл переписывает верно.
+- Среда этой машины (13.12): `%TEMP%` — короткий путь 8.3 (`C:\Users\VIACHE~1\AppData\Local\Temp`), `Get-ChildItem` отдаёт
+  длинные имена — сравнение путей по длине префикса врёт (`UpdateTest`); 572 из 754 файлов рабочего дерева — с LF, свежая копия
+  и ZIP дают CRLF. Наборы `tools\setup_test` сверять на чистой копии коммита с длинным `%TEMP%`.
+- `Add-Content` в Windows PowerShell 5.1 (13.12, замер на этой машине): если в момент дозаписи файл читает другой процесс,
+  команда отвечает `Stream was not readable`, строка не пишется, и **до конца этого процесса не пишется ни одна следующая**
+  (оставленный поток держит файл; после `[GC]::Collect()` дозапись снова проходит). Проба из 1000 дозаписей в цикле вечером
+  13.12: 2–8 чужих чтений на любой папке диска (`%TEMP%`, папка проекта); кто читает, Windows не назвал (Restart Manager —
+  пусто; похоже на проверку файла «на лету»), в журнале Defender событий нет. `[IO.File]::AppendAllText` в тех же условиях не
+  упал ни разу. Функция `Log` всех шагов `setup\` пишет через `Add-Content` — задача в разделе «Закрепление ядра Mobius».
 - Mobius `build.xml` требует Java 27 (`source="27"`), Ant ≥ 1.9.10.
 - Клиентский протокол: `AllowedProtocolRevisions = 746` (`dist\game\config\Server.ini`).
 - БД: имя `l2jmobiusinterlude`; конфиги `login\config\Database.ini`, `game\config\Database.ini`; драйвер MySQL Connector/J 9.5.
@@ -297,9 +315,110 @@
   `APawn::SpawnNTransientEffect(20002)`, 16 → 20004, 17 → 20005, 2–14 — анимации, ≥ 20 — ничего. `SpawnNTransientEffect` 20005 (0x104f1af3): оружие пешки 8190 →
   `LineageEffect.it_zariche_levelup`, 8689 → `LineageEffect.e_u540_levelup`, иначе ничего; `StaticLoadClass(AActor, …, 0x2000)`. Аура держателя — `FNCursedWeaponEffect::Init`
   (`it_zariche_sword_a/b/c`; `e_u540_aka_a/b/c`, `e_u540_manaf_a/b/c`). В `lineageeffect.u` владельца все эти классы есть (`Lineage2Ver111`, XOR 0xAC после 28 байт).
+- Клиент и ядро (12.12, ADR-0053; тот же `engine.dll`): уровень проклятого меча уходит клиенту только последним числом `CharInfo`
+  (network/serverpackets/CharInfo.java:227) и `UserInfo` (:262); `FakePlayerInfo.java:199` пишет 0. Ядро: `CursedWeapon#getLevel()` =
+  убийства / `stageKills` (10 у 8190 и 8689, `CursedWeapons.xml`) — первые 10 убийств 0; скилл меча — `giveSkill`: 1 + убийства / 10.
+  Клиент: `APawn::UpdateAbnormalState` (не экспорт; вызовы на 0x104b9de5 / 0x104b9e04) при признаке `[pawn+0x1820] & 4` создаёт
+  `FNCursedWeaponEffect` (конструктор → `Init`, 0x104b90c0), иначе `DeleteAllCursedWeaponEffect`; `CheckState` (0x104b4150) зовёт `Init`
+  заново только при смене стадии; `GetEffectLevel` (0x104b1070): 1–4 → 1, 5–8 → 2, 9–10 → 3, иначе 0; `Init` по id оружия
+  (0x1ffe = 8190, 0x21f1 = 8689) и стадии берёт `it_zariche_sword_a/b/c` либо `e_u540_aka_*` + `e_u540_manaf_*`, `StaticLoadClass(…,
+  0x2000)`, создаёт актёра, масштабирует `Emitters` (`+0x3bc`, счёт `+0x3c0`), `AttachToBone`; при стадии 0 имена пустые — ничего не
+  создаётся. `lineageeffect.u` владельца (версия пакета 123 / 30): все 9 классов ауры и 2 класса подъёма наследуют `Emitter`. Какой
+  инструкцией `Init` падает клиент пользователя — не установлено.
+- Нагрузка на процессор (12.12, ADR-0054; 201 бот, 6 ядер / 12 потоков). Срез 5 минут 01:53:51–01:58:51 по процессам: игровой сервер
+  26,9 % машины (3,22 ядра), 8B 23,3 % (2,79 ядра), 4B 3,3 %. Профиль сервера (JFR, `jdk.ExecutionSample`): код модуля 90,2 %, ядро
+  9,8 %; `AiRoutes` 50 % (`dijkstra` 27,7, `edgeCost` 8,0, `offroad` 6,6, очередь 4,7, `zoneCost` 2,7; в минутном срезе 01:33 — 42 %),
+  `AiSocial.findNpc` 13,9 % (в минутном 22 %), `AiPath` 14 %; входы: `AiGroup.slowTick → AiSocial.snapshot` (запас на дорогу от
+  городов) 26,5 %, `AiTrip.tick` 17 %, `huntTick` 14,8 %, `AiErrand` 4,1 %, `AiBazaarBot` 3,1 %; лист `ImmutableCollections$SetN.probe`
+  (поиск в пустом `Set.of()` на каждое ребро) 14,5 %. Отладочный журнал (~200 строк / с) — не причина. Граф дорог: 21 731 узел,
+  137 023 направленных ребра, 2 181 ребро над ловушкой, 20 городов, 802 зоны. 8B за 16,3 ч (журналы 10–12.12): занята 93 % (910 из
+  980 мин), 341 история — легенды 298 (524 мин), главы 25 (288 мин), биографии 18 (97 мин), то есть 21 в час; 4B читает ~1 460 т / с,
+  пишет ~30 т / с. Решения ботов (стратегия 2 947, помощь квесту 320, шмот 90) занимали чат-модель на 86 % тиков `AiLife`;
+  воспоминание о разговоре — 1 раз за 16 ч. Потолки историй по коду: BIO 600 токенов, MEMORY 260, CHRONICLE 900, LEGEND 450.
+  Замер харнесса `tools\perf_test`: поле старым поиском 16,5 мс, новым 2,7 мс, из кэша ~0,0001 мс.
+- Куда возвращает SoE / `/unstuck` (12.12, ADR-0055). Точку выбирает ядро: `MapRegionData#getTeleToLocation(TOWN)` →
+  `getNearestTownRespawn` — **зона `RespawnZone`, в которой стоит игрок, главнее плитки карты** (`zones\respawn.xml`, 145 зон), точка —
+  случайная из региона возврата (`mapregion\*.xml`, 42 региона с точками). У стартовых полян свои регионы без плиток: Cedric's Training
+  Hall (зона 1 216 × 1 228 вокруг `-71338,258271`), Einhovant's School of Magic, Mothertree Glade, Temple of Shilen, Temple of Paagrio,
+  Quarry — побег внутри зоны возвращает на эту же поляну. То же у Колизея, ипподрома, оракулов Рассвета / Заката (зоны ~8 000 × 6 500),
+  Spirit Cave, Royal Family's Catacomb, Border of Nightmare, комнат ГМа. Замер по датапаку против 20 городов `kb\travel.json`: точки
+  возврата городов — не дальше 5 180 от точки города модуля (Аден 5 180, Гномы 5 086, Дион / Флоран 4 823), прочих регионов — 7 596 и
+  дальше (школа магов 7 596, каменоломня 7 635, поляна эльфов 10 295, храм Паагрио 11 462, зал Седрика 18 649, храм Шилен 19 154);
+  у Академии Хардина (телепортёр 30836) своего региона нет. Журнал 12.12: из 254 «прилётов в город» 10 сдвинули бота меньше чем на
+  2 500; в журнале до ADR-0054 — 58 из 305 (правка ADR-0054 ни при чём).
+- Ядро, запрос вступления в клан (12.12, ADR-0055): `RequestPartner.REQUEST_TIMEOUT` = 15 с (network/holders/RequestPartner.java:31),
+  таймер ставится на каждый запрос (`setOnRequestTimer`, :124–128) и гасит и более поздний запрос; `RequestAnswerJoinPledge` при пустом
+  `getPartner()` выходит молча (network/clientpackets/RequestAnswerJoinPledge.java:56). Сообщение «истекло» в модуле не найдено (два
+  поиска) — текст клиента или ядра, **не проверено**; нужна ли клиенту видимость пригласившего для окна `AskJoinPledge` — **не проверено**.
+- Ядро, проклятое оружие (12.12, ADR-0055): держателю `Player#useMagic` отказывает во всех умениях, кроме `VOID_BURST` / `VOID_FLOW`
+  (entity/actor/Player.java:8631); запрет менять оружие и щит (`R_HAND`, `L_HAND`, `LR_HAND`) стоит только в пакете клиента
+  (network/clientpackets/UseItem.java:230) — `Player#useEquippableItem` и инвентарь его не проверяют.
+- Ядро, автоплей (12.12, ADR-0055): цель, которую уже держит игрок, автоплей ведёт, только пока моб целит в него или ни в кого
+  (`AutoPlayTaskManager`, ветка `creature.getTarget() == player || == null`), иначе выбирает новую; атаку переиздаёт, только когда
+  игрок не атакует, не кастует и **не движется** — приказ ходьбы модуля (`setIntentionMoveTo`) он не перебивает до остановки.
 
 ## Проверенные API
 Формат: `Класс#метод(параметры) — файл — назначение`. Пути от `java/org/l2jmobius/`. Проверено по коммиту a4c31517.
+- Core 12.12d (ADR-0056), порог. `Creature#setSyncedXYZ(int, int, int)` — gameserver/entity/actor/Creature.java:7286;
+  `ValidateLocation(Player)` — network/serverpackets/ValidateLocation.java (так `ValidatePosition` :141–144 принимает место
+  игрока от клиента); `GeoEngine#checkNearestNswe(geoX, geoY, worldZ, nswe)` — :232, `#getNearestZ(geoX, geoY, worldZ)` — :304,
+  `GeoEngine.getGeoX / getWorldX` — :338 / :358.
+- Core 12.12d (ADR-0056). `Skill#checkCondition(Creature, WorldObject, boolean)` — gameserver/mechanics/skill/Skill.java:898 (поля
+  `_preCondition` / `_itemPreCondition` — :177–178, приватные; модуль читает `_preCondition` рефлексией в `AiTactics.fitsWeapon`);
+  `Condition#testImpl(Creature, Creature, Skill, ItemTemplate)` — mechanics/conditions/Condition.java:137 (public abstract),
+  `Condition#test(Creature, Creature, Skill)` — :107; `ConditionUsingItemType` (маска вида оружия / брони; в датапаке
+  `<using kind="SWORD,BLUNT"/>`, 251 употребление), `ConditionLogicAnd.conditions` (public-массив);
+  `CursedWeaponsManager#isCursed(int)` — managers/CursedWeaponsManager.java:386, `#getCursedWeapons()` — :391,
+  `#getCursedWeapon(int)` — :401; `CursedWeapon#getWorldPosition()` (место держателя или предмета, иначе null), `#isDropped()`,
+  `#isActivated()`; `Quest.giveItems(Player, int, int, int)` — mechanics/script/Quest.java:4773: каждый квестовый предмет
+  (`template.isQuestItem()`) × `RatesConfig.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER` (× крючок H12a, :4790) — **и выдача из рук NPC**;
+  `GeoEngine#canMoveToTarget(x, y, z, tx, ty, tz, instanceId)` — в обратную сторону может дать другой ответ, чем в прямую
+  (`AiPath.oneWayHop`); `AutoPlayTaskManager` сам подбирает предметы (:231–262) и раз в цикл шлёт пета на цель хозяина (:143–147).
+- Core 12.12c (ADR-0055). `MapRegionData#getTeleToLocation(Creature, TeleportWhereType)` — gameserver/data/xml/MapRegionData.java:420
+  (точка побега; зовёт и `Creature#teleToLocation(TeleportWhereType)`), `MapRegionData#getNearestTownRespawn(Creature)` — :593 (зона
+  `RespawnZone` — `ZoneManager#getZone(creature, RespawnZone.class)`, :597; модуль не зовёт); `Player#isCursedWeaponEquipped()` —
+  entity/actor/Player.java:12395; `ItemTemplate#getBodyPart()` — entity/item/ItemTemplate.java:479; `BodyPart.R_HAND / L_HAND /
+  LR_HAND` — entity/item/enums/BodyPart.java:47, 48, 54; `AbstractAI#getIntention()` — ai/AbstractAI.java:106;
+  `CreatureAI#setIntentionMoveTo(ILocational)` — ai/CreatureAI.java:398 (у игрока — `PlayerAI`, :276); `Creature#isMoving()` —
+  entity/actor/Creature.java:3932, `isCastingNow()` — :3990, `isAttackingNow()` — :4036, `isMovementDisabled()` — :2905,
+  `isAlikeDead()` — :2859; `Player#isAutoPlaying()` — entity/actor/Player.java:14187, `Player#isSitting()` — :2907;
+  `GeoEngine#hasGeo(int, int)` — geoengine/GeoEngine.java:874, `getHeight(int, int, int)` — :380, `canMoveToTarget(int fromX, fromY,
+  fromZ, toX, toY, toZ, instanceId)` — :772. Новых вызовов для вступления в клан нет — `AiClanCore.join` (как было).
+- Core 12.12 (ADR-0053). `CursedWeaponsManager#getLevel(int itemId)` — gameserver/managers/CursedWeaponsManager.java:313 (зовут только
+  `CharInfo` и `UserInfo`; модуль не зовёт), поле `_cursedWeapons` — :62 (якорь H20a), `#getCursedWeapons()` — :388;
+  `CursedWeapon#getLevel()` — gameserver/entity/actor/holders/player/CursedWeapon.java:603, `#giveSkill()` — :286, `#isActivated()`,
+  `#getPlayer()` (уже в `AiCursed.dispatch`); `Player#broadcastUserInfo()` — gameserver/entity/actor/Player.java:4179 (`updateUserInfo` +
+  `broadcastCharInfo`). Розетка H20a: `CursedWeaponsManager.AIBOTS_CURSED_AURA` (`java.util.function.IntUnaryOperator`) — после шага 09.
+- Core 11.12c (ADR-0052). Свип: `Attackable#isSweepActive()` — gameserver/entity/actor/Attackable.java:1242, `#takeSweep()` — :1268,
+  `#isOldCorpse(Player, int, boolean)` — :1288 (игрок читается только при sendMessage), `#checkSpoilOwner(Player, boolean)` — :1308 (споивший или его
+  пати), `#isSpoiled()` — :1615, `#getSpoilerObjectId()` — :1624; `Npc#isDecayed()` — entity/actor/Npc.java:1367;
+  `NpcConfig.CORPSE_CONSUME_SKILL_ALLOWED_TIME_BEFORE_DECAY` — config/NpcConfig.java:55 (NPC.ini: 2000 мс; `SpoiledCorpseExtendTime` 10 с);
+  `PlayerAI#setIntentionMoveTo(ILocational)` — ai/PlayerAI.java:276; `Player#useMagic(Skill, boolean, boolean)` — entity/actor/Player.java:8523 (при
+  `isCastingNow()` кладёт скилл в очередь `setQueuedSkill`); событие смерти раньше наград — entity/actor/Creature.java:2473 против :2487.
+  `AutoPlayTaskManager` (taskmanagers/AutoPlayTaskManager.java): тик 700 мс (:54), пропускает сидящего / кастующего / со скиллом в очереди (:89),
+  мёртвую цель сбрасывает `setTarget(null)` (:132), сам свипает только при Spoil 254 в авто-скиллах (:105). Sweeper 42 — `stats/skills/00000-00099.xml`:
+  CORPSE_MOB, castRange 20, hitTime 500, reuse 500, MP 3, условие `canSweep` (`mechanics/conditions/ConditionPlayerCanSweep.java:42`), эффекты
+  `Sweeper` + `ConsumeBody` (`dist/game/data/scripts/handlers/skill/effects/Sweeper.java`: в пати — `distributeItem`).
+  Предметы в стане: `Creature#isControlBlocked()` — entity/actor/Creature.java:2817, `#isAlikeDead()` — :2859 (у Player — Player.java:3969),
+  `#isParalyzed()` — :2933, `#isSleeping()` — :3023, `#isStunned()` — :3028; условие игрока — network/clientpackets/UseItem.java:120, авто-использования —
+  taskmanagers/AutoUseTaskManager.java:85; обработчики `IItemHandler#onItemUse` стан сами не проверяют. `Item#isStackable()` —
+  entity/item/instance/Item.java:738; стрелы лука в левую руку — entity/itemcontainer/Inventory.java:206–209 (`findArrowForBow` — :1437).
+  ГМ-шоп: `MultisellData.getInstance()` — data/xml/MultisellData.java:467, приватное поле `_entries` (Map<Integer, ListContainer>) — :56 (публичного
+  перечисления нет — рефлексия); `ListContainer#getEntries()` — mechanics/multisell/ListContainer.java:42, `#getListId()` — :47, `#isNpcAllowed(int)` —
+  :97 (список без `<npcs>` — false); `Entry#getProducts()` — mechanics/multisell/Entry.java:67, `#getIngredients()` — :77; `Ingredient#getEnchantLevel()` —
+  mechanics/multisell/Ingredient.java:85, `#getItemId()` — :95, `#getItemCount()` — :105, `#isTaxIngredient()` — :115. Множители bypass `multisell N`
+  ГМ-шопа — **не проверено** (обработчик в исходниках ядра не найден; кнопки `src\datapack\html\merchant\50100-*.htm` — обычный `multisell`).
+  `PlayerClass#name()` / `getPlayerClass(int)` — entity/actor/enums/player/PlayerClass.java:227 (имена вторых профессий: 30 — `ELDER`).
+  Скиллы глада: 1 Triple Slash, 5 Double Sonic Slash, 261 Triple Sonic Slash, 451 Sonic Move, 297 Duelist Spirit, 144 Dual Weapon Mastery —
+  `<using kind="DUAL">`; 6 Sonic Blaster, 7 Sonic Storm, 9 Sonic Buster, 8 Sonic Focus — `DUAL,SWORD,BLUNT` (`WeaponType` без BIGSWORD).
+- Core 11.12b (карта, ADR-0048): `ZoneManager#getAllZones(Class<T>)` — gameserver/managers/ZoneManager.java:526, `ZoneManager.getInstance()` — :907;
+  `ZoneType#getId()` — gameserver/entity/zone/ZoneType.java:83, `#getZone()` — :301 (возвращает ZoneForm), `#getName()` — :319;
+  `ZoneNPoly#getX()` — gameserver/entity/zone/form/ZoneNPoly.java:176 (int[]), `#getY()` — :181, `#getLowZ()` — :128, `#getHighZ()` — :134;
+  классы `entity/zone/type/PeaceZone`, `entity/zone/form/ZoneNPoly`. `ZoneCuboid` прямоугольник держит в приватном `_r` (java.awt.Rectangle, без геттеров x/y) —
+  потому мирные зоны берём только NPoly (в peace.xml все 103 — NPoly). `ZoneManager.getInstance()` готов до H1 (GameServer.java:290 против :413) — `AiMapZones.peace()` безопасен.
+- Core 11.12: `WorldObject#isAttackable()` — gameserver/entity/WorldObject.java:381 (прецедент AiBotManager:243), `#getHeading()` — :718, `#isPlayable()` — :471,
+  `#asPlayer()` — :343; `AbstractPlayerGroup#containsPlayer(Player)` — entity/groups/AbstractPlayerGroup.java:168 (Party наследует); `Intention.CAST` — ai/Intention.java:41;
+  `PlayerConfig.ALT_PARTY_RANGE` — config/PlayerConfig.java:463 (AutoPlayTaskManager берёт ×2) — ходьба 11.12 (ADR-0046: веер, ассист `AiHunt.assistPick`).
 - Core 10.12: `Creature#isRunning()` — gameserver/entity/actor/Creature.java:2966, `#setRunning()` — :3018, `#setWalking()` — :3174 (ядро само шлёт ChangeMoveType) — бег/шаг спутника (`AiBot.pace`).
 - Core 10.12: `Player#teleToLocation(Location)` — телепорт живого игрока (прецедент AiPowersWorld.java:267) — `AiClanCore.toArena`.
 - Core 10.12: `PlayableAI#setIntentionAttack/Cast` — gameserver/ai/PlayableAI.java:69–118 — атака по держателю проклятого меча запрещена игроку ≤ 20 ур., каст по держателю ≤ 20 ур. — всем (причина лимита `AiCursed.MIN_LEVEL = 21`).
@@ -613,6 +732,8 @@
   `CancelReturn = False` (`config\Custom\CancelReturn.ini`) → `Creature#stopAllEffects()` → `EffectList#stopAllEffects()` (бафы, сонги / денсы, тогглы, дебафы), броска
   нет (`AbstractEffect#calcSuccess` :171 → true); урон по мане `Formulas#calcManaDam` = `√M.Atk × power × (макс. MP цели / 97) / M.Def`, крит ×3, спиритшот моба ×2 M.Atk
   (`<shots spiritChance>`, `Npc` :1661).
+- 12.12 (подбор дальников, ADR-0057): `WorldObject#calculateDistance2D(int x, int y, int z)` — `entity/WorldObject.java` :903; автоплей ядра подбирает
+  только в 200 и до выбора цели (`taskmanagers/AutoPlayTaskManager.java` :231–264, `World.getFirstVisibleObjectInRange(player, Item.class, 200, …)`).
 - Core 03.12 (ядро сборки 03.12, сверено по исходникам `L2J_Mobius\…\java` и `javap` GameServer.jar): `Player#dropItem(ItemProcessType, Item, WorldObject, boolean,
   boolean protectItem)` — `entity/actor/Player.java` :3745 (`dropMe(this, …)`; `DestroyPlayerDroppedItem` — в таймер ядра и `setProtected(экипировка && !DestroyEquipableItem)`,
   иначе `setProtected(true)`); `Player#onKillUpdatePvPKarma(Creature)` :5341 (олимпиада, дуэль, оба в SIEGE, PVP-зона — без кармы; флаг жертвы — PvP; вар в обе стороны — PvP;
@@ -767,6 +888,62 @@
   **Имена существ** (`AiNpcNames`, ядро не зовёт). Факт: `Spawn#doSpawn` не создаёт шаблоны типов Pet, Decoy, Trap (`entity/spawns/Spawn.java:369`); конструктор берётся
   `asSubclass(Npc.class)` (`:125`) — Servitor, BabyPet (наследники `Summon`), EffectPoint, TamedBeast (нет конструктора `(NpcTemplate)`) не подходят.
   **Зов** (`AiCompanionCall`): новых вызовов ядра нет — `AiMove.reach` (`AiMove.java:1830`), `AiMove.groundZ` (`:1824`).
+- Итерация 1 плана 12.12e, 13.12 (ADR-0058; пути — от `java\org\l2jmobius\gameserver\`). **Академия и подразделения** (`AiClanCore`):
+  `RequestJoinPledge#getPledgeType()` — `network\clientpackets\RequestJoinPledge.java:81`; `RequestPartner#getRequestPacket()` —
+  `network\holders\RequestPartner.java:82`; `Clan.SUBUNIT_ACADEMY` (−1) — `entity\clan\Clan.java:101`;
+  `Clan#checkClanJoinCondition(Player player, Player target, int pledgeType)` — `Clan.java:2190` (академия: уровень ≤ 40 и
+  `getPlayerClass().level() < 2`); `Clan#getSubPledge(int pledgeType)` — `Clan.java:1812`; `Clan#getSubPledgeMembersCount(int)` —
+  `Clan.java:564`; `Clan#getMaxNrOfMembers(int pledgeType)` — `Clan.java:582` (академия — 20); `Clan#getClanMember(String)` —
+  `Clan.java:397`; `ClanMember#getPledgeType()` — `entity\clan\ClanMember.java:215`; `Player#setPledgeType(int)` —
+  `entity\actor\Player.java:9528`; `Player#getPledgeType()` — `Player.java:9534`; `Player#setLvlJoinedAcademy(int)` —
+  `Player.java:10089`; `Player#getPlayerClass()` — `Player.java:2326`; `PlayerClass#level()` —
+  `entity\actor\enums\player\PlayerClass.java:357`. Факты: вступление по пакету — `RequestAnswerJoinPledge.java:79–97` (академик —
+  ранг 9 и `setLvlJoinedAcademy(level)` до `addClanMember`, остальные — ранг 5); выпуск делает ядро само в `Player#setPlayerClass`
+  (`Player.java:2335–2373`: репутация клану, `removeClanMember`, предмет 8181) — модуль зовёт `setPlayerClass` в `AiReflex.java`
+  (смена класса бота), отдельного вызова выпуска нет; академик вне вара — `Player.java:1026`, `:5405`.
+  **Манор** (`AiManor`, `AiManorTown`): `CastleManorManager#getSeedIds()` — `managers\CastleManorManager.java:880`; `#getCropIds()` —
+  `:885`; `#getSeed(int seedId)` — `:896`; `#getSeedsForCastle(int castleId)` — `:866`; `#getSeedByCrop(int cropId, int castleId)` — `:901`;
+  `#getSeedProduct(int, int, boolean)` — `:642`; `#getCropProcure(int, boolean)` — `:655`; `MapRegionData#getAreaCastle(Creature)` —
+  `data\xml\MapRegionData.java:407`; `Npc#isWarehouse()` — `entity\actor\Npc.java:491`; `Item#getCount()` —
+  `entity\item\instance\Item.java:437` (int); `SeedProduction#getPrice()` — `mechanics\siege\manor\SeedProduction.java:49` (int);
+  `ItemTemplate#getReferencePrice()` — `entity\item\ItemTemplate.java:511` (int). **Рынок, квесты** (`AiBazaar.topUp / planMerge /
+  mergeStacks`, `AiQuestWork.noteStuck / troubleSignal`): новых вызовов ядра нет.
+- **Итерация 2 плана 12.12e (13.12, ADR-0059).** Ядро зовёт только тело `AiQuestLab`; остальные десять новых файлов ядро не
+  импортируют (проверено поиском `import org.l2jmobius`). **Лаборатория квестов** (`AiQuestLab`): `PlayerClass#getPlayerClass(int)` —
+  `entity\actor\enums\player\PlayerClass.java:227`; `#getId()` — `:236`; `#isMage()` — `:245`; `#getRace()` — `:263`; `#level()` — `:357`;
+  `#getParent()` — `:371`; `#getNextClasses()` — `:394`; `Player#getRace()` — `entity\actor\Player.java:2761`; константы `Race` —
+  `entity\actor\enums\creature\Race.java:25–29`; создание, как в `AiCraftLab` (те же вызовы, записаны выше):
+  `CharInfoTable#getIdByName`, `ExperienceData#getExpForLevel`, `Player#setPlayerClass / setBaseClass / addExpAndSp /
+  giveAvailableSkills / rewardSkills / addItem / addAdena / storeMe / broadcastUserInfo`, `ThreadPool#schedule / scheduleAtFixedRate`.
+  **Харнесс покрытия** (`tools\coverage_test`, не модуль): `GeoEngine#hasGeoPos(int geoX, int geoY)` — `geoengine\GeoEngine.java:219`;
+  `#getNextLowerZ(int geoX, int geoY, int worldZ)` — `:316`; `IRegion#hasGeo()` — `geoengine\geodata\IRegion.java:54`;
+  `GeoEngine#canMoveToTarget / getNearestZ` — записаны выше. **Стены, журнал квестов, горячие точки, ручки редактора**
+  (`AiWalls`, `AiRouteEdits`, `AiQuestLog`, `AiHotspots`, `AiMapApi`, врезки в `AiPath` / `AiMove` / `AiRoutes`): новых вызовов ядра нет.
+- **Очередь разборов, дороги целей, крафт D / C и ГМ-шоп (14.12, ADR-0061 – ADR-0063).** Ядро зовут только тела `AiGmShopBody`,
+  `AiBotManager`, `AiSocial`; остальные новые файлы ядро не зовут (`AiTraders`, `AiTripGear`, `AiFarmAsk`, `AiSignsParty` — только
+  типы и геттеры Player / Npc / WorldObject; проверено поиском `import org.l2jmobius`). **Выключатель ГМ-шопа** (`AiGmShopBody`):
+  `World.getVisibleObjects()` — `entity\World.java:250`; `World.getPlayers()` — `:264`; `Npc#getId()` — `entity\actor\Npc.java:346`;
+  `#deleteMe()` — `:1338`; `#getSpawn()` — `:1362`; `#getName()` — `:1867`; `Spawn(NpcTemplate)` — `entity\spawns\Spawn.java:113`;
+  `#setAmount(int)` — `:202`; `#init()` — `:294`; `#stopRespawn()` — `:322`; `#getLastSpawn()` — `:636`; `Location#setXYZ` —
+  `entity\Location.java:149`; `#setHeading` — `:181`; `NpcData#getTemplate(int)` — `data\xml\NpcData.java:828`;
+  `Player#getMultiSell()` — `entity\actor\Player.java:4718`; `#setMultiSell(PreparedListContainer)` — `:4723`;
+  `ListContainer#isNpcAllowed(int)` — `mechanics\multisell\ListContainer.java:97`; `ThreadPool#execute(Runnable)` —
+  `commons\threads\ThreadPool.java:180`. **Рейт адены и правило выпадения** (`AiBotManager.adenaRate / farmLevelGap` — только чтение
+  полей): `RatesConfig.RATE_DROP_AMOUNT_BY_ID` (`Map<Integer, Float>`) — `config\RatesConfig.java:95` (заполняется `:167–193`);
+  `RATE_DEATH_DROP_AMOUNT_MULTIPLIER` (float) — `:87` / `:159`; `DROP_ITEM_MIN_LEVEL_DIFFERENCE` (int, по умолчанию 5) — `:102` /
+  `:226`; `DROP_ITEM_MAX_LEVEL_DIFFERENCE` (int, 10) — `:103` / `:227`; `DROP_ITEM_MIN_LEVEL_GAP_CHANCE` (double, 10) — `:104` /
+  `:228`. Факты: правило разницы уровней — `entity\actor\templates\NpcTemplate.java:925–949` и `MathUtil.scaleToRange` — `util\MathUtil.java:273–277`;
+  число выпавшего — `NpcTemplate.java:1040–1061` (нет записи предмета в `RATE_DROP_AMOUNT_BY_ID` — общий
+  `RATE_DEATH_DROP_AMOUNT_MULTIPLIER`). **Прочее**: `Player#getAdena()` — `entity\actor\Player.java:3044`;
+  `Creature#getKnownSkill(int)` — `entity\actor\Creature.java:5584`; `ItemContainer#getInventoryItemCount(int, int)` —
+  `entity\itemcontainer\ItemContainer.java:182`; `ItemTemplate#getCrystalItemId()` и `Item#getCrystalCount()` — записаны выше
+  (`AiSocial.junkCrystals`). **Скрипт `LuxuryGoods`** (оверлей датапака, не модуль) — факты: событие окна идёт
+  `dist\game\data\scripts\handlers\bypass\npc\ScriptLink.java:82` → `Player#processScriptEvent` (`Player.java:1369–1391`) →
+  `Quest#notifyEvent(String, Npc, Player)` (`mechanics\script\Quest.java:677`) → `showResult` (`:1232`);
+  `ScriptEngine.executeScriptList` обходит всю папку скриптов (`scripting\ScriptEngine.java:139–156`, `189–204`) — отдельной регистрации скрипту не нужно; `AiBotManager.init` (крючок H1) выполняется
+  ПОСЛЕ скриптов датапака. **Очередь разборов** (`AiCoach`), **дороги целей** (`AiGoalRoads*`, врезки в `AiPath` / `AiMove` /
+  `AiRoutes` / `AiJourney` / `AiQuest` / `AiHunt` / `AiRaid`), **целевой фарм и просьба** (`AiFarm`, `AiFarmAsk`), **набор зарядов**
+  (`AiShotKit`), **катакомбы пачкой** (`AiSignsParty`): новых вызовов ядра нет.
 
 ## Проверенные ID
 - Спутники, нравы и воплощения, 10.12 (ADR-0038): двойники эпик-боссов — NPC оверлея `src\datapack\stats\npcs\custom\EpicDoubles.xml`, id 50200–50209 (свободны на 09.12;
@@ -831,10 +1008,21 @@
 - Орк-мистик (StartingClass/OrcMystic.xml): первые атакующие заклинания (Chill Flame 1100 и др.) — с 7 ур.; до этого бьёт рукой.
 
 ## Журнал решений
+- 2026-12-16 (вечер) — кнопка русского чата (шаг 26 автора) в мастере, до PR этой ветки (слово владельца копии: «кнопка патча должна быть в
+  визарде»; квиз 16.12, все ответы по рекомендации): нет шрифта — строка с подсказкой без кнопки; русский чат по желанию — статус шага
+  «Клиент» от него не меняется; про речь ботов (`ChatTranslitToLatin`) — подсказка, настройку мастер не трогает. Причина: о шаге 26 знал
+  только читавший журнал. ADR-0043, дополнение 16.12.
+- 2026-12-16 (вечер) — PR #42 автора влит, готовим свой (слово владельца: «тянем, актуализируем и готовим наш»). Квиз, все ответы по
+  рекомендации: `dynamic.json` (идущий план `//aibot dynamic`) — «учёт», только с `-Ledger`; `goal_roads_found.json` — «дороги»;
+  `traders.json` — «настройки»; проверки перед PR — харнессы установки и компиляция модуля, без отдельной чистой сборки 09. Наши
+  ADR-0061–0063 → 0071–0073 до слияния. Причина: каждый путь `data\aibots` модуля — ровно в одной части мира. ADR-0021, дополнение 16.12 (2).
+- 2026-12-16 — живой мир дома обновился до ветки возврата, приёмка полная (число ботов, вход клиентом, боты и рейты, мастер «dev ·
+  актуально»); временная `dev` в форке удалена (квиз владельца копии 16.12). Номера ADR, общие с PR #42 (0061–0063), сдвигаем мы, до своего
+  PR (квиз 16.12). PR этой ветки ждал ответа автора о PR #42 (слово владельца 16.12); push и PR — отдельным словом.
 - 2026-12-15 — Лаунчер, каналы обновлений (слово владельца): игрок видит только «Стабильную» (`main`) и «Бету» (`stage`), как ветки игр в Steam;
   `dev` — скрытый механизм только для разработчиков (сейчас владелец и коллега) — **ближайшие планы**, способ входа — квизом. Кнопка
   «Отправить багрепорт» (журналы разработчикам) — **бэклог**: не решено, куда отправлять. Записано в
-  `launcher\docs\LAUNCHER_FOUNDATION_PLAN.md`, раздел 16 и Б3. Условие: README и мастер сегодня ведут новичка в `dev`, а в `main` нет
+  `launcher\docs\LAUNCHER_FOUNDATION_PLAN.md`, раздел 16 и Б5 (до 17.12 — Б3). Условие: README и мастер сегодня ведут новичка в `dev`, а в `main` нет
   закрепления ядра (ADR-0060) — сначала выпуск `main`.
 - 2026-12-15 — Документация для разработчиков (владелец: «нужна ещё dev документация проекта в целом, это отдельная задача»; квиз 15.12): для
   кого — «все 3 варианта» (новый разработчик, владелец с автором, ИИ-агенты); вид — «папка docs\dev, файлы .md»; первая версия — «обзор и
@@ -844,7 +1032,7 @@
   что делать — «окно и экраны»; кнопка «Играть» — «неактивна, с причиной»; надпись «Lineage II Interlude» — «без неё». Отзыв по первому
   запуску: «всё просто супер», «Диагностика» должна помещаться в окно без прокрутки — «подогнать размер окна» либо «уплотнить страницу»:
   уплотнена (окно выше ~816 не помещается при Full HD и масштабе 125 %). Без Java в `tools` запуск закрыт — строже мастера. Код —
-  `launcher\app`; ADR-0066, ARCHITECTURE 19.
+  `launcher\app`; ADR-0079 (до 17.12 — ADR-0066), ARCHITECTURE 19.
   **Итоговый продукт — один `setup.exe`** (владелец: «на этапе установки лаунчера должен проверять все зависимости и доустанавливать их сам»;
   квиз 15.12): где ставить — «setup, затем лаунчер» (setup ставит WebView2 и лаунчер, остальное — экран «Установка»); сервер готовый или
   сборка у игрока — «решить позже с автором»; недостающее — «качает при установке»; начать — «сначала план целиком». Затем: «мастер
@@ -865,6 +1053,365 @@
   12 / 16 ГБ с числом ботов; карта мира и «ИИ и спутники» — разделы «Мой мир» и «Интеллект», открываются в браузере; отчёт о ботах — «одна
   кнопка, 3 часа», рядом папка журналов. Меняют и считают существующие шаги 21 и 17, `setup\` не правится. Обновление, смена версии, Git и
   база — не раньше конца проверки ветки возврата; рейты — отдельный квиз. ADR-0069.
+- 2026-12-15 — шаг 29 узнаёт свою MariaDB по коду продукта из закреплённого MSI, а не по имени в списке программ (первая чистая установка
+  владельца в виртуалке: `SETUP 29 FAILED … 2 Uninstall entries`; квиз 15.12, ответ по рекомендации): установщик сам делает две записи с
+  одним именем. Прерванную установку доводит до конца повторный запуск шага 29 (спросит пароль и задаст его). Чтение реестра рабочего ПК
+  (только записи MariaDB) и загрузка MSI для чтения, без запуска, — по разрешению владельца в том же квизе. ADR-0065, дополнение 15.12.
+- 2026-12-15 (вечер) — PR в `dev` на все работы с прошлого вливания (ADR-0061 – ADR-0063, ADR-0066, гайды 13.12) и пакет
+  синхронизации со вторым участником; квиз 15.12 вечером. Владелец — **«Публикуем всё в PR»**: снимок файлов состояния
+  сервера, оба разбора прогона и сводки идут в git, хотя репо публичный (расходится с `CLAUDE.md` 4а п. 3 «никаких публичных
+  репозиториев» — решение владельца для этого PR; паролей, ключей и личных данных в пакете нет, проверено поиском). Пакет —
+  папка `sync/<дата>/` (ARCHITECTURE 2): `README.md` вопреки правилу «новые .md не плодить» — по прямой просьбе владельца
+  («приложи файл с описанием»). В PR также **PDF двух гайдов GM** (меняет решение 13.12 «в git PDF не хранятся» для этих
+  двух) и **скрипты разбора логов**. Не идут: предложение правил литании (`setup\24_litany -Propose`), голосовой хотфикс
+  `hotfix\` (уже встроен в `setup\25_voice.ps1`), `setup\24_litany*` и `setup\litany\` (слой второго участника).
+- 2026-12-14 — мастер: шаг «Голос и спутники» — сразу под «Нейросетью» (слово владельца копии 14.12: «под нейросетью, а не в самом низу»;
+  квиз 14.12, оба ответа по рекомендации): шаг 6, «Клиент» / «Запуск» / «Обновление» — 7 / 8 / 9; текст шага голоса не меняется (он
+  необязательный и уже говорит «рядом с игрой, когда запущен сервер»), меняются только номера в заголовках и ссылках («Обновите проект
+  (шаг 9)»); правка — в `feature/return-to-older-branch`, без новой ветки. ADR-0072, дополнение 2026-12-14.
+- 2026-12-14 — шаг 28: вместо установщика Git for Windows — переносной MinGit в папке проекта (вопрос владельца копии «не захламлять компьютер
+  клиента установками»; квиз 14.12, все ответы по рекомендации): **MinGit в `tools\git`** вместо установщика целиком — шаг 28 качает
+  закреплённый официальный архив (`MinGit-2.56.1.2-64-bit.zip`, размер и SHA-256 закреплены) и распаковывает его в проект, как JDK и Ant;
+  ни реестра, ни PATH, ни записи в «Приложениях»; откат — удалить свою папку; код установщика уходит. **Брать имеющийся** — рабочий Git
+  на компьютере используется, MinGit качается только когда Git не отвечает. **Молча, как JDK и Ant** — шаги 01 и 23 сами запускают шаг 28;
+  в мастере строка «Git: в папке проекта» и кнопка «Скачать Git» без окна подтверждения. **Сеть для проверки** — один запрос к API GitHub
+  и скачивание архива во временную папку (проверены размер, хэш, состав, `git --version`, HTTPS без установленного Git). Старые ветки
+  (`main` / `stage` / `dev` и прежние сборки этой ветки) ищут Git только в PATH (квиз 14.12, второй вопрос): **предупредить перед
+  переходом** — мастер и шаг 23 смотрят скачанную вершину цели; если она не знает `tools\git` и другого Git в новом окне нет, к вопросу о
+  переходе добавляется строка «вернуться оттуда мастером можно будет только после установки Git»; переход разрешён. ADR-0064, дополнение 14.12.
+  Причина: проекту Git нужен только для своих шагов — ставить его в систему клиента незачем.
+- 2026-12-14 — шаг 23, части мира после слияния свежего `dev` (квиз владельца копии 14.12, все ответы по рекомендации; слияние `0e9ab67`,
+  `WorldTest` FAILED 1 of 90): `hotspots.json` (места застревания, ADR-0059 автора) — «дороги»; `quest_log.json` (журнал квестов живых
+  ботов) — «душа», возвращается с хроникой; `questlab.json` (лаборатория квестов, называет персонажей базы) — «учёт», только с `-Ledger`,
+  как `craftlab.json`; `reports\` (отчёты офлайн-харнессов, их собирают заново) — производное, не копируется, как `kb` / `map`; тексты мастера
+  о возврате называют журнал квестов, места застревания и «лаборатории». Порядок — коммит слияния со строкой NOTE (падали `WorldTest`,
+  `GitStepTest` — старая строка `param` шага 01, `UpdateWizardTest` — 705 строк `00_wizard_steps.ps1` при пороге 700, +8 строк автора),
+  части мира — следующим коммитом, `GitStepTest` и порог 700 — в работе по MinGit (её харнесс и шаги мастера переписываются).
+  ADR-0021, дополнение 14.12. Причина: каждый путь `data\aibots` модуля — ровно в одной части мира.
+- 2026-12-14 — номера этой ветки перед слиянием свежего `dev` (слово владельца копии 14.12 «подтянуть dev», порядок — квиз 11.12): автор
+  занял в `dev` ADR-0044…0060 (`origin/dev` `50acb6b`, версия 2026.12.13) — наши ADR-0044 / 0045 / 0046 / 0056 / 0057 (Python, шаг 9 мастера,
+  гайд слоя, Git, MariaDB) сдвинуты в ADR-0061…0065 отдельным коммитом до слияния; строки истории номеров не переписаны, в каждом ADR — строка
+  «Номер». Шаги у автора — до 26, наши 27 / 28 / 29 остались. Причина: после слияния ссылки на ADR-0044…0057 стали бы двусмысленными.
+- 2026-12-14 (вечер) — Шесть пунктов владельца и вопрос о разборах смертей; квиз 14.12 вечер, три захода. Порядок итераций
+  **А → Б → В → Г**: А — `//aibot dynamic`, баг «D-оружие есть, а бегает с No Grade», заточка с запасной, второй слот 4B;
+  Б — D-грейд с 10 уровня и сеты всех грейдов на Рынок (боты-крафтеры); В — бои в катакомбах и некрополях; Г — кланы сообща
+  (одевают друг друга, спойл и дроп на заказ, чаще РБ, одиночки со временем вступают). **`//aibot dynamic <всего> <макс.
+  пачка> <часов> <мин. шаг, мин> <сразу>`**: пример `400 12 48 15 62` — 62 бота сразу (по одному в 2 с, как `roster`)
+  **сверх** 400 (всего 462), 400 — случайными пачками 1–12 за 48 ч, пачки не чаще раза в 15 мин («30» в тексте владельца —
+  опечатка); план в файле `data\aibots\dynamic.json`, после перезапуска сервера продолжается с места, просроченные пачки
+  догоняются постепенно; `//aibot dynamic status | stop`; профессии — по кругу 31 профессии, счёт не сбрасывается между пачками
+  и после перезапуска. **Баг No Grade** (лог пользователя `log.rar`, Shyzha — Dark Wizard 43, Arieth): Traveler's- и
+  Apprentice Adventurer's-оружие (купон новичка) нельзя надеть при PK ≥ 1 (`<player pkCount="0"/>` в датапаке, предмет 7825
+  и соседние), а планировщик похода (`AiOutfitFit.raiseByBag`) считал его купленным D-оружием; ручная экипировка ГМом у Arieth
+  тоже не прошла; плюс копилка 250 000 на 2-ю профессию (бот берёт её квестами) съедала весь бюджет шмота. Владелец — **«Обе
+  причины»**: вещь, которую бот не может надеть, не считается ни в плане покупок, ни на складе и лежит на складе; оружие
+  грейда по уровню покупается раньше копилки на профессию, когда профессию бот берёт квестами (броня — после копилки, как
+  было). **Заточка**: оружие до +16, броня и бижутерия до +10; до +3 — сразу; выше — только с запасной (такая же вещь с тем
+  же или большим уровнем заточки), по очереди (+3/+3 → +4/+3 → +4/+4 …); сгорела — новая запасная; «у него появляется
+  дополнительная цель — скрафтить или купить такую же вещь, заточить её до нужного уровня заточки; сначала пусть точит всё на
+  +3, а когда на +4 и выше захочет — пусть ищет (крафтит или покупает) запасную, дотачивает её до аналогичного своей уровня и
+  дальше как описывал ранее». Правила запасной в коде до этого не было (бот точил надетое до +6). **Разборы смертей**: код уже
+  в момент смерти сам чинит причину (лестница `AiCoach`), модель даёт второе мнение из того же списка и урок словами;
+  владелец — **«Второй слот той же 4B»** (`-np 2 --kv-unified`, тот же контекст 8192): разборы и фоновые дела идут
+  параллельно чату, вторая модель не нужна; не встанет на видеокарте — выключатель и путь «без модели».
+- 2026-12-14 — Разбор прогона 13.12 23:37 – 14.12 09:27 (187 ботов, 10 ч) и три работы по слову владельца; квиз 14.12 в два
+  захода. **Разборы смертей** (564 раза за прогон модель разбор не взяла — линия чата 4B была занята, запрос делался один раз
+  и терялся): владелец — **«Очередь ожидания»**: отказанный разбор ждёт до 10 мин, не больше одного на бота, спрашивается
+  снова, когда чат свободен; вторую модель (8B) ради этого не возвращать (ADR-0061). **Дороги до целей (E10)**: владелец —
+  **«Оба способа»**: оффлайн-расчёт дорог до всех известных целей (NPC квестов, места охоты квестов, рейд-боссы) в KB + сервер
+  дописывает то, чего оффлайн не покрыл; «меня не устраивают провальные квесты или отказ от них по причине "не нашёл что-то
+  или кого-то"» (ADR-0062). **Крафт D / C и ГМ-шоп** (ADR-0063): (1) настройка **«Включить / выключить ГМ-шоп»** тогглом на
+  UI — «в зависимости от включённого или выключенного ГМ-шопа они крафтят шмотки или покупают их в ГМ-шопе; некоторые сеты
+  продаются в NPC (D, C), но для них часто какой-то части не хватает; если в ГМ-шопе шмоток нет или дорого — можно всегда
+  пойти наспойлить, выбить рецепт, куски и скрафтить»; (2) выключается **весь ГМ-шоп** (и заряды, и кристаллы, и расходники),
+  **для всех — ботов и игрока**; (3) переключатель — на **новой странице «Настройки сервера»** в браузере с вкладками
+  «Настройки сервера», «Настройки ботов», «Настройки фантомов», «Настройки ИИ» (ИИ — переключение облачных и локальных
+  моделей; «постепенно буду добавлять разные настройки»); (4) **«дорого» — сравнением цен** с учётом ресурсов, рецептов и
+  кусков на Рынке; «пусть активнее спойлят и крафтят куски на вещи, желательно с запасом — и на продажу, и на неудачную
+  попытку крафта; хочу, чтобы они все спойлили и выбивали себе куски»; (5) за рецептом / куском — **«любые посильные мобы, с
+  пределом»**: туда, где вещь падает или спойлится, даже если мобы ниже уровня бота, но не опаснее его обычной охоты; не
+  больше 1 часа подряд на предмет, потом назад качаться и повторить позже; (6) **катакомбы и некрополи — группами** («открой
+  им катакомбы и некрополи, пусть туда тоже группами ходят фармить»; обмен печатных камней на AA у ботов уже есть —
+  `AiSignsTrade.exchangeStones`, выходы в подземелья пока только соло — `AiSignsDungeon`). Третий заход квиза (по записке
+  архитектора): (7) **рецепт для крафта вещей D и C у крафтеров Гирана — «нужен и сгорает»**, как у B / A / S (сейчас D и C
+  делаются без рецепта; правило общее — для ботов и игрока); (8) чего при выключенном ГМ-шопе взять негде (Mana Potion,
+  Greater CP Potion, кристаллы D–S): **«если ГМ-шоп выключен — продавать в Luxury Shop, но дороговато и подстраивать цены под
+  рейты сервера, чтобы не было сильно дёшево никогда; продажу каждого и цену — включить / выключить и поменять через вкладку
+  "Торговцы" на странице настроек сервера»** (пятая вкладка страницы); (9) повтор фарма предмета — **«через 2 часа и только
+  если уровень всё ещё подходит под дроп или спойл и он его не перерос; иначе ищет более подходящих мобов; если нигде уже по
+  уровню его не заспойлить, не выбить и не добыть квестом — не возвращается к его добыче, а просит кого-то, кто более
+  подходящего уровня (за плату, торгуются)»**; (10) запас кусков — **+25 % на продажу и второй комплект** при шансе рецепта
+  ниже 100 %. Четвёртый заход квиза (по второй записке архитектора): (11) авто-цена товара Luxury Shop — **справочная цена
+  × 1,5 × √(рейт адены)**, вверх до трёх значащих цифр (при рейте 25: Mana Potion 22 500, кристалл D 4 880 … S 188 000);
+  (12) готовые заряды в Luxury Shop не продаются — **«только крафт; но их могут крафтить и крафтеры (боты) согласно
+  профессии; крафтеры тоже могут на таком зарабатывать денежку — крафтя расходники, разбивая плохие вещи на кристаллы и
+  продавая их; + крафтер как класс может тоже крафтить на заказ вещи механиками игры (чуть позже реализуем)»** — заработок
+  крафтеров и крафт на заказ записаны задачами, в эту работу не входят; (13) своя цена товара ниже справочной — **страница
+  отказывает** с причиной.
+- 2026-12-13 — Два гайда для GM по вопросу пользователя («есть ли описание логики маршрутов, завязано ли на ЛЛМ, как управлять
+  дорогами; гайд на лаборатории квестов и крафта»): `docs\routes_guide.html` и `docs\labs_guide.html`, PDF печатаются рядом
+  (14 и 10 страниц; в git не хранятся, как гайд спутника). Код не менялся, квиза не было — содержание взято из кода. В игре
+  описанное 13.12 (лаборатория квестов, стены, горячие точки, «Отчёты», страница «Квесты») не проверено — так и сказано в
+  шапке гайдов. Найдено при сверке: ARCHITECTURE 18zzt — «не подобрать персонажа — SKIP `CAST`», код — `FAIL` `CAST`
+  (`AiQuestLabRun`); код `CROWDED` есть в списке `AiQuestLog.CODES`, но причиной отказа нигде не ставится. Оба — на решение
+  владельца (ARCHITECTURE 18zzt «Гайды для GM»).
+- 2026-12-13 — Ядро Mobius закреплено (ADR-0060, квиз 13.12 вечер). Причина: шаг 01 брал последний `master`, 13.12 Mobius
+  изменил файл с якорем H2 — установка с нуля падала на любой ветке. Владелец: **закрепить `a4c31517`**; **рабочие установки с
+  другим коммитом не трогать** (переводить только после упавшей на их ядре сборки ботов); **сломанные чинит мастер** (шаг 4
+  советует шаг 1; шаг 1 берёт нужное ядро, `server\` чужого ядра без ботов переименовывает в `backup\`, шаг 2 перезаливает
+  схему, при персонажах — по слову REIMPORT). Слово владельца о порядке: PR в `dev` — после этой правки, одним PR с итерациями
+  1 и 2. Решения агента без вопроса (ADR, «Допущения»): метка `setup\logs\09_core_unfit.txt` как журнал переключения; свежий
+  путь без метки `server\` не откладывает (только предупреждение); `checkout --force` на нечитаемом HEAD; правка не трогает
+  шаг 02 (используется его же метка «схема не долита»).
+- 2026-12-13 — Итерация 2 плана 12.12e (ADR-0059, квиз 13.12). Владелец: коммит итерации 1 отложить, «делать следующий этап и
+  только тогда новый PR» → обе итерации в одной ветке, один PR. **Лаборатория квестов** — «быстрый честный» бот (шмот и
+  расходники по уровню выдаются, квестовые предметы — как на сервере), матрица пачками по 10 с пределом 40 минут, результат —
+  страница редактора + слой карты. **Детектор дёрганья** — только подсказка, стену ставит владелец. **Стена** — правка поверх
+  геодаты. **Выученные дороги** — «пока не убирать и без потолков, просто отмечать потенциально мусорные в отдельный фильтр»,
+  удаление руками (Shift + клик). Сверх названного взято всё: категория `RAID`, команды ГМа для живых ботов, аудит квестов без
+  игры, проверка всех рёбер графа. Решения агента без вопроса (в ADR, «Допущения»): потолки тупиков и ловушек не тронуты;
+  «удаление вершины» — вершина ломаной, не узел графа; `AiQuestLabRun` и `AiLearned` разделены по лимиту строк (архитектор);
+  числа набора тестового бота. По ревью: тестовый бот отрезан от обмена, пати, кланов, дуэлей и рейдов живых ботов; неудалённый
+  тестовый персонаж остаётся «лабораторным» и после перезапуска; файлы дорог и горячих точек пишет фоновый поток, не бот.
+- 2026-12-13 — Итерация 1 плана 12.12e (ADR-0058, квиз 13.12 в два захода). **Академия**: академик — «ученик, как на офе»; после
+  выпуска — «просится обратно в тот же клан»; набор — «только по приглашению игрока». **Рейд**: отмена — «живой Глава / офицер и ГМ
+  (+ сделать отдельную возможность не просто скипнуть, а выбрать другого РБ)»; участники расходятся на месте. **Чёрный список
+  босса — отказ**: «зачем чёрный список? почему нельзя придумать механизм, чтобы пробить дорогу до каждого вида монстра, РБ, НПЦ
+  один раз и запомнить её… вокруг такой дороги сделать альтернативные пути по графу, чтобы паровозом не бегать… игроки же как-то
+  добегают» → задача E10. **Семена**: «инструмент манора + чистка, только продаются лишние семена на рынок». **Лоты**: «только
+  склейка лотов» (порога и потолка нет). **Квесты**: «не надо их закрывать. Пусть деребанят как-то монстров… на реальном сервере
+  же, когда тысячи людей заходят делать квест, они ж делают» → общий запрет квеста убран целиком, N3 снят. Причина всех пяти —
+  прогон 12.12 19:30–23:30 (план 12.12e). Решения агента без вопроса (в ADR, «Допущения»): лишние Harvester — торговцу; боты
+  берут семена с Рынка раньше замковых; `AiManor` разделён на два файла (архитектор); русские команды главы в клан-чате получили
+  флаг Unicode (не срабатывали никогда) и приказы рейда понимают транслит.
+- 2026-12-12 — Git при чистой установке ставит проект, а не пользователь (квиз владельца 12.12, все ответы по рекомендации; ADR-0064):
+  повод — мастер на чистой системе отправлял за Git на git-scm.com. (1) Официальный установщик Git for Windows с закреплёнными версией,
+  размером и SHA-256 (v2.56.1.windows.2, `Git-2.56.1.2-64-bit.exe`, 75 244 576 байт), тихо, «только для меня», без прав администратора,
+  настройки по умолчанию; Git виден в PATH всем (шагам, VS Code, Claude Code). Отвергнуты: переносной MinGit в `tools` (его не видят VS
+  Code, Claude Code и шаг 24), winget (нет на части Windows 10, просит UAC, версия не закреплена). (2) Новый шаг 28: кнопка «Установить Git»
+  в шагах мастера «Сборка» и «Обновление», а шаг 01 без Git сам запускает шаг 28 (как шаг 12 — шаг 27). (3) Откат `28_git_undo` — только
+  Git, поставленный шагом 28 (запись этого пользователя и отпечаток `git.exe`), чужой Git не трогается. (4) Данные выпуска прочитаны
+  одним запросом к GitHub по разрешению владельца (API выпуска и `install.iss`), установщик не скачивался.
+  Записка архитектора 12.12 (триггер 5): общий поиск `setup\28_git_find.ps1` (PATH процесса, запись шага 28, PATH машины и пользователя из
+  реестра — только чтение, ключи GitForWindows / Uninstall, известные папки; Git засчитан, только если ответил `git --version`; в начало PATH
+  процесса — только папка `cmd`) — зовут мастер, шаги 01, 23 и 28; явная папка `/DIR` (`%LOCALAPPDATA%\Programs\Git`) и `/o:PathOption=Cmd`;
+  запуск с правами администратора — отказ до скачивания; Git for Windows зарегистрирован, но не отвечает, — отказ; шаг 01 зовёт шаг 28 только
+  когда других проблем нет; PATH и реестр шаг 28 не пишет никогда; правка мастера без новых строк в `00_wizard_steps.ps1` (696 из 700).
+- 2026-12-12 — находки ревью инвариантов шага 28 (квиз владельца 12.12, все ответы по рекомендации; ADR-0064): (1) чинить все подтверждённые
+  кодом: установщик с кодом ≠ 0, оставивший `git.exe`, не становится «установлено» при следующем запуске; живой установщик прошлого
+  запуска проверяется раньше ответа `git.exe`; номер процесса после перезагрузки не держит шаг вечно; шаги 28 и 01 решают «Git есть»
+  одним правилом; мастер не строит весь список кандидатов, пока отвечает git из PATH; харнесс не зависит от концов строк; копии
+  `Invoke-L2Git` называют шаг 28 вместо git-scm.com; лишняя правка пробела в харнессе убирается. (2) Откат: ждать исчезновения `git.exe` до
+  3 мин; не дождался — повторный откат при своей записи, без `git.exe` и деинсталлятора сам убирает запись и установщик (`UNDO FINISHED`).
+  (3) Глобальный конфиг git: шаг только читает `~\.gitconfig` и `%PROGRAMDATA%\Git\config` (есть ли, SHA-256) до и после установщика,
+  изменился — `WARNING` в логе; ответ — проверка в виртуалке. (4) Замок шага 28 `setup\logs\28_git.lock` на время шага, как у 09 / 23:
+  второй запуск — отказ «шаг 28 уже идёт», ничего не меняет.
+- 2026-12-12 — MariaDB при чистой установке тоже ставит проект — временно, до варианта со встроенной базой (квиз владельца 12.12, все ответы
+  по рекомендации; ADR-0065): (1) официальный MSI x64 с mariadb.org, закреплённые версия и SHA-256 (размер в байтах источник не дал — не
+  закреплён), тихая установка службой Windows,
+  один вопрос прав администратора (UAC); отвергнуты winget и переносная ZIP (это и есть вариант со встроенной базой — не временный); (2) версия —
+  последняя LTS; (3) пароль root вводит пользователь в окне шага дважды скрытым вводом; он не попадает ни в командную строку, ни в лог, ни на
+  диск после шага; шаг 02 спрашивает его потом как обычно; (4) порт — первый свободный из 3306, 3307, 3308…; дальше порт видит мастер, а шаг 02
+  пишет его в `Database.ini`, как уже делает с 3307; (5) кнопка «Установить MariaDB» только в шаге мастера «База данных», когда подходящей
+  базы нет (или только старые); шаг 02 сам ничего не ставит, в отказе называет новый шаг вместо сайта; (6) откат удаляет только MariaDB,
+  поставленную шагом (программа и служба), папка данных с базой мира остаётся, её путь — в лог; (7) данные выпуска — чтением mariadb.org по
+  разрешению владельца, без скачивания установщика. Выпуск: MariaDB 12.3.4 (серия 12.3 LTS до 2029-06-12), `mariadb-12.3.4-winx64.msi`,
+  SHA-256 `5defb68d…88ecac` (REST API = `sha256sums.txt` архива), размер в байтах источник не дал — решает SHA-256.
+  Записка архитектора 12.12 (триггер 5): права только у `msiexec` (`Start-Process -Verb RunAs`), `PASSWORD` не передаётся; пароль — после
+  установки входом root с пустым паролем по TCP и `ALTER USER` через stdin клиента, проверка новым паролем (файл входа в `setup\tmp\29_<PID>_<старт>`,
+  удаляется сразу) и отказом пустого; пустой вход отказан — `FAILED` «запустите 02a, затем 02», запись годна для отката; служба — первое
+  свободное имя из `MariaDB`, `MariaDB_12.3`, `MariaDB_L2`; порт — первый из 3306…3315 без слушателя и не записанный за сервером шага 19;
+  откат — документированное `REMOVE=ALL CLEANUPDATA=""`, папку данных не трогает никогда.
+- 2026-12-12 — находки ревью инвариантов шага 29 (квиз владельца 12.12, все ответы по рекомендации; ADR-0065): (1) чинить все подтверждённые
+  кодом: совет «Параметры — Приложения» везде с предупреждением о папке данных; харнесс ищет пароль и в экранированном виде (JSON, файл
+  входа); шаг 19 при одном найденном сервере называет шаг 29 (`@()` вокруг списка, заметка у старого сервера); пароль, заданный `ALTER USER`,
+  записывается сразу (`root: set`), частичный `ALTER` — проверкой пустого входа; харнесс проверяет «без сети» после слияния всех
+  аргументов; запись хранит путь MSI от папки проекта (как шаг 28) — перенос проекта её не ломает; 32-битный PowerShell на 64-битной
+  Windows — отказ до любых изменений. (2) Откат: любой `java.exe` с нечитаемой командной строкой считается сервером — отказ «закройте окна
+  Login / Game». (3) Замок `setup\logs\29_mariadb.lock` на время установки и отката, как у шага 28. (4) Кнопка «Лог» шага мастера «База
+  данных» — более свежий из логов 02 и 29 (при неверном порте — как было, лог шага 18).
+- 2026-12-12 (ночь) — Дальники подбирают дроп (ADR-0057, квиз 12.12: «окно подбора после убийства» и «соло + ведущий охоты пати») —
+  автоплей ядра берёт предметы только в 200, дальник убивает с 600–900: после дальнего убийства 15 с автоплей без новой цели
+  (как свип), бот идёт к трупу и подбирает `AiHunt.loot/farLoot`; рядовой член пати ассистирует как раньше. Продажа мусора NPC
+  уже была (`Use.SELL`). Запуск: НЕ ПРОВЕРЕНО — в игре за владельцем.
+- 2026-12-12 (вечер) — «Свежий мир» (ADR-0056, квиз 12.12 в три захода: квесты — «выяснить причину… и фиксить причину, а не
+  блочить квесты»; дальник без заклинания — «бьёт оружием»; умения — «по оружию в руках»; меч на земле — «трое ближайших 20+»;
+  маг с петом — «пет первым»; пауза квеста — «не дольше 30 минут»; множитель квестовых предметов — «вернуть ×1»; переполненный
+  квест — брать другой подходящий и показывать отдельно от сломанных). Причины: мир с 1 уровня показал дефекты начала игры —
+  ×3 ломал квесты с точным счётом, таймер без прогресса и «трое застрявших» закрывали рабочие квесты, шаги с убийством без
+  смены cond, умения под чужое оружие, кайт без дальней атаки. Сборка и модель исправны.
+- 2026-12-12 (день) — Пять правок по прогону 12.12 (ADR-0055, квиз 12.12: слипание — «только шаг в сторону» + подход к мобу разными
+  траекториями и без ссор в мирной зоне; проклятое оружие — «бьёт мечом, руки заперты»; `/unstuck` — автоплей не стартует при чтении,
+  сорванное чтение повторяется, до 12 уровня место не делят, побег судить по тому, куда он вернёт, — для всех локаций; клан —
+  «согласен = сразу в клане»). Причины: одна прямая к одному мобу; ядро запрещает держателю умения, а модуль — руку; запрет смены
+  оружия стоит только в пакете клиента; режим, применённый заново через 1,5 с после боя, включал автоплей во время чтения; на
+  стартовой поляне SoE / `/unstuck` возвращают на неё же (`RespawnZone`); запрос вступления в ядре живёт 15 с. Решение: шаг по дуге
+  вокруг моба и свой путь подхода (`AiTacticsPos.huntSpread`), `AiSocial.mayChange` во всех путях переодевания, `AiHunt.mayStart`,
+  `AiTrip.readAgain`, `AiBot.escapeLandsInTown` (6 400 от точки города), `AiRival.dividesPlace / quarrelHere`, `AiClanRecruit.onWord`.
+  Новых файлов модуля, настроек и крючков нет.
+- 2026-12-12 (ночь) — Нагрузка на процессор (ADR-0054, квиз 12.12: 8B — «выключить по умолчанию»; глубина — «только точные правки»;
+  дальние боты реже — «решить позже по замерам»). Причина: процессор 95 %, лаги; замер показал, что первая причина — игровой сервер
+  (3,2 ядра: `AiRoutes` 50 %, `findNpc` 14–22 %), вторая — 8B (2,8 ядра, занята 93 % ради 21 истории в час). Решение: кэш полей дорог
+  со штампом цен + точный поиск на простых массивах + индекс NPC по клеткам (результаты те же; NPC вдали находится до 3 с позже);
+  8B запускается только при `llm\use_8b.txt`, истории пишет 4B в свои ходы (каждый 4-й тик `AiLife` при ждущей истории). Отклонено:
+  «примерные» кэши и редкий пересчёт (меняют решения ботов — отдельный квиз), перенос 8B на видеокарту (нет памяти). Идея владельца о
+  ~2 000 готовых биографиях — отдельной задачей (качество разговора, не процессор). План фантомов и рыбаков записан (ADR-0054).
+- 2026-12-12 — Аура проклятого меча выключена настройкой (ADR-0053, квиз 12.12: «убрать у обоих мечей», «настройка в life.ini»,
+  «клиент другого пользователя»). Причина: клиент пользователя падает в `FNCursedWeaponEffect::Init`, когда впервые рисует ауру (меч
+  набрал 10 убийств — ядро начинает слать клиенту уровень 1). Крючок H20a–c — розетка уровня в `CharInfo` / `UserInfo`; `life.ini`
+  `CursedAura = false` — клиенту всегда 0. Скилл и убийства меча те же. Причина в клиенте не установлена; решение 04.12b «аура
+  остаётся» отменено.
+- 2026-12-11 — слой правил: установка и синхронизация без ручного запуска (квиз владельца копии 11.12 по его вопросу 05.12, все ответы
+  по рекомендации; ADR-0029, дополнение 11.12): (1) установка — строка в `CLAUDE.md` раздела 7: слоя нет — Claude Code раз за сессию
+  предлагает и после «да» запускает шаг 24 (Python шага 27 — в том же вопросе); кнопки мастера нет; триггер продублирован в раздел 1
+  (п. 0а, слово владельца копии 11.12: указание в середине длинного файла модель может пропустить); в условии и «нет
+  `.claude\rules\litany.md`» — у владельца копии правила слоя лежат исходником, клон поверх них не предлагать; (2) обновление у автора — Claude
+  предлагает и ставит по «да», без git-хуков; конфликт — стоп, `-Force` только по слову; после — новая сессия; (3) правки автора —
+  его `/close-session` сам делает `-Propose` и кладёт `proposals\` в коммит; (4) у владельца копии — его `/close-session` пересобирает
+  клон после коммита слоя. Шаг 24 и хук старта не менялись. Причина: хук и так пишет, что разошлось, — делать по строкам может агент;
+  охранник не меняется без ведома автора; коммит, push и PR — руками.
+- 2026-12-11 — шаг 23, части мира (квиз владельца копии 11.12; после слияния `dev` `WorldTest` FAILED 1 of 90 — падал с 10.12, слияние PR #22
+  `3b66913`): `cloud_usage.json` (учёт облака) — «настройки»: копируется, не возвращается (старый счётчик спрятал бы траты от лимитов облака);
+  `companion.json` (кто кому служит) — «учёт», только с `-Ledger`, как `active.txt` (называет персонажей базы, база не откатывается), подпись
+  галочки учёта в мастере называет спутников; `WorldTest` берёт и имя `…FILE… = "<имя>"` из класса с голой папкой `Path.of("data", "aibots")`
+  (так задан `companion.json` — харнесс его не видел); порядок — коммит слияния со строкой NOTE, фикс отдельным коммитом. ADR-0021, дополнение 11.12.
+  Причина: каждый путь `data\aibots` модуля — ровно в одной части мира.
+- 2026-12-11 — свежий `dev` (PR #23–#26 автора: фиксы по жалобам и клан-испытание ADR-0040, пин голосов ADR-0041, свой выпуск голосов ADR-0042,
+  русский чат в клиенте — шаг 26 `setup\26_client_ru`, ADR-0043; квиз владельца копии 11.12): (1) **номера** — второй раз совпали с нашими, ещё не
+  влитыми в `dev`: наш шаг Python 26 → **27** (`setup\27_python*`, лог и запись `setup\logs\27_python*`, строки итога `SETUP 27 …`), ADR-0040 → **0044**
+  (шаг Python), ADR-0041 → **0045** (шаг 9 мастера), ADR-0042 → **0046** (установка слоя и гайд); сдвиг — отдельным коммитом до слияния `dev`, чтобы ни
+  одна ссылка автора на его 0040…0042 не задевалась; на ПК шаг Python не запускался — старых записей `26_python*` нет; резерв настроек сервера в мастере
+  и шага записи файлов мира — 28 или дальше; (2) **впредь** — номера не резервируем у автора: перед каждым PR наша ветка сверяет свои номера ADR и шагов
+  со свежим `dev` и сдвигает свои; (3) `dev` влит во все пять веток (эта, `feature/launcher`, `fix/db-root-password`, рабочая ветка слоя, ветка слоя),
+  локальные коммиты — после зелёных проверок, push — отдельным «да». Причина: одинаковые номера путают человека и ломают ссылки «шаг 26» / ADR-0040;
+  шаг автора уже у игроков, наш — ещё нет.
+- 2026-12-11 (ночь) — Отчёт владельца, 6 пунктов (ADR-0052, квиз 11.12 ночь). Свип — очередью трупов у споившего до результата (разовый приказ
+  срывался уводом бота, дальностью 20 и чужим убийством); при HP < 40 % с мобом на боте — сначала отбиться. Стрелы — надетая пачка считается
+  в сумке (ядро держит её в левой руке; лучники скупали стрелы на все деньги), излишки оставить. Предметы в стане — один запрет
+  `AiAct.canUseItems` по условию пакета UseItem. Цены — всё из ГМ-шопа бот продаёт за 75–95 % его живой цены (мультиселлы сервера, не KB:
+  «ГМ-шоп каждый наполняет сам»), покупает ≤ 95 %; доля — допущение агента. `//aibot add <профа> [N]`. Глады — без правок (датапак).
+  Крафт (за сутки ни одной вещи) — отдельной задачей. Гейты — после остановки сервера, уже в PR #32: компиляция и 9 харнессов ALL OK.
+- 2026-12-11 (вечер, 2) — Лаг-инцидент (ADR-0050). Разбор логов: на одной базе работали два игровых сервера (второй `start_server.bat` без защиты),
+  клики по 3 с — в этом окне; там же ядро поймало настоящий перекрёстный дедлок модуля: `AiGoals.tick` (synchronized) бота A через
+  `AiSignsDungeon.prepStep → AiBuffs.shopNow → … → freeToSell` зовёт `hasStep()` чужого бота B (тоже synchronized), и симметрично. До второго
+  запуска разрывов в debug.log нет; «долгий логин» — 92 с загрузки нового графа, куча 2332 из 4096 MB. Квиз: (1) дедлок — «чтение без замка»
+  (`_current` volatile, `_plan` ConcurrentLinkedDeque, `hasStep`/`stepPlayer` без synchronized, порядок записи: новое раньше снятия старого);
+  (2) замок от второго старта — ставить (порты 2106/7777 LISTENING → отказ; шаблон генератора шага 02 обновлён тем же текстом); (3)
+  `RestartOnDeadlock` — оставить True; (4) память — `-Xmx6g -Xms3g` в `server\game\java.cfg` (переживает пересборки: шаг 02 существующий server\
+  не трогает; при установке с нуля — шаг 21). Приёмка: GOALS LOCK TEST ALL OK 38 (на старом коде — FAILED 9 из 38, кресты виснут), route_links 73,
+  SetupFilesTest 226. Долг: AiGoals 1772 строки — за лимитом ~800, делить по домену отдельной задачей; на заметку исполнителя: `AiTrip._trip` и
+  `AiGoals._assistResting` читаются для чужого бота без volatile (дедлока нет, возможна устаревшая видимость) — поправить при ближайшей правке этих файлов.
+- 2026-12-11 (вечер, 1) — Карта, жалоба «областей не видно» (ADR-0051): на сервере была сборка 13:05 без волны карты — лечится пересборкой 09 и
+  Ctrl+F5. Квиз: подсветка области под курсором — «заливка + имя у курсора» (12 % цветом контура, индекс квадратов, имя в div у мыши); подписи
+  зон охоты — отдельный слой «Мобы зон охоты (подписи)», включён; слой «Подписи» теперь только города и подземелья. Только map.js/map.css.
+- 2026-12-11 (день, 3, приёмка) — NPC-входы реализованы и приняты (ADR-0049): нога ENTER терминальна; условие при планировании зовётся с null-Player
+  (пять потребителей `reach` игрока не передают — настоящая проверка в `advance`); из точки высадки повторный вход не предлагается (нет петли
+  «SoE наружу → войти снова»); условие и исполнитель регистрируются статическим блоком AiSignsDungeon (до первого тика бота условие открыто,
+  исполнителя нет — нога падает с причиной). Харнесс поймал и исправил ранний выход `reach()` без телепортёров и SoE, пропускавший входы.
+  Долг: AiJourney 1186 и AiSignsDungeon 805 строк — за лимитом ~800, делить по домену отдельной задачей.
+- 2026-12-11 (день, 3) — Квиз «типизированные рёбра»: (1) первая волна — только NPC-входы (катакомбы/некрополи Печатей и скриптовые
+  телепорты-NPC); корабли и нырок — следующей волной; (2) связи-переходы — отдельным файлом KB поверх графа (без пересборки routes.json);
+  (3) зоны с этажами (ToI, Forge, Imperial Tomb, Giants Cave, Mithril Mines) — отдельной задачей, и владелец просит «красиво и удобно
+  проработать механизм просмотра этажей и лестниц на карте» (как выбирать — 3D-клик или иначе — открытый вопрос, «подумаем вместе»).
+- 2026-12-11 (день, 2) — Квиз «границы зон на карте»: (1) рисовать области мира из клиентского `zonename-e.dat` (границы по квадратам карты — ровно там,
+  где в игре всплывает название) И точные полигоны мирных зон из peace.xml/ZoneManager; круги зон охоты остаются отдельным слоем; (2) данные областей — в KB
+  новым файлом `kb\zone_names.json` (архитектор, триггеры №2/№3: отдельный генератор `kb_zone_names.py` — полный `kb_client.py` недетерминирован из-за
+  `_meta.built`; новое «тело» `AiMapZones.java` — AiMap уже за лимитом строк; сырые записи, слияние квадратов в браузере); (3) следующее после карты —
+  типизированные рёбра графа (NPC-вход / корабль / нырок). Находка ревью: порог поверхности 10000 пропускал этажи 13–14 Tower of Insolence (zTop 10048 / 12000) —
+  поднят до 25000 (поверхность 29998/30000). ADR-0048.
+- 2026-12-11 (день) — Квиз «человечная ходьба + карта»: (1) ходьба и карта параллельно; (2) граф пока НЕ уплотнять (квадратность лечит походка,
+  не плотность; точечное уплотнение — после взгляда в игре); (3) разброс — владелец уточнил: не «полоса», а боты берут левее/правее и держат личную
+  дистанцию 5–10 «шагов» (приняли ~200–300 юнитов между ботами, веер ±150–250); (4) карта, этап 1 — подписи + контуры зон «как на контурной карте» +
+  слой графа (непроходимость/рельеф — следующим этапом; редактирование квестов на карте — отклонено ранее). `AssistLeader = False` переключён в
+  источнике (`setup\09_build_bots.ps1:303`) — ляжет вместе с follow модуля при следующем шаге 09. ADR-0046 (ходьба), ADR-0047 (карта) — после приёмки.
+- 2026-12-11 (ночь → утро) — Плотный граф дорог собран и проверен (ADR-0045; квиз: сетка 2000 + узлы квестовых NPC + привязка спотов; «-Prune с бэкапом»;
+  вода — отдельно). RouteGen: 114 259 пар, 77 262 соединено, 4 ч 36 мин; `assemble` с ночными фильтрами (безрёберные quest-узлы 64 и чисто-сеточные
+  островки 76 комп. / 2 402 узла отравляли вход `bandField` — 13 квест-пар ломались, механизм в ADR-0045 «Регрессия») → `kb\routes.json`
+  **21 727 узлов / 69 410 рёбер, 31 компонента, главная 92 %** (старый граф — `backup\routes_20261211\`). Verifier на тех же 2 689 парах:
+  ok 2 469 → 2 545, fail 220 → 144, зоны 150 → 87, квестовые NO_GRAPH_WAY 31 → 19 (новых 0), GEO_FAIL_NO_WAY 0. Остаток 87 зон — «особые входы»
+  (катакомбы ~35 через гидов, Primeval корабль, Eva нырок, Закен) и этажные подземелья (ToI, Imperial Tomb, Giants Cave, Mithril Mines — сетка липнет
+  не к тому z); подозрительные наземные: Шутгарт (8), эльфийская стартовая (5). BROKEN выученных дорог ужесточён (сегмент перепроверяется AiPath):
+  было 327/400 ложных → **3 настоящих из 397**; тупики 200 — все устарели; ловушки: 208 настоящих / 92 нет.
+  Утром 11.12 по ревью исправлено (ADR-0045): z сеточных узлов из точек рёбер (было z=0 у всех 17 425 — сетка не работала как вход в граф и была
+  невидима редактору карты; farthest 33), сбой/бюджет AiPath в фазе 3 → UNCHECKED (не чистится), `_meta.oneway` по итоговому набору (1805),
+  страховка «id хабов/спотов неподвижны», откат чистки `tools\reach_test\run_prune_undo.ps1`. **Установлено на сервер** (сервер был остановлен)
+  и прогнан `-Prune`: подтверждение ok 2545 / fail 144; удалено 199 тупиков (остался 1 настоящий) и 92 ловушки (208 настоящих оставлены),
+  выученные дороги не тронуты (395 OK, 5 UNCHECKED); бэкап чистки — `server\game\data\aibots\backup_reach\20261211_102723`. В игре НЕ ПРОВЕРЕНО.
+- 2026-12-11 — Стратегия движения и геодаты (квиз 11.12 ночью; разбор debug.1.log: 2 675 из 3 568 STUCK — follow ядра, intention FOLLOW; NO WAY всего 23
+  за 30 мин на 151 боте). Решения владельца: (1) первым — «очень плотный граф + оффлайн-верификатор» (этап 2 плана), с условиями: разобраться с этажами /
+  катакомбами, перформансом, проверкой без игры, на карте показать граф, подписи городов и зон, этажи; (2) follow ядра отключить через `AssistLeader = False`
+  (Custom/AutoPlay.ini — кастом Мобиуса, retail его не имеет; делать только вместе со своим следованием модуля с веером, иначе пати-боты встанут);
+  (3) геодату не покупать вслепую — сначала измерить верификатором (сделано, см. ниже: настоящая дыра геодаты одна на 1 085 пар — покупка почти ничего
+  не даст); (4) лимиты AiLearned (400/300/200) поднять с индексом по регионам, в записях ловушек писать причину. Сделан и прогнан `tools\reach_test`
+  (оффлайн-верификатор достижимости, ADR ниже): 2 689 проверок за ~5 мин без игры — квест-пары 1 085 (GEO_FAIL_NO_WAY 1, GEO_FAIL_GRAPH_SAVES 38,
+  NO_GRAPH_WAY 31 — почти все «особые входы»: Primeval Isle корабль, Imperial Tomb, Swamp of Screams; WAY_OVER_60K 147), зоны 802: ZONE_NO_GRAPH_WAY 142
+  (из них подземелий с гидом 20; у прочих две причины: 283 спот-узла без рёбер — 13 зон отрезаны совсем, и крюки графа — Gremlin у Talking Island
+  cost 314 760 при 14 046 по прямой). Вывод: виновата редкость графа и недостающие рёбра «через NPC/корабль», не геодата. Найден дефект: кривой выученный
+  маршрут блокирует запрос AiPath (`AiMove.java` ~510–521, `_routeTried`) — все боты повторяют одну кривую линию («паровозик» и вне пати).
+- 2026-12-10 — номер формата в файлах модуля, ответы на 10 вопросов ADR-0022 (квиз владельца копии 10.12, шестой заход; повод — «как
+  только коллега засинхронит наши правила — беремся за версифицирование файлов движка ботов?»). Все ответы — предложенные записки:
+  - (1) файл мира новее кода — по виду: память — в теневой файл, правки человека — честный отказ, находки ботов — до рестарта;
+  - (2) kb новее кода — не грузить, сказать ГМу (так уже читаются `powers` / `tempers` / `npc_aliases` / `epic_doubles` коллеги);
+  - (3) kb старее — перевести, если есть переводчик, иначе не грузить;
+  - (4) навык с неизвестным действием — отключить и хранить;
+  - (5) битый — `.bad-<время>` и пустое;
+  - (6) копия перед переводом — модулем в `data\aibots\archive\`;
+  - (7) общий номер мира выводится из частных строк `setup\world_format.txt`;
+  - (8) номер kb — только при ломающих изменениях;
+  - (9) этапами, у каждого свой PR;
+  - (10) охват — **все** файлы мира, которые пишет модуль (не 9 из записки 03.12; `companion.json` формат 2 и `cloud_usage.json` формат 1 —
+    в реестр как есть).
+
+  Довести до коллеги — только ADR-0022 и этот журнал (едут в PR ветки возврата), без отдельного письма. Код этапа 1 — **после вливания**
+  `feature/return-to-older-branch` в `dev` (проверка ветки, PR, подтверждение коллеги). Синхронизация слоя правил коллегой — не условие:
+  правило номера — `CLAUDE.md` 8.6, ловит его проверка PR на GitHub. ADR-0022 — «принято владельцем копии, ждёт подтверждения коллеги».
+- 2026-12-10 — инструкция по установке слоя правил (квиз владельца копии 10.12, пятый заход; повод — «займёмся инструкцией по установке слоя
+  синхронизации работы»): (1) **формат** — освежить памятку `setup\litany\README.md` (источник — у владельца копии, приходит сборкой клона)
+  **и** отдельный гайд `docs\layer_guide.html` → `.pdf` по шагам со схемами, как гайд спутника; (2) **Python** — шаг 24 сам запускает шаг 27,
+  когда команда `python` — не Python 3.10+ (нет, заглушка Store, старый, не запускается), и продолжает; после шага 27 PATH своего процесса
+  собирает как у нового окна (переменные среды не пишет) и пишет строку «закрыть все окна VS Code»; (3) **путь** — только VS Code: Claude
+  Code во вкладке Code у Claude Desktop не проверялся, не описываем; (4) **версия Claude Code** — строкой в памятке и гайде, где её смотреть
+  (панель расширений), шаг 24 её не читает, долг слоя 29 остаётся. Причина: памятка велела ставить Python руками с python.org, хотя шаг 27 уже
+  есть; где смотреть версию 2.1.295, нигде не сказано. ADR-0073.
+- 2026-12-10 — голос и спутники (PR #22 коллеги) — в мастер (квиз владельца копии 10.12, четвёртый заход): (1) **новый шаг 9 «Голос и
+  спутники»** после «Обновления» (en «9. Companions»: «Voice & companions» — 132 из 132 px колонки списка, впритык); (2) код шага — **свой файл**
+  `setup\00_wizard_voice.ps1`, подключается точкой, как `00_wizard_world.ps1` (в `00_wizard_steps.ps1` 690 строк из 700 — только вызовы);
+  (3) скачивание движков (`setup\25_voice`, ~640 МБ) — **с вопросом** перед запуском (докачка прерванного — без вопроса); (4) кнопки — все
+  четыре: «Запустить голосового помощника» (`start_voice.bat`), «Страница «ИИ и спутники»» (`http://127.0.0.1:<MapPort>/ai.html`),
+  «Гайд спутников (PDF)» (`docs\companion_guide.pdf`), «Убрать движки голоса» (`25_voice_undo`, с вопросом). Причина: движки, помощник и
+  страница ставятся и открываются только руками из `setup\` и корня, мастер о них молчит. ADR-0072.
+  Вдогонку, тот же квиз: (5) **замок шагов** `Test-L2StepLock` (одна функция в мастере и шагах 09 / 12 / 23) в Windows PowerShell 5.1 после
+  ~57 вызовов в одном процессе отвечал «свободно» на занятый замок (`New-Object` бросает `MethodInvocationException`, а типизированный `catch`
+  скомпилированной функции его не разворачивает) — **чинить сейчас, все четыре копии**; (6) кнопка вида `open` открывает файл, только если
+  это `.pdf` или `.html` (программы — никогда). Причина: долго открытое окно мастера переставало ждать идущие шаги 23 / 09.
+- 2026-12-10 — свежий `dev` (PR #22 автора, спутники игрока; квиз владельца копии 10.12, третий заход): (1) **номера** — PR #22 занял ADR-0036…0039
+  и шаг 25 (`setup\25_voice`); наш шаг Python, ещё не влитый в `dev`, перенумерован в **шаг 26, ADR-0040** (файлы, лог, запись, строки итога, харнессы,
+  документы; 11.12 — снова, в шаг 27, ADR-0044, запись 11.12), резерв настроек сервера в мастере — «27 или дальше» (с 11.12 — 28 или дальше); (2) `dev` влит в `feature/return-to-older-branch` и в рабочую ветку слоя, коммиты
+  слияния локально, push — отдельным «да»; журналы — обе стороны, записи этой ветки за 10.12 сверху (та же дата, новые выше); (3) ключ облачной модели
+  спутника (`cloud_key.bin` / `cloud_key.url` в `%LOCALAPPDATA%\L2SinglePlayer`, `AiCloudKey`) — в охранник слоя правил: чтение, команда с именем,
+  поиск по папке. Причина: дубли номера путают человека и ломают ссылки «шаг 25» / ADR-0036; ключ — секрет, как `Database.ini` (CLAUDE.md 4а.1).
+- 2026-12-10 — Python для шага 12 (квиз владельца копии 10.12; повод — у тестера `12_l2db_import.bat` сразу падал без Python, мастер шаг 12 не
+  показывает): (1) **откуда** — классический установщик python.org «для пользователя» (тихо, `InstallAllUsers=0`, `PrependPath=1`; годится и шагу 24);
+  (2) **кто ставит** — отдельный шаг `setup\NN_python` с откатом `_undo`, шаг 12 зовёт его сам, когда Python нет; (3) **мастер** — необязательная кнопка
+  «справка квестов l2db.ru» в шаге «Боты» (строка: сколько квестов в `kb\l2db_quests.json` — в репо 111, полный импорт ~343; есть ли Python), статус шага
+  «Боты» от неё не зависит; (4) **проверка** — версия и SHA-256 закреплены в шаге, не совпало — отказ. Сверено 10.12: Python 3.15.3,
+  `python-3.15.3-amd64.exe`, 35 859 152 байт, SHA-256 `fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403` (страница релиза = скачанный
+  файл), подпись Authenticode — Valid, Python Software Foundation; классический установщик выпускается для 3.14 и 3.15, для 3.16 — нет (PEP 773).
+  Записка архитектора (триггер 5): шаг **27** (`27_python.ps1` / `.bat` / `_undo.bat`, функции поиска — `27_python_find.ps1`; номер 26 до 11.12; настройкам сервера в
+  мастере — «27 или дальше», с 11.12 — 28 или дальше), `TargetDir` явно — `%LocalAppData%\Programs\Python\Python315`, `Include_launcher=0`, запись «ставил шаг 27» —
+  `setup\logs\27_python_state.json` до запуска установщика, установщик — `backup\python\`, откат — только своё (запись, тот же пользователь, версия; по ревью инвариантов 10.12 — и отпечаток
+  `python.exe`, а адрес, хэш и размер установщика — константы шага, не поля записи).
+  Второй заход квиза 10.12: (5) шаг 12 после удачной копии на сервер **обновляет строку записи сборки** `kb\l2db_quests.json` — «Боты» остаётся
+  «готово» (иначе мастер просил бы пересборку: `kb\*.json` — входы записи, `09_build_record.ps1`); (6) Python 3.0–3.9 в PATH при отдельном запуске
+  шага 27 — **отказ**, ставит рядом только с ключом `-BesideOld` (иначе `python` у человека сменится и в чужих проектах).
+- 2026-12-10 — слияние свежего `dev` и доработки шага 24 (квиз владельца копии 10.12, повод — «dev убежала далеко вперёд» и ревью
+  шага 24 Claude коллеги: 10 находок, критичных 0): (1) `dev` (PR #14–#21) влит в `feature/return-to-older-branch` и в рабочую ветку,
+  коммиты слияния локально, push — отдельным «да»; журналы — обе стороны, записи `dev` первыми; (2) новый файл мира `route_disputed.json`
+  (Core 07.12) — к «дорогам» шага 23 (копируется и возвращается вместе с `learned_routes` / `route_problems`), `route_disputed.json.bad` —
+  к производному (копия как улика, не возвращается); (3) все 10 находок — сейчас, в ветке клона, у каждой проверка харнессом с порчей;
+  (4) охранник: сбой внутри проверки — отказ (раньше — `exit 1`, клиент пропускал действие); охранник, который не запустился, —
+  `"onFailure": "block"` у его хука (по документации Claude Code — поле обработчика, v2.1.295+; поведение старых версий с незнакомым
+  полем в документации не описано). Причина: слой правил ставится автору — дыра «упал = разрешено» обесценивает охранник.
 - 2026-12-10 (вечер) — Русский чат в клиенте (квизы 10.12: объём — «только чат и кириллица», тексты игры — «пока без перевода»; сеть — «качай, но
   учитывай безопасность»; архив русификатора с троянами — «подсмотреть решение, не занося вредоносное»). Причина: `NCEditBox::OnChar` (`nwindow.dll`)
   пускает коды только `0x20..0x81`, выше — лишь при корейской/тайской раскладке; символы в UI — UTF-16 (`п` = 0x43F). Решение = дифф рабочего патча
@@ -1001,6 +1548,75 @@
   `AutoPlayTaskManager.AIBOTS_TARGET` (H17a) и вызов, если оно задано (H17b); модуль вставляет себя при старте рефлексией; первый H17 шаг 09 вынимает сам;
   (2) «Только через розетку»: новый крючок не называет классы модуля — правило CLAUDE.md 4.5, H1–H16 не трогаем; общий фикс долга #17 — отдельной задачей
   (слова владельца: «+ записать отдельной задачей сделать общий фикс потом»); (3) PR Core 04.12b уже влит в `dev` — фикс новой веткой от свежего `dev`.
+- 2026-12-05 — слой правил для Claude Code автору (квизы владельца копии 05.12; «подготовь клон наших правил работы в слое так чтобы коллега смог их
+  применить себе на связке вскод+ты», «он будет переходить на взрослую среду»): клон — коммитом в общий репо, сборкой скриптом слоя владельца копии
+  (генератор в репо не идёт), веткой в основном репо (тем же днём квизом — в `feature/return-to-older-branch`:
+  одна ветка и один PR в `dev` вместе с возвратом); сверх ядра слоя — снимок грабель, литания с ADR-0001 / 0005 слоя,
+  договорённости «ADR + CHANGELOG», «не выходить за папку проекта», «механики как на офсервере». Синхронизация («нужен ещё будет механизм
+  синхронизации правил»): в обе стороны; сигнал — хук старта у обеих сторон (без сети, по хэшам); правки автора — файлами (`setup\24_litany.bat
+  -Propose` → `setup\litany\proposals\`, коммит и PR); правленое автором при обновлении сливается трёхсторонне (`git merge-file`, база — копия прошлой
+  установки). Причина: в чате Claude Desktop папку `.claude` никто не читает, а правило, которое не грузится само, не работает. Сделано —
+  «Слой правил для Claude Code» ниже, ADR-0029.
+- 2026-12-05 — настройки сервера в мастере (квиз; владелец: «а мы можем вынести настройки цен на телепорты рейты на опыт адену и
+  прочие базовые настройки в визард?»; лаунчер целиком у владельца копии — параллельного интерфейса настроек у автора нет):
+  (1) окно «Настройки» в мастере сейчас — поля с текущими значениями, сохранение с копией файлов; чтение и запись — отдельным
+  неинтерактивным шагом `setup\NN_*`, его потом зовёт и лаунчер (план Ф4); (2) первая версия — рейты опыта и SP, адена и дроп (дроп,
+  спойл, РБ, квестовые предметы, манор), цены профессий игрока и бота (`life.ini`); рейты лаборатории крафта остаются в шаге 16;
+  (3) цены телепортов — второй версией (в первую не отмечены), три режима: «как на офсервере» (цены датапака), «города бесплатно,
+  остальное N» (сейчас N = 1000), «множитель к ценам офсервера»; файлы телепортистов пересобирает шаг на ПК (генератор
+  `kb\tools\teleport_fees.py` переписать на PowerShell), без нового крючка; (4) новая установка ставит значения проекта, как сейчас
+  (опыт x25, адена x25 — экономика ботов на них настроена), в окне — наборы «как на офсервере» (числа Mobius «retail-like», с
+  настоящим офсервером не сверены) и «как в проекте», каждое поле правится руками. Порядок — после фикса ADR-0027 в этой же ветке.
+- 2026-12-05 — установка у тестера, квиз по второму ревью (ADR-0027; ответы — рекомендованные): (1) очистка «файлы старше часа»
+  удаляла рабочий файл шага, который ждёт ответа человека дольше часа (02 — `l2tables.sql` до вопроса REIMPORT, 05 — файл l2bot до
+  вопроса имени), если в другом окне запустить 02 / 02a / 05 — **своя подпапка на запуск** `setup\tmp\<шаг>_<PID>`; очистка удаляет
+  только папки завершившихся процессов (номер сверяется со временем старта процесса; нет доступа к процессу — считать живым), файл
+  из закрытого окна уходит при следующем запуске сразу; (2) зависший клиент на `--version` шаг 19 гасит **без `/T`** — только сам
+  процесс (у `mysql.exe` / `mariadb.exe` потомков нет), харнесс — на поддельном exe-клиенте; `taskkill /T` в мастере, `00_version` и
+  `23_update_tree` — долгом литании; (3) тексты: клиент с неизвестной версией без utf8mb4 при годном сервере в списке — шаги 02 и 05
+  называют годный (а не «поставьте MariaDB 12»), 02a при годной MariaDB без службы Windows — «нет годного сервера со службой»; мастер
+  пишет «найденные слишком старые» только когда старые — все найденные.
+- 2026-12-05 — установка у тестера, квиз по третьему ревью (ADR-0027; ответ — рекомендованный): подпапка запуска с паролем могла
+  застрять, если номер завершившегося процесса достался службе Windows (время старта не читается — «жив») — **живым считается только
+  `powershell.exe` с этим номером** (имя читается у любого процесса), под номером служба или другая программа — подпапка удаляется.
+  Без квиза (ошибки): 02 с `-MariaDbDir` читает список серверов для текста стопа, как 05; путь `-MariaDbDir` в 05 сравнивается
+  полным; порчи к ветке «время не читается» и к заголовку текста 02a; имена переменных в `19` без совпадений по регистру.
+- 2026-12-04 — установка у тестера, квиз по ревью (ADR-0027; ответы — рекомендованные): (1) остатки `setup\tmp` после закрытого
+  посреди работы окна (файл с паролем root / l2bot) — шаги 02, 02a, 05 при запуске удаляют там файлы старше часа (свежие не трогают —
+  может работать другой шаг), шаг 23 не считает `setup\tmp` остатками установки и не переносит в `backup\` (как `setup\logs`);
+  (2) шаг 02a на старом сервере (без utf8mb4, у MySQL 5.1 нет и `ALTER USER`) — отказ до остановки службы, ничего не трогая;
+  список помечает старые, как шаг 02; (3) тексты: на ПК только старые серверы — шаг 02 номер не спрашивает и сразу
+  останавливается с советом, мастер вместо «MariaDB не найдена» пишет «подходящей нет: найденные слишком старые»; старый выбран
+  номером при наличии подходящего — текст называет подходящий («запустите снова и нажмите Enter: будет выбрана …»). Без квиза
+  (ошибки, выбора нет): `-LiteralPath` у командлетов временных файлов (скобки `[` `]` в пути проекта), шаг 05 распознаёт ошибку
+  utf8mb4, у каждой новой проверки харнесса — порча.
+- 2026-12-04 — установка у тестера (квиз по логам `02_database` тестера 04.12): (1) временная папка Windows пришла коротким путём
+  `C:\Users\C3E0~1\…` (папка профиля `ЗС`), шаг 02 упал «An object at the specified path C:\Users\C3E0~1 does not exist» (с `TEMP=C:\L2Temp`
+  прошёл; на этом ПК не воспроизвелось) — временные файлы шагов **02, 02a, 05** — в своей папке `setup\tmp\` внутри проекта (в git не идёт);
+  мастер, номер версии и движок 23 временную папку берут только рабочим каталогом git (файлов не пишут, git должен стоять вне репо) — не
+  меняются; (2) старый MySQL (у тестера 5.1, нет `utf8mb4`, нужен 5.5+) — шаг 19 его не рекомендует и пишет «слишком старый, поставьте
+  MariaDB 12», шаг 02 на таком сервере останавливается до вопроса о пароле, а на ошибке `Character set 'utf8mb4' is not a compiled
+  character set` пишет «сервер слишком старый» и не спрашивает пароль снова (было — трижды «Root login failed»). Ответы — рекомендованные.
+- 2026-12-04 — лаунчер, вопросы 1, 4–10 раздела 13 плана фундамента (квиз 04.12; `launcher\docs\LAUNCHER_FOUNDATION_PLAN.md`
+  0.2): 1 — одно «да» на первую загрузку пакетов прототипа, lock-файлы в репо; 4 — тексты дизайн-пакета в `launcher\design\`,
+  картинки с логотипом — у владельца; 5 — «Укажите папку клиента»; 6 — «Интеллект» без профилей (профили — после E7); 7 — ветка
+  «Да»: папка прошлой установки (`Database.ini` лаунчер берёт сам), запасной путь — root; 8 — без «Остановить сейчас», с живым
+  игроком всегда 30 с; 9 — `unmanaged`: показать и объяснить; 10 — копия мира раз в сутки перед запуском, 7 последних. Открыты
+  2, 3, 11 (с автором). Rust владелец поставил 04.12; Build Tools 2019, SDK 10.0.19041, WebView2 — были, пробная сборка прошла.
+- 2026-12-04 — готовый мир биографий ботов (предложение из чата проекта 04.12: заранее сгенерировать биографии, опция «готовый мир /
+  свой») — в бэклог Б4 `launcher\docs\LAUNCHER_FOUNDATION_PLAN.md` (владелец: «давай всё это в бэклог. всё равно у нас не готова база
+  под это»): ждёт номеров формата файлов (ADR-0022, этапы 1 ADR-0025); там же разбор по коду, камни и обходы, быстрый вариант
+  (биографии на 4B строкой `ChatLaneJobs`) — тоже не решён.
+- 2026-12-04 — мастер со старым кодом после смены своих файлов (квиз: «Закройте и откройте мастер»; найдено при разборе проверки
+  возврата: мастер грузит код один раз, после перехода шагом 23 на ветку без возврата открытое окно предлагает «Вернуть данные
+  ботов из копии» и галочку копии, а шаг 23 целевой ветки `-RestoreWorld` / `-WorldCopy` не знает — ошибка PowerShell): отпечаток
+  файлов мастера при запуске; сменились — кнопки шагов скрыты, первой строкой каждого шага — открыть мастер заново; до PR, с харнессом.
+- 2026-12-04 — проверка возврата на старую ветку (ADR-0021): клоном ветки, не из ZIP (квиз: «Клон ветки в тестовой папке»; мастер
+  переключает только `main` / `stage` / `dev`, установка из ZIP окна «более старая версия» не покажет — нет коммита). Владелец
+  проверяет дома (git-копия `dev`, сделанная мастером из ZIP): ветка открывается одной командой `git switch`, инструкция — в пункте
+  возврата «Следующей сессии» (квиз: «В STATUS ветки, читать на GitHub»); commit и push ветки — спросить перед ними (квиз).
+- 2026-12-04 — откатыватель: сначала проверка возврата (квиз: «Сначала проверка возврата»); темы 3а (порядок этапов: учёт мира
+  и терпимые читатели раньше показа номера) и 3б (вопросы ADR-0022 с коллегой) — после неё.
 - 2026-12-04 — Core 04.12b (квиз владельца 04.12 22:0x; повод — вылет клиента у пользователя проекта, «выбило крит, когда рядом с ним Акаманахи подняли»,
   и «боты держат на себе пачку мобов, те их лупашат, а они идут бить следующего»): (1) вылет — «Обычная вспышка уровня»: при подъёме проклятого меча ядро шлёт
   SocialAction 15 (левел-ап) вместо 17, оба меча, аура на мече остаётся (крючок H16); (2) порядок — «Цель лидера, если она из бьющих»: лидер (и одиночка) берёт
@@ -1067,6 +1683,8 @@
   (ADR-0022) — сверх kb поведения и выученного в игре ещё учётные файлы мира (долги, кланы, Рынок, подарки, кузнецы, лаборатория),
   настройки (`life.ini`, `debug.ini`, `agent.ini`, `synonyms.txt`) и состояние установки (`server\setup_state`, метки шагов, память
   правок шага 10). Дизайн — записка архитектора (триггеры 2, 3, 4), затем ADR.
+- 2026-12-04 — `keep_items.json` (Core 03.12, «дорогие» предметы вкладки карты) — часть мира «Настройки» шага 23: в копию идёт,
+  из копии не возвращается (квиз 04.12; `WorldTest` падал 1 из 90). ADR-0021.
 - 2026-12-04 — харнессы установки после слияния `dev` (квиз; владелец: «после того как проверишь — подтяни изменения в нашу временную
   ветку»): `dev` влить во временную ветку и в ней же поправить харнессы — `RulesKeepTest` ждёт 6 вызовов `Protect-L2Edit` (раздел 13
   шага 10 добавил два, оба по ADR-0011); `SetupFilesTest` — без привязки к CRLF: текст шагов 09 / 02 при чтении приводится к CRLF (в
@@ -1107,6 +1725,43 @@
   живому игроку друзья-боты возвращают всегда; (7) всё выпавшее из игрока исчезает через 30 мин (дроп мобов — 5 мин, как был); (8) отмыв — на мобах своего
   рабочего уровня, серых никогда; (9) красным как в Interlude — закрыты ГК, торговцы, склад (SoE и трейд — можно), боты-красные в город не ходят; (10) красный
   без банок / зарядов просит своих принести, пока ждёт — мобы на 3–5 слабее. Сделано — «Core 03.12» ниже, ARCHITECTURE 18zx.
+- 2026-12-03 — уточнение правила 02.12 «мастер правится только по багам, новые функции — в лаунчер» (владелец: «эту работу всё равно
+  пришлось бы делать рано или поздно»): то, что нужно людям до появления лаунчера, идёт в шаги `setup\` и в мастер; логика живёт в
+  шагах (лаунчер зовёт те же шаги), окна мастера — временные, лаунчер делает их заново. Причина: обновление, переход веток и мир ботов
+  (ADR-0016 … ADR-0021) понадобились при проверке у коллеги раньше лаунчера.
+- 2026-12-03 — предупреждение при уходе на менее стабильную ветку (квиз; владелец: «предупреждение при переходе на дев ветку и стэйдж,
+  что откат с них на стабильную может повлечь потерю прогресса»): когда — main → stage, main → dev, stage → dev и неизвестная текущая
+  ветка (ZIP, рабочая ветка, коммит) с целью stage / dev; dev → stage — нет (там окно «более старая версия»); текст — коротко: персонажи,
+  вещи и адена останутся (база не откатывается), данные ботов с новой версии старая может прочитать не полностью — часть памяти и
+  выученного пропадёт, копия мира перед переходом — в backup\; подтверждение — тот же вопрос «Да / Нет», абзацем в начале; где — мастер и
+  README (сегодня на dev приходят по README: в main мастера с шагом 23 ещё нет).
+- 2026-12-03 — версии файлов поведения ботов (квиз; владелец: «надо продумать версифицирование ai файлов поведения ботов»): номер
+  формата в каждом файле — у навыков ИИ и тактики в kb (`actions.json`, `class_combat.json`, `class_tactics.json`, `class_guides.json`)
+  и у выученного в игре (`learned_skills.json`, память ботов `memory\`, выученные дороги); модуль сверяет: файл новее кода — читает,
+  но не перезаписывает, старее — переводит в свой формат. Настройки (`life.ini` и др.) — не в этой задаче. Отдельная задача: сейчас
+  разведка и записка архитектора (триггеры 2 и 4), по ней квиз и ADR; реализация — после возврата на старую ветку (шаг 23 + мастер),
+  общий номер `setup\world_format.txt` из неё — первый шаг.
+- 2026-12-03 — возврат на старую ветку, мир ботов (квиз после разведки архитектора, ADR-0021): форматы мира у `main` и `dev` сегодня
+  одинаковы, база при возврате не откатывается, учётные файлы мира связаны с базой — поэтому вопрос перехода на более старую версию
+  предлагает «мир оставить как есть» (по умолчанию) или «вернуть память ботов из копии ухода (дата, версия)» — второе только если копия
+  ухода с этой ветки есть; из копии возвращаются память (`memory\` с объединением: у ботов, которых в копии нет, — нынешняя), хроника,
+  наследие и дороги / посты ГМа (`learned_routes`, `route_problems`, `route_edits`, `siege_posts`, `learned_skills`); учётные файлы
+  (`active.txt`, `retired.txt`, долги, кланы, Рынок, подарки, кузнецы, лаборатория) — только кнопкой шага 8 «Вернуть данные ботов из
+  копии» отдельной галочкой с предупреждением (по умолчанию выкл.); настройки и производное — никогда. Заодно: лишний оверлей датапака
+  (файлов нет в целевой версии) шаг 23 переносит в `backup\`; новые копии мира — без `kb\`, `map\`, `map_cache\`, `agent.ini`; номер
+  формата мира в репо (шаг 23 сравнивает и пишет в копию); копия базы — позже, отдельной задачей (реестр долгов слоя).
+- 2026-12-03 — механика отката на стабильную ветку (квиз; владелец: «текущий dev скоро уйдёт в main, но механику отката надо делать
+  всё равно»): возврат — той же кнопкой «Перейти: Стабильная (main)»; если ветка старше текущей версии, вопрос перехода предупреждает
+  о возврате на старую версию и спрашивает про мир ботов; склоняемся к выбору в вопросе — «оставить мир как есть» или «вернуть мир на
+  момент ухода со стабильной» (копия шага 23), текущий мир сначала в `backup\` — **но сначала разведка подводных камней** (решение после
+  неё); отдельная кнопка шага 8 «Вернуть данные ботов из копии» — да, со списком копий (дата, с какой версии), при выключенном сервере,
+  текущий мир сначала в `backup\`. Заменяет «пока не решать» записи ниже.
+- 2026-12-03 — возврат на стабильную ветку (квиз; коллега-тестировщик нажал «Перейти: Стабильная (main)» — шаг 23 отказал: в `main`
+  `da522a2` нет шага обновления; владелец: «вернуться на мэйн нужно, когда кому-то надоест быть альфатестером»): пока в ветке нет мастера
+  обновлений — в шаге 8 вместо её кнопки строка «старше мастера — вернуться кнопкой можно будет, когда мастер выйдет в этой ветке» (мастер
+  узнаёт это после первой загрузки ветки; до неё — кнопка и честный отказ шага 23). Когда мастер придёт в `main`, кнопка работает сама.
+  Данные ботов при возврате на более старую ветку (копия + предупреждение или вернуть копию, сделанную при переходе на `dev`) — **пока не
+  решать**, вернуться к вопросу, когда мастер дойдёт до `main` (реестр долгов слоя, №15).
 - 2026-12-03 — шаг 23, «ваши правки» (квиз; у коллеги владельца ZIP новой `dev` распаковали поверх git-копии на `da522a2`, шаг 23
   остановился: 215 файлов «Local changes», из них ~137 в `main` и `dev` побайтно одинаковы): файл, который уже совпадает с загружаемой
   веткой, — не правка, шаг обновляет дальше; разница только в концах строк (CRLF / LF) — не правка; настоящие правки по-прежнему
@@ -2872,6 +3527,7 @@ Aura Burn 1-й профы. Кубики, Dark Panther, Mechanic Golem — тож
 tools/kb_quest_plan.py, tools/gen_market_prices.py. Устройство — ARCHITECTURE 18za.
 - [~] **Стоп-лист квестов** (`AiQuest.noteStalled / stalledToAll / stalledAt`): 3 разных бота застряли (тайм-аут шага или «всех NPC спросил») за 6 ч → квест не выбирается
   никем 24 ч, бот на этом шаге бросает сразу («этот квест сейчас никому не даётся»), без лестницы помощи; в java-лог: «quest N … got stuck at cond [..] … (fix the plan)».
+  **13.12 (ADR-0058): убрано целиком по слову владельца** — квест для всех не закрывается, осталась только строка журнала `TROUBLE`.
 - [~] **#115 и #371 убраны из плана** (`NOT_FOR_BOTS`, quest_plan.json 243 → 241): #115 — на cond 7 нужна скульптура 32021 (ссылка Sculpture-04.htm), потом другая (32077,
   Sculpture-04a.htm), в плане один разговор; #371 — мобы 20818 / 20820 / 20824 на верхних этажах Tower of Insolence (z −592 … 988), боты стояли внизу (z −5096).
 - [~] **Пати не стоит** (`AiGoals.idleHunt`, `AiBot.idleTarget`): участник ASSIST у бота-лидера, который ≥ 60 с не в бою, бьёт свободного моба рядом (в 900 от себя, в 1000
@@ -4522,6 +5178,7 @@ before 03.12 …)» (старые Варсмиты). debug.log: «PROFESSION …
 - [~] **Бег** (`AiHunt.runFrom / newFleePoint / straightPoint`): точка держится, пока планируется путь; 3 с без движения — бег по прямой ядром (900 / 600 / 350 по
   геодате), не вышло — новая точка. Хил на себя во время бега — нет (`AiCombat.support`).
 - [~] **Квесты профы** (`AiQuest.choose / proofPick`): закрытый для всех (`stalledToAll`) — как брошенный: не берётся и не держит бота вне пати; закрыты все — покупка.
+  (13.12, ADR-0058: «закрыт для всех» убран — считается только собственный отказ бота `_banned`.)
 - Харнессы: `tools\feud_test\FeudTest.java` (новый) — ALL OK, 86; `PvpKarmaTest` 43 (константа раунда вместо `FEUD_MAX_MS`), `ConflictTest` 38, `PartyProfTest` 20; регрессия
   `BagRoomTest` 78, `EffectWatchTest` 28, `Core2711fTest` 18, `NamesTest` 77, `SignsWindowTest` 70; `CraftLabTest` здесь не запускался (нужен KB репозитория). Модуль:
   105 файлов, `javac --release 21` против классов GameServer.jar сборки 03.12 (версия классов 71 → 65, только для проверки) — **0 ошибок**. Сборка 09 — за владельцем.
@@ -4610,7 +5267,9 @@ git); коллега поднял его до P1. Касается любого,
 - [ ] Этап 0б: направление «новее / старее» в шаге 23 и мастере по номеру + дереву + SHA (то же дерево — «та же версия»: сегодня `stage` ↔ `dev`
   мастер зовёт «старее»); номер в заголовке мастера, шаге 8, логе и `tx.txt` / `23_update_before.txt` / `world.txt`, копиях мира; запись сборки
   формата 2 (`VERSION` во входах, строка `version`) + штамп `data\aibots\kb\VERSION` и строка в `AiBotManager#init`; README, отчёт 17.
-- [ ] Этап 1а: охрана kb поведения и выученного (номера 1) — после вопросов 1–9 ADR-0022 (с коллегой); харнесс `tools\format_test`, файл `AiFormat.java`.
+- [ ] Этап 1а: охрана kb поведения и выученного (номера 1); харнесс `tools\format_test`, файл `AiFormat.java`. Вопросы ADR-0022 — ответы владельца
+  копии 10.12 («Журнал решений»), ждут подтверждения коллеги в PR ветки возврата; охват — все файлы мира модуля (ответ 10; первым шагом —
+  разведка: полный список писателей `data\aibots`). Начинать после вливания `feature/return-to-older-branch` в `dev`, отдельным PR.
 - [ ] Этап 1б: учёт мира — реестр, `"compat"`, НЕТ ≠ БИТЫЙ (подарки), атомарная запись, копия в `archive\`, стоп на несовместимом; выписка видов в
   `setup\world_format.txt`, шаг 23 предупреждает по видам и предлагает вернуть учёт из копии ухода.
 - [ ] Этап 1в: настройки — `FormatVersion` в ini, `# format N` в `synonyms.txt`, порядок «перевод → номер → `appendMissing`».
@@ -4877,6 +5536,833 @@ ALL OK, 106; `RatesTest` ALL OK, 60; без регрессий — `Core2711fTes
 регрессии 18 из 18 (CraftLabTest 66, CraftChainTest 100, SupplyTest 147, BagRoomTest 78, BagEnchantTest 58, ManaRestTest 82, PetBuffsTest 106, FeudTest 86 и др.);
 `RulesKeepTest` 147; `check_layout.py` 217 проверок, 0 проблем. Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
 
+### Слой правил для Claude Code (клон, синхронизация; квизы 05.12; ADR-0029) [~]
+
+Владелец копии 05.12: «подготовь клон наших правил работы в слое так чтобы коллега смог их применить себе на связке вскод+ты», «нужен ещё будет
+механизм синхронизации правил». Решения — «Журнал решений» 05.12, ADR-0029. Ветка `feature/return-to-older-branch` (квиз 05.12: один PR в `dev` вместе с возвратом); вливание — решение автора.
+
+- [~] `setup\litany\` — сборка слоя владельца копии его генератором (в репо генератора нет): правила, охранник и хук старта, 6 ролей, скилл
+  закрытия сессии, литания с ADR-0001 / 0005 слоя, реестр со снимком грабель, памятка `README.md`; `MANIFEST.json` формата 1 (хэш без учёта
+  концов строк, `{{PROJECT_ROOT}}` вместо корня, `kind` rules / state / doc). Руками не правится, кроме `proposals\`.
+- [~] Шаг `setup\24_litany` (`.bat` / `.ps1`, откат `24_litany_undo.bat`): сверка сборки, Python 3.10+ (не заглушка Store), отказ на дереве
+  владельца копии; план → применение: новое ставится, непоправленное заменяется, правленое сливается `git merge-file` (база —
+  `.claude\litany-base\`), конфликт — ничего не ставится, файл с пометками в `backup\litany\merge_<время>\`; чужой файл — только с `-Force`
+  (бэкап); карта модулей, блок в `.git\info\exclude`, самотест охранника и чеки слоя; `.claude\litany-install.json` — для хука и отката.
+  `-Propose` — правки автора в `setup\litany\proposals\` (`files\`, `PROPOSAL.json`, `changes.diff`). Харнесс
+  `tools\setup_test\LitanyStepTest.ps1` (23 случая на временных git-репо) — числа в `docs\CHANGELOG.md` 05.12. В git worktree шаг
+  `info/exclude` не пишет (файл общий); удалённый автором файл — правка (новая сборка его не меняла — остаётся удалённым).
+- [~] Сигнал синхронизации — хук старта (без сети, по хэшам): у автора «newer build» / «you edited N», у владельца копии «layer source
+  file(s) changed» / «proposals from the author».
+- [~] 10.12 — 10 находок ревью Claude автора закрыты (квиз 10.12, «Журнал решений»; ADR-0029, «Дополнение 2026-12-10»): плейсхолдер
+  корня — только в `.md` (в `.py` / `.json` отказ генератора и шага); охранник — отказ при сбое проверки, `"onFailure": "block"` у его хука
+  (Claude Code v2.1.295+); `.claude\litany-install.json` проверяется целиком до любого действия; откат не ходит по ссылкам и убирает только
+  опустевшие им папки; `changes.diff` без внешнего diff; `-Propose` ищет секреты и по тексту; stdin дочерних процессов закрыт; в сборке
+  только `.md` / `.py` / `.json` строгим UTF-8; свой `settings.json` — совет перенести в `settings.local.json`; отслеживаемые git файлы
+  слоя — предупреждение. Числа харнессов — `docs\CHANGELOG.md` 10.12.
+- [~] 10.12 — инструкция по установке (квиз 10.12, пятый заход — «Журнал решений»; ADR-0073): шаг 24 сам зовёт шаг 27, когда `python` — не
+  Python 3.10+ (нет, заглушка Store, старый, не запускается), затем PATH своего процесса — как у нового окна (не пишет), строка «закрыть все
+  окна VS Code»; без `setup\27_python.ps1` рядом — прежние отказы. Шаг 27 — после всех отказов, которым Python не нужен (сборка, состояние,
+  план, ссылки), перед проверкой занятых файлов и первой записью (ревью инвариантов 10.12). Памятка: где смотреть версию расширения, Python шагом 27, перезапуск,
+  три строки неполадок, откат Python, ссылка на гайд; номер пункта Python — прежний (3). Гайд `docs\layer_guide.html` → `.pdf` (7 разделов,
+  4 схемы). `LitanyStepTest` ALL OK, 281; `SetupFilesTest` ALL OK, 570.
+- [~] 11.12 — установка и синхронизация без ручного запуска (квиз 11.12 — «Журнал решений»; ADR-0029, дополнение 11.12): `CLAUDE.md`
+  раздел 7 — слоя нет, Claude предлагает его и запускает шаг 24 по «да»; правила клона — «newer build» → обновление по «да», конфликт —
+  стоп; скилл закрытия клона — «you edited N» → `-Propose` и `proposals\` в коммит. Шаг 24 и хук старта не менялись. Проверка у автора:
+  новая сессия без слоя — вопрос о слое (с Python, если его нет); «да» — `SETUP 24 FINISHED`; после правки правила «закрой сессию» —
+  в предложенном коммите `setup\litany\proposals\`.
+- [ ] **Проверка (автор):** VS Code + расширение Claude Code **2.1.295 или новее** (версия — панель расширений, гайд `docs\layer_guide.pdf`,
+  шаг 2); Python заранее не ставить: на машине без Python 3.10+ шаг 24 поставит его шагом 27 — это заодно проверка нового пути (в логе
+  `running step 27`, затем `… after step 27: close every VS Code window …` — закрыть все окна VS Code); свежий `dev` (до вливания — ветка `feature/return-to-older-branch`); `setup\24_litany.bat` →
+  `SETUP 24 FINISHED` в `setup\logs\24_litany.log`; новая сессия Claude Code из корня — две строки `[litany]`; первое задание — «Пробный
+  запуск» из `docs\litany\TEAM.md`. Затем — по желанию: правка правила → строка «you edited 1» → `setup\24_litany.bat -Propose` → PR.
+
+### Python для шага 12 — шаг 27 (2026-12-10, квиз 10.12, ADR-0071) [~]
+
+Повод — тестер: `12_l2db_import.bat` без Python сразу падал, мастер шаг 12 не показывал. Решения — «Журнал решений» 10.12; устройство —
+ARCHITECTURE 2 (`setup\27_python*`) и 10b.
+
+- [~] `setup\27_python.ps1` / `.bat` / `_undo.bat` + `27_python_find.ps1`: Python 3.15.3 (закреплённые версия, размер, SHA-256) для пользователя
+  Windows, `PrependPath=1`, без py launcher; запись `setup\logs\27_python_state.json` до запуска установщика; отказы — чужой 3.15, 3.0–3.9 без
+  `-BesideOld`, Windows старше 10 / 32 бита, нет сети, не тот файл; откат — только своё. Харнесс `tools\setup_test\PythonStepTest.ps1` —
+  ALL OK, 172 (поддельные установщик и `python.exe`, 20 мутантов: 11 первых + 9 по ревью инвариантов).
+- [~] Шаг 12: поиск через `27_python_find.ps1`, нет Python — шаг 27 (без пайпа вывода: иначе шаг 12 ждал бы потомков установщика) и
+  повторный поиск; Python по полному пути (пробел и кириллица профиля); после копии json на сервер — строка записи сборки
+  (`Update-L2BuildRecordFile`; не во время сборки 09, сохранение — только если запись не менялась с чтения). `SetupFilesTest` — ALL OK, 560; после слияния с PR #22 — 570.
+- [x] Ревью инвариантов 10.12: 7 находок — 5 исправлены (отпечаток `python.exe`, сбой до лога, гонка с 09, зависание на канале вывода, доверие
+  полям записи), 1 — число в `CLAUDE.md`, 1 — в «Компромиссе» ADR-0071.
+- [~] Мастер: кнопка «справка квестов l2db.ru» в шаге «Боты» (число квестов, строка о Python; вопрос перед установкой Python) — числа
+  `UpdateWizardTest` в `docs\CHANGELOG.md` 10.12.
+- [ ] **Проверка (владелец / тестер, ПК без Python):** мастер → «Боты» → кнопка l2db → вопрос → `setup\logs\27_python.log` (`SETUP 27 FINISHED`,
+  код установщика), `setup\logs\27_python_install.log`; в новом окне `python --version` → 3.15.3; шаг 12 доходит до `SETUP 12 FINISHED`; шаг
+  «Боты» остаётся «готово»; затем `setup\27_python_undo.bat` → `SETUP 27 UNDO FINISHED`, Python 3.15 нет в «Приложениях», остатки PATH — по логу.
+  Не проверено без настоящего установщика: коды выхода, PATH, PEP 514 / Uninstall, повторный запуск поверх частичной установки.
+
+### Мастер: шаг 9 «Голос и спутники» (2026-12-10, квиз 10.12, ADR-0072) [~]
+
+Повод — PR #22 коллеги (ADR-0036…0039): движки голоса, помощник и страница «ИИ и спутники» ставились и открывались только руками из
+`setup\` и корня. Решения — «Журнал решений» 10.12 («голос и спутники … в мастер», пп. 1–6); устройство — ARCHITECTURE 2
+(`setup\00_wizard_voice.ps1`), ADR-0072.
+
+- [~] `setup\00_wizard_voice.ps1`: состояние (7 файлов движков, как у `start_voice.bat`; `*.part`; замок помощника `voice\tmp\helper.lock`;
+  `whisper-server` / `piper` по имени; `MapPort` из `server\game\data\aibots\life.ini` по правилу `AiLife`; проба порта — только при запущенном
+  сервере) и шаг 9: «Готово» — движки на месте, иначе «Можно запускать». Кнопки: «Поставить движки голоса» (вопрос, ~640 МБ) / «Докачать»
+  (без вопроса) / «Запустить голосового помощника» / «Страница «ИИ и спутники»» / «Гайд спутников (PDF)» / «Убрать движки голоса» (вопрос;
+  не при запущенном помощнике и работающих движках). Новый вид кнопки `open` — не ждёт шагов, только `http://127.0.0.1` и `.pdf` / `.html`.
+- [~] Проба замка шагов `Test-L2StepLock` (мастер, 09, 12, 23): в Windows PowerShell 5.1 после ~57 вызовов в одном процессе занятый замок
+  читался свободным — общий `catch` с разворотом обёртки; 200 + 200 вызовов на каждой из четырёх копий, старый текст ловится.
+- [~] Харнессы: `UpdateWizardTest` — ALL OK, 473 (было 412); `SetupFilesTest` — 570; `UpdateTest` — 319; `PythonStepTest` — 172.
+  Ревью инвариантов 10.12 — 9 находок: `CHANGELOG`, `MapPort` по правилу сервера, строка статуса при сбое `open`, цифра в STATUS —
+  исправлены; три гонки и слепота отката шага 25 к процессам администратора — в «Компромиссе» ADR-0072; порог 700 строк — долг слоя 31.
+- [ ] **Найдено по ходу (квиз — когда дойдём):** тот же приём «типизированный `catch` вокруг `New-Object` / вызова .NET» — в
+  `setup\19_find_mariadb.ps1` (`Get-L2StampOf` / `Get-L2ProcessStamp`, зовутся в цикле: при промахе — «процесс жив» вместо «нет», очистка
+  `setup\tmp` пропустит каталог — сторона безопасная), `23_update.ps1` `Get-L2BusyJars` и `09_build_record.ps1` `Save-L2BuildRecordIfSame`
+  (по одному вызову за процесс — на деле не затронуты).
+- [ ] **Проверка (владелец, окно мастера и игра):** (1) шаг «9. Голос и спутники» — «Можно запускать», кнопки «Поставить движки голоса» и
+  «Гайд спутников (PDF)»; «Гайд» открывает PDF; (2) «Поставить» → вопрос → окно шага 25 → `SETUP 25 FINISHED` в `setup\logs\25_voice.log`;
+  шаг — «Готово», кнопки «Запустить голосового помощника» и «Убрать движки голоса»; (3) запущен сервер → «Проверить» → кнопка «Страница «ИИ и
+  спутники»» открывает `http://127.0.0.1:8787/ai.html`; (4) «Запустить» → UAC «Да» → окно помощника; через ~10 с «Проверить» — строка
+  «помощник запущен», нет кнопок «Запустить» и «Убрать» (замок помощника с правами администратора виден окну без прав); (5) закрыть
+  помощника → «Убрать» → вопрос → `SETUP 25 UNDO FINISHED`; (6) окно мастера открыто давно (60+ нажатий «Проверить») и идёт шаг 09 или
+  23 — кнопки шагов ждут его.
+
+### Git ставит проект — шаг 28 (2026-12-12, квиз 12.12, ADR-0064) [~]
+
+Повод — владелец 12.12: на чистой установке мастер отправлял за Git на git-scm.com, нужна кнопка «Установить». Решения — «Журнал решений»
+12.12 (две записи: квиз и находки ревью); устройство — ARCHITECTURE 2 (`setup\28_git*`).
+
+- [~] `setup\28_git.ps1` / `.bat` / `_undo.bat` + `28_git_find.ps1`: Git for Windows 2.56.1 (закреплённые версия, размер, SHA-256) для пользователя
+  Windows, без прав администратора (окно администратора — отказ до скачивания), `/DIR` в `%LOCALAPPDATA%\Programs\Git`, `/o:PathOption=Cmd`;
+  запись `setup\logs\28_git_state.json` до запуска установщика (installing / installed / failed); замок `28_git.lock`; глобальный конфиг git —
+  SHA-256 до и после в лог; откат — только своё, ждёт до 180 с, повтор доделывает уборку.
+- [~] Шаг 01 без Git (и без других проблем пути) сам зовёт шаг 28 отдельным `powershell.exe` и ищет снова; шаг 23 ищет Git тем же поиском;
+  мастер — кнопка «Установить Git» в шагах «Сборка» (больше не блокирует) и «Обновление» (блокирует), лог «Сборки» — свежий из 01 и 28;
+  копии `Invoke-L2Git` называют шаг 28.
+- [x] Ревью инвариантов 12.12 — 11 находок; все исправлены по квизу 12.12 (журнал решений): «failed» вместо «installed» после кода ≠ 0, живой
+  установщик раньше ответа `git.exe`, чужой номер процесса после перезагрузки, одно правило «Git есть» для 28 и 01, мастер без 1,4 с на «Проверить»
+  (стало ~0,13 с), харнесс без зависимости от концов строк, тексты, замок, ожидание отката, лог конфигов git.
+- [~] Харнессы 12.12 (финальный прогон тестировщика, оба шага): `GitStepTest` — ALL OK, 246 (новый); `MariaDbStepTest` — 174 (новый);
+  `UpdateWizardTest` — 504 (было 473); `SetupFilesTest` — 605 (было 580); `UpdateTest` — 319; `PythonStepTest` — 172; `WorldTest` — 90.
+- Снято 14.12: установщик Git for Windows заменён переносным MinGit (раздел ниже) — проверка установщика в виртуалке больше не нужна.
+
+### MinGit в папке проекта — шаг 28 (2026-12-14, квиз 14.12, ADR-0064 «Дополнение 2026-12-14») [~]
+
+Повод — владелец копии 14.12: «не захламлять комп клиента новыми установками». Решения — «Журнал решений» 14.12; устройство — ARCHITECTURE 2
+(`setup\28_git*`).
+
+- [~] `setup\28_git.ps1` / `.bat` / `_undo.bat`: MinGit 2.56.1 (`MinGit-2.56.1.2-64-bit.zip`, 52 686 313 байт, закреплённый SHA-256) в
+  `tools\git`; архив через `backup\git\…zip.part`, проверка выхода за папку у каждого элемента до записи, распаковка в
+  `backup\git\MinGit-2.56.1.2-64-bit.unpack`, `git --version` распакованного, перенос в `tools\git`, запись формата 2 в
+  `setup\logs\28_git_state.json`; ответил любой Git — ничего не качает; свой молчащий `tools\git` — в `backup\git\broken_<время>` и заново,
+  чужой молчащий — отказ; откат — только своя папка. В систему ничего не пишет.
+- [~] `setup\28_git_find.ps1`: источник `project` (`tools\git\cmd\git.exe`) вторым после PATH процесса; `Test-L2GitInNewWindow`,
+  `Test-L2GitTipKnowsProject`; убраны функции установщика (`Get-L2GitStatePath`, `Read-L2GitRecord`, `Get-L2GitRegistered`,
+  `Get-L2GitPathLeftovers`).
+- [~] Шаги 01 и 23 без Git сами зовут шаг 28; шаг 23 — строка `WARNING` перед переходом на ветку без метки `tools\git` (при MinGit проекта и без
+  Git в новом окне); `tools\git` не считается остатком при переходе ZIP → git; `.gitignore` — `tools/git/`; шаги 07 и `00_check` ищут Git поиском.
+- [~] Мастер: кнопка «Скачать Git» без вопроса (шаги «Сборка» и «Обновление»), строка «Git: в папке проекта (tools\git)» в «Сборке»; шаг
+  «Обновление» без Git — «info» с кнопкой (без Git ветки не прочитать); абзац о старой ветке в вопросе о переходе; `00_wizard_steps.ps1` — 675 строк
+  (`Get-L2UpdateState` перенесена в `00_wizard_world.ps1`).
+- [~] Без установки (14.12, рабочее дерево поверх `a882146`): `GitStepTest` ALL OK 146, с `-RealArchive` (настоящий zip) — 149; `UpdateWizardTest`
+  527, `UpdateTest` 322, `SetupFilesTest` 605; регресс `WorldTest` 91, `RulesKeepTest` 147, `CorePinTest` 74, `MariaDbStepTest` 174, `PythonStepTest`
+  172, `RatesTest` 60, `LitanyStepTest` 276 + 4 пропуска. Ревью инвариантов — блокеров нет; исправлено до коммита: харнесс брал «поиск без
+  метки» из `HEAD`; MinGit проекта первым в PATH (второе «Проверить» мастера) считался `path`; забытый архив удаляет следующий прогон.
+- [ ] **Проверка (владелец, виртуалка VMware, снимок «чистая система», без установленного Git):** (1) мастер → «1. Сборка» — строка
+  «Git на этом компьютере не найден…», кнопка «Скачать Git» → окно шага 28 без вопроса → `SETUP 28 FINISHED` в `setup\logs\28_git.log`,
+  папка `tools\git` есть, в «Приложениях» Windows Git нет; «Проверить» — строка «Git: в папке проекта (tools\git)»; (2) «Собрать сервер» —
+  шаг 01 проходит клон ядра с GitLab этим Git (HTTPS: проверено 14.12 только `ls-remote` к GitHub); (3) откат к снимку → сразу «Собрать
+  сервер» без кнопки: в `01_setup.log` — `Git not found - running step 28`, сборка доходит до конца; (4) «Обновление» → ветка `dev` /
+  `main`: абзац «В ветке … Git из папки проекта (tools\git) не виден…» в вопросе, в `23_update.log` — строка `WARNING`; (5)
+  `setup\28_git_undo.bat` → `SETUP 28 UNDO FINISHED`, папки `tools\git` нет. Не проверено без виртуалки: клон ядра с GitLab через MinGit,
+  окно мастера и абзац в настоящем диалоге, переход на старую ветку и возврат с неё.
+- [~] Мастер (14.12, квиз 14.12): шаг «Голос и спутники» — шестой, под «Нейросетью» (`Get-L2Steps`); заголовки 6–9 и подсказка
+  `h_anchor` (ru, en), README, ARCHITECTURE. `UpdateWizardTest` сверяет порядок шагов целиком и номера заголовков 1–9 с порядком списка —
+  ALL OK, 529 (дым-тест: 9 шагов, 136 кнопок); `SetupFilesTest` — 605.
+  В окне — НЕ ПРОВЕРЕНО: тестовая машина (шаг 6 «Голос и спутники» под «5. Нейросеть», шаг 9 «Обновление» внизу).
+- [ ] Шаг 24 (слой) ищет `git` только в PATH (`$GitExe = 'git'`, `setup\24_litany.ps1:415`): на компьютере только с MinGit проекта он не
+  сливает правленые файлы и не правит `.git\info\exclude` (пишет об этом в лог). Подключить поиск `28_git_find.ps1`, как у шагов 07 и `00_check`,
+  не ломая `-GitExe` харнесса `LitanyStepTest`.
+
+### MariaDB ставит проект — шаг 29, временно до встроенной базы (2026-12-12, квиз 12.12, ADR-0065) [~]
+
+Повод — владелец 12.12: «то же самое нужно для марии, пока мы не доделали вариант со встроенной бд». Решения — «Журнал решений» 12.12 (квиз,
+записка архитектора, находки ревью); устройство — ARCHITECTURE 2 (`setup\29_mariadb*`). Шаг временный — долг слоя №36.
+
+- [~] `setup\29_mariadb.ps1` / `.bat` / `_undo.bat`: MariaDB 12.3.4 LTS (закреплённые версия и SHA-256; размер не закреплён) службой Windows,
+  `C:\Program Files\MariaDB 12.3`, первое свободное имя службы и порт 3306…3315; права — только у `msiexec` (один вопрос UAC), без `PASSWORD`;
+  пароль root — в окне шага дважды до `msiexec`, задаётся `ALTER USER` после установки, проверяется новым паролем и отказом пустого; запись
+  `setup\logs\29_mariadb_state.json` (root: open / set / unknown); замок `29_mariadb.lock`; 32-битный PowerShell — отказ; откат — только своё,
+  `REMOVE=ALL CLEANUPDATA=""`, папка данных остаётся, при запущенном Login / Game или нечитаемом `java.exe` — отказ.
+- [~] Мастер: кнопка «Установить MariaDB» в шаге «2. База данных», когда подходящего сервера нет (статус «Нужно ваше действие»); лог шага —
+  свежий из 02 и 29; тексты `db_none` / `db_only_old` / `db_old`, отказы шагов 19 и 02 называют шаг 29; шаг 19 при одном найденном сервере
+  считал «0» (`@()`) — исправлено.
+- [~] 15.12 — первая установка в виртуалке: MariaDB встала (`msiexec` код 0, служба работает), шаг упал на двух записях Uninstall, пароль
+  root задан не был. Исправлено: код продукта — из MSI (`Property.ProductCode`), запись Uninstall ищется по нему, повтор шага доводит
+  прерванную установку. По ревью (квиз 15.12 «исправить сейчас»): MariaDB, чья папка данных создана не во время установки шага, он за свою
+  не принимает; устаревшая запись при чужой службе убирается; законченный `msiexec` по PID не ждёт. Поддельный установщик харнесса теперь пишет обе записи, MSI-заглушка — настоящий файл базы MSI.
+  `MariaDbStepTest` — ALL OK, 223 (было 174), `SetupFilesTest` — ALL OK, 605.
+- [x] Ревью инвариантов 12.12 — 11 находок; все исправлены по квизу 12.12 (журнал решений).
+- [~] Харнессы 12.12 — в разделе шага 28 (общий прогон); `MariaDbStepTest` — ALL OK, 174.
+- [ ] **Проверка (владелец, виртуалка VMware «чистая система»; на рабочем ПК не запускать — там своя MariaDB):** (1) мастер → «2. База данных»
+  — «Установить MariaDB» → вопрос → окно шага 29 → дважды пароль → один вопрос UAC → `SETUP 29 FINISHED` в `setup\logs\29_mariadb.log`;
+  (2) в логе: пустой вход root после установки пускал (иначе — FAILED «02a, затем 02»: записать — это ответ на главный вопрос ADR-0065),
+  `SELECT @@port` = выбранный порт, служба `MariaDB` запущена; (3) мастер → «База данных» — «готово к запуску», кнопка «Создать базу» → шаг 02
+  с этим паролем → `SETUP 02 FINISHED`; (4) по желанию: на 3306 только старый сервер без utf8mb4 (MySQL 5.1, как у тестера) → шаг 29
+  ставит рядом на 3307, имя службы — первое свободное; стоит подходящая MariaDB 12 → шаг 29 `FINISHED` «ставить нечего»;
+  (5) `setup\29_mariadb_undo.bat` (сервер выключен) → один вопрос UAC → `SETUP 29 UNDO FINISHED`, службы нет, папка `C:\Program Files\MariaDB 12.3\data`
+  на месте, её путь — в итоговой строке. Не проверено без настоящего MSI: пустой root после тихой установки без `PASSWORD`, учёт `PORT` и
+  `SERVICENAME`, `CLEANUPDATA=""`, имя ключа Uninstall «MariaDB 12.3…», коды 1603 / 1638, код `msiexec` под RunAs.
+  15.12 в виртуалке подтверждено: загрузка и SHA-256, ввод пароля, UAC, код 0, служба `MariaDB` работает. Осталось: (а) на снимке с
+  прерванной установкой — архив поверх той же папки (в ней запись шага), `setup\29_mariadb.bat` вручную (мастер кнопку не покажет: сервер
+  уже найден): спросит пароль, `SETUP 29 FINISHED`, без второго запроса UAC — **15.12 прошёл** на `3f91865` (слова владельца: «шаг прошёл
+  успешно»; лога агент не видел): вход root с пустым паролем и `ALTER USER` на настоящей MariaDB работают; (б) на чистом снимке — весь
+  путь (1)–(3) заново; (в) откат (5).
+
+### План 12.12e — разбор прогона 12.12 19:30–23:30 и девять жалоб владельца [~] волна 0 (итерация 1, ADR-0058) и волна 1 «инструменты» (итерация 2, ADR-0059) сделаны 13.12, остальное не начато
+Повод (владелец, 12.12 ночь): «проанализируй логи последнего запуска… составь детальный план» по 9 пунктам (Фринтеза, академия,
+рейды без пати, рейд без клана, пути к РБ и отмена рейда, покрытие графа, выученные дороги и перила, мусор на Рынке и складах, квесты
+и отладчик). Кода в этой сессии не менялось — только разбор и план. Каждая задача ниже = отдельный диалог, начинается с квиза
+(вопросы названы), ветка от свежего `dev`, ADR + CHANGELOG + харнесс. Факты кода — разведка 12.12 (файл:строка), выборочно сверены.
+
+**Что показал прогон** (сервер жив с 19:29:53; `java0.log` + `debug.5 … debug.1 + debug.log`, 110 ботов, ~4 ч):
+- `java0.log`: SEVERE 0, WARNING 11 — `AiManor: seed N of castle #X has no item template` × 6 (замки 4 и 9; семена 17087 / 17088 /
+  15328 / 15332 / 15335 / 15339); `SpawnData: Spawn 30080 … could not be removed from the spawn XML files` (20:58:59, после силы
+  «призвать Clarissa» 20:55 и её уборки — уборка призванного идёт путём ядра, который правит XML спавнов; по коду НЕ ПРОВЕРЕНО);
+  `AiLlm: request failed: JSON: unterminated string` × 1.
+- **Рейды: 4 сбора, 0 побед.** BonePact → Madness Beast «не собрали полную группу (5 из 9)»; ValorEagle → Zombie Lord Farakelsus
+  (20 ур.) «отряд разбит (8 погибли)» за 26–60 с при ботах 23–26 ур. (в бою все 9 в пати — флаг `party` в STATE); StormSpider →
+  снова Madness Beast (7 из 9); ShieldsOfWillow → снова Farakelsus (6 из 9). Дорога: бесплатный телепорт в Глудио + пешком 65 479
+  (дорога `30256.xml`, 96 точек) вместо платного Spider Nest за 1 000; нога «Teleportation Cubic → Cruma Core» у 3 ботов (239
+  строк `no road from 15671,142994,-2699 to 17719,115430,-6582`); качели «идёт за бафами» ↔ «место сбора рейда»; участники стоят
+  у точки сбора до 20 мин (верх списка IDLE — участники рейда). Отдельной категории `RAID` в debug.log нет.
+- **Квесты: взято 533, сдано 309 (58 %), брошено 62, событий PROBLEM 185; затронуто 68 квестов.** Худшие (взято / сдано): 162 —
+  46 / 0 (23 бота взяли и через 3 с бросили: «cond 1 is where 3+ bots got stuck» — проверка стоит ПОСЛЕ взятия, поездка впустую);
+  330 — 18 / 0; 407 — 6 / 0; 408 — 6 / 0 (Thalia); 164 — 8 / 0 (Kirunak, толпа 23 раза); 412 — 6 / 0; 401 / 402 / 403 — 0 сдано;
+  158 — 15 / 3; 102 — 20 / 1; 276 — 12 / 1; 161 — 3 / 0; 38, 106, 103 — 0. Все расы идут на одни и те же квесты (телепорты между
+  деревнями бесплатны, счёт = ценность / минуты): 257 — 66 ботов, 167 — 63, 162 — 46.
+- **«Орчиха» — Tokuna (ORC_SHAMAN).** 19:48–19:56 Miner's Favor в Dwarven Village (сдан); 19:57 один Longtail Keltir — это была
+  не квестовая охота, а охота «для уровня» между квестами; уровень 4 → сразу `CHOSE quest #258 Bring Wolf Pelts` на Talking Island;
+  19:58 квест взят, до 20:09 — `OSCILLATION between "hunt" and "quest Bring Wolf Pelts"` (4 переключения за 180 с) + 26 ботов на тех
+  же волках; дальше бьёт волков, сдан в 20:32 (34 мин). Те же качели hunt ↔ quest — у 29 ботов.
+- **Застревания (STUCK 2 547 строк):** Dark Elven Village, к Carlon (квест 167) — 237 строк / 33 бота, `stands at 13464,17256,-4568 …
+  distance 386`; Water Undine (Глудио) — 238 / 7, `-58120,123656,-3080`; `-14968,121320,-2984` на дороге `30256.xml` (рейд и
+  охотники); Thalia `31928,71848`; Blood Fiend `-10535,75804`; `frozen in the closed door null` у `-52248,92951`; WATCHDOG «нет
+  опыта 8 мин» — 121 / 49 ботов; спутник Claude `wants to move … moved 0` — 298 строк.
+- **Рынок: 1 330 лотов за 4 ч, сделок 64 (4,8 %).** 76 разных предметов; ~90 % — базовые материалы лотами по 2–7 штук за 118–257
+  адены: Stem 540 лотов, Thread 416, Coal 403, Varnish 400, Iron Ore 359, Animal Skin 350, Animal Bone 290, Charcoal 237, Suede 198,
+  Silver Nugget 165; дальше дешёвые рецепты (Leather Boots 49 лотов …).
+- **Склады: 180 разных предметов.** Те же материалы; **семена манора ~20 000 штук** (7 видов Coda, 105–173 взноса каждого) и
+  Harvester — 180 взносов при 221 покупке Harvester по 500 адены у 89 ботов: петля «купил у Manor Manager → сдал на склад как
+  незнакомое → купил снова»; Antidote 670, Bandage 582, заряды новичка 272 444, купоны D 1 134, стартовый шмот, Tutorial Guide × 41,
+  дешёвые рецепты и части.
+- **Выученные дороги:** за 4 ч в `java0` 1 821 «route to … learned» и 249 «dead end» при потолках 400 / 200 / 300 — постоянное
+  вытеснение (306 раз «route to Mirella»); мусорные дороги из 2 точек (`length 207 (straight 2884)` → `stuck on the learned route`).
+- Смерти 344 (3,1 на бота; главная причина по AiCoach — «оружие ниже грейда по уровню»); 6 смертей от городской стражи;
+  пати распадаются на 18–20 ур. («пора делать квест на профессию», 1 745 отказов «иду за профессией»). ЛЛМ в норме (HTTP 200 ~1,4 с;
+  ECHO 46). PERF: полей дорог 112 233 посчитано / 130 155 из кэша.
+
+**Задачи (номер — жалоба владельца; N — найдено разбором).** Причина → что делать → проверка → вопросы квиза.
+- [ ] **E1. Вылет клиента у Фринтезы** (`APawn::UpdateMovementAnimation`, чужая машина, 10.12 23:58). Причина НЕ УСТАНОВЛЕНА: журналов
+  того сервера нет. Факты: телепорт ГМа — `admin_move_to 174238 -88011 -5115` (`html\admin\grandboss\grandboss_frintezza.htm:32`,
+  `teleports\raid\raid_special.htm:36`); в зале по скрипту стоят неподвижные Frintezza 29045 и «куклы» 29052 / 29053, Evil Spirit
+  29048 / 29049 (run 1); двойник 50207 (`EpicDoubles.xml:204`, `displayId` 29045, тип Monster, без `canMove="false"`) умеет ходить —
+  у модели Фринтезы анимации ходьбы может не быть (гипотеза 1). Шаги: (1) владелец воспроизводит: один; со спутником; после силы
+  «воплощение Фринтезы» — `client\system\l2.log`; (2) у второго участника — `java*.log`, `debug*.log`, `powers.log` за 23:50–23:59
+  10.12; (3) разбор `engine.dll` (`pefile` + `capstone`, как для ауры меча): что разыменовывает `UpdateMovementAnimation`; (4) фикс
+  по причине: двойнику неподвижного босса `canMove="false"` (таблица `epic_doubles_table.txt` → генератор → `epic_double_test`) и
+  запрет приказов движения «оживлённому» без анимаций; либо запрет прыжка спутника в зону GrandBoss.
+- [~] **E2. Академия.** (Сделано 13.12 — раздел «Итерация 1 плана 12.12e» ниже; в игре не проверено.) Причина: крючка нет, бот сам находит запрос (`AiClanCore.pendingClanInvite` :383), `answerClanInvite`
+  проверяет `checkClanJoinCondition(inviter, bot, 0)` (:408), `join` ставит `setPledgeType(0)` и ранг члена (:255–256);
+  `RequestJoinPledge.getPledgeType()` не читается нигде; модуль подразделений не знает (`getSubPledgeMembersCount(0)` в 4 местах).
+  Делать как `RequestAnswerJoinPledge` ядра (:82–97): тип из пакета → проверка → `setPledgeType(type)`, академия — `setPowerGrade(9)`
+  + `setLvlJoinedAcademy`, лимит подразделения по типу; решение бота (до 40 ур. и без 2-й профы — правило ядра); выпуск при 2-й
+  профе (найти, где ядро выпускает, и проходит ли там смена класса бота); гвардии / рыцари — тем же параметром; вкладка Clans
+  показывает подразделение. Харнесс `tools\clan_academy_test`. Квиз: взносы и рейды академика; что после выпуска; зовут ли
+  боты-главы в академию сами.
+- [ ] **E3. РБ в пати, с балансом.** Причины: `party()` зовётся один раз (GATHER → BUFF), результат `AiSocial.invite` не читается
+  (`AiRaid.java:1398`), FIGHT не смотрит членство (:2423–2490), CC — только при Clan Imperium (391) или Strategy Guide (8871), иначе
+  пачки дерутся порознь (:1425–1459), помощники — отдельной второй пачкой, поддержка по пачкам не раскладывается. Делать: пати —
+  условие входа в бой (повтор приглашений, причина в лог, не в пати — не бьёт; замена из резерва); состав пачек по ролям из
+  `kb\class_combat.json` (хил, сонги / денсы, речардж в каждой, танк в первой); CC обязателен при 2+ пачках (Strategy Guide покупается
+  по обычным правилам до сбора, иначе рейд одной пачкой); оценка силы и для РБ ниже 40 (N1: 20-й РБ вынес 9 ботов 23–26 ур.), свита
+  первой. Категория `RAID` в debug.log. Харнесс `tools\raid_test`. Квиз: размер рейда по уровню РБ; что без права на CC.
+- [ ] **E4. Рейд без клана.** Причина: созыв только из клан-чата — `AiClanTalk.onPlayerChat` выходит при `clan == null` (:233), нужен
+  глава / офицер; `AiRaid.call` берёт `willing` только из ботов клана (минимум 3), `RAIDS_OF` — по id клана (:355). Делать: рейд
+  с владельцем «клан или игрок»; слова созыва в любом чате, который слышит бот (разбор кодом по исходной строке, имя босса —
+  `AiNpcNames`); набор — свободные боты любых кланов (не в варе между собой) и без клана, по уровню / шмоту / характеру / доле;
+  ответ игроку «кто идёт, где сбор, чего не хватает»; делёж — существующий жребий. Квиз: кто собирает пати и CC (игрок или боты),
+  доля игрока, зовут ли рейды сами боты без клана.
+- [ ] **E5. Пути к РБ, отмена, «тот же босс».** (13.12: пункт (5) «отмена» и команда «другой РБ» сделаны — итерация 1 ниже; (3) «чёрный список» снят квизом; остальное открыто.) Причины: точка сбора — случайная на круге 1 200 по Z босса без геодаты
+  (`AiRaid.java:1200–1209`); дорога — `AiClanDuty.travel` по графу, которого там нет (E6); недошедший молча выпадает (:2278–2282),
+  через 20 мин «не собрали»; памяти о недоступном боссе нет — `candidates` даёт того же (сортировка по уровню, :608–625); цель
+  живёт только в памяти (`RAIDS_OF`), в `clans.json` — лишь таймеры; отмены нет ни у игрока, ни у ГМа. Координаты из
+  `raidboss_spawnlist.sql` (порядок полей не сверен): Malex 25373 — 9649,77467,-3808; Kael 25060 — -60428,188264,-4512; Rashkos
+  25127 — -47552,219232,-2413. Делать: (1) таблица доступа РБ `kb\raid_access.json` харнессом `tools\raid_reach_test` (196 спавнов:
+  открыт / вход через NPC / квест / закрыт; точка сбора на этаже босса, проверенная геодатой; город подхода); (2) `candidates`
+  по таблице; (3) «чёрный список» босса после провала по дороге (файл состояния, виден и сбрасывается ГМом); (4) не тот же босс
+  дважды подряд, случай среди лучших трёх; (5) **отмена**: слова созвавшего («отмена рейда», «отбой») и `//aibot raid` (список,
+  `cancel`, `ban` / `unban`), вкладка панели; (6) N4 — планировщик пути для сбора: время важнее адены, предел пешей ноги, участник
+  без плана не зовётся; разобрать ногу «Teleportation Cubic → Cruma Core» (`kb_teleports.py`).
+- [ ] **E6. Покрытие графа.** Причины (ADR-0045, `kb_routes.py`, `RouteGen.java`): сетка 2 000 только вне мирных зон и воды (города
+  и замки пусты); споты — только из зон охоты (≤ 6, dz ≤ 1 500); сетка липнет к одному Z (этажи); чисто-сеточные компоненты без
+  якоря выброшены (76 компонент, 2 402 узла); двери при сборке не учитываются; внутри катакомб графа нет (есть только вход ENTER);
+  вода глубже 60 не ходится. Проверка 11.12: недостижимых зон 87, пар 144 из 2 689. Делать: (0) **инструмент покрытия**
+  `tools\coverage_test` + слой карты — по клеткам геодаты и областям `zone_names.json`: доля проходимых клеток рядом с главной
+  компонентой, причина дыры (NO_GRID / NOPATH / DROPPED / FLOOR / DOOR / ENTRANCE) — список владельца (Iris Lake, замок и город
+  Гиран, замок Глудио, Field of Silence, Pirate Tunnel, катакомбы / некрополи, Шутгарт, Plunderous Plains, эпики, Frozen Labyrinth,
+  Immortal Plateau) станет измеримым; (1) узлы на каждом слое геодаты; (2) плотность по тесноте (1 000 / 500 в городах, замках,
+  подземельях); (3) сетка внутри городов и замков, двери — типизированные рёбра; (4) якоря для отрезанных компонент (NPC, РБ,
+  квест, телепорт); (5) типизированные связи `route_links.json` (нутро катакомб, корабли, нырок, Pagan Temple, этажи ToI, логова
+  эпиков с условиями); (6) пересборка на этой машине при остановленном сервере, затем `reach_test` и coverage; размер `routes.json`
+  (24,6 МБ, загрузка 92 с) — возможна смена формата. Квиз: плавание, порог приёмки, порядок областей; вопрос владельца 13.12 —
+  бежать и плыть ко входам катакомб и некрополей (сейчас только через гида Семи Печатей), нутро подземелий.
+- [ ] **E7. Выученные дороги, правка, перила.** Факты: учатся не меньше (см. выше), линий «мало» из-за потолков и вытеснения; учёба —
+  только после 2+ неудач или к забаненному NPC (`AiMove.java:1375–1378`); выученную дорогу можно только удалить целиком; ребро
+  графа — перерисовать (концы заперты) или закрыть в обе стороны; узел не двигается; выбор линии — допуск 6 px, слои выключены по
+  умолчанию, при открытом черновике выбор заблокирован; автодетектора «дёргается / сквозь перила» нет; `reach_test` рёбра графа
+  геодатой не проверяет. Делать: (1) счётчики в редакторе, потолки с индексом по регионам, дедуп, чистка мусорных 2-точечных;
+  (2) «сделать дорогой» — выученная → правка; (3) редактор: точки выученной дороги, сдвиг узла, запрет одного направления,
+  удаление вершины, **правка «стена»** (линия / полигон; её учитывают `AiPath` и рёбра графа) — инструмент для перил; удобный
+  выбор; (4) автодетектор дёрганья (развороты в радиусе 150 за 10 с без продвижения) → горячие точки с причиной на слое карты,
+  подтверждение в один клик либо мягкая цена после N случаев; (5) проверка всех рёбер графа и выученных отрезков в обе стороны;
+  (6) точечно — горячие точки прогона (N5), первая — Dark Elven Village `13464,17256,-4568`. Квиз: авто-стена или только
+  подсказка; править ли геодату.
+- [ ] **E8. Мусор: оценка вещей по рейтам.** (13.12: из пункта (0) сделаны семена / Harvester и «один лот на предмет» — итерация 1 ниже; порог ценности и потолок лотов сняты квизом; остальное открыто.) Причины: цены — статический KB «для x25» (`gen_market_prices.py`), рейты и флаги книг
+  модуль не читает (`AiReflex.java:1053` — `giveAvailableSkills(false, true, true)`); книги всегда NPC (`AiBag.java:706`);
+  незнакомое → склад (`AiBag.java:718`); части и рецепты торговцу почти не идут (правило 16.11, `AiBrain.java:851–854`); у стаков
+  нет минимальной ценности лота, число лотов не ограничено (`AiBazaarBot.java:613`), переоценки нет, лот 48 ч и снова;
+  урожай сдаётся только из сумки (`AiManor.java:385–397`). Делать: (0) **срочно**: семена и Harvester — инструмент манора (в сумке,
+  не на склад, не докупать при запасе на складе), стартовый мусор — продать / уничтожить, урожай со склада — менеджеру, минимальная
+  ценность лота, один лот на предмет, потолок лотов на бота; (1) единая функция ценности (новый файл логики — триггер
+  архитектора): рейты из `RatesConfig` (шанс и количество дропа / спойла, адена, манор, награды квестов) → «редкость» предмета;
+  книги — `AUTO_LEARN_SKILLS && AUTO_LEARN_SKILLS_WITHOUT_ITEMS`; спрос — желания ботов и клана, план крафта, история сделок;
+  итог KEEP / STORE / MARKET / NPC / CRYSTAL / DESTROY; рецепт и часть ценны только при плане, грейде и крафтере; (2) ревизия
+  личных и клановых складов и разовая чистка с сухим прогоном; (3) правила Рынка и чистка лотов; (4) ключи `life.ini` с единицами;
+  (5) харнесс `tools\worth_test` (x1 / x5 / x25, книги вкл / выкл; прогон этого журнала: из 1 330 лотов должно остаться < 150).
+  Квиз: уничтожать ли; менять ли правило 16.11; поддерживать ли сервер «книги включены» целиком (покупка и изучение).
+- [ ] **E9. Квесты: все проходимы + отладчик.** Факты: в плане 240 из 342 квестов журнала (пропущено 102: 63 мини-игры и «не тот
+  вид», 7 `NOT_FOR_BOTS` …); баны и «закрыт для всех» — только в памяти JVM; команды ГМа и слоя карты по квестам нет; харнесса,
+  который проводит бота по шагам, нет. Делать: (1) **лаборатория квестов** (по образцу `AiCraftLab`, тело только для теста):
+  `//aibot quest <бот> take <id> / drop / status / reset`, `//aibot questlab <id>` и `all` — бот нужной расы / класса / уровня
+  проходит ровно этот квест, итог PASS / FAIL (шаг, код причины, координата); матрица по всем квестам; (2) журнал квестов по
+  событиям и файл состояния (сдано / брошено / причина — переживает перезапуск), страница редактора и слой «Квесты» (цепочка, шаг
+  бота, место провала, телепорт ГМа); (3) аудит без игры `tools\quest_audit_test` для ВСЕХ квестов датапака: NPC и мобы есть и
+  достижимы, уровни, источники предметов по `addKillId`, скриптовые спавны, раса / класс из скрипта, пред-квесты (274 требует
+  ожерелье из 271), вместимость (мобов против ботов); (4) системные фиксы: N3 — не брать квест, чей шаг закрыт (проверка до поездки);
+  качели hunt ↔ quest; выбор с учётом толпы, родины и цепочек; следующий квест не после одного убийства; (5) по матрице — квесты
+  162, 330, 407, 408, 164, 412, 401–403, 158, 102, 276, 161, 38, 106, 103, 324, 169; (6) приёмка: все квесты в области —
+  PASS в лаборатории, в живом прогоне сдано / взято ≥ 85 %. Квиз: какие виды в области (саги, Кетра / Варка, клановые, петы).
+- [ ] **N7. Шмот 20–26 ур.**: оружие ниже грейда при 50–160 тыс. адены — главная причина смертей и побегов; разобрать `AiOutfit` /
+  поход за D-оружием. [ ] **N8.** Стража убивает ботов (6): красный в городе / у стартовых полян. [ ] **N9.** Уборка призванного
+  NPC силой не должна трогать XML спавнов ядра. [ ] **N10.** Семена манора без шаблона предмета — список пропуска. [ ] **N11.**
+  Не собирать пати с ботом, которому пора за профессией. [ ] **N12.** Спутник: `moved 0` при следовании.
+
+**Порядок (рекомендация).** Волна 0 — малые и безопасные: E2, отмена и «чёрный список» из E5, срочная часть E8, N3 из E9. Волна 1 —
+инструменты: лаборатория и журнал квестов (E9), покрытие (E6 шаг 0), правки редактора и детектор (E7), категория `RAID`. Волна 2 —
+большие: пересборка графа (E6), рейды (E3 + E4 + остаток E5), ценность вещей (E8). Волна 3 — квесты по матрице. E1 — как только
+придут данные воспроизведения. Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем (в этой сессии кода нет).
+
+**Изменения плана по квизу 13.12 (итерация 1, ADR-0058).** (1) **Чёрного списка РБ не будет** (владелец: «зачем чёрный список?
+почему нельзя пробить дорогу до каждого вида монстра, РБ, НПЦ один раз и запомнить её… вокруг такой дороги сделать альтернативные
+пути, чтобы паровозом не бегать… игроки же как-то добегают») — пункт (3) задачи E5 снят, вместо него новая задача **E10** ниже.
+(2) **Квесты для всех не закрываются** (владелец: «не надо их закрывать, пусть делят монстров, как на настоящем сервере») — N3 из
+E9 («не брать квест с закрытым шагом») снят: закрытого шага больше нет; формулировка плана «23 бота взяли и через 3 с бросили»
+неверна — по логу 22 бота бросили квест 162 в момент закрытия, после закрытия его взяла одна Tokuna. (3) Потолка и порога лотов
+нет — только «один лот на предмет» (решение 16.11 «без лимита лотов» в силе).
+- [ ] **E10. Пробивка дорог до каждой цели (идея владельца 13.12; следующая итерация, большая — свой квиз, архитектор).** Для
+  каждого РБ, NPC и вида монстра (группы спавна) один раз найти путь от ближайшего узла главной компоненты графа / города
+  (`AiPath` без лимита ядра, геодата, этажи, двери), проверить каждый хоп и записать как постоянную дорогу (не вытесняется, в
+  отличие от выученных); точка сбора рейда — на этой дороге, а не на случайном круге 1 200; вокруг дороги — параллельные полосы /
+  обходы, чтобы боты не шли «паровозом» (сейчас есть только смещение полос ADR-0046). Инструмент без игры на этой машине при
+  остановленном сервере + отчёт «цель — есть дорога / нет и почему»; поглощает E5 (1) (таблица доступа РБ), E6 (4) (якоря) и
+  часть E7. Квиз: где считать (оффлайн-инструмент в KB или сервер лениво при первом походе), что делать с целями за NPC-входом
+  и квестовыми дверями, порядок (РБ → NPC квестов → мобы).
+
+### Итерация 1 плана 12.12e — академия, отмена рейда и «другой РБ», семена и лоты, квесты не закрываются (квиз 13.12, ADR-0058) [~] в игре не проверено
+Ветка `fix/wave0-1213` (от `dev` 2026.12.12.4; не закоммичено — коммит по команде владельца). Ответы квиза — «Журнал решений» 13.12.
+Устройство — ARCHITECTURE 18zzs; что было → что стало — `docs\CHANGELOG.md` 13.12.
+- [~] **E2. Академия** (`AiClanCore`, `AiClan`, `AiClanLife`, `AiClanRecruit` + врезки): бот вступает в подразделение из приглашения
+  (`join(clan, p, pledgeType)`, как `RequestAnswerJoinPledge`); ученик — таблица `AiClanCore.partOpen` (только чат и помощь);
+  `AiClan.bots` — полноправные, `everyBot` — с учениками; вар — `warFoes`; выпуск замечает `AiClanLife.academyWatch`, бот просится
+  обратно (`AiClanRecruit.askBack`). Боты-главы академий не создают (не делалось — квиз).
+- [~] **E5 (5). Отмена рейда и «другой РБ»** (`AiRaid.cancel / switchBoss`, слова — `AiClanTalk.raidOrder`, ГМ — `//aibot raid`,
+  кнопки Cancel / Other RB на вкладке Clans). Остальное из E5 (точка сбора по геодате, таблица доступа, планировщик пути сбора) —
+  не делалось; пункт (3) «чёрный список» снят, пункт (4) «не тот же босс дважды» закрыт командой «другой РБ» только вручную.
+- [~] **E8 (0). Семена, Harvester, лоты** (`AiManor`, новый `AiManorTown`, `AiBag`, `AiBazaar`, `AiBazaarBot`): «предметы манора»
+  (нужное — в сумке, норма 25; лишние семена — на Рынок; сумка + склад считаются вместе; семена с Рынка раньше замковых;
+  Harvester один); один лот на предмет (`mergeStacks`, `topUp`). Не делалось из E8 (0): стартовый мусор продать / уничтожить,
+  урожай со склада клана, минимальная ценность лота и потолок лотов (два последних сняты квизом).
+- [~] **Квесты для всех не закрываются** (`AiQuest`, `AiQuestWork`): стоп-лист Core 18.11 убран, осталась строка журнала `TROUBLE`.
+- [~] **Найдено и исправлено по ходу**: русские команды живого главы в клан-чате не срабатывали (регэксп `\b` у кириллицы на
+  JDK 19+ без флага `U`; восемь шаблонов `AiClanTalk` → `(?iuU)`); та же ошибка в `AiBazaarBot` (слово покупателя «лот» / «трейд»
+  кириллицей, `(?U)`); пустая ячейка заголовка списка кланов на вкладке Clans.
+- [~] **По ревью инвариантов (12 находок)**: исправлено — ученик чужого клана не берётся помощником в рейд (`AiRaid.free`);
+  «смени цель» / «change target» — приказ только при идущем рейде (`RaidOrderKind.OTHER_SOFT`); `switchBoss` перечитывает фазу
+  перед заменой рейда; условие мира «вернуть члена» не называет ученика (`AiClanWar.conditions`); полезность кланового шмота
+  считается и по ученикам (`AiClanLife.usefulForClan`); вкладка Clans — «полноправные+ученики» (`AiClanBoard.people`) и строка
+  «Academy» на странице клана. Остальное — задачи ниже и «Остаточные риски» ADR-0058.
+- Проверки без игры (13.12, сервер остановлен; модуль собран JDK 27 против `server\libs\*`, 153 файла; дерево — `9112777` + дифф ветки):
+  - ГОТОВО: `clan_academy_test` — CLAN ACADEMY TEST ALL OK (146); `raid_orders_test` — RAID ORDERS TEST ALL OK (552);
+    `manor_seed_test` — MANOR SEED TEST ALL OK (123); `lot_merge_test` — LOT MERGE TEST ALL OK (75); `quest_work_test` — QUEST WORK
+    TEST ALL OK (140), THRESHOLD TEST ALL OK (36).
+  - ГОТОВО, регрессия: `hunt_fixes_test` 295, `companion_test` 756, `wiring_test` 123, `gm_price_test` 41, `sweep_test` 46,
+    `add_cmd_test` 175, `goals_lock_test` 38, `conflict_test` 38, `pvp_karma_test` 43, `feud_test` 119, `bag_test` 78,
+    `party_prof_test` 20, `press_test` 69, `signs_test` 70, `supply_test` 147, `craft_chain_test` 100, `mana_rest_test` 82,
+    `trip_seller_test` 19 — все ALL OK; `python tools\html_layout_test\check_layout.py` — 159 файлов, 217 проверок, 0 проблем.
+  - ГОТОВО: `setup\09_build_bots` — `BUILD SUCCESSFUL`, `SETUP 09 FINISHED` (13.12 01:32; H19a–c и H20a–c — already present).
+  - НЕ ГОТОВО: `clan_trial_test` — `ClanTrialTest` 233 ALL OK, блок H19 — 4 из 61 упали (задача ниже; не из этой правки).
+  - НЕ ОЦЕНЕНО: `enchant_test` (`BagEnchantTest`) — нужен датапак из git-паков, на этой машине не разложен.
+  - Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
+- **Найдено по ходу, не сделано (задачи):**
+  - [ ] `tools\clan_trial_test\run.ps1`: блок H19 в варианте «[tree]» ждёт дерево ядра без крючка и падает на 4 проверках, когда
+    шаг 09 на этой машине уже ставил H19 (`ClanTrialTest` при этом 233 ALL OK). Сделать, как в `cursed_aura_test`: «крючок уже
+    стоит» — не провал.
+  - [ ] `AiManorTown.managerVisit` двигает адену и предметы прямыми вызовами `Player` (с Core 19.11b, «как
+    `RequestProcureCropList` / `RequestBuySeed`») — мимо `AiSocial`; привести к правилу или записать исключением.
+  - [ ] Файлы выше лимита ~800 строк, выросшие этой работой: `AiRaid` 3 441, `AiCombat` 2 335, `AiClan` 1 876, `AiSiege` 1 811,
+    `AiClanCore` 1 238, `AiClanWar` 1 222, `AiClanRecruit` 1 038, `AiBazaar`, `AiQuest`, `AiBotManager` — деление отдельными
+    задачами (архитектор). Следующий шов манора назначен: замки → `AiManorCastle`, правила → `AiManorRules`.
+  - [ ] Боты-главы не набирают академию сами (квиз: «только по приглашению игрока») — если понадобится, отдельный квиз.
+  - [ ] Рынок на доске покупает «по номеру строки лота» без сверки предмета: склейка лотов (`mergeStacks`) или пустая строка,
+    убранная сделкой (`take0`), между показом страницы и нажатием сдвигают строки — покупатель может получить соседний предмет
+    (цена и наличие перепроверяются). Слать в команде кнопки id предмета и сверять его в `AiBazaar.take`.
+  - [ ] Урожай в сумке всегда KEEP (`AiManor.bagUse`): урожай, который местный замок не закупает, копится — на Рынок он идёт
+    только визитом к Manor Manager (`listLeftCrops`), без долива. Правило «лишний урожай» — отдельный квиз.
+  - [ ] Отмена рейда в тот же тик, что и смерть босса, снимет победивший рейд без дележа (фаза читается под `ORDERS`, путь
+    смерти босса замок не берёт); `carry` читает живых помощников без замка. Окно — один тик; чинить вместе с делением `AiRaid`.
+  - [ ] Вопрос владельцу: правило `AiCoach` «смертельный уровень» (Core 16.11 — квест закрыт боту ниже «сильнейший убийца − 2»
+    на 6 ч) — личное, по своим смертям; оставлено. Снять, если «не надо их закрывать» относилось и к нему.
+- **Проверить в игре** — «Следующая сессия», первый пункт.
+
+### Итерация 2 плана 12.12e — инструменты: лаборатория и журнал квестов, покрытие графа, правки редактора и детектор (квиз 13.12, ADR-0059) [~] в игре не проверено
+Повод (владелец, 13.12 ночь, после итерации 1): «Не надо пока [коммитить]. Давай делать следующий этап и только тогда новый PR
+подготовим: Инструменты: лаборатория квестов, покрытие графа, правки редактора и детектор». Ветка та же — `fix/wave0-1213`, один
+PR на обе итерации. Задачи плана: E9 (1)–(3), E6 (0), E7, категория `RAID`.
+
+**Квиз 13.12 (ответы владельца).**
+1. Лаборатория квестов, бот — **«быстрый честный»**: тестовый бот нужной расы / класса / уровня со шмотом и расходниками по
+   уровню (как в лаборатории крафта), телепорт в город стартового NPC, дальше сам; квестовые предметы падают как на сервере
+   (без множителя крючка H12). Выдачи — только в лаборатории.
+2. Матрица `//aibot questlab all` — **пачками по 10**: каждому свой квест, предел 40 минут на квест → FAIL TIMEOUT с шагом и
+   координатой.
+3. Результат — **страница «Квесты» в редакторе карты + слой карты**: таблица PASS / FAIL, шаг, причина; клик — место провала и
+   телепорт ГМа; журнал квестов живых ботов в файле состояния (переживает перезапуск).
+4. Детектор дёрганья — **только подсказка**: горячая точка на слое карты с причиной и числом случаев; стену ставит владелец.
+5. «Стена» — **правка поверх геодаты** (файл правок дорог; геодата не меняется; учитывают поиск пути ботов и рёбра графа).
+6. Выученные дороги — своими словами: «Я не понимаю пока, как отличить мусорную дорогу от полезной, которая ведёт до моба
+   нужного, РБ или ещё чего-то полезного, да и просто в качестве разведки они полезные. Давай пока не убирать и без потолков,
+   просто отмечать потенциально мусорные в отдельный фильтр, по которому их можно будет руками выделять и удалять (Shift + клик —
+   добавить в выбор для массового удаления)». Чтение агента: потолок дорог (400) снимается, авто-удаления нет; потолки тупиков
+   (200) и ловушек (300) не тронуты — это другой механизм (ловушка закрывает место для ботов).
+7. Сверх названного — взято всё: **категория `RAID`** в debug.log, **команды ГМа для живых ботов**
+   (`//aibot quest <бот> take / drop / status / reset`), **аудит квестов без игры**, **проверка всех рёбер графа** геодатой.
+8. Вопрос владельца: «А катакомбы мы будем дополнять с некрополями и как до них бежать + плыть под низом там? Или боты уже знают,
+   как в них заплыть?» — ответ по коду: не знают. Сейчас бот попадает в катакомбу / некрополь только через гида Семи Печатей в
+   городе (нога `ENTER`, ADR-0049, `AiJourney.java:7`), пешком и вплавь ко входу не ходит; вода глубже 60 в графе не ходится
+   (`RouteGen.java:46` `WADE_DEPTH = 60`); внутри подземелий графа нет. Это задача E6 (волна 2: плавание, нутро катакомб,
+   типизированные связи) — в её квиз добавлен вопрос «плыть ко входам некрополей»; инструмент покрытия этой итерации покажет
+   каждое подземелье дырой с причиной.
+
+**Сделано** (устройство — ARCHITECTURE 18zzt; что было → что стало — `docs\CHANGELOG.md` 13.12; не закоммичено — коммит по
+команде владельца, один PR на обе итерации).
+- [~] **E9 (1). Лаборатория квестов** (`AiQuestLab` — тело только для теста; `AiQuestLabRun`, `AiQuestLabFile`, `AiQuestLabCast`):
+  `//aibot questlab <id> | all | status | stop | end | clear | report`; бот `Ql…` нужной расы / класса / уровня (`min + 2`) со
+  шмотом плана класса и расходниками, у гейткипера города стартового NPC, квест навязан строго; пачка 10, предел 40 минут;
+  вердикт PASS / FAIL (код, шаг, место) / SKIP; `questlab.json` переживает перезапуск (идущие — обратно в очередь, боты — в
+  уборку). Множитель H12 и ускорение лаборатории крафта на него не действуют. От живых ботов отрезан (пати, обмен, клан,
+  дуэль, PvP, рейд, общий запрет места).
+- [~] **E9 (2). Журнал квестов живых ботов** (`AiQuestLog`, семь точек в `AiQuest`): взят / шаг / сдан / брошен / проблема /
+  отказ NPC / таймаут с кодом причины и местом; счётчики по квесту навсегда, кольцо 2 000 событий; `quest_log.json`.
+- [~] **Команды ГМа для живых ботов**: `//aibot quest <бот> take <id> | drop | status | reset` (`AiQuest.force / gmDrop /
+  status / resetBans`; заявку применяет тик квеста самого бота).
+- [~] **E9 (3). Аудит квестов без игры** (`tools\quest_audit_test`, Python): план против KB, скриптов датапака и отчёта
+  достижимости → `quest_audit.json`.
+- [~] **E6 (0). Покрытие графа и проверка рёбер** (`tools\coverage_test`): решётка 128 по всем слоям геодаты, заливка от
+  главной компоненты графа, причина каждой дыры; все рёбра графа и выученные дороги — `canMoveToTarget` с перепроверкой
+  `AiPath` → `coverage.json`, `edges.json`.
+- [~] **E7. Стена и правки редактора** (`AiWalls`, `AiRouteEdits`, врезки `AiRoutes` / `AiPath` / `AiMove`; `map_tools.js`):
+  правка `wall` поверх геодаты (A*, хопы, прямые проверки ходьбы, рёбра графа); сдвиг узла `move`; запрет одного направления
+  (`block` + `oneway`); удаление вершины ломаной; «сделать дорогой»; допуск клика шире; выбор не блокируется черновиком.
+- [~] **E7. Детектор дёрганья — подсказка** (`AiHotspots`): горячие точки по клетке 256 из сигналов `AiMove` и детектора
+  разворотов; слой карты, снятие точки; `hotspots.json`. На ходьбу не влияет.
+- [~] **Выученные дороги** (`AiLearned` + `AiLearnedJunk`, `AiLearnedProblems`): потолок 400 снят, авто-удаления нет; фильтр
+  «мусор» (`SHORT` / `ON_GRAPH` / `WALL`), Shift + клик и массовое удаление; файл пишет фоновый поток.
+- [~] **Страница «Квесты» и слои карты** (`AiMapApi`, `quests.html` / `quests.js` / `quests.css`, `map_tools.js`): матрица,
+  журнал, аудит; слои «Покрытие», «Битые рёбра», «Горячие точки», «Квесты»; вкладка «Отчёты».
+- [~] **Категория `RAID`** в debug.log (`AiRaid`): созыв, состав, отряды, сбор, фазы, пати, отмена, смена босса, исход.
+- [~] **По ревью инвариантов (15 находок, блокеров нет)**: исправлено — адена и предметы не ходят между тестовым и обычным
+  ботом (`AiSocial.giveAdena / giveItem`); тестовый бот не вступает в клан; неудалённый тестовый персонаж остаётся в списке
+  уборки и после перезапуска, `clear` до уборки отказывает, повтор удаления раз в 5 минут; файлы дорог и горячих точек пишет
+  поток-демон, сбой записи не теряет данные; дорога сквозь стену не считается «дорогой есть» (`leadsTo`); `_nextChoose`
+  volatile; слово `report` принимает и страница. Остальное — задачи ниже и «Остаточные риски» ADR-0059.
+- **Первые замеры инструментов** (13.12, сервер остановлен; отчёты лежат в `server\game\data\aibots\reports` — видны на
+  странице редактора):
+  - Покрытие (`COVERAGE DONE regions=139 sites=9579905 linked=8015881 near=4404469 pct=46.0 holes=5175436`): из 9,58 млн мест
+    мира в 3 000 пешком от узла графа лежит 46,0 % (без подводных мест — 57,2 %); достижимо от графа в обе стороны 83,7 %.
+    Дыры по причинам: WATER 1 884 395, NO_GRID (графа рядом нет) 1 593 313, ONEWAY 880 613, ISLAND 299 058, DROPPED (кусок
+    графа, отрезанный от главного) 259 866, NOPATH 165 277, FLOOR 91 321, ENTRANCE 1 593. Граф: 21 731 узел, 137 023
+    направленных ребра, 207 компонент, в главной 19 934 узла, ещё 300 — в компонентах, куда ведёт телепорт (Talking Island).
+    Хуже всего из областей владельца: катакомбы и некрополи 0,2 %, Pirate Tunnel 4,6 %, Schuttgart 17,3 %, Frozen Labyrinth
+    20,2 %, Iris Lake 25,2 %, Field of Silence 28,4 %; из 196 областей клиента — 19 ниже 10 %, 54 выше 80 %, медиана 60,4 %.
+  - Рёбра (`EDGES DONE edges=137023 broken=0 detour=23 learned=400 learnedBroken=2`): непроходимых рёбер графа нет; 23 ребра
+    проходятся только обходом; из 400 выученных дорог 2 непроходимы (обе у Глудио, около −15 000, 124 400 — причина не
+    разобрана), 289 — с обходом; 288 928 отказов на шагах не длиннее 100 не судятся (счётчик `near`), 13 рёбер не проверены.
+  - Аудит квестов (`QUEST AUDIT DONE quests=345 ok=90 warn=113 fail=37 skip=105`): находки — `MOB_NO_SPAWN` 48,
+    `KILL_ID_MISMATCH` 51, `UNREACHABLE` 57, `REACH_FAR` 96, `SCRIPT_SPAWN` 35, `LOW_CAPACITY` 22, `MOB_DANGEROUS` 10,
+    `COND_MISMATCH` 9; SKIP — 63 мини-игры и не-квесты, 27 с проблемами плана, 7 «не для ботов», 5 без спавна стартового NPC.
+    Список FAIL и находки по каждому квесту — на странице «Квесты» (вкладка аудита) и в `quest_audit.json`.
+  - Достижимость (`REACH DONE pairs=2689 ok=2524 fail=143 viaEntrance=22`) — без ухудшения против 11.12.
+- Проверки без игры (13.12, сервер остановлен; модуль собран JDK 27 против `server\libs\*`; дерево — `9112777` + дифф ветки):
+  - ГОТОВО, новые: `quest_lab_test` — QUEST LAB TEST ALL OK (2417); `quest_log_test` — QUEST LOG TEST ALL OK (82); `walls_test` —
+    WALLS TEST ALL OK (185); `hotspot_test` — HOTSPOT TEST ALL OK (1105); `map_api_test` — MAP API TEST ALL OK (126);
+    `coverage_test -SelfTest` — COVERAGE SELFTEST ALL OK (74); `quest_audit_test -SelfTest` — QUEST AUDIT SELFTEST ALL OK (29);
+    страницы под Node — QUESTS PAGE CHECK ALL OK (150), MAP TOOLS CHECK ALL OK (122), `node --check` трёх скриптов.
+  - ГОТОВО, изменённые: `raid_orders_test` — RAID ORDERS TEST ALL OK (567); `quest_work_test` — QUEST WORK TEST ALL OK (141),
+    THRESHOLD TEST ALL OK (36).
+  - ГОТОВО, регрессия: `walk_test` 112, `perf_test` 525, `hunt_fixes_test` 295, `goals_lock_test` 38, `route_links_test` 73,
+    `wiring_test` 123, `companion_test` 756, `clan_academy_test` 146, `lot_merge_test` 75, `manor_seed_test` 123, `gm_price_test`
+    41, `sweep_test` 46, `add_cmd_test` 175, `cursed_aura_test` 184, `puppet_test` 556, `powers_test` 571, `quick_test` 236,
+    `banter_test` 283, `witness_test` 104, `temper_test` 1752, `translit_test` 182, `outfit_test` (61 / 77 / 56 / 25 и сверка
+    оценок), `conflict_test` 38, `pvp_karma_test` 43, `feud_test` 119, `bag_test` 78, `party_prof_test` 20, `press_test` 69,
+    `signs_test` 70, `effect_watch_test` 28, `supply_test` 147, `craft_chain_test` 100, `mana_rest_test` 82, `trip_seller_test`
+    19, `world_health_test` 74 — все ALL OK; `python tools\html_layout_test\check_layout.py` — 170 файлов, 217 проверок,
+    0 проблем.
+  - ГОТОВО: `setup\09_build_bots` — `BUILD SUCCESSFUL`, `SETUP 09 FINISHED` (13.12 18:12; все крючки — already present;
+    страницы `quests.*` и `map_tools.js` на сервере совпадают с исходниками; `route_edits.json` и `learned_routes.json` сборкой
+    не тронуты).
+  - НЕ ГОТОВО: `console_test` — FAILED 1 из 273: «white list: ChatTranslitToLatin is in it» (ключ настроек не внесён в белый
+    список страницы с коммита `8221626`, ADR-0043; не из этой работы — задача ниже). Вторая упавшая проверка того же харнесса
+    («9 вкладок карты») была от этой работы — вкладок стало 10 («Отчёты»), харнесс поправлен.
+  - НЕ ГОТОВО: `clan_trial_test` — блок H19, 4 из 61 (задача итерации 1; `ClanTrialTest` 233 ALL OK).
+  - НЕ ОЦЕНЕНО: страницы редактора в браузере — расширение браузера у агента не подключено; `enchant_test` — нужен датапак из
+    git-паков.
+  - Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
+- **Найдено по ходу, не сделано (задачи):**
+  - [ ] `tools\console_test`: ключ `ChatTranslitToLatin` (`life.ini`, ADR-0043) не внесён в белый список страницы «ИИ и
+    спутники» — проверка красная с коммита `8221626`. Внести ключ в список `AiConsole` либо убрать ожидание из харнесса.
+  - [ ] Инструмент покрытия, уточнения первого замера (сделаны ведущим в `CoverageTest` / `CoverageEdges`, самопроверкой не
+    покрыты): компоненты графа, куда ведёт телепорт, — семена; шаг не длиннее 100 — `NEAR`, не судится. Дописать случаи в
+    `CoverageSelfTest`. Знаменатель включает морское дно (WATER — 20 % мест): отдельный показатель «по суше» в отчёте. Шаги
+    короче 100 судить поиском с малой дистанцией «прибыл». Двери не грузятся.
+  - [ ] Две непроходимые выученные дороги у Глудио (ключи `1797118110478:-12736:122816`, `1797120723479:-12641:122761`) —
+    посмотреть на слое «Битые рёбра»; вероятно, порог лавки Harmony (не проверено).
+  - [ ] Боты лаборатории крафта не отрезаны от `AiSocial.giveAdena / giveItem` так, как боты лаборатории квестов (у них —
+    закрытый клан и свой Рынок): выровнять одним правилом.
+  - [ ] `AiQuestLog` пишет `quest_log.json` из потока отметки события (не чаще раза в минуту, файл мал) — перевести на
+    поток-демон, как `AiLearned` / `AiHotspots`. Тупики (`AiLearnedProblems`) при сбое записи теряют запись до следующего
+    изменения — завести признак «грязно».
+  - [ ] `//aibot routes reload` в первые 30 с после новой выученной дороги теряет её (файл ещё не записан) — перед
+    перезагрузкой звать `AiLearned.flush`.
+  - [ ] Команда ГМа `quest … take` держит живого бота вне походов в город и дел Семи Печатей, пока квест не кончится
+    (навязанный квест идёт раньше режимов `AiGoals`) — решить, нужен ли предел времени.
+  - [ ] Тестовый бот лаборатории входит в счёт толпы квеста (`AiQuestWork.noteHunting`) и может выучить дорогу, ловушку или
+    тупик, как живой; страница `/api/questlab` и `status` не показывают список уборки (`remove`).
+  - [ ] Категория `RAID`: приход каждого бота на сбор и качели «баф ↔ сбор» не пишутся — нужно новое состояние участника.
+  - [ ] Квесты стартовых деревень названы числами в двух местах (`AiQuest.FIRST_SHOT_QUESTS` и `AiQuestLabCast.VILLAGE_QUESTS`):
+    завести в `AiQuest` одну карту «раса → квест».
+  - [ ] Файлы выше лимита ~800 строк после этой работы: `AiLearned` 891 (шов назначен: отложенный писатель и `write` — в
+    отдельный помощник), `AiQuest` 2 478, `AiMove` 2 518, `AiRoutes` 1 845, `AiPath` 1 066, `AiMap` 1 050, `AiRaid` 3 617,
+    `AiBotManager` 3 178, `AiCraftLab` 1 251, `AiGoals` 1 782; страницы `map.js` 2 396, `quests.js` 1 179, `map_tools.js` 925.
+  - [ ] Стена не действует на бой: `canMoveToTarget` в `AiHunt`, `AiCombat`, `AiTactics*`, `AiSiegeDefence` и погоня автоплея
+    ядра стен не знают — если боты будут лезть сквозь стену в бою, отдельный квиз.
+- **Проверить в игре** — «Следующая сессия», первый пункт.
+
+### Core 12.12d — «свежий мир»: квесты до конца, умения по оружию, пет первым, проклятый меч с земли (квиз 12.12, ADR-0056) [~] в игре не проверено
+Повод (владелец, 12.12, прогон 14:24–16:53 с миром с нуля, ~280 ботов 1 уровня): «ситуация всецело очень плохая… сборка сломалась
+после перехода на одну нейронку?» + наблюдения: Garka (орк 5 ур.) кидает Spoil и убегает; брошенные квесты; PvP без умений (Vraula /
+Fenina); проклятый меч лежит на земле; Alira, Galrik, Rolira не нашли мобов квеста; дуэль без боя; что с задачей модели при реплике
+игрока; Yaznyr «танковал не петом, а лицом». Разбор причин — ADR-0056 (таблица) и «Проверенные факты» ниже.
+Квиз 12.12 (ответы владельца): квесты — «Я хочу выяснить причину по которой они не находят или бросаются и фиксить причину а не
+блочит квесты. Я хочу чтобы квесты работали и проходились, пойми»; дальник без атакующего заклинания — «Бьёт оружием»; умения
+бойцов — «По оружию в руках»; меч на земле — «Трое ближайших 20+»; маг с живым боевым петом — «Пет первым»; пауза квеста после
+смерти — «Не дольше 30 минут»; множитель квестовых предметов ×3 — «Вернуть ×1»; толпа на квесте — «А почему не искать другой
+подходящий по классу и рассе и текущему уровню квест? Если такого нет а квест переполнен, то можно посмотреть следующий доступный
+квест в пределахнескольких уровней выше и проходить его, скипнув переполненный. Но если бот скипнул квест из-за переполненности -
+это должно быть отдельно отображено я не хочу поломанные квесты мешать с переполненными».
+- [~] **Квесты** (`AiQuest`, новый `AiQuestWork`, `AiKb`): множитель квестовых предметов ×1 (шаг 10; подпись в шаге 16); прогресс
+  вместо таймера; «закрыт для всех» — только если шаг никто не прошёл за 6 ч, проход снимает запрет; переполненный квест
+  (ботов ≥ max(4, мобов × 2)) не берётся — строки `CROWDED` / `QUESTS CROWDED`; проба мобов скрипта после круга по NPC (12 убийств
+  без предмета — следующий вид, до 40 у дающего); источник предмета по факту убийства, сбор у мобов недостающего; частичная сдача
+  открытой охоты = сдано; пауза ≤ 30 мин и ≤ +2 уровня.
+- [~] **Дороги** (`AiJourney`, `AiPath`, `AiBot`, `AiData`, `AiHunt`): телепорт «туда, где стою» в план не входит; односторонний порог
+  (арка лавки Harmony: по геодате войти можно, выйти нельзя) бот переходит так же, как вошёл, — `AiPath.threshold` +
+  `AiMove.crossThreshold`, строка `THRESHOLD` (квиз 12.12: «Выходить, как вошёл»; первая версия «путь в карман не ведёт»
+  снята — владелец: «Зачем обрывать им магазин?»); место, где бот тонул, — ловушка; «на месте» — только на своём этаже (±800).
+- [~] **Бой** (`AiTactics`, `AiTacticsFight`, `AiTacticsKite`, `AiHunt`, `AiBot`, `AiPvp`): в ротации только умения под оружие в
+  руках (Power Strike вернулся); без дальней атаки бот не кайтит, бьёт оружием; мистик с боевым петом — пет первым (4 с), моб на
+  хозяине — хозяин за пета; дуэль раньше остальных дел, занятый рейдом / осадой / фестивалем вызов не принимает.
+- [~] **Проклятое оружие** (`AiCursed`, `AiHunt.loot`): к мечу на земле — трое ближайших свободных 21+; ниже 21 не поднимают.
+- [ ] **Не сделано, вынесено**: (1) геодата лавки Harmony (`19_21`) не правилась — порог переходит правило модуля;
+  (2) дорога к Thalia (квест 408) в обход озера — ручная дорога 16.11 в `route_edits.json` сервера идёт по дну, провести новую в
+  редакторе карты на работающем сервере; (3) спуск к Kirunak (квест 164) — дорога в редакторе карты; (4) квест 20 (ферма зверей);
+  (5) жалоба на дуэль — нужен `debug.log` с машины пользователя, причина не подтверждена; (6) деление `AiQuest.java` (2 270 строк) и
+  `AiCursed.java` (908); (7) выбор троих к мечу — по прямой, а не по дороге с телепортами; (8) порог «21+» вместо «20+» (правило
+  ядра о держателе до 20 ур.) и порог толпы «мобов × 2» — подтвердить у владельца; (9) «квест на несколько уровней выше» взять
+  нельзя — уровень проверяет скрипт квеста: при переполненных подходящих бот качается, список пересматривается раз в минуту.
+Проверенные факты 12.12 (журналы прогона, код ядра): java0 — 26 WARNING, 0 SEVERE; модель — 657 запросов, p50 2,36 с, p90 8,96 с,
+таймаутов 0, 2 прерывания — обе задачи вернулись в очередь (`AiLlm.requeue`, до 6 прерываний; реплика бот ↔ бот при прерывании
+теряется); 261 `GIVEN UP`, из них 205 — «3+ bots stuck»; закрыто 17 квестов; паузы: 132 × 25–30 мин, 20 × 180 мин, 20 × ~6 ч; 53
+побега из воды, 41 — в озере у 47 000, 74 000; четверо самых отсталых ботов — орки-мистики; 46 % сторон боёв бот — бот без каста;
+Zariche упал 16:36:39, через ~20 с поднят ботом 13 ур. обычным лутом, 30 убийств без смерти; Akamanah не появлялся; Kirunak (27021) —
+один спавн 8837, 78441, −3727; лавка Harmony: из −15009, 124441, −3120 обратный поиск замыкается на 77 клетках; шаг 10 ставил
+`QuestItemDropAmountMultiplier = 3` (в ядре по умолчанию 1).
+Гейты 12.12 (сервер остановлен): компиляция модуля JDK 27 — проходит; QUEST WORK TEST ALL OK (94) и THRESHOLD TEST ALL OK (36, геодата `19_21`); HUNT FIXES TEST 295; WALK TEST 112;
+ROUTE LINKS TEST 73; GOALS LOCK TEST 38; SWEEP TEST 46; COMPANION TEST 756; CURSED AURA TEST 184; WIRING TEST 123; PERF TEST 525;
+RulesKeepTest 147; RatesTest 60. Шаг 09 собран на сервер 12.12 18:18 (`SETUP 09 FINISHED`, шаг 10 внутри — `SETUP 10 FINISHED`;
+в `server\game\config\Rates.ini` `QuestItemDropAmountMultiplier = 1`). Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
+
+### Core 12.12c — пять правок по прогону 12.12: не кучей, проклятое оружие, `/unstuck` на месте, «согласен» = в клане (квиз 12.12, ADR-0055) [~] в игре не проверено
+Повод (владелец, 12.12, со скриншотом): 1) вне пати боты слипаются и стоят друг в друге; 2) маги с проклятым оружием не бьют монстров
+с руки; 3) с проклятым оружием пару раз переодевали своё оружие; 4) новые боты зациклились на поляне гремлинов и читают `/unstuck`
+внутри неё; 5) приглашение в клан: «согласен» не срабатывает, «истекло», с другой локации — никогда. Разбор причин — ADR-0055 и
+«Проверенные факты» 12.12 (ни одна не от кэша ADR-0054).
+Квиз 12.12 (ответы владельца дословно): слипание — «Только шаг в сторону. Пртом подход к мобу желательно, тоже с разных траекторий
+делать, потому что бегут они к нему тоже "друг в друге". Ну и это проблема когда они ругаются за монстров и пытаются подраться в мирной
+зоне. Кстати, » (фраза оборвана — продолжение спросить); проклятое оружие — «Бьёт мечом, руки заперты»; `/unstuck` — «То же, и до 12
+уровня не делят место. + пожалуйста посмотри чтобы они SoE /unstuck делали правильно относительно дистанции до места куда хотят
+сделать /unstuck, SoE … Так надо со всеми локациями, если оно глобально сломалось»; клан — «"Согласен" = сразу в клане».
+- [~] **Не кучей** — `AiTacticsPos.huntSpread` (из `AiBot.pump`, раз в 1,2 с; только охотящийся бот вне пати, не в касте, не сидя, не в
+  осаде): стоит со «старшим» игроком ближе 30 (живой игрок — всегда старший, из ботов — меньший id) — у моба шаг на своё место по дуге
+  на том же расстоянии (`heapRank`, `arcSlot`, `arcStep`, `arcSpot`, `roomAt`; места через 70, свободно при 55, прямой проход), не у
+  моба — `AiMove.sideStep`; бежит к мобу дальше 250 со старшим ближе 45 — раз на моба бежит к своему месту (`approachRadius`: 60 ближний
+  бой, 400 дальний). Цель не меняется. Строка debug `HUNT not in a heap: …`.
+- [~] **Проклятое оружие** — рука: `AiMana.hand(…, cursed)`, `manaMatters`, `mysticOnMana` (лестница маны держателю не нужна),
+  `AiTacticsFight.pveTick` (не кайтит), `AiCombat` (бьёт с руки раньше плана умений). Руки заперты: `AiSocial.handsLocked / handPiece /
+  mayChange` в `equipBest`, `dressSet`, `AiAct.equip / unequip`, `AiEnchant.target / wantsStone / augment`, `AiGearGift` (ждёт),
+  `AiSignsTrade.buyAll`, `AiPkDrop.unequip`. Броня и бижутерия — как обычно.
+- [~] **Побег в город** — `AiHunt.mayStart` (автоплей не стартует при чтении; строка `HUNT autoplay NOT started: the bot reads …`),
+  `AiTrip.readAgain` + `ESCAPE_READS` = 3 и `AiBot.escapeBroken` (сорванное чтение повторяется), `AiBot.escapeLandsInTown` +
+  `LANDING_TOWN` = 6 400 (читать только там, откуда вернёт в город; иначе сначала пешком к городу): `AiTrip.escapeStep` (строка
+  `TRIP ESCAPE: SoE / unstuck at … lands on this same ground …`), `AiHunt.townReplan`, повторный заход к месту квеста, `AiErrand.toTown`.
+  Аварийные побеги (паника, вода, «застрял», сторож) не менялись.
+- [~] **Споры за место** — `AiRival.PLACE_MIN_LEVEL` = 12, `dividesPlace` (`onSteal`, `AiFeud.onBotKilled`), `quarrelHere` (обе стороны
+  вне мирной зоны: `onWarned`, `refused`, `attack`), `AiCombat.peaceBars` (бой с игроком кончается, когда в мирной зоне сам бот).
+- [~] **Клан** — `AiClanRecruit.onWord` (заменил `onWhisper`): согласие шёпотом вербовщику или любому боту клана (любое расстояние),
+  либо вслух рядом с вербовщиком (1 250) → `AiClanCore.invite(…, true)` → `join` сразу, без окна; отказ со словом согласия и вопрос —
+  не согласие (`NOT_NOW`); `AiClanTrial` — «прими в клан» после испытания так же. Строка debug `CLAN CONSENT of …`.
+- [x] Проверки (12.12 день, сервер остановлен): `tools\hunt_fixes_test\run.ps1` — HUNT FIXES TEST ALL OK, 295 (правила; точки возврата
+  настоящего датапака против городов `kb\travel.json`: 22 региона «в город», самая дальняя точка 5 180, 20 «не в город», самая ближняя
+  7 596; врезки по тексту); «порчи» — 14 из 14 пойманы; компиляция модуля JDK 27 — EXIT 0 (150 файлов); регресс — `walk_test` 112,
+  `goals_lock_test` 38, `companion_test` 756, `sweep_test` 46, `outfit_test` (все пять частей), `wiring_test` 123, `PressTest` 69,
+  `FeudTest` 119, `SignsWindowTest` 70, `PvpKarmaTest` 43, `ConflictTest` 38, `PartyProfTest` 20, `BagRoomTest` 78, `ManaRestTest` 82,
+  `SupplyTest` 147, `TripSellerTest` 19 — все ALL OK; `clan_trial_test` — `ClanTrialTest` 233 ALL OK, часть H19 — **FAILED 4 из 61**
+  (вариант `[tree]` ждёт рабочее дерево ядра без крючка H19, а после сборки он там стоит; к правке не относится, не чинилось — задача
+  ниже). Сборка `setup\09_build_bots` 12.12 14:18 — `BUILD SUCCESSFUL`, `SETUP 09 FINISHED`. Чеки слоя — OK (карта модулей
+  пересобрана). Ревью ролью-хранителем инвариантов — НЕ ОЦЕНЕНО (роли не запускались). Запуск: НЕ ПРОВЕРЕНО — за владельцем.
+- [ ] **Проверить в игре** — список в «Следующая сессия», п. «Core 12.12c».
+- [ ] **`tools\clan_trial_test` — вариант `[tree]` H19** падает на рабочем дереве ядра после сборки (4 проверки «крючка ещё нет»);
+  сделать как в `tools\cursed_aura_test` (после сборки крючок уже стоит — проверять «стоит ровно один раз»).
+- [ ] **Шаг в сторону в пати** (допущение 1 ADR-0055): сейчас только вне пати — по слову владельца расширить.
+- [ ] **Оборванная фраза квиза** («…в мирной зоне. Кстати, ») — спросить владельца, что он хотел добавить.
+- [ ] **Замер `huntSpread` на 500–1000 ботах** (допущение 3): раз в 1,2 с на бота — `World.getVisibleObjectsInRange` в 250.
+- Мелочи: `AiTacticsPos.java` — 500+ строк (было 303, в пределах лимита); `AiHunt.java`, `AiBot.java`, `AiSocial.java`, `AiCombat.java` —
+  выше лимита 800 были и до правки.
+
+### Core 12.12b — нагрузка на процессор: кэш полей дорог, индекс NPC, истории на 4B, 8B по желанию (квиз 12.12, ADR-0054) [~] собрано на сервер, в игре не проверено
+Повод: владелец — процессор 95 %, память 85 %, лаги; «8B грузит, 4B простаивает»; «глубоко продуманные решения и уже сейчас сделанные
+фиксы», «не хочу, чтобы боты тупили, стояли или всплыли траблы с кэшем». Замер — «Проверенные факты» 12.12 (первая причина — игровой
+сервер, вторая — 8B). Квиз 12.12: 8B — «выключить по умолчанию»; глубина — «только точные правки» (результаты те же, NPC вдали
+находится до 3 с позже); дальние боты реже — «решить позже по замерам»; сервер на время работ — «отключил».
+- [~] **`AiRoutes`**: штамп цен `COSTS_STAMP` и `costsChanged()` (зовут `load`, `trapAdded`, `setDanger`, `townsChanged`); кэш полей
+  `FIELDS` (до 256, со второго запроса места — `FIELD_SEEN`); таблица цен рёбер на диапазон уровня `edgeCosts` (`EdgeCosts`, по позиции
+  в `Flat`); поиск поля по простым массивам `searchFlat` + куча `Heap`; план дороги `plan` — прежняя очередь, цена из таблицы, пустой
+  список запрещённых узлов не опрашивается; `offroad` — целочисленный отказ дальних точек; `Field._towns` — `volatile`.
+  `AiData.loadKb` после замены городов зовёт `AiRoutes.townsChanged()`.
+- [~] **`AiSocial.findNpc`**: промах ближнего поиска — по клеткам индекса `npcIndex()` (клетка 4 096, перестройка не чаще 3 с и только
+  при поиске, запас радиуса 2 048) вместо перебора `World.getVisibleObjects()` на каждый поиск. `findNpcs` не менялся.
+- [~] **Истории на 4B**: `llm\start_llm.bat` — окно 8B только при `llm\use_8b.txt` и файле модели (шаг 11 метку не создаёт);
+  `AiLife.storyTurn / storyDue / chapterDue` — каждый 4-й тик при ждущей истории решение бота не ставится; отказанный запрос главы не
+  считается попыткой. `life.ini` и таймауты не менялись.
+- [~] **Измеритель**: строка `SYS - | PERF walking fields: N built, M from the cache (K kept); NPC index: …` в debug.log раз в 5 минут
+  (`AiRoutes.fieldStats`, `AiSocial.npcIndexStats`, `AiLife.PERF_EVERY`).
+- [x] Проверки (12.12 ночь, сервер остановлен): `tools\perf_test\run.ps1` — PERF TEST ALL OK, 525 (поля, планы, `offroad`, цены —
+  бит в бит со старым поиском на настоящем графе; кэш; устаревшая запись не выдаётся; клетки NPC; ход историй; запускатель);
+  «порчи» — 11 из 11 пойманы (первая попытка 8 из 9: добавлен тест устаревшей записи); компиляция модуля JDK 27 — EXIT 0;
+  регресс — `walk_test` 112, `route_links_test` 73, `goals_lock_test` 38, `companion_test` 756, `sweep_test` 46, `gm_price_test` 41,
+  `PressTest` 69, `FeudTest` 119, `SupplyTest` 147, `TripSellerTest` 19, `SignsWindowTest` 70, `SetupFilesTest` 226 — все ALL OK.
+  Сборка `setup\09_build_bots` 12.12 02:44 — `BUILD SUCCESSFUL`, `SETUP 09 FINISHED` (встали и крючки H20a–c ADR-0053). Ревью
+  ролью-хранителем инвариантов — НЕ ОЦЕНЕНО (не запускалось; сверка ведущего по диффу). `tools\reach_test` (полный, десятки минут) и
+  `tools\llm_lane_test` (нет запускателя) — НЕ ОЦЕНЕНО. Запуск: НЕ ПРОВЕРЕНО — за владельцем; выигрыш на живом сервере — оценка
+  (сервер ~40–50 % прежнего, минус 2,8 ядра и ~4–5 ГБ памяти 8B) до повторного замера.
+- [ ] **Повторный замер на живом сервере** (после `start_server.bat`, 10+ минут игры): по процессам и JFR (рецепт — CLAUDE.md раздел 7,
+  «Замер нагрузки»); строки `PERF` в debug.log (доля полей из кэша); `STORY` в debug.log и `llm\logs\llm_4b.log` — пишутся ли истории
+  на 4B, нет ли таймаутов глав; счёт `NO ANSWER`.
+- [ ] **Слой 2 системы — «решил раз — иди много тиков»** (квиз): `AiTrip.tick`, охота и `AiErrand` считают поле от точки идущего бота
+  каждый тик; после правки это в ~6 раз дешевле, но всё ещё поиск по всему графу. Решать по повторному замеру.
+- [ ] **Слой 4 — «интерес игрока»** (квиз 12.12: «позже по замерам»): дальние боты думают реже; общий механизм с паузой фантомов.
+- [ ] **Встроенный измеритель нагрузки** по подсистемам (слой 0): время тиков `AiBot`, `AiGroup.slowTick`, `AiTrip`, очередь
+  историй по типам — строкой в debug.log, чтобы «срез за 5 минут» не требовал JFR.
+- [ ] **`AiPath` и ядро** — следующие по профилю после этой правки (оценка); разбирать после повторного замера.
+- [ ] **Готовые биографии** (идея владельца 12.12): ~2 000 подробных структурированных биографий заранее (дешёвая облачная модель
+  по шаблону), выдача ботам, архив ушедших / вайпнутых, генерация новых при исчерпании, команда «достать из архива». Про качество
+  разговора (лор и сам бот), не про процессор. Квиз перед работой.
+- [ ] **Ленивые легенды / без задачи BIO / `StrategyMinutes`** — рычаги слоя 5 на случай, если 4B не будет успевать (по замеру).
+- [ ] **Фантомы** (план владельца 12.12, не сейчас; полный текст — ADR-0054): не боты; города (свои дела) и локации (бегают, фармят);
+  активны только в радиусе видимости игрока, вне его — пауза; модель подключена, редкие разговоры друг с другом, с игроком и с NPC
+  (NPC отвечает); мобы агрятся только на удар, при паузе отагриваются; боты фантомов не трогают; смерть — встаёт рядом в той же
+  локации; бесконечные заряды, экипировка по уровню локации, городские — в случайных сетах; часть — рыбаки (настоящая рыбалка там,
+  где она возможна, тоже только на глазах игрока). Ботов позже — 500–1000.
+- [ ] Найдено по ходу, не чинилось: `tools\setup_test\UpdateWizardTest.ps1` — FAILED 8 из 203, те же 8 и на текстах мастера из
+  HEAD (три «`.bat` — только CRLF»: в этой рабочей копии `00_wizard.bat`, `23_update.bat`, `23_update_undo.bat` на диске с LF; пять
+  «порч» теста). Тексты мастера про 8B (`setup\00_wizard_text.json`, ru и en) поправлены: «запускается, только если есть
+  `llm\use_8b.txt`».
+- Мелочи, не сделано: `llm\ngl_8b.txt` — файл не используется; `AiRoutes.java` 1 811 строк, `AiSocial.java` 2 672, `AiLife.java` 1 156
+  (все были выше лимита 800 до правки) — деление по домену отдельной задачей (новый файл модуля — через архитектора).
+
+### Core 12.12 — аура проклятого меча выключена настройкой (вылет клиента пользователя, квиз 12.12, ADR-0053)
+Повод: скриншот владельца 12.12 — у пользователя проекта на ветке `dev` `General protection fault`, `FNCursedWeaponEffect::Init <-
+APawn::UpdateAbnormalState`, «когда ПК-оружие 2 уровня, там есть эффект». Квиз 12.12: аура — «убрать у обоих мечей»; выключатель —
+«настройка в life.ini» (по умолчанию выключена); чей клиент — «у другого пользователя». Разбор — «Проверенные факты» 12.12.
+- [~] **Крючок H20a–c** (`setup\09_build_bots.ps1`): розетка `CursedWeaponsManager.AIBOTS_CURSED_AURA`, через неё идёт уровень меча в
+  `CharInfo` и `UserInfo`; пустая — уровень ядра. Классов модуля не называет.
+- [~] **Модуль**: `AiBotManager.plugCursedAura` (в `init`), `AiLife.cursedAura / cursedAuraLevel`, ключ `life.ini` `CursedAura = false`
+  (страница настроек — `AiConsole`), `AiCursed.auraSync` (после `//aibot reload` и раз в 30 с из `dispatch`: при смене значения
+  держатели шлют `broadcastUserInfo`).
+- [x] Проверки (12.12, сервер остановлен): `tools\cursed_aura_test\run.ps1` — CURSED AURA TEST ALL OK, 177; компиляция модуля JDK 27 —
+  EXIT 0; регресс `FeudTest` 119, `SetupFilesTest` 226 — ALL OK. Ревью ролью-хранителем инвариантов — НЕ ОЦЕНЕНО (не запускалось).
+  Запуск: НЕ ПРОВЕРЕНО — за владельцем.
+- [ ] Найдено по ходу, не из этой работы и не чинилось (есть на `dev` без правки): `tools\console_test` — FAILED 1 из 273
+  (`ChatTranslitToLatin` — ключ `life.ini` с ADR-0043 — нет в белом списке страницы настроек `AiConsole`); `tools\clan_trial_test` —
+  H19 failed 4 из 61 (проверка по рабочему дереву ядра ждёт «H19 ещё нет», а после сборки он там стоит; `ClanTrialTest` 233 — ALL OK).
+- [ ] Не сделано: причина вылета в клиенте пользователя (нужны его `engine.dll`, `lineageeffect.u` и `l2.log`); окно при старте до
+  `AiBotManager.init`.
+
+### Core 11.12c — свип до результата, стрелы, предметы в стане, цена ниже ГМ-шопа, `//aibot add` (отчёт владельца и квиз 11.12 ночь, ADR-0052) [~] написано, НЕ скомпилировано (сервер работал), в игре не проверено
+Отчёт владельца, 6 пунктов; разбор по коду и суточному debug.log (36 файлов). Квиз 11.12 (ночь), ответы:
+свип при мобах на боте — «свипать сразу, при HP < 40 % с мобом на боте сначала отбиться»; свип в пати — «тот, кто споил»; излишки стрел —
+«оставить; проверить остальные расходники на ту же ошибку»; стан — «всё, как у игрока»; глады — «оставить как есть»; цены — «Crystal D по 781
+при 650 в ГМ-шопе — бред; продавать дешевле ГМ-шопа, не по фиксированным ценам, а по ГМ-шопу: его каждый наполняет на своём сервере сам»;
+крафт — «отдельной задачей»; команда — «`//aibot add <профа> [N]`».
+- [~] **Свип**: очередь трупов у споившего (`AiBotManager` → `AiBot.onSpoiledCorpse` → `AiHunt` → `AiReflex.onSpoiledCorpse`; убийца — любой:
+  сам, сопартиец, пет, саммон), свой таймер 300 мс вне автоплея, чистое решение `AiReflex.sweepStep` (WAIT / WALK / ORDER / LATER / DROP / DONE),
+  бот сам идёт к трупу, приказ повторяется до 4 раз (пауза 1,2 с), результат — `isSweepActive()`; `sweeping()` держит бота в `AiBot.tick / pump`,
+  `AiHunt.autoPlayTarget`, `AiHunt.focusPress`, `AiReflex.spoilReflex`. Числа: HP 40 % (квиз), 20 с на труп, 1 500 дальности, нет пути — 10 с ходьбы
+  или 2,5 с без сближения (допущения). Лог: `SWEEP queued`, `SWEEP walks to`, `Sweeper on … order n/4`, `SWEEP later`, `SWEPT …`, `SWEEP dropped: …`.
+- [~] **Стрелы**: `AiSocial.bagCounts` считает надетую стакаемую пачку (ядро кладёт стрелы лука в левую руку — `Inventory.java:206–209`).
+  По логу: Halia 883 425 стрел за сутки (155 покупок), 12 лучников по 350–880 тыс., всего ≈ 6,9 млн; у остальных расходников 1–5 покупок на бота.
+- [~] **Стан**: `AiAct.canUseItems` (условие `UseItem.java:120`) перед каждым прямым `onItemUse` (AiAct.useItem, AiCombat.drinkCp, AiRaid.drinkMana
+  и свиток реса, AiRevive, AiSiegeWar, AiManor.use, AiBot.useRecoveryScrolls) и перед `AiBot.startEscape` (SoE / `/unstuck`).
+- [~] **Цена ниже ГМ-шопа**: `AiMultisell.gmPrice` — живой индекс из загруженных мультиселлов NPC 50100 (рефлексия на `MultisellData._entries`,
+  кэш 5 мин, сброс `//aibot reload`); потолок `AiBazaar.gmCap / underGm / gmCapped / gmWorth`: продавец 75–95 % по жадности, покупатель ≤ 95 %,
+  бартер ≤ цены ГМ-шопа; точки — `AiBazaarBot` (лоты, обмены, покупки, WTB), `AiBrain.askPrice / maxBuyPrice`, `AiMarket.haggle`,
+  `AiSocial.openSellStore`; пометка лога `(GM cap N)`.
+- [~] **Команда**: `//aibot add <профа> [N]` (`AiCareer.rosterClass / rosterName / rosterText`, `AiBotManager.addOfClass`), `//aibot classes` — и вторые
+  профессии, `//aibot` — все команды четырьмя строками; `docs\aibot_guide.md`.
+- [x] **Глады** — правок нет: по датапаку Sonic Blaster / Storm / Buster / Focus — `DUAL,SWORD,BLUNT`, Triple Slash / Double и Triple Sonic Slash /
+  Sonic Move / Duelist Spirit — только `DUAL` (ядро без дуалов не даёт); Claymore и Berserker Blade — запасные в таблице шмота владельца.
+- [ ] **Крафт и цены крафта — отдельная задача** (квиз): за сутки `CRAFT SUCCESS` только материалы и заряды (Leather 202, Cokes 146, Braided Hemp
+  139, …), ни одной вещи; цели (Adamantite Ring, Phoenix Ring, Stockings of Zubei) стоят: «Recipe … (no merchant sells it)», сотни материалов;
+  боты отдают рецепты бижи довеском в обменах («+ Recipe: Adamantite Ring (70%)»). Начать с разбора лога аналитиком, затем квиз по цифрам.
+- [x] Проверки (11.12 ночь, сервер остановлен): компиляция модуля JDK 27 — EXIT 0; `tools\sweep_test\run.ps1` — SWEEP TEST ALL OK, 46;
+  `tools\gm_price_test\run.ps1` — GM PRICE TEST ALL OK, 41; `tools\add_cmd_test\run.ps1` — ADD CMD TEST ALL OK, 175; регресс —
+  `companion_test` 756, `walk_test` 112, `goals_lock_test` 38, `PressTest` 69, `FeudTest` 119, `SupplyTest` 147, все ALL OK. Ревью
+  ролью-хранителем инвариантов — НЕ ОЦЕНЕНО (не запускалось; сверка ведущего по диффу). Запуск: НЕ ПРОВЕРЕНО — за владельцем.
+Найдено по ходу, не сделано: покупки у NPC бот считает по ценам KB (`AiData.Gear#gmPrice`, `AiBrain.gmBotPrice`) — при правке цен ГМ-шопа владельцем
+сервера план разойдётся с живой ценой; `AiShots` (заряды игроку) и `AiTrip._salePrice` потолком ГМ-шопа не закрыты; `AiReflex.java` 1 079 строк.
+
+### Закрепление ядра Mobius — шаг 1 ставит один и тот же коммит, сломанную установку чинит мастер (отчёты двух пользователей и квиз 13.12, ADR-0060) [~] шаг 1 целиком в чистой папке и мастер глазами не проверены
+Повод (владелец, 13.12 вечер, перед PR итераций 1 и 2): «Перед тем как делать PR нужно проверить что у людей всё обновится нормально
+на какой бы ветке они сейчас не находились. Потому что там и так ДО последних правок вылезло вот это» — два отчёта за 13.12:
+снимки мастера (ветка `main`, `6e72430`, папка из ZIP) и архив логов (ветка `stage`, свежая папка): шаг 4 —
+`SETUP 09 FAILED: [H2] anchor not found in …\RequestJoinParty.java (Mobius changed?) - tell Claude.`
+
+**Причина** (по логам второго пользователя): `01_setup.log` — `HEAD commit: 164c4bb4_2026-12-13`. Шаг 01 клонировал последний
+`master` Mobius, проект собран на `a4c31517` (27.10). 13.12 Mobius изменил `RequestJoinParty.java` — якорь H2 пропал. Шаг 01
+одинаков на `main` / `stage` / `dev` → с 13.12 **любая установка с нуля падала на любой ветке**; уже работающие установки не
+задеты (дерево ядра скачано раньше и не перекачивается), но стоят на любом коммите между 27.10 и 12.12.
+
+**Квиз 13.12 (ответы владельца — все три рекомендованные).**
+1. Ядро — **закрепить `a4c31517`**: шаг 1 всегда берёт ровно то ядро, на котором собран проект; переход на новый Mobius —
+   отдельная задача.
+2. Рабочие ПК с другим коммитом ядра — **не трогать**; на закреплённое их переводит шаг 1, только если сборка ботов на их ядре
+   упала.
+3. Сломанные установки — **мастер ведёт сам**: шаг 4 говорит «ядро не то — запустите шаг 1»; шаг 1 берёт нужное ядро и
+   откладывает `server\` чужого ядра (переименование, не удаление; только если боты на нём ни разу не собирались); шаг 2
+   распаковывает заново и перезаливает схему (при персонажах в базе — слово REIMPORT, как и раньше).
+
+**Сделано** (устройство — ADR-0060 и ARCHITECTURE разделы 2 и 7; не закоммичено на момент записи).
+- [~] `setup\01_core_pin.ps1` (новый, только функции и две константы) — единственное место с коммитом и адресом ядра;
+  `Sync-L2Core` — машина состояний шага 01: нет дерева → скачать ровно закреплённый коммит (`fetch --depth 1 --filter=blob:none
+  origin <коммит>`, sparse-checkout папки Interlude; запасного пути «последний master» нет); закреплённый → ничего; другой без
+  метки → не трогать; другой с меткой → переключение.
+- [~] Метка «ядро не подошло» `setup\logs\09_core_unfit.txt`: пишет шаг 09, упавший на крючках (`anchor not found`) или на Ant
+  на незакреплённом ядре, вместе с советом «запустите шаг 1» перед строкой итога; снимают шаг 01 и удачный шаг 09.
+- [~] Переключение: «сервер не запущен» → скачать → `server\` без ботов переименовать в `backup\server_other_core_<время>` →
+  метка базы `server\setup_state\db_schema_incomplete.txt` (вид шага 02: он распакует сервер и перезальёт схему, при
+  персонажах — по слову REIMPORT) → убрать старый zip сборки и копию модуля в дереве ядра → `checkout --force` → метка
+  снимается последней (обрыв на любом шаге доводится повторным запуском). `server\`, где боты уже собирались
+  (`server\game\data\aibots`), и база не трогаются. Метка есть, а папку `L2J_Mobius` человек удалил сам — тот же конец
+  (отложить, метка базы, снять метку).
+- [~] Мастер: метка → шаг 1 «Исправить» с кнопкой сборки; подсказки по логу — новая «другая версия ядра: шаг 1, затем этот
+  шаг», прежняя «место для вставки не найдено» теперь советует обновить проект и повторить.
+- [~] Харнесс `tools\setup_test\CorePinTest.ps1`: настоящие шаги 01 и 09 на временном «Mobius» (bare-репо с закреплённым и
+  новым коммитом), без сети — 24 сценария, сверка исходников, 9 порч.
+- [x] Проверки (13.12, сервер остановлен; «чистая копия» — снимок будущего коммита, выложенный `git` во временную папку: CRLF,
+  длинный `%TEMP%`): `CorePinTest` — CORE PIN TEST ALL OK (74) на чистой копии и в рабочем дереве; на чистой копии —
+  `SetupFilesTest` ALL OK (381), `UpdateWizardTest` ALL OK (203); в рабочем дереве — `VersionTest` 99, `RatesTest` 60,
+  `cursed_aura_test` 184, все ALL OK; `clan_trial_test` — блок H19, 4 из 61, как до правки. **`RulesKeepTest` и `UpdateTest` —
+  НЕ ГОТОВО как гейты, не из этой правки**: вечером 13.12 нестабильны (до правок по ревью ALL OK, 147 и 214; на финальном
+  снимке FAILED 2 of 147 и 4 of 214, проверки каждый раз другие; на нетронутом `dev` `RulesKeepTest` «красный» 7 раз из 7) —
+  шаг теряет строки лога на `Add-Content` (задача ниже); с дозаписью лога, не зависящей от `Add-Content` (замена в обёртке
+  харнесса), на финальном снимке оба зелёные: `RulesKeepTest` ALL OK (147) три раза из трёх, `UpdateTest` ALL OK (214).
+  Ревью диффа до коммита — блокирующих находок нет (22 файла, около 90 мест), четыре находки приняты, четыре —
+  задачами ниже. Настоящий GitLab — ГОТОВО пробой (13.12, по разрешению владельца): коммит по идентификатору с
+  `--depth 1 --filter=blob:none` отдаётся. НЕ ОЦЕНЕНО: окно мастера глазами. Запуск: НЕ ПРОВЕРЕНО — за владельцем.
+
+**Что будет у людей** (по коду и харнессу; на живых ПК не проверено).
+- Установка с нуля на ветке, где есть правка: шаг 1 ставит `a4c31517` — шаг 4 проходит. **На `main` и `stage` правки нет, пока
+  `dev` не выпущен дальше**: до выпуска ставить с нуля можно только из `dev`.
+- Работающая установка (любая ветка, ядро 27.10–12.12): обновление как раньше, шаг 09 собирает на её ядре и пишет строку
+  `NOTE`. Новых крючков после H20a–c в итерациях 1 и 2 нет. Установка на `main` при выпуске впервые получит H20a–c: если на её
+  ядре якорь не найдётся — совет «шаг 1», шаг 1 переведёт ядро на закреплённое, сервер и база останутся.
+- Сломанная 13.12 установка, та же папка: обновить проект (шаг 8 либо ZIP поверх) → шаг 4 падает один раз, уже с советом →
+  шаг 1 «Исправить» → шаг 2 → шаг 3 → шаг 4.
+- Сломанная 13.12 установка, **новая папка**: всё ставится чисто, но в MariaDB осталась схема, залитая из ядра 13.12, а шаг 02
+  на установленной базе схему не перезаливает — запустить `setup\02_database.bat -Reimport` (персонажей нет — без вопроса).
+
+**Найдено по ходу, не сделано (задачи).**
+- [ ] **Лог шагов теряет строки: `Add-Content` → `Stream was not readable`** (найдено 13.12 вечером, дефект старше этой
+  работы, на всех ветках). Функция `Log` шагов `setup\` (26 скриптов `setup\*.ps1`) дописывает лог через `Add-Content`;
+  в Windows PowerShell 5.1 он падает, если свежий файл в этот момент читает другой процесс (проверка «на лету», индексатор),
+  и до конца шага не пишет ни одной следующей строки — пропадает и `SETUP NN FINISHED` (мастер и `.bat` читают итог по
+  логу), а шаг с остановкой на ошибке обрывается (`14_craftlab_rates` — `ERROR: Stream was not readable.`). Замер на этой
+  машине: 2–8 сбоев на 1000 дозаписей, в харнессе задет каждый третий запуск шага; раньше — редко (задача 10.12
+  «`RulesKeepTest.ps1` нестабилен: один прогон из шести» — тот же след). Что сделать (нужен квиз): общий способ дозаписи лога с
+  повтором (`[IO.File]::AppendAllText` в пробе не упал ни разу) во всех шагах; харнесс с чужим читателем лога; харнессам
+  `RulesKeepTest` / `UpdateTest` — не глотать вывод шага при упавшей проверке. До починки: случайный «красный» этих наборов
+  с разными проверками на каждом прогоне — не дефект правки; сверка — прогон с заменой дозаписи в обёртке (ADR-0060,
+  «Нестабильные наборы»). Владельцу: шаг в окне написал `Stream was not readable` либо мастер показывает шаг незаконченным,
+  хотя он отработал, — запустить шаг ещё раз.
+- [x] **Проверка на настоящем GitLab**: отдаёт ли он `a4c31517…` по идентификатору с `--depth 1 --filter=blob:none` —
+  **отдаёт** (проба 13.12 по разрешению владельца, временная папка, git 2.54: `git fetch --depth 1 --filter=blob:none origin
+  a4c31517cd0c428783650e008e199f2ac42a8434` → `FETCH_HEAD` тот же идентификатор). Пробой не покрыто: шаг 1 целиком в чистой
+  папке (выкладка файлов по sparse-checkout, сборка Ant) — [ ] один запуск за владельцем.
+- [ ] Вопрос владельцу: свежий путь **без метки** (человек сам удалил `L2J_Mobius` до первого упавшего шага 4 новой версии) не
+  откладывает `server\` чужого ядра — только строка WARNING: записи «из какого ядра распакован сервер» нет. Расширять ли
+  случай 3 квиза.
+- [ ] Вопрос владельцу: шаг 02 в новой папке при базе без персонажей — перезаливать схему самому (сейчас «уже установлена»)?
+  Меняет поведение шага 02 для всех — нужен квиз.
+- [ ] Будущая смена закреплённого коммита: дерево «на прежнем закреплённом» сейчас считалось бы «другим без метки» и не
+  переключалось — при переходе на новый Mobius нужно своё правило.
+- [ ] По ревью — текст мастера для работающего мира: метку ставит любой сбой Ant на незакреплённом ядре (и ошибка компиляции
+  модуля тоже); текст `build_core_unfit` зовёт «Собрать сервер», но не говорит, что у мира с ботами датапак и схема останутся
+  от прежнего ядра, а jar станут от закреплённого. Дописать текст и проверить, что он влезает в окно.
+- [ ] По ревью — шаг 02 показывает метку закрепления как «прошлая заливка не завершилась», а при отказе от REIMPORT советует
+  «удалите метку руками, если база полная» — для схемы чужого ядра совет неверен. Печатать строку `reason` метки (правка
+  шага 02 — вместе с его харнессом).
+- [ ] По ревью — `UpdateWizardTest` не строит состояние мастера `CoreUnfit` (статус и кнопка шага 1, случай «сервер
+  запущен», порядок подсказок, длина текста в окне): сейчас это проверено только разбором текста.
+- [ ] По ревью — `Get-CimInstance` не прочитал список процессов → шаги 01 и 09 считают сервер остановленным (шаг 02 в этом
+  случае отказывает). Страхует отказ переименования на занятых jar; выровнять с шагом 02.
+- [ ] `tools\setup_test\UpdateTest.ps1`: `Get-TreeHash` режет пути неверно, когда `%TEMP%` — короткий путь 8.3
+  (`C:\Users\VIACHE~1\…`): 42 ложных провала на этой машине; с длинным путём — ALL OK, 214. Привести `$env:TEMP` к длинному
+  виду в начале харнесса.
+- [ ] Рабочее дерево этой машины: 572 из 754 файлов лежат с LF (взяты до `.gitattributes`), свежая копия даёт CRLF —
+  `UpdateWizardTest` падает здесь на 8 проверках, на чистой копии зелёный; `SetupFilesTest` здесь молча проверяет меньше
+  `.bat` (ALL OK, 226 против 381 на чистой копии — блок «.bat шагов» берёт не все файлы). Перевыложить дерево (решение
+  владельца: операция git с рабочим деревом); харнессу — не зависеть от концов строк либо говорить, сколько файлов пропущено.
+- [ ] Ветка коллеги `feature/return-to-older-branch` (не влита) правит те же `01_setup.ps1`, `09_build_bots.ps1`, мастер и
+  тесты установки и занимает номера ADR-0056 / 0057 — при вливании сводить руками.
+
 ## Макетник панелей (2026-12-09, ADR-0035, ARCHITECTURE 18zzg)
 
 Квиз 09.12: (1) где живёт — **локально, сохраняет в проект** (`tools\panel_editor`, `start.bat`, `127.0.0.1:8790`); (2) страницы Alt+B —
@@ -4939,7 +6425,7 @@ ALL OK, 106; `RatesTest` ALL OK, 60; без регрессий — `Core2711fTes
 принимаются русскими буквами (для голоса), транслитом и по-английски — клиент NA не показывает кириллицу; на службе её не уводят
 дела рядовых ботов (кланы, осады, РБ, группы, вражда, рынок, походы за расходниками, Семь Печатей, проклятое оружие).
 
-**Этап 1 — сделано 09.12, в игре не проверено** (ADR-0036, ARCHITECTURE 18zzh, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.pdf`):
+**Этап 1 — сделано 09.12, в игре не проверено** (ADR-0036, ARCHITECTURE 18zzh, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.html`):
 - [~] персонаж `Claude` создаётся при старте ботов на площади Гирана (`AiBotManager.ensureCompanion` → `AiCompanionBody.ensure`); вайп, удаление, имя, подарки;
 - [~] состояния «служит / свободна» и кодовые фразы (`AiCompanion.phrase / onChat / onOrder`), файл `data\aibots\companion.json`;
 - [~] приход на зов: пешком до 2 000, прыжок в скрытую точку с дорогой, запреты, ограничитель (`AiCompanionCall`, `AiBot.jumpTo`);
@@ -4984,7 +6470,7 @@ ALL OK, 106; `RatesTest` ALL OK, 60; без регрессий — `Core2711fTes
 ботов между собой остаются на локальной модели; вид облака — Anthropic или OpenAI-совместимый, ключ вводится на странице настроек и лежит вне
 папки проекта; спутников-ботов одновременно — до 3, не считая Claude.
 
-**Этап 2 — сделано 09.12, в игре не проверено** (ADR-0037, ARCHITECTURE 18zzi, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.pdf`, 16 разделов).
+**Этап 2 — сделано 09.12, в игре не проверено** (ADR-0037, ARCHITECTURE 18zzi, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.html`, 16 разделов).
 Прежние этапы 3–6 плана (страница, голос, облако, силы) сделаны одной работой по слову владельца «давай остальные пункты плана сделаем»:
 - [~] **голос**: помощник `start_voice.bat` (`src\voice`, кнопка — колёсико мыши, микрофон в память, локальное распознавание на порту 8791, озвучка спутников),
   сервер голоса `AiVoice` (`/api/voice/say | heard | hint`), установка движков `setup\25_voice.bat` (+ откат) в `voice\` вне git;
@@ -5051,7 +6537,7 @@ ALL OK, 106; `RatesTest` ALL OK, 60; без регрессий — `Core2711fTes
 Сверх квиза, слова владельца: «надо чтобы любая просьба была ± доступна» (у «оживлённых» модель выбирает действие, а не только реплику); в конце —
 обновить PDF-гайд. Решение и раскладка — ADR-0038.
 
-**Этап 3 — сделано 10.12, в игре не проверено** (ADR-0038, ARCHITECTURE 18zzj, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.pdf`, 18 разделов).
+**Этап 3 — сделано 10.12, в игре не проверено** (ADR-0038, ARCHITECTURE 18zzj, `docs\CHANGELOG.md`; гайд — `docs\companion_guide.html`, 18 разделов).
 Правки по первому запуску и квизу 09.12 (ночь); крючков ядра нет, форматы `companion.json` и `cloud_usage.json` не менялись:
 - [~] **зов** (`AiCompanionCall`, `AiSignsRules.inDungeon`): запрет «подземелье Семи Печатей» = флаг ядра **и** место; провал зова у Claude — реплика и площадь
   Гирана; перенесённая к хозяину остаётся с ним; в журнале — причина запрета и чьё это место;
@@ -5083,8 +6569,10 @@ Windows, кнопка в окне игры, микрофон и звук, дво
 - [ ] **Проверка в игре** — список в «Следующая сессия».
 - [ ] **Боты охотятся на «оживлённого» и на воплощение** (та же задача, что в этапе 2, плюс двойник): для автоплея ядра это `Monster`; на удар чужого бота
   «оживлённый» отвечает. После проверки в игре решить, исключать ли из целей ботов (`AiHunt`, H17).
-- [ ] **`RulesKeepTest.ps1` нестабилен**: 10.12 один прогон из шести дал `FAILED 1 of 147` (остальные — ALL OK, 147); текст упавшей проверки не сохранён
+- [x] **`RulesKeepTest.ps1` нестабилен**: 10.12 один прогон из шести дал `FAILED 1 of 147` (остальные — ALL OK, 147); текст упавшей проверки не сохранён
   (прогон шёл одновременно с другим харнессом). Найти проверку, зависящую от времени или занятого файла; общий прогон — с полным логом.
+  **Причина найдена 13.12**: не проверка, а запись лога шага — `Add-Content` при чужом чтении файла (`Stream was not readable`); починка —
+  задача «Лог шагов теряет строки» в разделе «Закрепление ядра Mobius».
 - [ ] **Файлы у лимита и сверх лимита**: `AiCompanion` 799, `AiCompanionService` 798 (следующая правка — с деления); выросли `AiLlm` 2 108, `AiBotManager` 2 876,
   `AiLife` 1 047 — в общую задачу деления (этап 2).
 - [ ] **`AiTemper.forgetOwner`** объявлен, но не вызывается (нравы забываются по `forget` при выходе со службы) — убрать либо звать при выходе хозяина.
@@ -5156,7 +6644,460 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
 
 **Дальше по плану (у каждого этапа свой квиз):** проверка в игре правок 10.12 и этапа 3 → память планов.
 
+## Прогон 13–14.12 и три работы: очередь разборов смертей, дороги до целей, крафт D / C и ГМ-шоп (2026-12-14, ADR-0061 – ADR-0063)
+
+Ветка `fix/wave0-1213`, не закоммичено. Квиз 14.12 в четыре захода — «Журнал решений», запись 2026-12-14.
+
+### Разбор прогона 13.12 23:37 – 14.12 09:27 (187 ботов, ~10 ч; `java0.log` целиком и 25 файлов `debug*.log`, ~1,3 ГБ)
+
+Сервер шёл ровно: ни одного исключения ядра, `error0.log` пуст; нагрузка — сервер 1,8 ядра, чат-модель 0,3 ядра, память 6,6 ГБ.
+
+- **Рейды: 0 побед из 19.** 15 раз «не собрали полную группу» (6 раз у точки сбора 0 из 9: `gave up the road to the rally: no
+  way`), 3 раза отряд разбит за 2–3 минуты (Eye of Beleth дважды, Leader of Cat Gang), 1 раз не одолели за 25 минут (Tirak, 4 из 9).
+- **Квесты второй профессии: 0 завершённых из ~130 взятых** (Trial of the Challenger 28, Seeker 23, Scholar 22, Testimony of
+  Fate 13 …); `TROUBLE` — на 9 из них. Места: Triff (Scholar) недостижим; Cave of the Shyslassys (Challenger) — 35 тупиков;
+  Trial of Vokian (Testimony of Glory) — `NO WAY`; Trial of the Seeker — трое погибли от Blood Queen Lv 60 (место охоты в плане,
+  возможно, не то — не проверено).
+- **Обычные квесты, которые берут и не сдают**: 660 Aiding the Floran Village — 93 / 0 (35 `hand-in refused`); 330 Adept of
+  Taste — 81 / 0 (54 таймаута на cond 1); 162 — 54 / 4; 102 — 20 / 0; 164 Blood Fiend — 18 / 0 (Creamees' Revenge — 25 тупиков).
+  Всего взято 896, завершено 380, брошено 201; стартовые и квесты первой профессии идут (32 смены класса через квест).
+- **Дороги: 739 тупиков.** Сбор рейда на Revenant of Sir Calibus (20) и Agent of Beres (12), зоны Enchanted Monstereye / Stone
+  Golem и Iron Golem у Орена, Catherok / Excuro, Karul Bugbear / Tamlin Orc; 145 раз `MOVEMENT DISABLED` по дороге за бафами,
+  134 раза — на выученной дороге к Mirella. По коду: 12 180 поисков `AiPath` оборвались по бюджету (~2,9 ч работы поиска
+  впустую), 1 256 «cannot get onto the road», 1 692 `REPEATED … BLOCKED`.
+- **Крафт**: крафтила только Claude (43 удачных крафта у Grent); у остальных цель крафта пустая (`PRIORITY … first goal (NG)`) —
+  на 30–45 уровнях покупают D у торговцев, ресурсы несут на склад и Рынок.
+- **Разборы смертей**: 564 раза «model analysis not queued (background busy)».
+- **Идёт нормально**: уровень (медиана 22 → 39), ~9 тыс. убийств в час, адена 16,7 → 75,3 млн; ~2 200 смертей (80–90 % от
+  мобов); Spoil 92 % удач, очередь свипа; 3 018 походов в город, 1 928 сдач на склад; 6 кланов, 15 уровней клана из казны;
+  Рынок; Семь Печатей (103 записи, 52 входа в подземелья — чаще кончаются смертью) и манор.
+- **Мелочи**: Claude трижды по 8–9 минут каждые 24 с писала «Innocentin unreachable»; 6 сбоев разбора JSON модели, 15
+  отклонённых глав хроники; 16 предупреждений манора «seed … has no item template» (замки 4, 5, 6, 8, 9); на диске C:
+  6,1 ГБ (debug-лог — ~54 МБ каждые 24 минуты, потолок 40 файлов).
+- **Вопрос владельцу (открыт)**: `AiCoach.deadlyLevel` — в `CLAUDE.md` «личное правило бота», в коде (`AiCoach.noteDeadly`) —
+  общий запрет: три смерти разных ботов закрывают квест всем ботам ниже уровня на 6 ч; за ночь сработал трижды (403, 401, 213).
+  Править код или документ — не решено.
+
+### Что сделано
+
+- [~] **Очередь разборов смертей** (ADR-0061, ARCHITECTURE 18zzu): отказанный разбор ждёт до 10 мин, один на бота, повтор
+  раз в 15 с. `AiCoach`, `AiBot` (одна строка тика). Харнесс `tools\coach_wait_test` — COACH WAIT TEST ALL OK (35).
+- [~] **Дороги до целей, E10, шаги 1–5** (ADR-0062, ARCHITECTURE 18zzu): оффлайн-расчёт `kb\goal_roads.json`, семья
+  `AiGoalRoads` / `AiGoalRoadsFile` / `AiGoalRoadsPierce`, выход с графа через проверенную дорогу, эпизоды остановок, кэш
+  отказа по бюджету, сбор рейда на дороге босса, дозапись сервером (`data\aibots\goal_roads_found.json`), ключ `GoalRoads`.
+  **Полный расчёт 14.12 13:13–14:35** (сервер остановлен, 82 мин): `GOAL ROADS DONE goals=1650 road=826 none=152 (door=3
+  water=30 budget=104 nogeo=0 island=9 other=6) ongraph=672 roads=1646 hops=17502 badHops=0 time=4936s` — `kb\goal_roads.json`
+  (822 КБ, 1 646 дорог). С дорогой: места квестов 518, рейд-боссы 155, NPC 150, эпики 3; на графе и без дороги — 672. Три
+  приёмочных случая из лога прогона получили дорогу: место квеста 211 от Swampland (31 765), NPC 30371 квеста 218 от
+  Asterios (40 853), Revenant of Sir Calibus (25383) от Tanor Canyon (14 060).
+- [~] **Выключатель ГМ-шопа** (ADR-0063, ARCHITECTURE 18zzv): ключ `GmShop`, `AiGmShop` / `AiGmShopBody`, ворота в
+  `AiBrain` / `AiMultisell` / `AiOutfit` / `AiCraftChain` / `AiTrip` / `AiClan` / `AiClanLife`, скрипт `LiveServer`; для ботов
+  и для живого игрока, без перезапуска.
+- [~] **Страница «Настройки сервера»** — `http://127.0.0.1:8787/settings.html`: вкладки «Настройки сервера», «Торговцы»,
+  «Настройки ботов», «Настройки фантомов» (пустая), «Настройки ИИ» (`AiConsole`, `AiConsoleTraders`, `settings.html`,
+  `settings.js`).
+- [~] **Крафт D и C**: цель крафта от D на уровнях 20–51 (`AiCraftGrade`), «купить или скрафтить» с одним путём на слот
+  (`AiGearDeal`), шмот у торговца города в походе (`AiTripGear`), рецепт D / C нужен и сгорает (`kb\crafting.json`,
+  `GiranCrafters`), мобы предмета в базе знаний (`kb\trade.json`, ключ `mobs`).
+- [~] **Целевой фарм куска и рецепта** (`AiFarm`, врезки в `AiHunt`): любые посильные мобы по правилу ядра о разнице
+  уровней, сессия 60 мин, пауза предмета 2 ч, запас «+25 % и второй комплект»; **«просьба»** боту подходящего уровня через
+  закреплённый BUY-лот Рынка с торгом (`AiFarmAsk`).
+- [~] **Товары Luxury Shop** при выключенном ГМ-шопе (`AiTraders`, `data\aibots\traders.json`, скрипт `LuxuryGoods`, окно
+  `30098.htm`): Mana Potion, Greater CP Potion, кристаллы D–S; авто-цена × 1,5 × √рейта адены; вкладка «Торговцы» включает,
+  выключает и меняет цену каждого.
+- [~] **Заряды без ГМ-шопа** (`AiShotKit`): набор руды и кристаллов → крафт у Supply Crafter в Гиране; кристаллы цели крафта
+  — у Luxury Shop.
+- [~] **Катакомбы и некрополи пачкой** (`AiSignsParty`): собранная пати входит по приказу лидера.
+
+Проверки 14.12 (сервер остановлен, прогон в основной сессии) — запись `docs\CHANGELOG.md` от 2026-12-14.
+`Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.`
+
+### Следующие задачи (по этой работе)
+
+- [ ] **E10, шаг 6**: вторые нитки дороги цели (`alts`) с выбором по полосе бота; слой дорог целей в редакторе карты; отчёт
+  расчёта в белом списке `AiMapApi` (вкладка «Отчёты»).
+- [ ] **Цели без дороги** из отчёта `tools\goal_roads_test\out\goal_roads_report.json` (`BEHIND_DOOR`, `WATER`, `BUDGET`):
+  по каждой — что делать с квестом (квиз владельца): дверь, которую открывает квест; путь вплавь; правка графа в редакторе.
+- [ ] **Общий запрет `AiLearned.ban`** (место закрыто всем ботам на 3 часа) остался для целей без дороги — расходится со
+  словом владельца 13.12 «общих запретов не вводить»; решить квизом.
+- [ ] **Цели без дороги — разбор 152** (отчёт расчёта 14.12): NPC 15 (этажи Ivory Tower 30715 / 30717 / 30718 / 30721 /
+  31149 и Primeval Isle 32105 / 32106 / 32113–32119 — нужны связи «NPC впускает внутрь» в `kb\route_links.json`; 30622,
+  31095, 31334); места охоты 93 в 42 квестах (BUDGET 63, WATER 21, ISLAND 5; больше всего — квест 111 (10) и 217 (6));
+  рейд-боссы 39 (BUDGET 27, WATER 5, BEHIND_DOOR 3, ISLAND 3); эпики 5. `BUDGET` — пересчёт с бóльшим `-Cells` либо правка
+  графа рядом с целью.
+- [ ] **Перезамер после дорог целей** (сервер остановлен): `tools\reach_test\run.ps1`, `tools\coverage_test\run.ps1 -Mode all
+  -Publish`, `tools\quest_audit_test\run.ps1 -Publish`; цифры — сюда.
+- [ ] **Закупки клана при выключенном ГМ-шопе**: поручения в ГМ-шоп и цель «мана Бишопам» при закрытом шопе просто не
+  создаются — Mana Potion клан мог бы брать в Luxury Shop (`AiTraders.buy`); Gemstone C и Strategy Guide взять негде.
+- [ ] **Закрепление лота «просьбы» для живого игрока**: закрепление живёт в памяти и действует на ботов; живой игрок
+  такой лот может закрыть раньше исполнителя. Настоящее закрепление в `AiBazaar` (поле лота) — смена формата лота.
+- [ ] **Исполнитель «просьбы» через квест**: бот, у которого источник предмета — ресурсный квест, просьбу не берёт
+  (`AiFarmAsk.canServe` — только `MOBS`): квест ради чужого предмета никто не выбирает.
+- [ ] **Заряды при выключенном шопе — остатки**: заряды под только что купленное оружие старшего грейда (ветка `planTrip`
+  набор не ставит), заряды питомцев, стрелы «только ГМ-шопа»; разовый отказ от похода (осада) набор на паузу не ставит.
+- [ ] **`AiHunt.avoidCurrentZone` не знает о зоне фарма** — после смерти в зоне фарма сессия закрывается (`AiFarm.onDeath`),
+  но зона в обычный «избегать» идёт прежним правилом; проверить в игре, не возвращается ли бот туда же следующей сессией.
+- [ ] **`tools\class_gear_table_test`**: база сравнения по умолчанию — HEAD, а проверка написана под коммит до появления
+  таблицы: на любом дереве даёт `FAIL, 1 of 9102` («old key _meta changed»); с `--base 723b93a~1` — `ALL OK, 9097`.
+  Поправить значение по умолчанию либо строку в `CLAUDE.md`, раздел 7.
+- [ ] **Деление файлов сверх лимита**: `AiPath.java` (~1 390 строк), `AiData.java` (~1 400), `AiLife.java` (~1 190),
+  `AiClanLife.java` (808), `AiSignsDungeon.java` (842); `AiTrip.java` вырос до 2 590, `AiHunt.java` — до 3 880.
+- [ ] **Заработок крафтеров** (квиз 14.12, заход 4): боты-крафтеры по профессии крафтят расходники (заряды) на продажу,
+  разбивают плохие вещи на кристаллы и продают; **крафт на заказ** механиками игры (общий крафт класса) — «чуть позже».
+- [ ] **Квесты, которые берут и не сдают** (660, 330, 162, 102, 164) — разбор причин после перезамера с дорогами целей.
+- [ ] **Диск C:** — 6,1 ГБ свободно на 14.12; debug-лог до потолка займёт ещё ~0,6 ГБ — следить.
+
+## Шесть пунктов владельца 14.12 (вечер): итерации А–Г
+Квиз и решения — «Журнал решений», 2026-12-14 (вечер). Порядок А → Б → В → Г; каждая итерация — свой квиз деталей в начале.
+- **А. Быстрые правки и баги.**
+  - [~] А1 `//aibot dynamic` — постепенное добавление ботов (план в `data\aibots\dynamic.json`, `status` / `stop`).
+    Сделано 14.12 вечер (ADR-0066, ARCHITECTURE 18zzw): `AiDynamic.java`, команда в `AiBotManager`; `tools\dynamic_test`.
+  - [~] А2 баг «D-оружие есть, а бегает с No Grade» — ненадеваемое не считается; оружие раньше копилки на профессию.
+    Причина по логу пользователя: Traveler's / Apprentice Adventurer's (7816–7831) с условием `pkCount="0"` после PK ядро
+    снимает, а план похода считал посох в сумке закрытым слотом; копилка 250 000 съедала бюджет шмота. Сделано:
+    `AiSocial.countsAsGear`, `AiGearDeal.weaponFirst`, `AiQuest.profByQuestNow`; `tools\gear_fix_test`.
+  - [~] А3 заточка с запасной — оружие +16, броня / бижа +10, до +3 сразу, выше — с запасной по очереди; запасная — цель
+    купить / скрафтить. Сделано: `AiEnchantLadder.java`, `AiEnchantSpare.java` (вынесено из `AiEnchant`, 930 → 766 строк),
+    врезки в `AiSocial`, `AiGearDeal`, `AiCraft`, `AiTrip`, `AiBazaarBot`; `tools\gear_fix_test`, `hunt_fixes_test`.
+  - [~] А4 второй слот 4B — фоновые дела модели (разборы смертей и др.) параллельно чату. Сделано: `llm\run_4b.bat`
+    (`-np` из `llm\slots_4b.txt`, по умолчанию 2, `--kv-unified`), `AiLlmSlots.java`, `Lane.PARALLEL` в `AiLlm`, ключ
+    `life.ini` `ParallelJobs` (вкладка «ИИ»); `tools\llm_lane_test\run.ps1`.
+  - [~] А5 запасная в займах и подарках клана: `AiClanLife.gear` (шаг 2 — подарок / «поносить» в склад клана) не
+    спрашивал `AiEnchantSpare.spareObjects` и мог отдать запасную — бот покупал новую, клан забирал снова. По ревью 14.12
+    запасная не отдаётся (как и при продаже); там же — запасная на Рынке только сверх копилки на профессию. Отдавать ли
+    запасную сокланцу с пустым слотом — вопрос итерации Г.
+  - [ ] А10 `tools\traders_test` красный после любой сборки шагом 09 / 10 (1 из 229, «the overlay 30098.htm is the stock
+    file plus the one link - differs»): «стоковое» окно харнесс читает из `server\game\data\html\merchant\30098.htm`, а
+    шаг 10 кладёт туда оверлей (14.12 вечер: файлы совпадают байт в байт). Правило верно на настоящем стоке — сверено с
+    `git -C L2J_Mobius show HEAD:…/dist/game/data/html/merchant/30098.htm`. Починка харнесса — брать сток из git ядра
+    или `kb\source\datapack.zip` (как блок H19 `clan_trial_test`, задача выше).
+  - [ ] А9 `//aibot dynamic`: план засчитывает бота до `newBotOf`; не нашлось имени или `spawnBot` упал — бот потерян, а
+    `status` пишет «N of M created» (след — только `AiBotManager: roster - …` в `java0.log`). Починка — счёт после
+    удачного создания (правка `AiDynamic.takeOne` и `tools\dynamic_test`). Найдено ревью 14.12.
+  - [ ] А6 видеокарта при `-np 2`: на ПК владельца проверить, что 4B со вторым слотом стартует (в `llm\logs\llm_4b.log`
+    нет `failed to allocate`, `/props` отдаёт `"total_slots":2`) и чат не стал заметно медленнее. Поле `total_slots` в этой
+    сборке llama.cpp найдено только обрывками строк в бинарнике — **не проверено** на живом сервере модели. Не влезло —
+    `llm\slots_4b.txt` = 1. Риск из ревью: общий контекст 8 192 на два длинных запроса разом может переполниться — тогда
+    реплика игрока уходит в заготовленный ответ (в `debug.log` у ответа игрока `NO ANSWER` / ошибка контекста рядом со
+    строкой `(parallel slot)`); код этот случай отдельно не обрабатывает. Если видно — `ParallelJobs = false` или
+    `slots_4b.txt` = 1.
+  - [ ] А7 номера ADR: ADR-0061 – ADR-0063 этой ветки совпали с номерами ветки `origin/feature/return-to-older-branch`
+    (там 14.12 12:24 свои ADR перенумерованы в 0061–0065: install guide, git step, MariaDB step). Вопрос владельцу —
+    чьи перенумеровать при слиянии; новый ADR этой ветки — 0066.
+  - [ ] А8 деление файлов сверх лимита (~800 строк) после итерации А: `AiBotManager` 3 427, `AiLlm` 2 166, `AiLife` 1 218,
+    `AiCraft` 944 и `AiSocial` — были сверх лимита и до правки; делить по домену отдельной работой.
+- **Б. D-грейд с 10 уровня и сеты на Рынок.**
+  - [ ] Б1 бот с 10 уровня знает свою D-цель (таблица `kb\class_gear.json`), не продаёт её куски и рецепты, выбирает охоту, где
+    они падают со посильных мобов, покупает дешёвое на Рынке; крафт и надевание — с 20, как сейчас.
+  - [ ] Б2 сеты каждого грейда крафтятся и идут на Рынок: боты-крафтеры (Warsmith / Maestro и общий крафт) скупают куски и
+    рецепты, крафтят ходовые вещи и выставляют лоты; заработок крафтеров (задача «Заработок крафтеров» выше) и крафт на
+    заказ.
+- **В. Катакомбы и некрополи.** Осторожный бой: тянуть по одному, отдых до полного HP / MP, мана в расчёт, отход при 2+
+  мобах; группой — танк или дестр агрит, хил лечит; соло — только тем, кому по силам.
+- **Г. Кланы сообща.** Список нужд членов клана, раздача заданий (спойл и дроп нужного, крафт для своих), склад клана, чаще
+  РБ (сейчас пауза клана 150 мин и только полная пачка 9), одиночки со временем вступают или «мутятся сами».
+- Найдено в логе пользователя попутно (не в плане А): Shyzha не призывает Summon Shadow каждые 5 мин при MP и кристаллах
+  с запасом («cannot summon Summon Shadow: MP 1019/60, Crystal: D-Grade 287/3»); у Dark Wizard строки «Spoil on …, order
+  1/8, casts 0/3» (приказ спойла классу без спойла); Dark Wizard 43 без 2-й профессии (квесты класса идут медленно).
+- **Прогон 15.12 00:31 – 09:19** (сборка 14.12 20:31; разбор лога 15.12 утром: 31 файл `debug*.log`, 7,4 млн строк, `java0.log`,
+  `llm\logs\llm_4b.log`). Сервер жив 8 ч 45 мин, исключений в `java0` нет (28 WARNING), процессор игрового сервера в среднем
+  1,5 ядра на 307 ботов, память 6,7 ГБ. Ботов 208 → 307, уровней +4 301 (новички 1 → 38), адена 82 → 177 млн, смен профессии
+  ~170, квестов сдано 292. Смертей 4 545 (~2 на бота в час; цель ≤ 1), из них от ботов 984; с 06:00 смертей и PvP втрое меньше.
+  По пунктам А (по логу; в игре — за владельцем):
+  - А4 второй слот: окно 4B — `n_slots = 2, kv_unified = 'true'`, ошибок памяти нет; 1 499 разборов смертей прошли во втором
+    слоте, ответ модели p50 3,5 с, p90 6,4 с. 1 480 раз разбор ждал свободную модель, 147 сброшены через 10 мин (~9 %);
+    9 ответов обрезаны (`JSON: unterminated string`). Реплик живого игрока в прогоне 4 — скорость чата не оценена.
+  - А1 `dynamic`: владелец запустил `//aibot dynamic 100 12 8 10 20` в 00:42 — к 07:58 «120 of 120 bot(s) created»;
+    перезапуск посреди плана не проверялся.
+  - А3 заточка: 33 заточки, все +0 → +1 (одна +1 → +2), 11 обменов «higher copy is worn, the other one is the spare»; до +4
+    никто не дошёл — правило запасной выше +3 не проверено.
+  - А2 No Grade — **в игре не исправлено**: посох уходит на склад (93 бота сдали Traveler's / Apprentice Adventurer's), но
+    грейдового оружия взамен нет. Итог к 09:19: из 307 ботов 42 бота 40+ — с оружием NG, 108 — с D, 11 ботов 52+ — с D / C;
+    модель в разборах смертей 1 002 раза из ~1 500 назвала причину «оружие ниже грейда по уровню». Строка плана «a D / C
+    weapon before the saving for it» — 12 669 раз у 232 ботов, а шаг `GEAR_SHOP` выполнен 31 раз, грейдового оружия куплено
+    единицы. Цепочка (пример — Ithion, 02:00–02:37): задачи А11 и А12 ниже.
+  - [ ] А11 **бой за место делает PK из отказавшегося**: `AiRival.attack` (`AiRival.java:560–561`) сразу поднимает обе стороны,
+    сторона B — с причиной «отбивается от … - на нас напали за место охоты», хотя удара ещё не было. Ithion отказался уйти, ударил
+    предупредившего Meldir первым (Meldir успел кастовать только Sprint и Elemental Heal на себя), убил белого — карма 720, PK ≥ 1.
+    Красных в прогоне 16 (`KARMA CLOCK: red now`); PK копится между прогонами. Решение — квиз (вариант: сторона B отвечает только
+    после настоящего удара, то есть по слушателю урона `AiCombat`, а первый удар по белому — только у бота, который готов стать
+    красным).
+  - [ ] А12 **деньги не доходят до оружия**: бот с PK теряет Traveler's (условие ядра `pkCount="0"`), берёт со склада
+    Apprentice's Wand (NG, «TAKE useful from the warehouse») и закупает заряды NG на 12 ч (Ithion, Lv 39: 8 275 Blessed
+    Spiritshot NG за 289 625 из 580 392); раньше в том же прогоне — 290 Crystal: D-Grade за 188 500 под крафт ожерелья. Всего на
+    заряды NG ушло 16,2 млн (635 покупок), на D / C — 15,0 млн. Решение — квиз (порядок трат при оружии ниже грейда уровня:
+    заряды на 1–2 ч, крафт / кристаллы / заточка ждут, деньги — в оружие с Рынка или у торговца).
+  - [ ] Квесты `TROUBLE` (шаг, который никто не проходит; на поведение не влияет): 162 Curse of the Underground Fortress cond 1 —
+    16 ботов; 212 Trial of Duty cond 2 — 10; 215 Trial of the Pilgrim cond 3 — 9; 660 Aiding the Floran Village cond 2 — 9;
+    211 Trial of the Challenger cond 6 — 6; ещё 15 квестов по 3 бота (401, 402, 403, 408, 214, 216, 217, 218, 219, 220, 330,
+    345, 355, 365, 646). Under the Shadow of the Ivory Tower — 643 строки `NO WAY` к Nebulite Orb.
+  - Мелочь: `AiClan: tick failed` один раз (05:56:57) — стека нет ни в `java0.log`, ни в `error0.log` (файловый лог ядра печатает
+    только текст сообщения); 16 семян манора без шаблона предмета (замки 4–9) при каждом старте; спутница Claude (Lv 77, свободна)
+    ходит с оружием D и чаще всех стоит (263 строки `STUCK`, NPC Innocentin в Rune).
+- **Тот же прогон, продолжение 09:19 – 17:57** (разбор 15.12 вечером: 40 файлов `debug*.log` за 07:54–17:57, 9,7 млн строк;
+  `java0.log` за весь день; `data\aibots\goal_roads_found.json`). Сервер без перезапуска 17,5 ч, исключений нет. За 10 ч:
+  уровней +2 540, адена 159 → 214 млн; к концу 7 ботов в 20-х, 51 в 30-х, 164 в 40-х, 84 в 50-х. Смертей на бота в час 1,0 в 08 ч →
+  2,0–2,5 после обеда, смерти от ботов 19 → 140–200 в час; 125 ботов умерли 20+ раз (Vaethir — 105). Убийств на бота в час 57 → 37.
+  - **Профессии (весь день, `java0`)**: куплено 202 (76 первых на Lv 20–25, 126 вторых на Lv 40–45), квестом — 44, все первые
+    (404 / 405 / 406 / 407 / 409 / 410 / 411). **Квестов второй профессии (211–233) не сдано ни одного**; 101 бот 40+ ещё на первой
+    и купит её на Lv 45 (`PROF_QUEST_GRACE`). У орков первой профессии квеста нет совсем («no class change data for ORC_FIGHTER /
+    ORC_MAGE»), у 11 — «a proof quest of N is not in the plan».
+  - [ ] А13 **таймер шага квеста съедают паузы и дела вне квеста**: `AiQuest.tick` берёт `dt = min(10 s, …)` (`AiQuest.java:438`) —
+    пауза AiCoach, поход в город, рейд, пати, смерть дольше 10 с идут шагу в зачёт (25 мин, после 90 мин квеста — 12,5 мин:
+    `AiQuestWork.timedOut`). Из 1 031 истечения шага 497 — в первые 10 мин после `RESUMED`; пауз «weaker monsters first» — 3 334
+    у 302 ботов. Пример: Korkul, #215 cond 2 — 10 мин работы, 30 мин паузы, через 3 мин после снятия — timeout.
+  - [ ] А14 **«сначала мобы послабее» уводит на 10+ уровней ниже и по кругу**: из 35 147 выборов зоны 7 405 (155 ботов) — на 10+
+    уровней ниже бота, ещё 8 372 — на 7–9; сторож «no exp for 8 min» — 2 113 раз (~200 в час). Пример: Zugga Lv 44, Giggling Wind
+    27–30 → сторож → город → та же зона, час подряд; квестовый моб в 100 тыс. от неё.
+  - [ ] А15 **помощник рейда, позванный посреди похода, замирает навсегда**: Lorwen, Mellas (`trip WAREHOUSE_OUT`), Balruna,
+    Malzar (`trip GM_SHOP`) — с 00:33 стоят в Гиране 17,5 ч (`idle 63000 s`, autoplay false): позваны на рейд Hellion в 00:34, отряд
+    разбит в 00:45, поход не продолжился, сторож не срабатывает.
+  - [ ] А16 **рейды: 36 за день, удачных 0** (26 — «не собрали полную группу», 10 — «отряд разбит»); Leader of Cat Gang — 11
+    попыток, 171 смерть у 20 ботов, рес союзников 1 133 раза — поднятый умирает снова (Tokuna: ~10 смертей за 10 мин); каждая смерть
+    ставит квесту паузу AiCoach (А13, А14).
+  - [ ] А17 **уникальные квестовые мобы**: Baraham (#211 cond 6) — 0 приходов на место за 10 ч при 944 строках пути по дороге цели;
+    Gorr (cond 4) — 30 ботов приходили 268 раз, убит 8 раз (один моб на всех, появление 3 мин); Lava Salamander (#215 cond 3, 4 точки
+    по 60 с, шанс 20 %) — 18 ботов приходили 47 раз, убийств 0 (почему — не проверено). Сбор 10–20 предметов с 3–5 видов мобов в
+    разных зонах (#214 cond 28, #218 cond 4, #219 cond 6, #220 cond 1) упирается в А13.
+  - А12 уточнено: покупку оружия отменяет «trip possible (… weapon before the saving for it …) but NOT NEEDED (potions/shots enough,
+    bag not full) - … gear and the bank wait for a real trip» — у 174 ботов; `GEAR_SHOP` почти всегда в «skipped»; «nobody in reach
+    sells item N - not planned again for 120 min» — 86 раз. Рынок за 10 ч: броня D 234, C 68, NG 60 — оружия 19 (NG 12, D 6, C 1).
+    Итог к 17:57 по правилу грейда проекта (оружие из `equip check`): по уровню — 35 из 299; NG у 103 (25 нужно D, 78 нужно C).
+    Сет брони (строки `PRIORITY`, 128 ботов): нужно C — 73 без сета, 22 в D; нужно B — 27 в D.
+  - Крафт: 274 бота, ~6 900 крафтов полуфабрикатов (Cord, Leather, Cokes, Steel, Metallic Fiber, 2 100 BSpS D); готовых вещей
+    — 77 бижутерии (Elven Ring 49, Tiger's Eye Earring 28) и 10 брони, оружия 0. Цель встаёт 800 раз на «no merchant sells it»:
+    Silver Mold (66 ботов), Recipe: Ring of Ages (37), Recipe: Adamantite Ring 70 % (30), Elven Ring Piece (29). SA — 7, аугмент —
+    17 (все «stats only», перекаты по 95 000).
+  - Дороги целей: из `kb\goal_roads.json` за день использовано 111 дорог — 5 733 прихода, 13 неудач, 2 выключены; сервер дописал
+    618 (71 подтверждена приходом, 2 неудачи) — по ним 2 156 приходов. `NO WAY` 420–620 в час, `STUCK` 2,2–3,4 тыс. в час без роста
+    к утру (прошлый замер в этом файле: 2–4 тыс. и 4,9 → 31 тыс. в час; вклад только дорог не выделен). Хуже всего: Ivory Tower
+    (Nebulite Orb) — 1 269 строк `STUCK`, Alvess — 2 254, сбор рейда на Leader of Cat Gang — 307.
+
 ## Следующая сессия
+14.12 вечер: все работы пунктов ниже — от «Итерации А» до «Спутник игрока, этап 1» (ADR-0036 – ADR-0066) — в истории ветки
+`fix/wave0-1213` (коммит итерации А и работ 14.12 — `8bc5c50`) и в сборке 14.12 20:31; пометки «не закоммичено» в старых
+пунктах устарели. Сводный список проверок в игре по всем этим пунктам выдан владельцу в чате 14.12 вечером.
+00000000000000. **Итерация А по шести пунктам 14.12 (ADR-0066) — проверка в игре, затем итерация Б.** Ветка `fix/wave0-1213`,
+   коммит `8bc5c50`. Раздел «Шесть пунктов владельца 14.12 (вечер)» выше. Собрано на
+   сервер 14.12 20:31 (`setup\09_build_bots` — `SETUP 09 FINISHED`, внутри `SETUP 10 FINISHED`); на другой машине после
+   обновления — `setup\09_build_bots.bat`. Модель чата запускать заново (`start_llm.bat`), чтобы `run_4b.bat` взял
+   `-np 2`. После `start_llm.bat` и `start_server.bat` смотреть:
+   (1) **второй слот** — окно 4B стартует без ошибок памяти (`llm\logs\llm_4b.log`: нет `failed to allocate` / `out of
+   memory`), в `java0.log` строка `AiLlm: chat model …: 2 slots (/props: total_slots) - background jobs … run in the
+   second slot …`; в `debug.log` разборы смертей — `request …/PARALLEL … (parallel slot)` и `DEATH ANALYSIS` через
+   секунды после смерти, а не через минуты; чат игрока не стал заметно медленнее. Не влезло — в `llm\slots_4b.txt`
+   написать `1` и перезапустить модель (поведение как до правки);
+   (2) **`//aibot dynamic 400 12 48 15 62`** — 62 бота входят по одному раз в 2 с, `//aibot dynamic status` пишет «70 of
+   462 … Next: …» и время следующей пачки; профессии идут по кругу; перезапуск сервера посреди плана — в `java0.log`
+   `AiBotManager: dynamic plan goes on - …`, план продолжается; `//aibot dynamic stop` — план снят, файл
+   `data\aibots\dynamic.json` удалён;
+   (3) **No Grade** — бот с PK и Traveler's / Apprentice Adventurer's оружием (как Shyzha / Arieth): в `debug.log` в
+   строке похода `… (the profession by the class quests - a D weapon before the saving for it)` и покупка оружия грейда;
+   строка «weapon grade 0» у бота 20+ с деньгами больше не висит часами; ненадеваемый посох уходит на склад;
+   (4) **заточка** — категория `ENCHANT`: до +3 точится сразу; на +4 и выше — только при копии: строки `… (spare in the
+   bag) +N -> +N+1`, `puts on … instead of … (the higher copy is worn, the other one is the spare)`; провал копии —
+   `the worn copy stays, a new spare is a goal again`; в строке похода `buy … (запасная для заточки)`; запасная не
+   выставляется на Рынок.
+   Затем — итерация Б (D с 10 уровня, сеты на Рынок): квиз деталей в начале. Открытый вопрос владельцу — А7 (номера ADR);
+   долг — А9 (не созданный бот плана `dynamic` засчитан).
+   15.12 утром: разбор прогона 15.12 00:31–09:19 — блок «Прогон 15.12» в разделе «Шесть пунктов…» выше. Второй слот,
+   `dynamic` и заточка до +1 / +2 по логу работают; **No Grade не исправлен** — до итерации Б квиз и правка А11 (бой за место
+   делает PK из отказавшегося) и А12 (деньги не доходят до оружия).
+   15.12 вечером: продолжение разбора 09:19–17:57 — там же. Вторую профессию квестом не получил никто (202 куплены, 44 первые
+   квестом); причины — А13 (таймер шага съедают паузы), А14 (зоны на 10+ уровней ниже по кругу), А16 (рейды 0 из 36, петля
+   смертей на Cat Gang), А17 (уникальные квестовые мобы); замёрзшие в походе помощники рейда — А15. Квиз — по всем пяти и А11 / А12.
+0000000000000. **Дороги целей, очередь разборов, крафт D / C и выключатель ГМ-шопа (ADR-0061 – ADR-0063) — проверка в игре.**
+   Ветка `fix/wave0-1213`, коммит `8bc5c50` (вместе с итерацией А). Собрано на сервер 14.12 17:00 (`setup\09_build_bots` — `SETUP 09 FINISHED`, внутри шаг 10 —
+   `SETUP 10 FINISHED`: оверлей датапака с `LuxuryGoods`, `30098.htm`, `LiveServer`, `GiranCrafters`; `goal_roads.json`,
+   новые `crafting.json` / `trade.json` и страница `settings.html` — на сервере); на другой машине после обновления —
+   `setup\09_build_bots.bat`. Раздел «Прогон 13–14.12 и три
+   работы» выше. После `start_server.bat` смотреть:
+   (1) **старт** — в `java0.log` строки `AiGoalRoads: …` (сколько дорог прочитано из `kb\goal_roads.json`), `AiTraders: N
+   good(s) of the Luxury Shop, adena rate x…`, `AiGmShop: …`; предупреждений `AiGoalRoads: … has format` и `AiTraders:` нет;
+   (2) **дороги** — через 1–2 часа игры в `debug.log`: боты доходят до Triff (Trial of the Scholar), Cave of the Shyslassys
+   (Trial of the Challenger), до сбора рейда на Revenant of Sir Calibus; строк `REPEATED … BLOCKED`, `cannot get onto the
+   road`, `gave up the road to the rally: no way` заметно меньше, чем в прогоне 13–14.12 (1 692 / 1 256 / 6 случаев); в
+   `java0.log` — `GOAL ROAD found …` / `proved …` (сервер дописывает дороги сам); рейды — хоть одна победа; квесты второй
+   профессии — завершённые. Выключатель для сравнения — вкладка «Настройки ботов», `GoalRoads`;
+   (3) **разборы смертей** — в `debug.log` `model analysis waits for a free chat model…` и следом `DEATH ANALYSIS` того же
+   бота в пределах 10 минут; `model analysis dropped after 10 min` — заметно меньше 564 за ночь;
+   (4) **страница** `http://127.0.0.1:8787/settings.html`: пять вкладок, тогглы сохраняются; **«ГМ-шоп» выключить** — NPC
+   ГМ-шопа исчезает из городов сразу (открытое у игрока окно шопа перестаёт продавать), включить — возвращается на те же
+   места; после перезапуска сервера с выключенным шопом NPC не появляется;
+   (5) **Luxury Shop** при выключенном шопе: Alexandria в Гиране (NPC 30098) — строка «Buy supplies for adena.», список из
+   7 товаров, покупка за адену; при включённом шопе строка есть, вместо списка — «These goods are sold by the GM Shop now.»; вкладка «Торговцы» — выключить товар, своя
+   цена, «Авто», цена ниже справочной — отказ с текстом, добавить / убрать товар;
+   (6) **крафт D / C** — в `debug.log` у ботов 20–51 уровня строки `PRIORITY …` с целью крафта D или C (не `first goal
+   (NG)`), `CRAFT SUCCESS …` не только у Claude; у крафтеров Гирана вещь D / C без рецепта-предмета не делается (и у
+   игрока); категория `FARM` — сессия за куском / рецептом, её конец, пауза; «просьба» — BUY-лот на Рынке и сдача;
+   (7) **заряды при выключенном шопе** — категория `SHOTS`: `SHOTS kit …` и `… done`, бот летит в Гиран за кристаллами и
+   крафтит заряды у Supply Crafter; без зарядов дольше одного похода не остаётся;
+   (8) **катакомбы пачкой** — категория `SIGNS`, строки `OUTING PARTY ORDER …`, `OUTING PARTY ENTER …` (члены по одному,
+   лидер последним), `OUTING PARTY LEAVE …` (выходят вслед за лидером).
+   Перезамер при остановленном сервере — задача «Перезамер после дорог целей» раздела. Открытые вопросы владельцу: общий
+   запрет `AiLearned.ban` для целей без дороги; правило `AiCoach` «смертельный уровень»; что делать с 152 целями без дороги.
+   Хук слоя правил пишет «you edited 1 installed rule file(s)» — шаг владельца `setup\24_litany.bat -Propose`.
+000000000000. **Закрепление ядра Mobius (ADR-0060) — проверка на живом ПК и выпуск.** Ветка `fix/wave0-1213`, один PR в `dev` с
+   итерациями 1 и 2. Раздел «Закрепление ядра Mobius» выше. (1) **Шаг 1 целиком на настоящем GitLab** (пробой 13.12 проверено только то, что
+   GitLab отдаёт коммит по идентификатору; выкладка файлов и сборка — нет):
+   в чистой папке (копия проекта без `L2J_Mobius`, `server`, `tools\jdk-27*`, `tools\apache-ant-*` либо свежий ZIP ветки)
+   запустить `setup\01_setup.bat` — в `setup\logs\01_setup.log` должно быть `downloading the server core a4c31517`,
+   `core a4c31517 downloaded and checked out`, `HEAD commit: a4c31517_2026-10-27`, `SETUP 01 FINISHED`; ошибка
+   `could not be downloaded` — GitLab не отдаёт коммит по идентификатору, нужен другой способ взять его (сказать агенту, в
+   `stage` / `main` не выпускать). (2) Мастер на той же папке: шаги 2, 3, 4 — шаг 4 `SETUP 09 FINISHED`. (3) По желанию —
+   сломанный путь глазами: в чистой папке руками поставить в `L2J_Mobius` последний `master`, шаги 1–3, шаг 4 → совет «another
+   version of the Mobius core», в мастере шаг 1 «Исправить» → кнопка → `server` уехал в `backup\server_other_core_…`, шаги 2–4
+   проходят. (4) **Выпуск**: пока `dev` не выпущен в `stage` и `main`, установка с нуля на них падает — людям давать ZIP `dev`
+   либо выпускать сразу после проверки (1). (5) Пострадавшим 13.12: обновить проект → шаг 4 (упадёт один раз с советом) → шаг 1
+   → шаг 2 → шаг 3 → шаг 4; кто начал в новой папке — после шага 2 один раз `setup\02_database.bat -Reimport`. Открытые вопросы
+   владельцу — два пункта «Вопрос владельцу» раздела. Наборы `tools\setup_test` гонять на чистой копии коммита с длинным
+   `%TEMP%` (CLAUDE.md, раздел 7). (6) **Лог шагов и `Add-Content`** (задача раздела): вечером 13.12 на этой машине шаги
+   теряли строки лога (`Stream was not readable`) — шаг, который в окне отработал, а в мастере «не закончен», запустить ещё
+   раз; починка для всех шагов — отдельная работа с квизом, до неё `RulesKeepTest` и `UpdateTest` могут давать случайное
+   «красное».
+00000000000. **Итерация 2 плана 12.12e (ADR-0059) — проверка инструментов в игре и в браузере.** Ветка `fix/wave0-1213` (обе
+   итерации — коммит `b6e2988`, один PR в `dev` вместе с закреплением ядра). Собрано на сервер 13.12 18:12 (`setup\09_build_bots`
+   — `SETUP 09 FINISHED`; в сборке обе итерации); на другой машине после обновления — `setup\09_build_bots.bat`. Раздел
+   «Итерация 2 плана 12.12e» выше. После `start_server.bat`:
+   (1) **страница «Квесты»** — `http://127.0.0.1:8787/quests.html` (ссылка «Квесты →» на карте): открывается, вкладки матрицы,
+   журнала и аудита; аудит уже заполнен отчётом 13.12 (345 квестов); клик по строке ведёт на карту;
+   (2) **лаборатория, один квест**: `//aibot questlab 257` (или любой id из плана) — в мире появляется бот `Ql257…` у
+   гейткипера города стартового NPC, одет по уровню, сам идёт к NPC и проходит квест; `//aibot questlab status`; по концу —
+   строка PASS / FAIL с кодом в `log\aibots\questlab.log` и на странице, бот удалён. Пати и трейд с ним не идут;
+   (3) **матрица**: `//aibot questlab all` — пачки по 10, до ~16 часов в худшем случае (243 квеста × 40 минут / 10); лучше на
+   мире без обычных ботов или ночью: 10 тестовых ботов входят в пороги «больного мира». `stop` — новых не начинать, `end` —
+   закрыть идущие и убрать ботов, `report` — сводка по кодам, `clear` — стереть результаты (откажет, пока есть неудалённые боты);
+   перезапуск сервера посреди матрицы — идущие квесты возвращаются в очередь, их боты удаляются;
+   (4) **журнал живых ботов**: после часа игры на странице «Квесты» — счётчики взят / сдан / брошен и последние провалы с кодом
+   и местом; `//aibot quest <бот> status`, `take <id>`, `drop`, `reset`;
+   (5) **карта**: слои «Покрытие» (плитка по причинам дыр), «Битые рёбра» (2 выученные дороги у Глудио и 23 ребра с обходом),
+   «Горячие точки» (копятся по ходу игры), «Квесты»; вкладка «Отчёты»; **стена**: режим «Стена» → ломаная кликами → сохранить —
+   в списке правок запись с числом закрытых рёбер, бот это место обходит (в debug.log нет прохода сквозь), удалить правку —
+   дорога возвращается; сдвиг узла, запрет одного направления, удаление вершины ломаной, «сделать дорогой» у выученной дороги;
+   фильтр «мусор» у выученных дорог, Shift + клик — выбор нескольких, «удалить выбранные»;
+   (6) **debug.log**: строки категории `RAID` при сборе рейда («все на рб»); строки `QUEST …` с кодами причин.
+   Перезамер после правок дорог (сервер остановлен): `tools\coverage_test\run.ps1 -Mode all -Publish` (40 с),
+   `tools\reach_test\run.ps1`, затем `tools\quest_audit_test\run.ps1 -Publish`. Не зелёные гейты, не из этой работы:
+   `console_test` (1 из 273, белый список `ChatTranslitToLatin`), `clan_trial_test` (блок H19). Открытые вопросы владельцу:
+   правило `AiCoach` «смертельный уровень» (итерация 1); решения агента без вопроса — один PR на обе итерации, «удаление
+   вершины» = вершина ломаной, потолки тупиков и ловушек не тронуты, числа набора тестового бота (ADR-0059, «Допущения»).
+0000000000. **Итерация 1 плана 12.12e (ADR-0058) — проверка в игре.** Ветка `fix/wave0-1213` (не закоммичено — коммит по команде
+   владельца). Собрано на сервер 13.12 01:32 (`setup\09_build_bots` — `SETUP 09 FINISHED`); на другой машине после обновления —
+   `setup\09_build_bots.bat`. Раздел «Итерация 1 плана 12.12e» выше. Смотреть после `start_server.bat`:
+   (1) **академия**: создать академию в своём клане, пригласить бота до 40 уровня без 2-й профессии окном приглашения «в академию» —
+   в окне клана он в академии (ранг 9), взносов не платит, на рейд и осаду не зовётся, в клан-чате отвечает; после 2-й профессии
+   ядро выпускает его, бот шепчет «Возьмёте обратно в клан…» и принимает следующее приглашение в основной состав; бота в гвардию /
+   рыцари — тем же окном; (2) **рейд**: собрать рейд («все на рб» / «vse na rb» в клан-чате), затем «отмена рейда» / «отбой» /
+   «otmena reida» — боты расходятся на месте, в город не улетают, в клан-чате «Сбор на … отменён»; снова собрать и «другой рб» /
+   «drugoi rb» / «другой рб <имя>» — те же боты идут к другому владыке; `//aibot raid`, `//aibot raid cancel <клан>`,
+   `//aibot raid other <клан> [босс]`; Alt+B → Clans → блок «Raids now» — кнопки Cancel и Other RB (клиент не падает), столбец
+   Ppl вида «12+3» у клана с академией и строка «Academy» на странице клана; «смени цель» / «smeni cel» без рейда — обычная
+   реплика (ответит модель), при идущем сборе — смена босса; после начала боя «другой рб» — ответ «бой уже идёт»;
+   (3) **русские команды главы** в клан-чате кириллицей (голосом или с клавиатуры): «казна», «все на рб», «кик <Имя>» — раньше
+   работали только латиницей; (4) **манор**: в debug.log (категория `MANOR`) бот забирает семена со склада перед Manor Manager,
+   покупает не больше нормы 25, Harvester один; на складах семена не копятся; лишние семена — лотами на Рынке; (5) **Рынок**: у
+   бота один лот на предмет, в debug.log `MARKET` строки `TOPPED UP` и `MERGED`; число лотов за час заметно меньше 300;
+   (6) **квесты**: в java-логе нет «got stuck at cond … (fix the plan)», вместо него редкая строка `TROUBLE at cond …`; боты не бросают квест
+   разом; покупок профессии «все квесты закрыты» нет. Не зелёный гейт: `tools\clan_trial_test` (блок H19 — крючок уже стоит в
+   дереве ядра; к этой работе не относится, задача записана).
+000000000. **План 12.12e — девять жалоб владельца и находки разбора прогона 12.12 19:30–23:30.** Раздел «План 12.12e» выше: задачи
+   E1–E10 и N7–N12 с причинами (файл:строка), шагами, проверкой и вопросами квиза; порядок — волны 0–3. **Волна 0 и волна 1 сделаны 13.12**
+   (два пункта выше: волна 1 — инструменты: лаборатория и журнал квестов E9, покрытие E6 шаг 0, правки редактора и детектор E7,
+   категория `RAID` в debug.log). Дальше — по одной задаче на диалог, первым квиз: **E10 «пробивка дорог до каждой цели»** (идея
+   владельца 13.12, вместо чёрного списка; большая — архитектор) — теперь с цифрами: отчёты покрытия, рёбер и аудита квестов
+   лежат в `server\game\data\aibots\reports`, список FAIL аудита и дыры покрытия — входные данные. Для E1 нужны данные:
+   воспроизведение владельцем и журналы второго участника за 10.12 23:50–23:59.
+00000000. **Core 12.12d (ADR-0056) — проверка «свежего мира» в игре.** Ветка `fix/fresh-world-1212` (не закоммичено — коммит по
+   команде владельца). Собрано на сервер 12.12 18:18 (шаги 09 и 10 пройдены, множитель квестовых предметов на сервере — 1); на
+   другой машине после обновления — `setup\09_build_bots.bat` (сам вызовет шаг 10; своё значение множителя шаг не тронет, тогда
+   `setup\16_rates`). Смотреть после `start_server.bat` на
+   новых ботах: (1) **орк-мистик до профессии** бьёт моба оружием, не бегает от него; (2) **бойцы** кастуют Power Strike и умения
+   под своё оружие в PvE и PvP; (3) **маг с петом**: `PET FIRST: sends the pet at …` в debug.log, первый спелл после вступления пета
+   или через 4 с; моб на хозяине — хозяин за петом; (4) **квесты**: строки `PROBE: hunts the quest's monster …`, `cond N PASSED`,
+   `CROWDED` (отдельно от `GIVEN UP`), `quest items changed … by a talk`; квесты 156 / 159 / 168 / 412 / 170 / 405 / 402 / 162 / 258 /
+   291 — доходят ли до `DONE`; счёт `GIVEN UP` против 261 за 2,5 ч; пауз длиннее 30 мин (`PAUSED until +N min`) быть не должно;
+   (5) **Эльфийская деревня**, квест 260: нет строк «идёт к Mirabel, чтобы улететь» по кругу; (6) **Глудио**: боты заходят в лавку
+   Harmony и выходят из неё — в debug.log строка `THRESHOLD`, никто не стоит там с `NO WAY`; (7) **проклятый меч**: меч на земле (смерть держателя) —
+   `AiCursed` шлёт троих 21+, бот ниже 21 его не поднимает; (8) дуэль с ботом — дерётся сразу. После прогона — тот же разбор
+   журналов и сравнение с цифрами раздела «Core 12.12d». Вынесенное — пункт «Не сделано» того же раздела.
+0000000. **Core 12.12c (ADR-0055) — проверка пяти правок в игре.** Ветка `fix/cpu-hotspots` (в ней же ADR-0054; не закоммичено —
+   коммит по команде владельца). Гейты пройдены 12.12 при остановленном сервере (HUNT FIXES TEST 295, порчи 14 / 14, регресс — раздел
+   «Core 12.12c»; сборка шага 09 — там же). Смотреть в игре после `start_server.bat`:
+   (1) **новички на стартовых полянах** (гремлины у зала Седрика, школа магов, поляны эльфов / тёмных эльфов / орков / гномов): двое-трое
+   у одного моба стоят вокруг него, а не в одной точке; к мобу бегут не «паровозом»; в debug.log — `HUNT not in a heap: …`;
+   (2) новичок, которому нужен город (кончились банки): выходит с поляны пешком и читает `/unstuck` уже за её краем — в debug.log
+   `TRIP ESCAPE: SoE / unstuck at … lands on this same ground` и затем `to nearest town … -> …` с точкой в деревне; строки
+   `autoplay START` между `starts /unstuck` и прилётом быть не должно (вместо неё — `autoplay NOT started: the bot reads …`);
+   новички (до 12) не предупреждают друг друга и не дерутся за гремлинов; (3) в городе никто не «бьёт» из мирной зоны;
+   (4) **проклятое оружие** у мага: бьёт мобов мечом, не садится из-за маны, своё оружие и щит не надевает до потери меча (в debug.log
+   нет `EQUIP equips <оружие>` у держателя); броню менять может; (5) **клан**: бот-вербовщик делает предложение → шёпот ему или
+   любому боту его клана «согласен» / «да» / «ок» (хоть из другой локации) либо «согласен» вслух рядом → сразу в клане, ответ «Добро
+   пожаловать в …», в debug.log `CLAN CONSENT of … JOINED …`; «не хочу», «да нет», «давай потом», вопрос — не принимают. После
+   клан-испытания «прими в клан» — тоже сразу. Не сделано и спросить: оборванная фраза квиза («Кстати, …»); шаг в сторону в пати.
+000000. **Core 12.12b (ADR-0054) — повторный замер нагрузки на живом сервере и проверка историй на 4B.** Ветка `fix/cpu-hotspots`
+   (от `fix/cursed-aura-off`: в ней же H20 и ADR-0053). Гейты пройдены 12.12 при остановленном сервере (PERF TEST 525, 11 харнессов
+   регресса — раздел «Core 12.12b»). Порядок: `start_server.bat` (окно 8B больше не открывается; вернуть — создать `llm\use_8b.txt`)
+   → 10+ минут игры → замер: по процессам и JFR 300 с (рецепт — CLAUDE.md раздел 7, «Замер нагрузки»); в debug.log строки
+   `PERF walking fields: N built, M from the cache` (ждём большую долю «из кэша») и `STORY …` (биографии, легенды, главы, воспоминания
+   пишет 4B); в `llm\logs\llm_4b.log` — нет ли обрывов по таймауту. Смотреть в игре: боты не стоят (ходят в город и обратно, находят
+   торговцев и кладовщиков — это `findNpc`), охотятся там же, где раньше; лаги ушли. Если 4B не успевает истории или главы хроники
+   обрываются по таймауту — рычаги в разделе «Core 12.12b» (ленивые легенды, `LlmTimeoutSeconds`). Дальше по замеру: слой 2 («решил раз
+   — иди много тиков») либо `AiPath`. План фантомов и готовых биографий — там же и в ADR-0054 (не начинать без квиза).
+00000. **Core 12.12 (ADR-0053) — сборка и проверка ауры меча в игре.** Ветка `fix/cursed-aura-off` (в ней же — числа гейтов ADR-0052).
+   После слияния в `dev`: `setup\09_build_bots.bat` (ставит H20a–c) → `start_server.bat`. В java0: «the cursed weapon aura socket (core
+   hook H20) is plugged in»; в `server\game\data\aibots\life.ini` появился `CursedAura = false`. В игре: держатель Zariche / Akamanah с
+   10+ убийствами — без ауры, клиент пользователя рядом с ним не падает; `CursedAura = true` + `//aibot reload` — аура появляется без
+   перезахода (в java0 строка `AiCursed: life.ini CursedAura is now true - N holder(s)…`), обратно `false` — пропадает. Если клиент
+   падает и при `false` — прислать `client\system\l2.log` того клиента. Долги по ходу: `console_test` (`ChatTranslitToLatin`),
+   `clan_trial_test` (H19 по рабочему дереву) — см. раздел «Core 12.12».
+0000. **Core 11.12c (ADR-0052) — сборка и проверка в игре; затем крафт.** PR #32 в `dev` (ветка `fix/sweep-arrows-stun-gm-cap`). Гейты пройдены
+   11.12 ночью при остановленном сервере: компиляция JDK 27 — EXIT 0; `sweep_test` 46, `gm_price_test` 41, `add_cmd_test` 175; регресс
+   `companion_test` 756, `walk_test` 112, `goals_lock_test` 38, `PressTest` 69, `FeudTest` 119, `SupplyTest` 147. Ревью ролью-хранителем
+   инвариантов не запускалось (сверка ведущего: новые импорты ядра только в телах, все 8 мест `onItemUse` за `AiAct.canUseItems`). Порядок:
+   слияние PR → `setup\09_build_bots.bat` → `start_server.bat`. В игре: `SWEPT …` в debug.log и причины `SWEEP dropped: …` (счётчики: сколько споенных убийств
+   обобрано); лучник в пати идёт к трупу и возвращается к лидеру; лучники не ездят за стрелами каждые 2–3 мин; в стане бот не пьёт банки;
+   Crystal D и прочее из ГМ-шопа на Рынке дешевле ГМ-шопа, `(GM cap N)` в логе; смена цены в мультиселле ГМ-шопа → `//reload multisell` +
+   `//aibot reload` → новые лоты от новой цены; `//aibot add hawkeye 3`, `//aibot classes`, `//aibot`. Подтвердить у владельца допущения
+   ADR-0052 (доля 75–95 %; свип ждёт при любом бое AiCombat). Затем **задача «Крафт»** (квиз 11.12: отдельно): разбор суточного лога аналитиком
+   (цели и чего им не хватает, рецепты бижи — откуда берутся и куда уходят, цены материалов против дохода бота), квиз по цифрам. Долги: покупки
+   у NPC по ценам KB против живого ГМ-шопа; `AiShots` и `AiTrip._salePrice` без потолка ГМ-шопа; `AiReflex.java` 1 079 строк — делить.
+000. **Границы зон на карте + NPC-входы — сборка и проверка; очередь улучшений** (ADR-0045/0046/0047/0048/0049). Сделано и УЖЕ У ВЛАДЕЛЬЦА:
+   граф установлен, `-Prune` прогнан (откаты: `backup\routes_20261211\`, `tools\reach_test\run_prune_undo.ps1`), ходьба + карта этапа 1 собраны
+   владельцем 11.12 днём (гейты: walk 112, press 69, feud 119, companion 756) — проверка в игре по списку ниже ещё ЗА НИМ. НОВОЕ, на сервер НЕ
+   собрано: (а) ADR-0048 (день 2) — области мира из `zonename-e.dat` (`kb\zone_names.json`, генератор `kb\tools\kb_zone_names.py`, харнесс
+   `tools\map_zones_test\check.py` — ALL OK 3861) + мирные зоны из ZoneManager (`AiMapZones.java`, `/api/regions`, `/api/peace`) + слои
+   «Области (контуры мира)» и «Мирные зоны» (вкл. по умолчанию); (б) ADR-0049 (день 3) — NPC-входы в планировщике: нога ENTER (154 встроенные
+   связи гидов Печатей), `kb\route_links.json`, гость `AiSignsDungeon.guestEnter`/`guestWatch`, вердикт `VIA_ENTRANCE` верификатора (гейты:
+   route_links 73, signs 70, map_zones 3861, компиляции EXIT 0; находки ревью исправлены на приёмке — ADR-0049; CHANGELOG день 3);
+   (в) ADR-0051 (вечер 1) — карта: подсветка области под курсором (заливка 12 % + имя у мыши) и отдельный слой «Мобы зон охоты (подписи)»
+   (только map.js/css; жалоба «областей не видно» была из-за сборки 13:05 на сервере — лечится этой же пересборкой и Ctrl+F5);
+   (г) ADR-0050 (вечер 2) — лаг-инцидент: дедлок AiGoals починен чтением без замка (GOALS LOCK TEST 38; на старом коде FAILED 9 из 38),
+   `start_server.bat` отказывается от второго запуска (живой файл уже заменён, шаблон — в шаге 02; SetupFilesTest 226), `java.cfg` → 6g/3g.
+   Порядок: при остановленном сервере `setup\09_build_bots.bat`
+   → `start_server.bat`; после — ОДИН полный `tools\reach_test\run.ps1` на свободной машине (записать `viaEntrance=N` и новый fail; меньше
+   87 зон) и один `--prune` при остановленном сервере (тупики внутри катакомб законно станут STALE).
+   Проверка лаг-фиксов: игра на ОДНОМ сервере — логин и клики без задержек (92 с загрузки мира — норма нового графа); второй запуск
+   `start_server.bat` при живом сервере — отказ «SERVER IS ALREADY RUNNING»; в окне сервера «using … of 6144 MB»; сумки персонажа Admin
+   проверить после коллизии двух серверов 11.12 (SEVERE Duplicate entry при сохранении предметов).
+   Смотреть в игре (ходьба, с первой сборки): пати веером, не паровозиком; боты не стоят друг в друге (шаг вбок); траектории без прямых
+   углов, два бота на одном ребре — разными нитками; боты у Руны (регион 21_16); дороги в Giran Harbor; меньше «NO WAY» в debug.log;
+   загрузка `routes.json` 24,6 МБ при старте. В браузере (`http://127.0.0.1:8787/`): подписи и контуры, слой «Граф дорог» на зумах
+   (счётчик «N из M»); после новой сборки — контуры и подписи областей (Dragon Valley и т.д.), полигоны мирных зон у всех городов,
+   выключение слоёв галочками; после пересборки вечера — наведение на область: лёгкая заливка и имя у курсора, чекбокс «Мобы зон охоты
+   (подписи)» гасит только подписи зон. NPC-входы в игре: бот с квестовым шагом внутри катакомбы идёт к гиду и входит (лог
+   `AiSigns: … entered … as a guest`), при смене периода гость выходит сам; смотреть особо (ADR-0049 «Известное
+   ограничение»): бот, которому вход закрыт (не та сторона), не должен крутиться у гида в петле «план → FAILED» —
+   если видно, чинить квизом. Долг: `AiMove` 2 377 / `AiHunt` 3 561 / `AiGroup` 1 895 /
+   `AiMap` 1 037 / `map.js` ~2 300 / `AiJourney` 1 186 / `AiSignsDungeon` 805 / `AiGoals` 1 772 строк — за лимитом ~800, делить по доменам отдельной задачей;
+   `AiTrip._trip` и `AiGoals._assistResting` читаются для чужого бота без volatile (дедлока нет, устаревшая видимость) — поправить при ближайшей правке
+   (`AiMapZones` — первый отрезанный кусок карты); документы прототипа лаунчера ссылаются на сдвинувшиеся строки `AiMap.java` (±6).
+   Затем очередь: связи корабль/нырок в `route_links.json` (Primeval, Devil's Isle, Eva — типы в формате уже есть), Pagan Temple (вход по
+   Visitor's Mark — квестовое условие), лимиты AiLearned с индексом по регионам и причиной в ловушках, разбор наземных дыр: Шутгарт (8 зон),
+   эльфийская стартовая (5); вода/кислород — отдельный квиз; карта, этап 2 — непроходимость/рельеф из геодаты («блюрчик»), этажи-срезы
+   (владелец 11.12: механизм просмотра этажей и лестниц проработать «красиво и удобно», способ выбора — 3D-клик или иначе — обсудить с ним),
+   подземные области (zTop < 25000 из `zone_names.json` — катакомбы, некрополи, этажи ToI), слой провалов верификатора, слой квестовых
+   цепочек (просмотр, без редактирования), подложка мини-карт городов (`towns` в `zone_names.json`; у Rune Township точка в соседнем
+   квадрате — рисовать по x/y, не по квадрату); точечное уплотнение сетки 1000 в проблемных местах — после взгляда в игре.
 00a. **Русский чат (шаг 26) — проверка в игре** (ADR-0043, ARCHITECTURE 18zzm, ветка `fix/26-client-ru`): клиент уже пропатчен — зайти, русская
    раскладка, писать в чат (вводится и видно); пустоты в русских окнах сервера исчезли; поле логина кириллицу не принимает — норма. Затем
    остановить сервер → `setup\09_build_bots.bat` → `start_server.bat` — боты и эхо голоса пишут кириллицей (`life.ini` `ChatTranslitToLatin = False`).
@@ -5174,8 +7115,97 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
      Фестивале отвечает «напиши после».
    - Долг: право испытания пропадает с распадом клана (следствие «в clans.json») — если не устраивает, квиз. Если пет игрока добивает КЛ на арене,
      победа не засчитывается (убийца — саммон) — бой закроется по таймауту 5 с как «ушёл», можно повторить; заметит игрок — решить квизом.
+0. **Слой правил для Claude Code (ADR-0029)** — в ветке `feature/return-to-older-branch`: проверка у автора (раздел выше, «Проверка»); его предложения
+   (`setup\litany\proposals\`) разбирает владелец копии квизом. 10.12: свежий `dev` (PR #14–#21) влит в ветку, 10 находок ревью Claude автора
+   закрыты; клон пересобирается из закоммиченных исходников слоя (`source_dirty: false`) перед push ветки. 10.12 (пятый заход, ADR-0073):
+   шаг 24 сам зовёт шаг 27, когда нет Python 3.10+; памятка говорит, где смотреть версию расширения; гайд `docs\layer_guide.pdf` — проверка
+   у автора на машине без Python и с ним (пункт [~] «10.12 — инструкция по установке» и «Проверка (автор)» в разделе «Слой правил»).
+   11.12 (ADR-0029, дополнение): Claude Code в VS Code сам предлагает поставить слой (`CLAUDE.md` раздел 1, п. 0а, и раздел 7) и обновить его
+   по строке старта сессии, предложения автора собирает его `/close-session` (`-Propose`) — проверка: первая сессия коллеги в VS Code после
+   вливания ветки в `dev` либо чистая копия `dev` в виртуалке владельца (пункт [~] «11.12 — установка и синхронизация» в разделе «Слой правил»).
+0. **Python для шага 12 — шаг 27 (ADR-0071)** — проверка на ПК без Python (раздел «Python для шага 12», «Проверка»): владелец или тестер.
+0. [ ] **Обновление и возврат в виртуалке без старой сборки** (план 15.12; чистая установка `main` / `stage` падает на шаге 4 — в них нет
+   закрепления ядра, а рабочая старая сборка только у владельца дома). Старую установку делает сам мастер: (1) стоит ветка возврата, мир
+   хотя бы раз запускался — снимок; (2) мастер → «9. Обновление» → «Стабильная»: файлы и сборка `main` на уже закреплённом ядре (набор
+   крючков 09 у `main` и ветки возврата одинаков, сверено 15.12), старт мира — снимок «стоит main»; (3) из `main` её же старым шагом 23 на
+   ветку возврата — этим путём пойдёт игрок после вливания: шаг 23 принимает только `main` / `stage` / `dev`, поэтому на время проверки в форке
+   лежит ветка `dev` = ветка возврата, в `cmd`: `set PATH=<проект>\tools\git\cmd;%PATH%` (старый шаг ищет Git только в PATH), затем
+   `setup\23_update.bat -Branch dev -RepoUrl <адрес форка>`; (4) ещё раз «Стабильная» — теперь это git-копия, мастер обязан показать окно
+   «более старая версия» и сделать копию мира. На каждом переходе: `SETUP 23 FINISHED`, `SETUP 09 FINISHED`, `Server loaded`, число в строке
+   `restored N bot(s)` не уменьшилось. Большой живой мир и вход клиентом проверены дома 16.12 (ниже).
+   **15.12, шаг (2) — переход прошёл** (слова владельца: «сервер пересобрался без ошибок», «сервер запустился, но там чистое и пустое»;
+   логов агент не видел). Мир пуст, кроме спутницы Claude: её создаёт первый старт сервера и в `main`, и в ветке возврата
+   (`AiBotManager.ensureCompanion`), других ботов без ГМа в игре не завести. Поэтому сохранность мира здесь проверяется на ней одной: со
+   второго старта — `restored 1 bot(s)`, и после переходов число то же. После перехода мастер `main` просит установить Git и не показывает кнопок веток — ожидаемо: `main` ищет Git только в PATH, а MinGit
+   лежит в `tools\git` (ADR-0064, «Компромисс»). Найдено по коду: предупреждение об этом (`q_upd_nogit`) мастер не показывает как раз новичку —
+   при установке из ZIP `Add-L2GitLost` выходит сразу (`$Upd.Zip`), а вершины веток ещё не скачаны; остаётся только строка `WARNING` в
+   `23_update.log`. Пробел закрывается сам, когда шаг 28 дойдёт до `stage` и `main`: выпускать их сразу вслед за вливанием в `dev`. Чинить ли
+   текст до этого — решение владельца (квиз).
+   **16.12 — обновление живого мира на домашнем ПК владельца прошло** (слова владельца; логов агент не видел; командой
+   шага 23 или через ZIP — не уточнялось): цель — временная `dev` форка `45fe00f` (= `83a88da` ветки возврата + служебный коммит номера
+   `2026.12.15`), без PR #42.
+   Отмечено владельцем: `restored N bot(s)` равно числу строк `active.txt` до обновления; вход клиентом, мир прежний; боты ходят и
+   отвечают, рейты и цены прежние; мастер показывает «dev · актуально», кнопки MariaDB нет. Временная `dev` в форке удалена 16.12 (квиз).
+   **Не проверено:** шаги (3) и (4) в виртуалке — возврат на старую версию и обратно; после вливания ветки в `dev` шаг (3) идёт без
+   `-RepoUrl`, из основного репо. Живой мир на «Стабильную» не переводить.
+   **Домашний ПК до вливания этой ветки в `dev` не обновлять:** PR #42 влит 16.12, мастер сверяется с `dev` основного репо и уже предлагает
+   «обновление» без ветки возврата — шаги 27–29 и части мира из неё пропадут с диска. Коммита `45fe00f` в основном репо не будет: следующий
+   переход напишет в лог «return to an older (or another) version: 1 commit(s)» — это он, норма.
+   **PR #42 автора влит 16.12** (`306ae26`, `origin/dev` `04f551a`, версия `2026.12.16`) и взят в эту ветку: (а) наши ADR-0061–0063 сдвинуты в
+   0071–0073 отдельным коммитом (`fa4c393`); (б) слияние `00b7ef1`, конфликты — только `docs\CHANGELOG.md` и `docs\STATUS.md`; (в) три новых
+   файла мира разложены по частям (квиз 16.12, ADR-0021, дополнение 16.12 (2)); (г) проверки и их числа — `docs\CHANGELOG.md`, запись 16.12.
+   Чистая сборка шагом 09 на слитом дереве — НЕ ПРОВЕРЕНО (квиз 16.12: компиляция модуля и харнессы; сборка — при первом обновлении
+   домашнего ПК или в виртуалке). Папку `sync\2026-12-15` (данные сервера автора) на живой мир владельца не ставить: сотрёт его дороги.
+   Дальше: push и PR в `dev` — отдельным словом владельца; после вливания — домашний ПК и шаги (3), (4) в виртуалке.
+0. [~] **Русский чат (шаг 26) — кнопка в мастере** (слово владельца копии 16.12; ADR-0043, дополнение; `docs\CHANGELOG.md`). Сделано: шаг
+   «Клиент» показывает состояние и кнопку «Включить русский чат» / «Выключить русский чат». **Проверить:** закрыть игру → мастер → шаг 7 →
+   кнопка → `SETUP 26 FINISHED` → войти, русская раскладка, писать в чат (пункт 00a). На рабочем ПК владельца копии патч ещё не стоит:
+   `nwindow.dll` стоковый, `l2font-r.utx` в клиенте есть. **Открыто, решает автор:** откуда людям брать `l2font-r.utx` (32 МБ, в репо и
+   выпусках нет, лицензия неизвестна); порядок проверок шага 26 — `Localization.ini` сверяется и пишется после правки `nwindow.dll`; копии в
+   `client\backups\ru_font` шаг не проверяет (мастер проверяет их сам).
+0. [ ] **Шаг 23: повтор после сорванного обновления может отказать** (найдено чтением кода 16.12, запуском не проверено).
+   `Test-L2OwnCommits` (`setup\23_update.ps1`) не считает своими коммиты прошлой скачанной вершины, но помнит её только до следующей
+   загрузки. Если прежней вершины нет в новой (ветку переписали; `dev` была из форка) и запуск сорвался уже после загрузки (правки в
+   файлах, запущенный сервер), повтор видит старую вершину «своей работой»: «Local branch dev has commits of its own». Файлы целы.
+   Чинить — квизом: сверять и с записью `23_update_before.txt` (`after=`); проверка — случай в `UpdateTest`.
+0. **Git и MariaDB ставит проект — шаги 28 и 29 (12.12, ADR-0064, ADR-0065)** — проверка в виртуалке VMware со снимком «чистая система»
+   (клиент игры в виртуалке не запускается — владелец 15.12: там проверяется установка и старт мира, строка `Server loaded in … seconds`;
+   вход в игру — на обычном ПК. Шаги клиента и код сервера ветка возврата не меняла, сверено с `dev` 15.12)
+   (разделы «Git ставит проект — шаг 28» и «MariaDB ставит проект — шаг 29», «Проверка»); на рабочем ПК владельца шаги 28 / 29 не запускать.
+   Главный открытый вопрос — пускает ли root MariaDB с пустым паролем после тихой установки без `PASSWORD` (иначе основной путь — шаг 02a,
+   вопрос возвращается владельцу, ADR-0065 «Компромисс»). 14.12: шаг 28 больше не ставит Git в систему — переносной MinGit 2.56.1 в
+   `tools\git` (раздел «MinGit в папке проекта — шаг 28», его «Проверка» (1)–(5) заменяет проверку Git раздела 12.12; коммит `f01c243`).
+   Перед PR: номера ADR и шагов сверить со свежим `dev` и сдвинуть свои (квиз 11.12). Сверка при закрытии 12.12 (`origin/dev` `9112777`,
+   версия 2026.12.12.4): у автора ADR-0044…0057 — заняты наши 0044, 0045, 0046 (Python, шаг 9 мастера, гайд слоя) и 0056, 0057 (Git, MariaDB);
+   шаги у автора — до 26, наши 27, 28, 29 свободны. 14.12 (`origin/dev` `50acb6b`, версия 2026.12.13; у автора ADR-0044…0060) — наши
+   сдвинуты в ADR-0061…0065 отдельным коммитом до слияния `dev`; шаги у автора — по-прежнему до 26.
+0. **Мастер, шаг «Голос и спутники» (ADR-0072; с 14.12 — шестой, под «5. Нейросеть», коммит `e69a464`)** — проверка в окне мастера
+   и в игре (раздел «Мастер: шаг 9», «Проверка»; 14.12 — и порядок шагов: «6. Голос и спутники» под «5. Нейросеть», «9. Обновление» внизу): движки,
+   помощник с UAC, страница, гайд, откат, долго открытое окно при идущем шаге 09 / 23. Найденное по ходу — типизированные `catch` в
+   `19_find_mariadb.ps1` — квизом, когда дойдём.
+0. [~] **Установка: временные файлы в `setup\tmp`, старый MySQL без utf8mb4** (сделано 04.12, доработано 05.12 по трём ревью —
+   каталог на запуск, очистка только завершившихся `powershell`, тексты стопа; ADR-0027, `docs\CHANGELOG.md`; квизы — «Журнал
+   решений» 04.12 и 05.12; повод — логи шага 02 тестера: TEMP коротким путём `C:\Users\C3E0~1`, единственный сервер MySQL 5.1).
+   Харнессы 05.12 (тестировщик): SetupFilesTest 539, UpdateWizardTest 380, WorldTest 90, UpdateTest 319 — ALL OK; ревью — ГОТОВО.
+   Ждёт владельца: шаги 02 / 02a / 05 / 19 на ПК тестера (MySQL 5.1 + MariaDB 13.1; без `set TEMP`) и обычная установка — строки
+   лога: в списке у MySQL 5.1 «too old, no utf8mb4», рекомендована MariaDB; выбор MySQL номером — остановка до пароля; в
+   `setup\tmp` после шага пусто. При слиянии с `fix/db-root-password` (ADR-0026) — конфликт в шаге 3 `02_database.ps1` и строка
+   `CLAUDE.md` 4а.2 про `%TEMP%` (ADR-0027, «Слияние»).
+0. **Порядок работ в ветке `feature/return-to-older-branch` (05.12, обновлено 14.12; в `origin` — `e69a464` от 14.12, в форке — `47c4152` от 12.12;
+   14.12 в ветку влит свежий `dev` `50acb6b` — слияние `0e9ab67`, затем части мира `a882146`, MinGit `f01c243`, порядок шагов мастера `e69a464`):**
+   (1) владелец — проверка возврата дома (пункт «Возврат на старую ветку» ниже, «Проверка дома»; шаг 1 — последний коммит ветки на 11.12 или
+   новее; перед шагом 0 — какая версия стоит дома: переход «старая версия → `dev`» со сборкой до 03.12 не проверялся; план 11.12 — чистая
+   установка и обновление в виртуалке VMware со снимками «чистая система» и «стоит старая ветка», заодно время шагов на старом железе), тестер —
+   шаги ADR-0027 (пункт выше); (2) после проверки — PR ветки в `dev` (перед ним — свежий `dev` в ветку, сверка своих номеров ADR и шагов
+   с занятыми в `dev` — квиз 11.12, «Журнал решений»; харнессы); в PR коллега подтверждает ответы ADR-0022 (10.12) и ставит слой (Claude Code
+   в VS Code предложит сам, п. 0а; ручной путь — `docs\layer_guide.pdf`); (2а) после вливания — этап 1а номеров формата отдельным
+   PR (пункт «Этап 1а», первым шагом — разведка писателей `data\aibots`); (3) настройки
+   сервера в мастере, первая версия (квиз 05.12, «Журнал решений»: рейты опыта и SP, адена и дроп, цены профессий; окно в мастере,
+   чтение и запись — отдельным шагом `setup\NN_*`, номер 30 или дальше: 24 — слой правил, ADR-0029, 25 — голос спутников, ADR-0037, 26 — русский чат, ADR-0043, 27 — Python, ADR-0071, 28 — Git, ADR-0064, 29 — MariaDB, ADR-0065), телепорты — второй версией. Крючок H17
+   сборку 09 при переходе собранной `dev` на `main` / `stage` больше не ломает: в `dev` он стал розеткой H17a–b без имён модуля (Core 04.12c,
+   PR #14); общий фикс долга #17 (шаг 09 / 23 возвращает файлы ядра с крючками к исходным) — пункт «Долг #17» ниже.
 0. **Спутники, правки по второму запуску — проверка в игре** (блок «Правки по второму запуску — сделано 10.12»; ADR-0039; ARCHITECTURE 18zzk; ветка
-   `feature/companion`, не закоммичено на 10.12; гайд — `docs\companion_guide.pdf`, разделы 5, 6, 9, 11, 12, 14). Порядок: шаг 09 выполнен 10.12 в 09:29
+   `feature/companion`, не закоммичено на 10.12; гайд — `docs\companion_guide.html`, разделы 5, 6, 9, 11, 12, 14). Порядок: шаг 09 выполнен 10.12 в 09:29
    (`SETUP 09 FINISHED`; после любой правки исходников — повторить при остановленном сервере) → закрыть старые окна голосового помощника и осиротевший
    `whisper-server.exe` (порт 8791) → запуск сервера → `start_voice.bat` (окно Windows «Да»; в первой строке окна — обе кнопки: «общий чат MouseMiddle, личка
    NumpadAdd»; в `voice\voice.ini` сам появится ключ `WhisperKey`). Облако выключено — всё ниже должно работать на локальной модели. Смотреть:
@@ -5196,7 +7226,7 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
    Смотреть особо: не роняет ли клиент анимация массового удара у двойника (пакеты `MagicSkillUse` / `MagicSkillLaunched` шлёт модуль); не кастует ли двойник
    массовое сам до взятия на службу; не подменяется ли голосом название существа ником бота. Открытый вопрос владельцу — Разлом между мирами (задача выше).
 0. **Спутники, этап 3 — проверка в игре** (раздел «Спутник игрока Claude», «Этап 3»; ADR-0038; ветка `feature/companion`, не закоммичено на 10.12; гайд —
-   `docs\companion_guide.pdf`, разделы 13, 14). Сборка — см. пункт выше (шаг 09 от 09:29 включает этап 3). В java0 при старте — нет WARNING о
+   `docs\companion_guide.html`, разделы 13, 14). Сборка — см. пункт выше (шаг 09 от 09:29 включает этап 3). В java0 при старте — нет WARNING о
    шаблонах 50200–50209. Смотреть (зов и голос — по пункту выше, устройство изменено ADR-0039):
    (1) **зов**: из Долины Драконов и из Гирана личка `"Claude ko mne` — прыгает; в `debug.log` `COMPANION call … JUMP → RUN → DONE`, нет `no jumps here`; заведомо
    недостижимое место → «Не дошла. Возвращаюсь на площадь Гирана…» и она на площади; перенести её к себе ГМ-командой — остаётся рядом, на старую точку не уходит;
@@ -5220,7 +7250,7 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
    Чего ждать не надо: ударов по площади у воплощений без приказа «ударь масухой»; помощи «оживлённых» против настоящего эпика; нрава, пережившего
    перезапуск сервера.
 0. **Спутники, этап 2 — проверка в игре** (раздел «Спутник игрока Claude», «Этап 2»; ветка `feature/companion`, не закоммичено на 09.12; гайд игроку —
-   `docs\companion_guide.pdf`, раздел «первый вечер по шагам»). Порядок: шаг 09 (выполнен 09.12 в 21:43 — `SETUP 09 FINISHED`, в `server\` новый jar,
+   `docs\companion_guide.html`, раздел «первый вечер по шагам»). Порядок: шаг 09 (выполнен 09.12 в 21:43 — `SETUP 09 FINISHED`, в `server\` новый jar,
    `kb\powers.json` и `map\ai.*`; после любой правки исходников — повторить), `setup\25_voice.bat`
    (владелец; ~640 МБ из сети, в логе пять строк `ok … sha256`), запуск сервера, игра, `start_voice.bat`. Смотреть:
    (1) **фразы режимов** в чате транслитом: `kain edinstvennyi istinnyi bog` → «Da budet tak…», `na vse volya einhasad` → «Volya Einhasad…»; в `debug.log` — `COMPANION`;
@@ -5295,7 +7325,7 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
    в версии нет, уходит, а изменённый текст заменяется. Квиз с владельцем и согласование с коллегой (шаг 23, его харнессы `UpdateTest`, `SetupFilesTest`); ADR.
 0. **Core 04.12b — проверка в игре** (раздел «Core 04.12b»): сборка 09 (крючки H16, H17 в логе), подъём меча рядом с клиентом — без вылета (лучше и у того
    пользователя); группа ботов не берёт нового моба, пока на ком-то висит моб (`PRESS:` в debug.log). Вместе с проверкой Core 04.12 (пункт ниже).
-0. [~] **Лаунчер: первое окно `launcher\app`** (сделано 15.12, ADR-0066, ARCHITECTURE 19, `docs\CHANGELOG.md`; ветка `feature/launcher`). Владелец
+0. [~] **Лаунчер: первое окно `launcher\app`** (сделано 15.12, ADR-0079, ARCHITECTURE 19, `docs\CHANGELOG.md`; ветка `feature/launcher`). Владелец
    проверил 15.12: настоящие данные в «Диагностике», страница без прокрутки, смена статусов при старте сервера, двойной щелчок по шапке,
    язык после перезапуска, растягивание за края, второй запуск без второго окна. **Осталось (владелец, в новой сборке):** край упирается в
    таблицы, развернуть и вернуть, другой монитор, перетаскивание. Exe —
@@ -5309,7 +7339,7 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
    15.12, ADR-0069. Проверка обоих шагов (владелец) — списки в «Проверке» ADR-0068 и ADR-0069. Затем — квиз по рейтам (шаг 16).
    Долг шага 17 (после вливания ветки возврата): параметр «до какого времени» и открытие журнала с правом его переименовать (ADR-0069).
    **Ближайшее после вливания ветки возврата и выпуска `main`: каналы «Стабильная» / «Бета» и скрытый вход в `dev`** (план, раздел 16; сначала
-   квиз). Бэклог: «Отправить багрепорт» (план, Б3).
+   квиз). Бэклог: «Отправить багрепорт» (план, Б5).
 0. [ ] **Документация для разработчиков, `docs\dev`** (план — ADR-0070, квиз 15.12; отдельная задача; автор согласен). Обновляет
    страницу тот, кто меняет механику; правило едет к автору в слое (`setup\24_litany`) вместе с первой версией. Задача для нового диалога: «Проект L2 боты. Прочитай CLAUDE.md и `docs\adr\ADR-0070-developer-docs.md`. Задача:
    документация для разработчиков, первая версия — указатель модулей, главы 03, 04, 01». Главное для владельца — у каждой подсистемы видно,
@@ -5323,7 +7353,11 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
 0. **Core 04.12 — проверка в игре** (раздел выше): сборка 09, прогон 2–3 ч, логи debug и java0 — счёт по строкам «Проверка». Core 03.12 / 03.12b проверены прогоном
    03.12 → 04.12 (проект `claude/run_2026-12-04.md`). Затем — квиз по Семи Печатям, катакомбам (вход агро-точкой — отложен 04.12) и Кенселу (решение 03.12: после
    прогона с замером Core 02.12 — `EFFECT STRIPPED / DEBUFF` внутри подземелий).
-0. **Лаунчер — где остановились 03.12 и что дальше.** Ветка `feature/launcher` (папка `_worktrees\launcher`) = `origin/dev` (`7838ded`):
+0. **Лаунчер — где остановились 03.12 и что дальше.** Вечер 03.12: `dev` влит в `main` и `stage` (PR #5, #6 — шаг 23 и мастер
+   теперь во всех трёх ветках); возврат на старую ветку (ADR-0021, пункт ниже) — отдельной веткой `feature/return-to-older-branch`
+   от `dev` (`14fe21a`; владелец: «отдельной веткой от дев», коллега правит поведение ботов), в `dev` не влит; предложение ADR-0022 (10.12 — ответы владельца копии на 10 вопросов, «Журнал решений»; ждут
+   подтверждения коллеги в PR ветки возврата; реализация — этапами после вливания, пункт «Этап 1а»). Уточнение правила мастера и бэклог Б3 (смена ветки в лаунчере — поглубже) — «Журнал решений» 03.12 и
+   `launcher\docs\LAUNCHER_FOUNDATION_PLAN.md`. Ранее — ветка `feature/launcher` (папка `_worktrees\launcher`) = `origin/dev` (`7838ded`):
    план, И1, ЛС (ADR-0014), шаг 02 (ADR-0015) и документы ушли в `dev` прямым push (с 03.12 на `dev` только запрет удаления и
    force-push, PR не нужен; `stage` / `main` — по слову владельца). Ждёт владельца: проверка шага 02 (пункт ниже) и проверка `dev` на
    втором ПК (следующий пункт). Дальше по порядку квиза 02.12 — **Ф3, API управления Game Server** (`AiControl`, выключен по умолчанию;
@@ -5332,7 +7366,58 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
    Б2 — правки дорог от игроков (на обсуждении); И8 — установки из ZIP (первым кандидат И8.1: шаг 09 сверяет `src\aibots` со списком
    файлов выпуска). Задача для нового диалога: «Проект L2 боты. Прочитай CLAUDE.md и docs/STATUS.md. Задача: лаунчер, Ф3 — API
    управления сервером (после проверки шага 02)».
-0. [~] **Шаг 23: не правки** (сделано 03.12, ADR-0020, `docs\CHANGELOG.md`; квиз — «Журнал решений» 03.12; случай — ПК коллеги владельца:
+0. [~] **Возврат на старую ветку: мир ботов, оверлей, формат; предупреждение о менее стабильной ветке** (сделано 03.12, ADR-0021,
+   `docs\CHANGELOG.md`; четыре квиза — «Журнал решений» 03.12; случай — ПК коллеги: «Перейти: Стабильная (main)» → отказ шага 23, в `main`
+   шага обновления нет). Мастер: ветка, в скачанной вершине которой нет шага 23, — без кнопки, строка «Пока без кнопок …»; переход на
+   более старую версию (по скачанной вершине) — окно с выбором «мир оставить» / «вернуть память из копии ухода»; уход на менее стабильную
+   ветку (`main` → `stage` / `dev`, `stage` → `dev`, неизвестная → `stage` / `dev`) — абзац-предупреждение; кнопка шага 8 «Вернуть данные
+   ботов из копии» с галочкой учёта. Шаг 23: `-WorldCopy`, `-RestoreWorld <копия> [-Ledger]` (нынешний мир сначала в `backup\world_*`),
+   копии без kb / map / map_cache (`.part` → целая), лишний оверлей датапака, долг сборки, `setup\world_format.txt`. Новые файлы:
+   `setup\00_wizard_world.ps1`, `23_world.ps1`, `23_update_overlay.ps1`, `world_format.txt`, `tools\setup_test\WorldTest.ps1`. README —
+   предупреждение у ссылки на `dev`, кнопка возврата. Харнессы (рабочее дерево поверх `14fe21a`, 03.12): `WorldTest` ALL OK 90 (новый),
+   `UpdateTest` 316 (было 214), `UpdateWizardTest` 298 (было 203), `SetupFilesTest` 361, `RulesKeepTest` 147, `-SmokeTest` — 88 кнопок,
+   20 окон мира (132 части); `ClientFireTest` — НЕ ОЦЕНЕНО (в рабочем дереве нет `Fire.dll`); чеки слоя чистые. Ревью: три раунда по
+   шагу 23, три по мастеру; мелочи — долги слоя №13 (3) и №18. Не закоммичено. **04.12:** `dev` (Core 04.12, версия
+   проекта — PR #10, #11) влит, харнессы зелёные; правка мастера «закройте и откройте» (квиз 04.12, «Журнал решений»): мастер
+   запоминает отпечаток своих файлов при запуске, сменились (переход, обновление, откат) — кнопки шагов скрыты, первая строка шага —
+   открыть мастер заново (и `setup\23_update_undo.bat`, если не открывается), в строке статуса — коротко; `UpdateWizardTest` — см.
+   `docs\CHANGELOG.md` 04.12. **05.12:** закоммичен фикс установки ADR-0027 (`228c5ae`) и влит `dev` `7a9e29e` (PR #13, Core 04.12b:
+   крючки H16, H17 и `AiBotManager.autoPlayTarget`) — без него сборка 09 после перехода `dev` → эта ветка падала бы: крючок H17 в
+   ядре остаётся, метода в модуле нет (долг слоя №17). Чек-лист 03.12 «из ZIP `dev`» не годится: работы нет ни в одной ветке, ZIP-установка окна «старее» не
+   покажет. **Проверка дома (владелец; квиз 04.12 — клон ветки; дома — git-копия `dev`, сделанная мастером из ZIP):**
+   - *Время* ~40 мин (две пересборки делает шаг 23). Сервер выключен на всех шагах; база данных не меняется ни на одном. `<папка>` —
+     папка проекта (где `setup\`).
+   - **0. Подготовка.** Выключить Game и Login, закрыть мастер. Страховка: скопировать `<папка>\server\game\data\aibots` целиком ВНЕ
+     папки проекта (например `D:\aibots_safe_0412`). PowerShell: `cd <папка>`, `git status --short` (пусто), `git branch --show-current`
+     (`dev`). Не так — стоп, прислать вывод.
+   - **1. Ветка возврата одной командой git:** `git fetch https://github.com/ViacheslavNechyporenko/L2SinglePlayer.git
+     feature/return-to-older-branch`, затем `git switch -c return-test FETCH_HEAD`, `git log -1 --oneline` — тот же коммит, что
+     последний у ветки на GitHub. Собирать сервер не нужно (проверки его не запускают; шаг 4 может просить сборку — норма).
+   - **2.** `setup\00_wizard.bat`: в заголовке — `return-test` и коммит; шаг «8. Обновление»: «Сейчас: рабочая ветка return-test · …»,
+     ветки основного репозитория, кнопки «Перейти: …» для main, stage, dev.
+   - **3. (4) «более старая версия», main:** «Перейти: Стабильная (main)» → окно «Перейти с «return-test» на ветку «Стабильная (main)»?»,
+     «В этой ветке нет части текущей версии (коммитов: N) — это возврат на более старую версию…», «Что делать с миром ботов?»,
+     «Мир оставить как есть», строка «Копии, сделанной при уходе с этой ветки, нет…»; абзаца «менее стабильная ветка» нет. Скриншот,
+     «Отмена».
+   - **4. (1) «менее стабильная ветка», dev:** «Перейти: Экспериментальная (dev)» → то же окно и вторым абзацем «Внимание:
+     «Экспериментальная (dev)» — менее стабильная ветка…». Скриншот; выбрать «Мир оставить как есть», подтвердить; шаг 23 скачает
+     dev, скопирует мир, переключит папку и пересоберёт сервер — дождаться FINISHED в его окне.
+   - **5. Мастер просит открыть его заново (правка 04.12):** в том же окне после FINISHED у шагов нет кнопок, первая строка —
+     «Файлы мастера на диске сменились…», в строке статуса внизу — «Мастер устарел — закройте и откройте его заново.». Скриншот,
+     закрыть окно.
+   - **6. (2) копия мира и записи перехода:** самая новая `<папка>\backup\update_<дата_время>\`: в `aibots_data` нет `kb`, `map`,
+     `map_cache`, размер меньше `server\game\data\aibots`; в `tx.txt` есть `overlay=…`, `build=…`, `world_format_from=…`,
+     `world_format_to=…`. Прислать размер и `tx.txt`.
+   - **7. (3) «Вернуть данные ботов из копии»:** мастер закрыт, сервер выключен — `git switch return-test`; мастер, шаг 8 → кнопка
+     «Вернуть данные ботов из копии» → список копий (новые сверху), верхняя — «… — обновление: с return-test … на dev …»; галочку
+     учётных файлов НЕ ставить; выбрать, подтвердить. Конец `setup\logs\23_update.log` — `SETUP 23 FINISHED - the bots' data is back
+     from …`; новая `backup\world_<дата_время>\` — мир до возврата. Прислать 20 последних строк лога.
+   - **8. Назад в обычное состояние:** шаг 8 → «Перейти: Экспериментальная (dev)» → «Мир оставить как есть» → FINISHED → закрыть и
+     открыть мастер: «Сейчас: Экспериментальная (dev)». Ветку можно удалить: `git branch -D return-test`. Что-то не так с миром —
+     сервер выключен, вернуть `D:\aibots_safe_0412` на место `server\game\data\aibots`.
+   - *Прислать:* скриншоты шагов 3, 4, 5, 7; из 6 — размер и `tx.txt`; из 7 — конец лога. Любая ошибка — стоп: скриншот окна и
+     30 последних строк лога шага (кнопка «Открыть лог»). После проверки — PR ветки в `dev`.
+0. [x] **Шаг 23: не правки** (проверено 03.12 на ПК коллеги владельца — «правки помогли»; сделано 03.12, ADR-0020, `docs\CHANGELOG.md`; квиз — «Журнал решений» 03.12; случай — ПК коллеги владельца:
    ZIP `dev` поверх git-копии на `da522a2`, «Local changes (215)»): файл, уже совпадающий с загружаемой веткой, отличие только в концах строк,
    удалённый файл, которого нет в ветке, — не правки; правками остаются настоящая правка, правка в индексе, смена режима, ссылка, двоичный
    файл, удалённый файл ветки; то же правило — в откате и в проверке после переключения; лог называет каждый такой файл. Харнессы (рабочее
@@ -5478,7 +7563,8 @@ FINISHED` (10.12, 09:29; в jar 589 классов модуля; `npc_aliases.js
    удалённый в новой версии json остаётся на сервере (тот же класс, что лишние `.java`, ADR-0008; `setup\09_build_bots.ps1` — копирование `kb\*.json`).
    Сначала разведка: пишет ли в эту папку сам сервер или другие шаги (зеркало стёрло бы их файлы); затем квиз. Там же мелкое замечание архитектора:
    общий `catch` шага 09 не ставит код выхода.
-0. **Очередь фоновой модели (8B) при 436 ботах** — замер 01.12 по `llm\logs` (последние 1 / 3 ч прогона с 15:27): 4B (чат) ~400 ответов/ч, занята 17 %, 1,6 с на
+0. (12.12: закрыто решением ADR-0054 — 8B выключена по умолчанию, истории на 4B; рычаг (в) принят целиком. Остаётся счётчик очереди
+   историй по типам — см. п. «Core 12.12b» в начале списка.) **Очередь фоновой модели (8B) при 436 ботах** — замер 01.12 по `llm\logs` (последние 1 / 3 ч прогона с 15:27): 4B (чат) ~400 ответов/ч, занята 17 %, 1,6 с на
    ответ; **8B (фон) 13 задач/ч, занята 98 % (за 3 ч — 93 %), 4,5 мин на задачу (макс. 8,8)** — потолок ~300 задач в сутки; у llama-server отложенных 0 — очередь в Java,
    длину модуль не пишет (только FINE «queue full … dropped» у чата). Автор видел в очереди 50–60 задач (биографии и др.), переполнения нет. Его правки (хроника раз в 30 мин,
    стратегия раз в 2 ч, потоки и приоритеты моделей, таймаут фона 20 мин) у нас уже стоят (`life.ini`, Core 20.11). **План (владелец 01.12):** квиз → строка в debug раз в

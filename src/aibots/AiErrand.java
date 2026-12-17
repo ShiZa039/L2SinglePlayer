@@ -200,7 +200,8 @@ final class AiErrand
 		}
 		final AiData.Town t = AiData.getTowns().get(town);
 		final double d = Math.hypot(me.getX() - t.x(), me.getY() - t.y());
-		if (!_escapeTried && (d > SOE_DISTANCE))
+		// ADR-0055 (owner quiz 12.12): the escape only where it lands in a town - from a ground it returns to the bot walks out first.
+		if (!_escapeTried && (d > SOE_DISTANCE) && _bot.escapeLandsInTown())
 		{
 			_escapeTried = true;
 			if (_bot.useEscapeScroll("errand " + _kind))
@@ -352,14 +353,20 @@ final class AiErrand
 	private Status buyTick(Player me)
 	{
 		// Core 27.11f: an item of the bots' GM shop (the mana potions before a siege) - the GM shop NPC at the bots' price.
-		final boolean gm = AiBrain.isGmShopItem(_itemId);
+		// T1 (owner 14.12): the counter - while the GM shop is closed the Luxury Shop of Giran sells its goods next to the merchants.
+		final int counter = AiTraders.counterPrice(_itemId);
+		final boolean gm = (counter > 0) && AiGmShop.open();
 		final AiKb.Item item = AiKb.getItem(_itemId);
-		if ((item == null) && !gm)
+		if ((item == null) && (counter <= 0))
 		{
 			return failed("не понял, что купить");
 		}
 		final String name = item != null ? item.name() : AiBrain.itemName(_itemId);
-		final Set<Integer> sellers = gm ? Set.of(AiBrain.GM_SHOP_NPC) : AiKb.sellersOf(_itemId);
+		final Set<Integer> sellers = gm ? Set.of(AiBrain.GM_SHOP_NPC) : new HashSet<>(AiGmShop.sellers(AiKb.sellersOf(_itemId)));
+		if (!gm && (counter > 0))
+		{
+			sellers.add(AiTraders.LUXURY_NPC);
+		}
 		if (sellers.isEmpty())
 		{
 			return failed("не купил " + name + ": NPC это не продают");
@@ -386,16 +393,18 @@ final class AiErrand
 		{
 			return Status.RUNNING;
 		}
-		final int price = gm ? Math.max(1, AiBrain.gmBotPrice(_itemId)) : AiBrain.botPrice(_itemId, Math.max(1, AiKb.shopPrice(seller.getId(), _itemId))); // Core 05.12: the GM shop's reference price or the merchant's - no bot discount.
+		final boolean luxury = !gm && AiTraders.luxuryAt(seller.getId()) && (counter > 0);
+		final int price = gm || luxury ? counter : AiBrain.botPrice(_itemId, Math.max(1, AiKb.shopPrice(seller.getId(), _itemId))); // Core 05.12: the GM shop's reference price or the merchant's - no bot discount; T1: the Luxury Shop's price.
 		final int want = Math.max(1, _count);
-		final int n = Math.min(want, me.getAdena() / price);
+		final int n = Math.min(luxury ? Math.min(want, AiTraders.MAX_COUNT) : want, me.getAdena() / price);
 		if (n <= 0)
 		{
 			return failed("не купил " + name + " у " + seller.getName() + ": не хватает адены (стоит " + price + ", у меня " + me.getAdena() + ")");
 		}
-		if (!AiSocial.buyFromNpc(me, _itemId, n, price, seller))
+		final String refused = luxury ? AiTraders.buy(me, seller, _itemId, n) : (AiSocial.buyFromNpc(me, _itemId, n, price, seller) ? null : "сумка полная или слишком тяжело");
+		if (refused != null)
 		{
-			return failed("не купил " + name + " у " + seller.getName() + ": сумка полная или слишком тяжело");
+			return failed("не купил " + name + " у " + seller.getName() + ": " + refused);
 		}
 		_bot.equipBestNow();
 		return done("купил " + n + "x " + name + " у " + seller.getName() + " за " + ((long) n * price) + " адены" + (n < want ? " (на " + want + " не хватило адены)" : "") + ", осталось " + me.getAdena() + " адены");

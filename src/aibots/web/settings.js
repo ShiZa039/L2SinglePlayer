@@ -1,0 +1,537 @@
+// 14.12 (owner): the page "server settings" - the tabs "server", "traders", "bots" and "phantoms"; the tab "AI" is ai.html (the same tab
+// strip of plain links). Reads GET /api/ai/state every 5 s (the part "settings": every life.ini key with its tab; the part "traders": the
+// goods of the Luxury Shop); every change is a POST with the header X-AiMap - /api/ai/settings for a life.ini key, /api/ai/traders for a
+// good (T2). A switch is saved at once by its click, a number / text by its button or Enter.
+// Server values go into the page as text only (textContent / value), never as markup. The pure part runs under Node
+// (tools\map_page_test\settings_check.js); the page part starts only in a browser.
+'use strict';
+
+const SettingsPage = (function () {
+	const PANES = ['server', 'traders', 'bots', 'phantoms'];
+	const SETTINGS_PATH = '/api/ai/settings';
+	const STATE_PATH = '/api/ai/state';
+	const TRADERS_PATH = '/api/ai/traders';
+	const DASH = '—';
+
+	// Russian words for the keys that have them (the rest show the key and the comment of life.ini - its unit is there).
+	const LABELS = {
+		GmShop: {
+			title: 'ГМ-шоп включён',
+			hint: 'Выключено: торговец ГМ-шопа убран из мира для всех — ботов и игроков; боты добывают и крафтят вещи сами.'
+		}
+	};
+
+	/** The settings of one tab, in the order of the answer; a row without a key is skipped. */
+	function forTab(list, tab) {
+		if (!Array.isArray(list)) return [];
+		return list.filter((s) => s && typeof s.key === 'string' && s.key !== '' && s.tab === tab);
+	}
+
+	/** life.ini may say True / FALSE: only the word true (any case) is on. */
+	function boolOf(value) {
+		return String(value === null || value === undefined ? '' : value).trim().toLowerCase() === 'true';
+	}
+
+	/** The title and the explanation of a setting: the Russian words of LABELS, else the key and the comment of life.ini. */
+	function labelOf(s) {
+		const own = s && Object.prototype.hasOwnProperty.call(LABELS, s.key) ? LABELS[s.key] : null;
+		if (own) return { title: own.title, hint: own.hint };
+		return { title: s && s.key ? String(s.key) : '', hint: s && s.note ? String(s.note) : '' };
+	}
+
+	/** The pane of an address hash ("#bots"); anything else - the first tab. */
+	function paneOf(hash) {
+		const h = String(hash || '').replace(/^#/, '').trim().toLowerCase();
+		return PANES.includes(h) ? h : PANES[0];
+	}
+
+	/** What the rows are built from: a new key, kind, comment, tab or "no value in life.ini" rebuilds them; a new value only updates them. */
+	function shapeOf(list) {
+		return JSON.stringify((Array.isArray(list) ? list : []).map((s) => (s ? [s.key, s.kind, s.note, s.tab, s.choices, s.value === ''] : null)));
+	}
+
+	/** The body of the POST that saves one setting (a switch sends "true" / "false"). */
+	function bodyOf(key, kind, raw) {
+		return { key: String(key), value: kind === 'bool' ? String(raw === true || boolOf(raw)) : String(raw === null || raw === undefined ? '' : raw).trim() };
+	}
+
+	// ------------------------------------------------------------ the tab "Traders" (T2): pure part
+
+	/** Adena a piece with groups of three ("12 500"); a number below 1 (the server's -1: not sold / no reference price) or none - a dash. */
+	function money(n) {
+		if (typeof n !== 'number' || !isFinite(n) || n < 1) return DASH;
+		return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+	}
+
+	/** The status line of the tab: the GM shop on - the goods are not sold; off - sold in the Luxury Shop; no block - the server gave none. */
+	function headOf(t) {
+		if (!t || typeof t !== 'object') return { text: 'Сервер не отдал список товаров.', cls: 'err' };
+		return t.open === true
+			? { text: 'ГМ-шоп выключен — товары продаются в Luxury Shop (Гиран, Alexandria)', cls: 'okline' }
+			: { text: 'ГМ-шоп включён — эти товары сейчас НЕ продаются, их продаёт ГМ-шоп', cls: 'warnline' };
+	}
+
+	/** The line of the adena rate the auto prices follow. */
+	function rateOf(t) {
+		const r = t && typeof t.adenaRate === 'number' && isFinite(t.adenaRate) ? t.adenaRate : null;
+		return r === null ? 'Рейт адены: неизвестен' : 'Рейт адены: x' + String(r).replace('.', ',') + ' — от него считаются авто-цены';
+	}
+
+	/** The texts of one good's row: the title with the id, the switch, the price now, auto, reference, the own price (or ""), its kind. */
+	function goodCells(g) {
+		const id = g && typeof g.id === 'number' ? g.id : 0;
+		const name = g && typeof g.name === 'string' && g.name !== '' ? g.name : 'предмет';
+		const own = g && typeof g.price === 'number' ? g.price : null;
+		return {
+			id: id,
+			title: name,
+			idLine: 'id ' + id,
+			on: !!g && g.on === true,
+			live: money(g ? g.live : null),
+			auto: money(g ? g.auto : null),
+			ref: money(g ? g.ref : null),
+			own: own === null ? '' : String(own),
+			kind: own === null ? 'авто' : 'своя'
+		};
+	}
+
+	/** A hint while the own price is typed ('' - looks fine); the server checks it again and its refusal is what counts. */
+	function priceHint(raw, ref) {
+		const s = String(raw === null || raw === undefined ? '' : raw).trim();
+		if (s === '') return 'введите цену';
+		if (!/^[+-]?\d{1,10}$/.test(s)) return 'нужно целое число адены';
+		const n = Number(s);
+		if (n < 1) return 'цена — от 1 адены';
+		if (typeof ref === 'number' && ref >= 1 && n < ref) return 'ниже справочной (' + money(ref) + ') — сервер откажет';
+		return '';
+	}
+
+	/** The body of POST /api/ai/traders: op, id and - for "price" and a priced "add" - the price as typed (the server reads the number). */
+	function traderBody(op, id, price) {
+		const body = { op: String(op), id: typeof id === 'number' ? id : String(id === null || id === undefined ? '' : id).trim() };
+		const p = String(price === null || price === undefined ? '' : price).trim();
+		if (op === 'price' || (op === 'add' && p !== '')) body.price = p;
+		return body;
+	}
+
+	/** What the rows of the goods are built from: a new id, name or order rebuilds them; new prices / switches only update them. */
+	function tradersShape(t) {
+		const goods = t && Array.isArray(t.goods) ? t.goods : [];
+		return JSON.stringify(goods.map((g) => (g ? [g.id, g.name] : null)));
+	}
+
+	const api = { PANES, SETTINGS_PATH, STATE_PATH, TRADERS_PATH, LABELS, forTab, boolOf, labelOf, paneOf, shapeOf, bodyOf, money, headOf, rateOf, goodCells, priceHint, traderBody, tradersShape };
+
+	// ------------------------------------------------------------ the page (browser only)
+
+	function startPage() {
+		const REFRESH_MS = 5000;
+		const $ = (id) => document.getElementById(id);
+		const shapes = { server: '', bots: '', traders: null };
+		let timer = 0;
+
+		function text(el, value) {
+			const s = value === null || value === undefined ? '' : String(value);
+			if (el && el.textContent !== s) el.textContent = s;
+		}
+
+		function make(tag, cls, value) {
+			const el = document.createElement(tag);
+			if (cls) el.className = cls;
+			if (value !== undefined && value !== null) el.textContent = String(value);
+			return el;
+		}
+
+		async function post(path, body) {
+			const r = await fetch(path, {
+				method: 'POST',
+				headers: { 'X-AiMap': '1', 'Content-Type': 'application/json' },
+				body: JSON.stringify(body || {}),
+				cache: 'no-store'
+			});
+			let j = null;
+			try {
+				j = await r.json();
+			} catch (e) {
+				j = null;
+			}
+			if (!r.ok) throw new Error((j && j.error) || ('сервер ответил ' + r.status));
+			if (!j) throw new Error('сервер ответил не JSON');
+			return j;
+		}
+
+		function result(res, ok, line) {
+			res.className = 'res' + (ok === true ? ' ok' : ok === false ? ' bad' : '');
+			text(res, line);
+		}
+
+		// ---------------------------------------------------- tabs
+
+		function showPane(pane) {
+			for (const sec of document.querySelectorAll('[data-pane]')) sec.hidden = sec.dataset.pane !== pane;
+			for (const a of document.querySelectorAll('.pagetabs a[data-tab]')) {
+				const on = a.dataset.tab === pane;
+				a.classList.toggle('on', on);
+				if (on) a.setAttribute('aria-current', 'page');
+				else a.removeAttribute('aria-current');
+			}
+		}
+
+		// ---------------------------------------------------- rows
+
+		function keyLine(s) {
+			return s.key + (s.value === '' ? ' — значения нет в life.ini' : '');
+		}
+
+		async function saveBool(el, s, res) {
+			const want = el.checked;
+			el.disabled = true;
+			el.dataset.busy = '1';
+			result(res, null, 'сохраняю…');
+			try {
+				const j = await post(SETTINGS_PATH, bodyOf(s.key, 'bool', want));
+				if (!j.ok) throw new Error(j.error || 'не сохранено');
+				result(res, true, 'сохранено: ' + (want ? 'включено' : 'выключено'));
+				refresh();
+			} catch (e) {
+				el.checked = !want;
+				result(res, false, 'ошибка: ' + (e && e.message ? e.message : String(e)));
+			} finally {
+				el.disabled = false;
+				delete el.dataset.busy;
+			}
+		}
+
+		async function saveField(el, s, btn, res) {
+			btn.disabled = true;
+			result(res, null, 'сохраняю…');
+			try {
+				const j = await post(SETTINGS_PATH, bodyOf(s.key, s.kind, el.value));
+				if (!j.ok) throw new Error(j.error || 'не сохранено');
+				delete el.dataset.dirty;
+				el.classList.remove('dirty');
+				result(res, true, 'сохранено');
+				refresh();
+			} catch (e) {
+				result(res, false, 'ошибка: ' + (e && e.message ? e.message : String(e)));
+			} finally {
+				btn.disabled = false;
+			}
+		}
+
+		function rowFor(s, id) {
+			const row = make('div', 'opt');
+			row.dataset.key = s.key;
+			const ctl = make('div', 'ctl');
+			const what = make('div', 'what');
+			const res = make('div', 'res');
+			res.setAttribute('role', 'status');
+			const label = labelOf(s);
+			const title = make('label', 't', label.title);
+			title.htmlFor = id;
+			what.appendChild(title);
+			if (label.title !== s.key) what.appendChild(make('div', 'k', keyLine(s)));
+			else if (s.value === '') what.appendChild(make('div', 'k', 'значения нет в life.ini'));
+			if (label.hint) what.appendChild(make('div', 's', label.hint));
+			let field;
+			if (s.kind === 'bool') {
+				field = document.createElement('input');
+				field.type = 'checkbox';
+				field.className = 'switch';
+				field.setAttribute('role', 'switch');
+				field.addEventListener('change', () => saveBool(field, s, res));
+				ctl.appendChild(field);
+			} else {
+				if (s.kind === 'choice') {
+					field = document.createElement('select');
+					for (const c of Array.isArray(s.choices) ? s.choices : []) {
+						const o = document.createElement('option');
+						o.value = String(c);
+						o.textContent = String(c);
+						field.appendChild(o);
+					}
+				} else {
+					field = document.createElement('input');
+					field.spellcheck = false;
+					field.autocomplete = 'off';
+					if (s.kind === 'number') field.inputMode = 'decimal';
+				}
+				const btn = make('button', '', 'Сохранить');
+				btn.type = 'button';
+				const dirty = () => {
+					field.dataset.dirty = '1';
+					field.classList.add('dirty');
+				};
+				field.addEventListener('input', dirty);
+				field.addEventListener('change', dirty);
+				btn.addEventListener('click', () => saveField(field, s, btn, res));
+				if (field.tagName === 'INPUT') {
+					field.addEventListener('keydown', (ev) => {
+						if (ev.key === 'Enter') saveField(field, s, btn, res);
+					});
+				}
+				ctl.appendChild(field);
+				ctl.appendChild(btn);
+			}
+			field.id = id;
+			field.dataset.key = s.key;
+			field.dataset.kind = s.kind;
+			row.appendChild(ctl);
+			row.appendChild(what);
+			row.appendChild(res);
+			return row;
+		}
+
+		function setValue(field, s) {
+			if (field.dataset.busy === '1' || field.dataset.dirty === '1') return;
+			if (field.type === 'checkbox') {
+				const on = boolOf(s.value);
+				if (field.checked !== on) field.checked = on;
+				return;
+			}
+			if (document.activeElement === field) return;
+			const v = s.value === null || s.value === undefined ? '' : String(s.value);
+			if (field.value !== v) field.value = v;
+		}
+
+		function renderTab(tab, all) {
+			const box = $(tab + 'List');
+			const err = $(tab + 'Err');
+			if (!Array.isArray(all)) {
+				text(err, 'Сервер не отдал параметры.');
+				return;
+			}
+			text(err, '');
+			const list = forTab(all, tab);
+			const shape = shapeOf(list);
+			if (shape !== shapes[tab]) {
+				shapes[tab] = shape;
+				const rows = list.map((s, i) => rowFor(s, tab + 'Opt' + i));
+				if (!rows.length) rows.push(make('div', 'empty', 'Сервер не отдал ни одного параметра этой вкладки.'));
+				box.replaceChildren(...rows);
+			}
+			const byKey = new Map(list.map((s) => [s.key, s]));
+			for (const field of box.querySelectorAll('[data-key][data-kind]')) {
+				const s = byKey.get(field.dataset.key);
+				if (s) setValue(field, s);
+			}
+		}
+
+		// ---------------------------------------------------- the tab "Traders" (T2)
+
+		function errText(e) {
+			return e && e.message ? e.message : String(e);
+		}
+
+		/** One POST of /api/ai/traders: the buttons wait, the server's refusal is shown in res by its own text; done - the new list. */
+		async function traderAct(body, res, controls) {
+			for (const c of controls) c.disabled = true;
+			result(res, null, 'сохраняю…');
+			try {
+				const j = await post(TRADERS_PATH, body);
+				if (!j.ok) throw new Error(j.error || 'не сохранено');
+				result(res, true, 'сохранено');
+				if (j.traders) renderTraders(j.traders);
+				return true;
+			} catch (e) {
+				result(res, false, 'отказ: ' + errText(e));
+				return false;
+			} finally {
+				for (const c of controls) c.disabled = false;
+			}
+		}
+
+		function goodRow(g, index) {
+			const c = goodCells(g);
+			const row = make('tr');
+			row.dataset.id = String(c.id);
+			const res = make('td', 'res');
+			res.setAttribute('role', 'status');
+
+			const what = make('td');
+			what.appendChild(make('div', 'gname', c.title));
+			what.appendChild(make('div', 'muted', c.idLine));
+
+			const sw = document.createElement('input');
+			sw.type = 'checkbox';
+			sw.className = 'switch';
+			sw.setAttribute('role', 'switch');
+			sw.setAttribute('aria-label', 'Продаётся: ' + c.title);
+			sw.dataset.role = 'on';
+			sw.addEventListener('change', async () => {
+				const want = sw.checked;
+				sw.dataset.busy = '1';
+				const done = await traderAct(traderBody(want ? 'on' : 'off', c.id), res, [sw]);
+				if (!done) sw.checked = !want;
+				delete sw.dataset.busy;
+			});
+			const swCell = make('td');
+			swCell.appendChild(sw);
+
+			const live = make('td', 'num');
+			live.dataset.role = 'live';
+			const auto = make('td', 'num');
+			auto.dataset.role = 'auto';
+			const ref = make('td', 'num');
+			ref.dataset.role = 'ref';
+
+			const own = make('td', 'own');
+			const field = document.createElement('input');
+			field.id = 'tradersOwn' + index;
+			field.inputMode = 'numeric';
+			field.autocomplete = 'off';
+			field.spellcheck = false;
+			field.dataset.role = 'own';
+			field.setAttribute('aria-label', 'Своя цена: ' + c.title);
+			const save = make('button', '', 'Сохранить');
+			save.type = 'button';
+			const back = make('button', '', 'Авто');
+			back.type = 'button';
+			back.title = 'Вернуть авто-цену';
+			const hint = () => {
+				const h = priceHint(field.value, Number(row.dataset.ref));
+				result(res, h === '' ? null : false, h);
+			};
+			field.addEventListener('input', () => {
+				field.dataset.dirty = '1';
+				field.classList.add('dirty');
+				hint();
+			});
+			const saveOwn = async () => {
+				if (await traderAct(traderBody('price', c.id, field.value), res, [save, back, field])) {
+					delete field.dataset.dirty;
+					field.classList.remove('dirty');
+					refresh();
+				}
+			};
+			save.addEventListener('click', saveOwn);
+			field.addEventListener('keydown', (ev) => {
+				if (ev.key === 'Enter') saveOwn();
+			});
+			back.addEventListener('click', async () => {
+				if (await traderAct(traderBody('auto', c.id), res, [save, back, field])) {
+					delete field.dataset.dirty;
+					field.classList.remove('dirty');
+					field.value = '';
+					refresh();
+				}
+			});
+			own.appendChild(field);
+			own.appendChild(save);
+			own.appendChild(back);
+
+			const drop = make('button', 'danger', 'Убрать');
+			drop.type = 'button';
+			drop.addEventListener('click', async () => {
+				if (await traderAct(traderBody('remove', c.id), res, [drop])) refresh();
+			});
+			const dropCell = make('td');
+			dropCell.appendChild(drop);
+
+			for (const cell of [what, swCell, live, auto, ref, own, dropCell, res]) row.appendChild(cell);
+			return row;
+		}
+
+		/** The values of a row without rebuilding it: the switch and the own price stay while they are busy / typed / focused. */
+		function updateRow(row, g) {
+			const c = goodCells(g);
+			row.dataset.ref = String(typeof g.ref === 'number' ? g.ref : -1);
+			for (const el of row.querySelectorAll('[data-role]')) {
+				const role = el.dataset.role;
+				if (role === 'on') {
+					if (el.dataset.busy !== '1' && el.checked !== c.on) el.checked = c.on;
+				} else if (role === 'own') {
+					el.placeholder = 'авто ' + c.auto;
+					if (el.dataset.dirty !== '1' && document.activeElement !== el && el.value !== c.own) el.value = c.own;
+				} else if (role === 'live' || role === 'auto' || role === 'ref') {
+					text(el, c[role] + (role === 'live' && c.live !== DASH ? ' (' + c.kind + ')' : ''));
+				}
+			}
+		}
+
+		function renderTraders(t) {
+			const head = headOf(t);
+			const headEl = $('tradersHead');
+			headEl.className = head.cls;
+			text(headEl, head.text);
+			const list = $('tradersList');
+			if (!t || typeof t !== 'object') {
+				text($('tradersRate'), '');
+				text($('tradersErr'), '');
+				return;
+			}
+			text($('tradersRate'), rateOf(t));
+			text($('tradersErr'), t.error ? 'Файл товаров: ' + t.error : '');
+			const goods = Array.isArray(t.goods) ? t.goods.filter((g) => g && typeof g.id === 'number') : [];
+			const shape = tradersShape({ goods: goods });
+			if (shape !== shapes.traders) {
+				shapes.traders = shape;
+				const rows = goods.map((g, i) => goodRow(g, i));
+				if (!rows.length) {
+					const row = make('tr');
+					const cell = make('td', 'empty', 'Список пуст — добавьте товар ниже.');
+					cell.colSpan = 8;
+					row.appendChild(cell);
+					rows.push(row);
+				}
+				list.replaceChildren(...rows);
+			}
+			const byId = new Map(goods.map((g) => [String(g.id), g]));
+			for (const row of list.querySelectorAll('tr[data-id]')) {
+				const g = byId.get(row.dataset.id);
+				if (g) updateRow(row, g);
+			}
+		}
+
+		function startAdd() {
+			const idField = $('tradersAddId');
+			const priceField = $('tradersAddPrice');
+			const btn = $('tradersAddBtn');
+			const res = $('tradersAddRes');
+			const add = async () => {
+				if (await traderAct(traderBody('add', idField.value, priceField.value), res, [btn, idField, priceField])) {
+					idField.value = '';
+					priceField.value = '';
+					refresh();
+				}
+			};
+			btn.addEventListener('click', add);
+			for (const f of [idField, priceField]) {
+				f.addEventListener('keydown', (ev) => {
+					if (ev.key === 'Enter') add();
+				});
+			}
+		}
+
+		async function refresh() {
+			clearTimeout(timer);
+			const conn = $('conn');
+			try {
+				const r = await fetch(STATE_PATH, { cache: 'no-store' });
+				if (!r.ok) throw new Error('сервер ответил ' + r.status);
+				const s = await r.json();
+				renderTab('server', s.settings);
+				renderTab('bots', s.settings);
+				renderTraders(s.traders);
+				conn.className = '';
+				text(conn, 'обновлено ' + new Date().toLocaleTimeString('ru-RU'));
+			} catch (e) {
+				conn.className = 'err';
+				text(conn, 'нет связи с сервером: ' + (e && e.message ? e.message : e));
+			} finally {
+				clearTimeout(timer);
+				timer = setTimeout(refresh, REFRESH_MS);
+			}
+		}
+
+		window.addEventListener('hashchange', () => showPane(paneOf(location.hash)));
+		showPane(paneOf(location.hash));
+		startAdd();
+		refresh();
+	}
+
+	if (typeof window !== 'undefined' && typeof document !== 'undefined') startPage();
+	return api;
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = SettingsPage;

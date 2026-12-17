@@ -78,7 +78,7 @@ final class AiBazaarBot
 	/** Core 15.11g: outgrown gear of the bag already listed once - when its lot is over, the merchant. */
 	private static final Set<Integer> TRIED = ConcurrentHashMap.newKeySet();
 	/** Core 15.11g: a bot buys gear it would wear (or grows into) on the market at most at the GM shop's price (+12% a level). */
-	private static final double ENCHANT_STEP = 0.12;
+	static final double ENCHANT_STEP = 0.12;
 
 	private final AiBot _bot;
 	private long _next = System.currentTimeMillis() + Rnd.get(90_000, 600_000);
@@ -169,6 +169,57 @@ final class AiBazaarBot
 		return Math.max(1, Math.round(base * (1 + (ENCHANT_STEP * Math.max(0, enchant)))));
 	}
 
+	/**
+	 * Owner report 11.12 (quiz 11.12): the asking price of this bot for an item - {@code price} (its own rule: premium, value x mult, fair)
+	 * cut under the live GM shop price by its greed (AiBazaar.gmCapped); not sold by the GM shop - unchanged.
+	 */
+	private long ask(int itemId, int enchant, long price)
+	{
+		return AiBazaar.gmCapped(itemId, enchant, price, greed());
+	}
+
+	/** Owner report 11.12 (quiz 11.12): an item of a barter price at its value, at most the GM shop's price ("worth to me"). */
+	static long barterValue(int itemId, int enchant)
+	{
+		return AiBazaar.gmWorth(itemId, enchant, value(itemId));
+	}
+
+	/**
+	 * Owner report 11.12 (quiz 11.12), assumption of the lead: the most a buyer bot pays for a whole bundle (not per unit) whose every line
+	 * the GM shop sells - the lines at the GM shop cap of greed 1 ({@value AiBazaar#GM_SHARE_MAX} of the price); a line the GM shop does
+	 * not sell - no ceiling ({@link Long#MAX_VALUE}).
+	 */
+	private static long gmBundleCeiling(AiBazaar.Lot lot, int[] avail)
+	{
+		long sum = 0;
+		for (int i = 0; i < lot.lines.size(); i++)
+		{
+			final AiBazaar.Line l = lot.lines.get(i);
+			final long gm = AiMultisell.gmPrice(l.itemId);
+			if (gm < 0)
+			{
+				return Long.MAX_VALUE;
+			}
+			sum += AiBazaar.gmCap(gm, 1.0, l.enchant) * Math.max(0, i < avail.length ? avail[i] : l.count);
+		}
+		return sum;
+	}
+
+	/** Owner report 11.12 (quiz 11.12): the debug marks of the stack lines cut by the GM shop cap ("" - none was cut). */
+	private static String gmNotes(List<AiBazaar.Line> lines, Map<AiBazaar.Line, Long> before)
+	{
+		final StringBuilder sb = new StringBuilder();
+		for (AiBazaar.Line l : lines)
+		{
+			final Long raw = before.get(l);
+			if ((raw != null) && (l.unitAdena < raw))
+			{
+				sb.append(' ').append(AiBazaar.name(l.itemId)).append(AiBazaar.gmNote(l.itemId, raw, l.unitAdena));
+			}
+		}
+		return sb.toString();
+	}
+
 	private double greed()
 	{
 		return AiBuffs.greedOf(_bot);
@@ -246,6 +297,7 @@ final class AiBazaarBot
 			fill(p, wish);
 			list(p, wish);
 			order(p, wish);
+			AiFarmAsk.marketTick(_bot, p, wish, budget(p), this::orderUnit); // F2 (owner quiz 14.12): an outgrown item - a paid request to a bot of a fitting level.
 			propose(p, wish); // Core 16.11d
 		}
 		catch (Exception e)
@@ -282,7 +334,7 @@ final class AiBazaarBot
 	 */
 	private static double worth(AiBrain.Wish wish, int itemId)
 	{
-		final long v = value(itemId);
+		final long v = AiBazaar.gmWorth(itemId, 0, value(itemId)); // Owner report 11.12 (quiz 11.12): worth to me - at most the GM shop's price.
 		if (wish.make().containsKey(itemId) && !wish.missing().containsKey(itemId))
 		{
 			return Math.min((double) v, AiCraftChain.unitCost(itemId) / MAX_PRICE);
@@ -354,6 +406,11 @@ final class AiBazaarBot
 						q[i] = 0;
 						continue;
 					}
+					if (l.unitAdena > AiBazaar.gmCapped(l.itemId, l.enchant, l.unitAdena, 1.0)) // Owner report 11.12 (quiz 11.12): under the GM shop's price.
+					{
+						q[i] = 0;
+						continue;
+					}
 					price += l.unitAdena * q[i];
 					for (AiBazaar.Want w : l.unitItems)
 					{
@@ -376,9 +433,9 @@ final class AiBazaarBot
 				for (AiBazaar.Want w : lot.items)
 				{
 					barterOk &= canPay(p, wish, w.itemId(), w.count(), w.minEnchant());
-					price += value(w.itemId()) * w.count();
+					price += barterValue(w.itemId(), w.minEnchant()) * w.count();
 				}
-				if ((useful <= 0) || (price > (useful * MAX_PRICE)))
+				if ((useful <= 0) || (price > (useful * MAX_PRICE)) || (price > gmBundleCeiling(lot, avail)))
 				{
 					continue;
 				}
@@ -419,6 +476,9 @@ final class AiBazaarBot
 		final int grade = AiBrain.gradeForLevel(p.getLevel());
 		final boolean nearNext = AiBrain.gradeForLevel(p.getLevel() + 3) > grade;
 		final long budget = budget(p);
+		final List<Integer> spares = AiEnchantSpare.sparesToGet(p); // A3 (owner quiz 14.12 evening): the enchant spare - after every upgrade (gain 1).
+		// A3 (review 14.12): the spare is bought only on the money left after the saving for the profession - as the trip plan (gearFund).
+		final long spareBudget = Math.max(0, budget - (p.isSubClassActive() ? 0 : AiBrain.professionFund(p.getPlayerClass().level(), p.getLevel())));
 		AiBazaar.Lot best = null;
 		int bestLine = -1;
 		long bestGain = 0;
@@ -438,12 +498,19 @@ final class AiBazaarBot
 				}
 				final long price = lot.perUnit ? l.unitAdena : lot.adena;
 				// Core 16.11c: B+ - at most the market's middle price (was the reference price - 20 times under the x25 market for A).
-				final long limit = g.grade() <= 2 ? Math.round(g.gmPrice() * (1 + (ENCHANT_STEP * l.enchant))) : AiBazaar.fair(l.itemId, l.enchant);
+				// Owner report 11.12 (quiz 11.12): and under the live GM shop price (the cap at greed 1; the KB gmPrice may differ from it).
+				final long limit = AiBazaar.gmCapped(l.itemId, l.enchant, g.grade() <= 2 ? Math.round(g.gmPrice() * (1 + (ENCHANT_STEP * l.enchant))) : AiBazaar.fair(l.itemId, l.enchant), 1.0);
 				if ((price <= 0) || (price > limit) || (price > budget))
 				{
 					continue;
 				}
-				final long gain = gearGain(p, prof, worn, grade, nearNext, g);
+				final long upgrade = gearGain(p, prof, worn, grade, nearNext, g);
+				final boolean spare = (upgrade <= 0) && spares.contains(l.itemId);
+				if (spare && (price > spareBudget))
+				{
+					continue;
+				}
+				final long gain = spare ? 1 : upgrade;
 				if ((gain > bestGain) && (AiBazaar.available(lot)[i] > 0))
 				{
 					best = lot;
@@ -507,7 +574,7 @@ final class AiBazaarBot
 		final Set<Integer> petKeep = AiPet.stock(p).keySet();
 		for (AiBazaar.Lot lot : new ArrayList<>(AiBazaar.lotsFor(_bot.getName())))
 		{
-			if ((lot.kind != AiBazaar.Kind.BUY) || (lot.ownerId == p.getObjectId()) || !lot.visibleTo(p.getName()))
+			if ((lot.kind != AiBazaar.Kind.BUY) || (lot.ownerId == p.getObjectId()) || !lot.visibleTo(p.getName()) || AiFarmAsk.pinnedAway(lot.id, p.getName())) // F2: a request lot pinned to its executor.
 			{
 				continue;
 			}
@@ -543,19 +610,30 @@ final class AiBazaarBot
 			if (r.ok())
 			{
 				_sold++;
+				AiFarmAsk.onFilled(lot.id, p.getName(), q); // F2: a delivery to a request lot.
 				_bot.event("market", "продал" + _bot.getPersona().g("", "а") + " по заявке " + lot.owner + ": " + r.text().replace("Done: ", ""));
 				return;
 			}
 		}
 	}
 
-	/** Lists the surplus: stacks per unit (one lot, up to 8 lines), gear one lot each. Core 16.11b: no limit of lots (user). */
+	/**
+	 * Lists the surplus: stacks per unit, gear one lot each. Core 16.11b: no limit of lots (user) - still none. ADR-0058 (owner quiz 13.12):
+	 * one lot an item - the old duplicate lots are merged first ({@link AiBazaar#mergeStacks}); an item already in a lot of the bot gets its
+	 * new pieces in that lot ({@link AiBazaar#topUp}, the lot keeps its price); only the items in no lot go into one new lot (up to 8 lines).
+	 */
 	private void list(Player p, AiBrain.Wish wish)
 	{
+		final int merged = AiBazaar.mergeStacks(p); // ADR-0058 (owner quiz 13.12)
+		if ((merged > 0) && dbg())
+		{
+			dbg("LIST merged " + merged + " lots");
+		}
 		final List<AiBazaar.Lot> mine = AiBazaar.lotsOf(p.getObjectId());
 		int room = Integer.MAX_VALUE;
 		final Map<Integer, Long> listed = new HashMap<>();
 		final Set<Integer> listedObjects = new java.util.HashSet<>();
+		final Map<Integer, AiBazaar.Lot> home = homeLots(mine); // ADR-0058: item id -> its lot of the bot.
 		for (AiBazaar.Lot l : mine)
 		{
 			for (AiBazaar.Line x : l.lines)
@@ -574,6 +652,8 @@ final class AiBazaarBot
 		final Set<Integer> petKeep = AiPet.stock(p).keySet();
 		// Stacks.
 		final List<AiBazaar.Line> stacks = new ArrayList<>();
+		final Map<AiBazaar.Line, Long> uncapped = new java.util.IdentityHashMap<>(); // Owner report 11.12: the prices before the GM shop cap (debug).
+		final Set<Integer> placed = new HashSet<>(); // ADR-0058: one item once a tick - never two lines of it.
 		for (Map.Entry<Integer, Integer> e : AiMarket.surplusOf(_bot).entrySet())
 		{
 			final int id = e.getKey();
@@ -587,26 +667,19 @@ final class AiBazaarBot
 			{
 				continue;
 			}
-			final AiBazaar.Line l = new AiBazaar.Line(id, (int) Math.min(Integer.MAX_VALUE, free), 0, 0, 0);
-			l.unitAdena = AiBazaar.marketRange(id) != null ? premium(id, 0, greed()) : Math.max(1, Math.round(value(id) * mult)); // Core 16.11c
-			stacks.add(l);
-			if (stacks.size() >= AiBazaar.MAX_LINES)
-			{
-				break;
-			}
+			final long raw = AiBazaar.marketRange(id) != null ? premium(id, 0, greed()) : Math.max(1, Math.round(value(id) * mult)); // Core 16.11c
+			placeStack(p, id, free, raw, home, placed, stacks, uncapped);
 		}
 		// Core 16.11d: enchant scrolls - the bots never read them (user: "sell what they do not need"); one at a time, not stackable.
 		for (Map.Entry<Integer, Integer> e : scrolls(p).entrySet())
 		{
 			final int id = e.getKey();
 			final long free = Math.min(e.getValue(), AiBazaar.countFree(p, id)) - listed.getOrDefault(id, 0L);
-			if ((stacks.size() >= AiBazaar.MAX_LINES) || (free <= 0) || (value(id) <= 0))
+			if ((free <= 0) || (value(id) <= 0))
 			{
 				continue;
 			}
-			final AiBazaar.Line l = new AiBazaar.Line(id, (int) Math.min(Integer.MAX_VALUE, free), 0, 0, 0);
-			l.unitAdena = premium(id, 0, greed());
-			stacks.add(l);
+			placeStack(p, id, free, premium(id, 0, greed()), home, placed, stacks, uncapped);
 		}
 		// Core 28.11b (user quiz 28.11: "the extra life stones - to the Market; clan eggs, Lunargent, Moonstone Shards when not needed - to
 		// the Market"): the goods the KB does not price, at the item's reference price x (1.1 + 0.3 x greed).
@@ -614,20 +687,30 @@ final class AiBazaarBot
 		{
 			final int id = e.getKey();
 			final long free = Math.min(e.getValue(), AiBazaar.countFree(p, id)) - listed.getOrDefault(id, 0L);
-			if ((stacks.size() >= AiBazaar.MAX_LINES) || (free <= 0) || (value(id) <= 0))
+			if ((free <= 0) || (value(id) <= 0))
 			{
 				continue;
 			}
-			final AiBazaar.Line l = new AiBazaar.Line(id, (int) Math.min(Integer.MAX_VALUE, free), 0, 0, 0);
-			l.unitAdena = premium(id, 0, greed());
-			stacks.add(l);
+			placeStack(p, id, free, premium(id, 0, greed()), home, placed, stacks, uncapped);
+		}
+		// ADR-0058 (owner quiz 13.12): the spare manor seeds - not in the KB (value() is 0), the price is AiManor's; the same one-lot rule.
+		for (Map.Entry<Integer, Integer> e : AiManor.marketSeeds(p).entrySet())
+		{
+			final int id = e.getKey();
+			final long free = Math.min(e.getValue(), AiBazaar.countFree(p, id)) - listed.getOrDefault(id, 0L);
+			final long seedPrice = AiManor.seedAsk(id);
+			if ((free <= 0) || (seedPrice <= 0))
+			{
+				continue;
+			}
+			placeStack(p, id, free, seedPrice, home, placed, stacks, uncapped);
 		}
 		if (!stacks.isEmpty() && (room > 0))
 		{
 			final AiBazaar.Result r = AiBazaar.post(p, AiBazaar.Kind.SELL, true, stacks, 0, List.of(), null);
 			if (dbg())
 			{
-				dbg("LIST stacks: " + r.text());
+				dbg("LIST stacks: " + r.text() + gmNotes(stacks, uncapped));
 			}
 			if (r.ok())
 			{
@@ -647,9 +730,10 @@ final class AiBazaarBot
 				gear.add(it);
 			}
 		}
+		final Set<Integer> spares = AiEnchantSpare.spareObjects(p); // A3 (owner quiz 14.12 evening): the enchant spare of a worn piece is not listed.
 		for (Item it : p.getWarehouse().getItems())
 		{
-			if (it.isStackable() || !it.isTradeable() || it.isQuestItem())
+			if (it.isStackable() || !it.isTradeable() || it.isQuestItem() || spares.contains(it.getObjectId()))
 			{
 				continue;
 			}
@@ -674,7 +758,8 @@ final class AiBazaarBot
 			{
 				continue;
 			}
-			final long price = old ? AiBazaar.fair(it.getId(), it.getEnchantLevel()) : premium(it.getId(), it.getEnchantLevel(), greed());
+			final long rawPrice = old ? AiBazaar.fair(it.getId(), it.getEnchantLevel()) : premium(it.getId(), it.getEnchantLevel(), greed());
+			final long price = ask(it.getId(), it.getEnchantLevel(), rawPrice); // Owner report 11.12 (quiz 11.12): under the GM shop's price.
 			if (clanFirst(p, it, price))
 			{
 				continue; // Core 26.11b: a clanmate takes it with a discount (or has 15 min to take it) - not the open market.
@@ -684,10 +769,11 @@ final class AiBazaarBot
 			if (!missing.isEmpty() && (Rnd.get(3) == 0))
 			{
 				final int w = missing.get(Rnd.get(missing.size()));
-				if ((value(w) > 0) && (value(w) <= (price / 2)))
+				final long wValue = barterValue(w, 0); // Owner report 11.12 (quiz 11.12): the wanted item at most at the GM shop's price.
+				if ((wValue > 0) && (wValue <= (price / 2)))
 				{
 					barter.add(new AiBazaar.Want(w, 1, 0));
-					adena = price - value(w);
+					adena = price - wValue;
 				}
 			}
 			final AiBazaar.Line l = new AiBazaar.Line(it.getId(), 1, it.getEnchantLevel(), it.getObjectId(), it.isAugmented() ? it.getAugmentation().getAugmentationId() : 0);
@@ -704,7 +790,7 @@ final class AiBazaarBot
 			}
 			if (dbg())
 			{
-				dbg("LIST " + it.getName() + (old ? " (outgrown)" : "") + ": " + r.text());
+				dbg("LIST " + it.getName() + (old ? " (outgrown)" : "") + ": " + r.text() + AiBazaar.gmNote(it.getId(), rawPrice, price));
 			}
 			if (r.ok())
 			{
@@ -715,6 +801,82 @@ final class AiBazaarBot
 				}
 			}
 		}
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): the lot of the bot that holds each stack item - a per-unit public lot first, then the earliest (created,
+	 * then id). An item only in a private or bundle lot maps to it too: it is listed already, no second lot.
+	 */
+	private static Map<Integer, AiBazaar.Lot> homeLots(List<AiBazaar.Lot> mine)
+	{
+		final Map<Integer, AiBazaar.Lot> out = new HashMap<>();
+		for (AiBazaar.Lot l : mine)
+		{
+			if (l.kind != AiBazaar.Kind.SELL)
+			{
+				continue;
+			}
+			for (AiBazaar.Line x : l.lines)
+			{
+				if (x.objectId == 0)
+				{
+					out.merge(x.itemId, l, AiBazaarBot::betterHome);
+				}
+			}
+		}
+		return out;
+	}
+
+	/** ADR-0058: a lot that takes more pieces (per unit, public) wins; then the earlier one. */
+	private static AiBazaar.Lot betterHome(AiBazaar.Lot a, AiBazaar.Lot b)
+	{
+		final boolean openA = a.perUnit && (a.reservedFor == null);
+		final boolean openB = b.perUnit && (b.reservedFor == null);
+		if (openA != openB)
+		{
+			return openA ? a : b;
+		}
+		return (a.created < b.created) || ((a.created == b.created) && (a.id < b.id)) ? a : b;
+	}
+
+	/**
+	 * ADR-0058 (owner quiz 13.12): one stack item of the surplus - in a lot of the bot already: its {@code free} pieces go into that lot
+	 * ({@link AiBazaar#topUp}, the lot's price stays); in no lot: a line of the new lot at {@code ask(raw)} while it has room (the rest - the
+	 * next market tick). An item is placed once a tick.
+	 */
+	private void placeStack(Player p, int id, long free, long raw, Map<Integer, AiBazaar.Lot> home, Set<Integer> placed, List<AiBazaar.Line> stacks, Map<AiBazaar.Line, Long> uncapped)
+	{
+		if (!placed.add(id))
+		{
+			return;
+		}
+		final AiBazaar.Lot lot = home.get(id);
+		if (lot != null)
+		{
+			if (!lot.perUnit || (lot.reservedFor != null))
+			{
+				if (dbg())
+				{
+					dbg("LIST keep " + AiBazaar.name(id) + ": in private / bundle lot #" + lot.id + " - no second lot");
+				}
+				return;
+			}
+			final int add = (int) Math.min(Integer.MAX_VALUE, free);
+			final AiBazaar.Result r = AiBazaar.topUp(p, lot.id, id, add);
+			if (dbg())
+			{
+				dbg("LIST top-up #" + lot.id + " " + AiBazaar.name(id) + " +" + add + ": " + r.text());
+			}
+			return;
+		}
+		if (stacks.size() >= AiBazaar.MAX_LINES)
+		{
+			return;
+		}
+		final AiBazaar.Line l = new AiBazaar.Line(id, (int) Math.min(Integer.MAX_VALUE, free), 0, 0, 0);
+		l.unitAdena = ask(id, 0, raw);
+		uncapped.put(l, raw);
+		stacks.add(l);
 	}
 
 	/** Core 26.11b: gear asked in the clan (item object id -> time); one piece is offered to the clan once in {@value #CLAN_ASK_HOURS} h. */
@@ -735,7 +897,7 @@ final class AiBazaarBot
 	private boolean clanFirst(Player p, Item it, long price)
 	{
 		final AiData.Gear g = AiData.getGear(it.getId());
-		if ((g == null) || (g.grade() < AiCraft.MIN_GRADE) || g.sealed() || (g.temp() > 0) || (p.getClan() == null) || it.isEquipped())
+		if ((g == null) || (g.grade() < AiCraft.GRADE_B) || g.sealed() || (g.temp() > 0) || (p.getClan() == null) || it.isEquipped())
 		{
 			return false;
 		}
@@ -811,6 +973,16 @@ final class AiBazaarBot
 		return true;
 	}
 
+	/**
+	 * The unit price of this bot's WTB order line: value x (1.2 - 0.3 greed). Owner report 11.12 (quiz 11.12): a buyer bot offers under the GM
+	 * shop's price (the cap at greed 1). F2: the same rule prices a request lot (AiFarmAsk).
+	 */
+	private long orderUnit(int itemId)
+	{
+		final long raw = Math.max(1, Math.round(value(itemId) * (1.2 - (0.3 * greed()))));
+		return AiBazaar.gmCapped(itemId, 0, raw, 1.0);
+	}
+
 	/** WTB orders for missing items no merchant sells (at most {@value #MAX_ORDERS}). */
 	private void order(Player p, AiBrain.Wish wish)
 	{
@@ -828,6 +1000,7 @@ final class AiBazaarBot
 		final double mult = 1.2 - (0.3 * greed());
 		long budget = budget(p);
 		final List<AiBazaar.Line> lines = new ArrayList<>();
+		final Map<AiBazaar.Line, Long> uncapped = new java.util.IdentityHashMap<>(); // Owner report 11.12: the prices before the GM shop cap (debug).
 		for (Map.Entry<Integer, Integer> e : AiMarket.wanted(wish).entrySet())
 		{
 			if ((orders >= MAX_ORDERS) || ordered.contains(e.getKey()) || (value(e.getKey()) <= 0))
@@ -835,7 +1008,9 @@ final class AiBazaarBot
 				continue;
 			}
 			final AiBazaar.Line l = new AiBazaar.Line(e.getKey(), e.getValue(), 0, 0, 0);
-			l.unitAdena = Math.max(1, Math.round(value(e.getKey()) * mult));
+			final long raw = Math.max(1, Math.round(value(e.getKey()) * mult));
+			l.unitAdena = orderUnit(e.getKey());
+			uncapped.put(l, raw);
 			if ((l.unitAdena * l.count) > budget)
 			{
 				continue;
@@ -852,7 +1027,7 @@ final class AiBazaarBot
 			final AiBazaar.Result r = AiBazaar.post(p, AiBazaar.Kind.BUY, true, lines, 0, List.of(), null);
 			if (dbg())
 			{
-				dbg("ORDER " + lines.size() + " item(s): " + r.text());
+				dbg("ORDER " + lines.size() + " item(s): " + r.text() + gmNotes(lines, uncapped));
 			}
 			if (r.ok())
 			{
@@ -886,6 +1061,9 @@ final class AiBazaarBot
 			want = wish.item();
 			price = Math.round(value(want) * (0.95 - (0.1 * greed())));
 		}
+		// Owner report 11.12 (quiz 11.12): under the live GM shop price (the KB gmPrice above may differ from what the GM shop has now).
+		final long rawPrice = price;
+		price = want > 0 ? AiBazaar.gmCapped(want, 0, price, 1.0) : price;
 		if ((want <= 0) || (price <= 0) || ordered.contains(want) || (price > budget))
 		{
 			return;
@@ -895,7 +1073,7 @@ final class AiBazaarBot
 		final AiBazaar.Result r = AiBazaar.post(p, AiBazaar.Kind.BUY, true, List.of(l), 0, List.of(), null);
 		if (dbg())
 		{
-			dbg("ORDER gear " + AiBazaar.name(want) + " for " + AiBazaar.fmt(price) + ": " + r.text());
+			dbg("ORDER gear " + AiBazaar.name(want) + " for " + AiBazaar.fmt(price) + AiBazaar.gmNote(want, rawPrice, price) + ": " + r.text());
 		}
 	}
 
@@ -907,7 +1085,7 @@ final class AiBazaarBot
 		long w = adena;
 		for (AiBazaar.Want x : items)
 		{
-			w += value(x.itemId()) * Math.max(1, x.count());
+			w += barterValue(x.itemId(), x.minEnchant()) * Math.max(1, x.count()); // Owner report 11.12 (quiz 11.12): at most the GM shop's price.
 		}
 		return w;
 	}
@@ -1029,8 +1207,9 @@ final class AiBazaarBot
 		final Talk open = _talks.get(key);
 		if ((open != null) && open.asked && (open.agreed > 0))
 		{
-			final boolean lot = low.matches("^(1|лот|lot|личный лот|lichnyi lot|rynok|рынок)\\b.*");
-			final boolean trade = low.matches("^(2|трейд|treyd|trade|trejd|встреча|vstrecha)\\b.*");
+			// Flag U: without it "\b" after a Russian word is never found (JDK 19+) - "лот" and "трейд" in Cyrillic went unheard (ADR-0058).
+			final boolean lot = low.matches("(?U)^(1|лот|lot|личный лот|lichnyi lot|rynok|рынок)\\b.*");
+			final boolean trade = low.matches("(?U)^(2|трейд|treyd|trade|trejd|встреча|vstrecha)\\b.*");
 			if (lot || trade)
 			{
 				_talks.remove(key);
@@ -1092,7 +1271,7 @@ final class AiBazaarBot
 		long a = lot.adena;
 		for (AiBazaar.Want w : lot.items)
 		{
-			a += value(w.itemId()) * w.count();
+			a += barterValue(w.itemId(), w.minEnchant()) * w.count(); // Owner report 11.12 (quiz 11.12): at most the GM shop's price.
 		}
 		return a;
 	}
@@ -1292,7 +1471,7 @@ final class AiBazaarBot
 		for (Map.Entry<Integer, Integer> e : AiMarket.surplusOf(_bot).entrySet())
 		{
 			final int id = e.getKey();
-			final long v = value(id);
+			final long v = ask(id, 0, value(id)); // Owner report 11.12 (quiz 11.12): what the bot gives in a swap - under the GM shop's price.
 			final long free = Math.min(e.getValue(), AiBazaar.countFree(p, id));
 			if (exclude.contains(id) || petKeep.contains(id) || keep.contains(id) || (v <= 0) || (free <= 0))
 			{
@@ -1303,7 +1482,7 @@ final class AiBazaarBot
 		}
 		for (Map.Entry<Integer, Integer> e : scrolls(p).entrySet())
 		{
-			final long v = value(e.getKey());
+			final long v = ask(e.getKey(), 0, value(e.getKey())); // Owner report 11.12 (quiz 11.12): under the GM shop's price.
 			if (!exclude.contains(e.getKey()) && (v > 0))
 			{
 				out.add(new Stock(e.getKey(), 0, e.getValue(), v, 1));
@@ -1331,7 +1510,7 @@ final class AiBazaarBot
 			{
 				continue;
 			}
-			final long v = AiBazaar.fair(it.getId(), it.getEnchantLevel());
+			final long v = ask(it.getId(), it.getEnchantLevel(), AiBazaar.fair(it.getId(), it.getEnchantLevel())); // Owner report 11.12 (quiz 11.12).
 			if (v > 0)
 			{
 				out.add(new Stock(it.getId(), it.getEnchantLevel(), 1, v, 1));
@@ -1421,7 +1600,7 @@ final class AiBazaarBot
 	static long worth(AiBazaar.Want w)
 	{
 		final long unit = AiData.getGear(w.itemId()) != null ? AiBazaar.fair(w.itemId(), w.minEnchant()) : value(w.itemId());
-		return unit * w.count();
+		return AiBazaar.gmWorth(w.itemId(), w.minEnchant(), unit) * w.count(); // Owner report 11.12 (quiz 11.12): worth to me - at most the GM shop's price.
 	}
 
 	/** Core 16.11d: what the bot's goal needs (item -> count) - for an owner bot's wishes in a swap. */
@@ -1511,8 +1690,10 @@ final class AiBazaarBot
 			final Cand cand = cands.get(c);
 			final AiBazaar.Lot lot = cand.lot();
 			final double r = Math.max(0.82, Math.min(1.06, 0.86 + (0.14 * (1 - greed())) + ((Rnd.nextDouble() - 0.5) * 0.08)));
-			final long target = Math.round(cand.ask() * r);
-			final long cap = Math.round(cand.ask() * OFFER_CAP);
+			// Owner report 11.12 (quiz 11.12): a buyer bot offers under the GM shop's price for goods the GM shop sells (the cap at greed 1).
+			final long gmCeiling = gmBundleCeiling(lot, cand.q());
+			final long target = Math.min(Math.round(cand.ask() * r), gmCeiling);
+			final long cap = Math.min(Math.round(cand.ask() * OFFER_CAP), gmCeiling);
 			final Map<Integer, Integer> ownerWants = lot.bot ? needsOf(lot.owner) : AiBazaar.wantsOf(lot.ownerId);
 			final Set<Integer> exclude = new HashSet<>();
 			lot.lines.forEach(l -> exclude.add(l.itemId));
@@ -1532,7 +1713,7 @@ final class AiBazaarBot
 			final AiBazaar.Result res = AiBazaar.offer(p, lot.id, cand.q(), plan.items(), plan.adena(), matched.isEmpty() ? "" : "has what you want: " + String.join(", ", matched));
 			if (dbg())
 			{
-				dbg("OFFER lot #" + lot.id + " of " + lot.owner + " (" + AiBazaar.describe(lot) + ", ask " + AiBazaar.fmt(cand.ask()) + "): " + AiBazaar.goodsWordsPublic(plan.items(), plan.adena()) + " = " + AiBazaar.fmt(plan.total()) + " (" + Math.round((100.0 * plan.total()) / cand.ask()) + "%) -> " + res.text());
+				dbg("OFFER lot #" + lot.id + " of " + lot.owner + " (" + AiBazaar.describe(lot) + ", ask " + AiBazaar.fmt(cand.ask()) + "): " + AiBazaar.goodsWordsPublic(plan.items(), plan.adena()) + " = " + AiBazaar.fmt(plan.total()) + " (" + Math.round((100.0 * plan.total()) / cand.ask()) + "%)" + (gmCeiling < Math.round(cand.ask() * r) ? " (GM cap " + AiBazaar.fmt(gmCeiling) + ")" : "") + " -> " + res.text());
 			}
 			if (!res.ok())
 			{

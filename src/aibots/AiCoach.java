@@ -57,6 +57,29 @@ final class AiCoach
 	private static final long DEADLY_WINDOW_MS = 2 * 60 * 60_000L;
 	private static final long DEADLY_MS = 6 * 60 * 60_000L;
 	private static final Map<Integer, Deadly> DEADLY = new ConcurrentHashMap<>();
+	/**
+	 * Owner quiz 14.12 (the 14.12 run lost 564 model analyses to a busy chat model): a refused analysis is not lost - it waits up to
+	 * {@value #ANALYSIS_WAIT_MS} ms, at most one per bot, and is asked again from {@link #tick} not more often than once per this many ms.
+	 */
+	static final long ANALYSIS_RETRY_MS = 15_000;
+	/**
+	 * Owner quiz 14.12: a waiting model analysis "waits up to 10 minutes, at most one per bot"; counted from its last posting (a new
+	 * failure replaces the waiting report), then it is dropped - the code's fixes stand.
+	 */
+	static final long ANALYSIS_WAIT_MS = 10 * 60_000;
+
+	/** Owner quiz 14.12: what {@link #tick} does with the waiting analysis now ({@link #waitStep}). */
+	enum WaitStep
+	{
+		/** Nothing waits. */
+		NONE,
+		/** It waits; too early to ask again. */
+		WAIT,
+		/** Ask the model again. */
+		RETRY,
+		/** Waited too long - dropped. */
+		DROP
+	}
 
 	/** Core 16.11: the deaths at one quest's hunting place (bot -> when, the strongest killer, closed until). */
 	private static final class Deadly
@@ -110,6 +133,12 @@ final class AiCoach
 	private int _placeId = Integer.MIN_VALUE;
 	private int _stage;
 	private long _stageAt;
+	/** Owner quiz 14.12: the waiting model analysis (null = none); the three fields change together under this object's monitor. */
+	private Report _pending;
+	/** When the waiting analysis was last posted, 0 = none waits (volatile: {@link #tick} reads it without the monitor first). */
+	private volatile long _pendingSince;
+	/** When the model was last asked for the waiting analysis. */
+	private long _pendingTryAt;
 
 	AiCoach(AiBot bot)
 	{
@@ -357,8 +386,118 @@ final class AiCoach
 	/**
 	 * Stage 2: the background model reads this bot's failures (only a bot that struggles) like a bug report and picks the cause and
 	 * the fix; the fix is applied in addition to the code's, the lesson goes to the bot's memory (every chat prompt shows it).
+	 * Owner quiz 14.12: refused by the model lane (the chat model busy, another job waiting, the per-minute limit, the quiet after a
+	 * player's line) - the analysis waits for {@link #tick} (at most one per bot; a new failure replaces the waiting report).
 	 */
 	private void analyse(Report last)
+	{
+		final long now = System.currentTimeMillis();
+		final boolean queued = ask(last);
+		final boolean first;
+		synchronized (this)
+		{
+			if (queued)
+			{
+				// The fresh analysis covers the waiting one: its report is among recent(5) too.
+				first = false;
+				clearPending();
+			}
+			else
+			{
+				first = _pending == null;
+				_pending = last;
+				_pendingTryAt = now;
+				_pendingSince = now;
+			}
+		}
+		if (first && AiDebugLog.on(_bot.getName()))
+		{
+			dbg("model analysis waits for a free chat model (up to " + (ANALYSIS_WAIT_MS / 60_000) + " min) - the code's fixes stand");
+		}
+	}
+
+	/** Owner quiz 14.12: the bot's tick - asks the model again for the waiting analysis or drops it after {@value #ANALYSIS_WAIT_MS} ms. */
+	void tick()
+	{
+		if (_pendingSince == 0)
+		{
+			return;
+		}
+		final long now = System.currentTimeMillis();
+		final WaitStep step;
+		final Report report;
+		synchronized (this)
+		{
+			step = waitStep(_pendingSince, _pendingTryAt, now);
+			report = _pending;
+			if (step == WaitStep.RETRY)
+			{
+				_pendingTryAt = now; // Claimed: no second posting of the same report from a parallel call.
+			}
+			else if (step == WaitStep.DROP)
+			{
+				clearPending();
+			}
+		}
+		if (step == WaitStep.DROP)
+		{
+			if (AiDebugLog.on(_bot.getName()))
+			{
+				dbg("model analysis dropped after " + (ANALYSIS_WAIT_MS / 60_000) + " min of waiting - the code's fixes stand");
+			}
+			return;
+		}
+		if ((step != WaitStep.RETRY) || (report == null) || !ask(report))
+		{
+			return; // A refused retry writes no line (it would be noise every 15 s).
+		}
+		synchronized (this)
+		{
+			if (_pending == report)
+			{
+				clearPending(); // A failure that came meanwhile replaced the report - that one keeps waiting.
+			}
+		}
+	}
+
+	/**
+	 * Owner quiz 14.12: the step of the waiting analysis on the given clock (pure: no system time, no core).
+	 * @param pendingSince when the waiting analysis was last posted, 0 = none waits
+	 * @param lastTryAt when the model was last asked for it
+	 * @param now the clock
+	 * @return {@link WaitStep#NONE} - nothing waits; {@link WaitStep#DROP} - {@value #ANALYSIS_WAIT_MS} ms or more since the posting;
+	 *         {@link WaitStep#RETRY} - {@value #ANALYSIS_RETRY_MS} ms or more since the last try; else {@link WaitStep#WAIT}
+	 */
+	static WaitStep waitStep(long pendingSince, long lastTryAt, long now)
+	{
+		if (pendingSince == 0)
+		{
+			return WaitStep.NONE;
+		}
+		if ((now - pendingSince) >= ANALYSIS_WAIT_MS)
+		{
+			return WaitStep.DROP;
+		}
+		if ((now - lastTryAt) >= ANALYSIS_RETRY_MS)
+		{
+			return WaitStep.RETRY;
+		}
+		return WaitStep.WAIT;
+	}
+
+	/** Owner quiz 14.12: nothing waits any more (under this object's monitor). */
+	private void clearPending()
+	{
+		_pending = null;
+		_pendingTryAt = 0;
+		_pendingSince = 0;
+	}
+
+	/**
+	 * Asks the model to analyse the failures (fresh {@link #recent} reports, the given one for the level and HP).
+	 * @return {@code false} if the model lane refused the request
+	 */
+	private boolean ask(Report last)
 	{
 		final AiLlm llm = AiBotManager.getInstance().llm();
 		final List<String> reports = recent(5);
@@ -368,7 +507,7 @@ final class AiCoach
 			+ "Поле lesson — урок себе на будущее одной короткой фразой от первого лица, по-русски.";
 		final String user = "Персонаж " + _bot.getName() + ", " + last.level() + " ур., HP " + last.maxHp() + ".\nНеудачи (старые сверху):\n- " + String.join("\n- ", reports) + "\nКод уже сделал: исправил очевидное и отправил качаться на мобах послабее. Что главное?";
 		final String schema = "{\"type\":\"object\",\"properties\":{\"cause\":{\"type\":\"string\",\"maxLength\":120},\"fix\":{\"type\":\"string\",\"enum\":[\"" + String.join("\",\"", FIXES) + "\"]},\"lesson\":{\"type\":\"string\",\"maxLength\":140}},\"required\":[\"cause\",\"fix\",\"lesson\"]}";
-		final boolean ok = llm.requestJson(_bot.getName(), "DEATH ANALYSIS", system, user, schema, 0.3, 160, json ->
+		return llm.requestJson(_bot.getName(), "DEATH ANALYSIS", system, user, schema, 0.3, 160, json ->
 		{
 			if (json == null)
 			{
@@ -388,10 +527,6 @@ final class AiCoach
 			}
 			_bot.event("analysis", "подумал над смертями: " + cause + (lesson == null || lesson.isBlank() ? "" : " - " + lesson));
 		});
-		if (!ok && AiDebugLog.on(_bot.getName()))
-		{
-			dbg("model analysis not queued (background busy / model down) - the code's fixes stand");
-		}
 	}
 
 	private void applyModelFix(String fix, Report r)

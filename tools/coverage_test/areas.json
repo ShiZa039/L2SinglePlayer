@@ -1,0 +1,104 @@
+{
+ "format": 1,
+ "note": "The owner's areas of the coverage summary (ADR-0059 decision 5). References to the data only: zone_names - a region name of kb\\zone_names.json (every record of that name; a record is its whole map square of 32768 within zBottom..zTop), town - a town name as kb travel.json names it (circle of AiKarma.TOWN_RADIUS around the AiData town point), dungeon - a name of AiSignsRules.DUNGEONS (the band of AiSignsRules.inDungeon), hunting_zone - an id of kb\\hunting_zones.json (circle x, y, radius), rect - x1, y1, x2, y2, zMin, zMax with src naming the project file the numbers come from.",
+ "areas": [
+  {
+   "name": "Iris Lake",
+   "refs": [
+    {"zone_names": "Iris Lake"}
+   ]
+  },
+  {
+   "name": "Giran town and castle",
+   "refs": [
+    {"zone_names": "Giran Castle Town"},
+    {"zone_names": "Giran Castle"},
+    {"town": "The Town of Giran"}
+   ]
+  },
+  {
+   "name": "Gludio Castle",
+   "refs": [
+    {"zone_names": "Gludio Castle"}
+   ]
+  },
+  {
+   "name": "Field of Silence",
+   "refs": [
+    {"zone_names": "Field of Silence"}
+   ]
+  },
+  {
+   "name": "Pirate Tunnel",
+   "refs": [
+    {"zone_names": "Pirate Tunnel"}
+   ]
+  },
+  {
+   "name": "Catacombs and necropolises",
+   "src": "AiSignsRules.DUNGEONS",
+   "refs": [
+    {"dungeon": "Necropolis of Sacrifice"},
+    {"dungeon": "The Pilgrim's Necropolis"},
+    {"dungeon": "Necropolis of Worship"},
+    {"dungeon": "The Patriot's Necropolis"},
+    {"dungeon": "Necropolis of Devotion"},
+    {"dungeon": "Necropolis of Martyrdom"},
+    {"dungeon": "The Saint's Necropolis"},
+    {"dungeon": "Disciple's Necropolis"},
+    {"dungeon": "Catacomb of the Heretic"},
+    {"dungeon": "Catacomb of the Branded"},
+    {"dungeon": "Catacomb of the Apostate"},
+    {"dungeon": "Catacomb of the Witch"},
+    {"dungeon": "Catacomb of Dark Omens"},
+    {"dungeon": "Catacomb of the Forbidden Path"}
+   ]
+  },
+  {
+   "name": "Schuttgart",
+   "refs": [
+    {"zone_names": "Town of Schuttgart"},
+    {"zone_names": "Schuttgart Castle"},
+    {"town": "Town of Schuttgart"}
+   ]
+  },
+  {
+   "name": "Plunderous Plains",
+   "refs": [
+    {"zone_names": "Plunderous Plains"}
+   ]
+  },
+  {
+   "name": "Epic lairs",
+   "src": "the epics of kb\\epic_doubles.json (Queen Ant, Core, Orfen, Antharas, Baium, Zaken, Valakas, Frintezza); their lairs by kb\\zone_names.json names; Zaken also by the kb\\hunting_zones.json zones of his Devil's Isle monsters (462, 488, 503)",
+   "refs": [
+    {"zone_names": "The Ant Nest"},
+    {"zone_names": "Cruma Tower"},
+    {"zone_names": "Sea of Spores"},
+    {"zone_names": "Antharas' Lair"},
+    {"zone_names": "Antharas' Nest"},
+    {"zone_names": "Tower of Insolence: 14th Floor"},
+    {"zone_names": "Devil's Isle"},
+    {"hunting_zone": 462},
+    {"hunting_zone": 488},
+    {"hunting_zone": 503},
+    {"zone_names": "Valakas' Lair"},
+    {"zone_names": "The Last Imperial Tomb"}
+   ]
+  },
+  {
+   "name": "Frozen Labyrinth",
+   "refs": [
+    {"zone_names": "Frozen Labyrinth"}
+   ]
+  },
+  {
+   "name": "Immortal Plateau",
+   "refs": [
+    {"zone_names": "Immortal Plateau, Northern Region"},
+    {"zone_names": "Immortal Plateau, Southern Region"}
+   ]
+  }
+ ],
+ "unresolved": []
+}

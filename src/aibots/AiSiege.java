@@ -541,6 +541,10 @@ final class AiSiege
 				{
 					for (Player p : AiClanCore.online(clan))
 					{
+						if (AiClanCore.isAcademy(p))
+						{
+							continue; // ADR-0058 (owner quiz 13.12): academy pupils go to no siege.
+						}
 						attackers++;
 						levels += p.getLevel();
 					}

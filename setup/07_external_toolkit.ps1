@@ -1,6 +1,9 @@
 # Step 07: clone third-party "l2j-interlude-toolkit" (GPLv3, github.com/elberacasa/l2j-interlude-toolkit) for reference/testing.
 # Only tools\ (headless Python client, geodata editor), README and a few reference Java files are checked out (sparse).
 # Its server part (older Mobius, Java 21, L2D geodata) is NOT used. Nothing is installed, nothing is executed.
+# 14.12 (owner's quiz): Git is looked for by setup\28_git_find.ps1 (PATH, the MinGit of the project tools\git, PATH of the machine and
+# of the user, the registry, the known folders) and put in front of PATH of this step; none - a refusal naming step 28 (this step does
+# not run step 28 itself).
 $ErrorActionPreference = 'Continue'
 $Root    = Split-Path -Parent $PSScriptRoot
 $Dst     = Join-Path $Root 'external\l2j-interlude-toolkit'
@@ -9,6 +12,13 @@ function Log($m) { Write-Host $m; Add-Content -Path $LogFile -Value $m -Encoding
 function Run($c) { $o = cmd /c "$c 2>&1"; $script:rc = $LASTEXITCODE; $o | ForEach-Object { Log "  $_" } }
 Set-Content -Path $LogFile -Value "07_external_toolkit $(Get-Date)" -Encoding UTF8
 try {
+  $gitFindFile = Join-Path $PSScriptRoot '28_git_find.ps1'
+  if (Test-Path -LiteralPath $gitFindFile -PathType Leaf) {
+    . $gitFindFile
+    $gitSeen = Use-L2GitInPath
+    if (-not $gitSeen) { throw "Git was not found - step 28 downloads MinGit into tools\git of the project (setup\28_git.bat, its log setup\logs\28_git.log); run it, then this step again." }
+    Log "git found ($($gitSeen.Source)): $($gitSeen.Exe)"
+  }
   New-Item -ItemType Directory -Force -Path (Split-Path $Dst) | Out-Null
   if (-not (Test-Path (Join-Path $Dst '.git'))) {
     Log "Cloning (sparse)..."

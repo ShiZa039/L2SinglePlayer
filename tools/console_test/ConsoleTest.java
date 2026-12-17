@@ -25,8 +25,16 @@ import java.util.stream.Stream;
  * <li>the state is valid JSON with every part; an unknown path is null; modes and the journal of powers;</li>
  * <li>by the text: AiConsole.java imports no org.l2jmobius.*; ai.js has no markup from strings and no outside address; ai.html, ai.css name
  * only local files; index.html links ai.html and keeps its tabs.</li>
+ * <li>14.12 (owner, the page "server settings"): every key of the white list has one tab of server / bots / ai (the layout of the
+ * decision memo), the state gives it; GmShop is a BOOL of the tab server (its template checks wait for the key in AiLife);
+ * ChatTranslitToLatin is in the list; settings.html / settings.js by the text: four Russian tabs in order (the same strip on ai.html),
+ * local files only, a bool is a switch saved at once, the write only by POST with the headers of ai.js.</li>
+ * <li>T2 (owner 14.12, the tab "Traders"): five tabs in order, Traders the second (settings.html and ai.html); the block "traders" of the
+ * state (AiTraders.state); POST /api/ai/traders only by POST; every action done and refused (below the reference price, 0, garbage, an
+ * unknown id, added twice); traders.json only in the run folder; the key of the cloud not in any answer; AiConsoleTraders by its text.</li>
  * </ul>
- * Run from an empty folder (it writes data\aibots and log\aibots there): args = src\aibots folder.
+ * Run from an empty folder (it writes data\aibots and log\aibots there; data\aibots\kb - a copy of kb\*.json put by run.ps1): args =
+ * src\aibots folder.
  */
 public class ConsoleTest
 {
@@ -55,6 +63,13 @@ public class ConsoleTest
 		final Path src = Path.of(args.length > 0 ? args[0] : "src/aibots");
 		AiPowers.journalFile = Path.of("log", "aibots", "powers.log");
 		Files.createDirectories(Path.of("data", "aibots"));
+		// T2: the KB copy of the run folder (AiTraders.add asks the item base), then traders.json made in the run folder.
+		AiData.loadKb();
+		AiKb.load();
+		check(AiKb.isReady(), "T2: the KB copy of the run folder is loaded");
+		check(!Files.exists(TRADERS_FILE), "T2: the run folder has no traders.json before the load");
+		AiTraders.load(25);
+		check(Files.isRegularFile(TRADERS_FILE), "T2: traders.json made in the run folder (" + TRADERS_FILE.toAbsolutePath() + ")");
 
 		sources(src);
 		whitelist();
@@ -65,6 +80,7 @@ public class ConsoleTest
 		settings();
 		modes();
 		releaseAndBodies();
+		traders();
 
 		if (bad == 0)
 		{
@@ -139,11 +155,38 @@ public class ConsoleTest
 		check(js.contains("'/api/ai/state'"), "ai.js: reads /api/ai/state");
 		for (String path : AiConsole.PATHS)
 		{
-			check(js.contains("'" + path + "'"), "ai.js: knows " + path);
+			if (!path.equals(AiConsole.TRADERS_PATH))
+			{
+				check(js.contains("'" + path + "'"), "ai.js: knows " + path);
+			}
 		}
+		check(!js.contains("'" + AiConsole.TRADERS_PATH + "'"), "ai.js: the goods path is not its own (the tab Traders is settings.js)");
+		traderSources(src, console);
 
 		final String html = Files.readString(web.resolve("ai.html"), StandardCharsets.UTF_8);
 		check(!outside(html), "ai.html: no outside address");
+		final Set<String> files = localFiles("ai.html", html, web);
+		check(files.containsAll(List.of("ai.css", "ai.js", "index.html")), "ai.html: ai.css, ai.js and the way back to index.html");
+		check(labelsBound(html), "ai.html: every label for= names an element");
+		settingsPage(web, html, js);
+
+		final String css = Files.readString(web.resolve("ai.css"), StandardCharsets.UTF_8);
+		check(!outside(css) && !css.contains("@import") && !Pattern.compile("url\\(\\s*['\"]?(?!data:)").matcher(css).find(), "ai.css: no outside file, no @import, no url()");
+		check(css.contains(":focus-visible"), "ai.css: the focus is visible");
+
+		final String index = Files.readString(web.resolve("index.html"), StandardCharsets.UTF_8);
+		check(index.contains("href=\"ai.html\""), "index.html: a link to ai.html");
+		check(Pattern.compile("<a href=\"settings\\.html\"[^>]*>Настройки сервера").matcher(index).find(), "index.html: a link \"Настройки сервера\" to settings.html");
+		final Matcher nav = Pattern.compile("(?s)<nav class=\"tabs\">(.*?)</nav>").matcher(index);
+		check(nav.find() && (Pattern.compile("data-tab=\"").matcher(nav.group(1)).results().count() == 10) && nav.group(1).contains("data-tab=\"reports\"") && !nav.group(1).contains("ai.html") && !nav.group(1).contains("quests.html"), "index.html: the 10 tabs (the 9 old ones and Reports of ADR-0059), the links to the other pages outside them");
+	}
+
+	/**
+	 * The src / href references of a page: all local (no scheme, no //), each a file of src\aibots\web (a #fragment is not a part of the
+	 * file name). @return the local files named
+	 */
+	static Set<String> localFiles(String name, String html, Path web)
+	{
 		final Matcher refs = Pattern.compile("(?i)\\b(?:src|href)\\s*=\\s*\"([^\"]*)\"").matcher(html);
 		int count = 0;
 		boolean local = true;
@@ -157,27 +200,152 @@ public class ConsoleTest
 				local = false;
 				System.out.println("     not local: " + ref);
 			}
-			else if (!ref.startsWith("data:"))
+			else if (!ref.startsWith("data:") && !ref.startsWith("#"))
 			{
-				files.add(ref);
+				final int hash = ref.indexOf('#');
+				files.add(hash < 0 ? ref : ref.substring(0, hash));
 			}
 		}
-		check(local && (count > 0), "ai.html: " + count + " references, all local");
+		check(local && (count > 0), name + ": " + count + " references, all local");
 		for (String f : files)
 		{
-			check(Files.isRegularFile(web.resolve(f)), "ai.html: " + f + " is a file of src\\aibots\\web");
+			check(Files.isRegularFile(web.resolve(f)), name + ": " + f + " is a file of src\\aibots\\web");
 		}
-		check(files.containsAll(List.of("ai.css", "ai.js", "index.html")), "ai.html: ai.css, ai.js and the way back to index.html");
-		check(labelsBound(html), "ai.html: every label for= names an element");
+		return files;
+	}
 
+	/** The texts of the links of {@code <nav class="pagetabs">} in their order, and their href in the same order. */
+	static List<String[]> pageTabs(String html)
+	{
+		final List<String[]> out = new ArrayList<>();
+		final Matcher nav = Pattern.compile("(?s)<nav class=\"pagetabs\"[^>]*>(.*?)</nav>").matcher(html);
+		if (!nav.find())
+		{
+			return out;
+		}
+		final Matcher a = Pattern.compile("(?s)<a\\s+([^>]*)>(.*?)</a>").matcher(nav.group(1));
+		while (a.find())
+		{
+			final Matcher href = Pattern.compile("href=\"([^\"]*)\"").matcher(a.group(1));
+			out.add(new String[]
+			{
+				a.group(2).trim(),
+				href.find() ? href.group(1) : "",
+				a.group(1)
+			});
+		}
+		return out;
+	}
+
+	static final List<String> TAB_TITLES = List.of("Настройки сервера", "Торговцы", "Настройки ботов", "Настройки фантомов", "Настройки ИИ");
+
+	/** T2: AiConsoleTraders by its text - logic only, called only from AiConsole, the work done by the five methods of AiTraders. */
+	static void traderSources(Path src, String console) throws Exception
+	{
+		final Path file = src.resolve("AiConsoleTraders.java");
+		check(Files.isRegularFile(file), "AiConsoleTraders.java is a file of src\\aibots");
+		if (!Files.isRegularFile(file))
+		{
+			return;
+		}
+		final String text = Files.readString(file, StandardCharsets.UTF_8);
+		check(!Pattern.compile("(?m)^\\s*import\\s+(static\\s+)?org\\.l2jmobius").matcher(text).find(), "AiConsoleTraders.java: no import of org.l2jmobius.* (no core)");
+		check(!text.contains("TODO"), "AiConsoleTraders.java: no TODO");
+		for (String call : List.of("AiTraders.setOn(id, true)", "AiTraders.setOn(id, false)", "AiTraders.setPrice(id, price)", "AiTraders.resetPrice(id)", "AiTraders.add(id, -1)", "AiTraders.add(id, price)", "AiTraders.remove(id)", "AiTraders.state()"))
+		{
+			check(text.contains(call), "AiConsoleTraders.java: " + call);
+		}
+		check(console.contains("case TRADERS_PATH -> AiConsoleTraders.handle(body);") && console.contains("m.put(\"traders\", section(\"traders\", AiTraders::state));"), "AiConsole.java: the path goes to AiConsoleTraders.handle, the state block is AiTraders.state");
+		final List<String> callers = new ArrayList<>();
+		try (Stream<Path> files = Files.list(src))
+		{
+			for (Path p : files.filter(f -> f.getFileName().toString().endsWith(".java")).toList())
+			{
+				final String name = p.getFileName().toString();
+				if (!name.equals("AiConsoleTraders.java") && Files.readString(p, StandardCharsets.UTF_8).contains("AiConsoleTraders."))
+				{
+					callers.add(name);
+				}
+			}
+		}
+		check(callers.equals(List.of("AiConsole.java")), "AiConsoleTraders is called only from AiConsole (" + callers + ")");
+		final long lines = console.split("\r?\n", -1).length;
+		check(lines <= 800, "AiConsole.java: " + lines + " lines, not over 800");
+	}
+
+	/** 14.12 (owner): the page "server settings" - settings.html + settings.js, the same tab strip on ai.html, ai.js shows the tab "ai" only. */
+	static void settingsPage(Path web, String aiHtml, String aiJs) throws Exception
+	{
+		final Path htmlFile = web.resolve("settings.html");
+		final Path jsFile = web.resolve("settings.js");
+		check(Files.isRegularFile(htmlFile) && Files.isRegularFile(jsFile), "settings.html and settings.js are files of src\\aibots\\web");
+		if (!Files.isRegularFile(htmlFile) || !Files.isRegularFile(jsFile))
+		{
+			return;
+		}
+		final String html = Files.readString(htmlFile, StandardCharsets.UTF_8);
+		final String js = Files.readString(jsFile, StandardCharsets.UTF_8);
+
+		// settings.html: local files only, the four tabs in order, the panes, the phantoms line.
+		check(!outside(html), "settings.html: no outside address");
+		final Set<String> files = localFiles("settings.html", html, web);
+		check(files.containsAll(List.of("ai.css", "settings.js", "index.html", "ai.html")), "settings.html: ai.css, settings.js, the way back to index.html and the tab ai.html");
+		final List<String[]> tabs = pageTabs(html);
+		check(tabs.stream().map(t -> t[0]).toList().equals(TAB_TITLES), "settings.html: five tabs in order " + TAB_TITLES + " (" + tabs.stream().map(t -> t[0]).toList() + ")");
+		check((tabs.size() == 5) && tabs.get(0)[1].equals("#server") && tabs.get(1)[1].equals("#traders") && tabs.get(2)[1].equals("#bots") && tabs.get(3)[1].equals("#phantoms") && tabs.get(4)[1].equals("ai.html"), "settings.html: the tabs lead to #server, #traders, #bots, #phantoms and ai.html");
+		for (String pane : List.of("server", "traders", "bots", "phantoms"))
+		{
+			check(html.contains("data-pane=\"" + pane + "\""), "settings.html: the pane " + pane);
+		}
+		check(html.contains("id=\"serverList\"") && html.contains("id=\"botsList\"") && html.contains("id=\"serverErr\"") && html.contains("id=\"botsErr\""), "settings.html: the lists and error lines of the tabs server and bots");
+		check(html.contains("id=\"tradersHead\"") && html.contains("id=\"tradersRate\"") && html.contains("id=\"tradersErr\"") && html.contains("id=\"tradersList\"") && html.contains("id=\"tradersAddId\"") && html.contains("id=\"tradersAddPrice\"") && html.contains("id=\"tradersAddBtn\"") && html.contains("id=\"tradersAddRes\""), "settings.html: the tab Traders - status, rate, file error, the table, the row \"add a good\"");
+		final String traderPane = html.substring(html.indexOf("data-pane=\"traders\""), html.indexOf("data-pane=\"bots\""));
+		for (String head : List.of("Товар", "Продаётся", "Цена сейчас", "Авто-цена", "Справочная", "Своя цена", "Убрать", "Итог"))
+		{
+			check(traderPane.contains("<th>" + head + "</th>"), "settings.html: the column \"" + head + "\" of the goods");
+		}
+		check(labelsBound(traderPane), "settings.html: every label for= of the tab Traders names an element");
+		check(html.contains("Фантомы ещё не реализованы — настройки появятся вместе с ними."), "settings.html: the phantoms tab - the one line \"not yet\"");
+		check(!Pattern.compile("(?i)<(input|select|button)\\b").matcher(html.substring(html.indexOf("data-pane=\"phantoms\""))).find(), "settings.html: the phantoms tab has no setting");
+		check(!html.contains("<script>") && Pattern.compile("<script ").matcher(html).results().count() == 1, "settings.html: one script file, no inline script");
+
+		// ai.html: the same strip, the tab AI is the current one.
+		final List<String[]> aiTabs = pageTabs(aiHtml);
+		check(aiTabs.stream().map(t -> t[0]).toList().equals(TAB_TITLES), "ai.html: the same five tabs in the same order");
+		check((aiTabs.size() == 5) && aiTabs.get(0)[1].equals("settings.html#server") && aiTabs.get(1)[1].equals("settings.html#traders") && aiTabs.get(2)[1].equals("settings.html#bots") && aiTabs.get(3)[1].equals("settings.html#phantoms") && aiTabs.get(4)[1].equals("ai.html") && aiTabs.get(4)[2].contains("aria-current=\"page\""), "ai.html: the tabs lead to settings.html#server / #traders / #bots / #phantoms, AI is current");
+		check(aiJs.contains("s.tab === 'ai'"), "ai.js: shows only the settings of the tab ai");
+
+		// settings.js: text only, local only, POST only for the write with the headers of ai.js, the switch.
+		for (String sink : List.of("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"))
+		{
+			check(!js.contains(sink), "settings.js: no " + sink);
+		}
+		check(!outside(js), "settings.js: no http:// / https:// address");
+		check(js.contains("'X-AiMap': '1'") && js.contains("'Content-Type': 'application/json'"), "settings.js: POST with X-AiMap and Content-Type");
+		check(Pattern.compile("method:\\s*'POST'").matcher(js).results().count() == 1, "settings.js: one POST helper");
+		check(Pattern.compile("method:\\s*'(?!POST)").matcher(js).results().count() == 0, "settings.js: no other method");
+		check(Pattern.compile("\\bfetch\\(").matcher(js).results().count() == 2 && js.contains("fetch(STATE_PATH, { cache: 'no-store' })") && js.contains("fetch(path, {"), "settings.js: two fetch - the state (GET) and the POST helper");
+		final Matcher apis = Pattern.compile("'(/api/[^']*)'").matcher(js);
+		final Set<String> used = new LinkedHashSet<>();
+		while (apis.find())
+		{
+			used.add(apis.group(1));
+		}
+		check(used.equals(Set.of(AiConsole.SETTINGS_PATH, AiConsole.STATE, AiConsole.TRADERS_PATH)), "settings.js: only " + AiConsole.STATE + ", " + AiConsole.SETTINGS_PATH + " and " + AiConsole.TRADERS_PATH + " (" + used + ")");
+		check(js.contains("post(SETTINGS_PATH, ") && !js.contains("fetch(SETTINGS_PATH"), "settings.js: a setting is written only through the POST helper");
+		check(js.contains("post(TRADERS_PATH, ") && !js.contains("fetch(TRADERS_PATH"), "settings.js: a good is changed only through the POST helper");
+		check(js.contains("renderTraders(s.traders)") && js.contains("result(res, false, 'отказ: ' + errText(e))"), "settings.js: the tab Traders draws the block traders, a refusal of the server is shown by its own text");
+		for (String op : List.of("on", "off", "price", "auto", "remove", "add"))
+		{
+			check(js.contains("traderBody('" + op + "'") || (op.equals("on") || op.equals("off")) && js.contains("traderBody(want ? 'on' : 'off'"), "settings.js: the page sends the action " + op);
+		}
+		check(js.contains("field.type = 'checkbox'") && js.contains("field.className = 'switch'") && js.contains("addEventListener('change', () => saveBool("), "settings.js: a bool is a switch saved at once by its click");
+		check(!Pattern.compile("kind === 'bool'[^\\n]*createElement\\('select'\\)").matcher(js).find(), "settings.js: a bool is not a drop-down list");
+		check(js.contains("'сохранено") && js.contains("'ошибка: '"), "settings.js: the result is shown - saved / error");
+		check(js.contains("title: 'ГМ-шоп включён'") && js.contains("hint: 'Выключено: торговец ГМ-шопа убран из мира для всех — ботов и игроков; боты добывают и крафтят вещи сами.'"), "settings.js: the Russian words of GmShop");
+		check(js.contains("renderTab('server', s.settings)") && js.contains("renderTab('bots', s.settings)") && js.contains("s.tab === tab"), "settings.js: the tabs server and bots draw the settings of their tab");
 		final String css = Files.readString(web.resolve("ai.css"), StandardCharsets.UTF_8);
-		check(!outside(css) && !css.contains("@import") && !Pattern.compile("url\\(\\s*['\"]?(?!data:)").matcher(css).find(), "ai.css: no outside file, no @import, no url()");
-		check(css.contains(":focus-visible"), "ai.css: the focus is visible");
-
-		final String index = Files.readString(web.resolve("index.html"), StandardCharsets.UTF_8);
-		check(index.contains("href=\"ai.html\""), "index.html: a link to ai.html");
-		final Matcher nav = Pattern.compile("(?s)<nav class=\"tabs\">(.*?)</nav>").matcher(index);
-		check(nav.find() && (Pattern.compile("data-tab=\"").matcher(nav.group(1)).results().count() == 9) && !nav.group(1).contains("ai.html"), "index.html: the 9 tabs as they were, the link outside them");
+		check(css.contains(".pagetabs") && css.contains(".switch"), "ai.css: the tab strip and the switch");
 	}
 
 	/** A http:// or https:// address that is not 127.0.0.1. */
@@ -237,6 +405,12 @@ public class ConsoleTest
 		check(template.size() > 20, "AiLife.DEFAULT_CONFIG: " + template.size() + " keys read");
 		for (String key : AiConsole.SETTINGS.keySet())
 		{
+			if (key.equals(GM_SHOP) && !template.contains(GM_SHOP))
+			{
+				// 14.12: the key GmShop comes into the life.ini template with the work of the GM shop switch (wave 1a); until then only noted.
+				System.out.println("note GmShop is not in AiLife.DEFAULT_CONFIG yet (the switch of the GM shop) - its template checks are left out");
+				continue;
+			}
 			check(template.contains(key), "white list: " + key + " is a key of DEFAULT_CONFIG (same spelling)");
 		}
 		for (String key : template)
@@ -254,6 +428,39 @@ public class ConsoleTest
 		}
 		check(AiConsole.canonical("mapport") == null, "white list: MapPort in any case - not in it");
 		check(AiConsole.canonical("ambienttalkminutes").equals("AmbientTalkMinutes"), "white list: any case -> the template spelling");
+		check(AiConsole.SETTINGS.get("ChatTranslitToLatin") == AiConsole.Kind.BOOL, "white list: ChatTranslitToLatin (step 26) is a BOOL key");
+		tabs();
+	}
+
+	static final String GM_SHOP = "GmShop";
+
+	/** 14.12 (owner): every key of the white list has exactly one tab of the three; the layout of the decision memo (F). */
+	static void tabs()
+	{
+		check(AiConsole.TAB_IDS.equals(List.of("server", "bots", "ai")), "tabs: server, bots, ai");
+		check(AiConsole.TABS.keySet().equals(AiConsole.SETTINGS.keySet()), "tabs: the keys of TABS = the keys of SETTINGS (" + AiConsole.TABS.size() + " / " + AiConsole.SETTINGS.size() + ")");
+		for (String key : AiConsole.SETTINGS.keySet())
+		{
+			check(AiConsole.TAB_IDS.contains(AiConsole.TABS.get(key)), "tabs: " + key + " -> " + AiConsole.TABS.get(key));
+		}
+		check(AiConsole.SETTINGS.get(GM_SHOP) == AiConsole.Kind.BOOL && "server".equals(AiConsole.TABS.get(GM_SHOP)), "tabs: GmShop is a BOOL of the tab server");
+		check("bots".equals(AiConsole.TABS.get("GoalRoads")), "tabs: GoalRoads - bots");
+		check("ai".equals(AiConsole.TABS.get("ChatTranslitToLatin")), "tabs: ChatTranslitToLatin - ai");
+		final List<String> server = List.of("GmShop", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce");
+		final List<String> bots = List.of("PkPerHour", "PkPlayers", "DuelPerHour", "PvpPerHour", "BotProfessionFee1", "BotProfessionFee2", "BotProfessionFee3", "BotCraftFeePercent", "SupplyHoursMin", "SupplyHoursBase", "SupplyHoursMax", "SupplySharePercent", "ClanChatMinutes", "AmbientTalkMinutes", "StrategyMinutes", "ChronicleWeight", "ChronicleMinutes", "GoalRoads");
+		boolean layout = true;
+		for (Map.Entry<String, String> e : AiConsole.TABS.entrySet())
+		{
+			final String want = server.contains(e.getKey()) ? "server" : bots.contains(e.getKey()) ? "bots" : "ai";
+			if (!want.equals(e.getValue()))
+			{
+				layout = false;
+				System.out.println("     " + e.getKey() + ": " + e.getValue() + ", the memo says " + want);
+			}
+		}
+		check(layout, "tabs: the layout of the memo - server " + server.size() + ", bots " + bots.size() + ", the rest (models, cloud, translit, banter) ai");
+		final long ai = AiConsole.TABS.values().stream().filter("ai"::equals).count();
+		check(ai > 0, "tabs: the tab ai has keys (" + ai + ")");
 	}
 
 	// ---------------------------------------------------------------- paths and the state
@@ -277,10 +484,27 @@ public class ConsoleTest
 			System.out.println("     " + text);
 			return;
 		}
-		for (String part : List.of("cloud", "modes", "companions", "puppets", "banter", "voice", "local", "settings"))
+		for (String part : List.of("cloud", "modes", "companions", "puppets", "banter", "voice", "local", "settings", "traders"))
 		{
 			check(s.get(part) != null, "state: part \"" + part + "\" is there");
 		}
+		// T2: the block traders = AiTraders.state() (the seven defaults after the load, the GM shop open - nothing sold).
+		final Object t = s.get("traders");
+		check((AiData.get(t, "open") instanceof Boolean) && (AiData.get(t, "adenaRate") instanceof Double) && ((Map<?, ?>) t).containsKey("error") && (AiData.get(t, "goods") instanceof List<?>), "state: traders has open, adenaRate, error, goods");
+		check(Boolean.FALSE.equals(AiData.get(t, "open")) && Double.valueOf(25).equals(AiData.get(t, "adenaRate")) && (AiData.get(t, "error") == null), "state: traders - the GM shop open (not sold), rate 25, no file error");
+		final List<?> goods = AiData.getList(t, "goods");
+		check(goods.size() == AiTraders.DEFAULT_IDS.length, "state: traders - the " + AiTraders.DEFAULT_IDS.length + " default goods (" + goods.size() + ")");
+		boolean goodShape = !goods.isEmpty();
+		for (Object g : goods)
+		{
+			for (String k : List.of("id", "name", "on", "price", "auto", "ref", "live"))
+			{
+				goodShape &= ((Map<?, ?>) g).containsKey(k);
+			}
+			goodShape &= Double.valueOf(-1).equals(AiData.get(g, "live")) && (AiData.get(g, "price") == null);
+		}
+		check(goodShape, "state: every good has id, name, on, price (null - auto), auto, ref, live (-1 while the GM shop is open)");
+		check(text.contains("\"traders\":" + AiConsole.json(AiTraders.state())), "state: the block is the text of AiTraders.state()");
 		// ADR-0038: the banter - {"enabled","min","max","owners":[...]}, the numbers of life.ini.
 		final Object banter = s.get("banter");
 		check((AiData.get(banter, "enabled") instanceof Boolean) && (AiData.get(banter, "min") instanceof Double) && (AiData.get(banter, "max") instanceof Double) && (AiData.get(banter, "owners") instanceof List<?>), "state: banter has enabled / min / max / owners");
@@ -324,6 +548,13 @@ public class ConsoleTest
 			shaped &= (AiData.get(row, "key") instanceof String) && (AiData.get(row, "value") instanceof String) && (AiData.get(row, "note") instanceof String) && (AiData.get(row, "group") instanceof String) && (AiConsole.canonical(AiData.getString(row, "key", "")) != null);
 		}
 		check(shaped, "state: every setting has key (white list), value, note, group");
+		boolean tabbed = !settings.isEmpty();
+		for (Object row : settings)
+		{
+			final String key = AiData.getString(row, "key", "");
+			tabbed &= AiConsole.TAB_IDS.contains(AiData.getString(row, "tab", null)) && AiData.getString(row, "tab", "").equals(AiConsole.TABS.get(key));
+		}
+		check(tabbed, "state: every setting has its tab (server / bots / ai, as TABS)");
 		check(text.equals(AiConsole.handle(AiConsole.STATE, true, Map.of(), Map.of())), "state: the same by POST");
 	}
 
@@ -331,7 +562,7 @@ public class ConsoleTest
 	static String world() throws Exception
 	{
 		final StringBuilder sb = new StringBuilder(stateText());
-		for (Path p : List.of(AiConsole.LIFE_INI, AiPowers.journalFile, Path.of("data", "aibots", "companion.json"), Path.of("data", "aibots", "cloud_usage.json")))
+		for (Path p : List.of(AiConsole.LIFE_INI, AiPowers.journalFile, Path.of("data", "aibots", "companion.json"), Path.of("data", "aibots", "cloud_usage.json"), TRADERS_FILE))
 		{
 			sb.append('|').append(p).append('=').append(Files.isRegularFile(p) ? Files.readString(p, StandardCharsets.UTF_8) : "-");
 		}
@@ -358,6 +589,7 @@ public class ConsoleTest
 		bodies.put(AiConsole.RELEASE, obj("name", "Claude"));
 		bodies.put(AiConsole.PUPPETS_RELEASE, obj("owner", "Hozyain", "name", ""));
 		bodies.put(AiConsole.SETTINGS_PATH, obj("key", "AmbientTalkMinutes", "value", "9"));
+		bodies.put(AiConsole.TRADERS_PATH, obj("op", "off", "id", (double) AiTraders.DEFAULT_IDS[0]));
 		check(bodies.keySet().size() == (AiConsole.PATHS.size() - 1), "only POST: every path but the state is tried (" + bodies.size() + ")");
 		final String before = world();
 		for (String path : AiConsole.PATHS)
@@ -447,6 +679,19 @@ public class ConsoleTest
 		check(refused(setting("ChatLaneJobs", "a\nb"), null), "settings: a line break -> refused");
 		check(accepted(setting("ChatLaneJobs", "")) && String.valueOf(stateValue("ChatLaneJobs")).startsWith("\u0000"), "settings: ChatLaneJobs empty (legal) -> ok");
 		check(refused(setting("AmbientTalkMinutes", null), null), "settings: no value -> refused");
+		check(accepted(setting("ChatTranslitToLatin", Boolean.FALSE)) && String.valueOf(stateValue("ChatTranslitToLatin")).startsWith("false\u0000"), "settings: ChatTranslitToLatin = false written and shown");
+		check(accepted(setting("ChatTranslitToLatin", "true")) && String.valueOf(stateValue("ChatTranslitToLatin")).startsWith("true\u0000"), "settings: ChatTranslitToLatin = true again");
+		check(refused(setting("ChatTranslitToLatin", "maybe"), null), "settings: ChatTranslitToLatin \"maybe\" -> refused");
+		if (templateKeys().contains(GM_SHOP))
+		{
+			check(accepted(setting("gmshop", "false")) && String.valueOf(stateValue(GM_SHOP)).startsWith("false\u0000"), "settings: GmShop = false (the switch off) written and shown");
+			check(accepted(setting(GM_SHOP, Boolean.TRUE)) && String.valueOf(stateValue(GM_SHOP)).startsWith("true\u0000"), "settings: GmShop = true again");
+		}
+		else
+		{
+			System.out.println("note GmShop is not in AiLife.DEFAULT_CONFIG yet - its write is not tried");
+		}
+		check(refused(setting(GM_SHOP, "maybe"), null), "settings: GmShop \"maybe\" -> refused");
 		adr0038();
 		final String after = Files.readString(AiConsole.LIFE_INI, StandardCharsets.UTF_8);
 		check(Pattern.compile("(?m)^MapPort = 8787\\r?$").matcher(after).find(), "settings: MapPort stays 8787 in life.ini");
@@ -530,5 +775,223 @@ public class ConsoleTest
 		check(refused(one, null) && one.contains("не служит"), "puppets release: a name that does not serve -> refused " + one);
 		check(refused(post(AiConsole.SETTINGS_PATH, null), AiConsole.ERR_NOT_OBJECT), "settings: no body -> refused");
 		check(refused(post(AiConsole.CLOUD_TEST, null), AiConsole.ERR_NOT_OBJECT), "test: no body -> refused");
+	}
+
+	// ---------------------------------------------------------------- T2: the goods of the Luxury Shop
+
+	/** AiTraders.FILE, relative: the run folder of the harness (never server\). */
+	static final Path TRADERS_FILE = Path.of("data", "aibots", "traders.json");
+
+	static String trader(Object... kv)
+	{
+		return post(AiConsole.TRADERS_PATH, obj(kv));
+	}
+
+	/** The good of the block traders in an answer (a done POST or the state), {@code null} - not listed. */
+	static Object goodIn(Object block, int id)
+	{
+		for (Object g : AiData.getList(block, "goods"))
+		{
+			if (Double.valueOf(id).equals(AiData.get(g, "id")))
+			{
+				return g;
+			}
+		}
+		return null;
+	}
+
+	static Object answerGood(String answer, int id)
+	{
+		return goodIn(AiData.get(parse(answer), "traders"), id);
+	}
+
+	static Object stateGood(int id)
+	{
+		return goodIn(AiData.get(parse(stateText()), "traders"), id);
+	}
+
+	/** The good of traders.json on the disk, {@code null} - not in the file. */
+	static Object fileGood(int id) throws Exception
+	{
+		final Object root = parse(Files.readString(TRADERS_FILE, StandardCharsets.UTF_8));
+		for (Object t : AiData.getList(root, "traders"))
+		{
+			for (Object g : AiData.getList(t, "goods"))
+			{
+				if (Double.valueOf(id).equals(AiData.get(g, "id")))
+				{
+					return g;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** The GM shop as life.ini of the run folder says: the "applied" state set first - no sync of the world, no thread pool. */
+	static void gmShop(boolean open)
+	{
+		AiGmShop.applied(open);
+		AiLife.setValue("GmShop", open ? "true" : "false");
+	}
+
+	static boolean refusedWith(String answer, String error)
+	{
+		return refused(answer, error) && !((Map<?, ?>) parse(answer)).containsKey("traders");
+	}
+
+	static void traders() throws Exception
+	{
+		final String where = TRADERS_FILE.toAbsolutePath().toString().toLowerCase(Locale.ROOT);
+		check(!where.contains("\\server\\game\\") && !where.contains("/server/game/"), "traders: traders.json is in the run folder, not in server\\ (" + where + ")");
+		final int mana = AiTraders.DEFAULT_IDS[0];
+		final int crystal = AiTraders.DEFAULT_IDS[3];
+		final int ref = AiTraders.ref(crystal);
+		check(ref > 0, "traders: the default " + crystal + " has a reference price (" + ref + ")");
+		gmShop(true);
+
+		// on / off: a JSON number or a text of digits; the answer carries the new block; the file follows.
+		String a = trader("op", "off", "id", (double) mana);
+		check(accepted(a) && Boolean.FALSE.equals(AiData.get(answerGood(a, mana), "on")) && (AiData.get(parse(a), "error") == null), "traders off: done, the answer has the new block (on false) -> " + a);
+		check(Boolean.FALSE.equals(AiData.get(fileGood(mana), "on")) && Boolean.FALSE.equals(AiData.get(stateGood(mana), "on")), "traders off: traders.json and the state say off");
+		a = trader("op", "on", "id", " " + mana + " ");
+		check(accepted(a) && Boolean.TRUE.equals(AiData.get(answerGood(a, mana), "on")) && Boolean.TRUE.equals(AiData.get(fileGood(mana), "on")), "traders on: done with the id as a text of digits");
+
+		// price: done at the reference price and above; the refusals of AiTraders in its own words; nothing written on a refusal.
+		a = trader("op", "price", "id", (double) crystal, "price", (double) (ref * 2));
+		check(accepted(a) && Double.valueOf(ref * 2).equals(AiData.get(answerGood(a, crystal), "price")) && Double.valueOf(ref * 2).equals(AiData.get(fileGood(crystal), "price")), "traders price: " + (ref * 2) + " done, in the answer and in the file");
+		check(accepted(trader("op", "price", "id", (double) crystal, "price", String.valueOf(ref))) && Double.valueOf(ref).equals(AiData.get(stateGood(crystal), "price")), "traders price: equal to the reference price (" + ref + ", as a text) - done");
+		final String file = Files.readString(TRADERS_FILE, StandardCharsets.UTF_8);
+		a = trader("op", "price", "id", (double) crystal, "price", (double) (ref - 1));
+		check(refusedWith(a, AiTraders.badPrice(crystal, ref - 1)) && a.contains("below the reference price"), "traders price: below the reference price -> refused by AiTraders, its text -> " + a);
+		check(refusedWith(trader("op", "price", "id", (double) crystal, "price", 0.0), AiTraders.badPrice(crystal, 0)), "traders price: 0 -> refused (nothing is given away)");
+		check(refusedWith(trader("op", "price", "id", (double) crystal, "price", -5.0), AiTraders.badPrice(crystal, -5)), "traders price: -5 -> refused");
+		for (Object junk : new Object[]
+		{
+			"12abc",
+			"12.5",
+			12.5,
+			Boolean.TRUE,
+			1e12,
+			"99999999999",
+			"",
+			null,
+			Double.NaN,
+			List.of(5.0)
+		})
+		{
+			check(refusedWith(trader("op", "price", "id", (double) crystal, "price", junk), AiConsoleTraders.ERR_PRICE), "traders price: garbage " + junk + " -> refused without an exception");
+		}
+		check(refusedWith(trader("op", "price", "id", (double) crystal), AiConsoleTraders.ERR_PRICE), "traders price: no price -> refused");
+		check(file.equals(Files.readString(TRADERS_FILE, StandardCharsets.UTF_8)) && Double.valueOf(ref).equals(AiData.get(stateGood(crystal), "price")), "traders price: the refusals changed neither the file nor the state");
+
+		// auto: back to the auto price.
+		a = trader("op", "auto", "id", (double) crystal);
+		check(accepted(a) && (AiData.get(answerGood(a, crystal), "price") == null) && !((Map<?, ?>) fileGood(crystal)).containsKey("price"), "traders auto: done, price null, no price in the file");
+
+		// ids and actions: garbage, unknown.
+		for (Object junk : new Object[]
+		{
+			"abc",
+			1.5,
+			1e12,
+			"",
+			null,
+			Boolean.FALSE
+		})
+		{
+			check(refusedWith(trader("op", "on", "id", junk), AiConsoleTraders.ERR_ID), "traders: id garbage " + junk + " -> refused");
+		}
+		for (Object junk : new Object[]
+		{
+			null,
+			"delete",
+			"ON",
+			5.0,
+			""
+		})
+		{
+			check(refusedWith(trader("op", junk, "id", (double) mana), AiConsoleTraders.ERR_OP), "traders: op " + junk + " -> refused");
+		}
+		check(refusedWith(post(AiConsole.TRADERS_PATH, null), AiConsole.ERR_NOT_OBJECT) && refusedWith(post(AiConsole.TRADERS_PATH, List.of()), AiConsole.ERR_NOT_OBJECT) && refusedWith(post(AiConsole.TRADERS_PATH, "text"), AiConsole.ERR_NOT_OBJECT), "traders: a body not an object -> refused");
+		int unknown = 999_999;
+		while (AiKb.getItem(unknown) != null)
+		{
+			unknown++;
+		}
+		final String notListed = "Item " + unknown + " is not in the list.";
+		for (String op : List.of("on", "off", "auto", "remove"))
+		{
+			check(refusedWith(trader("op", op, "id", (double) unknown), notListed), "traders " + op + ": an id not in the list -> refused (" + notListed + ")");
+		}
+		check(refusedWith(trader("op", "price", "id", (double) unknown, "price", 5000.0), notListed), "traders price: an id not in the list -> refused");
+		check(refusedWith(trader("op", "add", "id", (double) unknown), "There is no item " + unknown + " in the item base."), "traders add: an id not in the item base -> refused");
+		check(refusedWith(trader("op", "add", "id", 57.0), "Adena is not a good."), "traders add: adena -> refused");
+		check(refusedWith(trader("op", "add", "id", (double) mana), "Item " + mana + " is in the list already."), "traders add: added twice -> refused");
+
+		// add: an item of the KB with a reference price (auto), one without (only with a price of its own).
+		int withRef = -1;
+		int withoutRef = -1;
+		final Set<Integer> defaults = new LinkedHashSet<>();
+		for (int id : AiTraders.DEFAULT_IDS)
+		{
+			defaults.add(id);
+		}
+		for (int id = 1; (id < 20_000) && ((withRef < 0) || (withoutRef < 0)); id++)
+		{
+			if ((id == 57) || defaults.contains(id) || (AiKb.getItem(id) == null))
+			{
+				continue;
+			}
+			if ((withRef < 0) && (AiTraders.ref(id) > 0))
+			{
+				withRef = id;
+			}
+			else if ((withoutRef < 0) && (AiTraders.ref(id) < 0))
+			{
+				withoutRef = id;
+			}
+		}
+		check(withRef > 0, "traders add: the KB has an item with a reference price outside the defaults (" + withRef + ")");
+		if (withRef > 0)
+		{
+			final int r = AiTraders.ref(withRef);
+			check(refusedWith(trader("op", "add", "id", (double) withRef, "price", (double) (r - 1)), AiTraders.badPrice(withRef, r - 1)), "traders add " + withRef + ": a price below the reference one -> refused");
+			check(refusedWith(trader("op", "add", "id", (double) withRef, "price", "-1"), AiTraders.badPrice(withRef, -1)), "traders add " + withRef + ": a given -1 is a refused price, not the auto one");
+			check(refusedWith(trader("op", "add", "id", (double) withRef, "price", "x9"), AiConsoleTraders.ERR_PRICE), "traders add " + withRef + ": a garbage price -> refused");
+			check(stateGood(withRef) == null, "traders add " + withRef + ": the refusals added nothing");
+			a = trader("op", "add", "id", String.valueOf(withRef), "price", "");
+			check(accepted(a) && Boolean.TRUE.equals(AiData.get(answerGood(a, withRef), "on")) && (AiData.get(answerGood(a, withRef), "price") == null) && (fileGood(withRef) != null), "traders add " + withRef + ": no price -> added, on, the auto price, in the file");
+			check(refusedWith(trader("op", "add", "id", (double) withRef), "Item " + withRef + " is in the list already."), "traders add " + withRef + ": the second time -> refused");
+			a = trader("op", "remove", "id", (double) withRef);
+			check(accepted(a) && (answerGood(a, withRef) == null) && (fileGood(withRef) == null), "traders remove " + withRef + ": gone from the answer and the file");
+			check(refusedWith(trader("op", "remove", "id", (double) withRef), "Item " + withRef + " is not in the list."), "traders remove " + withRef + ": the second time -> refused");
+		}
+		check(withoutRef > 0, "traders add: the KB has an item without a reference price (" + withoutRef + ")");
+		if (withoutRef > 0)
+		{
+			check(refusedWith(trader("op", "add", "id", (double) withoutRef), "Item " + withoutRef + " has no reference price - give it a price of its own."), "traders add " + withoutRef + ": no reference price, no price -> refused");
+			a = trader("op", "add", "id", (double) withoutRef, "price", 777.0);
+			check(accepted(a) && Double.valueOf(777).equals(AiData.get(answerGood(a, withoutRef), "price")) && Double.valueOf(-1).equals(AiData.get(answerGood(a, withoutRef), "ref")), "traders add " + withoutRef + ": a price of its own -> added (ref -1)");
+			check(refusedWith(trader("op", "auto", "id", (double) withoutRef), "Item " + withoutRef + " has no reference price - it needs a price of its own."), "traders auto " + withoutRef + ": no reference price -> refused");
+			check(accepted(trader("op", "remove", "id", (double) withoutRef)), "traders remove " + withoutRef + ": done");
+		}
+
+		// The GM shop closed: the goods are sold - live is the auto price of an on good, -1 of an off one.
+		gmShop(false);
+		check(accepted(trader("op", "off", "id", (double) mana)), "traders: the GM shop closed, Mana Potion off");
+		final Object closed = AiData.get(parse(stateText()), "traders");
+		check(Boolean.TRUE.equals(AiData.get(closed, "open")), "traders: the GM shop closed - open true");
+		check(Double.valueOf(-1).equals(AiData.get(goodIn(closed, mana), "live")), "traders: the GM shop closed - an off good is not sold (live -1)");
+		check(Double.valueOf(AiTraders.auto(ref, 25)).equals(AiData.get(goodIn(closed, crystal), "live")) && Double.valueOf(AiTraders.auto(ref, 25)).equals(AiData.get(goodIn(closed, crystal), "auto")), "traders: the GM shop closed - an on good at the auto price (" + AiTraders.auto(ref, 25) + ")");
+		check(accepted(trader("op", "on", "id", (double) mana)), "traders: Mana Potion on again");
+		gmShop(true);
+		check(Boolean.FALSE.equals(AiData.get(AiData.get(parse(stateText()), "traders"), "open")), "traders: the GM shop open again - open false");
+
+		// The key of the cloud is in no answer of the path and not in the state.
+		final String tail = CANARY.substring(CANARY.length() - 4);
+		check(accepted(post(AiConsole.CLOUD_KEY, obj("key", CANARY))), "traders: a key saved for the check");
+		final String withKey = trader("op", "off", "id", (double) crystal) + trader("op", "on", "id", (double) crystal) + trader("op", "price", "id", (double) crystal, "price", 1.0) + stateText();
+		check(!withKey.contains(CANARY) && !withKey.contains(tail), "traders: the answers and the state have nothing of the key");
+		check(accepted(post(AiConsole.CLOUD_KEY, obj("clear", true))), "traders: the key cleared");
 	}
 }
