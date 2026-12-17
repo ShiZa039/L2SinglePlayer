@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::state_tests::installed;
+use super::state_tests::{installed, BIG_MODEL_FILE, BIG_SWITCH, NEW_START_LLM, START_LLM};
 use super::step_lock_tests::{hold, BUILD, UPDATE};
 use super::TempDir;
 use crate::health::Health;
@@ -416,4 +416,28 @@ fn no_start_during_an_update_or_a_build() {
         assert_eq!(brief(&inspector.inspect()), (World::Ready, Some(Action::Wake)));
     }
     assert_eq!(windows.starts(), (0, 0));
+}
+
+/// The 8B model that start_llm.bat will not start is "switched off" while it is not seen at work (memory_tests: its memory).
+#[test]
+fn the_big_model_switched_off() {
+    let temp = project();
+    temp.file(BIG_MODEL_FILE, "");
+    temp.file(START_LLM, NEW_START_LLM);
+    let windows = FakeWindows::new(Scene::Nothing);
+    let look = || {
+        let state = inspector(&temp, &windows).inspect();
+        let json = serde_json::to_value(&state).unwrap();
+        let memory = &state.running.memory_model;
+        assert_eq!(json["running"]["memoryModel"]["switchedOff"], memory.switched_off);
+        assert!(!state.running.chat_model.switched_off);
+        (memory.service.activity, memory.installed, memory.switched_off)
+    };
+    assert_eq!(look(), (Activity::Stopped, true, true));
+    // Started by hand all the same: it is seen at work.
+    windows.now(Scene::ModelsAlone);
+    assert_eq!(look(), (Activity::Starting, true, false));
+    windows.now(Scene::Nothing);
+    temp.file(BIG_SWITCH, "");
+    assert_eq!(look(), (Activity::Stopped, true, false));
 }

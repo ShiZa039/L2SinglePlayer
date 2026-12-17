@@ -78,6 +78,7 @@ export const en: Record<WordKey, string> = {
 	"model.occupied": "Port is taken",
 	"model.silent": "No answer",
 	"model.unknown": "Unknown",
+	"model.off": "Switched off",
 
 	"close.title": "The world is still running",
 	"close.lives": "The launcher will close, the world will stay: the server and the language models run in their own windows.",
@@ -216,6 +217,7 @@ export const en: Record<WordKey, string> = {
 	"service.loginServer": "Login server",
 	"service.chatModel": "Language model for talks",
 	"service.memoryModel": "Language model for memory",
+	"service.memoryOff": "The chat model does its work.",
 	"service.database": "Database server",
 	"service.port": "port {port}",
 	"service.ports": "{processes}, ports: {ports}",
@@ -278,6 +280,7 @@ export const en: Record<WordKey, string> = {
 	"msg.llm.parts": "Missing: {parts}. Without it the bots stay silent.",
 	"msg.llm.modelPartial": "The model is not fully downloaded: {file}.",
 	"msg.llm.bigYes": "The big model (Qwen3-8B) is there too.",
+	"msg.llm.bigOff": "The big model (Qwen3-8B) is downloaded but switched off: the chat model writes the memories and the chronicle.",
 	"msg.llm.bigNo": "There is no big model (Qwen3-8B) - it is optional.",
 	"msg.voice.ok": "The voice programs are in place.",
 	"msg.voice.partial": "Files missing: {missing} of {total}.",

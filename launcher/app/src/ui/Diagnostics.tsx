@@ -73,15 +73,16 @@ function ComponentRow({ component }: { component: Component }) {
 	);
 }
 
-function ServiceRow({ name, activity, note }: { name: string; activity: Activity; note: string | null }) {
+/** `off` - the core calls the model switched off: it looks stopped and says so. */
+function ServiceRow({ name, activity, off, note }: { name: string; activity: Activity; off: boolean; note: string | null }) {
 	const { t } = useWords();
-	const { icon, tone } = ACTIVITY_LOOKS[activity];
+	const { icon, tone } = ACTIVITY_LOOKS[off ? "stopped" : activity];
 	return (
 		<li className="service">
 			<div className="component-head">
 				<h3>{name}</h3>
 				<StateMark icon={icon} tone={tone}>
-					{t(`activity.${activity}`)}
+					{off ? t("model.off") : t(`activity.${activity}`)}
 				</StateMark>
 			</div>
 			{note && <p>{note}</p>}
@@ -114,14 +115,19 @@ function RunningPanel({ running }: { running: ProjectState["running"] }) {
 		<section className="panel">
 			<h2>{t("diag.running")}</h2>
 			<ul>
-				{(["database", "loginServer", "gameServer", "chatModel", "memoryModel"] as const).map((id) => (
-					<ServiceRow
-						key={id}
-						name={t(`service.${id}`)}
-						activity={running[id].activity}
-						note={id === "database" ? databaseNote(running[id]) : portNote(running[id])}
-					/>
-				))}
+				{(["database", "loginServer", "gameServer", "chatModel", "memoryModel"] as const).map((id) => {
+					const off = id === "memoryModel" && running.memoryModel.switchedOff;
+					const note = id === "database" ? databaseNote(running[id]) : portNote(running[id]);
+					return (
+						<ServiceRow
+							key={id}
+							name={t(`service.${id}`)}
+							activity={running[id].activity}
+							off={off}
+							note={off ? t("service.memoryOff") : note}
+						/>
+					);
+				})}
 			</ul>
 		</section>
 	);

@@ -8,7 +8,7 @@ use super::record_tests::{built_project, touch};
 use super::TempDir;
 use crate::state::build_record::HashMemo;
 use crate::state::Condition::{Attention, Missing, Ok as Good};
-use crate::state::{check_all, Component, Condition, Fix, Places};
+use crate::state::{check_all, models, Component, Condition, Fix, Places};
 
 const GOOD_HOSTS: &str = "127.0.0.1 localhost\r\n127.0.0.1 l2authd.lineage2.com\r\n";
 const LOG_02: &str = r"setup\logs\02_database.log";
@@ -25,6 +25,15 @@ const VOICE: [&str; 7] = [
     r"voice\voices\ru_RU-ruslan-medium.onnx.json",
 ];
 const OPEN: (bool, Option<&str>) = (false, None);
+const ENGINE: &str = r"llm\bin\llama-server.exe";
+pub const BIG_MODEL_FILE: &str = r"llm\models\Qwen3-8B-Q4_K_M.gguf";
+pub const START_LLM: &str = r"llm\start_llm.bat";
+pub const BIG_SWITCH: &str = r"llm\use_8b.txt";
+/// start_llm.bat since 12.12: the 8B model starts only beside llm\use_8b.txt.
+pub const NEW_START_LLM: &str =
+    "@echo off\r\nset HAS8=0\r\nif exist \"%~dp0use_8b.txt\" if exist \"%~dp0models\\Qwen3-8B-Q4_K_M.gguf\" set HAS8=1\r\n";
+/// start_llm.bat before 12.12: the file of the model is enough.
+pub const OLD_START_LLM: &str = "@echo off\r\nset HAS8=0\r\nif exist \"%~dp0models\\Qwen3-8B-Q4_K_M.gguf\" set HAS8=1\r\n";
 
 pub fn all(temp: &TempDir) -> Vec<Component> {
     let places = Places { root: temp.path().to_path_buf(), hosts: temp.path().join("hosts") };
@@ -308,4 +317,66 @@ fn client_states() {
     assert!(blocks(&temp, "client"));
     fs::remove_file(&hosts).unwrap();
     assert_eq!(brief(&temp, "client"), (Attention, vec!["client.noHosts"]));
+}
+
+/// (the 8B model is installed, start_llm.bat will start it, the message about it)
+fn big_model(temp: &TempDir) -> (bool, bool, &'static str) {
+    let installed = models(&Places { root: temp.path().to_path_buf(), hosts: temp.path().join("hosts") });
+    let (_, messages) = brief(temp, "llm");
+    (installed.memory, installed.memory_starts, *messages.last().unwrap())
+}
+
+#[test]
+fn the_big_model_starts_by_start_llm() {
+    let upper = NEW_START_LLM.to_ascii_uppercase();
+    // (the text of start_llm.bat, it asks for the switch)
+    let starts: [(Option<&str>, bool); 5] =
+        [(None, false), (Some(""), false), (Some(OLD_START_LLM), false), (Some(NEW_START_LLM), true), (Some(&upper), true)];
+    for (start, asks) in starts {
+        for switch in [false, true] {
+            for file in [false, true] {
+                let temp = TempDir::new();
+                let engine = temp.file(ENGINE, "");
+                if let Some(text) = start {
+                    temp.file(START_LLM, text);
+                }
+                if switch {
+                    temp.file(BIG_SWITCH, "");
+                }
+                if file {
+                    temp.file(BIG_MODEL_FILE, "");
+                }
+                let on = !asks || switch;
+                let message = match (file, on) {
+                    (true, true) => "llm.bigYes",
+                    (true, false) => "llm.bigOff",
+                    (false, _) => "llm.bigNo",
+                };
+                let case = format!("start_llm {start:?}, switch {switch}, file {file}");
+                assert_eq!(big_model(&temp), (file, file && on, message), "{case}");
+                // Without the program nothing starts; the message is about the file and the switch alone.
+                fs::remove_file(engine).unwrap();
+                assert_eq!(big_model(&temp), (false, false, message), "{case}, no program");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_switch_of_the_big_model() {
+    let temp = TempDir::new();
+    temp.file(ENGINE, "");
+    temp.file(BIG_MODEL_FILE, "");
+    let start = temp.file(START_LLM, NEW_START_LLM);
+    // A folder is no switch.
+    temp.folder(BIG_SWITCH);
+    assert_eq!(big_model(&temp), (true, false, "llm.bigOff"));
+    // The state of the component does not follow the 8B model.
+    assert_eq!(one(&temp, "llm").state, Missing);
+    sized_file(&temp, MODEL, 2_000_000_001);
+    assert_eq!(brief(&temp, "llm"), (Good, vec!["llm.ok", "llm.bigOff"]));
+    assert_eq!(launch(&temp, "llm"), OPEN);
+    // start_llm.bat that cannot be read: as before the switch.
+    let _exclusive = File::options().read(true).share_mode(0).open(&start).unwrap();
+    assert_eq!(big_model(&temp), (true, true, "llm.bigYes"));
 }

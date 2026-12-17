@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use super::start_tests::{brief, inspector, project, FakeWindows, Scene};
+use super::state_tests::{BIG_MODEL_FILE, BIG_SWITCH, NEW_START_LLM, OLD_START_LLM, START_LLM};
 use super::step_lock_tests::{hold, UPDATE};
 use super::TempDir;
 use crate::memory::{compare, heaviest, need, Limit, Parts, Program, GB};
@@ -198,4 +199,26 @@ fn what_runs_already_is_not_counted() {
     };
     assert_eq!(need(Scene::Nothing), ENOUGH + 4 * GB + GB * 8 / 10);
     assert_eq!(need(Scene::ModelsAlone), 13 * GB / 2);
+}
+
+/// Since 12.12 start_llm.bat starts the 8B model only beside llm\use_8b.txt: without it the world needs no memory for that model.
+#[test]
+fn the_big_model_counts_only_when_it_starts() {
+    let (temp, windows) = scene(0);
+    let big = temp.file(BIG_MODEL_FILE, "");
+    std::fs::File::options().write(true).open(big).unwrap().set_len(4 * GB).unwrap();
+    let with_big = ENOUGH + 4 * GB + GB * 8 / 10;
+    let need = || inspector(&temp, &windows).inspect().memory.unwrap().need;
+    temp.file(START_LLM, NEW_START_LLM);
+    assert_eq!(need(), ENOUGH);
+    let switch = temp.file(BIG_SWITCH, "");
+    assert_eq!(need(), with_big);
+    // What runs already is not counted, as without the switch.
+    windows.now(Scene::ModelsAlone);
+    assert_eq!(need(), 13 * GB / 2);
+    windows.now(Scene::Nothing);
+    // An older start_llm.bat has no switch.
+    std::fs::remove_file(switch).unwrap();
+    temp.file(START_LLM, OLD_START_LLM);
+    assert_eq!(need(), with_big);
 }

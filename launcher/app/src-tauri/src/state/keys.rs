@@ -36,6 +36,7 @@ word_keys! {
     LLM_PARTS = "llm.parts",
     LLM_MODEL_PARTIAL = "llm.modelPartial",
     LLM_BIG_YES = "llm.bigYes",
+    LLM_BIG_OFF = "llm.bigOff",
     LLM_BIG_NO = "llm.bigNo",
     VOICE_OK = "voice.ok",
     VOICE_PARTIAL = "voice.partial",

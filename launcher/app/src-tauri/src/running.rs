@@ -55,6 +55,10 @@ pub struct ModelService {
     pub service: PortService,
     /// The program and the file of the model are in place.
     pub installed: bool,
+    /// start_llm.bat will not start the model (the 8B one without llm\use_8b.txt), and it is not seen at work: the chat model
+    /// does its work. Decided here, the page only shows it.
+    #[serde(rename = "switchedOff")]
+    pub switched_off: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -180,7 +184,8 @@ fn server(seen: &Observed, port: u16, jar: &str) -> PortService {
     service
 }
 
-fn model(seen: &Observed, port: u16, installed: bool, health: Option<Health>) -> ModelService {
+/// `starts` - start_llm.bat will start this model.
+fn model(seen: &Observed, port: u16, installed: bool, starts: bool, health: Option<Health>) -> ModelService {
     let mut service = port_service(seen, port, |_, name| is_one_of(name, MODEL));
     if service.activity == Activity::Running {
         service.activity = match health {
@@ -189,7 +194,8 @@ fn model(seen: &Observed, port: u16, installed: bool, health: Option<Health>) ->
             Some(Health::Silent) | None => Activity::Silent,
         };
     }
-    ModelService { service, installed }
+    let switched_off = !starts && matches!(service.activity, Activity::Stopped | Activity::Occupied | Activity::Unknown);
+    ModelService { service, installed, switched_off }
 }
 
 fn database_service(seen: &Observed) -> DatabaseService {
@@ -251,8 +257,8 @@ pub fn decide(seen: &Observed, installed: Models, answers: Answers) -> Running {
     Running {
         game_server,
         login_server,
-        chat_model: model(seen, CHAT_MODEL_PORT, installed.chat, answers.chat),
-        memory_model: model(seen, MEMORY_MODEL_PORT, installed.memory, answers.memory),
+        chat_model: model(seen, CHAT_MODEL_PORT, installed.chat, true, answers.chat),
+        memory_model: model(seen, MEMORY_MODEL_PORT, installed.memory, installed.memory_starts, answers.memory),
         database: database_service(seen),
     }
 }

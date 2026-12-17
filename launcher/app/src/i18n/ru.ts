@@ -77,6 +77,7 @@ export const ru = {
 	"model.occupied": "Порт занят",
 	"model.silent": "Не отвечает",
 	"model.unknown": "Неизвестно",
+	"model.off": "Выключена",
 
 	"close.title": "Мир ещё работает",
 	"close.lives": "Лаунчер закроется, а мир останется: сервер и нейросети работают в своих окнах.",
@@ -215,6 +216,7 @@ export const ru = {
 	"service.loginServer": "Сервер входа",
 	"service.chatModel": "Нейросеть для разговоров",
 	"service.memoryModel": "Нейросеть для памяти и хроники",
+	"service.memoryOff": "Её работу делает нейросеть для разговоров.",
 	"service.database": "Сервер базы данных",
 	"service.port": "порт {port}",
 	"service.ports": "{processes}, порты: {ports}",
@@ -277,6 +279,7 @@ export const ru = {
 	"msg.llm.parts": "Не хватает: {parts}. Без нейросети боты молчат.",
 	"msg.llm.modelPartial": "Модель скачана не до конца: {file}.",
 	"msg.llm.bigYes": "Большая модель (Qwen3-8B) тоже есть.",
+	"msg.llm.bigOff": "Большая модель (Qwen3-8B) скачана, но выключена: память и хронику пишет нейросеть для разговоров.",
 	"msg.llm.bigNo": "Большой модели (Qwen3-8B) нет — она необязательна.",
 	"msg.voice.ok": "Программы для голоса на месте.",
 	"msg.voice.partial": "Не хватает файлов: {missing} из {total}.",

@@ -67,7 +67,7 @@ fn everything_runs() {
         )
     };
     let answers = Answers { chat: Some(Health::Ready), memory: Some(Health::Ready) };
-    let run = decide(&seen, Models { chat: true, memory: true }, answers);
+    let run = decide(&seen, Models { chat: true, memory: true, memory_starts: true }, answers);
     assert_eq!(run.game_server.activity, Activity::Running);
     assert_eq!(run.login_server.activity, Activity::Running);
     for model in [&run.chat_model, &run.memory_model] {
@@ -217,10 +217,46 @@ fn a_model_is_what_it_answers() {
         (Some(Health::Silent), Activity::Silent),
         (None, Activity::Silent),
     ] {
-        let run = decide(&seen, Models { chat: true, memory: false }, Answers { chat: health, memory: None });
+        let installed = Models { chat: true, memory: false, memory_starts: false };
+        let run = decide(&seen, installed, Answers { chat: health, memory: None });
         assert_eq!((run.chat_model.service.activity, run.chat_model.installed), (activity, true));
         assert_eq!((run.memory_model.service.activity, run.memory_model.installed), (Activity::Occupied, false));
     }
+}
+
+/// The 8B model that start_llm.bat will not start is "switched off" while it is not seen at work; the chat model never is.
+#[test]
+fn a_model_that_will_not_start_is_switched_off() {
+    let both = [(8080, 1), (8081, 2)];
+    let models = seen(&both, &[], &[(1, "llama-server.exe"), (2, "llama-server.exe")]);
+    let taken = seen(&both, &[], &[(1, "nginx.exe"), (2, "nginx.exe")]);
+    let nameless = seen(&both, &[], &[]);
+    let unasked = Observed { listeners_v6: None, ..seen(&[], &[], &[]) };
+    let empty = seen(&[], &[], &[]);
+    // (what Windows shows, what the models answer, activity, switched off when it will not start)
+    let cases = [
+        (&models, Some(Health::Ready), Activity::Running, false),
+        (&models, Some(Health::Loading), Activity::Starting, false),
+        (&models, Some(Health::Silent), Activity::Silent, false),
+        (&models, None, Activity::Silent, false),
+        (&empty, None, Activity::Stopped, true),
+        (&taken, None, Activity::Occupied, true),
+        (&nameless, None, Activity::Unknown, true),
+        (&unasked, None, Activity::Unknown, true),
+    ];
+    for (seen, health, activity, off) in cases {
+        for (installed, starts) in [(false, false), (true, false), (true, true)] {
+            let files = Models { chat: installed, memory: installed, memory_starts: starts };
+            let run = decide(seen, files, Answers { chat: health, memory: health });
+            let (memory, chat) = (&run.memory_model, &run.chat_model);
+            let case = format!("{activity:?}, installed {installed}, starts {starts}");
+            assert_eq!((memory.service.activity, memory.installed), (activity, installed), "{case}");
+            assert_eq!(memory.switched_off, off && !starts, "{case}");
+            assert_eq!((chat.service.activity, chat.switched_off), (activity, false), "{case}");
+        }
+    }
+    let json = serde_json::to_value(run(&empty).memory_model).unwrap();
+    assert_eq!(json["switchedOff"], true);
 }
 
 #[test]

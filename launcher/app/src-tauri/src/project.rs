@@ -271,7 +271,8 @@ impl Inspector {
         let total = computer.map(|computer| computer.total);
         let world = Parts {
             limit: path.map_or(Limit::Unknown, server_memory::read_limit),
-            memory_model: places.as_ref().and_then(memory_model_bytes).filter(|_| installed.memory),
+            // Only a model that start_llm.bat will start takes its memory.
+            memory_model: places.as_ref().and_then(memory_model_bytes).filter(|_| installed.memory_starts),
             chat_model: installed.chat,
             game: true,
         };

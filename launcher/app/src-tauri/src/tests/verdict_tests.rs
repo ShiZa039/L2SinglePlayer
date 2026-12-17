@@ -17,7 +17,7 @@ fn port(activity: Activity, port: u16) -> PortService {
 }
 
 pub fn runs(game: Activity, login: Activity, database: Activity) -> Running {
-    let model = |number: u16| ModelService { service: port(Stopped, number), installed: true };
+    let model = |number: u16| ModelService { service: port(Stopped, number), installed: true, switched_off: false };
     Running {
         game_server: port(game, 7777),
         login_server: port(login, 2106),

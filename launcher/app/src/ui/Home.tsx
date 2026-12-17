@@ -69,18 +69,24 @@ function StatusRow({ icon, name, status }: { icon: IconName; name: string; statu
 	);
 }
 
-/** Before the first answer all three rows are already here: nothing jumps when it comes. */
+/**
+ * Before the first answer the world and the chat model are already here. The memory model comes with the answer, and only when
+ * the core does not call it switched off: it is so by default, so for most players nothing jumps.
+ */
 function StatusRows({ check }: { check: Check }) {
 	const { t } = useWords();
 	const { data, failure } = check;
 	const models = data ? data.verdict.world !== "noRoot" : !failure;
+	const memoryModel = data?.running.memoryModel;
 	return (
 		<div className="statuses" role="status">
 			<StatusRow icon="world" name={t("home.world")} status={worldStatus(check)} />
 			{models && (
 				<>
 					<StatusRow icon="mind" name={t("service.chatModel")} status={modelStatus(data?.running.chatModel)} />
-					<StatusRow icon="saves" name={t("service.memoryModel")} status={modelStatus(data?.running.memoryModel)} />
+					{memoryModel && !memoryModel.switchedOff && (
+						<StatusRow icon="saves" name={t("service.memoryModel")} status={modelStatus(memoryModel)} />
+					)}
 				</>
 			)}
 		</div>

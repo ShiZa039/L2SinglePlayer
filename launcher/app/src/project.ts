@@ -34,6 +34,8 @@ export interface PortService {
 
 export interface ModelService extends PortService {
 	installed: boolean;
+	/** start_llm.bat will not start it and it is not seen at work: the chat model does its work. Decided by the core. */
+	switchedOff: boolean;
 }
 
 export interface DatabaseService {

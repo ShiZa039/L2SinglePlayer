@@ -27,6 +27,11 @@ const GEODATA_FOLDER: &str = r"server\game\data\geodata";
 const BUILD_RECORD: &str = r"server\setup_state\bots_built.txt";
 const CHAT_MODEL: &str = r"llm\models\Qwen3-4B-Q4_K_M.gguf";
 const BIG_MODEL: &str = r"llm\models\Qwen3-8B-Q4_K_M.gguf";
+/// The file that starts the models; since 12.12 (ADR-0054 of the project) it starts the 8B model only beside BIG_SWITCH.
+const START_LLM: &str = r"llm\start_llm.bat";
+const BIG_SWITCH: &str = r"llm\use_8b.txt";
+/// A start_llm.bat without this word is older than the switch: it starts the 8B model whenever its file is there.
+const BIG_SWITCH_WORD: &str = "use_8b.txt";
 const VOICE_SETUP: &str = r"setup\25_voice.bat";
 const VOICE_FILES: [&str; 7] = [
     r"voice\whisper\Release\whisper-server.exe",
@@ -211,6 +216,17 @@ struct ModelFiles {
     chat_bytes: Option<u64>,
     chat: bool,
     big: bool,
+    /// start_llm.bat lets the 8B model start.
+    big_on: bool,
+}
+
+/// The switch of the 8B model: llm\use_8b.txt, when start_llm.bat asks for it at all.
+fn big_switched_on(places: &Places) -> bool {
+    match read_text(&places.at(START_LLM)) {
+        FileText::Text(text) if text.to_ascii_lowercase().contains(BIG_SWITCH_WORD) => places.at(BIG_SWITCH).is_file(),
+        // As before the switch: the file of the model is enough.
+        FileText::Text(_) | FileText::Absent | FileText::Unreadable => true,
+    }
 }
 
 fn model_files(places: &Places) -> ModelFiles {
@@ -220,13 +236,15 @@ fn model_files(places: &Places) -> ModelFiles {
         chat_bytes,
         chat: chat_bytes.is_some_and(|bytes| bytes > CHAT_MODEL_MIN_BYTES),
         big: places.at(BIG_MODEL).is_file(),
+        big_on: big_switched_on(places),
     }
 }
 
 /// Which of the two language models can be started at all.
 pub fn models(places: &Places) -> Models {
     let files = model_files(places);
-    Models { chat: files.engine && files.chat, memory: files.engine && files.big }
+    let memory = files.engine && files.big;
+    Models { chat: files.engine && files.chat, memory, memory_starts: memory && files.big_on }
 }
 
 /// The size of the file of the 8B model; None - there is no such file.
@@ -235,7 +253,7 @@ pub fn memory_model_bytes(places: &Places) -> Option<u64> {
 }
 
 pub fn llm(places: &Places) -> Component {
-    let ModelFiles { engine, chat_bytes: model_bytes, chat: model, big } = model_files(places);
+    let ModelFiles { engine, chat_bytes: model_bytes, chat: model, big, big_on } = model_files(places);
     let mut messages = Vec::new();
     let state = if engine && model {
         messages.push(message(keys::LLM_OK, []));
@@ -254,7 +272,12 @@ pub fn llm(places: &Places) -> Component {
         }
         Condition::Missing
     };
-    messages.push(message(if big { keys::LLM_BIG_YES } else { keys::LLM_BIG_NO }, []));
+    let big_message = match (big, big_on) {
+        (true, true) => keys::LLM_BIG_YES,
+        (true, false) => keys::LLM_BIG_OFF,
+        (false, _) => keys::LLM_BIG_NO,
+    };
+    messages.push(message(big_message, []));
     let remark = (state != Condition::Ok).then_some(keys::REMARK_LLM);
     Component { remark, ..component("llm", "llm", state, messages) }
 }

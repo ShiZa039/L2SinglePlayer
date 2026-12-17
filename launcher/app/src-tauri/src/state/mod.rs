@@ -79,6 +79,8 @@ pub struct Models {
     pub chat: bool,
     /// Memory and the chronicle (8B).
     pub memory: bool,
+    /// start_llm.bat will start the 8B model: the program, the file and the switch llm\use_8b.txt.
+    pub memory_starts: bool,
 }
 
 /// All components in the order of the wizard steps; without the voice when this version of the project has none.

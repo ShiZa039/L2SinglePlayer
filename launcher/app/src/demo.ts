@@ -102,8 +102,8 @@ function service(activity: Activity, port: number): PortService {
 	return { activity, port, occupiedBy: null };
 }
 
-function model(activity: Activity, port: number, installed = true): ModelService {
-	return { ...service(activity, port), installed };
+function model(activity: Activity, port: number, installed = true, switchedOff = false): ModelService {
+	return { ...service(activity, port), installed, switchedOff };
 }
 
 const MODELS = { chatModel: model("running", 8080), memoryModel: model("running", 8081) };
@@ -318,9 +318,10 @@ const DEMOS: Record<string, Loader | undefined> = {
 	noStartFile: answer({
 		verdict: { world: "noStartFile", missingFiles: ["start_server.bat", "run\\login.bat", "run\\game.bat"] },
 	}),
+	/** No 8B model: start_llm.bat will not start it, so the core calls it switched off. */
 	no8b: answer({
 		verdict: { world: "running", tone: "ok", action: "play" },
-		running: { ...ALL, memoryModel: model("stopped", 8081, false) },
+		running: { ...ALL, memoryModel: model("stopped", 8081, false, true) },
 	}),
 	silent: answer({
 		verdict: { world: "running", tone: "ok", action: "play" },

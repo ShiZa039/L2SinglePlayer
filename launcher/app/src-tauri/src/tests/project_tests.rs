@@ -84,7 +84,7 @@ fn shape_of_the_answer() {
     assert_eq!((&core["state"], &core["blocksLaunch"]), (&json!("missing"), &json!(true)));
     assert!(json["checkedAt"].as_u64().unwrap() > 1_700_000_000_000);
     assert_eq!(json["running"]["gameServer"], json!({"activity": "running", "port": 7777, "occupiedBy": null}));
-    let memory = json!({"activity": "starting", "port": 8081, "occupiedBy": null, "installed": false});
+    let memory = json!({"activity": "starting", "port": 8081, "occupiedBy": null, "installed": false, "switchedOff": false});
     assert_eq!(json["running"]["memoryModel"], memory);
     assert_eq!(json["running"]["chatModel"]["activity"], "running");
 
