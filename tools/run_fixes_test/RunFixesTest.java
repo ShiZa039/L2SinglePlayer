@@ -23,6 +23,9 @@ import java.util.regex.Pattern;
  * {@link AiPersona#legendDue}), the portion of chapters of one request ({@link AiPersona#legendPortion}, {@link AiLife#legendPrompt}), what
  * leaves the biography after it ({@link AiPersona#dropPressed}), the weighted order of the clan talkers ({@link AiClanTalk#sortByWeight}), who
  * is named as the killer ({@link AiBotManager#killerOf}); the wiring - by the source text, with spoiled copies that must fail.
+ * ADR-0078 (run 17.12, owner quiz 17.12): the request of a chapter names the last chapter by its title only
+ * ({@link AiLife#lastChapterLine}), three rejected chapters in a row drop the events of the last one ({@link AiLife#chapterRejected},
+ * {@link AiChronicle#dropEvents}), a written chapter ends the count ({@link AiLife#chapterAccepted}).
  * <p>
  * Run: {@code tools\run_fixes_test\run.ps1}. Argument: the folder with the sources of the module.
  */
@@ -59,6 +62,7 @@ public class RunFixesTest
 			persona();
 			sorting();
 			killer();
+			chronicle();
 			wiring(Path.of(args[0]));
 		}
 		catch (Throwable t)
@@ -377,6 +381,80 @@ public class RunFixesTest
 		check(AiBotManager.killerOf("Ralis", "Ralis", "Ralis").equals("Ralis"), "itself - itself, as before");
 	}
 
+	// ---------------------------------------------------------------- the chronicle (ADR-0078)
+
+	/** The chapter 10 of the run of 17.12 - the 4B model began 14 new chapters in a row with its words. */
+	static final String CHAPTER_10 = "В тенях Адена, где имя и смерть тают, сражаются те, кто вспомнил обеты. Орчиха Silka отстояла охотничьи угодья у Doom Trooper, и ветер унёс её клич к стенам Гирана.";
+
+	static List<AiChronicle.Event> queue(String prefix, int count) throws Exception
+	{
+		for (int i = 0; i < count; i++)
+		{
+			AiChronicle.note("Silka", prefix + " " + i, 3);
+			Thread.sleep(2); // The time of an event is part of it - two events of one millisecond would be equal.
+		}
+		final List<AiChronicle.Event> all = new ArrayList<>();
+		for (AiChronicle.Event e : AiChronicle.pending())
+		{
+			if (e.text().startsWith(prefix + " "))
+			{
+				all.add(e);
+			}
+		}
+		return all;
+	}
+
+	static boolean waiting(List<AiChronicle.Event> events)
+	{
+		final List<AiChronicle.Event> pending = AiChronicle.pending();
+		return events.stream().allMatch(pending::contains);
+	}
+
+	static boolean gone(List<AiChronicle.Event> events)
+	{
+		final List<AiChronicle.Event> pending = AiChronicle.pending();
+		return events.stream().noneMatch(pending::contains);
+	}
+
+	static void chronicle() throws Exception
+	{
+		System.out.println("--- the chronicle: the request and three rejected chapters");
+		final AiChronicle.Chapter last = new AiChronicle.Chapter(10, T0, "Обеты в тенях Адена", CHAPTER_10, List.of("Silka"));
+		final String line = AiLife.lastChapterLine(last);
+		check(line.contains("«Обеты в тенях Адена»"), "the request names the last chapter by its title: " + line);
+		final String start = CHAPTER_10.substring(0, 20);
+		check(!line.contains(start) && !line.contains("Silka") && !line.contains("Doom Trooper"), "  and has no words of its text");
+		final String old = "Прошлая глава «" + last.title() + "» начиналась так: " + AiChronicle.cut(last.text(), 240);
+		check(old.contains(start), "spoiled (the old line, as on the run): the start of the last chapter is in the request");
+		check(AiLife.lastChapterLine(null).startsWith("Пролог: "), "the first chapter - the prologue, as before");
+		check(AiLife.CHAPTER_REJECTS == 3, "three rejected chapters in a row");
+
+		AiLife.chapterAccepted();
+		final List<AiChronicle.Event> a = queue("событие A", 5);
+		final List<AiChronicle.Event> chosenA = new ArrayList<>(a.subList(0, 3));
+		final List<AiChronicle.Event> restA = new ArrayList<>(a.subList(3, 5));
+		check(a.size() == 5, "five events wait");
+		final int r1 = AiLife.chapterRejected(chosenA);
+		final int r2 = AiLife.chapterRejected(chosenA);
+		check((r1 == -1) && (r2 == -1) && waiting(a), "two rejected chapters - nothing leaves the queue");
+		final int r3 = AiLife.chapterRejected(chosenA);
+		check((r3 == 3) && gone(chosenA) && waiting(restA), "the third in a row - the 3 events of the rejected chapter leave, the 2 others wait");
+		final Path file = Path.of("data", "aibots", "chronicle.json");
+		final String saved = Files.exists(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
+		check(saved.contains("событие A 3") && saved.contains("событие A 4") && !saved.contains("событие A 0") && !saved.contains("событие A 2"), "the queue without them is in chronicle.json");
+		check(saved.contains("\"pending\"") && saved.contains("\"chapters\"") && saved.contains("\"threads\"") && !saved.toLowerCase().contains("reject"), "  the file keeps its format - no count in it");
+		check((AiLife.chapterRejected(restA) == -1) && (AiLife.chapterRejected(restA) == -1) && waiting(restA), "the count starts again after the drop: two more - nothing leaves");
+		AiLife.chapterAccepted();
+
+		final List<AiChronicle.Event> b = queue("событие B", 4);
+		check((AiLife.chapterRejected(b) == -1) && (AiLife.chapterRejected(b) == -1) && waiting(b), "two rejected chapters ...");
+		AiLife.chapterAccepted();
+		check((AiLife.chapterRejected(b) == -1) && (AiLife.chapterRejected(b) == -1) && waiting(b), "  a written one between - two more rejected keep the events (the count began again)");
+		check((AiLife.chapterRejected(b) == 4) && gone(b) && waiting(restA), "  the third after them drops only its own events");
+		check((AiLife.chapterRejected(b) == -1) && (AiLife.chapterRejected(b) == -1) && (AiLife.chapterRejected(b) == 0) && waiting(restA), "events already gone - 0 dropped, no error, the others stay");
+		AiLife.chapterAccepted();
+	}
+
 	// ---------------------------------------------------------------- the wiring
 
 	static String read(Path dir, String file) throws Exception
@@ -430,6 +508,27 @@ public class RunFixesTest
 		wire(life, "AiLife.storyDue asks the same needsLegend - no turn is held for a bot in its pause", s -> part(s, "private static boolean storyDue(", "\n\t}\n").contains("(legend && p.needsLegend())"), "(legend && p.needsLegend())", "legend");
 		wire(persona, "AiPersona.needsLegend: the pause counts", s -> part(s, "synchronized boolean needsLegend()", "\n\t}\n").contains("legendDue(_chapters.size(), _legendFailedAt, System.currentTimeMillis())"), "legendDue(_chapters.size(), _legendFailedAt,", "legendDue(_chapters.size(), 0,");
 		wire(persona, "AiPersona: the pause is not in the file (the format is the same)", s -> !s.contains("root.put(\"legendFailed") && s.contains("root.put(\"legend\", _legend);") && s.contains("root.put(\"chapters\", new ArrayList<Object>(_chapters));"), "root.put(\"legend\", _legend);", "root.put(\"legend\", _legend);\n\t\troot.put(\"legendFailedAt\", _legendFailedAt);");
+		final String chronicle = read(dir, "AiChronicle.java");
+		final Predicate<String> titleOnly = s ->
+		{
+			final String body = part(s, "private static boolean chapter(", "\n\t}\n");
+			return body.contains("user.append(lastChapterLine(last)).append('\\n');") && !body.contains("last.text(), 240") && !body.contains("начиналась так");
+		};
+		wire(life, "AiLife.chapter: the last chapter goes into the request by lastChapterLine - its title, no text", titleOnly, "user.append(lastChapterLine(last))", "user.append(last == null ? \"Пролог: \" + AiChronicle.sagaPrologue() : \"Прошлая глава «\" + last.title() + \"» начиналась так: \" + AiChronicle.cut(last.text(), 240))");
+		final Predicate<String> rejectCount = s ->
+		{
+			final String body = part(s, "private static boolean chapter(", "\n\t}\n");
+			final int rejected = body.indexOf("CHRONICLE chapter rejected (no hero named / a copy)");
+			final int count = body.indexOf("final int dropped = chapterRejected(chosen);");
+			final int accepted = body.indexOf("chapterAccepted();");
+			final int added = body.indexOf("AiChronicle.addChapter(");
+			return (rejected > 0) && (count > rejected) && (accepted > count) && (added > accepted) && body.contains("\"CHRONICLE dropped \" + dropped + \" event(s) after \" + CHAPTER_REJECTS + \" rejected chapters in a row\"");
+		};
+		wire(life, "AiLife.chapter: a rejected chapter is counted with the events it was written from", rejectCount, "final int dropped = chapterRejected(chosen);", "final int dropped = -1;");
+		wire(life, "AiLife.chapter: a written chapter ends the count", rejectCount, "\t\t\tchapterAccepted();\n", "");
+		wire(chronicle, "AiChronicle.dropEvents: the queue is saved after the drop, as after addChapter", s -> part(s, "static synchronized int dropEvents(", "\n\t}\n").contains("PENDING.removeAll(used);\n\t\tsave();"), "PENDING.removeAll(used);\n\t\tsave();", "PENDING.removeAll(used);");
+		check(!part(chronicle, "private static synchronized void save()", "\n\t}\n").isEmpty() && !chronicle.contains("root.put(\"reject") && !life.contains("root.put(\"reject"), "the count of rejected chapters is not in chronicle.json (its format is the same)");
+
 		wire(talk, "AiClanTalk: no chance inside a comparator", s -> !CHANCE_IN_SORT.matcher(s).find() && (s.split("\\bsortByWeight\\(", -1).length == 4), "sortByWeight(bots, b ->", "bots.sort(Comparator.comparingDouble((AiBot b) ->");
 
 		// The whole module: the same trick anywhere else.

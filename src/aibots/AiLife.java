@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -1013,6 +1014,40 @@ final class AiLife
 	private static final int CHAPTER_HEROES = 6;
 	/** Core 20.11: titles of this many last chapters are forbidden (on 19.11 twelve chapters in a row were «Имя, что зовёт...: I..XII»). */
 	private static final int CHAPTER_TITLES = 5;
+	/** ADR-0078 (owner quiz 17.12): after this many rejected chapters in a row the events of the last one leave the queue. */
+	static final int CHAPTER_REJECTS = 3;
+	/** ADR-0078: rejected chapters in a row - only in memory (chronicle.json keeps its format). */
+	private static final AtomicInteger CHAPTER_REJECTED = new AtomicInteger();
+
+	/**
+	 * ADR-0078 (owner quiz 17.12, run 17.12): the line about the last chapter in the request - its title only. With its first 240
+	 * characters the 4B model began every new chapter with the same words, the copy was rejected and the same request came again.
+	 */
+	static String lastChapterLine(AiChronicle.Chapter last)
+	{
+		return last == null ? "Пролог: " + AiChronicle.sagaPrologue() : "Прошлая глава называлась «" + last.title() + "». Не повторяй её начало и фразы.";
+	}
+
+	/**
+	 * ADR-0078: a chapter was rejected (no hero named or a copy). The {@value #CHAPTER_REJECTS}th in a row drops the events it was
+	 * written from and starts the count again.
+	 * @return the number of the dropped events, or -1 if it is not the time yet
+	 */
+	static int chapterRejected(List<AiChronicle.Event> chosen)
+	{
+		if (CHAPTER_REJECTED.incrementAndGet() < CHAPTER_REJECTS)
+		{
+			return -1;
+		}
+		CHAPTER_REJECTED.set(0);
+		return AiChronicle.dropEvents(chosen);
+	}
+
+	/** ADR-0078: a written chapter ends the count of the rejected ones. */
+	static void chapterAccepted()
+	{
+		CHAPTER_REJECTED.set(0);
+	}
 
 	/** @return {@code true} if the chapter was asked (the model took the request) */
 	private static boolean chapter(AiLlm llm, String logBot)
@@ -1032,8 +1067,8 @@ final class AiLife
 		// The static part first (bard, canon, the turns of the threads) - the same in every chapter, llama.cpp reuses it from its cache.
 		final String system = bard() + "\nВозможные повороты нитей саги «" + AiChronicle.sagaTitle() + "»:\n" + AiChronicle.threadSeeds() + "Нити сейчас (id «название»: что сейчас):\n" + AiChronicle.threadsText();
 		final StringBuilder user = new StringBuilder();
-		// Core 20.11: only the start of the last chapter - with the whole text the model copied it chapter after chapter.
-		user.append(last == null ? "Пролог: " + AiChronicle.sagaPrologue() : "Прошлая глава «" + last.title() + "» начиналась так: " + AiChronicle.cut(last.text(), 240)).append('\n');
+		// Core 20.11: the whole text of the last chapter was copied chapter after chapter; ADR-0078: its start was too - only the title now.
+		user.append(lastChapterLine(last)).append('\n');
 		if (!recent.isEmpty())
 		{
 			final List<String> titles = new ArrayList<>();
@@ -1093,8 +1128,19 @@ final class AiLife
 				{
 					AiDebugLog.log(logBot, "STORY", "CHRONICLE chapter rejected (no hero named / a copy): " + text);
 				}
+				// ADR-0078 (owner quiz 17.12): three in a row - the events of this chapter leave, the chronicle goes on.
+				final int dropped = chapterRejected(chosen);
+				if (dropped >= 0)
+				{
+					LOGGER.info("AiLife: chronicle dropped " + dropped + " event(s) after " + CHAPTER_REJECTS + " rejected chapters in a row.");
+					if (AiDebugLog.on(logBot))
+					{
+						AiDebugLog.log(logBot, "STORY", "CHRONICLE dropped " + dropped + " event(s) after " + CHAPTER_REJECTS + " rejected chapters in a row");
+					}
+				}
 				return;
 			}
+			chapterAccepted();
 			if ((title == null) || title.isBlank() || recent.stream().anyMatch(c -> titleBase(c.title()).equals(titleBase(AiData.getString(json, "title", "")))))
 			{
 				title = AiChronicle.sagaTitle() + ", глава " + ((last == null ? 0 : last.number()) + 1);

@@ -36,7 +36,7 @@ if ($Snapshot)
 	& git -C $projectDir archive --format=zip -o $snapZip HEAD src/aibots
 	if ($LASTEXITCODE -ne 0) { Write-Output 'RUN FIXES TEST FAILED: git archive'; exit 1 }
 	Expand-Archive -LiteralPath $snapZip -DestinationPath $snapDir
-	foreach ($ownFile in @('AiBotManager.java', 'AiLife.java', 'AiPersona.java', 'AiClanTalk.java'))
+	foreach ($ownFile in @('AiBotManager.java', 'AiLife.java', 'AiChronicle.java', 'AiPersona.java', 'AiClanTalk.java'))
 	{
 		Copy-Item -LiteralPath (Join-Path $srcDir $ownFile) -Destination (Join-Path $snapDir 'src\aibots') -Force
 	}

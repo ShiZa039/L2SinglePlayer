@@ -666,6 +666,7 @@ final class AiTrip
 						{
 							_bot.event("bank", "взял из копилки " + taken + " адены на заряды и банки");
 						}
+						recipesOut(me, keeper);
 					}
 					else if (dbg())
 					{
@@ -749,7 +750,7 @@ final class AiTrip
 				{
 					if (crafter != null)
 					{
-						for (Item item : AiSocial.junk(me, AiSocial.profile(me)))
+						for (Item item : AiSocial.junk(me, AiSocial.profile(me), _wish.items()))
 						{
 							if (AiSocial.canCrystallize(item))
 							{
@@ -919,6 +920,36 @@ final class AiTrip
 		if (!stuck.isEmpty())
 		{
 			dbg("WH", "BAG kept, nobody takes it (no merchant, no warehouse slot): " + stuck.size() + " stack(s) - " + stuck.stream().limit(8).map(it -> it.getTemplate().getName() + " x" + it.getCount()).toList());
+		}
+	}
+
+	/**
+	 * ADR-0078 (owner quiz 17.12: "the warehouse too - on the way"): at a warehouse keeper the trip visits anyway BEFORE its SHOP step
+	 * (SUPPLY_BANK, the room before SHOP - after SHOP nobody buys them on this trip, and a bag near its limit starts a trip of its own), the
+	 * stored recipes nobody needs (AiMarket.toMerchant against the bot's whole need - AiMarket.needs; not of a live lot of the bot) come out
+	 * for the merchant, as many as the bag takes (AiSocial.withdraw - AiBag.roomToTake): the SHOP step ahead sells them. No step, no visit
+	 * and no trip of their own.
+	 */
+	private void recipesOut(Player me, Npc keeper)
+	{
+		final List<String> taken = new ArrayList<>();
+		final Set<Integer> needs = AiMarket.needs(_wish);
+		for (Item it : new ArrayList<>(me.getWarehouse().getItems()))
+		{
+			if (AiMarket.toMerchant(me.getObjectId(), it.getId(), needs) && !AiMarket.inOwnLot(me.getObjectId(), it.getId())) // A shot recipe too, after its term on the Market.
+			{
+				final String name = it.getTemplate().getName();
+				final int n = AiSocial.withdraw(me, it.getId(), it.getCount(), keeper);
+				if (n <= 0)
+				{
+					break; // The bag has no room left for them.
+				}
+				taken.add(name + " x" + n);
+			}
+		}
+		if (dbg() && !taken.isEmpty())
+		{
+			dbg("WH", "RECIPES out of the warehouse for the merchant (ADR-0078): " + taken);
 		}
 	}
 
@@ -1332,7 +1363,7 @@ final class AiTrip
 			final AiData.Recipe shots = AiBrain.shotRecipe(AiBrain.shotFor(AiSocial.profile(me), AiSocial.weaponGrade(me)));
 			if (AiShotKit.applies(shots, _toBuy, _trip.giran(), id -> sellerOf(me, id) != null)) // S (owner quiz 14.12): the shots nobody sells - a kit for the Supply Crafter.
 			{
-				_kit = AiShotKit.swap(_bot.getName(), _toBuy, shots, AiSocial.bagCounts(me), AiSocial.junkCrystals(me, AiShotKit.crystalOf(shots)));
+				_kit = AiShotKit.swap(_bot.getName(), _toBuy, shots, AiSocial.bagCounts(me), AiSocial.junkCrystals(me, AiShotKit.crystalOf(shots), _wish.items()));
 				marketSupplies(me); // The kit's crystals and ore: own junk (CRYSTALLIZE) first, the Market, then the counter / a merchant.
 			}
 		}
@@ -1386,6 +1417,10 @@ final class AiTrip
 				final int before = AiBag.stacks(me);
 				final int free = AiSocial.makeRoom(me, keeper, need, _wish.items(), _toBuy.keySet());
 				_storedStacks += Math.max(0, before - AiBag.stacks(me));
+				if (target instanceof Merchant)
+				{
+					recipesOut(me, keeper); // ADR-0078: sold right below, before the purchases take the slots.
+				}
 				if (dbg())
 				{
 					dbg("WH", "SHOP: the list needs " + need + " new slot(s), the bag has " + free + " free after the warehouse");
@@ -1406,8 +1441,13 @@ final class AiTrip
 		if (target instanceof Merchant)
 		{
 			final int before = AiBag.stacks(me);
-			for (Item item : AiSocial.junk(me, AiSocial.profile(me)))
+			final Set<Integer> needs = AiMarket.needs(_wish);
+			for (Item item : AiSocial.junk(me, AiSocial.profile(me), _wish.items())) // ADR-0078: a recipe of the goal is no junk.
 			{
+				if ((AiMarket.recipeFate(item.getId()) != null) && needs.contains(item.getId()))
+				{
+					continue; // ADR-0078: a recipe of the bot's own plan or stock (AiMarket.needs) is not sold either.
+				}
 				if (!_trip.giran() || !AiSocial.canCrystallize(item)) // Going to Giran: D/C junk becomes crystals for shots.
 				{
 					sold += AiSocial.sellToNpc(me, item, target);
@@ -2066,7 +2106,7 @@ final class AiTrip
 		}
 		nextStep();
 	}
-	
+
 	/** Core 14.11: the worn weapon's item id (0 = none). */
 	static int weaponId(Player me)
 	{
