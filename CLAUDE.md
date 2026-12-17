@@ -373,6 +373,16 @@
    Devotion боевым магам до C (16.12, ADR-0077, ARCHITECTURE 18zzz). **Вещь брони No grade, которую таблица класса называет в строке D, —
    вещь D** на уровнях, где D доступен: одно правило `AiBrain.planGrade`, по нему считают оценка вещи, полный сет (`AiOutfitFit`) и «шмот
    отстаёт» (`AiHunt.gearLag`). Новый подсчёт грейда брони бота идёт через него. Остальные строки таблицы (A в S, C в B / D) правило не трогает.
+   Правки по прогону 17.12 (ADR-0078, ARCHITECTURE 18zzza). **Рецепт идёт торговцу только по одному правилу `AiMarket.toMerchant`**
+   (класс — `AiMarket.recipeFate` по KB; спрос — `AiMarket.demand`: цели крафта ботов без лабораторий и живые лоты «куплю»): шмот No grade —
+   всегда, шмот D, ресурсы, стрелы, зелья No grade / D — если никому не нужен. Рецепт соулшотов и спиритшотов любого грейда сначала
+   отстаивает один срок лота на Рынке: запись «отстоял» (`stood` в `market.json`) пишет только `AiBazaar.sweep` по истёкшему публичному лоту
+   «продам» бота не из лаборатории, снимают только `AiBazaar.forget`, `sweep` и потолок; торговцу он идёт только через `toMerchant` с
+   владельцем (запись, нет спроса, нет живого своего лота), «дешёвым при полном складе» не бывает (`AiBrain.cheapGood`); новый путь, который
+   снимает лот по сроку, идёт через тот же отбор. C+, top, части и материалы правило не трогает. Новый путь, который продаёт,
+   выставляет или забирает со склада рецепт бота, спрашивает `toMerchant`; хлам шага `SHOP` — только с целью похода (`AiSocial.junk(…, wish)`),
+   свой план бот сверяет сам (`AiMarket.needs`), забор рецептов со склада — только на визитах до `SHOP` (`AiTrip.recipesOut`). Рецепт из
+   живого своего лота и из «Дорогих» (`AiBag.expensive`) торговцу не идёт (`AiMarket.inOwnLot`, первая проверка `toMerchant`). Крючок H21 (окно сервера) — раздел 4 п. 5.
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
 5. Не выдумывать содержимое файла, который не открывался в этой сессии.
 
@@ -402,7 +412,8 @@
    ядра и ставит H16a; номер начинается с «H16» — шаг 09 старой ветки читает его как «already present»); H16a и H18 модуль не зовёт. H19a–c (Core 10.12,
    дистанция трейда) — розетка, как H17: модуль заполняет поле в `AiBotManager.plugTradeRange`. H20a–c (Core 12.12, уровень проклятого
    меча для клиента — без ауры) — розетка: поле заполняет `AiBotManager.plugCursedAura`; метку H20 в `RequestJoinParty.java` не ставить
-   (`Apply-Hook` ищет там текст «AIBOTS-HOOK H2» и примет её за H2).
+   (`Apply-Hook` ищет там текст «AIBOTS-HOOK H2» и примет её за H2). H21 (17.12, ADR-0078; `commons/ui/SplashScreen`: тело таймера
+   заставки — в потоке событий AWT, окно сервера висело в дедлоке с консолью) — не розетка: только классы JDK, модуль его не зовёт, как H16a / H18.
 6. **Ядро Mobius закреплено** (13.12, квиз владельца, ADR-0060). Коммит и адрес ядра названы в одном месте — `setup\01_core_pin.ps1`
    (`$L2CoreCommit`, `$L2CoreUrl`); в других скриптах `setup\` их не писать (сторож — `tools\setup_test\CorePinTest.ps1`). Шаг 01 ставит
    ровно этот коммит и «последний master» не берёт никогда — запасного пути нет. Установленное другое ядро шаг 01 переключает только
@@ -594,7 +605,7 @@
   (нужны quests.json, quest_journal.json, npcs.json, items.json). Пересобирать после пересборки KB или клиента.
 - Метрика релиза: `python kb\tools\scorecard.py --log server\game\log\aibots\debug.log --kb kb` (застейджить debug.log и kb\npcs.json); цифры — в STATUS.
 - Проверка Core 16.11 без игры: харнесс `Core1611Test` в пакете модуля (KB из `data/aibots/kb`): `AiBrain.tripNeed / tripUrgent / planTrip` суммонера (кристаллы 2 000 за 0), `AiBrain.use` / `cheapGood` по всему
-  trade.json и gear.json (ни одна часть / рецепт / A+ не SELL), `AiQuestPlan.Step.pickFor` (#105), `AiCoach.noteDeadly / deadlyLevel`. Достижимость квестов — харнесс `QuestReach2`: для каждого шага
+  trade.json и gear.json (ни одна часть / рецепт / A+ не SELL — правило до 17.12; с ADR-0078 никому не нужный рецепт D / ресурса — SELL), `AiQuestPlan.Step.pickFor` (#105), `AiCoach.noteDeadly / deadlyLevel`. Достижимость квестов — харнесс `QuestReach2`: для каждого шага
   `AiRoutes.bestWay(field, zone, Integer.MAX_VALUE, SoE в ближайший город)` от прошлого места; правки дорог — застейджить `server\game\data\aibots\route_edits.json` в `data/aibots/` папки запуска.
 - Проверка Core 16.11e без игры: харнесс `Core1611eTest` в пакете модуля — `AiBuffs.moneyWord` / `debtChoice` / `money` на строках игрока из лога 15.11 23:20–23:24, `fitIndices` / `sharePrice`
   (набор на сумму), долги `owe` / `settle` / `botsGone` с файлом `data/aibots/debts.json` в папке запуска (сброс статики `DEBTS` / `_debtsLoaded` рефлексией = перезапуск), арифметика
@@ -918,13 +929,25 @@
 - Проверка правок по прогону 16.12 без игры (ADR-0074, ADR-0075; каждый `run.ps1` сам собирает модуль в свою `build`; `-DepsRoot
   <папка с tools\jdk-27* и server\>` — для git worktree, где их нет): `tools\money_order_test` (деньги, копилка, цель крафта,
   распределение целей 433 ботов на настоящей базе, 20 порч; ~6 минут), `tools\hunt_zone_test` (предел зон, перевыбор, «без опыта»),
-  `tools\run_fixes_test` (убийца-саммон, легенды, сортировка кланов). Числа — `docs\CHANGELOG.md`, 16.12. Гонять после правок
+  `tools\run_fixes_test` (убийца-саммон, легенды, сортировка кланов; 17.12, ADR-0078 — запрос главы хроники и сброс событий после трёх
+  отказов). Числа — `docs\CHANGELOG.md`, 16.12 и 17.12. Гонять после правок
   `AiCraft*`, `AiGearDeal`, `AiSupply`, `AiBrain.planTrip / professionFund`, `AiBazaarBot.budget`; `AiHunt.workLevel / chooseZone`,
-  `AiRoutes.chooseZone`; `AiLife.legend`, `AiPersona`, `AiClanTalk`, `AiBotManager.onCreatureDeath`. Поведение в мире — только в игре.
+  `AiRoutes.chooseZone`; `AiLife.legend / chapter`, `AiChronicle`, `AiPersona`, `AiClanTalk`, `AiBotManager.onCreatureDeath`. Поведение в мире — только в игре.
 - Проверка Luxury Shop без игры (16.12, ADR-0076): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\luxury_test\run.ps1
   [-DepsRoot <папка с tools\jdk-27* и server\>]` — каталог на настоящем `kb\shops.json`, цена по своим кристаллам, выбор пути, одна вещь за
   поход, что не продаётся, порядок шагов, порчи. Числа — `docs\CHANGELOG.md`, 16.12. Гонять после правок `AiGearDeal`, `AiMultisell`, `AiTripGear`,
   `AiMarket.surplusOf`, порядка шагов `AiTrip.TripStep`, `kb\shops.json`. Обмен у NPC, покупка кристаллов на Рынке и отказы — только в игре.
+- Проверка крючка H21 без игры (17.12, ADR-0078): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\splash_hook_test\run.ps1
+  [-DepsRoot <папка с tools\jdk-27* и L2J_Mobius\>]` — `Apply-Hook` H21 из шага 09 (разбор AST) на копиях `SplashScreen.java` закреплённого
+  коммита, HEAD и рабочего дерева ядра (CRLF и LF), идемпотентность, порядок тела, `javac`, поведение (тело таймера в потоке событий AWT; порча
+  на стоковом классе ловится), доставка в оба jar. 17.12: SPLASH HOOK TEST ALL OK (110). Гонять после правок H21 в шаге 09 и смены ядра.
+  Окно сервера при запуске — только в игре.
+- Проверка «рецепты — торговцу» без игры (17.12, ADR-0078): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\recipe_fate_test\run.ps1
+  [-DepsRoot <папка с tools\jdk-27* и server\>]` — классы всех 741 рецептов настоящего KB, спрос (своя цель, лот «куплю», цель другого бота,
+  боты лабораторий, срок кэша), решение сумки и склада, излишек Рынка, лоты, «склад по пути» по тексту `AiTrip`, выдержка рецептов зарядов
+  (отбор `stood`, потолок, круг JSON, `toMerchant` с владельцем), 51 порча. 17.12: RECIPE FATE TEST ALL OK (228). Гонять после правок `AiMarket`
+  (рецепты, спрос, излишек), `AiBazaar` (`sweep`, `forget`, `stood`, `load` / `save`), `AiBrain.use / cheapGood`, `AiBag.unloadTo / npcWhenFull`,
+  `AiSocial.sortBag / junk`, визитов к складу в `AiTrip`, `kb\trade.json`. Продажа торговцу и забор со склада в мире — только в игре.
 - `python tools\class_gear_table_test\check.py` (14.12): база сравнения по умолчанию — HEAD, а проверка написана под коммит
   до появления таблицы — на любом дереве даёт `FAIL, 1 of 9102`; зелёный запуск — с ключом `--base 723b93a~1` (`ALL OK,
   9097`). Задача в STATUS.

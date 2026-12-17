@@ -361,6 +361,7 @@ L2_Bot_Build/
 | H17a–b | `gameserver/taskmanagers/AutoPlayTaskManager.java` | H17a — после `AUTO_ATTACK_ACTION`; H17b — `AutoPlay#run`, «Find target», перед `// New target was assigned.` | «розетка» (Core 04.12c): H17a — поле `public static volatile BiFunction<Player, Creature, Creature> AIBOTS_TARGET`, H17b — `creature = (AIBOTS_TARGET-копия == null) ? creature : …apply(player, creature)`. Модуль вставляет `AiBotManager::autoPlayTarget` рефлексией в `AiBotManager.init` (`plugAutoPlayTarget`) → `AiHunt.autoPlayTarget`: новая цель автоплея бота — моб, бьющий его, его пета, сопартийца или его пета (`pressing` / `pressTarget`); не бот, выбранный игрок, держатель меча — выбор ядра. Классов модуля крючок не называет — ядро собирается с модулем любой ветки (квизы 04.12b, 05.12). Первый H17 (прямой вызов модуля) шаг 09 вынимает | Core 04.12b / 04.12c |
 | H19a–c | `gameserver/network/clientpackets/TradeRequest.java` (H19a, H19b), `TradeDone.java` (H19c) | H19a — после `private int _objectId;`; H19b — `if (player.calculateDistance3D(partner) > 150)`; H19c — `if (player.calculateDistance3D(trade.getPartner()) > 150)` | «розетка» (квиз владельца 10.12: дистанция трейда ×2): H19a — поле `public static volatile java.util.function.IntSupplier AIBOTS_TRADE_RANGE`, H19b/H19c — локальная копия поля, `> ((копия == null) ? 150 : копия.getAsInt())`. Проверка стоит в ядре дважды — запрос трейда и подтверждение (`TradeDone` молча отменял сделку на 151+), поэтому розетка в обоих местах. Модуль вставляет `() -> AiSocial.TRADE_RANGE` (300) рефлексией в `AiBotManager.init` (`plugTradeRange`); без поля — предупреждение и поведение ядра (150). Собственные лимиты модуля подняты на ту же константу (AiSocial, AiBuffs). Классов модуля крючок не называет (18zzl) | Core 10.12 |
 | H20a–c | `gameserver/managers/CursedWeaponsManager.java` (H20a), `gameserver/network/serverpackets/CharInfo.java` (H20b), `UserInfo.java` (H20c) | H20a — после `private Map<Integer, CursedWeapon> _cursedWeapons;`; H20b / H20c — строка `buffer.writeInt(_player.isCursedWeaponEquipped() ? CursedWeaponsManager.getInstance().getLevel(_player.getCursedWeaponEquippedId()) : 0);` | «розетка» (квиз владельца 12.12, ADR-0053: аура проклятого меча роняла клиент — `FNCursedWeaponEffect::Init`): H20a — поле `public static volatile java.util.function.IntUnaryOperator AIBOTS_CURSED_AURA`; H20b / H20c — локальная копия поля, уровень ядра как раньше, `writeInt((копия == null) ? уровень : копия.applyAsInt(уровень))`. Уровень меча уходит клиенту только этими двумя пакетами; 0 — клиент ауру не создаёт. Модуль вставляет `AiLife::cursedAuraLevel` рефлексией (`AiBotManager.plugCursedAura`): `life.ini` `CursedAura = false` — всегда 0. Классов модуля не называет; пустое поле — уровень ядра. Метку H20 в `RequestJoinParty.java` не ставить (`Apply-Hook` ищет там текст «AIBOTS-HOOK H2») | Core 12.12 |
+| H21 | `commons/ui/SplashScreen.java` (общий класс игрового и логин-сервера; Ant собирает `commons/ui` и в `DatabaseInstaller`) | начало `run()` анонимного `TimerTask` в конструкторе: `new Timer().schedule(new TimerTask() { @Override public void run() {` | `if (!javax.swing.SwingUtilities.isEventDispatchThread()) { javax.swing.SwingUtilities.invokeLater(this); return; }` — тело таймера заставки (скрыть заставку, показать и поднять окно сервера, `dispose`) идёт в потоке событий AWT, как требует Swing. Причина — 16.12 23:42 окно игрового сервера не появилось: поток таймера держал замок дерева AWT и ждал документ консоли, поток событий в `JTextArea.append` держал документ и ждал замок дерева; сторожа дедлоков этого не видят (чтение документа ждёт через `wait`). Квиз владельца копии 17.12, ADR-0078. Только классы JDK, классов модуля не называет, модуль его не зовёт (как H16a, H18). Харнесс `tools\splash_hook_test` | 17.12 |
 
 Все крючки вставляет `setup\09_build_bots` (идемпотентно, метки `// AIBOTS-HOOK Hn`).
 
@@ -1737,7 +1738,8 @@ Acumen, Empower, Blessed Soul), сильнейший ONE-скилл продав
   `restore()` из БД, после сделки `drop()` — `updateDatabase(true)` каждой оставшейся вещи и `deleteMe()` (вон из мира). Купленное — всегда в сумку, оплата — в сумку владельца.
   Вход персонажа (H8 `loginGate`) берёт тот же замок и помечает «входит» на 2 мин (снимается `ON_PLAYER_LOGIN`) — сделка с его БД и загрузка персонажа не пересекаются.
 - *Правила*: 48 ч, ≤ 10 лотов (личные лоты не считаются), ≤ 8 строк, ≤ 6 предметов бартера, без комиссии; одна и та же вещь / больше стопки, чем есть, в два лота не выставляется (`listedBy`);
-  лот онлайн-владельца без товара снимается (`sweep` раз в 5 мин и при сделке), оффлайн — не показывается. Хранение — `data/aibots/market.json` (лоты, история ≤ 40 на персонажа, атомарная запись).
+  лот онлайн-владельца без товара снимается (`sweep` раз в 5 мин и при сделке), оффлайн — не показывается. Хранение — `data/aibots/market.json` (лоты, история ≤ 40 на персонажа, атомарная запись;
+  17.12, ADR-0078: список `stood` — «рецепт заряда отстоял срок лота», 18zzza).
 - *Извещения*: онлайн — сообщение + `ExShowScreenMessage`; оффлайн — история с `seen = false`, при входе (8 с после) — список «while you were away». Боту — `AiBazaarBot.onSold` (событие памяти).
 - *Доска* (`_bbsmarket <команда>`, всё английское — у клиента нет кириллицы): у игрока Alt+B Home → Рынок (кнопка «Server home» → `_bbstop`), у ГМа — кнопка «Market» в шапке панели
   (обёртка Home `AiPanel.Board`); NPC 50103 «Bazaar / Market» у ГК каждого города (`LiveServer`, тот же набор страниц). Вкладки Sell / Buy (WTB) / My lots / New lot; список — строки (иконки ≤ 3,
@@ -5123,3 +5125,42 @@ CHANGELOG, 16.12. В игре не проверено ничего из разд
 
 **Харнесс**: `tools\outfit_test`, `python tools\class_gear_table_test\check.py --base 723b93a~1`. Числа — CHANGELOG, 16.12. В игре не проверено —
 за владельцем.
+
+### 18zzza. Правки по прогону 17.12: окно сервера, хроника, спойл, рецепты — торговцу (17.12, ADR-0078)
+
+**Окно сервера — крючок H21** (раздел 7). Mobius показывал окно игрового и логин-сервера из потока таймера заставки
+(`commons/ui/SplashScreen`), а консоль сервера дописывает текст в потоке событий AWT: два потока брали замок дерева AWT и документ консоли в
+разном порядке. Крючок переносит тело таймера в поток событий. Сторожа дедлоков (`DeadlockWatcher` ядра, `AiWorldHealth`) такой дедлок не
+видят: чтение документа Swing ждёт через `wait`, а не на мониторе, — признак только «окно не появилось», очередь событий растёт.
+
+**Хроника** (раздел 18, `AiLife.chapter`). В запросе главы — только название прошлой главы (`AiLife.lastChapterLine`), не её начало: модель
+повторяла начало, проверка на повтор отклоняла главу, события копились (17.12: 14 из 15 глав отклонены). Три отказа подряд
+(`AiLife.CHAPTER_REJECTS`, счётчик в памяти) — события отклонённой главы выбрасываются (`AiChronicle.dropEvents`, строка `STORY CHRONICLE
+dropped …`); удачная глава счётчик сбрасывает. Формат `chronicle.json` прежний.
+
+**Спойл**: `AiReflex.spoilReflex` читает жертву моба (`AiBot.victimOf`) один раз.
+
+**Рецепты — торговцу** (меняет правило 16.11 / G1b 14.12 для рецептов D; дополняет 18zzv). Одна точка правила — `AiMarket`:
+
+| Где | Что делает |
+|---|---|
+| `AiMarket.recipeFate(id)` | класс рецепта по KB (продукты из `kb\trade.json`, грейд шмота — `AiData.getGear`, остального — `AiKb.getItem(..).grade()`): `TOP`, `SHOTS` (соулшот, спиритшот, благословенный спиритшот и их пачки любого грейда), `HIGH` (грейд продукта C+, `RECIPE_KEPT_GRADE`), `NONE_GEAR`, `LOW` (шмот D, ресурсы, стрелы, зелья и эликсиры No grade / D), `UNKNOWN` (KB не загружена — рецепт держится); `null` — не рецепт |
+| `AiMarket.toMerchant(id, wish)` | рецепт идёт торговцу: не в «Дорогих» (`AiBag.expensive`, первая проверка), не в `wish` бота И (`NONE_GEAR` или `LOW` вне спроса) |
+| `AiMarket.demand()` → `demandOf` | спрос: цели крафта заспавненных ботов (`Wish.items / stock / plan`) и живые лоты «куплю», в том числе просьбы `AiFarmAsk`; боты лабораторий не в счёт ни целями, ни лотами (`AiCraftLab.isLab` — он включает и `AiQuestLab.is`); пересчёт раз в `SURPLUS_MS` (60 с), неизменяемое множество в `volatile`, цели читаются без замка (ADR-0050) |
+| `AiBrain.use` | рецепт `toMerchant` — `SELL` (до `TRADE` / `STORE`) |
+| `AiBrain.cheapGood` | клапан «склад полон» — рецепты зарядов никогда (слово владельца: «дорогие рецепты»), рецепт `UNKNOWN` (база `AiKb` ещё не загружена: пакеты зарядов узнаются только по имени) — тоже; `AiBrain.use` без владельца рецепт заряда всегда держит (`STORE`) |
+| `AiBazaar.sweep` → список `stood` в `market.json` | рецепт заряда (`SHOTS`) отстоял срок: истёк по сроку публичный (`reservedFor == null`) лот «продам» бота не из лаборатории (`AiCraftLab.labSide`), строка дожила до истечения (частично проданная — тоже) — запись `{c, i, t}` на пару «персонаж, вид рецепта», под `LOCK`, до удаления лота. Пишет только `sweep`; снимают только `forget` (вайп, удаление бота), `sweep` (владелец в мире, рецепта нет ни в сумке, ни на складе) и потолок `STOOD_MAX` (2 000, уходит самая старая). Читается без замка — `AiBazaar.stood` |
+| `AiMarket.toMerchant(ownerId, id, wish)` | с владельцем: правило выше ИЛИ рецепт заряда с записью `stood`, не в «Дорогих», не в `wish` и не в спросе. Зовут `surplusOf`, `AiSocial.sortBag` (живой свой лот сильнее записи), `AiTrip.recipesOut`; без владельца рецепт заряда торговцу не идёт никогда |
+| `AiMarket.surplusOf` | рецепт `toMerchant` не излишек: не выставляется, не доливается, не закрывает чужой лот (кому-то нужен — тогда он и не `toMerchant`) |
+| `AiMarket.inOwnLot` → `AiSocial.sortBag` | рецепт из живого своего лота «продам» торговцу не идёт — на склад, лот досиживает срок; клапан «склад полон» его тоже не отдаёт, и тот, что остался `STORE` (кому-то нужен), — тоже (`inLot`) |
+| `AiSocial.junk(player, profile, wish)`, `junkCrystals(…, wish)` | хлам шага `SHOP` — с целью похода (`AiTrip._wish`); рецепт из `AiMarket.needs(_wish)` (вещи, запас и план цели) цикл продажи пропускает — свой план бот сверяет сам, не через кэш спроса |
+| `AiTrip.recipesOut` | «склад по пути»: только на визитах к складу до торговца — `SUPPLY_BANK` и визит «за местом» перед `SHOP` — бот забирает рецепты `toMerchant(id, AiMarket.needs(_wish))` (не из своих лотов) через `AiSocial.withdraw`, сколько берёт сумка, и продаёт их на `SHOP` этого похода. После `SHOP` не забирает: продать некому, а полная сумка сама подняла бы поход. Своего шага, визита и похода нет |
+
+Не меняются: рецепты C и выше, top, части, сами материалы (материалы — отдельный квиз по разбору спроса, STATUS «Прогон 17.12»).
+В нынешнем KB: 741 рецепт — `TOP` 304, `SHOTS` 45, `HIGH` 237, `LOW` 155 (шмот D 102), `NONE_GEAR` 0.
+Ключ `stood` — без номера формата (раздел 8 п. 6 `CLAUDE.md`: правила ещё нет); войдёт в базовый «формат 1» Рынка на этапе 1б ADR-0025.
+Старая ветка ключ не читает и стирает первой записью — записанные рецепты получат ещё один срок на Рынке; предметы и адена не теряются,
+`setup\world_format.txt` не меняется. 17.12 09:07 в живом файле — 141 пара «бот, рецепт заряда» у 99 ботов.
+
+**Харнессы**: `tools\splash_hook_test` (новый), `tools\recipe_fate_test` (новый), `tools\run_fixes_test` (хроника), `tools\shot_kit_test` (подпись
+`junkCrystals`). Числа — CHANGELOG, 17.12. В игре не проверено — за владельцем.
