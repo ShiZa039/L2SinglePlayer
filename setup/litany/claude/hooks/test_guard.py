@@ -46,6 +46,17 @@ CASES = [
     ("deny", shell("PowerShell", r"powershell -File D:\L2Offline\setup\05_admin.ps1")),
     ("deny", shell("Bash", "cmd //c setup/03_client.bat")),
     ("deny", shell("PowerShell", r".\start_server.bat")),
+    # --- deny: every other way to start the servers and the models (owner quiz 18.12, ADR-0080: Codex started them via run\*.bat)
+    ("deny", shell("PowerShell", r"& D:\L2Offline\run\game.bat")),
+    ("deny", shell("PowerShell", r"Start-Process -FilePath run\login.bat -WorkingDirectory D:\L2Offline")),
+    ("deny", shell("Bash", "cmd //c run/game.bat > backup/x/game-console.txt 2> backup/x/game-stderr.txt")),
+    ("deny", shell("PowerShell", r"Start-Process java -ArgumentList '-jar','..\libs\GameServer.jar' -WorkingDirectory server\game")),
+    ("deny", shell("Bash", "cd server/login && java -Xmx512m -jar ../libs/LoginServer.jar")),
+    ("deny", shell("Bash", "sh server/game/GameServer.sh")),
+    ("deny", shell("PowerShell", r"& D:\L2Offline\llm\start_llm.bat")),
+    ("deny", shell("PowerShell", r"Start-Process llm\run_4b.bat")),
+    ("deny", shell("PowerShell", r"cmd /c llm\start_llm_4b.bat")),
+    ("deny", shell("PowerShell", r'& "D:\L2Offline\llm\bin\llama-server.exe" -m "llm\models\Qwen3-4B-Q4_K_M.gguf" --port 8080')),
     # --- deny: unreadable input (fail-closed)
     ("deny", None),
     # --- ask: dangerous or outward-facing
@@ -84,6 +95,12 @@ CASES = [
     ("allow", path_tool("Read", r"D:\L2Offline\src\aibots\AiCloudKey.java")),
     ("allow", shell("PowerShell", r"powershell -NoProfile -ExecutionPolicy Bypass -File tools\cloud_test\run.ps1")),
     ("allow", {"tool_name": "Glob", "tool_input": {"pattern": "*.log", "path": "D:/home/u/AppData/Local/Temp"}}),
+    # --- allow: reading the jars and the processes is not a start (ADR-0080)
+    ("allow", shell("PowerShell", r"Get-FileHash D:\L2Offline\server\libs\GameServer.jar, D:\L2Offline\server\libs\LoginServer.jar")),
+    ("allow", shell("Bash", "unzip -l server/libs/GameServer.jar | head")),
+    ("allow", shell("PowerShell", "Get-Process java, llama-server -ErrorAction SilentlyContinue")),
+    ("allow", shell("Bash", "tail -5 llm/logs/llm_4b.log")),
+    ("allow", shell("PowerShell", r"Get-ChildItem tools\endgame.bat.txt")),
 ]
 
 

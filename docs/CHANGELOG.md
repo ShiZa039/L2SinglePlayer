@@ -20,7 +20,8 @@
 - **Что вам важно:** с 35 бот, занятый квестом профессии, не идёт в пати (`professionFocus`, правило Core 03.12), а оружие своего грейда
   покупает раньше копилки (`weaponFirst`) — на 4 уровня раньше, чем было.
 - **Новых файлов, ключей настроек и крючков нет.**
-- **Файлы:** `AiQuest`, `AiSocial`; `tools/gear_fix_test`; `docs/STATUS.md`, `docs/adr/ADR-0082-profession-quest-window.md`.
+- **Файлы:** `AiQuest`, `AiSocial`; `tools/gear_fix_test`; `CLAUDE.md` (правило `proofStart`, строка `gear_fix_test`), `docs/ARCHITECTURE.md`
+  (абзац «Профессия»), `docs/STATUS.md`, `docs/adr/ADR-0082-profession-quest-window.md`.
 
 | Проверка (18.12, ветка возврата; JDK и `server\libs` рабочей папки) | Вердикт |
 |---|---|
