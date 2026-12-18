@@ -3211,6 +3211,9 @@ TRADE (экипировка) или STORE. Карта: `GET/POST /api/keepitems`
 **Профессия.** `AiQuest.prefersQuest`: при полном плане квестов — всегда квест (было: «адена на взнос в сумке — купить», Core 07.11, и стратегия карьеры BUY);
 `PROF_QUEST_GRACE` 5 — на уровне профы +5 без пруфов `_profByQuest = false` → `AiReflex.professionCheck` покупает. `PROF_QUEST_BEFORE` 1 — `choose` берёт квест на
 профу с уровня −1 (было −2); `proofPick(p)` — какой взял бы сейчас; `tick`: активный не-профный квест откладывается (`end()`, без бана), если `proofPick` есть.
+18.12 (ADR-0082): начало окна — `AiQuest.proofStart(change, classId)`: наименьший `min` квестов-испытаний перехода по `quest_plan.json`, открытых классу,
+но не позже профы −`PROF_QUEST_BEFORE` (вторая профа — 35 вместо 39); его зовут `proofPick`, `choose` и `AiSocial.snapshot` (`profByQuest`); каждый квест —
+со своего `min`, конец окна прежний.
 `professionFocus()` — `AiGroup`: не идёт в пати по постам и раз в минуту выходит из пати (если пати не помогает с квестом). `professionLate(p)` — уровень профы
 достигнут, класс прежний, тир продаётся → `AiHunt.workLevel` −`PROF_LATE_LEVELS` 5. `AiBrain.professionFund(tier, level, grade)` — взнос копится при любом
 оружии (было: 2-я — с оружием грейда уровня, 3-я — с A); склад — как в N1 (`plan`: недостающее — из банка в этот поход). `AiTactics.weak`: правило
