@@ -1,6 +1,6 @@
 # AGENTS.md — вход Codex в проект L2SinglePlayer
 
-<!-- agents-sync: CLAUDE.md=166ee3dcef9d2c64 .claude/rules/litany.md=15d2e5a182ad084c -->
+<!-- agents-sync: CLAUDE.md=aba55611a7e5fbe3 .claude/rules/litany.md=15d2e5a182ad084c -->
 
 Этот файл читает Codex. В нём выжимка обязательных правил из двух источников:
 - `CLAUDE.md` — правила автора проекта;

@@ -23,7 +23,7 @@
 
 ## Файлы модуля ботов
 
-Файлов: 181, строк: 153410. Порог крупного файла: 800 строк (правило проекта); выше порога: 51 — помечены `!`.
+Файлов: 181, строк: 153439. Порог крупного файла: 800 строк (правило проекта); выше порога: 51 — помечены `!`.
 
 | Файл | Строк | Назначение (из заголовка файла) |
 |---|---:|---|
@@ -152,7 +152,7 @@
 | `AiPuppetSkills.java` | 567 | Animated NPCs, the skills (ADR-0038, sections 3 and 5): a puppet in a fight casts the skills of its template - a strike on its one target, a heal or a buff on itself; … |
 | `AiPuppetTalk.java` | 710 | Animated NPCs (ADR-0037, section 9; the second note of the architect, item 2; ADR-0038, section 5): the words and the rules of a puppet - the commands of the owner by … |
 | `AiPvp.java` | 547 | Phase 2b (user 06.11): duels and PvP between the bots and with players - "meeting a man or a bot within talk range, a bot may start a PvP by flag, throw a duel, or, if … |
-| `AiQuest.java` | 2490 `!` | Quests and professions (R3): the bot takes quests like a player, walks the NPC dialogs itself, hunts quest monsters, brings the items back, and changes its class at the … |
+| `AiQuest.java` | 2519 `!` | Quests and professions (R3): the bot takes quests like a player, walks the NPC dialogs itself, hunts quest monsters, brings the items back, and changes its class at the … |
 | `AiQuestLab.java` | 576 | ADR-0059 (plan 12.12e, iteration 2, owner quiz 13.12: "a quick honest bot - the race / class / level the quest needs, the gear and consumables of the level, a teleport … |
 | `AiQuestLabCast.java` | 201 | ADR-0059 (plan 12.12e, iteration 2, owner quiz 13.12): the cast of a quest lab's test character - its race, class and level by the quest plan. Logic of the family … |
 | `AiQuestLabFile.java` | 408 | ADR-0059 (plan 12.12e, iteration 2, owner quiz 13.12): data\aibots\questlab.json, the page /api/questlab and the GM's status and report of the quest lab. Logic of the … |
