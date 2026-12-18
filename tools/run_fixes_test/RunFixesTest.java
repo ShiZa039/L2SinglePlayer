@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
  * leaves the biography after it ({@link AiPersona#dropPressed}), the weighted order of the clan talkers ({@link AiClanTalk#sortByWeight}), who
  * is named as the killer ({@link AiBotManager#killerOf}); the wiring - by the source text, with spoiled copies that must fail.
  * ADR-0078 (run 17.12, owner quiz 17.12): the request of a chapter names the last chapter by its title only
- * ({@link AiLife#lastChapterLine}), three rejected chapters in a row drop the events of the last one ({@link AiLife#chapterRejected},
- * {@link AiChronicle#dropEvents}), a written chapter ends the count ({@link AiLife#chapterAccepted}).
+ * ({@link AiLife#lastChapterLine}), three rejected chapters in a row save a factual fallback ({@link AiLife#chapterRejected},
+ * {@link AiChronicle#addFallbackChapter}), a written chapter ends the count ({@link AiLife#chapterAccepted}).
  * <p>
  * Run: {@code tools\run_fixes_test\run.ps1}. Argument: the folder with the sources of the module.
  */
@@ -386,11 +386,11 @@ public class RunFixesTest
 	/** The chapter 10 of the run of 17.12 - the 4B model began 14 new chapters in a row with its words. */
 	static final String CHAPTER_10 = "В тенях Адена, где имя и смерть тают, сражаются те, кто вспомнил обеты. Орчиха Silka отстояла охотничьи угодья у Doom Trooper, и ветер унёс её клич к стенам Гирана.";
 
-	static List<AiChronicle.Event> queue(String prefix, int count) throws Exception
+	static List<AiChronicle.Event> queue(String prefix, int... weights) throws Exception
 	{
-		for (int i = 0; i < count; i++)
+		for (int i = 0; i < weights.length; i++)
 		{
-			AiChronicle.note("Silka", prefix + " " + i, 3);
+			AiChronicle.note("Silka", prefix + " " + i, weights[i]);
 			Thread.sleep(2); // The time of an event is part of it - two events of one millisecond would be equal.
 		}
 		final List<AiChronicle.Event> all = new ArrayList<>();
@@ -430,28 +430,31 @@ public class RunFixesTest
 		check(AiLife.CHAPTER_REJECTS == 3, "three rejected chapters in a row");
 
 		AiLife.chapterAccepted();
-		final List<AiChronicle.Event> a = queue("событие A", 5);
-		final List<AiChronicle.Event> chosenA = new ArrayList<>(a.subList(0, 3));
-		final List<AiChronicle.Event> restA = new ArrayList<>(a.subList(3, 5));
+		final List<AiChronicle.Event> a = queue("событие A", 4, 5, 5, 4, 5);
+		final List<AiChronicle.Event> chosenA = a.subList(0, 4);
+		final List<AiChronicle.Event> usedA = a.subList(1, 4);
+		final List<AiChronicle.Event> restA = List.of(a.get(0), a.get(4));
 		check(a.size() == 5, "five events wait");
-		final int r1 = AiLife.chapterRejected(chosenA);
-		final int r2 = AiLife.chapterRejected(chosenA);
-		check((r1 == -1) && (r2 == -1) && waiting(a), "two rejected chapters - nothing leaves the queue");
-		final int r3 = AiLife.chapterRejected(chosenA);
-		check((r3 == 3) && gone(chosenA) && waiting(restA), "the third in a row - the 3 events of the rejected chapter leave, the 2 others wait");
+		final AiChronicle.Chapter r1 = AiLife.chapterRejected(chosenA);
+		final AiChronicle.Chapter r2 = AiLife.chapterRejected(chosenA);
+		check((r1 == null) && (r2 == null) && waiting(a), "two rejected chapters - nothing leaves the queue");
+		final AiChronicle.Chapter r3 = AiLife.chapterRejected(chosenA);
+		check((r3 != null) && gone(usedA) && waiting(restA), "the third rejection saves three events from its own selection");
+		check((r3 != null) && r3.text().equals("Silka: событие A 1\nSilka: событие A 2\nSilka: событие A 3") && r3.heroes().equals(List.of("Silka")), "weight first, newest on a tie, then the attributed event texts in chronological order");
 		final Path file = Path.of("data", "aibots", "chronicle.json");
 		final String saved = Files.exists(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
-		check(saved.contains("событие A 3") && saved.contains("событие A 4") && !saved.contains("событие A 0") && !saved.contains("событие A 2"), "the queue without them is in chronicle.json");
+		check((r3 != null) && saved.contains(r3.title()) && saved.contains("событие A 0") && saved.contains("событие A 4"), "the chapter and remaining events are saved to chronicle.json");
 		check(saved.contains("\"pending\"") && saved.contains("\"chapters\"") && saved.contains("\"threads\"") && !saved.toLowerCase().contains("reject"), "  the file keeps its format - no count in it");
-		check((AiLife.chapterRejected(restA) == -1) && (AiLife.chapterRejected(restA) == -1) && waiting(restA), "the count starts again after the drop: two more - nothing leaves");
+		check((AiLife.chapterRejected(restA) == null) && (AiLife.chapterRejected(restA) == null) && waiting(restA), "the count starts again after the fallback: two more - nothing leaves");
 		AiLife.chapterAccepted();
 
-		final List<AiChronicle.Event> b = queue("событие B", 4);
-		check((AiLife.chapterRejected(b) == -1) && (AiLife.chapterRejected(b) == -1) && waiting(b), "two rejected chapters ...");
+		final List<AiChronicle.Event> b = queue("событие B", 3, 3);
+		check((AiLife.chapterRejected(b) == null) && (AiLife.chapterRejected(b) == null) && waiting(b), "two rejected chapters ...");
 		AiLife.chapterAccepted();
-		check((AiLife.chapterRejected(b) == -1) && (AiLife.chapterRejected(b) == -1) && waiting(b), "  a written one between - two more rejected keep the events (the count began again)");
-		check((AiLife.chapterRejected(b) == 4) && gone(b) && waiting(restA), "  the third after them drops only its own events");
-		check((AiLife.chapterRejected(b) == -1) && (AiLife.chapterRejected(b) == -1) && (AiLife.chapterRejected(b) == 0) && waiting(restA), "events already gone - 0 dropped, no error, the others stay");
+		check((AiLife.chapterRejected(b) == null) && (AiLife.chapterRejected(b) == null) && waiting(b), "  a written one between - two more rejected keep the events (the count began again)");
+		check((AiLife.chapterRejected(b) != null) && gone(b) && waiting(restA), "the third rejection saves both events of a shorter selection");
+		final List<AiChronicle.Chapter> latest = AiChronicle.lastChapters(1);
+		check((AiLife.chapterRejected(b) == null) && (AiLife.chapterRejected(b) == null) && (AiLife.chapterRejected(b) == null) && AiChronicle.lastChapters(1).equals(latest) && waiting(restA), "events already saved - no duplicate chapter, other events stay");
 		AiLife.chapterAccepted();
 	}
 
@@ -519,14 +522,15 @@ public class RunFixesTest
 		{
 			final String body = part(s, "private static boolean chapter(", "\n\t}\n");
 			final int rejected = body.indexOf("CHRONICLE chapter rejected (no hero named / a copy)");
-			final int count = body.indexOf("final int dropped = chapterRejected(chosen);");
+			final int count = body.indexOf("final AiChronicle.Chapter fallback = chapterRejected(chosen);");
 			final int accepted = body.indexOf("chapterAccepted();");
 			final int added = body.indexOf("AiChronicle.addChapter(");
-			return (rejected > 0) && (count > rejected) && (accepted > count) && (added > accepted) && body.contains("\"CHRONICLE dropped \" + dropped + \" event(s) after \" + CHAPTER_REJECTS + \" rejected chapters in a row\"");
+			final int released = body.lastIndexOf("finally");
+			return (rejected > 0) && (count > rejected) && (accepted > count) && (added > accepted) && (released > added) && body.contains("chronicle chapter response unavailable") && body.contains("chronicle chapter response missing or short");
 		};
-		wire(life, "AiLife.chapter: a rejected chapter is counted with the events it was written from", rejectCount, "final int dropped = chapterRejected(chosen);", "final int dropped = -1;");
-		wire(life, "AiLife.chapter: a written chapter ends the count", rejectCount, "\t\t\tchapterAccepted();\n", "");
-		wire(chronicle, "AiChronicle.dropEvents: the queue is saved after the drop, as after addChapter", s -> part(s, "static synchronized int dropEvents(", "\n\t}\n").contains("PENDING.removeAll(used);\n\t\tsave();"), "PENDING.removeAll(used);\n\t\tsave();", "PENDING.removeAll(used);");
+		wire(life, "AiLife.chapter: a rejected chapter is counted with the events it was written from", rejectCount, "final AiChronicle.Chapter fallback = chapterRejected(chosen);", "final AiChronicle.Chapter fallback = null;");
+		wire(life, "AiLife.chapter: a written chapter ends the count", rejectCount, "\t\t\t\tchapterAccepted();\n", "");
+		wire(chronicle, "AiChronicle.addFallbackChapter: the fallback saves only events still pending through addChapter", s -> part(s, "static synchronized Chapter addFallbackChapter(", "\n\t}\n").contains("filter(PENDING::contains)") && part(s, "static synchronized Chapter addFallbackChapter(", "\n\t}\n").contains("addChapter(title, text, heroes, used, Map.of())"), "addChapter(title, text, heroes, used, Map.of())", "addChapter(title, text, heroes, chosen, Map.of())");
 		check(!part(chronicle, "private static synchronized void save()", "\n\t}\n").isEmpty() && !chronicle.contains("root.put(\"reject") && !life.contains("root.put(\"reject"), "the count of rejected chapters is not in chronicle.json (its format is the same)");
 
 		wire(talk, "AiClanTalk: no chance inside a comparator", s -> !CHANCE_IN_SORT.matcher(s).find() && (s.split("\\bsortByWeight\\(", -1).length == 4), "sortByWeight(bots, b ->", "bots.sort(Comparator.comparingDouble((AiBot b) ->");

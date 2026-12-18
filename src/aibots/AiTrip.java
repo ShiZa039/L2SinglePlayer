@@ -330,6 +330,21 @@ final class AiTrip
 	{
 		return _lastMarket == 0 ? Long.MAX_VALUE / 2 : (System.currentTimeMillis() - _lastMarket) / 60_000;
 	}
+
+	/** One snapshot per trip check of a bot at C-grade levels. */
+	private void logCGradeTrip(Player me, AiBrain.Snapshot snap, AiBrain.TripPlan planned, String need, String decision)
+	{
+		final AiData.GearPlan outfit = snap.profile() == null ? null : snap.profile().plan(AiBrain.gradeForLevel(snap.level()));
+		final Map<Integer, Integer> bag = snap.bag();
+		final Map<Integer, Integer> warehouse = snap.wh();
+		dbg("TRIP", "C_GRADE level=" + snap.level() + " class=" + me.getPlayerClass() + " professionTier=" + me.getPlayerClass().level() + " at=" + AiBot.pos(me)
+			+ " professionFund=" + snap.professionFund() + " professionByQuest=" + snap.profByQuest() + " adena=" + me.getAdena() + " adenaAfterDebts=" + snap.adena() + " bank=" + snap.bank() + " travelReserve=" + snap.travelReserve()
+			+ " crystalsBagD=" + bag.getOrDefault(AiPet.CRYSTAL_D, 0) + " crystalsBagC=" + bag.getOrDefault(AiPet.CRYSTAL_C, 0)
+			+ " crystalsWarehouseD=" + warehouse.getOrDefault(AiPet.CRYSTAL_D, 0) + " crystalsWarehouseC=" + warehouse.getOrDefault(AiPet.CRYSTAL_C, 0)
+			+ " weaponId=" + weaponId(me) + " weaponGrade=" + snap.weaponGrade() + " armorTargets=" + (outfit == null ? "[]" : "[" + outfit.set1Name() + ", " + outfit.set2Name() + "]")
+			+ " plannedTownGear=" + planned.gmGear().stream().map(AiBrain::itemName).toList() + " plannedLuxury=" + (planned.luxury() == 0 ? "none" : AiBrain.itemName(planned.luxury()))
+			+ " luxuryPaused=" + snap.luxuryOff() + " plannedGiran=" + planned.giran() + " plannedBankOut=" + planned.fromBank() + " decision=" + decision + " need=" + need + " plan=" + planned.reason());
+	}
 	
 	/**
 	 * HUNT mode: every {@value #TRIP_CHECK_MS} ms update the craft wish list and decide (AiBrain.planTrip) whether to go to town;
@@ -484,6 +499,7 @@ final class AiTrip
 					}
 				}
 			}
+			final AiBrain.TripPlan considered = plan;
 			if (!plan.isEmpty() && (need == null))
 			{
 				if (dbg())
@@ -502,6 +518,10 @@ final class AiTrip
 			final boolean urgent = bagUrgent || AiClanLife.errandUrgent(_bot) || AiBrain.tripUrgent(snap, rates) || _bot.getHunt().diedWithoutSupplies() || (_bot.getHunt().diedUndergeared() && (AiBrain.gearNeed(snap, plan) != null)) || ((_bot.getEnchant().burntRecently() || AiSocial.bareSlot(me)) && (!whGear.isEmpty() || (AiBrain.gearNeed(snap, plan) != null)));
 			final boolean weaponDue = AiGearDeal.weaponTripDue(snap, plan.gmGear(), sinceLast); // ADR-0074 (owner quiz 16.12): the money for the weapon is there - at once.
 			final boolean tooSoon = !plan.isEmpty() && !_forced && !cheap && !urgent && !weaponDue && (_lastTripStart > 0) && (sinceLast < TRIP_MIN_INTERVAL_MS);
+			if ((snap.level() >= 40) && (snap.level() < 52) && dbg())
+			{
+				logCGradeTrip(me, snap, considered, need, tooSoon ? "THROTTLED" : plan.isEmpty() ? "NO_TRIP" : "START");
+			}
 			if (tooSoon)
 			{
 				if (dbg())

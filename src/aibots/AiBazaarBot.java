@@ -271,6 +271,11 @@ final class AiBazaarBot
 
 	// ---------------------------------------------------------------- the tick (AiBot slow block)
 
+	private boolean busy(Player p)
+	{
+		return p.isDead() || p.isInCombat() || _bot.isUnderAttack() || _bot.getCombat().isFighting() || _bot.getBuffs().isDealing() || p.isTeleporting() || p.isCastingNow();
+	}
+
 	void tick(Player p)
 	{
 		final long now = System.currentTimeMillis();
@@ -278,7 +283,7 @@ final class AiBazaarBot
 		{
 			return;
 		}
-		final boolean busy = p.isDead() || p.isInCombat() || _bot.isUnderAttack() || _bot.getCombat().isFighting() || _bot.getBuffs().isDealing() || p.isTeleporting() || p.isCastingNow();
+		final boolean busy = busy(p);
 		if (!busy && (now >= _nextAd))
 		{
 			_nextAd = now + AD_GAP_MS + Rnd.get(0, 120_000);
@@ -372,41 +377,141 @@ final class AiBazaarBot
 		return out;
 	}
 
-	/** Takes SELL lots with what the goal needs, cheapest per value first. */
+	private static boolean hasRecipe(Player p, int itemId)
+	{
+		return (p.getInventory().getInventoryItemCount(itemId, -1) > 0) || (p.getWarehouse().getInventoryItemCount(itemId, -1) > 0);
+	}
+
+	/** Counts the filters encountered during a single D-recipe check, keeping one example of each. */
+	private static final class RecipePurchaseLog
+	{
+		private final int itemId;
+		private final Map<String, Integer> reasons = new LinkedHashMap<>();
+		private final Map<String, String> examples = new LinkedHashMap<>();
+		private int sellLots;
+		private long availableUnits;
+
+		RecipePurchaseLog(int itemId)
+		{
+			this.itemId = itemId;
+		}
+
+		void record(String reason, String example)
+		{
+			reasons.merge(reason, 1, Integer::sum);
+			examples.putIfAbsent(reason, example);
+		}
+
+		String summary()
+		{
+			final String status = reasons.isEmpty() && (sellLots == 0) ? "NO_SELL_LOT" : reasons.toString();
+			return " sellLots=" + sellLots + " availableUnits=" + availableUnits + " reasons=" + status + " examples=" + examples;
+		}
+	}
+
+	/** Before a new farm for this recipe, try the same market trade as on the regular tick. */
+	boolean getDRecipeBeforeFarm(AiBrain.Wish wish, int itemId)
+	{
+		final Player p = _bot.getPlayer();
+		if (p == null)
+		{
+			return false;
+		}
+		if (hasRecipe(p, itemId))
+		{
+			return true;
+		}
+		if (busy(p))
+		{
+			logRecipePurchase(wish, itemId, false, " reasons=BOT_BUSY");
+			return false;
+		}
+		final String marketBusy = AiBazaar.busy(p);
+		if (marketBusy != null)
+		{
+			logRecipePurchase(wish, itemId, false, " reasons=MARKET_BUSY detail=" + marketBusy);
+			return false;
+		}
+		final RecipePurchaseLog trace = dbg() ? new RecipePurchaseLog(itemId) : null;
+		final boolean bought = buy(p, wish, Map.of(itemId, 1), trace);
+		if (trace != null)
+		{
+			logRecipePurchase(wish, itemId, bought, trace.summary());
+		}
+		return bought;
+	}
+
+	private void logRecipePurchase(AiBrain.Wish wish, int itemId, boolean bought, String details)
+	{
+		AiDebugLog.log(_bot.getName(), "FARM", "D_RECIPE PRE_FARM " + (bought ? "BOUGHT " : "NO DEAL ") + AiBazaar.name(itemId) + " (#" + itemId + ") for " + wish.targets() + details);
+	}
+
+	/** Takes SELL lots with what the goal needs. */
 	private void buy(Player p, AiBrain.Wish wish)
 	{
 		final Map<Integer, Integer> need = needs(wish, p);
+		final int recipe = AiFarm.goalRecipeD(wish);
+		if ((recipe > 0) && hasRecipe(p, recipe))
+		{
+			need.remove(recipe); // A market or farm purchase can be newer than the town trip's wish.
+		}
+		buy(p, wish, need, null);
+	}
+
+	private boolean buy(Player p, AiBrain.Wish wish, Map<Integer, Integer> need, RecipePurchaseLog trace)
+	{
 		if (need.isEmpty())
 		{
-			return;
+			return false;
 		}
 		// Core 28.11b (28.11 run: 3 376 deals "Your bag is full" in 4.5 h, the same lots every tick): no room - no deal until a trip
 		// unloads the bag (AiBag: spellbooks, old shots to the merchant, the unknown to the warehouse).
-		if (AiBag.freeSlots(p) < AiBag.ROOM_BUY)
+		final int freeSlots = AiBag.freeSlots(p);
+		if (freeSlots < AiBag.ROOM_BUY)
 		{
+			if (trace != null)
+			{
+				trace.record("BAG_FULL", "free=" + freeSlots + " required=" + AiBag.ROOM_BUY);
+			}
 			final long now = System.currentTimeMillis();
 			if (dbg() && ((now - _fullSaid) > 600_000))
 			{
 				_fullSaid = now;
 				dbg("BUY skipped: the bag has " + AiBag.freeSlots(p) + " free slots (" + p.getInventory().getSize() + " stacks) - waits for a trip");
 			}
-			return;
+			return false;
 		}
 		for (AiBazaar.Lot lot : new ArrayList<>(AiBazaar.lotsFor(_bot.getName())))
 		{
+			final boolean recipeLot = (trace != null) && (lot.kind == AiBazaar.Kind.SELL) && lot.lines.stream().anyMatch(l -> l.itemId == trace.itemId);
+			if (recipeLot)
+			{
+				trace.sellLots++;
+			}
 			if ((lot.kind != AiBazaar.Kind.SELL) || (lot.ownerId == p.getObjectId()) || !lot.visibleTo(p.getName()))
 			{
+				if (recipeLot)
+				{
+					trace.record(lot.ownerId == p.getObjectId() ? "OWN_LOT" : "NOT_VISIBLE", "lot=" + lot.id);
+				}
 				continue;
 			}
 			final int[] avail = AiBazaar.available(lot);
 			final int[] q = new int[lot.lines.size()];
 			long price = 0;
 			long useful = 0;
+			long recipeAvailable = 0;
 			boolean barterOk = true;
 			for (int i = 0; i < q.length; i++)
 			{
 				final AiBazaar.Line l = lot.lines.get(i);
 				final int want = need.getOrDefault(l.itemId, 0);
+				final boolean recipeLine = recipeLot && (l.itemId == trace.itemId);
+				if (recipeLine)
+				{
+					recipeAvailable += avail[i];
+					trace.availableUnits += avail[i];
+				}
 				if (lot.perUnit)
 				{
 					q[i] = Math.min(avail[i], want);
@@ -414,13 +519,23 @@ final class AiBazaarBot
 					{
 						continue;
 					}
-					if (l.unitAdena > (worth(wish, l.itemId) * MAX_PRICE)) // Core 06.12c: an intermediate - at most its chain.
+					final double ceiling = worth(wish, l.itemId) * MAX_PRICE; // Core 06.12c: an intermediate - at most its chain.
+					if (l.unitAdena > ceiling)
 					{
+						if (recipeLine)
+						{
+							trace.record("PRICE_LIMIT", "lot=" + lot.id + " available=" + avail[i] + " price=" + l.unitAdena + " cap=" + (long) ceiling);
+						}
 						q[i] = 0;
 						continue;
 					}
-					if (l.unitAdena > AiBazaar.gmCapped(l.itemId, l.enchant, l.unitAdena, 1.0)) // Owner report 11.12 (quiz 11.12): under the GM shop's price.
+					final long gmCeiling = AiBazaar.gmCapped(l.itemId, l.enchant, l.unitAdena, 1.0); // Owner report 11.12 (quiz 11.12): under the GM shop's price.
+					if (l.unitAdena > gmCeiling)
 					{
+						if (recipeLine)
+						{
+							trace.record("GM_PRICE_LIMIT", "lot=" + lot.id + " available=" + avail[i] + " price=" + l.unitAdena + " cap=" + gmCeiling);
+						}
 						q[i] = 0;
 						continue;
 					}
@@ -436,6 +551,10 @@ final class AiBazaarBot
 				}
 				useful += Math.round(Math.min(q[i], want) * worth(wish, l.itemId));
 			}
+			if (recipeLot && (recipeAvailable <= 0))
+			{
+				trace.record("UNAVAILABLE", "lot=" + lot.id + " available=0");
+			}
 			if (!lot.perUnit)
 			{
 				if ((avail.length == 0) || (avail[0] <= 0))
@@ -448,14 +567,41 @@ final class AiBazaarBot
 					barterOk &= canPay(p, wish, w.itemId(), w.count(), w.minEnchant());
 					price += barterValue(w.itemId(), w.minEnchant()) * w.count();
 				}
-				if ((useful <= 0) || (price > (useful * MAX_PRICE)) || (price > gmBundleCeiling(lot, avail)))
+				final double ceiling = useful * MAX_PRICE;
+				if ((useful <= 0) || (price > ceiling))
 				{
+					if (recipeLot && (useful > 0))
+					{
+						trace.record("BUNDLE_PRICE_LIMIT", "lot=" + lot.id + " available=" + recipeAvailable + " value=" + price + " cap=" + (long) ceiling);
+					}
+					continue;
+				}
+				final long gmCeiling = gmBundleCeiling(lot, avail);
+				if (price > gmCeiling)
+				{
+					if (recipeLot)
+					{
+						trace.record("GM_BUNDLE_PRICE_LIMIT", "lot=" + lot.id + " available=" + recipeAvailable + " value=" + price + " cap=" + gmCeiling);
+					}
 					continue;
 				}
 				price = lot.adena;
 			}
-			if ((useful <= 0) || !barterOk || (price > (lot.lines.size() == 1 ? budget(p, lot.lines.get(0).itemId) : budget(p)))) // ADR-0074: the saving for the weapon.
+			if ((useful <= 0) || !barterOk)
 			{
+				if (recipeLot && (useful > 0))
+				{
+					trace.record("BARTER_REQUIRED", "lot=" + lot.id + " available=" + recipeAvailable + " adena=" + price);
+				}
+				continue;
+			}
+			final long limit = lot.lines.size() == 1 ? budget(p, lot.lines.get(0).itemId) : budget(p); // ADR-0074: the saving for the weapon.
+			if (price > limit)
+			{
+				if (recipeLot)
+				{
+					trace.record("BUDGET_LIMIT", "lot=" + lot.id + " available=" + recipeAvailable + " price=" + price + " budget=" + limit);
+				}
 				continue;
 			}
 			final AiBazaar.Result r = AiBazaar.take(p, lot.id, q);
@@ -465,11 +611,20 @@ final class AiBazaarBot
 			}
 			if (r.ok())
 			{
+				if (recipeLot)
+				{
+					trace.record("TRANSACTION_OK", "lot=" + lot.id + " available=" + recipeAvailable + " price=" + price + " budget=" + limit);
+				}
 				_bought++;
 				_bot.event("market", "купил" + _bot.getPersona().g("", "а") + " на рынке у " + lot.owner + ": " + r.text().replace("Done: ", ""));
-				return; // One deal a tick - the wish is computed again next time.
+				return true; // One deal a tick - the wish is computed again next time.
+			}
+			if (recipeLot)
+			{
+				trace.record("TRANSACTION_REFUSED", "lot=" + lot.id + " available=" + recipeAvailable + " price=" + price + " budget=" + limit + " reply=" + r.text());
 			}
 		}
+		return false;
 	}
 
 	/**

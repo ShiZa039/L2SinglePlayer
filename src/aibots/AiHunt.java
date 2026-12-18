@@ -347,11 +347,74 @@ final class AiHunt
 	private AiData.Zone farmZone(Player player)
 	{
 		final String name = _bot.getName();
-		final boolean free = !player.isInParty() && (_questZone == null) && (_manualZone == null) && (_dungeonUntil == 0) && (_revengeUntil == 0) && (player.getKarma() == 0) && !AiCompanion.serving(_bot) && !AiCraftLab.isLab(name) && !AiQuestLab.is(name);
+		final boolean inParty = player.isInParty();
+		final String blocker = farmBlocker(player, name, inParty);
 		final long now = System.currentTimeMillis();
-		final AiFarm.Target target = AiFarm.tick(new AiFarm.Facts(_bot, player.getLevel(), free, player.isInParty(), _reflex.sweeping(), () -> workLevel(player), () -> capLevel(player.getLevel(), new int[0], false) + levelAbove(player) + _bot.getGroup().levelBonus(), () -> player.getKnownSkill(AiFarm.SPOIL_SKILL) != null, player.getX(), player.getY(), player.getZ(), now < _noGkUntil ? 0 : player.getAdena(), this::excludedZones, id -> player.getInventory().getInventoryItemCount(id, -1), now));
+		final AiFarm.Target target = AiFarm.tick(new AiFarm.Facts(_bot, player.getLevel(), blocker.isEmpty(), inParty, _reflex.sweeping(), () -> workLevel(player), () -> capLevel(player.getLevel(), new int[0], false) + levelAbove(player) + _bot.getGroup().levelBonus(), () -> player.getKnownSkill(AiFarm.SPOIL_SKILL) != null, player.getX(), player.getY(), player.getZ(), now < _noGkUntil ? 0 : player.getAdena(), this::excludedZones, id -> player.getInventory().getInventoryItemCount(id, -1), now, blocker));
 		setFarmTarget(target == null ? null : target.zone(), target == null ? null : target.mobs());
 		return _farmZone;
+	}
+
+	/** The first condition that prevents the bot from starting or continuing a farm session. */
+	private String farmBlocker(Player player, String name, boolean inParty)
+	{
+		if (inParty)
+		{
+			return "party";
+		}
+		if (_questZone != null)
+		{
+			return "quest_zone";
+		}
+		if (_manualZone != null)
+		{
+			return "manual_zone";
+		}
+		if (_dungeonUntil != 0)
+		{
+			return "dungeon";
+		}
+		if (_revengeUntil != 0)
+		{
+			return "revenge";
+		}
+		if (player.getKarma() != 0)
+		{
+			return "karma";
+		}
+		if (AiCompanion.serving(_bot))
+		{
+			return "serving_companion";
+		}
+		if (AiCraftLab.isLab(name))
+		{
+			return "craft_lab";
+		}
+		return AiQuestLab.is(name) ? "quest_lab" : "";
+	}
+
+	/** Extra context on the kill line for monsters at least eleven levels below the bot. */
+	String lowLevelKillContext(int npcId)
+	{
+		final AiData.Zone manual = _manualZone;
+		if (manual != null)
+		{
+			return ", lowLevelContext=manual_zone, zoneId=" + manual.id();
+		}
+		final AiData.Zone quest = _questZone;
+		if (quest != null)
+		{
+			final boolean questTarget = _questMobs.contains(npcId);
+			final String context = _questBlocked ? "quest_wait" : (_questTravelOnly ? "quest_travel" : (questTarget ? "quest_target" : "quest_other_mob"));
+			final String activeQuest = _bot.getQuest().panelText();
+			return ", lowLevelContext=" + context + ", questTarget=" + questTarget + ", questPlace=" + quest.id() + ", questStep=" + quest.name() + (activeQuest.isEmpty() ? "" : ", activeQuest=" + activeQuest);
+		}
+		final AiData.Zone farm = _farmZone;
+		if (farm != null)
+		{
+			return ", lowLevelContext=" + (_farmMobs.contains(npcId) ? "farm_target" : "farm_other_mob") + ", farmZone=" + farm.id();
+		}
+		return ", lowLevelContext=ordinary";
 	}
 
 	/** The zones the hunt avoids now: failed lately (bad) and banned for every bot (R4-fix P2) - the zone choice and the farm check. */
