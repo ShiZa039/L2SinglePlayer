@@ -448,7 +448,7 @@ public class GearFixTest
 		r.put("A2 lastingScores counts no unwearable spare", body(social, "public static long[] lastingScores(").contains("!countsAsGear(player, item)") ? "" : "not so");
 		r.put("A2 the outfit choice by the same rule", body(social, "public static AiBrain.Profile profile(Player player)").contains("countsAsGear(player, it)") ? "" : "not so");
 		r.put("A2 one rule: wearable( only in countsAsGear and equipBest", count(code(social), "wearable(player, ") == 2 ? "" : count(code(social), "wearable(player, ") + " calls");
-		r.put("A2 snapshot asks the quest decision", snapshot.contains("bot.getQuest().profByQuestNow()") && snapshot.contains("AiQuest.PROF_QUEST_BEFORE") ? "" : "not so");
+		r.put("A2 snapshot asks the quest decision", snapshot.contains("bot.getQuest().profByQuestNow()") && snapshot.contains("bot.getQuest().proofStart(player)") ? "" : "not so");
 		final String brain = src.getOrDefault("AiBrain.java", "");
 		final String plan = body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)");
 		r.put("A2 planTrip: the weapon fund by AiGearDeal.weaponFirst", plan.contains("AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve - waits) : gearFund") && plan.contains("AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, weaponFund, (long) budget + saveAdena + bank, why)") ? "" : "not so");
@@ -529,6 +529,34 @@ public class GearFixTest
 		spoil(src, "AiEnchantLadder.java", "static final int MAX_ARMOR = 10;", "static final int MAX_ARMOR = 6;", "A3 the limits");
 	}
 
+	/** Owner quiz 18.12: the profession quests start at the level of the proof quests (KB), the 2nd at 35, never later than before. */
+	static void proofStart()
+	{
+		int second = 0;
+		int first = 0;
+		for (AiQuestPlan.Change c : AiQuestPlan.changes())
+		{
+			if (c.quests().isEmpty())
+			{
+				continue;
+			}
+			final int start = AiQuest.proofStart(c, c.from());
+			check(start <= (c.level() - AiQuest.PROF_QUEST_BEFORE), "proofStart " + c.from() + " -> " + c.to() + " not later than before: " + start);
+			if (c.tier() == 2)
+			{
+				second++;
+				check(start == 35, "proofStart of the 2nd " + c.from() + " -> " + c.to() + " is 35: " + start);
+			}
+			else if (c.tier() == 1)
+			{
+				first++;
+				check((start >= 15) && (start <= 19), "proofStart of the 1st " + c.from() + " -> " + c.to() + " within 15..19: " + start);
+			}
+		}
+		check(second >= 25, "2nd profession changes with proof quests in the KB: " + second);
+		check(first >= 15, "1st profession changes with proof quests in the KB: " + first);
+	}
+
 	public static void main(String[] args) throws Exception
 	{
 		int code = 1;
@@ -539,6 +567,7 @@ public class GearFixTest
 			AiData.loadKb();
 			AiKb.load();
 			AiGearDeal.gmLive = id -> -1; // No core multisells here: the KB gmPrice.
+			proofStart();
 			unwearable();
 			weaponFirst();
 			spares();

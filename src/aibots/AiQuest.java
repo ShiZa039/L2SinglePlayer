@@ -225,6 +225,35 @@ final class AiQuest
 		return true;
 	}
 
+	/**
+	 * Owner quiz 18.12: the profession quests start at the level of the change's own proof quests that fit the class (KB quest_plan.json -
+	 * the 2nd profession at 35 / 37 / 39), not {@value #PROF_QUEST_BEFORE} level before the profession: from 39 the bot never finished the
+	 * three trials by +{@value #PROF_QUEST_GRACE} and bought the profession (run 17-18.12: 0 of 6 by quest). Never later than before.
+	 */
+	static int proofStart(AiQuestPlan.Change change, int classId)
+	{
+		int start = change.level() - PROF_QUEST_BEFORE;
+		for (List<Integer> ids : change.quests().values())
+		{
+			for (int qid : ids)
+			{
+				final AiQuestPlan.Plan p = AiQuestPlan.get(qid);
+				if ((p != null) && (p.classes().isEmpty() || p.classes().contains(classId)))
+				{
+					start = Math.min(start, p.min());
+				}
+			}
+		}
+		return start;
+	}
+
+	/** The level the bot's profession quests start at ({@link #proofStart(AiQuestPlan.Change, int)}); no change known - never. */
+	int proofStart(Player player)
+	{
+		final AiQuestPlan.Change change = targetChange(player);
+		return change == null ? Integer.MAX_VALUE : proofStart(change, player.getPlayerClass().getId());
+	}
+
 	/** Quests still needed for the proof items of a change (one per missing item, the first that fits the bot). */
 	private List<AiQuestPlan.Plan> proofQuests(Player player, AiQuestPlan.Change change)
 	{
@@ -1513,14 +1542,14 @@ final class AiQuest
 	// ---------------------------------------------------------------- choice / end
 
 	/**
-	 * Core 03.12: the profession quest the bot would take now (the profession level -{@value #PROF_QUEST_BEFORE} .. +{@value #PROF_QUEST_GRACE},
+	 * Core 03.12: the profession quest the bot would take now (from {@link #proofStart(AiQuestPlan.Change, int)} to the profession level +{@value #PROF_QUEST_GRACE},
 	 * the quest way chosen, a proof quest open to it), or {@code null}.
 	 */
 	AiQuestPlan.Plan proofPick(Player player)
 	{
 		final AiQuestPlan.Change change = targetChange(player);
 		final int level = player.getLevel();
-		if ((change == null) || (level < (change.level() - PROF_QUEST_BEFORE)) || !change.complete() || !prefersQuest())
+		if ((change == null) || (level < proofStart(change, player.getPlayerClass().getId())) || !change.complete() || !prefersQuest())
 		{
 			return null;
 		}
@@ -1558,9 +1587,9 @@ final class AiQuest
 		_banned.entrySet().removeIf(e -> e.getValue() < now);
 		final int level = player.getLevel();
 		final int classId = player.getPlayerClass().getId();
-		// 1. Profession quests the bot decided to do (from 2 levels before the profession level).
+		// 1. Profession quests the bot decided to do (owner quiz 18.12: from the level of the proof quests themselves, proofStart).
 		final AiQuestPlan.Change change = targetChange(player);
-		if ((change != null) && (level >= (change.level() - PROF_QUEST_BEFORE)) && change.complete() && prefersQuest())
+		if ((change != null) && (level >= proofStart(change, classId)) && change.complete() && prefersQuest())
 		{
 			final List<AiQuestPlan.Plan> proofs = proofQuests(player, change);
 			// ADR-0058 (owner quiz 13.12): every proof quest given up by this bot itself (_banned) - the profession is bought; no quest is
