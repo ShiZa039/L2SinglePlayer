@@ -1,6 +1,6 @@
 # AGENTS.md — вход Codex в проект L2SinglePlayer
 
-<!-- agents-sync: CLAUDE.md=8434d701cd94c0b4 .claude/rules/litany.md=15d2e5a182ad084c -->
+<!-- agents-sync: CLAUDE.md=166ee3dcef9d2c64 .claude/rules/litany.md=15d2e5a182ad084c -->
 
 Этот файл читает Codex. В нём выжимка обязательных правил из двух источников:
 - `CLAUDE.md` — правила автора проекта;
@@ -173,6 +173,17 @@ Codex здесь подменяет основную сессию Claude и ра
   - `main` — зеркало upstream без своих коммитов; `litany/scaffold` — слой, только fork.
 
   Новых веток не плоди: работа идёт в существующую ветку владельца. Мастером рабочую папку не переключай — переход сотрёт файлы слоя.
+- **Как вносить правку кода для автора** (18.12 Codex правил `src\` прямо в рабочей папке — так нельзя):
+  1. Узнай, где ты: `git -C <папка> branch --show-current`.
+  2. Код, харнессы и документы автора (`CLAUDE.md`, `docs/STATUS.md`, `docs/ARCHITECTURE.md`, ADR, CHANGELOG) правь в `_worktrees\launcher`
+     (ветка возврата). Харнесс там запускай с `-DepsRoot D:\L2Offline`: JDK и `server\` лежат только в рабочей папке.
+  3. Коммит в ветке возврата — по слову владельца.
+  4. В рабочей папке: `git merge --no-ff feature/return-to-older-branch`, затем `python tools/litany/module_map.py`, а если менялся
+     `CLAUDE.md` — сверка выжимки и `python tools/litany/agents_check.py --stamp`.
+  5. Сборка шагом 09 — в рабочей папке (раздел 4, п. 3).
+
+  Файлы слоя (`.claude/`, `.codex/`, `AGENTS.md`, `docs/litany/`, `tools/litany/`) правятся только в рабочей папке. В ветку возврата они не
+  идут, кроме клона слоя.
 - **PR в `dev`** — от `origin/dev`.
   - В диффе не должно быть `.claude/`, `.codex/`, `AGENTS.md`, `docs/litany/`, `tools/litany/`.
   - Исключение — клон слоя для автора: `setup\litany\` и `setup\24_litany*`. Их собирает только
