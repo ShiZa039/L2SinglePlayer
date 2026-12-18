@@ -18,9 +18,20 @@ SECRET_IN_COMMAND = re.compile(rf"{SECRET_NAMES}|\.cnf\b|(?:^|[\s/\"'=])\.env\b"
 SERVER_CONFIG_DIR = re.compile(r"(?:^|/)server(?:/(?:login|game)(?:/config)?)?/?$")
 CLOUD_KEY_DIR = re.compile(r"(?:^|/)appdata/local/l2singleplayer(?:/|$)")
 MOBIUS_TREE = re.compile(r"(?:^|/)l2j_mobius/")
-OWNER_ONLY = re.compile(r"setup/(?:02a?|03b?|05)_\w+\.(?:bat|ps1)|start_server\.bat")
 
 SEG = r"[^|;&\n]*"
+# Owner-only: setup steps 02 / 02a / 03 / 03b / 05 and every way to start the servers or the models (owner quiz 18.12, ADR-0080):
+# start_server.bat and what it calls (run/game.bat, run/login.bat), a direct java -jar of the server jars, the .sh launchers,
+# the model launchers in llm/ and llama-server with a model. Reading the jars (hash, unzip) and listing processes stay allowed.
+OWNER_ONLY = re.compile(
+    r"setup/(?:02a?|03b?|05)_\w+\.(?:bat|ps1)|start_server\.bat"
+    r"|(?:^|[^\w.-])(?:game|login)\.bat\b"
+    r"|(?:gameserver|loginserver)(?:task)?\.sh\b"
+    rf"|-jar\b{SEG}?(?:gameserver|loginserver)\.jar"
+    r"|(?:^|[^\w.-])(?:start_llm\w*|run_[48]b)\.bat\b"
+    rf"|llama-server\b{SEG}\s(?:-m|--model|-hf)\s"
+)
+
 DANGEROUS = [
     (r"\brm\s+(?:-\w+\s+)*-\w*[rf]", "rm -r / rm -f"),
     (rf"\b(?:remove-item|ri|rd|rmdir|del|erase)\b{SEG}(?:-recurse|-force|\s/s\b|\s-r\b)", "recursive or forced delete"),
@@ -78,7 +89,7 @@ def check_command(tool_input: dict) -> None:
     if SECRET_IN_COMMAND.search(command):
         answer("deny", "The command names a secret file (Database.ini / hexid.txt / agent.ini / cloud_key.bin / cloud_key.url / .env / *.cnf) - CLAUDE.md 4a.1.")
     if OWNER_ONLY.search(command):
-        answer("deny", "Owner-only step (database, hosts, admin rights, server start): give the command to the owner, do not run it.")
+        answer("deny", "Owner-only step (database, hosts, admin rights, server or model start): give the command to the owner, do not run it.")
     if FORCE_DELETE_BRANCH.search(raw.replace("\\", "/")):
         answer("ask", "Dangerous: git branch -D. One yes = one call.")
     for pattern, label in DANGEROUS:

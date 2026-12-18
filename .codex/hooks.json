@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"D:/L2Offline/.codex/hooks/codex_session_start.py\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"D:/L2Offline/.codex/hooks/codex_guard.py\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

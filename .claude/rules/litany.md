@@ -19,15 +19,19 @@
   от хука старта. Строки нет — хуки и правила не загружены: остановиться и сказать владельцу.
 - Агент запускает сам: сборку (`setup\01_setup`, `setup\09_build_bots`), харнессы `tools\*_test`, генераторы
   `kb\tools`, чеки слоя, чтение логов.
-- Только владелец: `setup\02*`, `03*`, `05*` (база, hosts, права GM), `start_server.bat`, игра и проверка в игре.
-  Агент выдаёт команду и ждёт результат.
+- Только владелец: `setup\02*`, `03*`, `05*` (база, hosts, права GM), запуск и остановка сервера (`start_server.bat`,
+  `run\game.bat`, `run\login.bat`, прямой `java -jar` серверных jar) и моделей (`llm\start_llm.bat`, `run_4b.bat`, `run_8b.bat`,
+  `llama-server`), игра и проверка в игре. Агент выдаёт команду и ждёт результат.
+- Codex (ADR-0080): вход — `AGENTS.md` (выжимка этого файла и `CLAUDE.md` с квитанцией чтения), хуки — `.codex/hooks.json`
+  (сторож `codex_guard.py` = правила `guard.py`, «спросить» = запрет; старт печатает строки `[litany]` / `[codex]` и этот файл).
+  Изменился `CLAUDE.md` или этот файл — обновить `AGENTS.md` и `python tools/litany/agents_check.py --stamp`.
 - Занятые порты: 3306 MariaDB, 8080 LLM чат, 8081 LLM фон, 8787 редактор карты.
 
 ## Ветки и PR
 
 - `main` — зеркало upstream, без локальных коммитов. `litany/scaffold` — слой. Работа — в `feature/*`, `fix/*`
   от `litany/scaffold`.
-- Ветка под PR — от `origin/dev`; в диффе не должно быть `.claude/`, `docs/litany/`, `tools/litany/`. Описание — по
+- Ветка под PR — от `origin/dev`; в диффе не должно быть `.claude/`, `.codex/`, `AGENTS.md`, `docs/litany/`, `tools/litany/`. Описание — по
   `docs/pull_request_template.md`.
 - Исключение — клон слоя для автора (ADR-0029): `setup\litany\` и `setup\24_litany*` идут в PR. `setup\litany\` правится
   только сборкой `python tools/litany/clone_build.py build --out <корень ветки клона>`; после правки слоя `check` с тем же
@@ -59,8 +63,8 @@
   второго поиска другой формулировкой.
 - Гейт упал — остановиться, показать гейт и его вывод, молча не чинить. Коммит с упавшим гейтом — только по
   команде, со строкой `NOTE: committed with failing <гейт>`.
-- Чеки слоя: `python .claude/hooks/test_guard.py`, `python tools/litany/module_map.py --check`,
-  `python tools/litany/team_check.py`.
+- Чеки слоя: `python .claude/hooks/test_guard.py`, `python .codex/hooks/test_codex_guard.py`,
+  `python tools/litany/agents_check.py`, `python tools/litany/module_map.py --check`, `python tools/litany/team_check.py`.
 - Задание исполнителю: входы, область правок, проверяемый результат, запрет commit/push и операций git с
   рабочим деревом. Возврат: `Файлы / Сводка / Не проверено / Блокеры`; названные файлы проверяются на диске.
   Имена из кода в чужом отчёте сверяются поиском до использования.
