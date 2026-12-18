@@ -929,8 +929,8 @@
 - Проверка правок по прогону 16.12 без игры (ADR-0074, ADR-0075; каждый `run.ps1` сам собирает модуль в свою `build`; `-DepsRoot
   <папка с tools\jdk-27* и server\>` — для git worktree, где их нет): `tools\money_order_test` (деньги, копилка, цель крафта,
   распределение целей 433 ботов на настоящей базе, 20 порч; ~6 минут), `tools\hunt_zone_test` (предел зон, перевыбор, «без опыта»),
-  `tools\run_fixes_test` (убийца-саммон, легенды, сортировка кланов; 17.12, ADR-0078 — запрос главы хроники и сброс событий после трёх
-  отказов). Числа — `docs\CHANGELOG.md`, 16.12 и 17.12. Гонять после правок
+  `tools\run_fixes_test` (убийца-саммон, легенды, сортировка кланов; 17.12, ADR-0078 — запрос главы хроники; 18.12, ADR-0081 — короткая
+  глава из событий после трёх отказов). Числа — `docs\CHANGELOG.md`, 16.12 и 17.12. Гонять после правок
   `AiCraft*`, `AiGearDeal`, `AiSupply`, `AiBrain.planTrip / professionFund`, `AiBazaarBot.budget`; `AiHunt.workLevel / chooseZone`,
   `AiRoutes.chooseZone`; `AiLife.legend / chapter`, `AiChronicle`, `AiPersona`, `AiClanTalk`, `AiBotManager.onCreatureDeath`. Поведение в мире — только в игре.
 - Проверка Luxury Shop без игры (16.12, ADR-0076): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\luxury_test\run.ps1

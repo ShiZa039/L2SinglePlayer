@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -1014,10 +1013,10 @@ final class AiLife
 	private static final int CHAPTER_HEROES = 6;
 	/** Core 20.11: titles of this many last chapters are forbidden (on 19.11 twelve chapters in a row were «Имя, что зовёт...: I..XII»). */
 	private static final int CHAPTER_TITLES = 5;
-	/** ADR-0078 (owner quiz 17.12): after this many rejected chapters in a row the events of the last one leave the queue. */
+	/** After this many rejected chapters in a row, save the most important events of the last one. */
 	static final int CHAPTER_REJECTS = 3;
-	/** ADR-0078: rejected chapters in a row - only in memory (chronicle.json keeps its format). */
-	private static final AtomicInteger CHAPTER_REJECTED = new AtomicInteger();
+	/** Rejected chapters in a row, carried only in memory. Guarded by the AiLife class monitor. */
+	private static int _chapterRejected;
 
 	/**
 	 * ADR-0078 (owner quiz 17.12, run 17.12): the line about the last chapter in the request - its title only. With its first 240
@@ -1029,24 +1028,24 @@ final class AiLife
 	}
 
 	/**
-	 * ADR-0078: a chapter was rejected (no hero named or a copy). The {@value #CHAPTER_REJECTS}th in a row drops the events it was
-	 * written from and starts the count again.
-	 * @return the number of the dropped events, or -1 if it is not the time yet
+	 * A chapter was rejected (no hero named or a copy). The {@value #CHAPTER_REJECTS}th in a row saves a factual fallback
+	 * from the last selection and starts the count again.
+	 * @return the saved fallback, or null until one is saved
 	 */
-	static int chapterRejected(List<AiChronicle.Event> chosen)
+	static synchronized AiChronicle.Chapter chapterRejected(List<AiChronicle.Event> chosen)
 	{
-		if (CHAPTER_REJECTED.incrementAndGet() < CHAPTER_REJECTS)
+		if (++_chapterRejected < CHAPTER_REJECTS)
 		{
-			return -1;
+			return null;
 		}
-		CHAPTER_REJECTED.set(0);
-		return AiChronicle.dropEvents(chosen);
+		_chapterRejected = 0;
+		return AiChronicle.addFallbackChapter(chosen);
 	}
 
 	/** ADR-0078: a written chapter ends the count of the rejected ones. */
-	static void chapterAccepted()
+	static synchronized void chapterAccepted()
 	{
-		CHAPTER_REJECTED.set(0);
+		_chapterRejected = 0;
 	}
 
 	/** @return {@code true} if the chapter was asked (the model took the request) */
@@ -1108,70 +1107,77 @@ final class AiLife
 		_chapterAskedAt = System.currentTimeMillis();
 		final boolean ok = llm.requestJson(logBot, "CHRONICLE chapter (" + chosen.size() + " events)", system, user.toString(), schema, 0.85, 900, json ->
 		{
-			_chronicleRunning = false;
-			if (json == null)
+			try
 			{
-				return;
-			}
-			String title = AiLlm.cleanup(AiData.getString(json, "title", ""));
-			final String text = AiLlm.cleanup(AiData.getString(json, "text", ""));
-			if ((text == null) || (text.length() < 80))
-			{
-				return;
-			}
-			// Core 20.11: a chapter without the names of its heroes is the loop again («имя, что зовёт...») - not saved, the events wait.
-			final String lower = text.toLowerCase(Locale.ROOT);
-			if (heroes.stream().noneMatch(h -> lower.contains(h.toLowerCase(Locale.ROOT))) || ((last != null) && AiChronicle.cut(last.text(), 80).equals(AiChronicle.cut(text, 80))))
-			{
-				LOGGER.info("AiLife: chronicle chapter rejected - no hero of its events named or the last chapter copied: " + AiChronicle.cut(text, 160));
-				if (AiDebugLog.on(logBot))
+				if (json == null)
 				{
-					AiDebugLog.log(logBot, "STORY", "CHRONICLE chapter rejected (no hero named / a copy): " + text);
+					LOGGER.info("AiLife: chronicle chapter response unavailable.");
+					return;
 				}
-				// ADR-0078 (owner quiz 17.12): three in a row - the events of this chapter leave, the chronicle goes on.
-				final int dropped = chapterRejected(chosen);
-				if (dropped >= 0)
+				String title = AiLlm.cleanup(AiData.getString(json, "title", ""));
+				final String text = AiLlm.cleanup(AiData.getString(json, "text", ""));
+				if ((text == null) || (text.length() < 80))
 				{
-					LOGGER.info("AiLife: chronicle dropped " + dropped + " event(s) after " + CHAPTER_REJECTS + " rejected chapters in a row.");
+					LOGGER.info("AiLife: chronicle chapter response missing or short (" + (text == null ? 0 : text.length()) + " characters).");
+					return;
+				}
+				// Core 20.11: a chapter without the names of its heroes is the loop again («имя, что зовёт...») - not saved, the events wait.
+				final String lower = text.toLowerCase(Locale.ROOT);
+				if (heroes.stream().noneMatch(h -> lower.contains(h.toLowerCase(Locale.ROOT))) || ((last != null) && AiChronicle.cut(last.text(), 80).equals(AiChronicle.cut(text, 80))))
+				{
+					LOGGER.info("AiLife: chronicle chapter rejected - no hero of its events named or the last chapter copied: " + AiChronicle.cut(text, 160));
 					if (AiDebugLog.on(logBot))
 					{
-						AiDebugLog.log(logBot, "STORY", "CHRONICLE dropped " + dropped + " event(s) after " + CHAPTER_REJECTS + " rejected chapters in a row");
+						AiDebugLog.log(logBot, "STORY", "CHRONICLE chapter rejected (no hero named / a copy): " + text);
 					}
-				}
-				return;
-			}
-			chapterAccepted();
-			if ((title == null) || title.isBlank() || recent.stream().anyMatch(c -> titleBase(c.title()).equals(titleBase(AiData.getString(json, "title", "")))))
-			{
-				title = AiChronicle.sagaTitle() + ", глава " + ((last == null ? 0 : last.number()) + 1);
-			}
-			final List<String> names = new ArrayList<>();
-			for (Object h : AiData.getList(json, "heroes"))
-			{
-				final String name = AiData.getString(h, "name", "");
-				final String line = AiLlm.cleanup(AiData.getString(h, "line", ""));
-				final AiBot b = AiBotManager.getInstance().getBot(name);
-				if (heroes.stream().anyMatch(x -> x.equalsIgnoreCase(name)))
-				{
-					names.add(name);
-					if ((b != null) && (line != null) && !line.isBlank())
+					final AiChronicle.Chapter fallback = chapterRejected(chosen);
+					if (fallback != null)
 					{
-						b.getPersona().addChapter(line);
+						LOGGER.info("AiLife: chronicle fallback chapter " + fallback.number() + " after " + CHAPTER_REJECTS + " rejected chapters in a row.");
+						if (AiDebugLog.on(logBot))
+						{
+							AiDebugLog.log(logBot, "STORY", "CHRONICLE fallback chapter " + fallback.number() + " after " + CHAPTER_REJECTS + " rejected chapters in a row");
+						}
+					}
+					return;
+				}
+				chapterAccepted();
+				if ((title == null) || title.isBlank() || recent.stream().anyMatch(c -> titleBase(c.title()).equals(titleBase(AiData.getString(json, "title", "")))))
+				{
+					title = AiChronicle.sagaTitle() + ", глава " + ((last == null ? 0 : last.number()) + 1);
+				}
+				final List<String> names = new ArrayList<>();
+				for (Object h : AiData.getList(json, "heroes"))
+				{
+					final String name = AiData.getString(h, "name", "");
+					final String line = AiLlm.cleanup(AiData.getString(h, "line", ""));
+					final AiBot b = AiBotManager.getInstance().getBot(name);
+					if (heroes.stream().anyMatch(x -> x.equalsIgnoreCase(name)))
+					{
+						names.add(name);
+						if ((b != null) && (line != null) && !line.isBlank())
+						{
+							b.getPersona().addChapter(line);
+						}
+					}
+				}
+				final Map<String, String> threads = new LinkedHashMap<>();
+				for (Object t : AiData.getList(json, "threads"))
+				{
+					threads.put(AiData.getString(t, "id", ""), AiLlm.cleanup(AiData.getString(t, "development", "")));
+				}
+				final AiChronicle.Chapter c = AiChronicle.addChapter(title, text, names.isEmpty() ? heroes : names, chosen, threads);
+				for (String h : c.heroes())
+				{
+					if (AiDebugLog.on(h))
+					{
+						AiDebugLog.log(h, "STORY", "CHRONICLE chapter " + c.number() + " «" + c.title() + "»: " + c.text() + " | threads " + threads.keySet());
 					}
 				}
 			}
-			final Map<String, String> threads = new LinkedHashMap<>();
-			for (Object t : AiData.getList(json, "threads"))
+			finally
 			{
-				threads.put(AiData.getString(t, "id", ""), AiLlm.cleanup(AiData.getString(t, "development", "")));
-			}
-			final AiChronicle.Chapter c = AiChronicle.addChapter(title, text, names.isEmpty() ? heroes : names, chosen, threads);
-			for (String h : c.heroes())
-			{
-				if (AiDebugLog.on(h))
-				{
-					AiDebugLog.log(h, "STORY", "CHRONICLE chapter " + c.number() + " «" + c.title() + "»: " + c.text() + " | threads " + threads.keySet());
-				}
+				_chronicleRunning = false;
 			}
 		});
 		if (!ok)
