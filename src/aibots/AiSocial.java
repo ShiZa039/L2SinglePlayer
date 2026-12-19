@@ -1114,10 +1114,10 @@ public final class AiSocial
 	}
 	
 	/** @return how many crystals of this kind the bot's own junk gives at the Supply Crafter - the count {@link #crystallize} hands out (14.12, shot kit) */
-	public static int junkCrystals(Player player, int crystalId)
+	public static int junkCrystals(Player player, int crystalId, java.util.Set<Integer> wish)
 	{
 		int sum = 0;
-		for (Item item : junk(player, profile(player)))
+		for (Item item : junk(player, profile(player), wish)) // ADR-0078: the junk of the CRYSTALLIZE step - with the same wish.
 		{
 			if (canCrystallize(item) && (item.getTemplate().getCrystalItemId() == crystalId))
 			{
@@ -1825,6 +1825,13 @@ public final class AiSocial
 			// A2 (owner quiz 14.12 evening): a piece the bot would keep but cannot put on (a datapack condition - the PK count of the Traveler's
 			// weapons) lies in the warehouse, not in the bag (it is not counted - countsAsGear).
 			AiBrain.Use use = better && !countsAsGear(player, item) ? AiBrain.Use.STORE : AiBrain.use(item.getId(), better, wish);
+			// ADR-0078 (owner quiz 17.12): a shot recipe that stood its term on the Market unsold and nobody needs goes to the merchant (with
+			// the owner - AiMarket.toMerchant); a recipe of a live SELL lot of the bot waits for its lot - the warehouse, never the merchant.
+			use = (use == AiBrain.Use.STORE) && AiMarket.toMerchant(player.getObjectId(), item.getId(), wish) ? AiBrain.Use.SELL : use;
+			final boolean lotHeld = (use == AiBrain.Use.SELL) && AiMarket.inOwnLot(player.getObjectId(), item.getId());
+			use = lotHeld ? AiBrain.Use.STORE : use;
+			// ADR-0078 (review 17.12): a recipe of a live own lot that stays STORE (somebody needs it) - never the merchant for a full warehouse either.
+			final boolean inLot = lotHeld || ((AiMarket.recipeFate(item.getId()) != null) && AiMarket.inOwnLot(player.getObjectId(), item.getId()));
 			// Core 28.11b (user quiz 28.11: "unload the bag, keep only the useful"): an item the KB does not know and the bag supplies -
 			// life stones, enchant scrolls, spellbooks, clan eggs, old shots / arrows, dyes, keys... - AiBag decides (before: KEEP forever,
 			// the bags reached the 250 slots and no recipe, crystal or material could come in).
@@ -1857,7 +1864,7 @@ public final class AiSocial
 			}
 			final boolean newWh = !item.isStackable() || (player.getWarehouse().getItemByItemId(item.getId()) == null);
 			final AiBrain.Use wanted = use;
-			use = AiBag.unloadTo(use, !item.isQuestItem() && item.isSellable(), item.isDepositable(true), !newWh || (whLeft > 0), newWh && (whLeft <= WH_FREE_SLOTS), AiBag.npcWhenFull(item.getId(), wish));
+			use = AiBag.unloadTo(use, !item.isQuestItem() && item.isSellable(), item.isDepositable(true), !newWh || (whLeft > 0), newWh && (whLeft <= WH_FREE_SLOTS), !inLot && AiBag.npcWhenFull(item.getId(), wish));
 			if (newWh && item.isDepositable(true) && (whLeft > 0) && ((use == AiBrain.Use.STORE) || (use == AiBrain.Use.TRADE)))
 			{
 				whLeft--;
@@ -1892,10 +1899,13 @@ public final class AiSocial
 		return sb.append(" | load ").append(player.getCurrentLoad()).append('/').append(player.getMaxLoad()).toString();
 	}
 	
-	/** Unequipped items to sell to NPCs (or crystallize in Giran). */
-	public static List<Item> junk(Player player, AiBrain.Profile profile)
+	/**
+	 * Unequipped items to sell to NPCs (or crystallize in Giran). ADR-0078 (owner quiz 17.12): with the bot's {@code wish} - a recipe of its own
+	 * goal is no junk (an empty wish would sell it).
+	 */
+	public static List<Item> junk(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish)
 	{
-		return sortBag(player, profile, java.util.Set.of()).get(AiBrain.Use.SELL);
+		return sortBag(player, profile, wish).get(AiBrain.Use.SELL);
 	}
 	
 	/** @return item id -> count in the private warehouse */
@@ -1979,11 +1989,13 @@ public final class AiSocial
 		// Core 01.12c: the slots by AiBag.mustUnload (80 % and more - before: more than 80 %, Player#isInventoryUnder80).
 		final boolean full = AiBag.mustUnload(AiBag.stacks(player), player.getInventoryLimit()) || (player.getCurrentLoad() > (player.getMaxLoad() * 0.7));
 		// Core 16.11e: the money the bot owes live players (paid for buffs it could not give) is not for its shopping.
-		final int fund = player.isSubClassActive() ? 0 : AiBrain.professionFund(player.getPlayerClass().level(), player.getLevel(), weaponGrade(player));
+		// ADR-0074 (owner quiz 16.12): the 3rd profession only once the set is C or better.
+		final long[] worn = lastingScores(player, profile, null);
+		final int fund = player.isSubClassActive() ? 0 : AiBrain.professionFund(player.getPlayerClass().level(), player.getLevel(), weaponGrade(player), AiCraftGrade.setGrade(profile, worn));
 		// A2 (owner quiz 14.12 evening): the profession earned by the class quests - asked only near it (AiQuest decides from the same level).
-		final AiBot bot = fund <= 0 ? null : AiBotManager.getInstance().getBot(player.getName());
-		final boolean byQuest = (bot != null) && (player.getLevel() >= (AiBrain.professionLevel(player.getPlayerClass().level()) - AiQuest.PROF_QUEST_BEFORE)) && bot.getQuest().profByQuestNow();
-		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), plannerCounts(player, player.getInventory().getItems()), wh, lastingScores(player, profile, null), weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), fund, reagents(player), byQuest, AiEnchantSpare.sparesToGet(player));
+		final AiBot bot = AiBotManager.getInstance().getBot(player.getName());
+		final boolean byQuest = (fund > 0) && (bot != null) && (player.getLevel() >= bot.getQuest().proofStart(player)) && bot.getQuest().profByQuestNow();
+		return new AiBrain.Snapshot(player.getLevel(), profile, Math.max(0, player.getAdena() - AiBuffs.owedBy(player.getName())), plannerCounts(player, player.getInventory().getItems()), wh, worn, weaponGrade(player), hasBow(player), bag.get(AiBrain.Use.SELL).size(), bag.get(AiBrain.Use.STORE).size() + bag.get(AiBrain.Use.TRADE).size(), tradeables, full, minutesSinceMarket, AiRoutes.travelReserve(player.getLevel(), player.getX(), player.getY(), player.getAdena()), player.getDeathPenaltyBuffLevel(), fund, reagents(player), byQuest, AiEnchantSpare.sparesToGet(player), AiGearDeal.luxuryOff(player.getName()), bot == null ? Map.of() : AiMultisell.craftCrystals(bot.getGoals().getWish().plan())); // ADR-0076: luxuryOff, craftCrystals.
 	}
 	
 	// ---------------------------------------------------------------- warehouse (same rules as the client packets)

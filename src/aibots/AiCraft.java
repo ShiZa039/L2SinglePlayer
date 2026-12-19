@@ -9,6 +9,7 @@ package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,7 +27,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * and unsealed by a blacksmith into the piece of the bot's armor type (kb\special_abilities.json unseal).</li>
  * <li><b>Which piece first</b>: the one whose missing items all have a source the bot can use now (spoil / drop in a zone of its
  * level, a resource quest of its level, a merchant or the GM shop, the Resource Crafter, another bot's surplus), then the least
- * missing value + fee. The goal sticks until it is made or another piece needs fewer unobtainable items. Core 06.12c (owner quiz 06.12):
+ * missing value + fee. The goal sticks until it is made or another piece needs fewer unobtainable items. ADR-0074 (owner quiz 16.12): the
+ * weapon before the armor before the jewels, a piece many bots build already later, a recipe that almost never drops is no goal
+ * ({@link #better}). Core 06.12c (owner quiz 06.12):
  * the missing items are the leaves of the Resource Crafter chain ({@link AiCraftChain#expand}); the jewels are goals too, of the grade
  * the bot can afford ({@link #jewelTarget}), never an epic.</li>
  * <li><b>Blacksmith</b>: a crafted Sealed piece is unsealed; a C / B weapon gets the special ability of the role (the soul crystal from
@@ -86,8 +89,9 @@ final class AiCraft
 	 * One craft candidate: the item worn ({@code item}), the item crafted ({@code crafted}: itself or its Sealed piece). Core 06.12c:
 	 * {@code missing} - the leaves of the chain (AiCraftChain.expand), {@code make} - the intermediates the Resource Crafter makes for it,
 	 * {@code blockers} - the leaves without a source at the bot's level, {@code missingValue} - the leaves and the Resource Crafter fees.
+	 * ADR-0074 (owner quiz 16.12): {@code hard} - its recipe almost never drops and comes no other way ({@link AiCraft#hard}).
 	 */
-	record Target(int item, int crafted, AiData.Recipe recipe, String slot, Map<Integer, Integer> missing, Map<Integer, Integer> make, List<Integer> blockers, long missingValue, int fee, String name)
+	record Target(int item, int crafted, AiData.Recipe recipe, String slot, Map<Integer, Integer> missing, Map<Integer, Integer> make, List<Integer> blockers, long missingValue, int fee, String name, boolean hard)
 	{
 		boolean unseal()
 		{
@@ -97,6 +101,29 @@ final class AiCraft
 
 	/** Bot name -> item id of its craft goal (kept until made or a clearly easier piece appears). */
 	private static final Map<String, Integer> STICKY = new ConcurrentHashMap<>();
+	/** ADR-0074 (owner quiz 16.12): bot name -> when its goal was asked for last (ms) - the goal of a deleted bot leaves the crowd ({@link #forget}). */
+	private static final Map<String, Long> SEEN = new ConcurrentHashMap<>();
+	/** ADR-0074: a goal nobody asked for this long (ms) belongs to a bot that is gone - it is dropped. */
+	static final long GOAL_TTL_MS = 6 * 60 * 60_000L;
+	private static volatile long _lastForget;
+	/**
+	 * ADR-0074 (owner quiz 16.12: "a piece whose recipe almost never drops is skipped"): a recipe item whose best monster (kb\trade.json
+	 * "mobs", percent of the datapack at x1) drops it below this is hard to get.
+	 */
+	static final double HARD_CHANCE = 0.05;
+	/**
+	 * ADR-0074 (owner quiz 16.12: "when many bots build the same piece already, the bot takes another"; 16.12: 432 of 433 bots built the same
+	 * cheapest ring): the crowd of a piece - this many OTHER bots, or this share (%) of all the bots with a goal, whichever is more.
+	 */
+	static final int CROWD_MIN = 5;
+	static final int CROWD_PERCENT = 2;
+	/** ADR-0074 (second pass 16.12): the bots are spread over the pieces by the steps of the crowd - this many other bots with the goal a step. */
+	static final int CROWD_STEP = 6;
+	/**
+	 * ADR-0074 (second pass 16.12): bot name -> the pieces of more important slots it could have taken when it chose its goal and left to the others -
+	 * they do not take the goal away later, only new ones do ({@link #rival}): a bag that does not change never changes the goal.
+	 */
+	private static final Map<String, Set<Integer>> PASSED = new ConcurrentHashMap<>();
 	/** Core 26.11b: bot name -> its last goal for the priority journal: {craft grade, item id, set name, goal words}. */
 	private static final Map<String, String[]> LAST = new ConcurrentHashMap<>();
 	/** Core 26.11b (user 26.11: "from 70 they save for S - S recipe quests, S resources and parts into the warehouse"): the stock level. */
@@ -201,20 +228,27 @@ final class AiCraft
 		final Set<Integer> keep = new LinkedHashSet<>();
 		final Map<Integer, Integer> stock = stock(s, bot, keep);
 		final int jewels = jewelTarget(s, bot, income);
-		final List<Target> all = candidatesAt(s, bot, jewels);
+		final List<Target> found = candidatesAt(s, bot, jewels);
+		// ADR-0074 (owner quiz 16.12): a piece whose recipe almost never drops is no goal - only the B path bots (throughB: "B without fail", owner
+		// quiz 26.11) keep it, as the last one; nothing else left - no goal.
+		final List<Target> all = throughB(bot) ? found : found.stream().filter(t -> !t.hard()).toList();
 		if (all.isEmpty())
 		{
 			if (bot != null)
 			{
 				STICKY.remove(bot);
-				journal(bot, s, null, false, jewels);
+				SEEN.remove(bot);
+				PASSED.remove(bot);
+				journal(bot, s, null, false, jewels, found.size());
 			}
 			return new AiBrain.Wish(Map.of(), List.of(), 0, 0, Set.copyOf(keep), stock);
 		}
-		Target best = all.get(0);
-		for (Target t : all)
+		final Crowd crowd = crowd(bot);
+		final List<Target> open = open(all, s); // ADR-0074: the goal is one of these, the plan below looks at every place.
+		Target best = open.get(0);
+		for (Target t : open)
 		{
-			if (better(t, best))
+			if (better(t, best, crowd))
 			{
 				best = t;
 			}
@@ -223,20 +257,27 @@ final class AiCraft
 		boolean replaced = stuck != null;
 		if (stuck != null)
 		{
-			for (Target t : all)
+			for (Target t : open)
 			{
-				if ((t.item() == stuck) && (t.blockers().size() <= best.blockers().size()))
+				// ADR-0074 (owner quiz 16.12): the crowd never takes the goal away; a new piece of a more important slot, or a goal that became hard, does.
+				if ((t.item() == stuck) && (!t.hard() || best.hard()))
 				{
-					best = t;
-					replaced = false;
+					final Target rival = rival(t, open, PASSED.getOrDefault(bot, Set.of()), crowd);
+					best = rival == null ? t : rival;
+					replaced = rival != null;
 					break;
 				}
 			}
 		}
 		if (bot != null)
 		{
+			if ((stuck == null) || replaced)
+			{
+				PASSED.put(bot, rivals(best, open));
+			}
 			STICKY.put(bot, best.item());
-			journal(bot, s, best, replaced, jewels);
+			SEEN.put(bot, System.currentTimeMillis());
+			journal(bot, s, best, replaced, jewels, 0);
 		}
 		for (int[] ing : best.recipe().ingredients())
 		{
@@ -271,7 +312,7 @@ final class AiCraft
 		for (Target t : all)
 		{
 			final Target known = bySlot.get(t.slot());
-			if ((known == null) || better(t, known))
+			if ((known == null) || better(t, known, Crowd.NONE)) // ADR-0074: the plan of a slot does not change with the crowd.
 			{
 				bySlot.put(t.slot(), t);
 			}
@@ -307,11 +348,37 @@ final class AiCraft
 		return n;
 	}
 
-	private static boolean better(Target a, Target b)
+	/**
+	 * ADR-0074 (owner quiz 16.12: "use and the queue"): which goal comes first - a piece whose recipe drops before a hard one, a piece not crowded
+	 * before a crowded one, the lower step of the crowd ({@link #CROWD_STEP}), fewer items without a source, the weapon before the armor before the
+	 * jewels ({@link #slotClass}), then the cheaper one, then the higher rate. (Was: the blockers, then the price - every bot built the same
+	 * cheapest ring; second pass 16.12: the blockers before the crowd still left 279 of 300 fighters on one earring.)
+	 * @param crowd how many other bots build each piece ({@link #crowd}); {@link Crowd#NONE} - not looked at
+	 */
+	static boolean better(Target a, Target b, Crowd crowd)
 	{
+		if (a.hard() != b.hard())
+		{
+			return b.hard();
+		}
+		final boolean manyA = crowd.many(a.item());
+		if (manyA != crowd.many(b.item()))
+		{
+			return !manyA;
+		}
+		if (crowd.step(a.item()) != crowd.step(b.item()))
+		{
+			return crowd.step(a.item()) < crowd.step(b.item());
+		}
 		if (a.blockers().size() != b.blockers().size())
 		{
 			return a.blockers().size() < b.blockers().size();
+		}
+		final int slotA = slotClass(a.slot());
+		final int slotB = slotClass(b.slot());
+		if (slotA != slotB)
+		{
+			return slotA < slotB;
 		}
 		final long ca = a.missingValue() + a.fee();
 		final long cb = b.missingValue() + b.fee();
@@ -320,6 +387,147 @@ final class AiCraft
 			return ca < cb;
 		}
 		return a.recipe().rate() > b.recipe().rate();
+	}
+
+	/**
+	 * ADR-0074 (owner quiz 16.12: "the craft of the jewels waits for the weapon"): the pieces that may be the goal - while the weapon is behind a
+	 * jewel is one only with nothing else left: its craft would wait for the weapon all the same (AiGearDeal.jewelWaits).
+	 */
+	static List<Target> open(List<Target> all, AiBrain.Snapshot s)
+	{
+		if (!AiGearDeal.weaponBehind(s))
+		{
+			return all;
+		}
+		final List<Target> out = all.stream().filter(t -> slotClass(t.slot()) < 2).toList();
+		return out.isEmpty() ? all : out;
+	}
+
+	/** ADR-0074 (owner quiz 16.12): how important a slot is - the weapon 0, the armor and the shield 1, the jewels 2. */
+	static int slotClass(String slot)
+	{
+		return slot.equals("weapon") ? 0 : AiBrain.isJewel(slot) ? 2 : 1;
+	}
+
+	/** ADR-0074: the pieces that may take the goal {@code old} away - of a more important slot, not hard (unless it is), with no more items without a source. */
+	static Set<Integer> rivals(Target old, List<Target> all)
+	{
+		final Set<Integer> out = new HashSet<>();
+		for (Target t : all)
+		{
+			if ((slotClass(t.slot()) < slotClass(old.slot())) && (!t.hard() || old.hard()) && (t.blockers().size() <= old.blockers().size()))
+			{
+				out.add(t.item());
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * ADR-0074 (second pass 16.12): the piece that takes the bot's goal {@code old} away - the best of {@link #rivals} that was not one when the goal
+	 * was chosen ({@code passed}); {@code null} - the goal stays, whatever the crowd. The slot only gets more important - no swing back.
+	 */
+	static Target rival(Target old, List<Target> all, Set<Integer> passed, Crowd crowd)
+	{
+		final Set<Integer> found = rivals(old, all);
+		Target out = null;
+		for (Target t : all)
+		{
+			if (found.contains(t.item()) && !passed.contains(t.item()) && ((out == null) || better(t, out, crowd)))
+			{
+				out = t;
+			}
+		}
+		return out;
+	}
+
+	/** ADR-0074: how many other bots have each piece as their goal; {@code many} - from this many the piece is crowded. */
+	record Crowd(Map<Integer, Integer> count, double many)
+	{
+		/** Not looked at: the plan of a slot, the spares. */
+		static final Crowd NONE = new Crowd(Map.of(), CROWD_MIN);
+
+		boolean many(int item)
+		{
+			return count.getOrDefault(item, 0) >= many;
+		}
+
+		int step(int item)
+		{
+			return count.getOrDefault(item, 0) / CROWD_STEP;
+		}
+	}
+
+	/** ADR-0074: the goals of the bots other than {@code bot} (one pass over the goals; {@link #CROWD_MIN}, {@link #CROWD_PERCENT}). */
+	static Crowd crowd(String bot)
+	{
+		forget(System.currentTimeMillis());
+		final Map<Integer, Integer> count = new HashMap<>();
+		for (Map.Entry<String, Integer> e : STICKY.entrySet())
+		{
+			if (!e.getKey().equals(bot))
+			{
+				count.merge(e.getValue(), 1, Integer::sum);
+			}
+		}
+		return new Crowd(count, Math.max(CROWD_MIN, (STICKY.size() * CROWD_PERCENT) / 100.0));
+	}
+
+	/** ADR-0074: drops the goals nobody asked for {@value #GOAL_TTL_MS} ms (deleted bots); looked at once in 10 minutes. */
+	static void forget(long now)
+	{
+		if ((now - _lastForget) < 600_000)
+		{
+			return;
+		}
+		_lastForget = now;
+		STICKY.keySet().removeIf(name -> (now - SEEN.getOrDefault(name, 0L)) > GOAL_TTL_MS);
+		SEEN.keySet().retainAll(STICKY.keySet());
+		PASSED.keySet().retainAll(STICKY.keySet());
+	}
+
+	/**
+	 * ADR-0074 (owner quiz 16.12): a piece whose recipe almost never drops - the craft takes a recipe item the bot does not hold, its best monster
+	 * of the KB drops it below {@value #HARD_CHANCE} %, no merchant and no resource quest of the bot's level gives it (AiCraftChain.source) and
+	 * no bot sells it (AiMarket.offered). A D / C piece the GM shop, a merchant or the Market sells is never hard (AiGearDeal chooses its way).
+	 * A KB that knows zones of the recipe but no monsters says nothing - not hard.
+	 */
+	static boolean hard(AiData.Gear g, AiData.Recipe r, AiBrain.Snapshot s)
+	{
+		final int id = r.recipeItem();
+		if ((id <= 0) || (s.have(id) > 0) || !dropsRarely(r))
+		{
+			return false;
+		}
+		if ((g != null) && (g.grade() < GRADE_B) && ((AiGearDeal.townPrice(g) >= 0) || (AiGearDeal.marketPrice(g, null) >= 0)))
+		{
+			return false;
+		}
+		final String from = AiCraftChain.source(id, s.level());
+		return ((from == null) || from.startsWith("zone")) && (AiMarket.offered(id) <= 0);
+	}
+
+	/** ADR-0074: the recipe takes a recipe item that drops below {@value #HARD_CHANCE} % at best (0 - no monster drops it). */
+	static boolean dropsRarely(AiData.Recipe r)
+	{
+		final int id = r.recipeItem();
+		boolean taken = false;
+		for (int[] ing : r.ingredients())
+		{
+			taken |= ing[0] == id;
+		}
+		final List<AiData.FarmMob> mobs = AiData.getFarmMobs(id);
+		final AiData.Good good = AiData.getGood(id);
+		if (!taken || (mobs.isEmpty() && (good != null) && !good.zones().isEmpty()))
+		{
+			return false;
+		}
+		double best = 0;
+		for (AiData.FarmMob m : mobs)
+		{
+			best = Math.max(best, m.chance());
+		}
+		return best < HARD_CHANCE;
 	}
 
 	/**
@@ -417,7 +625,7 @@ final class AiCraft
 		}
 		// A3 (owner quiz 14.12 evening: "the spare is a goal - craft or buy the same piece"): with no goal of the plan, the enchant spare of a
 		// worn piece (Snapshot.spares) - B and up by its recipe, D / C only where AiGearDeal says craft (one way a piece; else the trip buys it).
-		for (int id : out.isEmpty() ? s.spares() : List.<Integer> of())
+		for (int id : out.stream().allMatch(Target::hard) ? s.spares() : List.<Integer> of()) // ADR-0074: a hard piece is no goal of the plan.
 		{
 			final AiData.Gear gear = AiData.getGear(id);
 			final long score = AiBrain.score(gear, p, s.level());
@@ -575,8 +783,8 @@ final class AiCraft
 				{
 					continue;
 				}
-				final Target t = target(s, id, crafted, r, slot, gear.name());
-				if ((best == null) || better(t, best))
+				final Target t = target(s, gear, crafted, r, slot);
+				if ((best == null) || better(t, best, Crowd.NONE))
 				{
 					best = t;
 				}
@@ -695,9 +903,10 @@ final class AiCraft
 
 	/**
 	 * Core 26.11b (user 26.11: "watch for every bot whether its craft priorities changed"): one journal line per change of the goal -
-	 * the grade, the set, the piece, and why (first goal, the piece is made, the grade changed, an easier piece, no goal).
+	 * the grade, the set, the piece, and why (first goal, the piece is made, the grade changed, an easier piece, no goal). ADR-0074:
+	 * {@code skipped} - the pieces left out because their recipes almost never drop (with no goal).
 	 */
-	private static void journal(String bot, AiBrain.Snapshot s, Target best, boolean replaced, int jewels)
+	private static void journal(String bot, AiBrain.Snapshot s, Target best, boolean replaced, int jewels, int skipped)
 	{
 		final int grade = armorTarget(s, bot);
 		final int weapon = weaponTarget(s, bot);
@@ -723,6 +932,10 @@ final class AiCraft
 			final String reason = AiCraftGrade.gradeReason(s, bot);
 			why = "first goal (" + AiCraftGrade.gradeWords(grade, weapon, jewels) + (reason.isEmpty() ? "" : "; " + reason) + ")";
 		}
+		else if ((best == null) && (skipped > 0))
+		{
+			why = "the recipes of the rest (" + skipped + ") almost never drop (below " + HARD_CHANCE + "%) and nobody sells them - no goal";
+		}
 		else if (best == null)
 		{
 			why = AiBrain.gradeForLevel(s.level()) < CRAFT_FROM ? "below D" : "the set of " + gradeName(setGrade(s)) + " is complete for Lv " + s.level() + " (or its D / C pieces are bought - AiGearDeal)";
@@ -739,7 +952,7 @@ final class AiCraft
 		}
 		else if (replaced)
 		{
-			why = "an easier piece (fewer items without a source)";
+			why = "a more useful or an easier piece (the weapon, then the armor, then the jewels; fewer items without a source)";
 		}
 		else
 		{
@@ -755,7 +968,7 @@ final class AiCraft
 	 * the bag + the warehouse - the missing leaves, the intermediates to make, the leaves without a source at the bot's level (blockers),
 	 * their value with the Resource Crafter fees.
 	 */
-	private static Target target(AiBrain.Snapshot s, int item, int crafted, AiData.Recipe r, String slot, String name)
+	private static Target target(AiBrain.Snapshot s, AiData.Gear gear, int crafted, AiData.Recipe r, String slot)
 	{
 		final AiCraftChain.Bom bom = AiCraftChain.expand(AiCraftChain.needOf(r, 1), AiCraftChain.holdings(s), s.level());
 		final List<Integer> blockers = new ArrayList<>();
@@ -766,7 +979,7 @@ final class AiCraft
 				blockers.add(leaf);
 			}
 		}
-		return new Target(item, crafted, r, slot, bom.leaves(), bom.make(), blockers, bom.value() + bom.fees(), AiSocial.botCraftFee(r.fee()), name);
+		return new Target(gear.id(), crafted, r, slot, bom.leaves(), bom.make(), blockers, bom.value() + bom.fees(), AiSocial.botCraftFee(r.fee()), gear.name(), hard(gear, r, s));
 	}
 
 	// ---------------------------------------------------------------- the blacksmith
@@ -797,7 +1010,8 @@ final class AiCraft
 
 	/**
 	 * Blacksmith jobs the bot can do now: Sealed pieces of its plan to unseal (free), and the special ability of its worn C / B
-	 * weapon (town blacksmiths) when the bank and the bag pay for it with {@value #SA_RESERVE} adena left.
+	 * weapon (town blacksmiths) when the bank and the bag pay for it with {@value #SA_RESERVE} adena left. ADR-0074 (owner quiz 16.12: "the weapon
+	 * first"): no special ability while the weapon is behind (AiGearDeal.weaponBehind).
 	 * @param weaponId the worn weapon (0 = none)
 	 */
 	static List<SmithJob> smithJobs(AiBrain.Snapshot s, int weaponId)
@@ -834,7 +1048,7 @@ final class AiCraft
 			jobs.add(new SmithJob(false, e.getKey(), Map.of(), 0, best.to(), best.npcs(), "unseal " + to.name()));
 		}
 		final AiData.Bestow sa = chooseSa(p, weaponId);
-		if (sa != null)
+		if ((sa != null) && !AiGearDeal.weaponBehind(s))
 		{
 			final Map<Integer, Integer> extra = new LinkedHashMap<>();
 			extra.put(sa.crystal(), 1);
@@ -850,6 +1064,15 @@ final class AiCraft
 			}
 		}
 		return jobs;
+	}
+
+	/**
+	 * ADR-0074 (owner quiz 16.12: "the weapon first - the re-rolls of the augment wait"): a paid job on the old weapon ({@code adena} > 0 - the removal
+	 * fee of a re-roll) waits while the weapon is behind; the first augmentation and an unseal (no fee) do not.
+	 */
+	static boolean waitsForWeapon(SmithJob job, AiBrain.Snapshot s)
+	{
+		return (job != null) && (job.product() == AiEnchant.AUGMENT) && (job.adena() > 0) && AiGearDeal.weaponBehind(s);
 	}
 
 	/** The special ability of the role for this weapon at a town blacksmith (not the Blacksmith of Mammon), or {@code null}. */

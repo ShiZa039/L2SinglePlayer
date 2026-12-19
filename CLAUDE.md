@@ -355,6 +355,37 @@
    без копии того же уровня — никогда; обмен надетой и копии — обе через `AiSocial.mayChange`. **Второй слот** — только
    для дел из `ChatLaneJobs`, при `total_slots` ≥ 2 и `ParallelJobs`; реплика игрока его не обрывает, разом — одно дело;
    слоты задаёт `llm\slots_4b.txt` (1 — прежнее поведение).
+   Правки по прогону 16.12 (ADR-0074, ADR-0075, ARCHITECTURE 18zzx). **«Оружие отстаёт»** — одно правило `AiGearDeal.weaponBehind`:
+   новый путь, который тратит адену бота (расходники, кузнец, крафт, Рынок), спрашивает его; сделка на Рынке — только в пределе
+   `AiGearDeal.marketLimit`. Копилка на профессию — `AiBrain.professionFund` с грейдом оружия и набора (четыре аргумента). **Цель
+   крафта** выбирает только `AiCraft.better`, отбирает — только `AiCraft.rival`: порядок и запоминание `PASSED` не менять без
+   проверки распределения (`tools\money_order_test`: 432 из 433 ботов собирали одно кольцо). **Зона охоты**: новый штраф рабочего
+   уровня — внутрь `AiHunt.boundedWork`, новый вызов `AiRoutes.chooseZone / easierZone` для бота — с пределом `zoneFloor`; общих
+   запретов зон нет, память о зоне без опыта личная. **Убийца** в смерти бота — через `AiBotManager.killerOf` (за саммона отвечает
+   владелец). **Случайность внутри сравнения при сортировке** запрещена: вес считается до сортировки (`AiClanTalk.sortByWeight`).
+   Запрос истории к модели — в пределе `LEGEND_MAX_CHARS`, очередь — по кругу, неудача откладывает бота, а не очередь.
+   C-грейд из Luxury Shop за кристаллы (16.12, ADR-0076, ARCHITECTURE 18zzy). Цена вещи Luxury для бота — только
+   `AiMultisell.luxuryPrice` (недостающие кристаллы по цене торговца, свои — 0, −1 — пути нет); каталог — `AiKb.luxury` (NPC 30097 и
+   30098, `kb\shops.json`); обмен — только `AiMultisell.luxuryExchange`. **Одна вещь Luxury за поход** (`TripPlan.luxury`): свои кристаллы
+   платят один раз; списки шагов `GM_SHOP` / `GEAR_SHOP` — `TripPlan.townGear`, не `gmGear`. Новый шаг похода, который тратит кристаллы, ставится
+   после `LUXURY`. Кристаллы плана крафта (`Snapshot.craftCrystals`) и набора зарядов — не свои; оружие план крафта не ждёт. Новый путь, который продаёт или меняет кристаллы бота, спрашивает `AiMarket.luxuryKept`. Отказ — личный, 2 часа, в
+   памяти (`AiGearDeal.luxuryFailed`); общего запрета не вводить.
+   Devotion боевым магам до C (16.12, ADR-0077, ARCHITECTURE 18zzz). **Вещь брони No grade, которую таблица класса называет в строке D, —
+   вещь D** на уровнях, где D доступен: одно правило `AiBrain.planGrade`, по нему считают оценка вещи, полный сет (`AiOutfitFit`) и «шмот
+   отстаёт» (`AiHunt.gearLag`). Новый подсчёт грейда брони бота идёт через него. Остальные строки таблицы (A в S, C в B / D) правило не трогает.
+   Правки по прогону 17.12 (ADR-0078, ARCHITECTURE 18zzza). **Рецепт идёт торговцу только по одному правилу `AiMarket.toMerchant`**
+   (класс — `AiMarket.recipeFate` по KB; спрос — `AiMarket.demand`: цели крафта ботов без лабораторий и живые лоты «куплю»): шмот No grade —
+   всегда, шмот D, ресурсы, стрелы, зелья No grade / D — если никому не нужен. Рецепт соулшотов и спиритшотов любого грейда сначала
+   отстаивает один срок лота на Рынке: запись «отстоял» (`stood` в `market.json`) пишет только `AiBazaar.sweep` по истёкшему публичному лоту
+   «продам» бота не из лаборатории, снимают только `AiBazaar.forget`, `sweep` и потолок; торговцу он идёт только через `toMerchant` с
+   владельцем (запись, нет спроса, нет живого своего лота), «дешёвым при полном складе» не бывает (`AiBrain.cheapGood`); новый путь, который
+   снимает лот по сроку, идёт через тот же отбор. C+, top, части и материалы правило не трогает. Новый путь, который продаёт,
+   выставляет или забирает со склада рецепт бота, спрашивает `toMerchant`; хлам шага `SHOP` — только с целью похода (`AiSocial.junk(…, wish)`),
+   свой план бот сверяет сам (`AiMarket.needs`), забор рецептов со склада — только на визитах до `SHOP` (`AiTrip.recipesOut`). Рецепт из
+   живого своего лота и из «Дорогих» (`AiBag.expensive`) торговцу не идёт (`AiMarket.inOwnLot`, первая проверка `toMerchant`). Крючок H21 (окно сервера) — раздел 4 п. 5.
+   Квесты профессии (18.12, ADR-0082): окно открывает только `AiQuest.proofStart` — нижний уровень испытаний перехода по KB, не позже
+   профессии −1 (`PROF_QUEST_BEFORE`); каждый квест — со своего `min`; конец окна — профессия +5 (`PROF_QUEST_GRACE`). Новое место, которое
+   спрашивает «бот уже в окне квестов профессии», зовёт `proofStart`, а не считает от уровня профессии.
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
 5. Не выдумывать содержимое файла, который не открывался в этой сессии.
 
@@ -384,7 +415,8 @@
    ядра и ставит H16a; номер начинается с «H16» — шаг 09 старой ветки читает его как «already present»); H16a и H18 модуль не зовёт. H19a–c (Core 10.12,
    дистанция трейда) — розетка, как H17: модуль заполняет поле в `AiBotManager.plugTradeRange`. H20a–c (Core 12.12, уровень проклятого
    меча для клиента — без ауры) — розетка: поле заполняет `AiBotManager.plugCursedAura`; метку H20 в `RequestJoinParty.java` не ставить
-   (`Apply-Hook` ищет там текст «AIBOTS-HOOK H2» и примет её за H2).
+   (`Apply-Hook` ищет там текст «AIBOTS-HOOK H2» и примет её за H2). H21 (17.12, ADR-0078; `commons/ui/SplashScreen`: тело таймера
+   заставки — в потоке событий AWT, окно сервера висело в дедлоке с консолью) — не розетка: только классы JDK, модуль его не зовёт, как H16a / H18.
 6. **Ядро Mobius закреплено** (13.12, квиз владельца, ADR-0060). Коммит и адрес ядра названы в одном месте — `setup\01_core_pin.ps1`
    (`$L2CoreCommit`, `$L2CoreUrl`); в других скриптах `setup\` их не писать (сторож — `tools\setup_test\CorePinTest.ps1`). Шаг 01 ставит
    ровно этот коммит и «последний master» не берёт никогда — запасного пути нет. Установленное другое ядро шаг 01 переключает только
@@ -576,7 +608,7 @@
   (нужны quests.json, quest_journal.json, npcs.json, items.json). Пересобирать после пересборки KB или клиента.
 - Метрика релиза: `python kb\tools\scorecard.py --log server\game\log\aibots\debug.log --kb kb` (застейджить debug.log и kb\npcs.json); цифры — в STATUS.
 - Проверка Core 16.11 без игры: харнесс `Core1611Test` в пакете модуля (KB из `data/aibots/kb`): `AiBrain.tripNeed / tripUrgent / planTrip` суммонера (кристаллы 2 000 за 0), `AiBrain.use` / `cheapGood` по всему
-  trade.json и gear.json (ни одна часть / рецепт / A+ не SELL), `AiQuestPlan.Step.pickFor` (#105), `AiCoach.noteDeadly / deadlyLevel`. Достижимость квестов — харнесс `QuestReach2`: для каждого шага
+  trade.json и gear.json (ни одна часть / рецепт / A+ не SELL — правило до 17.12; с ADR-0078 никому не нужный рецепт D / ресурса — SELL), `AiQuestPlan.Step.pickFor` (#105), `AiCoach.noteDeadly / deadlyLevel`. Достижимость квестов — харнесс `QuestReach2`: для каждого шага
   `AiRoutes.bestWay(field, zone, Integer.MAX_VALUE, SoE в ближайший город)` от прошлого места; правки дорог — застейджить `server\game\data\aibots\route_edits.json` в `data/aibots/` папки запуска.
 - Проверка Core 16.11e без игры: харнесс `Core1611eTest` в пакете модуля — `AiBuffs.moneyWord` / `debtChoice` / `money` на строках игрока из лога 15.11 23:20–23:24, `fitIndices` / `sharePrice`
   (набор на сумму), долги `owe` / `settle` / `botsGone` с файлом `data/aibots/debts.json` в папке запуска (сброс статики `DEBTS` / `_debtsLoaded` рефлексией = перезапуск), арифметика
@@ -738,7 +770,8 @@
   `-Dstdout.encoding=UTF-8` при прямом вызове уезжает в имя класса.
 - Проверка Core 07.12 без игры: `tools\supply_test\SupplyTest.java` (запуск из `server\game` — KB; банки HP одной линией, замена, пауза 2 ч, обмен 10–30 % — ALL OK, 147), `tools\trip_seller_test\TripSellerTest.java` (`AiTrip.sellerTown`, `flightItems` — ALL OK, 19), `tools\world_health_test\WorldHealthTest.java` (запуск из ПУСТОЙ папки — пишет `data\aibots`; пороги «больного мира», настоящий дедлок двух потоков, `AiBotManager.coreStopping` на классе `Shutdown` из `server\libs`, хранилище спорных — ALL OK, 74). Компилировать только JDK 27 (`tools\jdk-27+35`; в `tools` есть и более старый JDK — им `GameServer.jar` не читается). Крючки без сборки ядра: блок шага 09 (`Apply-Hook` + строки H16a / H18) выполнить на копиях файлов из `git -C L2J_Mobius show HEAD:<путь>` и собрать их против `server\libs\*`.
 
-- Проверка Core 08.12 без игры: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\outfit_test\run.ps1` (сам собирает модуль JDK 27; `OutfitFitTest` 61,
+- Проверка Core 08.12 без игры: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\outfit_test\run.ps1 [-DepsRoot <папка с
+  tools\jdk-27* и server\>]` (сам собирает модуль JDK 27; 16.12 — и `DevotionTest`, ADR-0077; `OutfitFitTest` 61,
   `OutfitPickTest` 77, `OutfitWireTest` 56, `OutfitAskTest` 25 — заглушка ЛЛМ на своих свободных портах, нужен Python; `ScoreDump` — оценки профилей без выбора
   равны HEAD, исходники HEAD берутся `git archive --format=zip`), `tools\aggro_test\run.ps1` (скрипты эффектов «как сервер» + `AggroRuleTest` — ALL OK, 47),
   `python tools\class_gear_table_test\check.py` (ALL OK, 9097). Харнессам с KB из `server\game` до шага 09 подкладывать новый `kb\class_gear.json` во временную копию.
@@ -889,13 +922,35 @@
 - Проверка итерации А по шести пунктам 14.12 без игры (ADR-0066; каждый `run.ps1` сам собирает модуль JDK 27 в свою
   `build`): `tools\dynamic_test` (план `//aibot dynamic`, круг профессий, файл и перезапуск, догон, команды по тексту
   `AiBotManager`), `tools\gear_fix_test` (баг No Grade на посохе 7825, `countsAsGear` и `weaponFirst`, лесенка заточки,
-  запасная, врезки по тексту исходников), `tools\llm_lane_test` (с 14.12 — свой `run.ps1`: `/props`, второй слот на
+  запасная, врезки по тексту исходников; 18.12, ADR-0082 — начало окна квестов профессии `AiQuest.proofStart` по всей KB), `tools\llm_lane_test` (с 14.12 — свой `run.ps1`: `/props`, второй слот на
   заглушке `fake_llm.py`, откат на один слот; нужен Python), дополненные `hunt_fixes_test` (`AiEnchantSpare` в списке
   надевающих) и `gear_deal_test`. 14.12: DYNAMIC TEST ALL OK (94), GEAR FIX TEST ALL OK (116), LLM LANE TEST ALL OK (109),
   HUNT FIXES TEST ALL OK (296), GEAR DEAL TEST ALL OK (97). Гонять после правок `AiDynamic` и команды `dynamic`,
   `AiSocial.countsAsGear` / `snapshot` / `sortBag`, `AiGearDeal.pickBuys`, `AiEnchant*`, `AiLlm` / `AiLlmSlots` /
   `llm\run_4b.bat`. Влезает ли `-np 2` в видеокарту, заточка и запасная в мире, пачки ботов на живом сервере проверяются
   только в игре.
+- Проверка правок по прогону 16.12 без игры (ADR-0074, ADR-0075; каждый `run.ps1` сам собирает модуль в свою `build`; `-DepsRoot
+  <папка с tools\jdk-27* и server\>` — для git worktree, где их нет): `tools\money_order_test` (деньги, копилка, цель крафта,
+  распределение целей 433 ботов на настоящей базе, 20 порч; ~6 минут), `tools\hunt_zone_test` (предел зон, перевыбор, «без опыта»),
+  `tools\run_fixes_test` (убийца-саммон, легенды, сортировка кланов; 17.12, ADR-0078 — запрос главы хроники; 18.12, ADR-0081 — короткая
+  глава из событий после трёх отказов). Числа — `docs\CHANGELOG.md`, 16.12 и 17.12. Гонять после правок
+  `AiCraft*`, `AiGearDeal`, `AiSupply`, `AiBrain.planTrip / professionFund`, `AiBazaarBot.budget`; `AiHunt.workLevel / chooseZone`,
+  `AiRoutes.chooseZone`; `AiLife.legend / chapter`, `AiChronicle`, `AiPersona`, `AiClanTalk`, `AiBotManager.onCreatureDeath`. Поведение в мире — только в игре.
+- Проверка Luxury Shop без игры (16.12, ADR-0076): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\luxury_test\run.ps1
+  [-DepsRoot <папка с tools\jdk-27* и server\>]` — каталог на настоящем `kb\shops.json`, цена по своим кристаллам, выбор пути, одна вещь за
+  поход, что не продаётся, порядок шагов, порчи. Числа — `docs\CHANGELOG.md`, 16.12. Гонять после правок `AiGearDeal`, `AiMultisell`, `AiTripGear`,
+  `AiMarket.surplusOf`, порядка шагов `AiTrip.TripStep`, `kb\shops.json`. Обмен у NPC, покупка кристаллов на Рынке и отказы — только в игре.
+- Проверка крючка H21 без игры (17.12, ADR-0078): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\splash_hook_test\run.ps1
+  [-DepsRoot <папка с tools\jdk-27* и L2J_Mobius\>]` — `Apply-Hook` H21 из шага 09 (разбор AST) на копиях `SplashScreen.java` закреплённого
+  коммита, HEAD и рабочего дерева ядра (CRLF и LF), идемпотентность, порядок тела, `javac`, поведение (тело таймера в потоке событий AWT; порча
+  на стоковом классе ловится), доставка в оба jar. 17.12: SPLASH HOOK TEST ALL OK (110). Гонять после правок H21 в шаге 09 и смены ядра.
+  Окно сервера при запуске — только в игре.
+- Проверка «рецепты — торговцу» без игры (17.12, ADR-0078): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\recipe_fate_test\run.ps1
+  [-DepsRoot <папка с tools\jdk-27* и server\>]` — классы всех 741 рецептов настоящего KB, спрос (своя цель, лот «куплю», цель другого бота,
+  боты лабораторий, срок кэша), решение сумки и склада, излишек Рынка, лоты, «склад по пути» по тексту `AiTrip`, выдержка рецептов зарядов
+  (отбор `stood`, потолок, круг JSON, `toMerchant` с владельцем), 51 порча. 17.12: RECIPE FATE TEST ALL OK (228). Гонять после правок `AiMarket`
+  (рецепты, спрос, излишек), `AiBazaar` (`sweep`, `forget`, `stood`, `load` / `save`), `AiBrain.use / cheapGood`, `AiBag.unloadTo / npcWhenFull`,
+  `AiSocial.sortBag / junk`, визитов к складу в `AiTrip`, `kb\trade.json`. Продажа торговцу и забор со склада в мире — только в игре.
 - `python tools\class_gear_table_test\check.py` (14.12): база сравнения по умолчанию — HEAD, а проверка написана под коммит
   до появления таблицы — на любом дереве даёт `FAIL, 1 of 9102`; зелёный запуск — с ключом `--base 723b93a~1` (`ALL OK,
   9097`). Задача в STATUS.

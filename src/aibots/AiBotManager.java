@@ -306,8 +306,22 @@ public class AiBotManager
 		final AiBot bot = _bots.get(target.getName().toLowerCase());
 		if ((bot != null) && (bot.getPlayer() == target))
 		{
-			bot.onDeath(event.getAttacker() == null ? "неизвестно кого" : event.getAttacker().getName(), event.getAttacker() == null ? 0 : event.getAttacker().getLevel());
+			// ADR-0075 (run 16.12): the summon of a player killed it - the owner is the killer (was: the summon's name, "killed by a
+			// monster" for AiHunt.onDeath - 703 deaths went to AiCoach, 132 needless retreats).
+			final Creature attacker = event.getAttacker();
+			final Creature killer = attacker == null ? null : killerOf(attacker, attacker.asPlayer(), target);
+			bot.onDeath(killer == null ? "неизвестно кого" : killer.getName(), killer == null ? 0 : killer.getLevel());
 		}
+	}
+
+	/**
+	 * ADR-0075 (run 16.12): who is named as the killer of {@code victim} - the player behind the attacker (a summon, a pet, a trap), else the
+	 * attacker itself: a monster, an NPC, a player, and the victim's own summon (the victim is never named as its own killer for it).
+	 * @param owner {@code attacker.asPlayer()}: the attacker itself for a player, the owner for a summon, {@code null} for a monster
+	 */
+	static <T> T killerOf(T attacker, T owner, T victim)
+	{
+		return (owner == null) || (owner == victim) ? attacker : owner;
 	}
 
 	private void onPlayerLevelChanged(OnPlayerLevelChanged event)
