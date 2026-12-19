@@ -1,6 +1,6 @@
 # AGENTS.md — вход Codex в проект L2SinglePlayer
 
-<!-- agents-sync: CLAUDE.md=aba55611a7e5fbe3 .claude/rules/litany.md=15d2e5a182ad084c -->
+<!-- agents-sync: CLAUDE.md=aba55611a7e5fbe3 .claude/rules/litany.md=cef0bd338c59e193 -->
 
 Этот файл читает Codex. В нём выжимка обязательных правил из двух источников:
 - `CLAUDE.md` — правила автора проекта;
@@ -17,7 +17,9 @@ Codex здесь подменяет основную сессию Claude и ра
 
    Их печатает хук `.codex/hooks/codex_session_start.py`. Если строк нет, хуки проекта не загружены или им не доверяют. Тогда не работает и
    сторож команд `.codex/hooks/codex_guard.py`. В этом случае ничего не запускай и не правь, а скажи владельцу:
-   «Хуки проекта Codex не загружены: выполни `/hooks`, доверь два хука из `.codex/hooks.json` и открой новую сессию».
+   «Хуки проекта Codex не загружены: доверь два хука из `.codex/hooks.json` в окне хуков расширения Codex (в терминальном `codex` —
+   команда `/hooks`) и открой новый чат. Если хуки уже доверены, а строк нет — запусти `python tools/litany/codex_probe.py`».
+   В чате расширения VS Code `/hooks` — не команда: текст уходит модели.
 2. **Строка `[codex] WARNING: changed after the last AGENTS.md sync`** — `CLAUDE.md` или правила слоя менялись после этой выжимки.
    Где они расходятся с выжимкой, прав источник. Скажи владельцу, что выжимку пора обновить.
 3. **Прочитай целиком**, по частям, но без пропусков:
@@ -54,7 +56,10 @@ Codex здесь подменяет основную сессию Claude и ра
   - ключ облака `cloud_key.bin` / `cloud_key.url` (папка `%LOCALAPPDATA%\L2SinglePlayer`);
   - профиль Codex `~/.codex/auth.json`.
 
-  Строки без пароля попроси у владельца. Пароль root MariaDB вводит владелец в окне скрипта.
+  Строки без пароля попроси у владельца. Пароль root MariaDB вводит владелец в окне скрипта. Поиск, который не читает
+  `.gitignore` (`grep -r`, `findstr /s`, `gci -r | sls`, `rg -u…`), по корню проекта и любой поиск или чтение по папке конфига
+  сервера сторож запрещает: ищи `rg` (он пропускает игнорируемую `server/`) или по узкому пути. Рабочую папку (`workdir`)
+  в `server`, `server\login|game` и их `config` не ставь: из неё сторож запрещает любое чтение и поиск.
 - **Запускает только владелец** — ты пишешь точную команду и ждёшь результат:
   - шаги `setup\02*`, `03*`, `05*` (база, hosts, права ГМа);
   - сервер: `start_server.bat`, `run\game.bat`, `run\login.bat`, прямой `java -jar GameServer.jar` / `LoginServer.jar`;
@@ -211,7 +216,8 @@ Codex здесь подменяет основную сессию Claude и ра
   - `python .codex/hooks/test_codex_guard.py`;
   - `python tools/litany/agents_check.py`;
   - `python tools/litany/module_map.py --check`;
-  - `python tools/litany/team_check.py`.
+  - `python tools/litany/team_check.py`;
+  - после обновления Codex и правки `.codex/` — `python tools/litany/codex_probe.py` (настоящий Codex с подставной моделью).
 - **Порядок закрытия** — шаги `.claude/skills/close-session/SKILL.md`; пройди их сам. Дифф сессии сверь по `git status` и `git log`.
 
 ## 7. Чем Codex отличается от Claude здесь
@@ -220,8 +226,14 @@ Codex здесь подменяет основную сессию Claude и ра
   - сторож `codex_guard.py` — те же правила, что в `.claude/hooks/guard.py`, только «спросить» у него означает «запрет»;
   - старт — `codex_session_start.py`.
 
-  После правки `.codex/hooks.json` Codex просит снова доверить хуки через `/hooks`. Нужно ли это после правки самих `.py` —
-  не проверено.
+  Доверие хранится по определению хука (команда, таймаут, лимит), а не по тексту скрипта: правка `.codex/hooks.json` требует
+  нового доверия, правка самих `.py` — нет (проверено пробой 18.12). Ключ доверия зависит от регистра буквы диска (`d:\` и `D:\` —
+  разные ключи). Сбой хука (код 1, не-JSON, таймаут) Codex считает пропуском — поэтому сторож обёрнут
+  `cmd … || (echo <причина> 1>&2 & exit /b 2)`: код 2 блокирует только с причиной в stderr. Старт отдаёт текст JSON-ом с
+  `additionalContextLimit: 0` — без него Codex режет середину правил.
+- **Интерактивные оболочки запрещены.** Ввод через `write_stdin` в открытую оболочку сторож не видит, поэтому он отказывает в
+  открытии `cmd`, `powershell` / `pwsh` без `-Command` / `-File`, `bash` без `-c`, `python` / `node` без скрипта. Каждую команду
+  запускай отдельно: `cmd /c …`, `powershell -NoProfile -Command …`, `python <скрипт>`.
 - **Памяти Claude у Codex нет.** Всё нужное — в файлах проекта; постоянные решения владельца из неё собраны в разделе 8.
 - **Правила слоя без квиза не правь:** `.claude/`, `.codex/`, `AGENTS.md`, `tools/litany/`. Изменился `CLAUDE.md` или
   `.claude/rules/litany.md` — обнови выжимку и запусти `python tools/litany/agents_check.py --stamp`.

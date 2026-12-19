@@ -1,10 +1,20 @@
 """SessionStart hook of the litany layer for Codex (docs/litany/ADR-0080-codex-entry.md).
 
-Plain stdout becomes developer context in Codex. Prints the lines of .claude/hooks/session_start.py ("[litany] ..."), the "[codex]"
-lines (guard, entry, freshness of AGENTS.md against CLAUDE.md and the layer rules) and the full text of .claude/rules/litany.md,
-so the layer rules reach the model even when it does not open the file. No "[litany]" / "[codex]" line at the start of a Codex
-session = the project hooks are not trusted or not loaded (AGENTS.md, section 0). Never fails: a broken part prints its state.
+Builds the text the model gets at the start of a Codex session: the lines of .claude/hooks/session_start.py ("[litany] ..."),
+the "[codex]" lines (guard, entry, freshness of AGENTS.md against CLAUDE.md and the layer rules) and the full text of
+.claude/rules/litany.md, so the layer rules reach the model even when it does not open the file.
+
+The text goes out as ONE JSON object {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": <text>}},
+UTF-8 bytes. Plain text is not safe (live probe 18.12, Codex 0.179): stdout that starts with "[" - and ours starts with
+"[litany] ..." - is taken for JSON, fails to parse ("hook returned invalid session start JSON output") and the whole output is
+dropped. The handler in .codex/hooks.json has "additionalContextLimit": 0: without it Codex cuts hook context at about 2 500
+tokens and drops the middle of this text (the "Dangerous actions" and "Checks" parts of the rules); check:
+python tools/litany/codex_probe.py.
+
+No "[litany]" / "[codex]" line at the start of a Codex session = the project hooks are not trusted or not loaded (AGENTS.md,
+section 0). Never fails: a broken part prints its state into the text, and the JSON is written in any case.
 """
+import json
 import os
 import subprocess
 import sys
@@ -38,11 +48,7 @@ def freshness_line() -> str:
             + " - their rules win over AGENTS.md; read them in full and tell the owner: python tools/litany/agents_check.py")
 
 
-def main() -> None:
-    try:
-        sys.stdin.buffer.read()  # the event is not needed; read so the client never blocks on a full pipe
-    except Exception:
-        pass
+def context_text() -> str:
     lines = litany_lines()
     lines.append("[codex] guard: .codex/hooks/codex_guard.py = rules of .claude/hooks/guard.py, 'ask' = deny | entry: AGENTS.md"
                  " | ADR-0080")
@@ -56,7 +62,22 @@ def main() -> None:
                   "===== end of .claude/rules/litany.md ====="]
     except Exception as error:
         lines.append(f"[codex] WARNING: .claude/rules/litany.md not read ({type(error).__name__}) - open it yourself")
-    sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("utf-8"))
+    return "\n".join(lines) + "\n"
+
+
+def main() -> None:
+    try:
+        sys.stdin.buffer.read()  # the event is not needed; read so the client never blocks on a full pipe
+    except Exception:
+        pass
+    try:
+        text = context_text()
+    except Exception as error:
+        text = (f"[codex] WARNING: codex_session_start.py failed while building the start text ({type(error).__name__}) - read"
+                " AGENTS.md section 0, CLAUDE.md sections 1-6 and 8 and .claude/rules/litany.md yourself\n")
+    payload = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+    sys.stdout.buffer.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    sys.stdout.buffer.flush()
 
 
 if __name__ == "__main__":

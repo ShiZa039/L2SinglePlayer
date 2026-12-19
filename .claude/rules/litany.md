@@ -24,6 +24,9 @@
   `llama-server`), игра и проверка в игре. Агент выдаёт команду и ждёт результат.
 - Codex (ADR-0080): вход — `AGENTS.md` (выжимка этого файла и `CLAUDE.md` с квитанцией чтения), хуки — `.codex/hooks.json`
   (сторож `codex_guard.py` = правила `guard.py`, «спросить» = запрет; старт печатает строки `[litany]` / `[codex]` и этот файл).
+  Сбой хука Codex пропускает команду — сторож обёрнут `cmd … || exit /b 2` с причиной в stderr; ввод `write_stdin` хук не видит —
+  сторож Codex не даёт открыть интерактивную оболочку. Доверие хукам — в окне хуков
+  расширения Codex; правка `.codex/hooks.json` требует нового доверия, правка `.py` — нет.
   Изменился `CLAUDE.md` или этот файл — обновить `AGENTS.md` и `python tools/litany/agents_check.py --stamp`.
 - Занятые порты: 3306 MariaDB, 8080 LLM чат, 8081 LLM фон, 8787 редактор карты.
 
@@ -41,7 +44,8 @@
 ## Опасные действия
 
 Хук `.claude/hooks/guard.py` отказывает в чтении секретов (`Database.ini`, `hexid.txt`, `agent.ini`, `.env`,
-`*.cnf`), в прямой правке дерева `L2J_Mobius\` и в запуске шагов владельца. Спрашивает перед: рекурсивным и
+`*.cnf`) и в поиске, который может их задеть (папка конфига сервера; корень проекта мимо `.gitignore` — `grep -r`, `findstr /s`),
+в прямой правке дерева `L2J_Mobius\` и в запуске шагов владельца. Сторож — защита от случайностей. Спрашивает перед: рекурсивным и
 принудительным удалением, `git reset --hard`, `git clean -f`, `git push`, `git checkout --`, `git restore`,
 `git branch -D`, разрушающим SQL, остановкой процессов и служб, правкой `hosts`, командами через `eval`,
 `Invoke-Expression`, `-EncodedCommand`.
@@ -64,7 +68,8 @@
 - Гейт упал — остановиться, показать гейт и его вывод, молча не чинить. Коммит с упавшим гейтом — только по
   команде, со строкой `NOTE: committed with failing <гейт>`.
 - Чеки слоя: `python .claude/hooks/test_guard.py`, `python .codex/hooks/test_codex_guard.py`,
-  `python tools/litany/agents_check.py`, `python tools/litany/module_map.py --check`, `python tools/litany/team_check.py`.
+  `python tools/litany/agents_check.py`, `python tools/litany/module_map.py --check`, `python tools/litany/team_check.py`;
+  после обновления Codex и правки `.codex/` — `python tools/litany/codex_probe.py` (настоящий Codex с подставной моделью).
 - Задание исполнителю: входы, область правок, проверяемый результат, запрет commit/push и операций git с
   рабочим деревом. Возврат: `Файлы / Сводка / Не проверено / Блокеры`; названные файлы проверяются на диске.
   Имена из кода в чужом отчёте сверяются поиском до использования.
