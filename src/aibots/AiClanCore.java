@@ -741,6 +741,10 @@ final class AiClanCore
 	/** One stack (or a piece of gear) into the clan warehouse. @return count put in */
 	static int putItem(Player p, Item item, int count, Npc keeper)
 	{
+		if (AiCompanion.keeps(p, item))
+		{
+			return 0; // ADR-0089 (owner quiz 20.12): a thing of the companion's kit never goes into a clan warehouse.
+		}
 		final Clan clan = p.getClan();
 		if ((clan == null) || (item == null) || item.isEquipped() || !item.isDepositable(false) || (p.getInventory().getItemByObjectId(item.getObjectId()) == null) || (p.getAdena() < WAREHOUSE_FEE))
 		{

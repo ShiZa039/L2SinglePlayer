@@ -224,6 +224,14 @@ final class AiPkDrop
 			{
 				continue;
 			}
+			if (AiCompanion.keeps(victim, i))
+			{
+				// ADR-0089 (owner quiz 20.12: "what is given does not drop at death"): a thing of the companion's kit is nobody's to pick up -
+				// it leaves the ground at once, and the next round of her service gives the piece again (the kit of the companion).
+				i.decayMe();
+				dbg(victim.getName(), "PK DROP: " + i.getName() + " of the kit fell out - removed from the ground, given again by the service");
+				continue;
+			}
 			DROPS.put(i.getObjectId(), new Drop(i.getObjectId(), i.getId(), i.getName(), i.getCount(), victim.getName(), killer, i.getX(), i.getY(), i.getZ(), at));
 			i.setDropTime(0); // The core's timer (ItemsAutoDestroyTaskManager) lets it go; this class removes it after KEEP_MS.
 			n++;

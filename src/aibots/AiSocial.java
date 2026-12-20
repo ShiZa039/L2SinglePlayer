@@ -717,6 +717,11 @@ public final class AiSocial
 		org.l2jmobius.commons.threads.ThreadPool.schedule(() ->
 		{
 			final Item goods = bot.getInventory().getItemByItemId(itemId);
+			if (AiCompanion.keeps(bot, itemId))
+			{
+				onDone.accept(0); // ADR-0089: a thing of the companion's kit is never sold.
+				return;
+			}
 			if (!bot.isOnline() || !buyer.isOnline() || bot.isProcessingTransaction() || buyer.isProcessingTransaction() || (bot.calculateDistance3D(buyer) > TRADE_RANGE) || (goods == null) || (goods.getCount() < count))
 			{
 				onDone.accept(0);
@@ -855,6 +860,10 @@ public final class AiSocial
 	 */
 	static int giveItem(Player donor, Player receiver, int itemId, int count)
 	{
+		if (AiCompanion.keeps(donor, itemId))
+		{
+			return 0; // ADR-0089 (owner quiz 20.12): a thing of the companion's kit is never traded away.
+		}
 		if ((donor == null) || (receiver == null) || (count <= 0) || donor.isDead() || receiver.isDead() || donor.isProcessingTransaction() || receiver.isProcessingTransaction() || (donor.calculateDistance3D(receiver) > TRADE_RANGE) || (AiQuestLab.is(donor.getName()) != AiQuestLab.is(receiver.getName()))) // ADR-0059: the quest lab's items do not leave its bots, nor come to them.
 		{
 			return 0;
@@ -1131,6 +1140,10 @@ public final class AiSocial
 	public static synchronized CraftResult crystallize(Player player, int objectId, WorldObject npc)
 	{
 		final Item item = player.getInventory().getItemByObjectId(objectId);
+		if (AiCompanion.keeps(player, item))
+		{
+			return new CraftResult(false, false, "This item cannot be crystallized."); // ADR-0089: a thing of the companion's kit.
+		}
 		if ((item == null) || !canCrystallize(item))
 		{
 			return new CraftResult(false, false, "This item cannot be crystallized.");
@@ -1491,6 +1504,10 @@ public final class AiSocial
 	/** Sells an item to an NPC merchant for half of its reference price (the Interlude shop rule). */
 	public static int sellToNpc(Player player, Item item, WorldObject npc)
 	{
+		if (AiCompanion.keeps(player, item))
+		{
+			return 0; // ADR-0089 (owner quiz 20.12): a thing of the companion's kit is never sold.
+		}
 		if ((item == null) || item.isEquipped() || item.isQuestItem() || !item.getTemplate().isSellable() || (item.getId() == 57))
 		{
 			return 0;
@@ -1793,6 +1810,7 @@ public final class AiSocial
 		final java.util.Set<Integer> spares = AiEnchantSpare.spareObjects(player); // A3 (owner quiz 14.12 evening): the enchant spare is kept.
 		final int pkSpare = pkSpare(player, profile); // ADR-0086 (owner quiz 19.12): the weapon for the day the core takes the coupon one off.
 		final java.util.Set<Integer> clanHeld = AiClanStock.heldForClan(player); // ADR-0088: a piece borrowed from the clan, one carried to a live player.
+		final java.util.Set<Integer> kit = AiCompanion.kitObjects(player); // ADR-0089: the pieces of the companion's kit (empty for anybody else).
 		final boolean roomy = AiBag.freeSlots(player) >= AiBag.ROOM_HOLD;
 		// Core 01.12c (bug report 01.12 #1): a bag at 80 %+ of its slots holds no gear for the Market; the warehouse's free slots are used up
 		// by the new stacks this pass sends there (AiBag.unloadTo).
@@ -1802,6 +1820,11 @@ public final class AiSocial
 		{
 			if (item.isEquipped() || (item.getId() == 57))
 			{
+				continue;
+			}
+			if (kit.contains(item.getObjectId()))
+			{
+				result.get(AiBrain.Use.KEEP).add(item); // ADR-0089: not hers to sell, list or store.
 				continue;
 			}
 			if (petKeep.contains(item.getId()) || clanHeld.contains(item.getObjectId()))
@@ -2050,6 +2073,10 @@ public final class AiSocial
 			{
 				continue;
 			}
+			if (AiCompanion.keeps(player, item))
+			{
+				continue; // ADR-0089: a thing of the companion's kit stays in her bag (a piece gone from it is given again).
+			}
 			final boolean newSlot = !item.isStackable() || (player.getWarehouse().getItemByItemId(item.getId()) == null);
 			if (newSlot && !player.getWarehouse().validateCapacity(1))
 			{
@@ -2228,6 +2255,10 @@ public final class AiSocial
 	/** Deposits {@code count} of one stack (the rest stays in the bag), fee as in {@link #deposit}. @return count deposited, 0 on failure */
 	public static int depositCount(Player player, Item item, int count, Npc keeper)
 	{
+		if (AiCompanion.keeps(player, item))
+		{
+			return 0; // ADR-0089: a thing of the companion's kit stays in her bag.
+		}
 		if ((item == null) || !item.isDepositable(true) || (count <= 0) || (player.getInventory().getItemByObjectId(item.getObjectId()) == null))
 		{
 			return 0;

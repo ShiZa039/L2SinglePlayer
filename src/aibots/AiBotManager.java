@@ -693,7 +693,7 @@ public class AiBotManager
 	{
 		if (AiCompanion.is(name))
 		{
-			return name + ": the companion - kept"; // Companion (09.12, owner quiz): never deleted.
+			return name + ": the companion - kept"; // Companion (09.12, owner quiz): never deleted alone (ADR-0089: only the wipe takes her, and brings her back).
 		}
 		final AiBot bot = _bots.get(name.toLowerCase());
 		if (bot == null)
@@ -756,15 +756,12 @@ public class AiBotManager
 		// 0. Core 16.11e: money the bots owe live players for buffs not given goes back now, from the bag (the player online); an offline
 		// player hears at his login that it is lost (AiBuffs.botsGone). The players' debts to the bots go with the bots.
 		final List<String> wiped = new ArrayList<>();
-		// Companion (09.12, owner quiz): the wipe keeps her - no debts settled, not out of the world, no character / lots / memory deleted.
-		boolean companionKept = false;
+		// ADR-0089 (owner report and quiz 20.12; was "the wipe keeps her", 09.12): the wipe takes the companion too - her character, bag,
+		// warehouse, lots and clan go as any bot's. Only her name is not retired and her memory file is not archived (she remembers the
+		// world before); at the end she is born again at level 1 on the square of Giran, waiting for a call.
+		AiCompanion.onWipe();
 		for (AiBot bot : getBots())
 		{
-			if (AiCompanion.is(bot.getName()))
-			{
-				companionKept = true;
-				continue;
-			}
 			wiped.add(bot.getName());
 			final Player bp = bot.getPlayer();
 			for (AiBuffs.Debt d : AiBuffs.debtsOfBot(bot.getName()))
@@ -787,13 +784,13 @@ public class AiBotManager
 		int despawned = 0;
 		for (AiBot bot : getBots())
 		{
-			if (bot.isSpawned() && !AiCompanion.is(bot.getName()))
+			if (bot.isSpawned())
 			{
 				bot.despawn();
 				despawned++;
 			}
 		}
-		_bots.keySet().removeIf(n -> !AiCompanion.is(n)); // Companion: she stays (and stays in active.txt).
+		_bots.clear();
 		saveActiveList();
 		// 2. Every bot character in the database, also ones no longer in active.txt.
 		final Map<Integer, String> chars = new java.util.LinkedHashMap<>();
@@ -806,11 +803,6 @@ public class AiBotManager
 			{
 				while (rs.next())
 				{
-					if (AiCompanion.is(rs.getString("char_name")))
-					{
-						companionKept = true;
-						continue; // Companion: her character, items, lots, memory and name are not wiped.
-					}
 					chars.put(rs.getInt("charId"), rs.getString("char_name"));
 					classLevel.put(rs.getString("char_name").toLowerCase(), new int[]
 					{
@@ -854,6 +846,10 @@ public class AiBotManager
 		final List<AiLegacy.Ancestor> generation = new ArrayList<>();
 		for (String n : chars.values())
 		{
+			if (AiCompanion.is(n))
+			{
+				continue; // ADR-0089: she comes back herself - not an ancestor.
+			}
 			final Path f = AiPersona.DIR.resolve(n.toLowerCase() + ".json");
 			final int[] cl = classLevel.getOrDefault(n.toLowerCase(), new int[]
 			{
@@ -903,7 +899,7 @@ public class AiBotManager
 			}
 			for (String n : chars.values())
 			{
-				if (retired.add(n.toLowerCase()))
+				if (!AiCompanion.is(n) && retired.add(n.toLowerCase())) // ADR-0089: her name is hers again in the new world.
 				{
 					lines.add(n);
 				}
@@ -917,18 +913,25 @@ public class AiBotManager
 		}
 		final String summary = "Wipe: " + despawned + " bot(s) left the world, " + deleted + "/" + chars.size() + " character(s) deleted, " + lots + " market lot(s) removed, " + archived + " memory file(s) -> " + archive.getParent() + ", " + generation.size() + " became ancestors (" + AiLegacy.size() + " in legacy.json); kept: " + AiLearned.routeCount() + " learned route(s), " + AiLearned.traps().size() + " trap(s), " + AiLearned.problemCount() + " dead-end report(s), learned skills, chronicle, KB.";
 		LOGGER.info("AiBotManager: " + summary + " Names: " + chars.values());
-		AiChronicle.note("-", "Ушло старое поколение искателей приключений: " + String.join(", ", chars.values()) + ". Их дороги и уроки остались миру, а в деревнях просыпаются новые герои.", 4);
+		AiChronicle.note("-", "Ушло старое поколение искателей приключений: " + String.join(", ", chars.values().stream().filter(n -> !AiCompanion.is(n)).toList()) + ". Их дороги и уроки остались миру, а в деревнях просыпаются новые герои.", 4);
 		out.add(summary);
-		if (companionKept)
-		{
-			out.add("Companion " + AiCompanion.NAME + " kept");
-		}
 		// ADR-0087 (owner quiz 19.12, round 5): the clans left without a single character go with their members - a clan of the world
 		// before is not a clan to join (19.12: seven of them took the join requests of the new bots).
 		final List<String> emptied = AiClanCore.dissolveEmpty(chars.keySet());
 		if (!emptied.isEmpty())
 		{
 			out.add("Clans left without a character, dissolved: " + String.join(", ", emptied));
+		}
+		// ADR-0089 (owner quiz 20.12): the companion of the new world - level 1 on the square of Giran, her memory kept, waiting for a call.
+		try
+		{
+			final AiBot companion = ensureCompanion();
+			out.add(companion != null ? "Companion " + AiCompanion.NAME + ": born again (" + companion.describe() + "), waits on the square of Giran for a call; her memory is kept" : "Companion " + AiCompanion.NAME + " is not in the world - see the server log");
+		}
+		catch (Exception e)
+		{
+			LOGGER.log(Level.WARNING, "AiBotManager: wipe - the companion " + AiCompanion.NAME + " could not be brought back", e);
+			out.add("Companion " + AiCompanion.NAME + " could not be brought back: " + e.getMessage());
 		}
 		return out;
 	}
@@ -1176,6 +1179,16 @@ public class AiBotManager
 			// Core 15.11 (15.11 02:53: Admin Lv 27 invited Kalus, Bladedancer 58, to get his dances - "level difference > 10"): a player
 			// buying buffs from this bot is taken into a party at any level (chants, songs and dances need it); a bot already in a party
 			// invites him into its own one instead (as its leader).
+			// ADR-0089 (owner report and quiz 20.12: "Haldir took my invitation and was alone with me - I thought the squad was a party"):
+			// a bot of a raid's squad joins no party of a live player - he is taken on a free seat of the raid (the squad's head invites him).
+			if ((bot != null) && !isBot(requestor) && AiRaid.liveInvite(bot, requestor))
+			{
+				if (AiDebugLog.on(target.getName()))
+				{
+					AiDebugLog.log(target.getName(), "PARTY", "declined " + requestor.getName() + ": I am in a raid's squad - he is answered about a seat in the raid instead");
+				}
+				return;
+			}
 			// Companion (09.12, owner quiz): on service the owner's invitation is always taken (from another party too), anybody else's - refused.
 			final int companion = AiCompanion.partyAnswer(bot, requestor);
 			if (companion < 0)
@@ -1259,6 +1272,11 @@ public class AiBotManager
 				if (grumble != null)
 				{
 					AiSocial.say(target, ChatType.PARTY, grumble);
+				}
+				if (!isBot(requestor) && !AiCompanion.serving(bot))
+				{
+					// ADR-0089 (owner quiz 20.12): the assist of a live leader is a mode he switches by a word - the bot says which.
+					AiSocial.say(target, ChatType.PARTY, "Я с тобой. По твоей цели бью только по слову: «ассист» или «бей» — начну, «стоп» — перестану.");
 				}
 				askPartyForHelp(bot, requestor);
 			}
@@ -1538,6 +1556,10 @@ public class AiBotManager
 		{
 			return; // ADR-0037: the line was for a revived NPC (first: with an NPC targeted the service phrase is his, not the companion's).
 		}
+		if (AiAssist.heard(sender, type, target, text))
+		{
+			return; // ADR-0089 (owner quiz 20.12): «ассист», «по цели», «бей» / «не бей», «стоп» - the assist mode of his party's bots and companions (code, by the line as said).
+		}
 		if (AiCompanion.onChat(sender, type, target, text))
 		{
 			return; // Companion (09.12, owner quiz): "Valar Morghulis" takes her into service, "Live long and prosper" sets her free.
@@ -1569,6 +1591,10 @@ public class AiBotManager
 				if (isBot(target) && AiRaid.onWhisper(_bots.get(target.getName().toLowerCase()), sender, text))
 				{
 					break; // Core 18.11d: "иду" of a live player asked to a clan raid.
+				}
+				if (isBot(target) && AiRaid.liveAsk(List.of(_bots.get(target.getName().toLowerCase())), List.of(), sender, text))
+				{
+					break; // ADR-0089 (owner quiz 20.12): «можно с вами», «дайте пати» to a bot of a raid's squad - a seat in the raid (code).
 				}
 				if (isBot(target))
 				{
@@ -1608,10 +1634,14 @@ public class AiBotManager
 					}
 				}
 				final String lower = text.toLowerCase();
-				final List<AiBot> named = listeners.stream().filter(b -> mentions(lower, b.getName())).toList();
+				// ADR-0089 (owner report 20.12: «Берира, привет» and "Haldr можно с вами" for Haldir went to nobody): a name is heard by its
+				// sound and with one wrong letter too (AiNameMatch); a line without a name is for the bot he holds in target (quiz 20.12).
+				final List<AiBot> byName = AiNameMatch.named(text, listeners, AiBot::getName, true);
+				final AiBot aimed = byName.isEmpty() && (sender.getTarget() instanceof Player) ? listeners.stream().filter(b -> b.getPlayer() == sender.getTarget()).findFirst().orElse(null) : null;
+				final List<AiBot> named = aimed != null ? List.of(aimed) : byName;
 				if (AiDebugLog.on())
 				{
-					AiDebugLog.log("-", "CHAT", "  heard by " + listeners.stream().map(AiBot::getName).toList() + (party ? " (party)" : " (within " + HEAR_RANGE + ")") + ", named " + named.stream().map(AiBot::getName).toList() + ", conversation participants " + listeners.stream().filter(b -> room.isParticipant(b.getName())).map(AiBot::getName).toList() + (named.isEmpty() && listeners.stream().noneMatch(b -> room.isParticipant(b.getName())) ? " -> NOBODY ANSWERS (no bot named, none in the conversation)" : ""));
+					AiDebugLog.log("-", "CHAT", "  heard by " + listeners.stream().map(AiBot::getName).toList() + (party ? " (party)" : " (within " + HEAR_RANGE + ")") + ", named " + named.stream().map(AiBot::getName).toList() + (aimed != null ? " (no name in the line - the bot in his target)" : "") + ", conversation participants " + listeners.stream().filter(b -> room.isParticipant(b.getName())).map(AiBot::getName).toList() + (named.isEmpty() && listeners.stream().noneMatch(b -> room.isParticipant(b.getName())) ? " -> NOBODY ANSWERS (no bot named, none in the conversation)" : ""));
 				}
 				if (!party && AiClanRecruit.onWord(null, sender, text))
 				{
@@ -1621,6 +1651,10 @@ public class AiBotManager
 				{
 					break; // Core 10.12 (owner quiz 10.12): the answer to the leader's "Готов?" nearby, or a trial / join request to a named leader / officer.
 				}
+				if (!party && AiRaid.liveAsk(named, listeners, sender, text))
+				{
+					break; // ADR-0089 (owner report 20.12: "Можно с вами на РБ? Дайте пати" - nobody answered): a seat in the raid of the squad he stands at (code).
+				}
 				if (!party)
 				{
 					// R4-fix2: a bot named from afar does not hear the general chat - it answers in private, as if told (30.10:
@@ -1628,7 +1662,8 @@ public class AiBotManager
 					for (AiBot bot : _bots.values())
 					{
 						final Player bp = bot.getPlayer();
-						if ((bp != null) && bot.isSpawned() && !bp.isDead() && !listeners.contains(bot) && mentions(lower, bot.getName()))
+						// ADR-0089: from afar - the exact name, or (nobody near is named) the name by its sound; never by a wrong letter.
+						if ((bp != null) && bot.isSpawned() && !bp.isDead() && !listeners.contains(bot) && (mentions(lower, bot.getName()) || (named.isEmpty() && AiNameMatch.mentions(text, bot.getName(), false))))
 						{
 							final Conversation pm = room("pm:" + bp.getName() + "|" + sender.getName());
 							pm.add(sender.getName(), text);
@@ -1717,11 +1752,10 @@ public class AiBotManager
 			{
 				final Conversation room = room("near:" + sender.getName());
 				room.add(sender.getName(), text);
-				final String lower = text.toLowerCase();
 				boolean anyNamed = false;
 				for (AiBot bot : _bots.values())
 				{
-					if (bot.isSpawned() && mentions(lower, bot.getName()))
+					if (bot.isSpawned() && AiNameMatch.mentions(text, bot.getName(), false)) // ADR-0089: the name by its sound too («Берира»).
 					{
 						anyNamed = true;
 						room.join(bot.getName());
