@@ -918,6 +918,11 @@ public class AiBot
 				_wdSince = 0; // Core 03.12: walking to things that fell out of it / a friend at a death, or bringing a live player his.
 				return;
 			}
+			if ((p != null) && !p.isDead() && AiClanBring.tick(this, p))
+			{
+				_wdSince = 0; // ADR-0088: a chief brings the clan's piece to the live player whose turn it is in the dressing queue.
+				return;
+			}
 			if ((p != null) && !p.isDead() && _pvp.tick(p))
 			{
 				return; // Phase 2b: a duel is being set up / starts (both stand for the countdown).
@@ -979,6 +984,12 @@ public class AiBot
 			if (dbg())
 			{
 				dbg("ZONE", "KARMA CLOCK: red now (karma " + p.getKarma() + ") - reset by force in " + (AiKarma.KARMA_RESET_MS / 60_000) + " min if not washed off");
+			}
+			// ADR-0086 (owner quiz 19.12): the core has just taken a PK-limited (coupon) weapon off - the spare of the bag goes on now,
+			// not at the next equip check (the run of 19.12: up to 10 minutes with bare hands, a weapon lying in the bag).
+			if (p.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND) == null)
+			{
+				equipBestNow();
 			}
 			return;
 		}

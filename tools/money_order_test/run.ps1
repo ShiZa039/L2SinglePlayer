@@ -89,7 +89,7 @@ $spoils = @(
 	@('the saving for the weapon without a limit', 'AiGearDeal', 'if (town && ((planned[slotIndex]', 'if (town && (hold < 0) && ((planned[slotIndex]'),
 	@('the Market: a small part of the weapon price a deal', 'AiGearDeal', 'Math.min(funds, v.price() / SAVING_PART)', 'funds'),
 	@('no weapon in between while the bot saves for C', 'AiGearDeal', 'if (town && (planned[slotIndex] > 0) && (price > stepLimit', 'if (town && (planned[slotIndex] < 0) && (price > stepLimit'),
-	@('a hard D / C piece does not shut its slot', 'AiGearDeal', 'AiCraft.GRADE_B) && !t.hard() && ', 'AiCraft.GRADE_B) && '),
+	@('a hard D / C piece does not shut its slot', 'AiGearDeal', 'gradeForLevel(s.level())) && !t.hard() && ', 'gradeForLevel(s.level())) && '),
 	@('the CP potions before a siege', 'AiSupply', 'behind && !prep && (id == AiBrain.CP_POTION)', 'behind && (id == AiBrain.CP_POTION)'),
 	@('a weapon nobody sold does not hold the consumables', 'AiBrain', 'final int hold = weaponUnsold ? 0 : ', 'final int hold = weaponUnsold && (money < 0) ? 0 : '),
 	@('the jewels wait for the weapon', 'AiGearDeal', 'AiBrain.isJewel(g.slot()) && weaponBehind(s)', 'AiBrain.isJewel(g.slot()) && (cost < 0)')

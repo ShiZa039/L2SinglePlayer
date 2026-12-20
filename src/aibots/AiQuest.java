@@ -1629,8 +1629,11 @@ final class AiQuest
 		final AiJourney.Reach reach = AiJourney.reach(field, AiJourney.budget(player.getAdena()), _bot.escapeArrival());
 		AiQuestPlan.Plan best = null;
 		double bestScore = 0;
+		double bestLoad = 1.0;
+		int bestThere = 0;
 		int candidates = 0;
 		int crowded = 0;
+		final int[] village = homeVillage(player); // ADR-0086: the start NPC of the race's own beginner-shot quest stands in its village.
 		for (AiQuestPlan.Plan p : AiQuestPlan.all())
 		{
 			if (p.kinds().contains("prof1") || p.kinds().contains("prof2") || _banned.containsKey(p.id()) || refusedToAll(p.id(), level) || AiLearned.isNpcBanned(p.startNpc()) || (level < p.min()) || (level > (p.max() > 0 ? p.max() : p.min() + 12)) || (!p.classes().isEmpty() && !p.classes().contains(classId)) || done.contains("," + p.id() + ",") || (p.startXyz().length < 3))
@@ -1646,12 +1649,23 @@ final class AiQuest
 			{
 				continue; // Core 16.11: a hunting place where 3+ bots died from monsters far above them waits for the level.
 			}
+			// ADR-0086 (owner quiz 19.12, the run of 19.12: 89 of 101 bots of every race flew to Talking Island for Bring Wolf Pelts): below
+			// level 10 a quest without beginner shots is taken only around the bot's own starting village. The shot quest of another
+			// race (Q257 has no race check: the orcs of Talking Island fed every race) is "with shots" only when the bot's own one does
+			// not fit it.
+			if ((level < AiQuestWork.HOME_QUEST_BELOW) && AiQuestWork.awayFromHome(level, shotsFarFromHome(player, p, level, classId), (qs != null) && !qs.isCreated(), village, p.startXyz()))
+			{
+				continue;
+			}
+			double load = 1.0;
+			int there = 0;
 			if ((qs == null) || qs.isCreated())
 			{
 				// ADR-0056 (owner quiz 12.12): more bots at the quest's monsters than they can feed - another quest that fits is taken;
 				// the word is CROWDED, never mixed with the broken ones (GIVEN UP / TROUBLE).
-				final int there = AiQuestWork.huntingNow(p.id(), _bot.getName(), now);
+				there = AiQuestWork.huntingNow(p.id(), _bot.getName(), now);
 				final int monsters = huntMonsters(p);
+				load = AiQuestWork.loadFactor(there, monsters); // ADR-0086: the hunt takes this many times longer with the bots already there.
 				if (AiQuestWork.crowded(there, monsters))
 				{
 					crowded++;
@@ -1680,7 +1694,9 @@ final class AiQuest
 			final AiData.QuestOption exGoal = (cq != null) && "exchange".equals(cq.mode()) ? exchangeGoal(player, cq) : null;
 			// Core 16.11d: an open hunt of a random / choice reward (Q617 / Q619: 1000 items) takes its need of items.
 			final boolean openCraft = (cq != null) && (exGoal == null) && !p.steps().isEmpty() && openHunt(p, p.steps().get(0));
-			final double minutes = p.minutes() + (way / WAY_PER_MIN) + 2 + (exGoal == null ? 0 : exGoal.cost() * EXCHANGE_MIN_PER_ITEM) + (openCraft ? cq.need() * EXCHANGE_MIN_PER_ITEM : 0); // Core 14.11
+			// ADR-0086 (owner quiz 19.12, "the price of a quest by its load"): the plan's minutes times the load of its monsters - the more
+			// bots hunt them, the less the quest pays, and the bots part over the quests and the villages by themselves.
+			final double minutes = (p.minutes() * load) + (way / WAY_PER_MIN) + 2 + (exGoal == null ? 0 : exGoal.cost() * EXCHANGE_MIN_PER_ITEM) + (openCraft ? cq.need() * EXCHANGE_MIN_PER_ITEM : 0); // Core 14.11
 			final long value = value(player, p);
 			final double score = (value + 500.0) / minutes; // +500: every quest is also exp, journal and talk for the bot.
 			final boolean milestone = newbieShots(player, p) > 0;
@@ -1693,11 +1709,19 @@ final class AiQuest
 			{
 				bestScore = score;
 				best = p;
+				bestLoad = load;
+				bestThere = there;
 			}
+		}
+		if (best != null)
+		{
+			// ADR-0086: the bot counts at the quest's monsters from the choice on (the first minutes of a new world: everybody chose
+			// at once, nobody was "there" yet); the hunt itself keeps the mark fresh (huntFor), the end of the quest takes it away.
+			AiQuestWork.noteHunting(best.id(), _bot.getName(), now);
 		}
 		if (dbg() && (best != null))
 		{
-			dbg("CHOSE quest #" + best.id() + " " + best.name() + " (Lv " + best.min() + "-" + (best.max() > 0 ? best.max() : "?") + ", " + best.steps().size() + " steps, ~" + (int) best.minutes() + " min, value " + value(player, best) + (newbieShots(player, best) > 0 ? " incl. " + newbieShots(player, best) + " beginner shots" : "") + ", score " + String.format("%.0f", bestScore) + ") of " + candidates + " candidate(s), start " + best.startName() + (smallOnes ? "" : ", small quests off (" + (shareSpent ? "time share spent" : "route GRIND") + ")"));
+			dbg("CHOSE quest #" + best.id() + " " + best.name() + " (Lv " + best.min() + "-" + (best.max() > 0 ? best.max() : "?") + ", " + best.steps().size() + " steps, ~" + (int) best.minutes() + " min, value " + value(player, best) + (newbieShots(player, best) > 0 ? " incl. " + newbieShots(player, best) + " beginner shots" : "") + ", score " + String.format("%.0f", bestScore) + (bestLoad > 1.0 ? ", load x" + String.format("%.1f", bestLoad) + " (" + bestThere + " bots at its monsters)" : "") + ") of " + candidates + " candidate(s), start " + best.startName() + (smallOnes ? "" : ", small quests off (" + (shareSpent ? "time share spent" : "route GRIND") + ")"));
 		}
 		else if (dbg() && (candidates == 0) && (crowded > 0))
 		{
@@ -1927,8 +1951,15 @@ final class AiQuest
 		{
 			return false;
 		}
-		// The level 6 shot quest of the bot's own starting village (Q257 has no race check in its script, but stands on Talking Island).
-		final int id = switch (player.getRace())
+		final int id = raceShotQuest(player);
+		final AiQuestPlan.Plan p = AiQuestPlan.get(id);
+		return (p != null) && (level <= p.max()) && (p.classes().isEmpty() || p.classes().contains(classId)) && !player.getVariables().getString(VAR_DONE, "").contains("," + id + ",");
+	}
+
+	/** The level 6 shot quest of the bot's own starting village (Q257 has no race check in its script, but stands on Talking Island). */
+	private static int raceShotQuest(Player player)
+	{
+		return switch (player.getRace())
 		{
 			case HUMAN -> 257;
 			case ELF -> 260;
@@ -1937,8 +1968,26 @@ final class AiQuest
 			case DWARF -> 293;
 			default -> 0;
 		};
-		final AiQuestPlan.Plan p = AiQuestPlan.get(id);
-		return (p != null) && (level <= p.max()) && (p.classes().isEmpty() || p.classes().contains(classId)) && !player.getVariables().getString(VAR_DONE, "").contains("," + id + ",");
+	}
+
+	/**
+	 * ADR-0086: the quest gives this bot beginner shots it has no nearer way to - the reason to go to another village for it. Its own
+	 * race's shot quest and the level 9-12 ones always; the level 6 shot quest of another race only when its own does not fit it.
+	 */
+	private static boolean shotsFarFromHome(Player player, AiQuestPlan.Plan p, int level, int classId)
+	{
+		if (newbieShots(player, p) <= 0)
+		{
+			return false;
+		}
+		return !FIRST_SHOT_QUESTS.contains(p.id()) || (p.id() == raceShotQuest(player)) || !firstShotsPending(player, level, classId);
+	}
+
+	/** ADR-0086: the bot's own starting village - where the start NPC of its race's beginner-shot quest stands (the KB); null - not known. */
+	private static int[] homeVillage(Player player)
+	{
+		final AiQuestPlan.Plan p = AiQuestPlan.get(raceShotQuest(player));
+		return (p == null) || (p.startXyz().length < 3) ? null : p.startXyz();
 	}
 
 	/**

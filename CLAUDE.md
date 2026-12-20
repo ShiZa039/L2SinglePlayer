@@ -386,6 +386,76 @@
    Квесты профессии (18.12, ADR-0082): окно открывает только `AiQuest.proofStart` — нижний уровень испытаний перехода по KB, не позже
    профессии −1 (`PROF_QUEST_BEFORE`); каждый квест — со своего `min`; конец окна — профессия +5 (`PROF_QUEST_GRACE`). Новое место, которое
    спрашивает «бот уже в окне квестов профессии», зовёт `proofStart`, а не считает от уровня профессии.
+   Экономика сообща (19.12, ADR-0083, спека `docs\craft_spec_2026-12-19.md`: модель «гильдия гномов производит, кланы одевают, Рынок
+   сводит остатки», пакеты П0–П13). **Паритет рейтов**: четыре множителя дропа и спойла идут за `RateXp` сервера —
+   `Get-L2ParityRates` (одинаковый текст в `setup\10_server_rules.ps1` и `setup\16_rates.ps1`, сторож — `tools\setup_test\RatesTest.ps1`):
+   спойл — весь рейт в количество, дроп — округлённый корень рейта в количество, остаток в шанс; количество всегда целое. Шанс выше
+   100 % ядро теряет (`NpcTemplate`), поштучный множитель (`Drop…MultiplierByItemId`) на спойл не действует — рейт спойла в шанс не
+   класть.
+   **Цель на грейд вперёд** (19.12, ADR-0084, ARCHITECTURE 18zzzb): грейд цели крафта — только через `AiCraftGrade.planGrade` (D
+   планируется с 10 уровня, C — с 30; B, A, S — со своего) и `floorAt` (с 45 цель брони и оружия не ниже C); вещь плана оценивается
+   на `planLevel`, а не на уровне бота. Новый путь, который покупает или берёт боту шмот, спрашивает `AiCraft.dStopped` (с 45 вещь
+   ниже C не идёт в слот, где D или лучше; пустой слот и No grade её берут), а для вещи «на вырост» — `AiCraft.nearNext` и
+   `aheadHeld` (одна вещь на место слота). «Оружие отстаёт» (`weaponBehind`) и «шмот отстаёт» (`gearLag`) считаются по грейду
+   уровня — на плановый грейд не переводить: цель «на вырост» траты не зажимает и слот для покупки не закрывает
+   (`AiGearDeal.craftSlots`). **«Сет собран»** (квиз 19.12, третий раунд) — только `AiCraftGrade.armorGrade`: слоты, которые
+   называет сет таблицы класса (`setSlots`); перчатки и сапоги вне сета цель следующего грейда не держат; новый подсчёт «бот одет
+   в грейд» идёт через него, а не по всем слотам брони (`setGrade` — только копилка на профессию). С 45 цель C не закрывает для
+   покупки слот, где пусто или No grade (`overNoGrade`): дешёвый D «на сейчас» покупается. Гонять после правок:
+   `tools\gear_deal_test`, `gear_fix_test`, `outfit_test`, `money_order_test`.
+   **Строка `ECONOMY`** (19.12, ADR-0085, ARCHITECTURE 18zzzb): `AiEconomy.java` — логика, ядро не вызывает (геттер
+   `Player#getLevel`, читатели `AiSocial`, правила `AiCraftGrade`); мерка экономики раз в 10 минут в debug.log, поведение ботов не
+   меняет — решений по ней код не принимает. Новый путь, которым бот получает вещь шмота (крафт, покупка, обмен у NPC, Рынок),
+   зовёт `AiEconomy.made(путь, предмет, число, бот)`; движение вещи между ботами (подарок, заём, склад клана) в `made` не идёт.
+   На каждого бота — лёгкий снимок `AiEconomy.light`, снимок планировщика `AiSocial.snapshot` в ней не строить. Формат строки
+   менять вместе с харнессом `tools\economy_test` (сверяет по букве) и разделом 18zzzb.
+   Первый вечер нового мира (19.12, ADR-0086, ARCHITECTURE 18zzzc). Логика, ядро не вызывают: `AiBuffsWhy.java` (ответ игроку,
+   почему на крик о бафах никто не пришёл: причина — слова кода, один бот, пауза 90 с) и `AiConsoleSigns.java` (часть `signs`
+   страницы настроек и `POST /api/ai/signs/open`; тело `AiSigns` — за швом `SOURCE`). **Оружие за купон новичка** (16 предметов,
+   `AiBrain.pkLimited`) ядро снимает при первом ПК навсегда (`Player#checkItemRestriction`, условие `pkCount`): под ним бот
+   держит запасное — `AiSocial.pkSpare`; новый путь, который продаёт, выставляет, уносит на склад или отдаёт оружие бота,
+   спрашивает его; оверлей этих предметов и сброс числа ПК — только по слову владельца. **Карма**: ключи `life.ini`
+   `KarmaWashRate` (60; 1 — как в ядре) и `KarmaDeathLossPercent` (75; 25 — как в ядре) — для ботов и живых игроков; поле ядра
+   `RatesConfig.RATE_KARMA_LOST` пишет только `AiPkDrop.plugKarmaWash` (значение = `RateXp` / ключ — в `Rates.ini` шагами
+   установки его не класть), смерть досчитывает только `AiPkDrop.karmaAtDeath`; держателя проклятого оружия оба правила не
+   трогают. **Нагрузка квеста** — только множитель минут в `AiQuest.choose` (`AiQuestWork.loadFactor`), запретом она не
+   становится (общего запрета квеста нет — ADR-0058); **«своя деревня»** до 10 уровня — `AiQuestWork.awayFromHome`, деревня —
+   стартовый NPC квеста на соски расы (`AiQuest.raceShotQuest`), не `AiBot.getHome()`; начатый квест и квест с сосками правило не
+   трогает. **Бафы**: `AiBuffs.BUYER_MIN_LEVEL` (10) — только покупка у живого игрока; продавцы и рынок бафов между ботами — с
+   `MIN_LEVEL` (20). **Запись Семи Печатей** открывает только `AiSigns.openRegistration` (смены периода — крючком H9, путём
+   ядра: идущая неделя закрывается, стороны и печати обнуляются); период в базе и полях ядра мимо него не менять; на странице —
+   GET только состояние.
+   Группы с 12, клан с первой профессии (19–20.12, ADR-0087, ARCHITECTURE 18zzzd; новых файлов нет). **Группы**: с
+   `AiGroup.MIN_LEVEL` (12) бот ищет пати всегда — причину даёт `AiGroup.wish`; `struggle` остаётся «настоящей бедой» (её читают
+   контракт и ответы) — «вместе быстрее» в неё не класть. **Молодая пати** (есть участник ниже 20) — одно правило
+   `AiGroup.young` + `capOf`: пять мест, любой состав, без просьб о ролях; новое правило состава пати ставится за него.
+   **Кланы**: потолка числа кланов нет (`MAX_CLANS` убран, не возвращать) — клан основывается, когда ищущим негде сесть
+   (`AiClan.seekers / foundNow`), одиночек около 10 % (`ALONE_MIN`); с первой профессии бот просится в любой клан с местом
+   (`joinNeed`); клан, где ответить некому, не спрашивают (`AiClanRecruit.answerable`). **Клан без единого персонажа**
+   распускает только `AiClanCore.dissolveEmpty` (конец `//aibot wipe` и `AiClan.init`): сначала альянс, замок и холл, последним —
+   `ClanTable#destroyClan` (сам он их не освобождает); клан с живым игроком, спутницей или лаборатории не трогается; другого
+   пути роспуска пустых кланов не писать. **Предмет на уровень клана** (Blood Mark, Alliance Manifesto, Seal of Aspiration) при
+   закрытом ГМ-шопе глава-бот покупает у торговца Luxury в Гиране — только шагом `CLAN_LUXURY` (`AiClanLife.luxuryPart /
+   doLuxury`, цена `AiClan.ITEM_PRICE`); это покупка ботов, не товар `traders.json` — живому игроку в окно Luxury не
+   добавлять; яйца клан-скиллов и мана — только ГМ-шоп. Новый шаг похода вносится в список `tools\recipe_fate_test` и не
+   забирает рецепты со склада.
+   Клан одевает своих (20.12, ADR-0088, ARCHITECTURE 18zzze, пакет П2). Логика, ядро не вызывают: `AiClanNeeds.java` (чистые
+   правила: очередь одевания, книга нужд, делёж склада, назначение вещей), `AiClanStock.java` (визит к складу клана: куски /
+   рецепты / материалы по книге, готовые вещи D–C вниз по линии, строка `CLAN STOCK`), `AiClanFund.java` (закупка из казны
+   «средний D вскладчину», взносы на время одевания), `AiClanBring.java` (доставка вещи живому игроку клана трейдом).
+   **Очередь** — только `AiClanNeeds.queue` (передняя линия: танки и линия Destroyer; поддержка; остальные; внутри — старший
+   по уровню; вклад на место не влияет — квиз 20.12); состав очереди — `AiClanStock.roll` (боты клана с учениками, живые
+   игроки в игре, без ботов лабораторий): новый путь, где клан что-то выдаёт по очереди, берёт порядок там, а не считает свой.
+   **Вещь клана у бота** — взятая поносить (`State.lent`, владелец — имя, пусто или `AiClanStock.CLAN_OWNER`) и несомая
+   живому игроку: новый путь, который продаёт, выставляет, уносит на склад, отдаёт или надевает шмот бота, спрашивает
+   `AiClanStock.heldForClan` и `AiClanBring.carried` (несомая вещь — не шмот носильщика: `AiSocial.countsAsGear`).
+   **Казна на шмот** тратится только через `AiClanFund.plan` → шаг похода `CLAN_GEAR` → `AiTripGear.clanStep`: казна платит у
+   прилавка (`AiSocial.buyFromNpc(…, clan, fromClan)`), адена через руки члена клана не идёт; купленное — вещь клана
+   (`AiClanFund.bought`), подарком не становится; одна вещь — не дороже половины казны. **Сдача в общий склад** — только по
+   книге (`AiClanNeeds.toGive`): не больше, чем просят; запас «под свой план» — только целям тех, кто в очереди раньше;
+   ученик академии только получает (`AiClanCore.may(…, ClanPart.SHARE)`). Вещь B и выше в общий склад не идёт (продажа
+   соклановцам со скидкой, решение 26.11). Счёт цели (`AiCraft.bill`) — побочная карта: выбор цели крафта по ней не менять.
+   Живому игроку вещь отдаётся только настоящим трейдом в мирной зоне (`AiClanBring.tick`).
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
 5. Не выдумывать содержимое файла, который не открывался в этой сессии.
 
@@ -766,7 +836,8 @@
 - Проверка Core 07.12b без игры: `tools\mana_rest_test\ManaRestTest.java` (запуск из `server\game`; `AiMana.hand / out / rested / step / mustFight / rechargeTarget`,
   линия банок маны — ALL OK, 82), `tools\pet_buffs_test\PetBuffsTest.java` (из `server\game`; тип саммона, основной призыв, проверка до отзыва бойца, выбор бафа из
   пары, машина смены на поддельных фазах, заряды — ALL OK, 106; живой Player и шаблоны NPC не грузятся), `powershell -NoProfile -ExecutionPolicy Bypass -File
-  tools\setup_test\RatesTest.ps1` (итоговые рейты шага 16 разбором AST, текст шага 10 — ALL OK, 60). Java в PowerShell запускать через `cmd /c`: аргумент
+  tools\setup_test\RatesTest.ps1` (итоговые рейты шага 16 разбором AST, текст шага 10 — ALL OK, 60; 19.12, ADR-0083: + паритет
+  дропа и спойла с опытом в шагах 10 и 16 — ALL OK, 112). Java в PowerShell запускать через `cmd /c`: аргумент
   `-Dstdout.encoding=UTF-8` при прямом вызове уезжает в имя класса.
 - Проверка Core 07.12 без игры: `tools\supply_test\SupplyTest.java` (запуск из `server\game` — KB; банки HP одной линией, замена, пауза 2 ч, обмен 10–30 % — ALL OK, 147), `tools\trip_seller_test\TripSellerTest.java` (`AiTrip.sellerTown`, `flightItems` — ALL OK, 19), `tools\world_health_test\WorldHealthTest.java` (запуск из ПУСТОЙ папки — пишет `data\aibots`; пороги «больного мира», настоящий дедлок двух потоков, `AiBotManager.coreStopping` на классе `Shutdown` из `server\libs`, хранилище спорных — ALL OK, 74). Компилировать только JDK 27 (`tools\jdk-27+35`; в `tools` есть и более старый JDK — им `GameServer.jar` не читается). Крючки без сборки ядра: блок шага 09 (`Apply-Hook` + строки H16a / H18) выполнить на копиях файлов из `git -C L2J_Mobius show HEAD:<путь>` и собрать их против `server\libs\*`.
 
@@ -951,6 +1022,41 @@
   (отбор `stood`, потолок, круг JSON, `toMerchant` с владельцем), 51 порча. 17.12: RECIPE FATE TEST ALL OK (228). Гонять после правок `AiMarket`
   (рецепты, спрос, излишек), `AiBazaar` (`sweep`, `forget`, `stood`, `load` / `save`), `AiBrain.use / cheapGood`, `AiBag.unloadTo / npcWhenFull`,
   `AiSocial.sortBag / junk`, визитов к складу в `AiTrip`, `kb\trade.json`. Продажа торговцу и забор со склада в мире — только в игре.
+- Проверка строки `ECONOMY` без игры (19.12, ADR-0085): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\economy_test\run.ps1
+  [-DepsRoot <папка с tools\jdk-27* и server\>]` — полосы грейдов, доли одетых, порядок нужд, строка по букве, счётчики на настоящей
+  базе знаний, строка бота по правилам цели («сет — только слоты сета»), вещи «на вырост», врезки по тексту, 18 порч. 19.12:
+  ECONOMY TEST ALL OK (81). Гонять после правок `AiEconomy`, `AiCraftGrade.armorGrade / setSlots / planGrade`, врезок `made` в
+  `AiTrip` / `AiTripGear` / `AiBazaarBot`, тика `AiLife`. Строка в debug.log живого сервера и её числа — только в игре.
+- Проверка правок первого вечера без игры (19.12, ADR-0086): `powershell -NoProfile -ExecutionPolicy Bypass -File
+  tools\karma_buffs_test\run.ps1 [-DepsRoot <папка с tools\jdk-27* и server\>]` — смерти и рейт кармы на числах, убийства до
+  отмыва по `kb\source\datapack.zip` (1–3 при 60), 16 предметов `pkCount` датапака против `AiBrain.pkLimited` по базе знаний,
+  причины `AiBuffsWhy.reason`, врезки по тексту; последняя строка — `KARMA BUFFS TEST ALL OK (N)`. Дополнены
+  `tools\quest_work_test` (нагрузка, деревня), `tools\console_test` (часть `signs`, ключи кармы на вкладке; тем же запуском —
+  `settings_check.js`). 20.12: KARMA BUFFS TEST ALL OK (66), QUEST WORK TEST ALL OK (173), ConsoleTest ALL OK 522 +
+  SETTINGS CHECK ALL OK (94). Гонять после правок `AiKarma`,
+  `AiPkDrop` (карма), `AiSocial.pkSpare / sortBag`, `AiBuffs.offerBots / answerMarket`, `AiBuffsWhy`, `AiQuest.choose`,
+  `AiQuestWork`, `AiSigns` (период), `AiConsole*`, `src\aibots\web\settings.*`. Кнопка и период, карма в мире, запасное
+  оружие красного, расход ботов по деревням и ответ в личку — только в игре.
+- Проверка групп и кланов без игры (19–20.12, ADR-0087): `powershell -NoProfile -ExecutionPolicy Bypass -File
+  tools\group_clan_test\run.ps1 [-DepsRoot <папка с tools\jdk-27* и server\>]` — пати с 12 и молодая пати на числах, ищущие /
+  места / кланы за тик, «пуст ли клан», предмет уровня клана и поход через Гиран, врезки по тексту; 20.12: GROUP CLAN TEST
+  ALL OK (101). Гонять после правок `AiGroup` (`wish`, `young`, `fitFacts`, `wantMore`), `AiClan.foundTick / joinTick`,
+  `AiClanCore.dissolveEmpty`, `AiClanRecruit.answerable`, `AiClanLife` (поручение главы), шагов `CLAN_*` в `AiTrip`; вместе с
+  ним — `party_prof_test`, `clan_academy_test`, `recipe_fate_test` (список шагов похода). Пати в мире, роспуск кланов при
+  старте и вайпе, покупка у торговца Luxury — только в игре.
+- Проверка «клан одевает своих» без игры (20.12, ADR-0088): `powershell -NoProfile -ExecutionPolicy Bypass -File
+  tools\clan_needs_test\run.ps1 [-DepsRoot <папка с tools\jdk-27* и server\>]` — очередь, книга нужд и сдача, делёж склада в
+  два круга, готовые вещи по очереди, закупка из казны, доставка живому игроку (на числах), врезки по тексту, 35 порч; 20.12:
+  CLAN NEEDS TEST ALL OK (171). Гонять после правок `AiClanNeeds`, `AiClanStock`, `AiClanFund`, `AiClanBring`, `AiClanLife.doWh /
+  share`, `AiCraft.wish` (счёт цели), `AiSocial.sortBag / countsAsGear / equipBest`, шагов `CLAN_WH` / `CLAN_GEAR` в `AiTrip` и
+  `AiTripGear.clanStep`, вкладки `mine` в `AiClanBoard`; вместе с ним — `gear_fix_test`, `gear_deal_test`, `clan_academy_test`,
+  `recipe_fate_test`, `money_order_test`. Визит к складу клана, покупка у торговца на деньги казны, трейд игроку и вкладка
+  My clan — только в игре.
+- **Шаг 09 при работающем Java-харнессе падает на выкладке** (20.12): харнесс держит `server\libs\GameServer.jar` открытым
+  (`server\libs\*` в его classpath) — `SETUP 09 FAILED: … GameServer.jar … is being used by another process`. Сборку запускать,
+  когда ни один харнесс не идёт (и фоновый тоже).
+- `tools\traders_test` (20.12): одна проверка из 229 — «оверлей 30098.htm = сток + одна ссылка» — берёт «сток» из
+  `server\game\data\html\merchant\30098.htm`; после шага 10 там лежит оверлей, и проверка падает на любом дереве. Задача в STATUS.
 - `python tools\class_gear_table_test\check.py` (14.12): база сравнения по умолчанию — HEAD, а проверка написана под коммит
   до появления таблицы — на любом дереве даёт `FAIL, 1 of 9102`; зелёный запуск — с ключом `--base 723b93a~1` (`ALL OK,
   9097`). Задача в STATUS.

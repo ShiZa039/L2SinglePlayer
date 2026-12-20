@@ -182,6 +182,7 @@ final class AiTripGear
 			_done.add(itemId);
 			if (AiSocial.buyFromNpc(me, itemId, 1, (int) price, shop))
 			{
+				AiEconomy.made(AiEconomy.Way.GM_SHOP, itemId, 1, _bot.getName()); // ADR-0085: the ECONOMY line.
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + g.name() + " for " + price + " adena in the GM shop.");
 				_bot.event("buy", "купил в ГМ-шопе " + g.name() + " за " + price);
 			}
@@ -238,6 +239,7 @@ final class AiTripGear
 			final int price = AiBrain.botPrice(itemId, listed);
 			if (AiSocial.buyFromNpc(me, itemId, 1, price, target))
 			{
+				AiEconomy.made(AiEconomy.Way.MERCHANT, itemId, 1, _bot.getName()); // ADR-0085: the ECONOMY line.
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiBrain.itemName(itemId) + " for " + price + " adena at " + target.getName() + ".");
 				_bot.event("buy", "купил" + _bot.getPersona().g("", "а") + " " + AiBrain.itemName(itemId) + " у " + target.getName() + " за " + price);
 			}
@@ -307,6 +309,7 @@ final class AiTripGear
 		{
 			return refused(desk.getName() + " did not exchange " + good.pay() + " for " + AiBrain.itemName(itemId));
 		}
+		AiEconomy.made(AiEconomy.Way.LUXURY, itemId, 1, _bot.getName()); // ADR-0085: the ECONOMY line.
 		final int c = good.pay().getOrDefault(AiPet.CRYSTAL_C, 0);
 		final int d = good.pay().getOrDefault(AiPet.CRYSTAL_D, 0);
 		LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiBrain.itemName(itemId) + " in the Luxury Shop for " + c + " C + " + d + " D crystals (" + _crystalAdena + " adena for crystals).");
@@ -387,6 +390,51 @@ final class AiTripGear
 	private boolean refused(String why)
 	{
 		AiGearDeal.luxuryFailed(_bot.getName(), why);
+		return true;
+	}
+
+	/**
+	 * ADR-0088 (AiClanFund): what the cheapest merchant in reach of this town asks a bot for the item, -1 - nobody sells it here. The GM
+	 * shop is no merchant of this list (AiClanFund buys "the middle D of the merchants").
+	 */
+	int priceHere(Player me, int itemId)
+	{
+		final Npc merchant = cheapestMerchant(me, itemId);
+		return merchant == null ? -1 : AiBrain.botPrice(itemId, AiKb.shopPrice(merchant.getId(), itemId));
+	}
+
+	/**
+	 * ADR-0088, the trip step CLAN_GEAR: the piece of the order at the cheapest merchant in reach, paid by the clan's treasury at the
+	 * counter (AiSocial.buyFromNpc with the clan's share - the price whole); bought - it is the clan's (AiClanFund.bought).
+	 * @return the step is done
+	 */
+	boolean clanStep(Player me, AiClanFund.Order order)
+	{
+		if (order == null)
+		{
+			return true;
+		}
+		final Npc merchant = cheapestMerchant(me, order.item());
+		if (merchant == null)
+		{
+			AiClanFund.missed(_bot, "no merchant in reach of " + AiBot.pos(me) + " sells it");
+			return true;
+		}
+		if (!_trip.walkTo(me, merchant))
+		{
+			return false; // Walking.
+		}
+		final int price = AiBrain.botPrice(order.item(), AiKb.shopPrice(merchant.getId(), order.item()));
+		if ((price >= 0) && (price <= order.price()) && AiSocial.buyFromNpc(me, order.item(), 1, price, merchant, me.getClan(), price))
+		{
+			AiEconomy.made(AiEconomy.Way.MERCHANT, order.item(), 1, _bot.getName()); // ADR-0085: the ECONOMY line.
+			LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiBrain.itemName(order.item()) + " for " + price + " adena of the clan's treasury at " + merchant.getName() + " (for " + order.wearer() + ").");
+			AiClanFund.bought(_bot, me, new AiClanFund.Order(order.item(), price, order.wearer(), order.at()));
+		}
+		else
+		{
+			AiClanFund.missed(_bot, "the purchase fell through at " + merchant.getName() + " (price " + price + ", ordered at " + order.price() + ")");
+		}
 		return true;
 	}
 

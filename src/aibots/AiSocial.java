@@ -1791,6 +1791,8 @@ public final class AiSocial
 		final boolean whFull = player.getWarehouse().getSize() >= (player.getWareHouseLimit() - WH_FREE_SLOTS); // Core 16.11
 		final AiBag.Context bagCtx = AiBag.context(player, profile, whFull); // Core 28.11b: what of the unknown items the bot keeps.
 		final java.util.Set<Integer> spares = AiEnchantSpare.spareObjects(player); // A3 (owner quiz 14.12 evening): the enchant spare is kept.
+		final int pkSpare = pkSpare(player, profile); // ADR-0086 (owner quiz 19.12): the weapon for the day the core takes the coupon one off.
+		final java.util.Set<Integer> clanHeld = AiClanStock.heldForClan(player); // ADR-0088: a piece borrowed from the clan, one carried to a live player.
 		final boolean roomy = AiBag.freeSlots(player) >= AiBag.ROOM_HOLD;
 		// Core 01.12c (bug report 01.12 #1): a bag at 80 %+ of its slots holds no gear for the Market; the warehouse's free slots are used up
 		// by the new stacks this pass sends there (AiBag.unloadTo).
@@ -1802,8 +1804,9 @@ public final class AiSocial
 			{
 				continue;
 			}
-			if (petKeep.contains(item.getId()))
+			if (petKeep.contains(item.getId()) || clanHeld.contains(item.getObjectId()))
 			{
+				// ADR-0088: the clan's piece is not the bot's to sell, list or store - it waits in the bag for the clan warehouse / its wearer.
 				result.get(AiBrain.Use.KEEP).add(item);
 				continue;
 			}
@@ -1821,6 +1824,7 @@ public final class AiSocial
 				// Still growing into it: gear of the next grade for the class is kept for later, not sold.
 				better |= (sc == 0) && (AiBrain.score(g, profile, 99) > 0) && (g.grade() == (AiBrain.gradeForLevel(player.getLevel()) + 1));
 				better |= spares.contains(item.getObjectId()); // A3: the copy of a worn piece kept for the enchant ladder - not sold, listed or stored.
+				better |= item.getObjectId() == pkSpare; // ADR-0086: the spare under a PK-limited weapon - not sold, listed or stored either.
 			}
 			// A2 (owner quiz 14.12 evening): a piece the bot would keep but cannot put on (a datapack condition - the PK count of the Traveler's
 			// weapons) lies in the warehouse, not in the bag (it is not counted - countsAsGear).
@@ -1899,6 +1903,39 @@ public final class AiSocial
 		return sb.append(" | load ").append(player.getCurrentLoad()).append('/').append(player.getMaxLoad()).toString();
 	}
 	
+	/**
+	 * ADR-0086 (owner report 19.12: "the red ones take their weapon off"; quiz: "let it at least put the starting one on"): under a weapon
+	 * the core takes off at the first PK ({@link AiBrain#pkLimited}: the coupon weapons, forever) the best other weapon of the bag stays
+	 * there as the spare - the starting one, as a rule. The run of 19.12: every red bot had sold it and fought with its fists (Aldanne
+	 * 23 minutes, Loddin 33) - a red name does not go to town for a new one.
+	 * @return the object id of the spare, 0 - no PK-limited weapon in the hands or nothing to keep
+	 */
+	static int pkSpare(Player player, AiBrain.Profile profile)
+	{
+		final Item worn = player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
+		if ((worn == null) || !AiBrain.pkLimited(AiData.getGear(worn.getId())))
+		{
+			return 0;
+		}
+		Item best = null;
+		long bestScore = 0;
+		for (Item item : player.getInventory().getItems())
+		{
+			final AiData.Gear g = AiData.getGear(item.getId());
+			if (item.isEquipped() || (g == null) || !"weapon".equals(g.slot()) || (g.coupon() > 0) || !countsAsGear(player, item))
+			{
+				continue; // A coupon weapon (PK-limited or a Shadow one that expires) is no spare; nor one the bot cannot wear (ADR-0066: one rule).
+			}
+			final long score = AiBrain.score(g, profile, player.getLevel());
+			if ((score > bestScore) || ((score == bestScore) && (score > 0) && (best != null) && (item.getEnchantLevel() > best.getEnchantLevel())))
+			{
+				best = item;
+				bestScore = score;
+			}
+		}
+		return best == null ? 0 : best.getObjectId();
+	}
+
 	/**
 	 * Unequipped items to sell to NPCs (or crystallize in Giran). ADR-0078 (owner quiz 17.12): with the bot's {@code wish} - a recipe of its own
 	 * goal is no junk (an empty wish would sell it).
@@ -2439,7 +2476,8 @@ public final class AiSocial
 	 */
 	public static boolean countsAsGear(Player player, Item item)
 	{
-		return item.isEquipped() || (AiData.getGear(item.getId()) == null) || wearable(player, item);
+		// ADR-0088: a piece the bot carries to a live player of its clan (AiClanBring) is not its gear either.
+		return item.isEquipped() || (AiData.getGear(item.getId()) == null) || (!AiClanBring.carried(item.getObjectId()) && wearable(player, item));
 	}
 
 	/** A2: item id -> count the planner sees ({@link #bagCounts} / {@link #warehouseCounts} without what {@link #countsAsGear} leaves out). */
@@ -2512,7 +2550,7 @@ public final class AiSocial
 			for (Item item : player.getInventory().getItems())
 			{
 				// ADR-0055: a holder of a cursed weapon gets no weapon and no shield as a candidate - its hands are locked.
-				if (!item.isEquipped() && !tried.contains(item.getObjectId()) && wearable(player, item) && mayChange(player, item) && (AiData.getGear(item.getId()) != null))
+				if (!item.isEquipped() && !tried.contains(item.getObjectId()) && wearable(player, item) && mayChange(player, item) && (AiData.getGear(item.getId()) != null) && !AiClanBring.carried(item.getObjectId()))
 				{
 					items.add(item);
 				}

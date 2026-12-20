@@ -264,10 +264,16 @@ public class DevotionTest
 		final int fund = (int) (AiGearDeal.townPrice(AiData.getGear(TUNIC)) * 2);
 		final List<Integer> poor = buys(snap(p, 20, List.of(GHOST_STAFF), fund), fund);
 		check(poor.contains(TUNIC), "5: " + fund + " adena - the tunic of the set with half of it: " + poor);
-		for (int level : new int[]{20, 25, 39})
+		// ADR-0084 (owner 19.12): C is planned from Lv 30 - a mage in Devotion (it counts as D) has the Karmian goals at 39 already; without
+		// armor it is still D first, and Devotion is bought.
+		for (int level : new int[]{20, 25, 29, 39})
 		{
 			for (boolean worn : new boolean[]{true, false})
 			{
+				if (worn && (level >= 30))
+				{
+					continue;
+				}
 				final AiBrain.Profile m = bot(sorc, false, level, List.of(), worn ? DEVOTION : List.of(), new HashMap<>());
 				final AiBrain.Snapshot s = snap(m, level, worn ? DEVOTION : List.of(), 3_000_000);
 				check(AiCraft.candidates(s, null).stream().noneMatch(t -> List.of("chest", "legs", "head").contains(t.slot())), "6: Lv " + level + (worn ? " in Devotion" : " without armor") + " - no craft goal for the body and the helmet");
