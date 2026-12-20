@@ -504,7 +504,8 @@ public final class RaidOrdersTest
 		check(!raid.contains("static final Set<Integer> REFUSED") && !raid.contains("Map<Integer, Set<Integer>> REFUSED"), "no refused bosses kept beyond one raid");
 
 		// P5 (ADR-0059): the RAID lines of the debug log - one helper, the category "RAID", lines at the call, the phases, the end and the orders.
-		final String dbg = body(raid, "private static void dbg(String who, String message)");
+		// ADR-0089: the helper is package-private - AiRaidGather (the gathering, taken out of AiRaid) writes its RAID lines through it.
+		final String dbg = body(raid, "static void dbg(String who, String message)");
 		check(!dbg.isEmpty(), "AiRaid.dbg (the RAID line helper) is found");
 		check(dbg.contains("if (AiDebugLog.on())") && dbg.contains("AiDebugLog.log(") && dbg.contains("\"RAID\""), "dbg: checks AiDebugLog.on() and writes the category RAID");
 		check(!raid.replace(dbg, "").contains("\"RAID\""), "AiRaid: the category RAID is written only by dbg (no on() spread over the file)");

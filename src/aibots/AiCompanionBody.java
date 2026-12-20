@@ -22,8 +22,8 @@ import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
  * <ul>
  * <li>{@link #ensure} - the bot of the name: the running one, or spawned now (created as a new bot character when the name is free);
  * a name of somebody else's character is never taken over;</li>
- * <li>{@link #levelTo} - the level raised to the owner's (no item, no adena - the owner quiz exception is the level and the
- * professions only);</li>
+ * <li>{@link #levelTo} - the level raised to the owner's, the professions free (no adena; the things of her grade - the kit file,
+ * ADR-0089);</li>
  * <li>{@link #buffer} / {@link #buffTick} - "walk to the NPC buffer, open its window, press Auto Buff", one step per tick, like a player.</li>
  * </ul>
  */
@@ -60,6 +60,7 @@ final class AiCompanionBody
 	static AiBot ensure(String name, boolean female, int baseClassId, int callingClassId, Location home)
 	{
 		final AiBotManager manager = AiBotManager.getInstance();
+		AiCompanion.park(); // ADR-0089: free of an older world - from now on she waits on the square between two services.
 		final AiBot running = manager.getBot(name);
 		if ((running != null) && running.isSpawned())
 		{
@@ -91,7 +92,7 @@ final class AiCompanionBody
 
 	/**
 	 * Raises the bot to the level (never lowers), every due profession at once and free. Nothing while the bot is dead, in combat, on a
-	 * subclass or in the Olympiad. No item and no adena is given.
+	 * subclass or in the Olympiad. No item and no adena is given here (the kit of the grade is the service's).
 	 * @param me the bot's own player
 	 * @param target the level wanted (capped at the server's maximum player level)
 	 * @return true if the level or the class changed
