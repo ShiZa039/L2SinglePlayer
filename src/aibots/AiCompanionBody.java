@@ -88,6 +88,110 @@ final class AiCompanionBody
 		return bot;
 	}
 
+	// ---------------------------------------------------------------- the rebirth (ADR-0090)
+
+	/** One rebirth at a time. */
+	private static final java.util.concurrent.atomic.AtomicBoolean REBIRTH = new java.util.concurrent.atomic.AtomicBoolean();
+
+	/**
+	 * ADR-0090 (owner report and quiz 20.12, round 2: "she fits a player only once"): {@value AiCompanion#NAME} on service is born again
+	 * as the 2nd profession {@code calling} - the character goes as at a wipe (bag, warehouse, lots, clan membership) and is made anew at
+	 * level 1 on the same spot; her name, memory file and service stay, the next round gives the owner's level, the professions and the
+	 * kit. Done on a pool thread (the caller is her own tick or the chat). Beside the wipe this is the only way her character is deleted.
+	 * @param fitOwner the owner she is fitted to from now on
+	 * @return {@code null} = begun; else why not now (Russian, for her line)
+	 */
+	static String reborn(AiBot bot, int calling, String fitOwner, String why)
+	{
+		final Player me = bot == null ? null : bot.getPlayer();
+		final int base = AiCareer.baseOf(calling);
+		if (!AiCompanion.gifted(bot) || (me == null) || (base < 0) || (AiCareer.ROLE_BY_CLASS.get(calling) == null))
+		{
+			return "этого класса я не знаю";
+		}
+		if (me.isDead())
+		{
+			return "я мертва";
+		}
+		if (me.isInCombat() || me.isInOlympiadMode() || me.isSubClassActive() || AiSocial.handsLocked(me))
+		{
+			return "я в бою";
+		}
+		if ((me.getClan() != null) && (me.getClan().getLeaderId() == me.getObjectId()))
+		{
+			return "я глава клана";
+		}
+		if (!REBIRTH.compareAndSet(false, true))
+		{
+			return null; // Already on its way.
+		}
+		final String name = bot.getName();
+		final Location where = new Location(me.getX(), me.getY(), me.getZ());
+		org.l2jmobius.commons.threads.ThreadPool.execute(() ->
+		{
+			try
+			{
+				rebirth(name, base, calling, where, fitOwner, why);
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiCompanionBody: the rebirth of " + name + " failed", e);
+			}
+			finally
+			{
+				REBIRTH.set(false);
+			}
+		});
+		return null;
+	}
+
+	/** The rebirth itself, under the manager's lock (as a wipe and deleteBot): out of the clan, the kit forgotten, the character deleted and created. */
+	private static void rebirth(String name, int base, int calling, Location where, String fitOwner, String why)
+	{
+		final AiBotManager manager = AiBotManager.getInstance();
+		synchronized (manager)
+		{
+			final AiBot old = manager.getBot(name);
+			final Player p = old == null ? null : old.getPlayer();
+			if ((old == null) || !AiCompanion.gifted(old))
+			{
+				return; // Released or wiped meanwhile.
+			}
+			final String before = p == null ? "?" : "Lv " + p.getLevel() + " " + p.getPlayerClass();
+			final int objectId = p != null ? p.getObjectId() : CharInfoTable.getInstance().getIdByName(name);
+			if ((p != null) && (p.getClan() != null))
+			{
+				AiClanCore.remove(p.getClan(), name, false);
+			}
+			AiCompanionFit.leaving(old, fitOwner); // Whom she is fitted to; the kit of the character before is forgotten - the next round dresses the new one.
+			manager.despawnBot(name);
+			if (objectId > 0)
+			{
+				final Player still = World.getPlayer(objectId);
+				if (still != null)
+				{
+					org.l2jmobius.gameserver.network.Disconnection.of(still).storeAndDelete();
+				}
+				org.l2jmobius.gameserver.network.GameClient.deleteCharByObjId(objectId);
+				AiBazaar.forget(java.util.Set.of(objectId), java.util.List.of(name));
+			}
+			AiNames.reserve(name, true);
+			final String result = manager.spawnBot(name, base, where, calling);
+			final AiBot now = manager.getBot(name);
+			if ((now == null) || !now.isSpawned())
+			{
+				LOGGER.warning("AiCompanionBody: " + name + " was not born again (" + why + "): " + result);
+				return;
+			}
+			AiCompanionFit.born(now);
+			LOGGER.info("AiCompanionBody: " + name + " born again (" + why + "): " + before + " -> " + now.describe() + ", calling " + AiCareer.rosterName(calling) + ".");
+			if (AiDebugLog.on(name))
+			{
+				AiDebugLog.log(name, "LEVEL", "companion reborn (" + why + "): " + before + " -> level 1 " + PlayerClass.getPlayerClass(base) + ", calling " + AiCareer.rosterName(calling));
+			}
+		}
+	}
+
 	// ---------------------------------------------------------------- the level
 
 	/**

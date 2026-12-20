@@ -229,6 +229,17 @@ final class AiTrip
 		_nextTripCheck = 0;
 	}
 
+	/** ADR-0090: a running trip waits for the end of a party / raid / fight this long at most (ms), then it is dropped. */
+	static final long PARTY_WAIT_MS = 2 * 60_000L;
+	/** Since when the running trip waits in a party (0 - it does not). */
+	private long _partyWaitSince;
+
+	/** The rule of the wait (pure): the trip waited from {@code since} (0 - not yet) longer than {@value #PARTY_WAIT_MS} ms. */
+	static boolean partyWaitOver(long since, long now)
+	{
+		return (since > 0) && ((now - since) > PARTY_WAIT_MS);
+	}
+
 	/** Core 27.11e: a running trip is dropped (a siege duty came: no shop / warehouse trip over it); the next check after the usual gap. */
 	synchronized void drop(String why)
 	{
@@ -368,8 +379,24 @@ final class AiTrip
 		final long now = System.currentTimeMillis();
 		if (me.isInParty() || _bot.getCombat().isGroupBusy())
 		{
-			return _trip != null; // Never leave a party / raid / event / siege / fight; a running trip waits (R4).
+			// Never leave a party / raid / event / siege / fight; a running trip waits (R4) - but not for ever. ADR-0090 (run 20.12: nine
+			// bots taken by a raid in the middle of a trip stood up to 2.3 hours in the raid's party, their own parties with them): a trip
+			// waiting longer than PARTY_WAIT_MS is dropped, the next check plans a new one when the bot is free.
+			if (_trip == null)
+			{
+				_partyWaitSince = 0;
+				return false;
+			}
+			if (partyWaitOver(_partyWaitSince, now))
+			{
+				_partyWaitSince = 0;
+				drop("ждал в пати дольше " + (PARTY_WAIT_MS / 60_000) + " мин");
+				return false;
+			}
+			_partyWaitSince = _partyWaitSince == 0 ? now : _partyWaitSince;
+			return true;
 		}
+		_partyWaitSince = 0;
 		if (_trip != null)
 		{
 			if (_bot.isUnderAttack())

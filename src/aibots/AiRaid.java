@@ -164,6 +164,8 @@ final class AiRaid
 	private static final long EPIC_GATHER_MS = 20 * 60_000L;
 	private static final long BUFF_MS = 150_000;
 	private static final long FIGHT_MS = 25 * 60_000L;
+	/** A bot this close to the boss is in the fight (the same as the status line "at the boss"). */
+	private static final int FIGHT_NEAR = 1500;
 	private static final long LOOT_MS = 60_000;
 	private static final long SHARE_MS = 120_000;
 	private static final long BRAWL_MS = 180_000;
@@ -266,6 +268,10 @@ final class AiRaid
 		boolean ccDone;
 		boolean brawl;
 		boolean called;
+		/** ADR-0090: the bots taken at the call - the gathering counts "7 of 9" from it, not from who is left after the drops. */
+		int calledSize;
+		/** ADR-0090: since when fewer than half of the raid is alive at the boss (0 - not so now). */
+		long thinSince;
 		String note = "";
 		/** P5 (ADR-0059): when the last RAID status line of this raid was written (debug log only, at most one a minute). */
 		long dbgStatusAt;
@@ -642,11 +648,13 @@ final class AiRaid
 		final Map<Npc, Double> scored = new HashMap<>();
 		for (Npc b : bosses(false))
 		{
-			if ((b.getLevel() > (avg + 1)) || (b.getLevel() < (max - CURSE_GAP)) || (b.getLevel() < (avg - 7)) || targeted(b.getId()))
+			// ADR-0090 (owner quiz 20.12, round 2; run 20.12: 0 wins of 9 - squads of level 25 without a grade against bosses of 20-30, whose
+			// guards hit four times as hard as a monster of their level): a boss below 40 is taken only well below the squad.
+			if (!AiRaidGather.bossFits(b.getLevel(), avg) || (b.getLevel() < (max - CURSE_GAP)) || (b.getLevel() < (avg - AiRaidGather.bossBelow(b.getLevel()))) || targeted(b.getId()))
 			{
 				continue;
 			}
-			double score = Math.abs(b.getLevel() - (avg - 3));
+			double score = Math.abs(b.getLevel() - (avg - AiRaidGather.bossBest(b.getLevel())));
 			final int[] q = QUEST_BOSSES.get(b.getId());
 			if ((q != null) && (clanLevel >= q[2]))
 			{
@@ -691,7 +699,7 @@ final class AiRaid
 
 	static boolean fits(Player p, Role role, int bossLevel)
 	{
-		return (p.getLevel() <= (bossLevel + CURSE_GAP)) && (p.getLevel() >= (bossLevel - 10)) && gradeOk(p, role, bossLevel);
+		return (p.getLevel() <= (bossLevel + CURSE_GAP)) && AiRaidGather.memberFits(p.getLevel(), bossLevel, (role != Role.HEALER) && (role != Role.BUFFER), AiSocial.weaponGrade(p)) && gradeOk(p, role, bossLevel);
 	}
 
 	/**
@@ -1063,6 +1071,7 @@ final class AiRaid
 	private static void start(Raid r, AiClan.State s, Clan clan, AiBot chief, Npc boss)
 	{
 		RAIDS_OF.put(clan.getId(), r);
+		r.calledSize = r.roles.size();
 		s.set("raidAt", System.currentTimeMillis());
 		s.set("raidCount", s.num("raidCount", 0) + 1);
 		r.note = tacticNote(boss);
@@ -1830,11 +1839,14 @@ final class AiRaid
 				final int here = present.size();
 				final boolean tank = AiRaidGather.hasRole(r, present, Role.TANK);
 				final boolean healer = AiRaidGather.hasRole(r, present, Role.HEALER);
-				switch (AiRaidGather.rule(here, full, r.squads.size(), now - r.phaseAt, e != null, (e != null) && (now >= e.startAt), tank, healer))
+				// ADR-0090 (owner quiz 20.12, round 2: "7 of 9 - from the call"): the bar is counted from the bots the call took (a raid of 5 left
+				// after the drops went with 3).
+				final int called = Math.max(full, r.calledSize);
+				switch (AiRaidGather.rule(here, full, called, r.squads.size(), now - r.phaseAt, e != null, (e != null) && (now >= e.startAt), tank, healer))
 				{
 					case FAIL ->
 					{
-						end(r, false, AiRaidGather.failWhy(here, full, r.squads.size(), tank, healer));
+						end(r, false, AiRaidGather.failWhy(here, called, r.squads.size(), tank, healer));
 						return;
 					}
 					case GO ->
@@ -1891,6 +1903,15 @@ final class AiRaid
 				if ((dead >= Math.ceil(members.size() * 0.6)) || ((now - r.phaseAt) > FIGHT_MS))
 				{
 					end(r, false, dead > 0 ? "отряд разбит (" + dead + " погибли)" : "не одолели за 25 минут");
+					return;
+				}
+				// ADR-0090 (owner quiz 20.12, round 2; run 20.12: a raid "fought" 22 minutes with 1 of 7 at the boss - the fallen had risen in
+				// town and were not dead any more): fewer than half of the raid alive at the boss for THIN_MS - the raid is beaten.
+				final long at = members.stream().filter(b -> !b.getPlayer().isDead() && (b.getPlayer().calculateDistance3D(boss) < FIGHT_NEAR)).count();
+				r.thinSince = AiRaidGather.thinSince(r.thinSince, at, r.roles.size(), r.epicId > 0, now);
+				if (AiRaidGather.beaten(r.thinSince, now))
+				{
+					end(r, false, "у владыки осталось " + at + " из " + r.roles.size() + " - отряд разбит");
 					return;
 				}
 				if (r.epicId == 0)
@@ -2544,11 +2565,12 @@ final class AiRaid
 		{
 			LIVE_OFFERS.remove(n.toLowerCase());
 		}
-		if (cancelled)
+		if (cancelled || !won)
 		{
+			// ADR-0090 (run 20.12): a failed raid leaves its parties too - a bot kept in the raid's party stood with its own business waiting.
 			for (AiBot b : members(r))
 			{
-				disperse(r, b, "рейд на " + r.bossName + " отменён");
+				disperse(r, b, cancelled ? "рейд на " + r.bossName + " отменён" : "рейд на " + r.bossName + " не удался");
 			}
 		}
 		if ((s == null) || (clan == null))
@@ -3174,6 +3196,23 @@ final class AiRaid
 			if (!m.isDead() && KILL_FIRST.contains(m.getId()))
 			{
 				return m;
+			}
+		}
+		// ADR-0090 (run 20.12: every squad hit the boss while its guards killed the mages and the healers in 40 seconds): the damage dealers
+		// take the boss's own guards first, the weakest one together; the tank holds the boss. Not on an epic (its own rules above).
+		if ((r.epicId == 0) && (role != Role.TANK) && (role != Role.HEALER) && (role != Role.BUFFER))
+		{
+			Monster weakest = null;
+			for (Monster m : World.getVisibleObjectsInRange(boss, Monster.class, 1500))
+			{
+				if (!m.isDead() && (m != boss) && (m.getLeader() == boss) && ((weakest == null) || (m.getCurrentHp() < weakest.getCurrentHp())))
+				{
+					weakest = m;
+				}
+			}
+			if (weakest != null)
+			{
+				return weakest;
 			}
 		}
 		if (boss.getId() == CORE)

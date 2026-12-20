@@ -69,10 +69,10 @@ public class CompanionTest
 	 * ADR-0039: {@code AiCompanionOrders.java} - the orders of the family (another worker; may not be on disk yet - not a failure).
 	 * ADR-0089: {@code AiCompanionKit.java} - the kit of the service (a body file; named only by the facade and the service).
 	 */
-	static final Set<String> OWN_FILES = Set.of("AiCompanion.java", "AiCompanionState.java", "AiCompanionService.java", "AiCompanionCall.java", "AiCompanionBody.java", "AiCompanionWords.java", "AiCompanionOrders.java", "AiCompanionKit.java");
+	static final Set<String> OWN_FILES = Set.of("AiCompanion.java", "AiCompanionState.java", "AiCompanionService.java", "AiCompanionCall.java", "AiCompanionBody.java", "AiCompanionWords.java", "AiCompanionOrders.java", "AiCompanionKit.java", "AiCompanionFit.java");
 	/** The files of the facade: only they name the state, the service, the words and the kit ({@code AiCompanionCall} / {@code AiCompanionBody} do not). */
-	static final Set<String> FACADE_FILES = Set.of("AiCompanion.java", "AiCompanionState.java", "AiCompanionService.java", "AiCompanionWords.java", "AiCompanionOrders.java", "AiCompanionKit.java");
-	static final Pattern USE = Pattern.compile("\\bAiCompanion(?:Call|Body|State|Service|Words|Orders|Kit)?\\.(\\w+)");
+	static final Set<String> FACADE_FILES = Set.of("AiCompanion.java", "AiCompanionState.java", "AiCompanionService.java", "AiCompanionWords.java", "AiCompanionOrders.java", "AiCompanionKit.java", "AiCompanionFit.java");
+	static final Pattern USE = Pattern.compile("\\bAiCompanion(?:Call|Body|State|Service|Words|Orders|Kit|Fit)?\\.(\\w+)");
 	static final Pattern INNER = Pattern.compile("\\bAiCompanion(?:State|Service|Words|Orders|Kit)\\b");
 	/** A file of the family is not longer than this (CLAUDE.md, section 3: ~800 lines). */
 	static final int FILE_LIMIT = 800;

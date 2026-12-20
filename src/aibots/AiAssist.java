@@ -288,6 +288,28 @@ final class AiAssist
 	}
 
 	/**
+	 * ADR-0090: the live player of the bot's party whose word turned its assist on, or {@code null} (no mode, not in one party any more).
+	 * {@code AiHunt.assistPick} takes his target before the party leader's - also for the bot that leads the party.
+	 */
+	static Player giver(Player me)
+	{
+		final String name = me == null ? null : MODE.get(key(me.getName()));
+		final org.l2jmobius.gameserver.entity.groups.Party party = (name == null) ? null : me.getParty();
+		if (party == null)
+		{
+			return null;
+		}
+		for (Player m : party.getMembers())
+		{
+			if ((m != me) && m.getName().equalsIgnoreCase(name))
+			{
+				return m;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * The monster of the leader's target for the bot ({@code AiHunt.assistPick}, {@code AiBot.findThreat}): a bot leader's - as before;
 	 * a live leader's - only with the mode on. A player in his target is never returned here ({@link #strike}), but in one event.
 	 * @return the target to hit, {@code null} - none
@@ -382,7 +404,9 @@ final class AiAssist
 	{
 		final List<AiBot> out = new ArrayList<>();
 		final AiBotManager manager = AiBotManager.getInstance();
-		final boolean leads = sender.isInParty() && (sender.getParty().getLeader() == sender);
+		// ADR-0090 (owner quiz 20.12, round 2; run 20.12: the owner was a member of a party a bot led - his «бей» went to the model, which
+		// read it as "attack the speaker"): in the party chat or by a whisper the word of any live member counts, whoever leads.
+		final boolean leads = sender.isInParty() && ((sender.getParty().getLeader() == sender) || (type != ChatType.GENERAL));
 		if (leads)
 		{
 			for (Player m : sender.getParty().getMembers())
