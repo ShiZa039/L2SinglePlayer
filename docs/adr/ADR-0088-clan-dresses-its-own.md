@@ -176,8 +176,12 @@
 | `tools\gm_shop_test`, `farm_test`, `run_fixes_test` | GM SHOP TEST ALL OK (138), FARM TEST ALL OK (119), RUN FIXES TEST ALL OK (97) |
 | `python tools\html_layout_test\check_layout.py` | 197 файлов, 221 проверка, 0 проблем |
 
-Не запускались в этой работе (их файлы не менялись): `tools\clan_trial_test` и `tools\traders_test` — оба были не зелёными
-до неё по причинам, записанным в ADR-0087 (блок H19; «сток» 30098.htm с сервера).
+Перед PR #50 (20.12, коммит `58f2773`) запущены харнессы, которые читают изменённые файлы и после этой работы не
+запускались: QUEST LAB TEST ALL OK (2417), COACH WAIT TEST ALL OK (35), TRANSLIT TEST ALL OK (182), CLOUD TEST ALL OK (220),
+LLM LANE TEST ALL OK (109), VOICE TEST ALL OK, 344, GOAL ROADS LOAD TEST ALL OK (95), CURSED AURA TEST ALL OK, 184,
+`RulesKeepTest` ALL OK, 148, `WorldTest` ALL OK, 91. Там же — `tools\traders_test` (1 из 229) и `tools\clan_trial_test`
+(блок H19, 4 из 61): оба были не зелёными до этой работы по причинам, записанным в ADR-0087 («сток» 30098.htm с сервера; блок
+H19), упали те же проверки. `traders_test` читает `AiTrip` и `AiClanLife`, которые эта работа меняла, — других падений нет.
 
 Сборка: шаг 09 20.12 02:58 — `SETUP 09 FINISHED` (внутри `SETUP 10 FINISHED`); в `server\libs\GameServer.jar` — классы
 `AiClanNeeds`, `AiClanStock`, `AiClanFund`, `AiClanBring`.

@@ -47,8 +47,13 @@
     ALL OK (66); LUXURY TEST ALL OK (185); OUTFIT TEST ALL OK; COMPANION TEST ALL OK (756); WIRING TEST ALL OK (123); RAID
     ORDERS TEST ALL OK (567); SHOT KIT TEST ALL OK (604); MONEY ORDER TEST ALL OK (187); GM SHOP TEST ALL OK (138); FARM
     TEST ALL OK (119); RUN FIXES TEST ALL OK (97); вёрстка — 197 файлов, 221 проверка, 0 проблем;
-  - НЕ ОЦЕНЕНО в этой работе: `clan_trial_test`, `traders_test` — не запускались (их файлы не менялись; оба не зелёные по
-    причинам из записи ниже);
+  - перед PR #50 (20.12 09:47–10:25, коммит `58f2773`) — харнессы, которые читают изменённые файлы и после П2 не
+    запускались, — ГОТОВО: QUEST LAB TEST ALL OK (2417); COACH WAIT TEST ALL OK (35); TRANSLIT TEST ALL OK (182); CLOUD TEST
+    ALL OK (220); LLM LANE TEST ALL OK (109); VOICE TEST ALL OK, 344; GOAL ROADS LOAD TEST ALL OK (95); CURSED AURA TEST ALL
+    OK, 184; `RulesKeepTest` ALL OK, 148; `WorldTest` ALL OK, 91;
+  - НЕ ГОТОВО, причина не в этой работе (запущены там же): `traders_test` — 1 из 229, та же проверка «оверлей 30098.htm =
+    сток + одна ссылка» (харнесс читает `AiTrip` и `AiClanLife`, которые П2 менял, — упала только она); `clan_trial_test` —
+    блок H19, 4 из 61 (`ClanTrialTest` — код 0); обе — из записи ниже, задачи в STATUS;
   - сборка: шаг 09 — `SETUP 09 FINISHED` 20.12 02:58 (внутри `SETUP 10 FINISHED`);
   - Запуск: НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
 - **Что проверить второму участнику:** (1) числа агента: взносы ×2 с потолком 40 %, половина казны на вещь, полоса 20–39,
