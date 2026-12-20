@@ -575,6 +575,12 @@ public final class AiBrain
 			return new TripPlan(supplies, craftReady ? townGear() : gmGear, crafts, g, sellJunk, warehouse || craftReady, market, (reason + (why.isEmpty() ? "" : " " + why)).trim(), saveAdena, fromBank, supplyFromBank, smithJob, botDeal, craftReady ? 0 : luxury);
 		}
 
+		/** ADR-0087: the same trip, through Giran (the clan leader's level item at the Luxury trader while the GM shop is closed). */
+		public TripPlan toGiran(String why)
+		{
+			return giran ? this : new TripPlan(supplies, gmGear, crafts, true, sellJunk, warehouse, market, (reason + (why.isEmpty() ? "" : " " + why)).trim(), saveAdena, fromBank, supplyFromBank, smith, botMarket, luxury);
+		}
+
 		/** Core 28.11b: the warehouse holds a better piece than the one worn (a burnt one, an empty slot) - the trip takes it out. */
 		public TripPlan withWarehouse(String why)
 		{
@@ -926,6 +932,17 @@ public final class AiBrain
 		SELL
 	}
 	
+	/**
+	 * ADR-0086 (owner report 19.12, "the red ones take their weapon off"): a weapon the core takes off at the first PK and never lets
+	 * wear again - the two coupon sets of the datapack (Apprentice Adventurer's, Traveler's: "If one's PK count is 1 or more, it cannot be
+	 * used", Player.checkItemRestriction). In the KB these are the weapons bought for a coupon that do not expire (a Shadow weapon expires
+	 * and has no such condition); tools\pvp_karma_test compares the list with the datapack.
+	 */
+	static boolean pkLimited(AiData.Gear gear)
+	{
+		return (gear != null) && "weapon".equals(gear.slot()) && (gear.coupon() > 0) && (gear.temp() == 0);
+	}
+
 	/**
 	 * @param itemId item
 	 * @param betterThanWorn the bot would wear it (equipment only)

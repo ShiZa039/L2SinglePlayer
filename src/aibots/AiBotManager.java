@@ -303,6 +303,7 @@ public class AiBotManager
 		}
 		AiRival.onPlayerKilled(target.asPlayer()); // Core 17.11c: a side of a fight over a place may have fallen (to anyone).
 		AiPkDrop.onPlayerDeath(target.asPlayer(), event.getAttacker()); // Core 03.12: what fell out of him (a bot or a live player).
+		AiPkDrop.karmaAtDeath(target.asPlayer()); // ADR-0086 (owner quiz 19.12): a death takes life.ini KarmaDeathLossPercent of the karma.
 		final AiBot bot = _bots.get(target.getName().toLowerCase());
 		if ((bot != null) && (bot.getPlayer() == target))
 		{
@@ -921,6 +922,13 @@ public class AiBotManager
 		if (companionKept)
 		{
 			out.add("Companion " + AiCompanion.NAME + " kept");
+		}
+		// ADR-0087 (owner quiz 19.12, round 5): the clans left without a single character go with their members - a clan of the world
+		// before is not a clan to join (19.12: seven of them took the join requests of the new bots).
+		final List<String> emptied = AiClanCore.dissolveEmpty(chars.keySet());
+		if (!emptied.isEmpty())
+		{
+			out.add("Clans left without a character, dissolved: " + String.join(", ", emptied));
 		}
 		return out;
 	}
@@ -2781,7 +2789,7 @@ public class AiBotManager
 	 * //aibot talk &lt;bot&gt; &lt;bot&gt;         make two bots talk now; //aibot fight &lt;bot&gt; &lt;player&gt; - test a fight
 	 * //aibot panel                     the GM window on the Community Board; //aibot skill &lt;bot&gt; &lt;words&gt; - a new AI skill
 	 * //aibot tactics &lt;bot&gt;           its combat profile; //aibot signs &lt;bot&gt; - its Seven Signs side and the manor
-	 * //aibot ssq [next]                the Seven Signs state; next - the next period now
+	 * //aibot ssq [next|open]           the Seven Signs state; next - the next period now; open - straight to the competition (sign-up)
 	 * //aibot routes [reload|clearbans] learned routes, dead ends, shared bans; //aibot rdbg - the route debugger
 	 * //aibot map [reload]              the map editor in the browser; reload - the road graph with the edits
 	 * //aibot doorpacket classic|mobius how the doors are shown to the client
@@ -2887,7 +2895,16 @@ public class AiBotManager
 				case "ssq":
 				{
 					// Core 19.11b: //aibot ssq - the Seven Signs state; //aibot ssq next - the next period now (core hook H9).
-					gm.sendMessage("next".equalsIgnoreCase(arg == null ? "" : arg.trim()) ? AiSigns.forcePeriodChange(gm) : AiSignsRules.periodLine());
+					// ADR-0086 (owner quiz 19.12): //aibot ssq open - straight to the competition period (the priests sign up), as the
+					// button of the settings page.
+					final String ssq = arg == null ? "" : arg.trim();
+					if ("open".equalsIgnoreCase(ssq))
+					{
+						final String why = AiSigns.openRegistration("GM " + gm.getName());
+						gm.sendMessage(why == null ? "Seven Signs: the registration is open. " + AiSignsRules.periodLine() : why);
+						return true;
+					}
+					gm.sendMessage("next".equalsIgnoreCase(ssq) ? AiSigns.forcePeriodChange(gm) : AiSignsRules.periodLine());
 					gm.sendMessage(AiSocial.transliterate(AiFestival.describeTeams()));
 					return true;
 				}
@@ -3413,7 +3430,7 @@ public class AiBotManager
 					gm.sendMessage("//aibot - bots: spawn <name> [classId] | despawn <name>|all | add <2nd profession> [n] | roster [n] | populate <n> | classes | list | goto <name> | recall <name> | wipe confirm");
 					gm.sendMessage("//aibot - bots over time: dynamic <total> <max per batch> <hours> <min step minutes> [now] | dynamic status | dynamic stop");
 					gm.sendMessage("//aibot - one bot: panel (GM window, Alt+B) | skill <bot> <skill in words> | bio <bot> | career <bot> | strategy <bot> | tactics <bot> | signs <bot> | guide <bot> [level] | talk <bot> <bot> | fight <bot> <player>");
-					gm.sendMessage("//aibot - world: chronicle [n] | ssq [next] | routes [reload|clearbans] | rdbg | map [reload] | doorpacket classic|mobius | smiths | craftlab start|status|report|level <bot> <lv>|end confirm | clanlevel <0-8> | crestref");
+					gm.sendMessage("//aibot - world: chronicle [n] | ssq [next|open] | routes [reload|clearbans] | rdbg | map [reload] | doorpacket classic|mobius | smiths | craftlab start|status|report|level <bot> <lv>|end confirm | clanlevel <0-8> | crestref");
 					gm.sendMessage("//aibot - clan raids: raid | raid cancel <clan> | raid other <clan> [boss name]");
 					gm.sendMessage("//aibot - quests: quest <bot> take <id>|drop|status|reset | questlab <id>|all|status|report|stop|end|clear");
 					gm.sendMessage("//aibot - service: reload | translit on|off | debug on|off|status|reload|bots <names|*>|cats <names|*> | kb <text> | web <text>");

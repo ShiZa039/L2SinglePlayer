@@ -162,7 +162,14 @@ final class AiLife
 		"# G1a (owner 14.12): the GM shop - its merchant by every town gatekeeper - for the bots and the live players (true / false,", //
 		"# default true); false - the merchant leaves the world, an open GM shop window stops selling, the bots plan no GM shop purchase.", //
 		"# Works at once after the settings page or //aibot reload, no restart.", //
-		"GmShop = true");
+		"GmShop = true", //
+		"# ADR-0086 (owner quiz 19.12): how fast the karma is washed off, for the bots and the live players alike.", //
+		"# KarmaWashRate - the karma a monster kill takes, times the core's own (1 - as the core: about 150 kills for the first PK;", //
+		"# 60 - 2-3 kills of monsters of the player's level). KarmaDeathLossPercent - the share of the karma a death takes, percent", //
+		"# (25 - as the core; 75 - the first PK is gone in two deaths). Both work after //aibot reload; the core's //reload config", //
+		"# puts the core's own kill rate back until the next //aibot reload.", //
+		"KarmaWashRate = 60", //
+		"KarmaDeathLossPercent = 75");
 
 	private static volatile int _timeout = 60;
 	private static volatile int _lifeTimeout = 1200;
@@ -221,6 +228,22 @@ final class AiLife
 	/** G1a (owner 14.12): life.ini GmShop - the GM shop is open (AiGmShop.open); only "false" closes it. */
 	static final boolean GM_SHOP_DEFAULT = true;
 	private static volatile boolean _gmShop = GM_SHOP_DEFAULT;
+
+	/** ADR-0086 (owner quiz 19.12): life.ini KarmaWashRate (times the core's own, 1..1000) and KarmaDeathLossPercent (percent, 25..100). */
+	private static volatile int _karmaWashRate = AiKarma.WASH_RATE_DEFAULT;
+	private static volatile int _karmaDeathLoss = AiKarma.DEATH_LOSS_DEFAULT;
+
+	/** @return life.ini KarmaWashRate - the karma a monster kill takes, times the core's own (1 - as the core); the consumer is AiPkDrop.plugKarmaWash */
+	static int karmaWashRate()
+	{
+		return _karmaWashRate;
+	}
+
+	/** @return life.ini KarmaDeathLossPercent - the share of the karma a death takes, percent (25 - as the core); the consumer is AiPkDrop.karmaAtDeath */
+	static int karmaDeathLoss()
+	{
+		return _karmaDeathLoss;
+	}
 
 	/** @return life.ini GmShop (true / false, default true): the only consumer is AiGmShop.open */
 	static boolean gmShop()
@@ -424,6 +447,8 @@ final class AiLife
 					case "bantermaxminutes" -> _banterMax = Math.max(0, Math.min(240, (int) num(value, BANTER_MAX_DEFAULT)));
 					case "goalroads" -> goalRoads = !value.equalsIgnoreCase("false");
 					case "gmshop" -> gmShop = !value.equalsIgnoreCase("false");
+					case "karmawashrate" -> _karmaWashRate = Math.max(1, Math.min(1000, (int) num(value, AiKarma.WASH_RATE_DEFAULT)));
+					case "karmadeathlosspercent" -> _karmaDeathLoss = Math.max(AiKarma.CORE_DEATH_LOSS, Math.min(100, (int) num(value, AiKarma.DEATH_LOSS_DEFAULT)));
 					default -> cloud.accept(key, value); // Cloud* keys (the rest is ignored there)
 				}
 			}
@@ -440,8 +465,22 @@ final class AiLife
 		AiTemper.setSwearing(_swearing);
 		AiBanter.setMinutes(_banterMin, _banterMax); // ADR-0038: max 0 - no banter (a legal value).
 		AiGmShop.settingRead(); // G1a: GmShop changed - the NPCs and the open windows in the thread pool, not under this lock.
+		plugKarma(); // ADR-0086: the core's karma rate of a monster kill follows life.ini KarmaWashRate.
 		LOGGER.info("AiLife: translit to Cyrillic for the model " + (_translit ? "on" : "off") + ", bot chat to Latin " + (_chatTranslit ? "on" : "off") + ", swearing tempers " + (_swearing ? "on" : "off") + ", companions' banter " + (_banterMax == 0 ? "off" : "after " + _banterMin + ".." + _banterMax + " min of the owner's silence") + ".");
 		LOGGER.info("AiLife: chat model " + _chatUrl + " (timeout " + _timeout + " s), background model " + (_lifeUrl.isEmpty() ? "none (shares chat)" : _lifeUrl + " (timeout " + _lifeTimeout + " s)") + ", strategy every " + (_strategyMs / 60_000) + " min, chapter at weight " + _chronicleWeight + ", not sooner than " + (_chronicleMs / 60_000) + " min after the last one, ambient talk " + (_ambientMs / 60_000) + " min, PK " + _pkPerHour + "/h (players: " + _pkPlayers + "), duel " + _duelPerHour + "/h, PvP " + _pvpPerHour + "/h, Class Manager players " + PROFESSION_FEES[0][0] + " / " + PROFESSION_FEES[0][1] + " / " + PROFESSION_FEES[0][2] + ", bots " + PROFESSION_FEES[1][0] + " / " + PROFESSION_FEES[1][1] + " / " + PROFESSION_FEES[1][2] + " adena, bots pay " + _botCraftFeePercent + "% of the crafters' fee, consumables " + _supplyHoursMin + " / " + _supplyHoursBase + " / " + _supplyHoursMax + " h, at most " + _supplySharePercent + "% of the bag a trip, on the chat model: " + (_chatLaneJobs.isEmpty() ? "none" : String.join(", ", new java.util.TreeSet<>(_chatLaneJobs)) + " (" + _chatJobsPerMinute + "/min, quiet " + (_chatJobQuietMs / 1000) + " s after a player)") + ", second slot of the chat model " + (_parallelJobs ? "used when it has one" : "off (ParallelJobs false)") + ".");
+	}
+
+	/** ADR-0086: life.ini KarmaWashRate goes to the core (AiPkDrop, the body); a harness without the core's classes has no body to load. */
+	private static void plugKarma()
+	{
+		try
+		{
+			AiPkDrop.plugKarmaWash(_karmaWashRate);
+		}
+		catch (LinkageError e)
+		{
+			LOGGER.fine("AiLife: no core here - KarmaWashRate is not applied (" + e + ").");
+		}
 	}
 
 	/** Core 28.11: "DEATH ANALYSIS, MEMORY" -> {DEATH ANALYSIS, MEMORY} (upper case); empty -> none. */
@@ -711,6 +750,11 @@ final class AiLife
 			{
 				// ADR-0054: the meter of the caches - how many walking fields were counted and how many came from the cache, the NPC searches.
 				AiDebugLog.log("-", "SYS", "PERF " + AiRoutes.fieldStats() + "; " + AiSocial.npcIndexStats());
+			}
+			if (((_tickNo % AiEconomy.EVERY_TICKS) == 0) && AiDebugLog.on("-"))
+			{
+				AiEconomy.log(bots); // ADR-0085: the meter of the economy - how the bots of every grade are dressed, what they lack, what was made.
+				AiDebugLog.log("-", "SYS", AiClanStock.line()); // ADR-0088: the clans' common stocks - parts and gear in / out, the treasuries' purchases.
 			}
 			// Core 06.11: decisions first, on their own lane (the chat model on the GPU) - a quest the bot is stuck at, then the
 			// career strategy of the bot whose turn is the most overdue (never asked first). The stories below never hold them up.

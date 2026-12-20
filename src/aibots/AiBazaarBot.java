@@ -604,6 +604,11 @@ final class AiBazaarBot
 				}
 				continue;
 			}
+			final int[] ids = new int[q.length]; // ADR-0085: the items by the line before the deal - a line sold out leaves the lot.
+			for (int i = 0; (i < q.length) && (i < lot.lines.size()); i++)
+			{
+				ids[i] = lot.lines.get(i).itemId;
+			}
 			final AiBazaar.Result r = AiBazaar.take(p, lot.id, q);
 			if (dbg())
 			{
@@ -614,6 +619,10 @@ final class AiBazaarBot
 				if (recipeLot)
 				{
 					trace.record("TRANSACTION_OK", "lot=" + lot.id + " available=" + recipeAvailable + " price=" + price + " budget=" + limit);
+				}
+				for (int i = 0; i < q.length; i++)
+				{
+					AiEconomy.made(AiEconomy.Way.MARKET, ids[i], q[i], p.getName()); // ADR-0085: the ECONOMY line counts the gear.
 				}
 				_bought++;
 				_bot.event("market", "купил" + _bot.getPersona().g("", "а") + " на рынке у " + lot.owner + ": " + r.text().replace("Done: ", ""));
@@ -642,7 +651,7 @@ final class AiBazaarBot
 		}
 		final long[] worn = AiSocial.lastingScores(p, prof, null);
 		final int grade = AiBrain.gradeForLevel(p.getLevel());
-		final boolean nearNext = AiBrain.gradeForLevel(p.getLevel() + 3) > grade;
+		final boolean nearNext = AiCraft.nearNext(p.getLevel()); // ADR-0084: D / C 10 levels before the grade opens, B and up 3.
 		final long budget = budget(p);
 		final List<Integer> spares = AiEnchantSpare.sparesToGet(p); // A3 (owner quiz 14.12 evening): the enchant spare - after every upgrade (gain 1).
 		// A3 (review 14.12): the spare is bought only on the money left after the saving for the profession - as the trip plan (gearFund).
@@ -694,6 +703,7 @@ final class AiBazaarBot
 		}
 		final int[] q = new int[best.lines.size()];
 		q[bestLine] = 1;
+		final int bought = bestLine < best.lines.size() ? best.lines.get(bestLine).itemId : 0; // ADR-0085: before the deal - a line sold out leaves the lot.
 		final AiBazaar.Result r = AiBazaar.take(p, best.id, q);
 		if (dbg())
 		{
@@ -702,6 +712,7 @@ final class AiBazaarBot
 		if (r.ok())
 		{
 			_bought++;
+			AiEconomy.made(AiEconomy.Way.MARKET, bought, 1, p.getName()); // ADR-0085: the ECONOMY line.
 			_bot.event("market", "купил" + _bot.getPersona().g("", "а") + " на рынке у " + best.owner + ": " + r.text().replace("Done: ", ""));
 		}
 		return r.ok();
@@ -709,7 +720,8 @@ final class AiBazaarBot
 
 	/**
 	 * Core 16.11d (from buyGear): how much better this piece is than the worn one of its slot; 1 - the bot grows into it (its next grade
-	 * within 3 levels); 0 - no use.
+	 * within 3 levels; ADR-0084: D / C within 10, one piece a place of the slot); 0 - no use (ADR-0084: a piece below C for a slot with D or
+	 * better from Lv 45).
 	 */
 	static long gearGain(Player p, AiBrain.Profile prof, long[] worn, int grade, boolean nearNext, AiData.Gear g)
 	{
@@ -719,8 +731,13 @@ final class AiBazaarBot
 		}
 		final long sc = AiBrain.score(g, prof, p.getLevel());
 		final int slot = AiBrain.worstSlot(g.slot(), worn);
+		if ((slot >= 0) && AiCraft.dStopped(p.getLevel(), g.grade(), worn[slot]))
+		{
+			return 0; // ADR-0084 (owner 19.12: "nobody walks in D after 45"): a slot with D or better takes no other piece below C.
+		}
 		long gain = (sc > 0) && (slot >= 0) && (sc > worn[slot]) && AiBrain.slotOpen(prof, g) ? sc - worn[slot] : 0; // Core 08.12: not a loose piece for a slot of the worn set.
-		if ((gain <= 0) && nearNext && (g.grade() == (grade + 1)) && (AiBrain.score(g, prof, 99) > 0) && AiBrain.slotOpen(prof, g))
+		// ADR-0084: once a place of the slot - the window is 10 levels for D / C now, a bot would buy every such piece on sale.
+		if ((gain <= 0) && nearNext && (g.grade() == (grade + 1)) && (AiBrain.score(g, prof, 99) > 0) && AiBrain.slotOpen(prof, g) && !AiCraft.aheadHeld(prof, AiSocial.bagCounts(p), AiSocial.warehouseCounts(p), g))
 		{
 			gain = 1; // Grows into it: bought before the level, worn at it.
 		}
@@ -1129,6 +1146,10 @@ final class AiBazaarBot
 		{
 			final AiBazaar.Result took = AiBazaar.take(best, r.lotId(), null);
 			deal = took.ok() ? "DONE" : took.text();
+			if (took.ok())
+			{
+				AiEconomy.made(AiEconomy.Way.MARKET, it.getId(), 1, best.getName()); // ADR-0085: the ECONOMY line.
+			}
 		}
 		if (bot)
 		{
@@ -1216,12 +1237,12 @@ final class AiBazaarBot
 		long price = 0;
 		final AiBrain.Profile prof = AiSocial.profile(p);
 		final int grade = AiBrain.gradeForLevel(p.getLevel());
-		final int next = AiBrain.gradeForLevel(p.getLevel() + 3);
+		final int next = Math.max(AiBrain.gradeForLevel(p.getLevel() + 3), AiCraft.planGrade(p.getLevel())); // ADR-0084: D / C 10 levels ahead.
 		final AiData.GearPlan plan = (prof == null) || prof.role().isEmpty() || (next <= grade) || (next > 2) ? null : prof.plan(next);
 		if ((plan != null) && !plan.weapons().isEmpty())
 		{
 			final AiData.Gear g = AiData.getGear(plan.weapons().get(0));
-			if ((g != null) && (AiBazaar.countFree(p, g.id()) == 0))
+			if ((g != null) && (AiBazaar.countFree(p, g.id()) == 0) && !AiCraft.aheadHeld(prof, AiSocial.bagCounts(p), AiSocial.warehouseCounts(p), g)) // ADR-0084: one weapon ahead.
 			{
 				want = g.id();
 				price = Math.round(g.gmPrice() * 0.9);
@@ -1801,7 +1822,7 @@ final class AiBazaarBot
 		final AiBrain.Profile prof = AiSocial.profile(p);
 		final long[] worn = prof == null ? null : AiSocial.lastingScores(p, prof, null);
 		final int grade = AiBrain.gradeForLevel(p.getLevel());
-		final boolean nearNext = AiBrain.gradeForLevel(p.getLevel() + 3) > grade;
+		final boolean nearNext = AiCraft.nearNext(p.getLevel()); // ADR-0084: D / C 10 levels before the grade opens, B and up 3.
 		final long budget = budget(p);
 		record Cand(AiBazaar.Lot lot, int[] q, long useful, long ask)
 		{
@@ -1916,7 +1937,7 @@ final class AiBazaarBot
 		final AiBrain.Profile prof = me == null ? null : AiSocial.profile(me);
 		final long[] worn = prof == null ? null : AiSocial.lastingScores(me, prof, null);
 		final int grade = me == null ? 0 : AiBrain.gradeForLevel(me.getLevel());
-		final boolean nearNext = (me != null) && (AiBrain.gradeForLevel(me.getLevel() + 3) > grade);
+		final boolean nearNext = (me != null) && AiCraft.nearNext(me.getLevel()); // ADR-0084.
 		double v = o.adena;
 		for (AiBazaar.Want w : o.items)
 		{

@@ -688,7 +688,8 @@ final class AiGearDeal
 			{
 				return ids;
 			}
-			if ((g == null) || (s.have(id) > 0) || (AiBrain.score(g, s.profile(), s.level()) <= worn))
+			// ADR-0084: a D / C piece planned ahead of its level is valued at the level it opens at (as AiCraft.addSlot).
+			if ((g == null) || (s.have(id) > 0) || (AiBrain.score(g, s.profile(), AiCraftGrade.planLevel(s.level())) <= worn))
 			{
 				continue;
 			}
@@ -723,7 +724,13 @@ final class AiGearDeal
 		for (AiCraft.Target t : AiCraft.candidates(s, null))
 		{
 			final AiData.Gear g = AiData.getGear(t.item());
-			if ((g != null) && (g.grade() < AiCraft.GRADE_B) && !t.hard() && !s.spares().contains(t.item())) // ADR-0074: a hard piece is no goal - bought then.
+			final int si = g == null ? -1 : AiBrain.worstSlot(t.slot(), s.worn());
+			// ADR-0084: the C goal a bot of 45+ has over an armor / weapon slot still below D (D is no goal any more) does not close the slot -
+			// the cheap D piece in between is still bought (ADR-0074: "No grade in the hand - a cheap D is a step").
+			final boolean overNoGrade = (si >= 0) && !AiBrain.isJewel(t.slot()) && AiCraftGrade.overNoGrade(s.level(), g.grade(), s.worn()[si]);
+			// ADR-0074: a hard piece is no goal - bought then. ADR-0084: a goal ahead of the level (a C piece at 32) does not close the slot -
+			// the bot still buys what it can wear today.
+			if ((g != null) && (g.grade() < AiCraft.GRADE_B) && !overNoGrade && (g.grade() <= AiBrain.gradeForLevel(s.level())) && !t.hard() && !s.spares().contains(t.item()))
 			{
 				out.add(t.slot());
 			}
@@ -829,6 +836,10 @@ final class AiGearDeal
 				if ((g.full() && !slot.equals("chest")) || gm.contains(g.id()))
 				{
 					continue;
+				}
+				if (AiCraftGrade.dStopped(s.level(), g.grade(), planned[slotIndex]))
+				{
+					continue; // ADR-0084 (owner 19.12: "nobody walks in D after 45"): a slot with D or better takes no other piece below C.
 				}
 				final int price = (int) deals.get(g.id()).price();
 				if (town && (planned[slotIndex] > 0) && (price > stepLimit(s, g, townGrade)))

@@ -353,8 +353,9 @@ public class GearFixTest
 			check(!saving.gmGear().contains(spare), "the profession saving takes the money: no spare (the free money only)");
 		}
 		// The GM shop closed: a D piece whose way is a craft - the spare is a craft goal; its slot stays open for purchases.
+		// ADR-0084 (owner 19.12): from Lv 30 the C pieces are the goals of the plan already - the bot "in D with no goal of its plan" is of Lv 29.
 		setShop(false);
-		final AiBrain.Snapshot closed = snap(m, 30, worn, D, 10_000_000, new HashMap<>(), 0, false, List.of());
+		final AiBrain.Snapshot closed = snap(m, 29, worn, D, 10_000_000, new HashMap<>(), 0, false, List.of());
 		int crafted = -1;
 		for (int id : dKit)
 		{
@@ -366,14 +367,19 @@ public class GearFixTest
 			}
 		}
 		check(crafted > 0, "a worn D piece the bot crafts with the shop closed: " + (crafted > 0 ? name(crafted) : "none"));
-		check(AiCraft.candidates(closed, null).isEmpty(), "the bot in D at 30 has no craft goal of its plan");
+		check(AiCraft.candidates(closed, null).isEmpty(), "the bot in D at 29 has no craft goal of its plan");
 		if (crafted > 0)
 		{
-			final AiBrain.Snapshot want = snap(m, 30, worn, D, 10_000_000, new HashMap<>(), 0, false, List.of(crafted));
+			final AiBrain.Snapshot want = snap(m, 29, worn, D, 10_000_000, new HashMap<>(), 0, false, List.of(crafted));
 			final List<AiCraft.Target> goals = AiCraft.candidates(want, null);
 			System.out.println("     spare goals: " + goals.stream().map(t -> name(t.item())).toList());
 			check((goals.size() == 1) && (goals.get(0).item() == crafted), "the spare is the craft goal");
 			check(!AiGearDeal.craftSlots(want).contains(AiData.getGear(crafted).slot()), "the spare's craft goal does not close its slot for a purchase");
+			// ADR-0084: at 30 the C pieces of the plan come first - the spare of a D piece is crafted only when the plan has no goal.
+			final List<AiCraft.Target> at30 = AiCraft.candidates(snap(m, 30, worn, D, 10_000_000, new HashMap<>(), 0, false, List.of(crafted)), null);
+			System.out.println("     goals at 30 with the same spare: " + at30.stream().map(t -> name(t.item())).toList());
+			final int spareId = crafted;
+			check(!at30.isEmpty() && at30.stream().noneMatch(t -> t.item() == spareId) && at30.stream().allMatch(t -> AiBrain.isJewel(t.slot()) || (AiData.getGear(t.item()).grade() == C)), "ADR-0084: at 30 the goals are the C pieces of the plan, the D spare is not crafted before them");
 		}
 		setShop(true);
 	}
@@ -470,8 +476,8 @@ public class GearFixTest
 		r.put("A3 AiBazaarBot.buyGear buys a spare after the upgrades", buyGear.contains("final boolean spare = (upgrade <= 0) && spares.contains(l.itemId);") && buyGear.contains("final long gain = spare ? 1 : upgrade;") ? "" : "not so");
 		// Review 14.12: the spare on the Market only on the money left after the saving for the profession (the trip plan: gearFund).
 		r.put("A3 AiBazaarBot.buyGear: the spare not on the saving for the profession", buyGear.contains("budget - (p.isSubClassActive() ? 0 : AiBrain.professionFund(p.getPlayerClass().level(), p.getLevel(), AiSocial.weaponGrade(p), AiCraftGrade.setGrade(prof, worn)))") && buyGear.contains("if (spare && (price > spareBudget))") ? "" : "not so");
-		// Review 14.12: the clan's gifts and loans of spare gear (AiClanLife.gear, step 2) do not take the enchant spare.
-		r.put("A3 AiClanLife.gear keeps the spare", body(src.getOrDefault("AiClanLife.java", ""), "private static void gear(AiBot bot, Player me, AiClan.State s, Clan clan, Npc keeper, List<String> done)").contains("item.isEquipped() || spares.contains(item.getObjectId()) ? null : AiData.getGear(item.getId())") ? "" : "not so");
+		// Review 14.12: the clan's gifts and loans of spare gear do not take the enchant spare. ADR-0088: the rule lives in AiClanStock.gear.
+		r.put("A3 AiClanStock.gear keeps the spare", body(src.getOrDefault("AiClanStock.java", ""), "private static void gear(AiBot bot, Player me, AiClan.State s, Clan clan, Npc keeper, Roll roll, List<String> done)").contains("item.isEquipped() || spares.contains(item.getObjectId()) ? null : AiData.getGear(item.getId())") ? "" : "not so");
 		final String enchant = src.getOrDefault("AiEnchant.java", "");
 		final String target = body(enchant, "static Item target(Player p, EnchantScroll t)");
 		r.put("A3 AiEnchant.target by the ladder, a worn piece asks mayChange", target.contains("AiEnchantLadder.pick(") && target.contains("(it.isEquipped() && !AiSocial.mayChange(p, it))") ? "" : "not so");
@@ -514,7 +520,8 @@ public class GearFixTest
 		spoil(src, "AiSocial.java", "plannerCounts(player, player.getInventory().getItems())", "bagCounts(player)", "A2 snapshot");
 		spoil(src, "AiSocial.java", "|| !countsAsGear(player, it)) // A2", ") // A2", "A2 warehouseGear");
 		spoil(src, "AiSocial.java", "better && !countsAsGear(player, item) ? AiBrain.Use.STORE", "false ? AiBrain.Use.STORE", "A2 sortBag");
-		spoil(src, "AiSocial.java", "\t\treturn item.isEquipped() || (AiData.getGear(item.getId()) == null) || wearable(player, item);", "\t\treturn true;", "A2 countsAsGear");
+		// ADR-0088: the line also leaves out a piece the bot carries to a live player of its clan (AiClanBring).
+		spoil(src, "AiSocial.java", "\t\treturn item.isEquipped() || (AiData.getGear(item.getId()) == null) || (!AiClanBring.carried(item.getObjectId()) && wearable(player, item));", "\t\treturn true;", "A2 countsAsGear");
 		spoil(src, "AiSocial.java", "if (countsAsGear(player, it)) // A2", "if (it.isEquipped() || wearable(player, it)) // A2", "A2 one rule");
 		spoil(src, "AiBrain.java", "AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve - waits) : gearFund", "gearFund", "A2 planTrip");
 		spoil(src, "AiGearDeal.java", "(g.grade() == levelGrade) ? levelBudget : slotBudget", "slotBudget", "A2 pickBuys");
@@ -522,7 +529,7 @@ public class GearFixTest
 		spoil(src, "AiSocial.java", "better |= spares.contains(item.getObjectId());", "", "A3 sortBag keeps");
 		spoil(src, "AiBazaarBot.java", " || spares.contains(it.getObjectId()))", ")", "A3 AiBazaarBot.list");
 		spoil(src, "AiBazaarBot.java", "if (spare && (price > spareBudget))", "if (false)", "A3 AiBazaarBot.buyGear: the spare not");
-		spoil(src, "AiClanLife.java", "item.isEquipped() || spares.contains(item.getObjectId()) ? null", "item.isEquipped() ? null", "A3 AiClanLife.gear");
+		spoil(src, "AiClanStock.java", "item.isEquipped() || spares.contains(item.getObjectId()) ? null", "item.isEquipped() ? null", "A3 AiClanStock.gear");
 		spoil(src, "AiEnchantSpare.java", "|| !AiSocial.mayChange(p, w) || !AiSocial.mayChange(p, best))", ")", "A3 wearHigher");
 		spoil(src, "AiEnchant.java", "(it.isEquipped() && !AiSocial.mayChange(p, it))", "false", "A3 AiEnchant.target");
 		spoil(src, "AiEnchantLadder.java", "import java.util.List;", "import java.util.List;\nimport org.l2jmobius.gameserver.entity.actor.Player;", "A3 AiEnchantLadder imports");

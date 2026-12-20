@@ -10,11 +10,14 @@ package org.l2jmobius.gameserver.aibots;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The grade of the goal (Core 26.11b - 26.11c, G1b): one grade above what is worn, never above the grade of the level (D 20, C 40, B 52,
  * A 61, S 76); the goals start at {@link AiCraft#CRAFT_FROM} (D) for a bot of the D / C levels and at {@link AiCraft#GRADE_B} from 52 (as
  * before G1b: a bot of the B+ levels never aims at a D / C piece); the B path and the skip over B ({@link #armorTarget}).
+ * ADR-0084 (owner 19.12): D and C are planned {@value #AHEAD_LEVELS} levels before they open ({@link #planGrade}: D from 10, C from 30 - once
+ * every slot has the grade below); from {@value #D_STOP_LEVEL} no D piece is a goal ({@link #floorAt}).
  */
 final class AiCraftGrade
 {
@@ -35,6 +38,22 @@ final class AiCraftGrade
 	 * too"): this share of the bots ({@link #throughB}) keeps the strict order C -> B -> A -> S, the whole set grade by grade.
 	 */
 	static final int THROUGH_B_PERCENT = 10;
+	/** C grade (AiData.GRADES). */
+	static final int GRADE_C = 2;
+	/**
+	 * ADR-0084 (owner 19.12: "most bots get the set and the weapon of the next grade before they reach its level"; B1 of 14.12: "the D goal from
+	 * level 10"): this many levels before D or C opens the craft goals of a bot are of that grade already - it keeps the parts and recipes, buys
+	 * on the Market, asks the elders, crafts the piece and holds it for the day it may wear it. B, A and S open at their own level as before
+	 * (owner 19.12: "B, A and S may be the exception"; the S stock from AiCraft.STOCK_LEVEL is their early start).
+	 */
+	static final int AHEAD_LEVELS = 10;
+	/** Core 15.11g: within this many levels of the next grade (B and up) its pieces are bought on the Market ({@link #nearNext}). */
+	static final int NEAR_LEVELS = 3;
+	/**
+	 * ADR-0084 (owner 19.12: "an unfinished D set is not dropped at 40, but nobody walks in D after 45"): from this level no D piece is a craft
+	 * goal ({@link #floorAt} - C) and a slot that holds D or better takes no other D piece ({@link #dStopped}).
+	 */
+	static final int D_STOP_LEVEL = 45;
 
 	private AiCraftGrade()
 	{
@@ -47,6 +66,83 @@ final class AiCraftGrade
 	static int floorFor(int levelGrade)
 	{
 		return levelGrade >= AiCraft.GRADE_B ? AiCraft.GRADE_B : AiCraft.CRAFT_FROM;
+	}
+
+	/** ADR-0084: {@link #floorFor} by the level - D below {@link #D_STOP_LEVEL}, C from it, B from the B levels. */
+	static int floorAt(int level)
+	{
+		final int floor = floorFor(AiBrain.gradeForLevel(level));
+		return (floor < GRADE_C) && (level >= D_STOP_LEVEL) ? GRADE_C : floor;
+	}
+
+	/** ADR-0084: the grade the goals of a bot are planned for - the grade of its level, or D / C within {@link #AHEAD_LEVELS} before it opens. */
+	static int planGrade(int level)
+	{
+		final int now = AiBrain.gradeForLevel(level);
+		final int soon = AiBrain.gradeForLevel(level + AHEAD_LEVELS);
+		return (soon > now) && (soon <= GRADE_C) ? soon : now;
+	}
+
+	/** ADR-0084: the level a piece of the plan is valued at (AiBrain.score gives 0 above the level's grade) - the bot's own, or the one {@link #planGrade} opens at. */
+	static int planLevel(int level)
+	{
+		return planGrade(level) > AiBrain.gradeForLevel(level) ? level + AHEAD_LEVELS : level;
+	}
+
+	/** ADR-0084: the bot gets the pieces of its next grade already - D / C within {@link #AHEAD_LEVELS}, B and up within {@link #NEAR_LEVELS}. */
+	static boolean nearNext(int level)
+	{
+		final int now = AiBrain.gradeForLevel(level);
+		return (planGrade(level) > now) || (AiBrain.gradeForLevel(level + NEAR_LEVELS) > now);
+	}
+
+	/**
+	 * ADR-0084 (pure): a piece of this grade is not bought for a slot any more - the bot is of {@link #D_STOP_LEVEL} or above, the piece is
+	 * below C and the slot holds D or better (a No grade or an empty slot still takes a D piece: better than nothing).
+	 * @param wornScore the score of the piece worn in the slot (AiBrain.score, 0 - empty)
+	 */
+	static boolean dStopped(int level, int pieceGrade, long wornScore)
+	{
+		return (level >= D_STOP_LEVEL) && (pieceGrade < GRADE_C) && ((wornScore / 1_000_000_000L) >= AiCraft.CRAFT_FROM);
+	}
+
+	/**
+	 * ADR-0084 (pure): a C goal of a bot of {@link #D_STOP_LEVEL} or above over a slot still below D - the goal skips D only because D is no
+	 * goal any more; such a goal does not close its slot for a purchase (AiGearDeal.craftSlots): the D piece in between is still bought.
+	 * @param wornScore the score of the piece worn in the slot (AiBrain.score, 0 - empty)
+	 */
+	static boolean overNoGrade(int level, int goalGrade, long wornScore)
+	{
+		return (level >= D_STOP_LEVEL) && (goalGrade == GRADE_C) && ((wornScore / 1_000_000_000L) < AiCraft.CRAFT_FROM);
+	}
+
+	/**
+	 * ADR-0084 (pure): the bot holds as many pieces of this slot and grade for its class as the slot has places (ear / finger - 2, the others -
+	 * 1), in the bag and the warehouse - a piece it grows into is bought ahead once a place, not every one on sale (the window is
+	 * {@value #AHEAD_LEVELS} levels for D / C now; was 3 for every grade, with no such check).
+	 * @param bag item id -> count, the bag without the worn pieces
+	 * @param bank item id -> count, the warehouse
+	 */
+	static boolean aheadHeld(AiBrain.Profile p, Map<Integer, Integer> bag, Map<Integer, Integer> bank, AiData.Gear g)
+	{
+		int places = 0;
+		for (String slot : AiBrain.SLOTS)
+		{
+			places += slot.equals(g.slot()) ? 1 : 0;
+		}
+		int held = 0;
+		for (Map<Integer, Integer> counts : List.of(bag, bank))
+		{
+			for (Map.Entry<Integer, Integer> e : counts.entrySet())
+			{
+				final AiData.Gear other = AiData.getGear(e.getKey());
+				if ((other != null) && (e.getValue() > 0) && other.slot().equals(g.slot()) && (other.grade() == g.grade()) && (AiBrain.score(other, p, 99) > 0))
+				{
+					held += e.getValue();
+				}
+			}
+		}
+		return held >= Math.max(1, places);
 	}
 
 	/** The lowest grade worn over the slots (an empty slot 0); the shield only for a shield role. */
@@ -88,10 +184,49 @@ final class AiCraftGrade
 		return wornGrade(p, worn, AiCraft.SLOTS);
 	}
 
-	/** Core 26.11c: the lowest grade worn over the armor slots (and the shield of a shield role). */
+	/**
+	 * Core 26.11c: the grade of the armor worn. ADR-0084 (owner quiz 19.12: "the D set is gathered - only the slots of the set"): the highest
+	 * grade whose set of the bot's table is complete - every armor slot the chosen set of that row names ({@link #setSlots}) is worn at that
+	 * grade or above, and so are the sets of the grades below it. A slot the set does not name (the gloves and boots beside Brigandine)
+	 * holds nothing up - it is bought on the way. Was: the lowest grade over every armor slot (a bot in a full D set without D gloves had no
+	 * C goal). No row of the table for a grade - every armor slot, as before.
+	 */
 	static int armorGrade(AiBrain.Snapshot s)
 	{
-		return wornGrade(s, ARMOR);
+		int grade = 0;
+		for (int g = AiCraft.CRAFT_FROM; g <= AiCraft.GRADE_S; g++)
+		{
+			if (wornGrade(s, setSlots(s, g)) < g)
+			{
+				break;
+			}
+			grade = g;
+		}
+		return grade;
+	}
+
+	/**
+	 * ADR-0084: the armor slots the bot's set of a grade names - those the chosen set of the row has a piece for (a full armor covers the
+	 * legs), and the shield when the row has shields (a role without a shield skips it - {@link #wornGrade}). No row - every armor slot.
+	 */
+	static String[] setSlots(AiBrain.Snapshot s, int grade)
+	{
+		final AiBrain.Profile p = s.profile();
+		final AiData.GearPlan plan = (p == null) || p.role().isEmpty() ? null : p.plan(grade);
+		if (plan == null)
+		{
+			return ARMOR;
+		}
+		final int set = chosenSet(plan, s, grade);
+		final List<String> out = new ArrayList<>();
+		for (String slot : ARMOR)
+		{
+			if (slot.equals("shield") ? !plan.shields().isEmpty() : (!setPieces(plan, set, slot).isEmpty() || (slot.equals("legs") && fullChest(plan, set))))
+			{
+				out.add(slot);
+			}
+		}
+		return out.isEmpty() ? ARMOR : out.toArray(new String[0]);
 	}
 
 	/** Core 26.11c: the grade of the weapon worn (0 - none). */
@@ -111,12 +246,13 @@ final class AiCraftGrade
 	 */
 	static int craftGrade(AiBrain.Snapshot s)
 	{
-		final int levelGrade = AiBrain.gradeForLevel(s.level());
-		if (levelGrade < AiCraft.CRAFT_FROM)
+		final int plan = planGrade(s.level()); // ADR-0084: D / C a few levels before the grade opens; never D from D_STOP_LEVEL.
+		if (plan < AiCraft.CRAFT_FROM)
 		{
 			return 0;
 		}
-		return Math.max(floorFor(levelGrade), Math.min(levelGrade, setGrade(s) + 1));
+		// ADR-0084 (owner quiz 19.12): the set by the slots of the table's set (armorGrade) and the weapon - not every armor slot.
+		return Math.max(floorAt(s.level()), Math.min(plan, Math.min(weaponGrade(s), armorGrade(s)) + 1));
 	}
 
 	/** Core 26.11c: one of the {@value #THROUGH_B_PERCENT} % of the bots that craft strictly grade by grade (a fixed draw by the name). */
@@ -172,7 +308,8 @@ final class AiCraftGrade
 	static int armorTarget(AiBrain.Snapshot s, String bot)
 	{
 		final int levelGrade = AiBrain.gradeForLevel(s.level());
-		if (levelGrade < AiCraft.CRAFT_FROM)
+		final int plan = planGrade(s.level()); // ADR-0084.
+		if (plan < AiCraft.CRAFT_FROM)
 		{
 			return 0;
 		}
@@ -185,7 +322,7 @@ final class AiCraftGrade
 		{
 			return GRADE_A;
 		}
-		return Math.max(floorFor(levelGrade), Math.min(levelGrade, a + 1));
+		return Math.max(floorAt(s.level()), Math.min(plan, a + 1));
 	}
 
 	/**
@@ -197,7 +334,8 @@ final class AiCraftGrade
 	static int weaponTarget(AiBrain.Snapshot s, String bot)
 	{
 		final int levelGrade = AiBrain.gradeForLevel(s.level());
-		if (levelGrade < AiCraft.CRAFT_FROM)
+		final int plan = planGrade(s.level()); // ADR-0084.
+		if (plan < AiCraft.CRAFT_FROM)
 		{
 			return 0;
 		}
@@ -208,7 +346,7 @@ final class AiCraftGrade
 		final int w = weaponGrade(s);
 		if (w < GRADE_A)
 		{
-			return levelGrade >= GRADE_A ? GRADE_A : Math.max(floorFor(levelGrade), Math.min(levelGrade, w + 1));
+			return levelGrade >= GRADE_A ? GRADE_A : Math.max(floorAt(s.level()), Math.min(plan, w + 1));
 		}
 		return armorTarget(s, bot) >= AiCraft.GRADE_S ? Math.min(levelGrade, w + 1) : w;
 	}
