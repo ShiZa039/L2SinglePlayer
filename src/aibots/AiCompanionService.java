@@ -388,7 +388,7 @@ final class AiCompanionService
 			AiSocial.whisper(me, owner, String.format(AiCompanionWords.SAY_POWER_CANNOT, checked.error()));
 			return;
 		}
-		execute(bot, owner, checked.call(), say -> AiSocial.whisper(me, owner, AiCompanionState.capital(say)));
+		execute(bot, owner, checked.call(), say -> AiSocial.whisper(me, owner, AiCompanionOrders.spoken(bot, say)));
 	}
 
 	/** "Да" to "позвать старшую?": the strong model on, the kept line again as the owner's whisper to this bot. */

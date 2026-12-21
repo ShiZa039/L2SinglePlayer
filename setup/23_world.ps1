@@ -15,7 +15,8 @@
 #   roads  - learned_routes.json, route_problems.json, route_edits.json, siege_posts.json, learned_skills.json, route_disputed.json
 #            (10.12, owner's quiz: the disputed traps and dead ends of Core 07.12 - one picture of the roads with the two files above),
 #            hotspots.json (14.12, owner's quiz: the spots where bots get stuck, ADR-0059),
-#            goal_roads_found.json (16.12, owner's quiz: the roads to the goals the server found and the bots walked, ADR-0062);
+#            goal_roads_found.json (16.12, owner's quiz: the roads to the goals the server found and the bots walked, ADR-0062),
+#            agent_guides.json (21.12, the agent's choice: how to pass a quest, how to beat a boss - what the cloud agent has found out, ADR-0095);
 #   ledger - only with -Ledger: active.txt, retired.txt, companion.json (11.12, owner's quiz: who serves whom - it names characters
 #            of the database, like active.txt), debts.json, clans.json, market.json, gear_gift.json, mana_gift.json,
 #            siege_smiths.json, craftlab.json, questlab.json (14.12, owner's quiz: the quest lab names its test characters of the database,
@@ -40,8 +41,8 @@ function Get-L2WorldParts {
   param()
   return @{
     Soul = @('chronicle.json', 'legacy.json', 'quest_log.json'); SoulDir = 'memory'
-    Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json', 'hotspots.json', 'goal_roads_found.json')
-    Ledger = @('active.txt', 'retired.txt', 'companion.json', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'craftlab.json', 'questlab.json', 'dynamic.json')
+    Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json', 'hotspots.json', 'goal_roads_found.json', 'agent_guides.json')
+    Ledger = @('active.txt', 'retired.txt', 'companion.json', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'craftlab.json', 'questlab.json', 'dynamic.json', 'raid_lessons.json', 'cloud_bots.json')
     Settings = @('life.ini', 'debug.ini', 'agent.ini', 'synonyms.txt', 'door_packet.txt', 'crest_format.json', 'keep_items.json', 'cloud_usage.json', 'traders.json')
     Derived = @('kb', 'map', 'map_cache', 'web_cache.txt', 'archive', 'route_disputed.json.bad', 'reports')
     NotCopied = @('kb', 'map', 'map_cache', 'agent.ini', 'reports')
