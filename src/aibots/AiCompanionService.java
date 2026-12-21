@@ -547,9 +547,11 @@ final class AiCompanionService
 			buffRound = true;
 			if (boss != null)
 			{
-				// Never down, every due profession at once and free; refused (a fight) - the next round tries again.
+				if (AiCompanionFit.round(bot, me, boss))
+				{
+					return true; // ADR-0090: born again for this owner (his level down too, a class for him). Else: the level up, the professions free, the kit (ADR-0089).
+				}
 				AiCompanionBody.levelTo(bot, me, Math.max(boss.getLevel(), me.getLevel()));
-				// i. ADR-0089 (owner quiz 20.12): the kit of the grade of his level by her own class, the shots and potions (was: she asked him for gear).
 				AiCompanionKit.serve(bot, me, boss);
 			}
 		}

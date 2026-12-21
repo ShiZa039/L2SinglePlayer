@@ -284,6 +284,10 @@ final class AiCompanionOrders
 	static boolean heard(AiBot bot, Player me, Player speaker, String text)
 	{
 		final String owner = speaker.getName();
+		if (AiCompanionFit.heard(bot, me, speaker, text))
+		{
+			return true; // ADR-0090: «стань Spellsinger», «будь хилом», «сама выбери класс» - by code, no model.
+		}
 		final boolean right = AiCompanion.powersFor(bot, owner, text);
 		final boolean obeys = AiCompanion.obeys(bot, owner);
 		final String foe = obeys ? attackTarget(text, bot.getName()) : null;

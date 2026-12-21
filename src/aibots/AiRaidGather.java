@@ -89,15 +89,78 @@ final class AiRaidGather
 	 */
 	static Go rule(int here, int full, int squads, long waitedMs, boolean epic, boolean epicStart, boolean tank, boolean healer)
 	{
+		return rule(here, full, full, squads, waitedMs, epic, epicStart, tank, healer);
+	}
+
+	/**
+	 * ADR-0090 (owner quiz 20.12, round 2): as above, the bar counted from {@code called} - the bots the call took; {@code full} is who is
+	 * left in the raid after the drops. Everybody left came and they are enough - at once; too few - the gathering waits its time out (a
+	 * freed seat may be taken again) and fails.
+	 */
+	static Go rule(int here, int full, int called, int squads, long waitedMs, boolean epic, boolean epicStart, boolean tank, boolean healer)
+	{
 		if (full <= 0)
 		{
 			return Go.FAIL;
 		}
-		if (epic ? (!epicStart && (waitedMs <= EPIC_LATE_MS)) : ((here < full) && (waitedMs <= GATHER_MS)))
+		final boolean enough = here >= need(Math.max(full, called), squads);
+		if (epic ? (!epicStart && (waitedMs <= EPIC_LATE_MS)) : ((waitedMs <= GATHER_MS) && !((here >= full) && enough)))
 		{
 			return Go.WAIT;
 		}
-		return (here >= need(full, squads)) && tank && healer ? Go.GO : Go.FAIL;
+		return enough && tank && healer ? Go.GO : Go.FAIL;
+	}
+
+	// ADR-0090: a "young" boss (below YOUNG_BOSS, where the grade gate of the raid does not reach) is taken only by a squad well above it.
+
+	/** A boss below this level is young. */
+	static final int YOUNG_BOSS = 40;
+	/** A young boss is at least this many levels below the squad's average. */
+	static final int YOUNG_AVG_MARGIN = 5;
+	/** Every member is at least this many levels above a young boss. */
+	static final int YOUNG_MEMBER_MARGIN = 3;
+
+	/** The boss is not too strong for a squad of that average level (a boss of 40+ - as before: up to the average + 1). */
+	static boolean bossFits(int bossLevel, double avg)
+	{
+		return bossLevel < YOUNG_BOSS ? bossLevel <= (avg - YOUNG_AVG_MARGIN) : bossLevel <= (avg + 1);
+	}
+
+	/** How far below the squad's average a boss may be. */
+	static int bossBelow(int bossLevel)
+	{
+		return bossLevel < YOUNG_BOSS ? 10 : 7;
+	}
+
+	/** The best boss is this many levels below the squad's average. */
+	static int bossBest(int bossLevel)
+	{
+		return bossLevel < YOUNG_BOSS ? YOUNG_AVG_MARGIN + 1 : 3;
+	}
+
+	/**
+	 * A member's level and weapon for the boss (the raid curse and the grade of the set are asked beside): a young boss - the member is
+	 * {@value #YOUNG_MEMBER_MARGIN} levels above it, a tank and a damage dealer hold a weapon of D or better; a boss of 40+ - as before.
+	 * @param damage the tank or a damage dealer (not a healer or a buffer)
+	 * @param weaponGrade 0 - no grade, 1 - D ...
+	 */
+	static boolean memberFits(int level, int bossLevel, boolean damage, int weaponGrade)
+	{
+		return bossLevel >= YOUNG_BOSS ? level >= (bossLevel - 10) : (level >= (bossLevel + YOUNG_MEMBER_MARGIN)) && (!damage || (weaponGrade >= 1));
+	}
+
+	/** ADR-0090: fewer than half of the raid alive at the boss for this long - the raid is beaten (ms). */
+	static final long THIN_MS = 3 * 60_000L;
+
+	/** Since when the raid is thin: {@code at} of {@code roster} alive at the boss, fewer than half; 0 - not thin (an epic of all clans is not counted). */
+	static long thinSince(long since, long at, int roster, boolean epic, long now)
+	{
+		return epic || ((at * 2) >= roster) ? 0 : since > 0 ? since : now;
+	}
+
+	static boolean beaten(long thinSince, long now)
+	{
+		return (thinSince > 0) && ((now - thinSince) >= THIN_MS);
 	}
 
 	/** Why the gathering failed, for the clan's log and chat. */
@@ -696,7 +759,7 @@ final class AiRaidGather
 		{
 			final int here = present(r, AiRaid.members(r)).size();
 			final long left = Math.max(0, (GATHER_MS - (System.currentTimeMillis() - r.phaseAt)) / 60_000L);
-			sb.append("Идёт сбор: на месте ").append(here).append(" из ").append(r.roles.size()).append(", ждём ещё до ").append(left + 1).append(" мин и выходим от ").append(need(r.roles.size(), r.squads.size())).append(" человек. ");
+			sb.append("Идёт сбор: на месте ").append(here).append(" из ").append(r.roles.size()).append(", ждём ещё до ").append(left + 1).append(" мин и выходим от ").append(need(Math.max(r.roles.size(), r.calledSize), r.squads.size())).append(" человек. ");
 		}
 		else
 		{

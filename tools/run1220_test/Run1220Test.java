@@ -527,7 +527,7 @@ public class Run1220Test
 		// The names.
 		wire("AiBotManager.java", "final List<AiBot> byName = AiNameMatch.named(text, listeners, AiBot::getName, true);", "AiBotManager.heard: names by sound and with one wrong letter");
 		// The raid.
-		wire("AiRaid.java", "switch (AiRaidGather.rule(here, full, r.squads.size(), now - r.phaseAt, e != null, (e != null) && (now >= e.startAt), tank, healer))", "AiRaid: the gathering goes by AiRaidGather.rule");
+		wire("AiRaid.java", "switch (AiRaidGather.rule(here, full, called, r.squads.size(), now - r.phaseAt, e != null, (e != null) && (now >= e.startAt), tank, healer))", "AiRaid: the gathering goes by AiRaidGather.rule");
 		wire("AiRaid.java", "AiRaidGather.tick(r, clan, now);", "AiRaid: the gathering prunes, refills and parties every look");
 		wire("AiRaid.java", "final boolean prepTime = AiRaidGather.prepTime(System.currentTimeMillis() - r.phaseAt);", "AiRaid.botTick: purchases only in the preparation window");
 		wire("AiRaid.java", "AiRevive.prepStop(bot);", "AiRaid.botTick: after the window the errand is dropped");

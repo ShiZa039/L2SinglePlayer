@@ -1305,7 +1305,7 @@ public class AiBotManager
 			AiDebugLog.log(bp.getName(), "PARTY", "asks " + requestor.getName() + " to help with " + request);
 		}
 		final String outcome = "ты вступил в группу к " + requestor.getName() + ". У тебя незаконченное дело: " + request + ". Спроси его в чате группы, поможет ли он тебе с этим заданием (скажи, что надо сделать)";
-		_llm.requestReport(bot, AiLlm.persona(bot, requestor.getName()), bot.stateForPrompt(), requestor.getName(), "чат группы", room.lines(), outcome, say -> deliver(bot, say, ChatType.PARTY, room, null, requestor, 0));
+		_llm.requestReport(bot, AiLlm.persona(bot, requestor.getName()), bot.stateForPrompt(), requestor.getName(), "чат группы", room.lines(), outcome, "У меня незаконченное дело: " + request + ". Поможешь?", say -> deliver(bot, say, ChatType.PARTY, room, null, requestor, 0));
 	}
 
 	/** R4-fix2: is a real (non-bot) player online - the bots ask for help only when someone can hear it. */
@@ -1338,7 +1338,7 @@ public class AiBotManager
 		// own shouts were song lyrics, the instruction itself, or "у меня 100" for a bot holding 2783).
 		final String facts = helpShoutText(need);
 		final String outcome = "Сейчас ты крикнешь всем, что тебе нужна помощь (сам текст просьбы игра добавит после твоих слов). Скажи ТОЛЬКО короткое обращение к игрокам в своём характере, 2-6 слов, без подробностей, например «Эй, народ, выручайте!»";
-		_llm.requestReport(bot, AiLlm.persona(bot, "все"), bot.stateForPrompt(), "все", "крик на весь сервер", room.lines(), outcome, opener ->
+		_llm.requestReport(bot, AiLlm.persona(bot, "все"), bot.stateForPrompt(), "все", "крик на весь сервер", room.lines(), outcome, outcome, opener ->
 		{
 			final String hello = helpOpener(opener, outcome);
 			final String say = hello.isEmpty() ? facts : hello + " " + facts;
@@ -1515,7 +1515,7 @@ public class AiBotManager
 			}
 			bot.getQuest().helpReceived();
 			final Conversation room = room("pm:" + target.getName() + "|" + requester.getName());
-			report(bot, requester.getName(), ChatType.WHISPER, "личка", room, requester, requester.getName() + " дал тебе трейдом: " + gift + " (подарок). Поблагодари его");
+			report(bot, requester.getName(), ChatType.WHISPER, "личка", room, requester, requester.getName() + " дал тебе трейдом: " + gift + " (подарок). Поблагодари его", "Спасибо за подарок: " + gift + ".");
 		});
 		return true;
 	}
@@ -2194,13 +2194,19 @@ public class AiBotManager
 	 */
 	private void report(AiBot bot, String requester, ChatType channel, String channelName, Conversation room, Player privateTo, String outcome)
 	{
+		report(bot, requester, channel, channelName, room, privateTo, outcome, AiEcho.plain(outcome));
+	}
+
+	/** ADR-0090: {@code plain} - the line said when the model gives none (the outcome itself may hold a word meant for the model). */
+	private void report(AiBot bot, String requester, ChatType channel, String channelName, Conversation room, Player privateTo, String outcome, String plain)
+	{
 		final Player bp = bot.getPlayer();
 		if ((bp == null) || !bot.isSpawned())
 		{
 			return;
 		}
 		final String persona = AiLlm.persona(bot, requester);
-		_llm.requestReport(bot, persona, bot.stateForPrompt(), requester, channelName, room.lines(), outcome, say ->
+		_llm.requestReport(bot, persona, bot.stateForPrompt(), requester, channelName, room.lines(), outcome, plain, say ->
 		{
 			final Player to = World.getPlayer(requester);
 			if (AiDebugLog.on(bp.getName()))

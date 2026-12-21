@@ -1325,6 +1325,16 @@ final class AiHunt
 	{
 		final org.l2jmobius.gameserver.entity.groups.Party party = me.getParty(); // Once: the party may break up meanwhile (another thread).
 		final Player leader = party == null ? null : party.getLeader();
+		// ADR-0090 (owner quiz 20.12, round 2): a live member's word turned the assist on - his monster first, for the leader bot too.
+		final Player giver = party == null ? null : AiAssist.giver(me);
+		if ((giver != null) && !giver.isDead() && (giver.calculateDistance3D(me) < assistRange()))
+		{
+			final Creature byWord = AiAssist.monster(me, giver);
+			if (byWord != null)
+			{
+				return byWord;
+			}
+		}
 		if ((leader == null) || (leader == me) || leader.isDead())
 		{
 			return core;

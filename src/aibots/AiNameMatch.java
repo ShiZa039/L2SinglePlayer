@@ -159,6 +159,22 @@ final class AiNameMatch
 		{
 			return false;
 		}
+		if (same(w, n, word))
+		{
+			return true;
+		}
+		// ADR-0090 (run 20.12: «Клод» was not Claude - "klod" against "klaude"): the name as it is said aloud - "au" is "o", the last "e" is mute.
+		final String said = said(n);
+		if (!said.equals(n) && (said.length() >= SOUND_MIN) && same(w, said, word))
+		{
+			return true;
+		}
+		return typo && (n.length() >= TYPO_MIN) && (w.charAt(0) == n.charAt(0)) && oneOff(w, n);
+	}
+
+	/** The word is the name by sound, or (a Cyrillic word) the name's stem with a Russian ending. */
+	private static boolean same(String w, String n, String word)
+	{
 		if (w.equals(n))
 		{
 			return true;
@@ -177,7 +193,19 @@ final class AiNameMatch
 				}
 			}
 		}
-		return typo && (n.length() >= TYPO_MIN) && (w.charAt(0) == n.charAt(0)) && oneOff(w, n);
+		return false;
+	}
+
+	/** A Latin name as it is said aloud: "au" - "o", a mute "e" after a consonant at the end dropped ("klaude" - "klod"). */
+	static String said(String sound)
+	{
+		String s = sound.replace("au", "o");
+		final int last = s.length() - 1;
+		if ((last > 1) && (s.charAt(last) == 'e') && ("aeiou".indexOf(s.charAt(last - 1)) < 0))
+		{
+			s = s.substring(0, last);
+		}
+		return s;
 	}
 
 	/** The name without its last vowel (the stem the Russian endings are put on). */

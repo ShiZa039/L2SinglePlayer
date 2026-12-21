@@ -1020,6 +1020,7 @@ final class AiLife
 			user.append(line).append('\n');
 		}
 		user.append("Прежде: ").append(p.relationText(r.name)).append('\n');
+		user.append("Прежние записи не повторяй: запомни только новое из этого разговора. Нового нет — memory оставь пустой строкой.\n"); // ADR-0090.
 		user.append("Ответь JSON:\n- memory: что ").append(p.getName()).append(" запомнит об этой встрече — одна фраза от первого лица, в его манере (не пересказ всего разговора, а суть: что узнал, что почувствовал, что обещано);\n");
 		user.append("- affinity: изменение симпатии к ").append(r.name).append(" от -20 до 20;\n- trust: изменение доверия от -20 до 20;\n");
 		user.append("- notable: true, если встреча достойна летописи (клятва, ссора, угроза, сделка, тайна, начало дружбы или вражды);\n- chronicle: если notable — одна фраза для летописи в голосе барда, иначе пустая строка.");
@@ -1033,8 +1034,8 @@ final class AiLife
 			final String mem = AiLlm.cleanup(AiData.getString(json, "memory", ""));
 			final int aff = Math.max(-20, Math.min(20, AiData.getInt(json, "affinity")));
 			final int trust = Math.max(-20, Math.min(20, AiData.getInt(json, "trust")));
-			p.adjust(other, aff, trust, mem);
-			if ((mem != null) && !mem.isBlank())
+			final boolean kept = p.adjust(other, aff, trust, mem); // ADR-0090: a memory that loops or repeats a note already kept is dropped.
+			if (kept)
 			{
 				p.remember(mem, other);
 			}
@@ -1045,7 +1046,7 @@ final class AiLife
 			}
 			if (AiDebugLog.on(p.getName()))
 			{
-				AiDebugLog.log(p.getName(), "STORY", "MEMORY of " + other + ": \"" + mem + "\" affinity " + (aff >= 0 ? "+" : "") + aff + ", trust " + (trust >= 0 ? "+" : "") + trust + " -> " + p.relationText(other) + (AiData.getBoolean(json, "notable", false) ? " | CHRONICLE: " + line : ""));
+				AiDebugLog.log(p.getName(), "STORY", "MEMORY of " + other + ": \"" + mem + "\" affinity " + (aff >= 0 ? "+" : "") + aff + ", trust " + (trust >= 0 ? "+" : "") + trust + " -> " + p.relationText(other) + (kept || (mem == null) || mem.isBlank() ? "" : " | NOT KEPT: repeats what is remembered") + (AiData.getBoolean(json, "notable", false) ? " | CHRONICLE: " + line : ""));
 			}
 		});
 	}
