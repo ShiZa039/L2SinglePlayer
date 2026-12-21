@@ -621,6 +621,12 @@ final class AiPuppet
 		return AiPuppetTalk.statusJson(rows);
 	}
 
+	/** For the other files: a real epic boss - never a target (AiPuppetBrain#realEpic). */
+	static boolean realEpic(Creature c)
+	{
+		return AiPuppetBrain.realEpic(c);
+	}
+
 	/** The owner of the puppet with this NPC object id, or {@code null} (AiPuppetBrain: "his other puppets"). */
 	static String ownerOf(int objectId)
 	{

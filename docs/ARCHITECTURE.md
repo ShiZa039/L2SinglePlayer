@@ -279,6 +279,16 @@ L2_Bot_Build/
 | 52o | `AiCompanionKit.java` | ADR-0089: комплект спутницы на службе (семья спутника; вне неё зовётся только фасад `AiCompanion.keeps / kitObjects / onWipe`) — состав по таблице класса и грейду уровня хозяина (`items`), шаг службы (`step`: WAIT / NEW / REFILL / KEEP), расходники (`topUp`), запись выданного в карте `career` персоны (`encode` / `decode`), сторож «выданное — не товар» (`kept`) | **да** (тело: `Inventory#addItem`, `Player#destroyItem`) |
 | 52p | `AiCompanionFit.java` | ADR-0090 (20.12, раздел 18zzzg): кем спутнице быть для хозяина — класс, дополняющий его роль, либо по его слову; когда перерождаться; ключи `companion.fit` и `companion.class.<хозяин>` карты `career` её персоны. Логика, ядро не вызывает (семья спутника); тело перерождения — `AiCompanionBody.reborn`. |
 | 52q | `AiEcho.java` | ADR-0090 (20.12, раздел 18zzzg): защита памяти от эха и строка для чата — `loops` (в строке дважды те же 4 слова), `echoes` (две заметки делят 5 слов подряд), `fresh`, `distinct`, `plain` (исход без слов для модели). Логика, только JDK. |
+| 52r | `AiClosedPlace.java` | ADR-0091 (21.12, раздел 18zzzh): выход из запертого места — зал Оракула (Festival Guide), подземелье Семи Печатей (свиток / unstuck). Тело, ядро разрешено (`BypassHandler`). |
+| 52s | `AiRaidReview.java` | ADR-0091: запись боя рейда, причины, план клана против босса, обсуждение; `data\aibots\raid_lessons.json`. Логика: геттеры и `World.getVisibleObjectsInRange` (чтение). |
+| 52t | `AiTutor.java`, `AiTutorDrive.java` | ADR-0091: облачный наставник — темы, меры, лимиты, журнал; ведение одного бота по шагам. Логика, ядро не вызывают; облако — только через `AiCloud`. |
+| 52u | `AiModels.java` | ADR-0092 (21.12, раздел 18zzzi): модель бота — локальная или облачная, `data\aibots\cloud_bots.json`; слова игрока о полном управлении и о модели; список для страницы. Логика, ядро не вызывает |
+| 52v | `AiHands.java` | ADR-0093 (21.12, раздел 18zzzj): просьба игрока облачному боту по шагам — вопрос, действие, итог; поиск способа, навык, `log\aibots\wishes.log`. Логика, ядро не вызывает |
+| 52w | `AiHandsBody.java` | ADR-0093: движения (шаг `BODY`) и «глаза» — кто где стоит, куда можно пройти; отказ бить игрока. Тело, ядро разрешено |
+| 52x | `AiAgent.java` | ADR-0095 (21.12, раздел 18zzzl): дела облачного агента — вопрос, команды, итоги; просьба игрока. Логика, ядро не вызывает (геттеры Player) |
+| 52y | `AiAgentRun.java`, `AiAgentEyes.java`, `AiAgentGm.java` | ADR-0095: очередь команд одного персонажа и три права; что он видит; команды ГМа. Тела, ядро разрешено |
+| 52z | `AiAgentGuides.java`, `AiAgentFiles.java` | ADR-0095: гайды квестов и тактики рейдов, `data\aibots\agent_guides.json`; чтение исходников по белому списку папок. Ядро не вызывают |
+| 52za | `AiAgentQuests.java`, `AiAgentRaid.java` | ADR-0095: разбор безнадёжных квестов пробным персонажем (логика); командир рейда и правила боя с боссом (тело) |
 | — | `web/` | U4: страница редактора (index.html, map.js, map.css, Leaflet 1.9.4 + LEAFLET_LICENSE.txt, images/) — копируется в `data\aibots\map`; ADR-0063: `settings.html` + `settings.js` — страница «Настройки сервера»; ADR-0086: на вкладке сервера — блок «Семь Печатей» и два ключа кармы |
 
 Правило деления: если файл перерос ~800 строк, его делят по домену и обновляют эту таблицу. R1: из `AiBrain` (было ~1030) зоны, пути и
@@ -375,6 +385,7 @@ L2_Bot_Build/
 | H19a–c | `gameserver/network/clientpackets/TradeRequest.java` (H19a, H19b), `TradeDone.java` (H19c) | H19a — после `private int _objectId;`; H19b — `if (player.calculateDistance3D(partner) > 150)`; H19c — `if (player.calculateDistance3D(trade.getPartner()) > 150)` | «розетка» (квиз владельца 10.12: дистанция трейда ×2): H19a — поле `public static volatile java.util.function.IntSupplier AIBOTS_TRADE_RANGE`, H19b/H19c — локальная копия поля, `> ((копия == null) ? 150 : копия.getAsInt())`. Проверка стоит в ядре дважды — запрос трейда и подтверждение (`TradeDone` молча отменял сделку на 151+), поэтому розетка в обоих местах. Модуль вставляет `() -> AiSocial.TRADE_RANGE` (300) рефлексией в `AiBotManager.init` (`plugTradeRange`); без поля — предупреждение и поведение ядра (150). Собственные лимиты модуля подняты на ту же константу (AiSocial, AiBuffs). Классов модуля крючок не называет (18zzl) | Core 10.12 |
 | H20a–c | `gameserver/managers/CursedWeaponsManager.java` (H20a), `gameserver/network/serverpackets/CharInfo.java` (H20b), `UserInfo.java` (H20c) | H20a — после `private Map<Integer, CursedWeapon> _cursedWeapons;`; H20b / H20c — строка `buffer.writeInt(_player.isCursedWeaponEquipped() ? CursedWeaponsManager.getInstance().getLevel(_player.getCursedWeaponEquippedId()) : 0);` | «розетка» (квиз владельца 12.12, ADR-0053: аура проклятого меча роняла клиент — `FNCursedWeaponEffect::Init`): H20a — поле `public static volatile java.util.function.IntUnaryOperator AIBOTS_CURSED_AURA`; H20b / H20c — локальная копия поля, уровень ядра как раньше, `writeInt((копия == null) ? уровень : копия.applyAsInt(уровень))`. Уровень меча уходит клиенту только этими двумя пакетами; 0 — клиент ауру не создаёт. Модуль вставляет `AiLife::cursedAuraLevel` рефлексией (`AiBotManager.plugCursedAura`): `life.ini` `CursedAura = false` — всегда 0. Классов модуля не называет; пустое поле — уровень ядра. Метку H20 в `RequestJoinParty.java` не ставить (`Apply-Hook` ищет там текст «AIBOTS-HOOK H2») | Core 12.12 |
 | H21 | `commons/ui/SplashScreen.java` (общий класс игрового и логин-сервера; Ant собирает `commons/ui` и в `DatabaseInstaller`) | начало `run()` анонимного `TimerTask` в конструкторе: `new Timer().schedule(new TimerTask() { @Override public void run() {` | `if (!javax.swing.SwingUtilities.isEventDispatchThread()) { javax.swing.SwingUtilities.invokeLater(this); return; }` — тело таймера заставки (скрыть заставку, показать и поднять окно сервера, `dispose`) идёт в потоке событий AWT, как требует Swing. Причина — 16.12 23:42 окно игрового сервера не появилось: поток таймера держал замок дерева AWT и ждал документ консоли, поток событий в `JTextArea.append` держал документ и ждал замок дерева; сторожа дедлоков этого не видят (чтение документа ждёт через `wait`). Квиз владельца копии 17.12, ADR-0078. Только классы JDK, классов модуля не называет, модуль его не зовёт (как H16a, H18). Харнесс `tools\splash_hook_test` | 17.12 |
+| H22a–c | `entity/actor/Creature.java` | поле рядом с `_cursorKeyMovement`; `moveToLocation` — перед `// Movement checks.` и в ветке «путь не найден, `isAttackable()`» | Моб в намерении ACTIVE (покой) после широкого поиска пути 10 с не ищет новый: `if ((_aibotsNextSearch > 0) && isAttackable() && … ) return;`. Причина — свита искала дорогу к лидеру за стеной до 10 раз за «думанье», 13–23 % процессора. Бой, погоня и возврат домой не затронуты. Классов модуля не называет, модуль не зовёт. Квиз 21.12, ADR-0091. Харнесс `tools\minion_hook_test` | 21.12 |
 
 Все крючки вставляет `setup\09_build_bots` (идемпотентно, метки `// AIBOTS-HOOK Hn`).
 
@@ -3825,7 +3836,7 @@ MAGE — активный магический скилл урона (в т. ч.
 | `AiVoice.java` | Сервер голоса: очередь последних 60 реплик спутников (русский текст до транслитерации), вход распознанной строки игрока, пути `/api/voice/*` | нет: геттеры `Player`, методы модуля |
 | `AiConsole.java` | Пульт страницы: пути `/api/ai/*`, «GET — только состояние», белый список ключей `life.ini` | нет |
 | `web\ai.html`, `ai.js`, `ai.css` | Страница «ИИ и спутники» (`http://127.0.0.1:8787/ai.html`, тот же веб-сервер, что у редактора карты; ссылка со страницы карты) | — |
-| `src\voice\VoiceHelper.java`, `VoiceNet.java`, `VoiceSpeech.java` | Голосовой помощник — отдельная программа рядом с клиентом, **не часть модуля** и не часть `GameServer.jar`; запуск `start_voice.bat` | — |
+| `src\voice\VoiceHelper.java`, `VoiceNet.java`, `VoiceSpeech.java`, `VoiceEngine.java` (ADR-0096: движки наготове, 18zzzm) | Голосовой помощник — отдельная программа рядом с клиентом, **не часть модуля** и не часть `GameServer.jar`; запуск `start_voice.bat` | — |
 | `setup\25_voice.ps1 / .bat`, `25_voice_undo.*` | Установка движков голоса в `voice\` (вне git): качает из выпуска `voice-assets-1` своего репозитория, запасной адрес — автора (ADR-0042), сверяет SHA-256, откат удаляет всё, кроме `voice\voice.ini`. 10.12 (ADR-0072): их, `start_voice.bat`, страницу и гайд показывает шаг 6 мастера (`setup\00_wizard_voice.ps1`; до 14.12 — шаг 9) | — |
 
 Строки-делегаты в старых файлах (сами они выше лимита строк): `AiMap` — пути `/api/voice/*` и `/api/ai/*`; `AiBotManager.heard(...)` —
@@ -3846,7 +3857,7 @@ MAGE — активный магический скилл урона (в т. ч.
 | Настройки облака | `life.ini`: `CloudEnabled`, `CloudKind` (`anthropic` / `openai`), `CloudUrl`, `CloudModel`, `CloudStrongModel`, `CloudEffort`, `CloudTimeoutSeconds` (с), `CloudTokensPerHour`, `CloudTokensPerDay` (токены), `CloudUsdPerDay` ($, 0 = без лимита), `CloudPriceIn / Out`, `CloudStrongPriceIn / Out` ($ за млн токенов, 0 = из встроенной таблицы), `CloudStrongMinutes` (мин) | шаблон — `AiLife.DEFAULT_CONFIG`; читает `AiCloudSettings` |
 | Каталог сил | `kb\powers.json` (`"format": 1`; пишется руками, без генератора): 30 сил — `verb`, `title`, `help`, `keys`, `what`, `count`, `who`, `who_default`, `danger`, `run` (`builtin:<имя>` либо `admin:<шаблон>`) | `//aibot reload` перечитывает; сила с командой из списка «никогда» не грузится |
 | Журнал сил | `log\aibots\powers.log` | строка на каждую силу, отказ, «нет» хозяина и переключение режимов со страницы |
-| Настройки помощника | `voice\voice.ini` (вне git; создаёт помощник): `Server`, `Key` (`MouseMiddle`), `GameProcess` (`l2`), `WhisperPort` (8791), `WhisperThreads`, `Language`, `MinMs`, `SettleMs` (мс), `Speak`, `Listen` | откат шага 25 его не удаляет |
+| Настройки помощника | `voice\voice.ini` (вне git; создаёт помощник): `Server`, `Key` (`MouseMiddle`), `GameProcess` (`l2`), `WhisperPort` (8791), `WhisperThreads`, `Language`, `MinMs`, `SettleMs` (мс), `Speak`, `Listen`, `Format` (вид файла, ставит помощник) | откат шага 25 его не удаляет |
 
 **Кодовые фразы** (`AiCompanion.phrase`; сверка по корням слов в кириллице и латинице, отдельное слово «не» отменяет): «<ник>, Валар
 Моргулис» / личкой боту — служба; «Живи долго и процветай», «свободен» — отпустить; «Каин — единственный истинный Бог» — режим сил включён;
@@ -5595,3 +5606,121 @@ CHANGELOG, 20.12. В игре не проверено — за владельц�
 | Продавцы предмета | `AiKb.sellersOf` → `_sellers` | один поиск на загрузку базы знаний; вызывающему — копия в том же порядке обхода (`HashSet#clone`) |
 
 Проверка: `tools\fit_test` и харнессы, читающие изменённые файлы, — числа в CHANGELOG, 20.12. В игре не проверено — за владельцем.
+
+### 18zzzi. Модель у каждого бота, полное управление (21.12, ADR-0092)
+
+| Что | Куда идёт у облачного бота |
+|---|---|
+| разговор с живым игроком | `AiLlm.cloudLane` (`AiModels.cloud`); облако молчит — локальная модель |
+| решения `STRATEGY`, `OUTFIT`, `QUEST RESCUE` | `AiLlm.requestDecision` → `AiTutor.ask(DECISION)`; отказ — локальная модель |
+| смерти, квест, подземелье, рейд | `AiTutor.consider` / `AiRaidReview.ask` — только `AiModels.tutored` (облачный бот либо `CloudTutorAll`) |
+
+`AiBotManager.heard` → `AiModels.heard` (раньше кодовых фраз спутницы) → `AiTutorDrive.lead / leave` либо `AiModels.set`. Полное управление — та же
+`AiTutorDrive.Session` с `full`: без предела шагов и времени, `waits` вместо конца, `nextAsk` — пауза до следующего вопроса, вопросы — тема `FULL`
+(быстрая модель), каждый десятый — `DRIVE` (сильная). Кончились вопросы часа — `RESUME`, бот живёт сам.
+
+Бережливость `AiTutor`: `worth` (очевидное — код), `CASE_GAP_MS`, `ANSWERS` (готовый ответ). Ворота подземелья — `AiCoach.dungeonReady` в
+`AiSignsDungeon.pick`. Ключ `life.ini` `CloudTutorAll` = `false`. Страница: POST `/api/ai/bots` (все боты и их расход; поиск и
+фильтр — в `ai.js`), POST `/api/ai/bots/set` `{name, cloud | lead}` либо `{all: false}`. Рубильник страницы — ключи `CloudEnabled` + `CloudTutorAll`.
+**Дверь к деньгам** — `AiCloud.ask`: разговор — `AiModels.cloud(бот)`, наставник — `AiModels.tutored(бот)`, иначе отказ до запроса; мимо — только проверка
+связи со страницы. Расход по ботам — `cloud_usage.json`, `hours[].bots` = `{имя: [запросы, токены, $]}` → `AiCloud.spentBy`. Флаг `cloud` файла
+`companion.json` больше не выключатель: `AiCompanion.cloudBefore` читает его один раз, пока нет `cloud_bots.json`; фразы — `AiCompanion.setCloud` → `AiModels.set`.
+Лимиты ведения наставником теперь: 10 шагов, 2 бота в час. Проверка: `tools\tutor_test`, `cloud_test`, `console_test`.
+
+### 18zzzh. Нагрузка, разбор рейдов, облачный наставник (21.12, ADR-0091)
+
+**Разбор рейда.** `AiRaid.fight / inFight` → `retreat` → `AiRaidReview.look` (раз в 1,5 с; возвращает причину отступления) → `AiRaid.end` →
+`AiRaidReview.finish`: числа (`Facts`) → причины (`Cause`) → правки (`Fix`) → план (`Plan`) → модель → обсуждение.
+
+| План | Где работает | Границы |
+|---|---|---|
+| хилы, танки | `AiRaid.compose` | 1–3, 1–2 |
+| ожидание урона после танка | `AiRaid.fight` | 4–13 с |
+| мана хилов к началу | `phaseTick`, BUFF → FIGHT | 0–90 %, ждёт до 90 с |
+| отступить при N погибших | `look` | 0 — половина; не при ≤ 25 % HP владыки |
+| на сколько подрасти | `candidates` (штраф к счёту, не запрет) | 0–4 уровня |
+| владыка первым | `firstTarget` | да / нет |
+
+**Наставник.** `AiTutor.ask(тема, бот, задание, факты, схема, …)` → `AiCloud.tutor` (свой поток, свои лимиты). Вызывают: `AiRaidReview.ask`,
+`AiCoach.ask` (смерти), `AiQuest.rescueOrDrop` (застрявший шаг), `AiSignsDungeon.endOuting` (смерть или бегство). `false` — вызвавший идёт прежним путём.
+Меры — `AiTutor.Fix` → методы `AiHunt`, `AiQuest`, `AiGoals`. `AiTutorDrive`: вопрос → один шаг через `AiTools.fromPlan` →
+`AiGoals.command` → исход → следующий вопрос.
+
+| Ключ `life.ini` | По умолчанию | Смысл |
+|---|---|---|
+| `CloudTutorUsdPerHour` | 1 | $ в час; 0 — наставник выключен |
+| `CloudTutorUsdPerDay` | 10 | $ за 24 часа; 0 — без лимита |
+| `CloudTutorDrives` | 1 | скольких ботов ведёт сразу, 0–5 |
+
+`cloud_usage.json`: поля `tutorTokens`, `tutorUsd` — часть общих чисел часа, общие лимиты её не считают. Страница — `/api/ai/state`, часть `tutor`.
+Проверка: `tools\tutor_test`, `closed_place_test`, `minion_hook_test`, `cloud_test`.
+
+### 18zzzj. Руки, глаза и цикл облачного бота (21.12, ADR-0093)
+
+`AiLlm.agent` у бота на облаке (`cloudLane`) получает правило `HANDS_RULE` и действие `hands` в грамматике; просьбы о движении (`asksBody`) идут к агенту мимо
+разговора. `AiBotManager`: `hands` в плане → `AiHands.start` (остальной план и реплика отбрасываются); отказ шага обычного плана → `AiHands.rescue`; реплика
+того же игрока → `AiHands.hears`; короткий приказ и сделка о бафах → `AiHands.stop`. Короткий приказ со словом места (`AiHands.placed`) у облачного бота — не короткий.
+
+| Часть | Где | Что делает |
+|---|---|---|
+| Цикл | `AiHands.look` раз в 500 мс | шаг кончен → итог в список → вопрос (`AiCloud.hands`, свой поток `AiHands`) → `answered` → `AiGoals.command([шаг, STAY])` |
+| Движение | шаг `BODY`, `target` = `глагол\|сторона\|кто`, `count` = шаги | `AiHandsBody.begin / tick`; `@` вместо ника — тот, кто просит (навык годится другому) |
+| Ходьба | `AiHandsBody.tick` | `AiMove.reach`: прямо — `setIntentionMoveTo`; в обход — `AiBot.go`; нет пути — до стены (`getValidLocation`) |
+| Глаза | `AiHandsBody.eyes` | 14 ближайших в 1 500, стороны от бота и от игрока, лут, 8 сторон на 20 шагов, диалог |
+| Бой | `ATTACK` | ждёт, пока цель жива, до 45 с; игрок — отказ |
+| Силы | `power_<глагол>` | право — `AiCompanion.powersFor` на каждом шаге; без «да» — «ещё не сделано» |
+| Конец | `finish`, 16 ответов, 6 минут, нет ответа облака | реплика; навык (`teaches`); строка в `wishes.log`; возврат к прежнему режиму (`after`) |
+
+Heading ядра: 0 — восток, y мира растёт на юг, поэтому «справа» = +90° (`turned`, `shift`, `side`). Полное управление наставника ждёт, пока руки заняты
+(`AiTutorDrive.waits`). Журнал — строки `HANDS` в debug.log; на странице — «просьба игрока» в последних запросах.
+
+Проверка: `tools\hands_test\run.ps1` — числа в CHANGELOG, 21.12. В игре не проверено — за владельцем.
+
+### 18zzzk. Один разум облачного бота (21.12, ADR-0094)
+
+Реплика живого игрока боту на облаке (`mind` в `AiBotManager.ask`) → код слышит только точный приказ (`AiGoals.instant(…, exact)`), ответ на названную цену
+(`AiBuffs.playerBuffLine(…, mind)`), кодовые фразы → остальное `AiLlm.agent`; беседа (`converse`) — только вопрос о прошлом (`AiDossier.topic`).
+
+| Часть | Где | Что делает |
+|---|---|---|
+| Правило | `AiLlm.MIND_RULE` | смысл просьбы, поправка всегда права, `lesson` |
+| Рычаги | поле `mind` → `AiModels.mind` / `act` | `lead`, `leave`, `local` — те же, что у готовых слов; `obeyed` — только хозяин |
+| Старшая | `mind = strong` или план с ошибками → `callSenior` | та же реплика с приказом `SENIOR`, `AiCloud.setStrong` до ответа или конца плана; 20 в час (`seniorTurn`); у `AiHands` — первые 4 шага |
+| Уроки | `AiPersona.addLesson` | 12 у облачного, 5 у локального; видны в `persona`, `AiHands.question`, `besideUser` |
+| Место в просьбе | `AiHands.instead` | план из одних `STAND` / `EMOTE` / `STAY` / `SIT` при слове места → руки |
+| Рядом с хозяином | `AiTutorDrive`, `Session.beside` | вопрос `BESIDE` + `eyes`, ответ — грамматика `AiHands.schema(false)`, шаг `AiHands.step`; отдых — `ASSIST` хозяина 2 минуты; `heard` — слово хозяина, пауза 20 с, `mine = false` |
+
+Проверка: `tools\hands_test\run.ps1`. В игре не проверено — за владельцем.
+
+### 18zzzm. Один ответ на просьбу, характер Claude, быстрый голос (21.12, ADR-0096)
+
+| Часть | Где | Что делает |
+|---|---|---|
+| Доклад об итоге | `AiBotManager.ask` (`spoke`), `AiHands.seen / SEEN` | бот ответил, дело удалось и видно глазами — доклада нет; иначе `AiLlm.requestReport(…, quiet, …)`: у спутницы — только новое, иначе пусто |
+| Слово по дороге | `AiHands.onTheWay` (8 с), `AiAgent.WAY_EVERY_MS` | дело кончилось раньше — говорится только итог |
+| Ведущий рядом с хозяином | `AiTutorDrive.heard / answered / mayRemark` | просьба уже исполнена; `TALK_MS` 60 с, своё слово — раз в `OWN_WORD_MS` 3 мин |
+| Характер | `kb\tempers.json` `claude` {`prompt`, `mat`, `ack`} → `AiTemper.claudeBlock / claudeAck / plain` | первым в `AiLlm.persona`; по `CLAUDE_HEAD` — свои правила речи (`AiLlm.rules`, `RULES_OWN`, `MIND_OWN`); `AiLlm.brief` не режет; `AiPersona.chatPersona(…, plain)` — без народа, девиза, саги; `AiSocial` не зовёт `AiSpeech` |
+| Сила без модели | `AiCompanionOrders.spoken` | удалась — фраза `ack`; неудача или вопрос — как было |
+| Пауза | `AiBotManager.TALK_PAUSE_MS` 50 мс | спутник хозяину (`AiModels.loyal`), остальные «печатают» по-прежнему |
+| Движки голоса | `src\voice\VoiceEngine.java` | `Piper` — запущенные `piper.exe` на голос и темп (до 3; конец реплики — строка `Real-time factor` в его журнале, она только считается); `raise` — приоритет «выше среднего» |
+| Распознавание | `VoiceNet.Whisper.audioCtx`, `VoiceNet.echo` | окно по длине фразы (512–1 500), `temperature_inc` 0,4; вернулась подсказка — повтор без неё |
+| `voice.ini` | `VoiceHelper.ensureIni`, `Format = 2` | старые умолчания `SettleMs` 1500 и `WhisperThreads` 4 → 100 и 6, один раз; свои значения остаются |
+
+### 18zzzl. Облачный агент со свободными командами (21.12, ADR-0095)
+
+Дело (`AiAgent.Work`) → `question` (итоги команд, строка о каждом персонаже, `status` дела) → `AiCloud.agent` (сильная модель — по слову дела) → JSON `{think, cmds[{who, cmd}],
+notes, say, state, report, lesson}` → `AiAgentRun.order` каждого персонажа. Разговор длиннее предела начинается заново с записной книжки `notes`. Пока команда идёт, `AiBot.tick`
+этого бота стоит (`AiAgent.tick`), кроме `engine` и режимов.
+
+| Часть | Где | Что делает |
+|---|---|---|
+| Команды | `AiAgentRun.begin / other` | глаза и книги, тело, бой, речь, `engine`, движения `AiHands.MOVES`, любое действие `AiGoals`; незнакомое — отказ со словами, чем заменить |
+| Права | `AiAgentRun.Right` | `OWNER` (силы, `gm`), `LAB` (`jump`, `slay`, `gm` о себе — `AiAgentGm.LAB_GM`), `HONEST`; проверяются на каждом вопросе и команде; «никогда» — `AiPowersBody.invoke` |
+| Исходники | `AiAgentFiles` | только чтение, корни `ROOTS`; ини-файлов и выхода из корней нет |
+| Квесты | `AiAgentQuests` | `AiQuestLog.counts` → `AiQuestLab.command` → `AiAgent.work`; лаборатория не закрывает квест, пока `holds`; «пройден» — слово игры (`done`) |
+| Гайд | `AiAgentGuides` | `fix <шаг> …` поверх плана: `step`, `button`, `run` (`AiQuest.script`), `equip` (`AiQuest`, снимается `gearAgain`); состояния DRAFT → TRIAL → READY → APPROVED / REJECTED |
+| Рейд | `AiAgentRaid` | `begins` (фаза BUFF) … `ended` (`AiRaid.end`); тактика `tactic` = живая командира → одобренная → `byCode`; `stepOut`, `mayRebuff`, `healLine`, `focus`, `penalty` |
+| Страница | `ai.html`, `POST /api/ai/agent` | `{act: approve / reject / again, kind, id}`, `{act: quest, id}` — разобрать первым |
+
+`agent_guides.json` (`"format": 1`): `quests` — номер, имя, состояние, правки шагов, кто прошёл; `raids` — босс, тактика, попытки, победы.
+Настройки `life.ini`: `CloudAgent` (по умолчанию `true`), `CloudAgentSteps` (100, вопросов на дело). Проверка: `tools\agent_test\run.ps1`. В игре не проверено — за владельцем.
