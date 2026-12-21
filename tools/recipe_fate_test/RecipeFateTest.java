@@ -713,7 +713,8 @@ public class RecipeFateTest
 		eq(count(trip, "AiSocial.junk("), 2, "AiTrip: two junk calls (CRYSTALLIZE, SHOP)");
 		eq(count(trip, "AiSocial.junk(me, AiSocial.profile(me), _wish.items())"), 2, "AiTrip: both with the trip's wish");
 		check(trip.contains("AiSocial.junkCrystals(me, AiShotKit.crystalOf(shots), _wish.items())"), "AiTrip: the crystals of the junk with the same wish");
-		// AiTrip: no new step.
+		// AiTrip: no new step. ADR-0087: CLAN_LUXURY and CLAN_GIRAN (the clan level item and the clan level in Giran) visit no warehouse.
+		// ADR-0088: CLAN_GEAR (the piece the clan's treasury pays for, at a merchant) visits no warehouse either.
 		final String steps = block(trip, "private enum TripStep", "\n\t}\n");
 		final List<String> names = new ArrayList<>();
 		for (String line : steps.split("\n"))
@@ -724,7 +725,7 @@ public class RecipeFateTest
 				names.add(t.replaceAll("[,\\s].*$", "").replace(",", ""));
 			}
 		}
-		eq(names, List.of("ESCAPE", "CLAN_WH", "CLAN_SHOP", "CLAN_MASTER", "SUPPLY_BANK", "SHOP", "RECOVERY", "BANK_OUT", "GM_SHOP", "GEAR_SHOP", "TRAVEL", "LUXURY", "MARKET_BUY", "BOT_MARKET", "WAREHOUSE_OUT", "CRAFT_BUY", "CRYSTALLIZE", "CRAFT", "SMITH", "MARKET_SELL", "WAREHOUSE_IN", "COUPON", "EQUIP", "DONE"), "AiTrip.TripStep: no new step");
+		eq(names, List.of("ESCAPE", "CLAN_WH", "CLAN_GEAR", "CLAN_SHOP", "CLAN_MASTER", "SUPPLY_BANK", "SHOP", "RECOVERY", "BANK_OUT", "GM_SHOP", "GEAR_SHOP", "TRAVEL", "LUXURY", "CLAN_LUXURY", "CLAN_GIRAN", "MARKET_BUY", "BOT_MARKET", "WAREHOUSE_OUT", "CRAFT_BUY", "CRYSTALLIZE", "CRAFT", "SMITH", "MARKET_SELL", "WAREHOUSE_IN", "COUPON", "EQUIP", "DONE"), "AiTrip.TripStep: no new step");
 		// AiTrip: the warehouse on the way - only at the keepers of the visits BEFORE the SHOP step (after SHOP nobody buys them on this trip,
 		// and a bag filled near its limit would start a trip of its own).
 		eq(count(trip, "recipesOut(me, keeper);"), 2, "AiTrip: recipesOut at two warehouse visits, both before SHOP");

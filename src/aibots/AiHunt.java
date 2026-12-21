@@ -1314,13 +1314,27 @@ final class AiHunt
 
 	/**
 	 * 11.12 (walk quiz: AssistLeader = False, the module's follow replaces the core's): the autoplay's target of a party member as the core's
-	 * assist picked it - its leader's target (a monster, or a player not of the party) while within {@link #assistRange} of him, else none (no
-	 * monster of its own: the fan follow walks it, {@link #followLeader}); the leader itself, no party, a dead leader - the core's choice.
+	 * assist picked it - its leader's target while within {@link #assistRange} of him, else none (no monster of its own: the fan follow
+	 * walks it, {@link #followLeader}); the leader itself, no party, a dead leader - the core's choice.<br>
+	 * ADR-0089 (owner report and quiz 20.12: "I only selected a character and Haldir fell on him - a clanmate of his"): the target of a
+	 * LIVE leader is taken only with the assist mode on (his words, {@code AiAssist}), and a player in the leader's target is never
+	 * handed to the autoplay at all - {@code AiAssist.strike} decides about him (own side refused, a stranger by the verdict) and
+	 * starts the fight through {@code AiCombat.engage}; one event for both is the exception.
 	 */
 	static Creature assistPick(Player me, Creature core)
 	{
 		final org.l2jmobius.gameserver.entity.groups.Party party = me.getParty(); // Once: the party may break up meanwhile (another thread).
 		final Player leader = party == null ? null : party.getLeader();
+		// ADR-0090 (owner quiz 20.12, round 2): a live member's word turned the assist on - his monster first, for the leader bot too.
+		final Player giver = party == null ? null : AiAssist.giver(me);
+		if ((giver != null) && !giver.isDead() && (giver.calculateDistance3D(me) < assistRange()))
+		{
+			final Creature byWord = AiAssist.monster(me, giver);
+			if (byWord != null)
+			{
+				return byWord;
+			}
+		}
 		if ((leader == null) || (leader == me) || leader.isDead())
 		{
 			return core;
@@ -1329,12 +1343,7 @@ final class AiHunt
 		{
 			return null;
 		}
-		final WorldObject target = leader.getTarget();
-		if ((target instanceof Creature c) && (target.isAttackable() || (target.isPlayable() && !party.containsPlayer(target.asPlayer()))))
-		{
-			return c;
-		}
-		return null;
+		return AiAssist.monster(me, leader);
 	}
 
 	/** {x, y, z, arrive} of the member's fan spot behind its leader, {@code null} - none yet. */

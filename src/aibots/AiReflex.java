@@ -168,7 +168,9 @@ final class AiReflex
 		}
 		// Core 26.11c (user quiz 26.11): Guts and Zealot are the Destroyer's limit skills - AiLimits / AiTacticsPlan cast them (Guts only while
 		// Frenzy is on cooldown: one effect slot; Zealot in a fight, a raid, after a drain), not the core's auto use.
-		return (skill.getAbnormalTime() > 0) && (skill.getId() != 1320) && (skill.getId() != 1321) && (skill.getId() != 1322) && (skill.getId() != SNIPE) && (skill.getId() != AiLimits.GUTS) && (skill.getId() != AiLimits.ZEALOT);
+		// ADR-0089 (owner report 20.12): nor the saves a class plan keeps for a situation (Ultimate Defense - a player or a raid boss on
+		// it at low HP) - AiTacticsPlan.emergency casts them in the fight, the auto use cast them standing idle.
+		return (skill.getAbnormalTime() > 0) && (skill.getId() != 1320) && (skill.getId() != 1321) && (skill.getId() != 1322) && (skill.getId() != SNIPE) && (skill.getId() != AiLimits.GUTS) && (skill.getId() != AiLimits.ZEALOT) && !AiTacticsPlan.situational(skill.getId());
 	}
 
 	/**

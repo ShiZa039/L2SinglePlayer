@@ -740,9 +740,13 @@ final class AiPersona
 		}
 	}
 
-	/** Changes affinity / trust (clamped to -100..100) and optionally remembers a note about the person. */
-	void adjust(String who, int affinity, int trust, String note)
+	/**
+	 * Changes affinity / trust (clamped to -100..100) and optionally remembers a note about the person.
+	 * @return {@code true} when the note was kept; a note that loops or repeats one already kept is not (ADR-0090, AiEcho)
+	 */
+	boolean adjust(String who, int affinity, int trust, String note)
 	{
+		boolean kept = false;
 		final Relation r = relation(who);
 		synchronized (r)
 		{
@@ -756,9 +760,11 @@ final class AiPersona
 			{
 				r.grudge = false;
 			}
-			if ((note != null) && !note.isBlank())
+			final String cut = (note == null) || note.isBlank() ? null : AiChronicle.cut(note, 180);
+			if ((cut != null) && AiEcho.fresh(cut, r.notes))
 			{
-				r.notes.addLast(AiChronicle.cut(note, 180));
+				r.notes.addLast(cut);
+				kept = true;
 				while (r.notes.size() > MAX_NOTES)
 				{
 					r.notes.removeFirst();
@@ -766,6 +772,7 @@ final class AiPersona
 			}
 		}
 		_dirty = true;
+		return kept;
 	}
 
 	/**
@@ -1193,7 +1200,10 @@ final class AiPersona
 		}
 		for (Object m : AiData.getList(json, "memories"))
 		{
-			_memories.addLast(new Memory((long) AiData.getDouble(m, "time"), AiData.getString(m, "text", ""), AiData.getString(m, "about", "")));
+			if (!AiEcho.loops(AiData.getString(m, "text", ""))) // ADR-0090: a looped memory is not read back.
+			{
+				_memories.addLast(new Memory((long) AiData.getDouble(m, "time"), AiData.getString(m, "text", ""), AiData.getString(m, "about", "")));
+			}
 		}
 		if (AiData.get(json, "career") instanceof Map<?, ?> map)
 		{
@@ -1224,10 +1234,12 @@ final class AiPersona
 			r.theyKilledMe = AiData.getInt(o, "theyKilledMe");
 			r.iKilledThem = AiData.getInt(o, "iKilledThem");
 			r.unsummarized = AiData.getInt(o, "unsummarized");
+			final List<String> notes = new ArrayList<>();
 			for (Object n : AiData.getList(o, "notes"))
 			{
-				r.notes.addLast(String.valueOf(n));
+				notes.add(String.valueOf(n));
 			}
+			r.notes.addAll(AiEcho.distinct(notes)); // ADR-0090: a file written before the echo guard - loops and repeats are left out.
 			for (Object n : AiData.getList(o, "talk"))
 			{
 				r.talk.addLast(String.valueOf(n));
