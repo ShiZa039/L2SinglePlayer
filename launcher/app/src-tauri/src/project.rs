@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::hidden_step::{self, FailureKind, StepFailure};
 use crate::launch;
+use crate::llm_slots::{self, LlmSlots, LogMemo};
 use crate::memory::{self, Limit, MemoryQuestion, Parts, WorldMemory};
 use crate::outside::Outside;
 use crate::pages::{self, Page, Pages, PagesState};
@@ -45,6 +46,8 @@ pub struct ProjectState {
     pub server_memory: Option<ServerMemory>,
     pub pages: Option<Pages>,
     pub report: Option<Report>,
+    /// The slots of the bot AI model; None without a project folder or without the model.
+    pub llm_slots: Option<LlmSlots>,
     /// Only in the answer of wake_world: nothing was started, the player is asked first.
     pub memory_question: Option<MemoryQuestion>,
     /// Only in the answer of a command that ran a step of the setup: the step did not go well.
@@ -56,6 +59,7 @@ pub struct ProjectState {
 struct Memo {
     hashes: HashMemo,
     errors: ErrorMemo,
+    model_log: LogMemo,
 }
 
 pub struct Inspector {
@@ -183,6 +187,28 @@ impl Inspector {
         Ok(state)
     }
 
+    /// Runs step 30 if the fresh check allows it. `slots` - only one of llm_slots::VARIANTS gets into the step; the answer is what
+    /// the file says after it, not what was asked for. The world may live: the model reads the file only at its start.
+    pub fn set_llm_slots(&self, slots: u32) -> Result<ProjectState, String> {
+        let change = llm_slots::Change::of(slots).ok_or_else(|| format!("no variant {slots} of the slots"))?;
+        let mut memo = lock(&self.memo);
+        let mut state = self.check(&mut memo);
+        let ProjectRoot::Found { path } = &state.root else {
+            return Ok(state);
+        };
+        if !state.llm_slots.as_ref().is_some_and(|slots| slots.locked.is_none()) {
+            state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
+            return Ok(state);
+        }
+        let log = path.join(llm_slots::LOG);
+        let before = hidden_step::written(&log);
+        let end = self.outside.run_step(path, &change.step());
+        let failure = hidden_step::failure(end, &log, before, llm_slots::FINISHED);
+        state = self.check(&mut memo);
+        state.step_failure = failure;
+        Ok(state)
+    }
+
     /// Opens a page of the game server in the browser if the fresh check finds it there.
     pub fn open_page(&self, page: Page) -> Result<ProjectState, String> {
         let state = self.check(&mut lock(&self.memo));
@@ -301,6 +327,9 @@ impl Inspector {
             pages::judge(pages::read_port(root), running.game_server.activity, wake.under_way(), listener)
         });
         let report = path.map(report::look);
+        let llm_slots = path
+            .filter(|_| installed.chat)
+            .map(|root| llm_slots::look(root, llm_slots::model_pid(&seen), &mut memo.model_log, updating));
         ProjectState {
             version: self.version.clone(),
             project_version,
@@ -313,6 +342,7 @@ impl Inspector {
             server_memory,
             pages,
             report,
+            llm_slots,
             memory_question: None,
             step_failure: None,
         }
@@ -326,5 +356,10 @@ impl Inspector {
     #[cfg(test)]
     pub fn error_logs_read(&self) -> usize {
         lock(&self.memo).errors.read
+    }
+
+    #[cfg(test)]
+    pub fn model_logs_read(&self) -> usize {
+        lock(&self.memo).model_log.read
     }
 }

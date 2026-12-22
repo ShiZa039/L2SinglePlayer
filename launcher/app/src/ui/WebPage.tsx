@@ -2,6 +2,7 @@ import { useId } from "react";
 import { useWords, type WordKey } from "../i18n";
 import type { Check, Pages } from "../project";
 import { Icon, type IconName } from "./icons";
+import { LlmSlotsCard } from "./LlmSlotsCard";
 import { PageHead } from "./PageHead";
 import { Unready } from "./Unready";
 
@@ -65,10 +66,11 @@ function OpenButton({ check, pages, kind }: { check: Check; pages: Pages; kind: 
 	);
 }
 
-/** A page of the game server that opens in the browser. */
+/** A page of the game server that opens in the browser; under "Intelligence" - the slots of the bot AI model too. */
 export function WebPage({ check, kind }: { check: Check; kind: Kind }) {
 	const { t } = useWords();
 	const { title, subtitle, name, icon, points } = ABOUT[kind];
+	const slots = kind === "ai" ? check.data?.llmSlots : null;
 	return (
 		<section className="section">
 			<PageHead title={t(title)} subtitle={t(subtitle)} />
@@ -88,6 +90,7 @@ export function WebPage({ check, kind }: { check: Check; kind: Kind }) {
 			) : (
 				<Unready check={check} />
 			)}
+			{slots && <LlmSlotsCard check={check} slots={slots} />}
 		</section>
 	);
 }

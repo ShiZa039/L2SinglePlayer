@@ -92,6 +92,10 @@ L2_Bot_Build/
 │   │                             проекта); замок logs\29_mariadb.lock; 32-битный PowerShell или Windows — отказ до изменений; откат — только своё
 │   │                             (SID, код продукта, служба, отпечаток mariadbd.exe), при запущенном Login / Game или java.exe с нечитаемой
 │   │                             командной строкой — отказ; REMOVE=ALL CLEANUPDATA="", папку данных не трогает никогда
+│   ├── 30_llm_slots.ps1 / .bat / _undo.bat   слоты «Нейросети ботов» (22.12, ADR-0100; зовёт лаунчер без окна): -Slots 1|2 пишет
+│   │                             llm\slots_4b.txt одной строкой ASCII без BOM (через .tmp), до первой перемены — копия «как было»
+│   │                             llm\backup\slots_4b_before.txt или метка slots_4b_absent.txt; -Undo возвращает и снимает их; модель не трогает,
+│   │                             действует со следующего запуска нейросетей; лог logs\30_llm_slots.log
 │   ├── litany/                   сборка слоя (ADR-0029): claude\, docs\, tools\, README.md (памятка: переезд на VS Code + Claude Code), MANIFEST.json
 │   │                             (формат 1: файл, куда ставить, SHA-256 без учёта концов строк); собирает скрипт слоя владельца копии, руками не править
 │   └── logs/                     логи шагов; 23_update_before.txt (точка отката), 23_update_pending.txt (незаконченная операция),
@@ -137,7 +141,8 @@ L2_Bot_Build/
 ├── sync/<дата>/                  пакет синхронизации со вторым участником (15.12, решение владельца): README.md (разборы прогона, как поставить
 │                                 данные), server_data\aibots\ — снимок файлов состояния сервера (дороги, тупики, журнал квестов, отчёты),
 │                                 scripts\ — разбор логов на Python и сводки; сервер и сборка его не читают, ставит руками получатель
-└── llm/                          llama-server, models/*.gguf, start_llm.bat (8B если скачана, иначе 4B), start_llm_4b.bat, ngl_8b.txt
+└── llm/                          llama-server, models/*.gguf, start_llm.bat (8B если скачана, иначе 4B), start_llm_4b.bat, ngl_8b.txt;
+                                  slots_4b.txt — слоты 4B (вне git, пишет шаг 30, ADR-0100), backup\ — копия шага 30 «как было»
 ```
 
 Цикл изменений кода: правка в `L2J_Mobius\L2J_Mobius_CT_0_Interlude\` → сборка (скрипт) → обновление `server\libs\*.jar`

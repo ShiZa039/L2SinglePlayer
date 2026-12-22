@@ -612,6 +612,15 @@ input {
 	gap: 12px;
 }
 
+/* The slots of the bot AI model: two choices with a line of words each. */
+.choices-two {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.choices-two .choice-size {
+	font-size: 18px;
+}
+
 .choice {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);

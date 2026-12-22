@@ -1,7 +1,7 @@
 // L2 Single Player launcher: the window, what is installed and what runs, the start of the world and of the game.
 // It writes no file. The only connections are to the language models of this computer (health.rs). It starts the start file of the
-// server and the game, opens folders and addresses (launch.rs), and runs two steps of the setup without a window (hidden_step.rs):
-// the memory of the game server and the report on the bots.
+// server and the game, opens folders and addresses (launch.rs), and runs three steps of the setup without a window (hidden_step.rs):
+// the memory of the game server, the slots of the bot AI model and the report on the bots.
 
 // No console window behind the release build.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -11,6 +11,7 @@ mod fit;
 mod health;
 mod hidden_step;
 mod launch;
+mod llm_slots;
 mod memory;
 mod outside;
 mod pages;
@@ -80,6 +81,11 @@ async fn undo_server_memory(inspector: State<'_, Arc<Inspector>>) -> Result<Proj
 }
 
 #[tauri::command]
+async fn set_llm_slots(inspector: State<'_, Arc<Inspector>>, slots: u32) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.set_llm_slots(slots)).await?
+}
+
+#[tauri::command]
 async fn open_page(inspector: State<'_, Arc<Inspector>>, page: Page) -> Result<ProjectState, String> {
     aside(inspector, move |inspector| inspector.open_page(page)).await?
 }
@@ -136,6 +142,7 @@ fn main() {
             play,
             set_server_memory,
             undo_server_memory,
+            set_llm_slots,
             open_page,
             open_logs,
             make_report,

@@ -8,6 +8,7 @@ import type {
 	ComponentId,
 	Core,
 	Fix,
+	LlmSlots,
 	Message,
 	ModelService,
 	Pages,
@@ -132,6 +133,16 @@ function serverMemory(total: number, most: number, advised: number, changes: Par
 const BIG_PC = serverMemory(64, 16, 12, { limit: limitOf(12), canUndo: true });
 const SMALL_PC = serverMemory(16, 4, 4);
 
+/** The bot AI model with this file of slots; `running` - the slots of the model at work. */
+function llmSlots(setting: LlmSlots["setting"], running: number | null = null, changes: Partial<LlmSlots> = {}): LlmSlots {
+	const file = setting.kind === "slots" ? setting.slots : null;
+	const differs = running !== null && file !== null && running !== file;
+	return { setting, running, outOfMemory: false, failedWith: null, changedSince: false, differs, locked: null, ...changes };
+}
+
+const TWO_SLOTS = llmSlots({ kind: "slots", slots: 2 });
+const ONE_SLOT = llmSlots({ kind: "slots", slots: 1 });
+
 function pages(state: Pages["state"], occupiedBy: string | null = null): Pages {
 	return { state, port: state === "off" || state === "neverStarted" ? null : 8787, occupiedBy };
 }
@@ -153,6 +164,11 @@ const STEP_FAILURES: Record<"stepError" | "stepTimeout" | "stepForbidden", StepF
 	stepForbidden: { kind: "notStarted", details: "exit code 1" },
 };
 
+const SLOTS_FAILURE: StepFailure = {
+	kind: "failed",
+	details: "SETUP 30 FAILED: Not found: C:\\L2SinglePlayer\\llm - the language models are not installed here (the wizard step 'Language model'). Nothing was changed.",
+};
+
 interface Changes {
 	verdict?: Partial<Verdict>;
 	running?: Partial<ProjectState["running"]>;
@@ -163,6 +179,7 @@ interface Changes {
 	serverMemory?: ServerMemory | null;
 	pages?: Pages | null;
 	report?: ProjectState["report"];
+	llmSlots?: LlmSlots | null;
 }
 
 /** What the core says of the pages and of the settings while the servers do this. */
@@ -207,6 +224,7 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 		serverMemory: BIG_PC,
 		pages: pages("asleep"),
 		report: { state: "ready", logs: true },
+		llmSlots: TWO_SLOTS,
 		memoryQuestion: null,
 		stepFailure: null,
 		...(verdict?.world && BY_WORLD[verdict.world]),
@@ -246,6 +264,23 @@ const DEMOS: Record<string, Loader | undefined> = {
 	stepTimeout: answer({ verdict: READY, serverMemory: BIG_PC }),
 	/** The scripts are forbidden on this computer. */
 	stepForbidden: answer({ verdict: READY, serverMemory: BIG_PC }),
+	/** The Intelligence screen: the slots of the bot AI model. */
+	slotsTwo: answer({ verdict: READY, llmSlots: TWO_SLOTS }),
+	slotsOne: answer({ verdict: READY, llmSlots: ONE_SLOT }),
+	/** The file says one slot, the model at work was started with two. */
+	slotsDiffers: answer({ verdict: PLAYS, running: ALL, pages: pages("open"), llmSlots: llmSlots({ kind: "slots", slots: 1 }, 2) }),
+	/** The video memory was short at the last start, with two slots (the file is not newer than the log). */
+	slotsShort: answer({ verdict: READY, llmSlots: { ...TWO_SLOTS, outOfMemory: true, failedWith: 2 } }),
+	/** Short even with one slot: the file says one and is not newer than the log. */
+	slotsShortOne: answer({ verdict: READY, llmSlots: { ...ONE_SLOT, outOfMemory: true, failedWith: 1 } }),
+	/** Short at the last start, and one slot was applied after it: no advice until the next start. */
+	slotsShortChanged: answer({ verdict: READY, llmSlots: { ...ONE_SLOT, outOfMemory: true, changedSince: true } }),
+	/** Something else than 1 or 2 in llm\slots_4b.txt. */
+	slotsOwn: answer({ verdict: PLAYS, running: ALL, pages: pages("open"), llmSlots: llmSlots({ kind: "own", text: "3" }, 3) }),
+	/** "Apply" fails. */
+	slotsStepError: answer({ verdict: READY, llmSlots: TWO_SLOTS }),
+	/** An older version of the project: no step 30. */
+	slotsNoStep: answer({ verdict: READY, llmSlots: { ...TWO_SLOTS, locked: "noStep" } }),
 	pagesTaken: answer({ verdict: PLAYS, running: ALL, pages: pages("occupied", "AnotherProgram.exe") }),
 	pagesOff: answer({ verdict: PLAYS, running: ALL, pages: pages("off") }),
 	pagesSilent: answer({ verdict: PLAYS, running: ALL, pages: pages("silent") }),
@@ -256,6 +291,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 		components: STALE,
 		verdict: { ...READY, world: "playable", remarks: ["botsStale", "llm"] },
 		running: { chatModel: model("stopped", 8080, false), memoryModel: model("stopped", 8081, false) },
+		llmSlots: null,
 	}),
 	blocked: answer({
 		components: BLOCKED,
@@ -272,6 +308,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 			database: { activity: "stopped", processes: [], ports: null },
 		},
 		report: { state: "noLogs", logs: false },
+		llmSlots: null,
 	}),
 	databaseStopped: answer({
 		verdict: { world: "databaseStopped" },
@@ -305,7 +342,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 		verdict: { world: "stopping", tone: "quiet" },
 		running: { ...ALL, gameServer: service("stopping", 7777) },
 	}),
-	updating: answer({ verdict: { world: "updating" } }),
+	updating: answer({ verdict: { world: "updating" }, llmSlots: { ...TWO_SLOTS, locked: "updating" } }),
 	wakeFailed: answer({ verdict: { ...READY, wakeFailed: true }, running: MODELS }),
 	gameStopped: answer({
 		verdict: { world: "gameStopped", wakeFailed: true },
@@ -353,6 +390,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 		components: [],
 		projectVersion: null,
 		report: null,
+		llmSlots: null,
 		verdict: { world: "noRoot", tone: "error", ready: false, partsReady: 0, partsTotal: 0 },
 	}),
 	error: () => Promise.reject(new Error("task 12 panicked with message \"demo\"")),
@@ -367,7 +405,8 @@ export interface Demo {
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** The buttons work here too: the world wakes and stays so, the memory of the server changes, the report "takes" five seconds. */
+/** The buttons work here too: the world wakes and stays so, the memory of the server and the slots change, the report "takes" five
+ * seconds. */
 export function demoFromAddress(): Demo | undefined {
 	const asked = new URLSearchParams(location.search);
 	const name = asked.get("demo") ?? "";
@@ -393,6 +432,18 @@ export function demoFromAddress(): Demo | undefined {
 			const undo = command === "undo_server_memory";
 			const gb = undo ? 4 : (memory.variants[args?.variant as number]?.gb ?? 4);
 			const changed = { ...now, serverMemory: { ...memory, limit: limitOf(gb), canUndo: !undo } };
+			current = async () => changed;
+			return changed;
+		}
+		if (command === "set_llm_slots" && now.llmSlots) {
+			await pause(1500);
+			if (name === "slotsStepError") {
+				return { ...now, stepFailure: SLOTS_FAILURE };
+			}
+			const slots = args?.slots === 1 ? 1 : 2;
+			// The file is newer than the log of the start that fell now: its number is not tried yet.
+			const short = now.llmSlots.outOfMemory ? { outOfMemory: true, changedSince: true } : {};
+			const changed = { ...now, llmSlots: llmSlots({ kind: "slots", slots }, now.llmSlots.running, short) };
 			current = async () => changed;
 			return changed;
 		}

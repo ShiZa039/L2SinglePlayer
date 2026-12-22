@@ -29,6 +29,8 @@ llm/bin/
 llm/models/
 llm/ngl_*.txt
 llm/threads_*.txt
+llm/slots_*.txt
+llm/backup/
 *.gguf
 # Движки голоса: распознавание речи, озвучка, записи микрофона (ставит setup\25_voice)
 /voice/

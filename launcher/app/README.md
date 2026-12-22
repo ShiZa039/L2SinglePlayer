@@ -1,7 +1,8 @@
 # Лаунчер L2 Single Player
 
 Окно на Tauri 2 (ядро — Rust, страницы — React и TypeScript), версия 0.1.0: показывает, что установлено и что работает, запускает
-мир, открывает игру и меняет память игрового сервера. Сам файлов не пишет: память меняет шаг 21 из `setup`, отчёт пишет шаг 17.
+мир, открывает игру, меняет память игрового сервера и число слотов «Нейросети ботов». Сам файлов не пишет: память меняет шаг 21 из
+`setup`, слоты — шаг 30 (ADR-0100), отчёт пишет шаг 17.
 Запоминает две вещи (в хранилище WebView2): язык и «больше не спрашивать» о памяти. Соединяется только с нейросетями на этом же
 компьютере (`GET /health`, 127.0.0.1).
 
@@ -103,6 +104,7 @@ src-tauri\target\release\l2sp-launcher.exe --root "C:\L2SinglePlayer"
 | `src-tauri\src\launch.rs` | запуск мира и игры, открытие адресов и папок |
 | `src-tauri\src\memory.rs`, `win_memory.rs` | сколько памяти нужно миру, сколько свободно и что её занимает; вызовы Windows для этого |
 | `src-tauri\src\server_memory.rs` | память игрового сервера: варианты, «советуем», когда менять нельзя |
+| `src-tauri\src\llm_slots.rs` | слоты нейросети ботов: файл `llm\slots_4b.txt`, начало журнала модели, шаг 30, когда менять нельзя |
 | `src-tauri\src\pages.rs` | карта и «ИИ и спутники»: порт из `life.ini`, когда открыты, адрес |
 | `src-tauri\src\report.rs` | отчёт о ботах: за сколько часов, получился ли; папка журналов |
 | `src-tauri\src\hidden_step.rs` | запуск шага `setup` без окна: предел ожидания и чем закончился |
@@ -119,6 +121,7 @@ src-tauri\target\release\l2sp-launcher.exe --root "C:\L2SinglePlayer"
 | `src\project.ts`, `schedule.ts` | запросы к ядру; когда проверять снова и какой ответ новее |
 | `src\button.ts` | вид кнопки «Главной» |
 | `src\memory.ts` | числа о памяти для слов; спрашивать ли о ней |
+| `src\slots.ts` | слоты нейросети ботов в словах: что в файле, можно ли применить, о чём предупредить |
 | `src\report.ts` | состояние отчёта о ботах |
 | `src\fit.ts` | какой высоты просить окно у ядра и когда |
 | `src\i18n\` | слова: `ru.ts` задаёт ключи, `en.ts` обязан иметь те же |
@@ -150,6 +153,7 @@ cargo test --offline -- --ignored --nocapture print_real_project   # состо�
 `http://localhost:1420/?demo=blocked&screen=diagnostics&lang=en` (`screen`: `home`, `world`, `mind`, `settings`, `diagnostics`; `demo`: `ready`, `playable`, `starting`, `startingModels`,
 `stopping`, `updating`, `running`, `runningClean`, `runningNoClient`, `wakeFailed`, `startError`, `gameStopped`, `loginStopped`, `noStartFile`, `no8b`,
 `shortage`, `shortageQuiet`, `memoryUnknown`, `ownSize`, `outOfMemory`, `stepError`, `stepTimeout`, `stepForbidden`, `memoryAbsent`, `tinyPc`, `pagesTaken`, `pagesOff`, `pagesSilent`,
-`neverStarted`, `reportError`, `silent`, `blocked`, `databaseStopped`, `databaseUnknown`, `occupied`, `unknown`, `noroot`, `error`, `checking`; `&question` — с
+`neverStarted`, `reportError`, `slotsTwo`, `slotsOne`, `slotsDiffers`, `slotsShort`, `slotsShortOne`, `slotsShortChanged`, `slotsOwn`, `slotsStepError`,
+`slotsNoStep`, `silent`, `blocked`, `databaseStopped`, `databaseUnknown`, `occupied`, `unknown`, `noroot`, `error`, `checking`; `&question` — с
 вопросом перед закрытием, слова — по состоянию). Кнопки там нажимаются, но ничего не запускают. На экране метка «ДЕМО»; в готовую программу эти данные не
 попадают.

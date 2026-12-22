@@ -3,6 +3,7 @@
 mod fit_tests;
 mod health_tests;
 mod hidden_step_tests;
+mod llm_slots_tests;
 mod memory_tests;
 mod pages_tests;
 mod project_tests;

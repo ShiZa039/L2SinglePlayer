@@ -110,6 +110,23 @@ export interface ServerMemory {
 	locked: "noStep" | "world" | "occupied" | "unknown" | "updating" | "noSetting" | null;
 }
 
+/** The slots of the bot AI model (src-tauri\src\llm_slots.rs). */
+export interface LlmSlots {
+	/** What llm\slots_4b.txt says; no file is two slots. "own" - something else than 1 or 2, as it is. */
+	setting: { kind: "slots"; slots: number } | { kind: "own"; text: string } | { kind: "unknown" };
+	/** The slots of the model at work now; null - it does not work, or its log does not say. */
+	running: number | null;
+	/** At its last start the video memory was not enough. */
+	outOfMemory: boolean;
+	/** With outOfMemory: the slots of that start, if known (its log says them, or the file has not changed since); null - unknown. */
+	failedWith: number | null;
+	/** With outOfMemory: the file was changed after that start - its number has not been tried yet. */
+	changedSince: boolean;
+	/** The model at work has another number than the file: the file works from its next start. */
+	differs: boolean;
+	locked: "noStep" | "updating" | null;
+}
+
 /** The pages of the game server in a browser (src-tauri\src\pages.rs). */
 export interface Pages {
 	state: "open" | "asleep" | "waking" | "off" | "neverStarted" | "occupied" | "silent" | "unknown";
@@ -149,6 +166,8 @@ export interface ProjectState {
 	serverMemory: ServerMemory | null;
 	pages: Pages | null;
 	report: ReportState | null;
+	/** null without a project folder or without the bot AI model. */
+	llmSlots: LlmSlots | null;
 	/** These two come only in the answer of a command, and the next check has none. */
 	memoryQuestion: MemoryQuestion | null;
 	stepFailure: StepFailure | null;
@@ -162,6 +181,8 @@ export type Order =
 	/** variant - the number in the list of the core. */
 	| { kind: "setMemory"; variant: number }
 	| { kind: "undoMemory" }
+	/** Only 1 or 2 gets into the step. */
+	| { kind: "setSlots"; slots: 1 | 2 }
 	| { kind: "page"; page: "map" | "ai" }
 	| { kind: "logs" };
 export type Busy = Order["kind"];
@@ -186,6 +207,8 @@ export interface Check {
 	closeQuestion: () => void;
 	/** The last change of the server memory did not go well. */
 	stepFailure: StepFailure | null;
+	/** The last change of the slots of the bot AI model did not go well. */
+	slotsFailure: StepFailure | null;
 }
 
 /** The commands of the core that answer with the state. */
@@ -195,6 +218,7 @@ export type Command =
 	| "play"
 	| "set_server_memory"
 	| "undo_server_memory"
+	| "set_llm_slots"
 	| "open_page"
 	| "open_logs";
 
@@ -216,6 +240,7 @@ const COMMANDS: Record<Busy, Command> = {
 	play: "play",
 	setMemory: "set_server_memory",
 	undoMemory: "undo_server_memory",
+	setSlots: "set_llm_slots",
 	page: "open_page",
 	logs: "open_logs",
 };
@@ -242,6 +267,7 @@ export function useProject({ state: load }: Core): Check {
 	const [refused, setRefused] = useState<Refusal | null>(null);
 	const [question, setQuestion] = useState<MemoryQuestion | null>(null);
 	const [stepFailure, setStepFailure] = useState<StepFailure | null>(null);
+	const [slotsFailure, setSlotsFailure] = useState<StepFailure | null>(null);
 	const rechecker = useRef<Rechecker | null>(null);
 	const answers = useRef(new Answers<Answer>());
 	/** The last known state: a check that failed does not change what loads. */
@@ -313,14 +339,20 @@ export function useProject({ state: load }: Core): Check {
 			setRefused(null);
 			if (kind === "setMemory" || kind === "undoMemory") {
 				setStepFailure(null);
+			} else if (kind === "setSlots") {
+				setSlotsFailure(null);
 			}
 			const gameOpens = new Promise((done) => setTimeout(done, kind === "play" ? GAME_OPENS_MS : 0));
 			try {
 				const data = await answers.current.ofCommand(() => load(COMMANDS[kind], args));
 				show({ data, failure: null });
 				setQuestion(data.memoryQuestion);
-				// Of this press only: opening a page says nothing of the memory.
-				setStepFailure((last) => data.stepFailure ?? last);
+				// Of this press only: opening a page says nothing of the memory, and the slots have their own card.
+				if (kind === "setSlots") {
+					setSlotsFailure(data.stepFailure);
+				} else {
+					setStepFailure((last) => data.stepFailure ?? last);
+				}
 				// Before the wait: the world wakes, and the next check comes soon.
 				rechecker.current?.answered();
 				await gameOpens;
@@ -336,5 +368,5 @@ export function useProject({ state: load }: Core): Check {
 
 	const closeQuestion = useCallback(() => setQuestion(null), []);
 
-	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure };
+	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure };
 }

@@ -37,3 +37,14 @@ test("every word is used somewhere", () => {
 		assert.ok(used, `nobody says ${key}`);
 	}
 });
+
+test("the 4B model is the bot AI model everywhere (ADR-0100), the 8B one stays the model for memory", () => {
+	assert.equal(ru["service.chatModel"], "Нейросеть ботов");
+	assert.equal(en["service.chatModel"], "Bot AI model");
+	assert.equal(ru["service.memoryModel"], "Нейросеть для памяти и хроники");
+	for (const words of [ru, en]) {
+		for (const [key, text] of Object.entries(words)) {
+			assert.doesNotMatch(text, /для разговоров|for talks|chat model/i, key);
+		}
+	}
+});
