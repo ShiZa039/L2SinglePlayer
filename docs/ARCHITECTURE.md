@@ -127,4 +127,11 @@
 | 18zzze | [18zzze-klan-odevaet-svoih.md](architecture/18zzze-klan-odevaet-svoih.md) | Клан одевает своих: книга нужд, общий склад, очередь одевания, закупка из казны (20.12, ADR-0088, пакет П2) |
 | 18zzzf | [18zzzf-sbor-rejda-mesto-zhivomu.md](architecture/18zzzf-sbor-rejda-mesto-zhivomu.md) | Правки по прогону 20.12: сбор рейда, место живому игроку, имена в чате, ассист по слову, Ultimate Defense, спутница с чистого листа (20.12, ADR-0089) |
 | 18zzzg | [18zzzg-vtoroj-progon-20-12.md](architecture/18zzzg-vtoroj-progon-20-12.md) | Второй прогон 20.12: спутница под каждого хозяина, ассист участника пати, четыре правки рейда (20.12, ADR-0090) |
+| 18zzzi | [18zzzi-model-u-kazhdogo-bota.md](architecture/18zzzi-model-u-kazhdogo-bota.md) | Модель у каждого бота, полное управление (21.12, ADR-0092) |
+| 18zzzh | [18zzzh-nagruzka-razbor-rejdov-oblachnyj.md](architecture/18zzzh-nagruzka-razbor-rejdov-oblachnyj.md) | Нагрузка, разбор рейдов, облачный наставник (21.12, ADR-0091) |
+| 18zzzj | [18zzzj-ruki-glaza-i-cikl.md](architecture/18zzzj-ruki-glaza-i-cikl.md) | Руки, глаза и цикл облачного бота (21.12, ADR-0093) |
+| 18zzzk | [18zzzk-odin-razum-oblachnogo-bota.md](architecture/18zzzk-odin-razum-oblachnogo-bota.md) | Один разум облачного бота (21.12, ADR-0094) |
+| 18zzzn | [18zzzn-rezhisser-scen.md](architecture/18zzzn-rezhisser-scen.md) | Режиссёр сцен (22.12, ADR-0097) |
+| 18zzzm | [18zzzm-odin-otvet-na-prosbu.md](architecture/18zzzm-odin-otvet-na-prosbu.md) | Один ответ на просьбу, характер Claude, быстрый голос (21.12, ADR-0096) |
+| 18zzzl | [18zzzl-oblachnyj-agent-so-svobodnymi.md](architecture/18zzzl-oblachnyj-agent-so-svobodnymi.md) | Облачный агент со свободными командами (21.12, ADR-0095) |
 <!-- dev-docs:toc end -->

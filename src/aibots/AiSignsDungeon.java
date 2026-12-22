@@ -404,7 +404,7 @@ final class AiSignsDungeon
 	{
 		final Outing o = outing(bot);
 		final long now = System.currentTimeMillis();
-		if ((now < o.nextOuting) || (me.getKarma() != 0) || (me.isInParty() && !AiSignsParty.mayLead(bot, me)))
+		if ((now < o.nextOuting) || AiTutor.restsFromDungeons(bot, now) || (me.getKarma() != 0) || (me.isInParty() && !AiSignsParty.mayLead(bot, me)))
 		{
 			return null;
 		}
@@ -418,7 +418,7 @@ final class AiSignsDungeon
 			AiSignsParty.order(bot, me);
 			return null; // The order drives every seat from AiSignsParty.tick; busy() holds the leader here.
 		}
-		final AiSigns.Job j = outingJob(bot, me);
+		final AiSigns.Job j = AiCoach.dungeonReady(bot, me) ? outingJob(bot, me) : null; // Owner quiz 21.12: alone only with a weapon, shots, potions.
 		if (j == null)
 		{
 			return null;
@@ -615,6 +615,7 @@ final class AiSignsDungeon
 			dbg(bot, "OUTING END " + end.key + (detail == null ? "" : " (" + detail + ")") + ": " + name + ", " + minutes + " min inside");
 		}
 		bot.event("signs", "выхожу из " + (d == null ? "подземелья" : d.name()) + " - " + end.words + ", был там " + minutes + " мин");
+		AiTutor.dungeon(bot, name, end, minutes, detail); // ADR-0091: a death or a flight - the cloud tutor looks at it, off this thread.
 		AiSignsParty.ended(bot, end); // 14.12: the party leader's end ends its members' outings too; a member's - only its seat.
 	}
 
@@ -682,6 +683,10 @@ final class AiSignsDungeon
 				{
 					riftDbg(bot, "left the rift after " + seconds + " s, " + gone.tries + " tries (" + gone.escapes + " escapes from a room), now at " + AiBot.pos(me));
 				}
+			}
+			if (AiClosedPlace.oracleTick(bot, me))
+			{
+				return true; // ADR-0091: out of an Oracle's hall through the Festival Guide.
 			}
 			return AiSignsParty.tick(bot, me); // 14.12: a party's dungeon order - every brain tick, whatever the mode (a member assists its leader).
 		}

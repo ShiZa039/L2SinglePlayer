@@ -107,8 +107,9 @@ public final class AiSocial
 		{
 			return;
 		}
-		final String lore = AiSpeech.lore(rawText, bot.getPlayerClass().isMage());
-		final String text = template ? AiSpeech.flavor(bot, lore) : lore;
+		final boolean plain = AiTemper.plain(bot.getName()); // ADR-0096
+		final String lore = plain ? rawText : AiSpeech.lore(rawText, bot.getPlayerClass().isMage());
+		final String text = template && !plain ? AiSpeech.flavor(bot, lore) : lore;
 		AiVoice.said(bot, to, ChatType.WHISPER, text); // ADR-0037: a companion's line to its owner is read aloud (Russian, before the translit).
 		final List<String> parts = parts(text);
 		long delay = 0;
@@ -158,7 +159,7 @@ public final class AiSocial
 			return;
 		}
 		String text = rawText;
-		if (channel != ChatType.TRADE)
+		if ((channel != ChatType.TRADE) && !AiTemper.plain(bot.getName()))
 		{
 			text = AiSpeech.lore(text, bot.getPlayerClass().isMage());
 			if (template)

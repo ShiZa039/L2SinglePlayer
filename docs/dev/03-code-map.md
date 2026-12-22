@@ -1,7 +1,7 @@
 # Карта кода
 
-Происхождение: восстановлено из кода на коммите `e22c37f` (`dev`, номер 2026.12.21) — заголовочные комментарии `src/aibots`,
-точки входа найдены поиском, правило вызова ядра — `CLAUDE.md`, раздел 2 п. 3, и раздел архитектуры 4. Расходятся страница и код —
+Происхождение: восстановлено из кода на коммите `e22c37f` (`dev`, номер 2026.12.21), дополнено 22.12 по `7d117f3` (`dev`, номер
+2026.12.22: файлы ADR-0091 – ADR-0097) — заголовочные комментарии `src/aibots`, точки входа найдены поиском, правило вызова ядра — `CLAUDE.md`, раздел 2 п. 3, и раздел архитектуры 4. Расходятся страница и код —
 прав код; расходятся страница и `CLAUDE.md` — прав `CLAUDE.md`. План главы — ADR-0070 (`docs/adr/ADR-0070-developer-docs.md`).
 
 Страница отвечает на два вопроса: где искать и что можно трогать. По одному файлу — [указатель модулей](module-index.md): все
@@ -29,7 +29,7 @@
 
 | Папка | Что в ней | Кто пишет |
 |---|---|---|
-| `src/aibots/` | модуль ботов: 194 файла Java одного пакета; шаг `setup/09_build_bots.ps1` кладёт их в дерево ядра и собирает | разработчики |
+| `src/aibots/` | модуль ботов: 211 файлов Java одного пакета; шаг `setup/09_build_bots.ps1` кладёт их в дерево ядра и собирает | разработчики |
 | `src/aibots/web/` | страницы редактора карты и настроек сервера (`http://127.0.0.1:8787/`) | разработчики |
 | `src/datapack/` | оверлей датапака: скрипты NPC, HTML, мультиселлы, статы, телепортисты; ставит шаг 10 | разработчики, часть — генераторы |
 | `src/voice/` | голосовой помощник — отдельная программа, не часть модуля (`start_voice.bat`) | разработчики |
@@ -44,12 +44,13 @@
 ## Кто может вызывать ядро
 
 - **Тела модуля** (по `CLAUDE.md` 2.3 и заголовкам файлов): каркас — `AiBot`, `AiAct`, `AiBotManager` (вход модуля); ходьба —
-  `AiMove`, `AiPath`; охота и бой — `AiHunt`, `AiReflex`, `AiCombat`, `AiTactics*`, `AiRevive`, `AiPet`, `AiPetBuffs`; квесты —
+  `AiMove`, `AiPath`, `AiClosedPlace`; охота и бой — `AiHunt`, `AiReflex`, `AiCombat`, `AiTactics*`, `AiRevive`, `AiPet`, `AiPetBuffs`; квесты —
   `AiQuest`, `AiQuestLab`; вещи и Рынок — `AiSocial`, `AiBazaar`, `AiBazaarBoard`, `AiEnchant`, `AiEnchantSpare`, `AiMultisell`,
   `AiGmShopBody`, `AiCraftLab`; PvP — `AiCursed`, `AiPkDrop`; кланы — `AiClanCore`, `AiClanBoard`, `AiClanHall`, `AiRaid`; осады —
   `AiSiege`, `AiSiegePlan`, `AiSiegeWar`, `AiSiegeSmith`, `AiSiegeDebug`; Семь Печатей и манор — `AiSigns`, `AiSignsDungeon`,
   `AiSignsTrade`, `AiFestival`, `AiManor`, `AiManorTown`; спутники и силы — `AiCompanionBody`, `AiCompanionKit`, `AiPowersBody`,
-  `AiPowersWorld`, `AiPuppet*` (кроме `AiPuppetTalk` и `AiPuppetActs`); панели и карта — `AiPanel`, `AiMap`, `AiMapTiles`,
+  `AiPowersWorld`, `AiPuppet*` (кроме `AiPuppetTalk` и `AiPuppetActs`); облачный бот — `AiHandsBody`, `AiAgentRun`, `AiAgentEyes`,
+  `AiAgentGm`, `AiAgentRaid`; панели и карта — `AiPanel`, `AiMap`, `AiMapTiles`,
   `AiMapZones`, `AiRouteDebug`.
 - **Логика** — все остальные файлы. `AiCloud*`, `AiTranslit`, `AiNameMatch`, `AiLlmSlots`, `AiEcho`, `AiClanTrialWords` — только JDK.
 - **Наследует классы ядра** один файл — `AiPuppetBrain` (свой ИИ «оживлённого» NPC); крючка ради него нет.
@@ -76,10 +77,11 @@
 
 - **Что.** Дойти до точки по геодате, выбрать дорогу по графу мира, телепорты и NPC-входы, выученные дороги, стены и дороги до целей.
 - **Файлы и вход.** `AiMove.go` — шаг ходьбы; `AiPath.request` — путь A* по геодате; `AiRoutes.plan` и `AiRoutes.bestWay` — дорога по
-  графу; `AiJourney` — граф мира с телепортами; `AiLearned*`, `AiDisputed`, `AiHotspots`, `AiWalls`, `AiRouteEdits`, `AiGoalRoads*`.
-- **Описана.** 18zzu (дороги целей), 18zzt (стены, горячие точки), 18zzr, 18zzq, 18zzp (кэш полей ходьбы), 17c (граф мира), 17a.
-  ADR-0062, ADR-0059, ADR-0054, ADR-0046, ADR-0045.
-- **Харнессы.** `walk_test`, `move_stuck_test`, `walls_test`, `hotspot_test`, `goal_roads_load_test`, `goal_roads_plan_test`,
+  графу; `AiJourney` — граф мира с телепортами; `AiLearned*`, `AiDisputed`, `AiHotspots`, `AiWalls`, `AiRouteEdits`, `AiGoalRoads*`; выход из запертого места (зал Оракула, подземелье
+  Семи Печатей) — `AiClosedPlace.leaveFor` внутри `AiMove.go`.
+- **Описана.** 18zzzh (запертое место), 18zzu (дороги целей), 18zzt (стены, горячие точки), 18zzr, 18zzq, 18zzp (кэш полей ходьбы), 17c (граф мира), 17a.
+  ADR-0091, ADR-0062, ADR-0059, ADR-0054, ADR-0046, ADR-0045.
+- **Харнессы.** `walk_test`, `move_stuck_test`, `closed_place_test`, `walls_test`, `hotspot_test`, `goal_roads_load_test`, `goal_roads_plan_test`,
   `goal_roads_pierce_test`, `perf_test`, `route_links_test`; оффлайн — `reach_test`, `coverage_test`, `goal_roads_test`.
 - **Данные.** Читает `kb/routes.json`, `kb/teleports.json`, `kb/route_links.json`, `kb/goal_roads.json`, геодату; пишет
   `data\aibots\route_edits.json` (редактор карты), `learned_routes.json`, `route_problems.json`, `route_disputed.json`, `hotspots.json`,
@@ -163,13 +165,15 @@
 - **Что.** Кланы ботов: рост, главы, офицеры, казна, вары и альянсы, вербовка, академия, клан-испытание живого игрока, склад клана и
   одевание своих; рейды на РБ пачками; клан-холлы.
 - **Файлы и вход.** `AiClan.init` и `AiClan.tick` — состояние кланов; `AiClanLife.tick` — дела клана в тике бота; все вызовы клановой
-  системы ядра — `AiClanCore`; рейды — `AiRaid` (сбор — `AiRaidGather`); рядом `AiClanTalk`, `AiClanRecruit`, `AiClanWar`, `AiClanDuty`,
+  системы ядра — `AiClanCore`; рейды — `AiRaid` (сбор — `AiRaidGather`; запись боя, причины и план клана против босса — `AiRaidReview`, правило боя без
+  модели — `AiAgentRaid`); рядом `AiClanTalk`, `AiClanRecruit`, `AiClanWar`, `AiClanDuty`,
   `AiClanTrial`, `AiClanNeeds`, `AiClanStock`, `AiClanFund`, `AiClanBring`, `AiClanHall`, `AiClanBoard`, `AiClanNames`, `AiCrest`.
-- **Описана.** 18zzzg, 18zzzf (сбор рейда), 18zzze (клан одевает своих), 18zzzd, 18zzs (академия, отмена рейда), 18zzl
-  (испытание), 18zd, 18zc (кланы). ADR-0090, ADR-0089, ADR-0088, ADR-0087, ADR-0058. Спека — `docs/clans_spec_2026-11-18.md`.
+- **Описана.** 18zzzl (тактика рейда), 18zzzh (разбор рейда), 18zzzg, 18zzzf (сбор рейда), 18zzze (клан одевает своих), 18zzzd,
+  18zzs (академия, отмена рейда), 18zzl (испытание), 18zd, 18zc (кланы). ADR-0095, ADR-0091, ADR-0090, ADR-0089, ADR-0088,
+  ADR-0087, ADR-0058. Спека — `docs/clans_spec_2026-11-18.md`.
 - **Харнессы.** `clan_academy_test`, `clan_needs_test`, `clan_trial_test`, `raid_orders_test`, `group_clan_test`, `fit_test`,
-  `run1220_test`, `crest_test`.
-- **Данные.** Пишет `data\aibots\clans.json`, `crest_format.json`; страницы доски `_bbsclans`.
+  `run1220_test`, `crest_test`, `tutor_test` (разбор рейда), `agent_test` (тактика).
+- **Данные.** Пишет `data\aibots\clans.json`, `crest_format.json`, `raid_lessons.json` (уроки рейдов); страницы доски `_bbsclans`.
 - **Цвет.** Красный: `AiClanCore` (склад клана, роспуск пустых кланов), `AiClanStock`, `AiClanFund`, `AiClanBring` (вещи и казна
   клана), `AiRaid` (настоящие боссы, эпики), формат `clans.json`. Жёлтый — остальное.
 
@@ -203,10 +207,10 @@
   фоновые истории; имена ботов; веб-поиск агента.
 - **Файлы и вход.** `AiBotManager.heard` — строка чата → `AiLlm.requestDecision` / `AiLlm.requestReport`; фон — `AiLife.init` и
   `AiLife.tick`; рядом `AiPersona`, `AiMemory`, `AiCareer`, `AiChronicle`, `AiDossier`, `AiLore`, `AiSpeech`, `AiTools`, `AiWeb`,
-  `AiNames`, `AiNameMatch`, `AiTranslit`, `AiEcho`, `AiLlmSlots`, `AiBrain`.
-- **Описана.** 18zzzg (эхо в памяти), 18zu (разборы и воспоминания на чат-модели), 18zi (нагрузка), 18a (две модели), 16 (агент с
+  `AiNames`, `AiNameMatch`, `AiTranslit`, `AiEcho`, `AiLlmSlots`, `AiBrain`. Бот на облачной модели — отдельный паспорт ниже.
+- **Описана.** 18zzzm (один ответ на просьбу, характер Claude), 18zzzg (эхо в памяти), 18zu (разборы и воспоминания на чат-модели), 18zi (нагрузка), 18a (две модели), 16 (агент с
   инструментами), 15, 6 (контракт LLM).
-  ADR-0090, ADR-0066.
+  ADR-0096, ADR-0090, ADR-0066.
 - **Харнессы.** `llm_lane_test`, `wiring_test`, `fit_test`, `run_fixes_test`, `names_test`, `translit_test`.
 - **Данные.** Читает `kb/world_lore.json`, `kb/bio_library.json`; пишет `data\aibots\life.ini`, `memory\<бот>.json`,
   `chronicle.json`, `agent.ini`, `web_cache.txt`. Модели — порты 8080 (чат) и 8081 (фон), `llm/run_4b.bat`, `llm/run_8b.bat`.
@@ -220,17 +224,38 @@
 - **Файлы и вход.** `AiCompanion` — фасад семьи (`AiCompanion.tick` из тика бота, `AiCompanion.onChat`); тела — `AiCompanionBody`,
   `AiCompanionKit`; логика — `AiCompanionState`, `AiCompanionService`, `AiCompanionCall`, `AiCompanionOrders`, `AiCompanionFit`,
   `AiCompanionWords`, `AiTemper`; силы — `AiPowers`, `AiPowersCheck`, `AiPowersQuick`, `AiPowersBody.run`, `AiPowersWorld`;
-  «оживлённые» — `AiPuppet*`; болтовня — `AiBanter.tick`, `AiBanterTalk`; облако — `AiCloud*`; голос — `AiVoice`, `AiWitness`.
-- **Описана.** 18zzzg (Claude под каждого хозяина), 18zzzf (комплект), 18zzk, 18zzj, 18zzi, 18zzh. ADR-0090, ADR-0089, ADR-0039,
+  «оживлённые» — `AiPuppet*`; болтовня — `AiBanter.tick`, `AiBanterTalk`; облако — `AiCloud*` и паспорт ниже (там же режиссёр сцен);
+  голос — `AiVoice`, `AiWitness`.
+- **Описана.** 18zzzn (режиссёр сцен), 18zzzg (Claude под каждого хозяина), 18zzzf (комплект), 18zzk, 18zzj, 18zzi, 18zzh. ADR-0097, ADR-0090, ADR-0089, ADR-0039,
   ADR-0038, ADR-0037, ADR-0036. Гайд игроку — `docs/companion_guide.html`.
 - **Харнессы.** `companion_test` (белый список врезок), `powers_test`, `puppet_test`, `cloud_test`, `voice_test`, `banter_test`,
-  `quick_test`, `temper_test`, `witness_test`, `fit_test`, `run1220_test`, `epic_double_test`.
+  `quick_test`, `temper_test`, `witness_test`, `fit_test`, `run1220_test`, `epic_double_test`, `director_test`.
 - **Данные.** Читает `kb/powers.json`, `kb/tempers.json`, `kb/epic_doubles.json`, `kb/npc_aliases.json`; пишет
   `data\aibots\companion.json`, `cloud_usage.json`, журнал `log\aibots\powers.log`. Ключ облака лежит вне проекта, модуль его не
   отдаёт.
 - **Цвет.** Красный: силы рассказчика и их каталог, выдачи спутнице (три исключения из «никаких выдач» — `CLAUDE.md` 2.3),
   перерождение (удаляет персонажа), «оживлённые» и воплощения эпиков (настоящий эпик не цель и не спавнится), облако и его ключ,
   формат `companion.json`. Зелёный: `AiCompanionWords` (строки). Жёлтый — остальное.
+
+### Бот на облачной модели: наставник, руки, агент, режиссёр
+
+- **Что.** Облачная модель у выбранных ботов (страница, не слово в игре): разговор и решения, наставник для смертей, квестов,
+  подземелий и рейдов, полное управление по слову игрока, «руки и глаза» (просьба собирается из простых движений), облачный агент со
+  свободными командами и гайдами квестов и рейдов, режиссёр сцен в режиме сил.
+- **Файлы и вход.** Кому дана модель — `AiModels` (`cloud`, `tutored`, слова игрока — `word` / `mind`); дверь к деньгам одна —
+  `AiCloud.ask`; наставник — `AiTutor.ask` / `consider`, ведение — `AiTutorDrive.lead`; руки — `AiHands.start` и цикл `look`, тело
+  движений — `AiHandsBody`; агент — `AiAgent` (дела), `AiAgentRun.order` (команды, права `Right`), `AiAgentEyes`, `AiAgentGm`,
+  `AiAgentFiles` (чтение исходников), `AiAgentQuests`, `AiAgentGuides`, `AiAgentRaid`; режиссёр — `AiDirector.door` в
+  `AiBotManager.ask`, актёры — `AiPuppetScene` через `AiPuppet.actor`.
+- **Описана.** 18zzzn, 18zzzm, 18zzzl (агент), 18zzzk (один разум), 18zzzj (руки), 18zzzi (модель у каждого бота), 18zzzh
+  (наставник). ADR-0097, ADR-0096, ADR-0095, ADR-0094, ADR-0093, ADR-0092, ADR-0091.
+- **Харнессы.** `tutor_test`, `hands_test`, `agent_test`, `director_test`, `cloud_test`, `console_test`; облако харнессы не зовут.
+- **Данные.** Пишет `data\aibots\cloud_bots.json`, `agent_guides.json` (`"format": 1`), `cloud_usage.json` (расход по ботам), журналы
+  `log\aibots\tutor.log`, `wishes.log`; ключи `life.ini` `CloudTutor*`, `CloudAgent`, `CloudAgentSteps`; страница «ИИ и спутники»
+  (`ai.html`, `/api/ai/bots`, `/api/ai/agent`).
+- **Цвет.** Красный: дверь к деньгам `AiCloud.ask` (второго пути к облаку и второго выключателя нет), права команд агента
+  (`AiAgentRun.Right`: `gm` обычному боту — никогда), корни чтения `AiAgentFiles.ROOTS` (без настроек сервера), цель сцены — единственное
+  исключение из «оживлённый не бьёт игроков» (`AiDirector.needYes`), одобрение гайда владельцем. Жёлтый — остальное.
 
 ### Панели ГМа, карта, страницы настроек
 
@@ -249,11 +274,12 @@
 
 ### Крючки в ядре
 
-- **Что.** Правки ядра Mobius H1–H21 по 1–3 строки: старт модуля, кнопки окна NPC, дуэль, вход игрока, бот в сети, мана Shadow,
-  квестовые предметы лаборатории, двери, рес на осаде, розетки автоплея, дистанции трейда и ауры меча, окно сервера.
+- **Что.** Правки ядра Mobius H1–H22 по 1–3 строки: старт модуля, кнопки окна NPC, дуэль, вход игрока, бот в сети, мана Shadow,
+  квестовые предметы лаборатории, двери, рес на осаде, розетки автоплея, дистанции трейда и ауры меча, окно сервера, свита
+  рейд-босса в покое (H22).
 - **Файлы и вход.** `Apply-Hook` в `setup/09_build_bots.ps1`; закреплённый коммит ядра — `setup/01_core_pin.ps1`.
 - **Описана.** [Раздел 7](../architecture/07-kryuchki-v-yadre.md) — таблица крючков; `CLAUDE.md`, раздел 4.
-- **Харнессы.** `splash_hook_test` (H21), `cursed_aura_test` (H20), `clan_trial_test` (H19); `tools/setup_test/` — `CorePinTest.ps1`.
+- **Харнессы.** `minion_hook_test` (H22), `splash_hook_test` (H21), `cursed_aura_test` (H20), `clan_trial_test` (H19); `tools/setup_test/` — `CorePinTest.ps1`.
 - **Цвет.** Красный: крючок меняет сервер для всех, а шаг 09 крючки только добавляет.
 
 ### Установка, сборка, обновление
@@ -289,8 +315,9 @@
 ### Голосовой помощник
 
 - **Что.** Отдельная программа: распознаёт речь игрока и пишет её в чат игры, озвучивает реплики ботов.
-- **Файлы и вход.** `src/voice/`, запуск — `start_voice.bat`; движки ставит шаг 25; на стороне модуля — `AiVoice` (`/api/voice/*`).
-- **Описана.** 18zzi, 18zzk. ADR-0037, ADR-0039.
+- **Файлы и вход.** `src/voice/`, запуск — `start_voice.bat`; движки ставит шаг 25, запущенные `piper.exe` держит `VoiceEngine` (движок на
+  каждую реплику заново не запускается); на стороне модуля — `AiVoice` (`/api/voice/*`).
+- **Описана.** 18zzzm (быстрый голос), 18zzi, 18zzk. ADR-0096, ADR-0037, ADR-0039.
 - **Харнессы.** `voice_test`.
 - **Цвет.** Жёлтый. Голос игрока на диск не пишется, журнал помощника — без текста речи.
 
@@ -302,5 +329,5 @@
 - `AiSignsRules`: заголовок — «read-only core calls (SevenSigns getters)», в `CLAUDE.md` 2.3 — «только логика».
 - `AiBotManager` вызывает ядро (вход модуля, слушатели, команды), но в `CLAUDE.md` 2.3 телом не назван. Без пометки «тело / логика» в
   заголовке ещё семь файлов: `AiBuffs`, `AiCareer`, `AiGoals`, `AiGroup`, `AiLegacy`, `AiMemory`, `AiTools`.
-- 51 файл модуля из 194 длиннее лимита ~800 строк (`CLAUDE.md` 3.3); самые большие — `AiBuffs` (6 100), `AiSiegeWar` (4 400), `AiHunt`
+- 55 файлов модуля из 211 длиннее лимита ~800 строк (`CLAUDE.md` 3.3); самые большие — `AiBuffs` (6 100), `AiSiegeWar` (4 400), `AiHunt`
   (4 100). Такие файлы читать поиском, затем диапазоном.
