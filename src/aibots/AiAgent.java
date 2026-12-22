@@ -214,6 +214,10 @@ final class AiAgent
 				return false;
 			}
 			m.news.add("игрок сказал ещё: «" + AiChronicle.cut(text, 300) + "»");
+			if (AiDirector.heard(bot.getName(), speaker, text))
+			{
+				m.news.add("хозяин сказал «да» на сцену: опасные команды этой сцены теперь идут без вопросов - повтори отложенное и ставь сцену до конца");
+			}
 			m.refusedEnd = true;
 		}
 		return true;
@@ -643,6 +647,8 @@ final class AiAgent
 		private final AiGoals.Mode _mode;
 		private final String _modePlayer;
 		private final boolean _strong;
+		/** ADR-0097: asked by the owner in the powers mode - the director: the strong model from the first question, a scene with its one "yes". */
+		private final boolean _director;
 		Consumer<String> mouth;
 		/** The last command put the bot into a mode the player wanted: it stays in it. */
 		boolean quiet;
@@ -658,6 +664,15 @@ final class AiAgent
 			_modePlayer = bot.getGoals().getModePlayer();
 			_strong = AiCloud.isStrong(bot.getName());
 			AiCloud.setStrong(bot.getName(), false);
+			_director = AiCompanion.powersFor(bot, asker, said);
+			if (_director)
+			{
+				AiDirector.begin(bot.getName(), asker);
+			}
+			else
+			{
+				AiDirector.end(bot.getName());
+			}
 		}
 
 		@Override
@@ -675,7 +690,7 @@ final class AiAgent
 			sb.append("Говорит (say) главный персонаж: живой речью, по-русски, коротко, без слов «ИИ» и «бот». По дороге say почти всегда пустая; в конце - одна живая реплика, а не доклад: не пересказывай просьбу и то, что игрок видит сам, скажи только то, чего он не знает, или пошути. ").append(AiLlm.brief(_bot, _asker, 1200)).append('\n');
 			if (right(_bot) == AiAgentRun.Right.OWNER)
 			{
-				sb.append("Хозяин включил режим сил: можно команды ГМа и силы (power <глагол> | что | сколько | кому). ").append(AiPowers.promptBlock(_goal)).append('\n');
+				sb.append("Хозяин включил режим сил: можно команды ГМа и силы (power <глагол> | что | сколько | кому). ").append(AiPowers.promptBlock(_goal)).append('\n').append(AiDirector.HEAD);
 			}
 			else
 			{
@@ -739,7 +754,7 @@ final class AiAgent
 		@Override
 		public boolean strong(int steps, int failed)
 		{
-			return _strong || (failed >= STRONG_FAILS) || (steps >= STRONG_STEPS);
+			return _strong || _director || (failed >= STRONG_FAILS) || (steps >= STRONG_STEPS);
 		}
 
 		@Override
@@ -752,6 +767,10 @@ final class AiAgent
 		@Override
 		public void over(boolean ok, String report, String lesson, String why)
 		{
+			if (_director)
+			{
+				AiDirector.end(_bot.getName());
+			}
 			if (_bot.getPlayer() == null)
 			{
 				return;

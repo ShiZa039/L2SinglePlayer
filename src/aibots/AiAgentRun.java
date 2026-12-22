@@ -460,6 +460,10 @@ final class AiAgentRun
 			{
 				return now(line, AiAgentGm.gm(bot, _right, _asker, _said, me, first, arg(a, 1)));
 			}
+			case "actor": // ADR-0097: an actor of the director's scene.
+			{
+				return now(line, AiPuppet.actor(bot, _right, _asker, _said, me, first, arg(a, 1), arg(a, 2)));
+			}
 			default:
 			{
 				return other(me, line, verb, a);
@@ -505,6 +509,11 @@ final class AiAgentRun
 		if (power && (_right != Right.OWNER))
 		{
 			return now(line, "не вышло: силы - только по слову хозяина в режиме сил");
+		}
+		final AiPowers.Power asked = power ? AiPowers.power(first.toLowerCase(Locale.ROOT)) : null;
+		if ((asked != null) && asked.danger() && AiDirector.on(bot.getName()) && !AiDirector.approved(bot.getName()))
+		{
+			return now(line, AiDirector.needYes(bot.getName())); // ADR-0097: one "yes" of the owner for the whole scene.
 		}
 		// power: verb | what | count | whom; an action: item | count | target.
 		final Map<String, Object> json = new HashMap<>();

@@ -53,6 +53,10 @@ final class AiAgentGm
 		{
 			return "не вышло: команды ГМа - только хозяину в режиме сил или пробному персонажу";
 		}
+		if ((right == AiAgentRun.Right.OWNER) && AiDirector.on(bot.getName()) && !AiDirector.approved(bot.getName()))
+		{
+			return AiDirector.needYes(bot.getName()); // ADR-0097: one "yes" of the owner for the whole scene.
+		}
 		final String full = AiPowers.normalizeCommand(command);
 		final String head = AiPowers.head(full);
 		if (AiPowers.listed(head, AiPowers.VIA_POWER))

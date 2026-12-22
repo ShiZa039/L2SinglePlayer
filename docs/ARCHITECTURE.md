@@ -289,6 +289,8 @@ L2_Bot_Build/
 | 52y | `AiAgentRun.java`, `AiAgentEyes.java`, `AiAgentGm.java` | ADR-0095: очередь команд одного персонажа и три права; что он видит; команды ГМа. Тела, ядро разрешено |
 | 52z | `AiAgentGuides.java`, `AiAgentFiles.java` | ADR-0095: гайды квестов и тактики рейдов, `data\aibots\agent_guides.json`; чтение исходников по белому списку папок. Ядро не вызывают |
 | 52za | `AiAgentQuests.java`, `AiAgentRaid.java` | ADR-0095: разбор безнадёжных квестов пробным персонажем (логика); командир рейда и правила боя с боссом (тело) |
+| 52zb | `AiDirector.java` | ADR-0097 (22.12, раздел 18zzzn): режиссёр сцен — правило для модели разговора, слова входа, задача агента, одно «да» на сцену (в памяти). Ядро не вызывает |
+| 52zc | `AiPuppetScene.java` | ADR-0097: актёры сцены — команда `actor` агента над «оживлёнными» хозяина; семья `AiPuppet` (зовётся через `AiPuppet.actor`). Тело |
 | — | `web/` | U4: страница редактора (index.html, map.js, map.css, Leaflet 1.9.4 + LEAFLET_LICENSE.txt, images/) — копируется в `data\aibots\map`; ADR-0063: `settings.html` + `settings.js` — страница «Настройки сервера»; ADR-0086: на вкладке сервера — блок «Семь Печатей» и два ключа кармы |
 
 Правило деления: если файл перерос ~800 строк, его делят по домену и обновляют эту таблицу. R1: из `AiBrain` (было ~1030) зоны, пути и
@@ -5691,6 +5693,26 @@ Heading ядра: 0 — восток, y мира растёт на юг, поэ�
 | Рядом с хозяином | `AiTutorDrive`, `Session.beside` | вопрос `BESIDE` + `eyes`, ответ — грамматика `AiHands.schema(false)`, шаг `AiHands.step`; отдых — `ASSIST` хозяина 2 минуты; `heard` — слово хозяина, пауза 20 с, `mine = false` |
 
 Проверка: `tools\hands_test\run.ps1`. В игре не проверено — за владельцем.
+
+### 18zzzn. Режиссёр сцен (22.12, ADR-0097)
+
+Просьба хозяина служащей спутнице на облаке в режиме сил, которую ведёт облачный агент (18zzzl) на сильной модели. Агент в фоне не нужен:
+`CloudTutorDrives = 0` и `CloudTutorAll = false` — своих дел он не начинает, просьба идёт путём `AiAgent.request`.
+
+| Часть | Где | Что делает |
+|---|---|---|
+| Вход через модель | `AiDirector.RULE` в `AiLlm.agent` | добавляется к подсказке пользователя при `powers && hands && AiCloud.agentOn()`: нет одной точной силы — `hands`; отказ «не умею» запрещён |
+| Вход кодом | `AiDirector.door` в `AiBotManager.ask` | первое значимое слово «сцена» / «режиссёр» (транслит, `scene`, `director`) — `AiHands.start` без модели разговора; право — `AiCompanion.powersFor` по исходной строке |
+| Сильная модель | `AiAgent.Request._director`, `strong()` | право на силы при старте — сильная модель с первого вопроса |
+| Задача | `AiDirector.HEAD` в `Request.head()` | как ставить сцену, команда `actor`, одно «да», уборка |
+| Актёры | команда `actor` (`AiAgentRun`) → `AiPuppet.actor` → `AiPuppetScene.actor` | attack, skill, say, go, peace и акты «оживлённого» (come, follow, stay, guard, emote, home); названный NPC или моб рядом берётся в «оживлённые» (пределы `AiPuppetTalk.limit`) |
+| Цель сцены | `AiPuppet.Puppet.scene`, `AiPuppetBrain.stranger` | `c == p.scene` проходит замок стороны; замок `realEpic` стоит раньше; `Puppet.set` сбрасывает |
+| Одно «да» | `AiDirector.begin / needYes / heard / approved / end` | держит: `AiAgentGm.gm` (право OWNER), опасную силу (`AiAgentRun.other`, флаг каталога), удар актёра по игроку или боту; «да» хозяина — в `AiAgent.hears`; `AiCompanionService.powerStep` свой вопрос при одобренной сцене не задаёт |
+| Пет по имени | `AiPowersBody.byName` | `Summon` в радиусе раньше `Npc` |
+| «Наколдуй … баф» | `AiPowersQuick.parse` | корень `create` и слово «баф…» в строке — приказ `buff` |
+| Сила `signs` | `kb\powers.json`, `AiPowersWorld.builtin` | `AiSigns.openRegistration`; опасная |
+
+Закрыто, как раньше: `GrandBoss`, персонажи лабораторий, не названный хозяином живой игрок, `AiPowers.NEVER`, три замка сил. Харнесс — `tools\director_test`.
 
 ### 18zzzm. Один ответ на просьбу, характер Claude, быстрый голос (21.12, ADR-0096)
 
