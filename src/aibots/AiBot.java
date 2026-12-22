@@ -870,6 +870,11 @@ public class AiBot
 				// a new spot, a quest walk, a clan duty) - a few seconds; the sweep queue lets go by itself (AiReflex).
 				return;
 			}
+			if ((p != null) && AiAgent.tick(this, p))
+			{
+				_wdSince = 0; // ADR-0095: the cloud agent leads this character by its commands (its own pump) - nothing else does meanwhile.
+				return;
+			}
 			if ((p != null) && AiCompanion.serving(this))
 			{
 				// Companion (09.12, owner quiz): on service the business of the other bots (clan, siege, festival, feud, meetings, deals, groups, the "no exp" watchdog) does not take her.
@@ -2503,6 +2508,13 @@ public class AiBot
 	void manualGear()
 	{
 		_manualGearUntil = System.currentTimeMillis() + (30 * 60_000L);
+	}
+
+	/** ADR-0095: the quest step that wanted another weapon is over - its own things on again. */
+	void gearAgain()
+	{
+		_manualGearUntil = 0;
+		equipBestNow();
 	}
 
 	/** R5-S: an NPC button / item that teleported the bot (Siff, a scroll) - finish the teleport of a client-less player. */

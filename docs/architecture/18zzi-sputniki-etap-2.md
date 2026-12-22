@@ -29,7 +29,7 @@
 | `AiVoice.java` | Сервер голоса: очередь последних 60 реплик спутников (русский текст до транслитерации), вход распознанной строки игрока, пути `/api/voice/*` | нет: геттеры `Player`, методы модуля |
 | `AiConsole.java` | Пульт страницы: пути `/api/ai/*`, «GET — только состояние», белый список ключей `life.ini` | нет |
 | `web\ai.html`, `ai.js`, `ai.css` | Страница «ИИ и спутники» (`http://127.0.0.1:8787/ai.html`, тот же веб-сервер, что у редактора карты; ссылка со страницы карты) | — |
-| `src\voice\VoiceHelper.java`, `VoiceNet.java`, `VoiceSpeech.java` | Голосовой помощник — отдельная программа рядом с клиентом, **не часть модуля** и не часть `GameServer.jar`; запуск `start_voice.bat` | — |
+| `src\voice\VoiceHelper.java`, `VoiceNet.java`, `VoiceSpeech.java`, `VoiceEngine.java` (ADR-0096: движки наготове, 18zzzm) | Голосовой помощник — отдельная программа рядом с клиентом, **не часть модуля** и не часть `GameServer.jar`; запуск `start_voice.bat` | — |
 | `setup\25_voice.ps1 / .bat`, `25_voice_undo.*` | Установка движков голоса в `voice\` (вне git): качает из выпуска `voice-assets-1` своего репозитория, запасной адрес — автора (ADR-0042), сверяет SHA-256, откат удаляет всё, кроме `voice\voice.ini`. 10.12 (ADR-0072): их, `start_voice.bat`, страницу и гайд показывает шаг 6 мастера (`setup\00_wizard_voice.ps1`; до 14.12 — шаг 9) | — |
 
 Строки-делегаты в старых файлах (сами они выше лимита строк): `AiMap` — пути `/api/voice/*` и `/api/ai/*`; `AiBotManager.heard(...)` —
@@ -50,7 +50,7 @@
 | Настройки облака | `life.ini`: `CloudEnabled`, `CloudKind` (`anthropic` / `openai`), `CloudUrl`, `CloudModel`, `CloudStrongModel`, `CloudEffort`, `CloudTimeoutSeconds` (с), `CloudTokensPerHour`, `CloudTokensPerDay` (токены), `CloudUsdPerDay` ($, 0 = без лимита), `CloudPriceIn / Out`, `CloudStrongPriceIn / Out` ($ за млн токенов, 0 = из встроенной таблицы), `CloudStrongMinutes` (мин) | шаблон — `AiLife.DEFAULT_CONFIG`; читает `AiCloudSettings` |
 | Каталог сил | `kb\powers.json` (`"format": 1`; пишется руками, без генератора): 30 сил — `verb`, `title`, `help`, `keys`, `what`, `count`, `who`, `who_default`, `danger`, `run` (`builtin:<имя>` либо `admin:<шаблон>`) | `//aibot reload` перечитывает; сила с командой из списка «никогда» не грузится |
 | Журнал сил | `log\aibots\powers.log` | строка на каждую силу, отказ, «нет» хозяина и переключение режимов со страницы |
-| Настройки помощника | `voice\voice.ini` (вне git; создаёт помощник): `Server`, `Key` (`MouseMiddle`), `GameProcess` (`l2`), `WhisperPort` (8791), `WhisperThreads`, `Language`, `MinMs`, `SettleMs` (мс), `Speak`, `Listen` | откат шага 25 его не удаляет |
+| Настройки помощника | `voice\voice.ini` (вне git; создаёт помощник): `Server`, `Key` (`MouseMiddle`), `GameProcess` (`l2`), `WhisperPort` (8791), `WhisperThreads`, `Language`, `MinMs`, `SettleMs` (мс), `Speak`, `Listen`, `Format` (вид файла, ставит помощник) | откат шага 25 его не удаляет |
 
 **Кодовые фразы** (`AiCompanion.phrase`; сверка по корням слов в кириллице и латинице, отдельное слово «не» отменяет): «<ник>, Валар
 Моргулис» / личкой боту — служба; «Живи долго и процветай», «свободен» — отпустить; «Каин — единственный истинный Бог» — режим сил включён;
