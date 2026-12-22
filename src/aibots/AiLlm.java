@@ -1049,7 +1049,7 @@ public final class AiLlm
 		messages.add(new String[]
 		{
 			"user",
-			userPrompt(state, own, transcript, channel, speaker, speakerIsPlayer, text, mentioned, powers)
+			userPrompt(state, own, transcript, channel, speaker, speakerIsPlayer, text, mentioned, powers) + (powers && hands && AiCloud.agentOn() ? AiDirector.RULE : "") // ADR-0097: the director's door.
 		});
 		boolean senior = AiCloud.isStrong(name) || !AiCloud.strongReady();
 		int lookups = AiWeb.maxLookups();

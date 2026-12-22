@@ -2013,6 +2013,15 @@ public class AiBotManager
 				deliver(bot, line, channel, room, privateTo != null ? privateTo : to, to, 1500);
 			}
 		};
+		// ADR-0097: «Сцена: ...» / «Режиссёр, ...» of the owner in the powers mode - straight to the director (the cloud agent), no talking model.
+		if (speakerIsPlayer && !followUp && (instant == null) && AiDirector.door(text, bp.getName()) && AiCloud.agentOn() && AiCompanion.powersFor(bot, speaker, text) && obeyed(bot, speaker, "director") && AiHands.start(bot, speaker, text, text, null, mouth))
+		{
+			if (AiDebugLog.on(bp.getName()))
+			{
+				AiDebugLog.log(bp.getName(), "PLAN", "DIRECTOR takes the scene of " + speaker + ": \"" + text + "\" (no talking model)");
+			}
+			return;
+		}
 		// ADR-0096: one request - one answer. What she has said to it decides whether a success needs a word more.
 		final java.util.concurrent.atomic.AtomicBoolean spoke = new java.util.concurrent.atomic.AtomicBoolean();
 		final boolean owns = speakerIsPlayer && (chain == 0);

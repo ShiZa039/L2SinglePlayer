@@ -276,7 +276,7 @@ final class AiCompanionService
 			return out;
 		}
 		final AiPowers.Call call = checked.call();
-		if (AiPowers.needsYes(call))
+		if (AiPowers.needsYes(call) && !AiDirector.approved(bot.getName())) // ADR-0097: the scene's one "yes" covers it.
 		{
 			final Run run = run(bot);
 			run.powerYes.ask(call, System.currentTimeMillis());
