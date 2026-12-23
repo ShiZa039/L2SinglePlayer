@@ -8,6 +8,49 @@
 
 ---
 
+## 2026-12-23 — Кристаллы Low, гемы в Luxury, Маммоны, своя пачка в катакомбы, бижа, свита боссов (ADR-0101)
+
+- **Источник:** слова владельца 23.12 (кристаллы и гемы, катакомбы пачкой, бижа на ботах, ассортимент Маммонов, свита на боссах) и три раунда
+  квиза 23.12; разбор живого лога 22.12 (701 бот).
+- **Было → стало:**
+  - Лишнее уходило торговцу, кристаллизаций за день — 0 → гномы (Crystallize 248) бьют свои вещи **Low** своего грейда, остальные боты — через
+    гнома рядом (10 % кристаллов) или Supply Crafter в Гиране; топ и «хорошее» — на Рынок. Уровни — новый `kb\gear_tier.json` (1 572 вещи,
+    `kb\tools\gen_gear_tier.py`), слово владельца — `data\aibots\crystals.json` и кнопка «Перечитать» на странице настроек.
+  - Живой игрок шёпотом «разбей» гному-боту → два трейда (вещи → кристаллы минус 10 %); долг — `data\aibots\crystal_orders.json`, переживает
+    перезапуск, напоминания, вайп отдаёт долг в сумку.
+  - «no source yet: Crystal: C-Grade» у ~1 500 целей → источник `luxury` в `AiCraftChain.source`; гемы D–S — в Luxury (12 товаров, тумблер на каждый).
+  - Свитки заточки за AA не покупались никогда (имя не совпадало) → план Merchant of Mammon: свитки грейда, A / S кристаллы и гемы под цель, Blessed SoR;
+    Black Marketeer — и по простою AA 48 ч; снятие SA — только способность чужого вида.
+  - Катакомбы пусты (`OUTING not alone yet` 938) → бот сам собирает пачку от 5 с лекарем и танком, бафы, пулл «не больше одного соседа»; лидер больше
+    не отказывает себе (`AiSignsDungeon.restUntil`).
+  - Бижа D в сумке, на боте No grade → строка `EQUIP` с причиной и переодевание после изменения сумки (причина не найдена — смотреть строки).
+  - Урон стоял «с целью без удара» у свиты (проклятие рейда) → цель свиты: лекари → опасные → меньше HP, свита на 9+ уровней ниже бойца — нет,
+    «стоит без удара» 6 с — бой заново, вернувшаяся свита разворачивает урон с босса за 0,6 с.
+  - Ревью хранителя инвариантов: 15 находок, 13 исправлены (должные кристаллы отложены, файл заказов не перезаписывается битым, без записи ничего не
+    бьётся, нет петли «в Гиран», защиты на самом пути кристаллизации, итог трейда при ошибке и др. — таблица в ADR-0101).
+- **Файлы:** новые `src\aibots\AiCrystal.java`, `AiCrystalDeal.java`, `AiSignsMammon.java`, `AiSignsCrew.java`, `AiRaidGuards.java`, `kb\gear_tier.json`,
+  `kb\tools\gen_gear_tier.py`, `kb\tools\gear_tier_overrides.txt`, харнессы `tools\crystal_test`, `mammon_test`, `raid_guards_test`, `signs_crew_test`;
+  правка `AiSocial`, `AiTrip`, `AiData`, `AiBotManager`, `AiBot`, `AiConsole`, `AiCraftChain`, `AiTraders`, `AiSignsTrade`, `AiSignsParty`,
+  `AiSignsDungeon`, `AiGroup`, `AiPull`, `AiHunt`, `AiRaid`, `AiMarket`, `web\settings.*`, `setup\23_world.ps1`; харнессы `traders_test`,
+  `recipe_fate_test`, `run1220_test`, `console_test`, `setup_test\WorldTest.ps1`; документы — ADR-0101, ARCHITECTURE 18zzzo, `CLAUDE.md` 2.3, STATUS.
+- **Проверки (23.12, ветка `feature/crystals-gems-bosses` от `dev` `30f51db`, рабочее дерево после правок по ревью):**
+
+  | Проверка | Вердикт |
+  |---|---|
+  | Компиляция модуля (JDK 27, 217 файлов) | ГОТОВО |
+  | Новые: `crystal_test` / `mammon_test` / `raid_guards_test` / `signs_crew_test` | ГОТОВО — 188 / 109 (с 12 порчами) / 140 / 83 |
+  | Задетые: `recipe_fate` 229, `console` ALL OK, `run1220` 315, `luxury` 185, `signs` 70 + 98, `group_clan` 101, `walk` 112, `farm` 119, `raid_orders` 567, `fit` 103, `agent` 148, `clan_needs` 171, `gear_fix` 211, `shot_kit` 604, `karma_buffs` 66, `hunt_fixes` 296, `economy` 81, `money_order` 187, `gear_deal` 187, `gm_shop` 138, `outfit`, `companion`, `wiring`, `puppet`, `director`, `hands` 506, `perf` 525, `run_fixes` 97, `quest_lab` 2 417, `goal_roads_load` 95, `goal_roads_pierce` 100, `dynamic` 94, `hunt_zone` 85, `voice` 355, `tutor` 115, `cloud`, `powers`, `quick`, `clan_academy` 146, `lot_merge` 75, `manor_seed` 123, `quest_work` 173 + 36, `farm_ask` 106, `closed_place` 1 381, `WorldTest` 91 | ГОТОВО |
+  | `traders_test` | НЕ ГОТОВО — 1 из 234: известная ложная проверка «оверлей 30098.htm = сток + ссылка» (сток берётся с сервера, где уже оверлей); не от этой работы |
+  | `clan_trial_test` | НЕ ГОТОВО — блок H19, 4 проверки: известное (шаг 09 уже ставил крючок в дерево ядра); `ClanTrialTest` зелёный |
+  | `craft_kb_test` | НЕ ГОТОВО — 6 + 2: база сравнения HEAD устарела после ADR-0063; `kb\crafting.json` и `trade.json` этой работой не менялись (задача в STATUS) |
+  | `dev_docs.py split` + `check` | ГОТОВО — 119 разделов, указатель 216 файлов, `DEV DOCS CHECK ALL OK (1233)` |
+  | Чеки слоя: guard 282, карта модулей 216, команда | ГОТОВО |
+  | Шаг 09 | НЕ ОЦЕНЕНО — сборку запускает владелец |
+  | Запуск в игре | НЕ ПРОВЕРЕНО — проверка в игре за владельцем |
+
+- **Что проверить второму участнику:** порядок генераторов — `gen_gear_tier.py` после `kb_class_gear.py`; три вопроса владельцу (предел урона по
+  уровню свиты, неизвестные SA в `AiCraft.saScore`, Red Crescent Earring 847) — в STATUS; долг деления `AiSocial` / `AiRaid`.
+
 ## 2026-12-22 — Документация по разделам и месяцам пересобрана на свежем `dev`; номера ADR-0098, ADR-0099
 
 - **Источник:** слово владельца копии 21.12 — PR #53 закрыт без вливания до правок автора в `dev`, после них ветку документов

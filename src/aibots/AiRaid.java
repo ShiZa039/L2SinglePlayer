@@ -3092,6 +3092,10 @@ final class AiRaid
 		{
 			destroyer(bot, me, info(boss));
 		}
+		if (((role == Role.DD) || (role == Role.DESTROYER)) && !isBishop(me))
+		{
+			keepTarget(bot, me, r, boss, role); // ADR-0101: the order of the guards and "target held, no hit" while AiCombat fights.
+		}
 	}
 
 	/**
@@ -3175,11 +3179,83 @@ final class AiRaid
 			bot.go(boss.getX(), boss.getY(), boss.getZ(), 220, "к Орфен вплотную - издалека она тянет и парализует");
 			return;
 		}
-		final Creature named = AiAgentRaid.focus(r, boss);
-		final Creature target = named != null ? named : firstTarget(bot, me, boss, r, role);
+		final Creature target = raidTarget(bot, me, boss, r, role);
 		if (!bot.getCombat().isFighting() || (me.getTarget() != target))
 		{
 			bot.getCombat().engage(target, "рейд: бьёт " + target.getName());
+		}
+	}
+
+	/**
+	 * ADR-0101: whom this member hits - the commander's named focus (ADR-0095) unless it would petrify him (the raid curse), else the order
+	 * of firstTarget.
+	 */
+	private static Creature raidTarget(AiBot bot, Player me, Npc boss, Raid r, Role role)
+	{
+		final Creature named = AiAgentRaid.focus(r, boss);
+		return (named != null) && !AiRaidGuards.curses(me, named) ? named : firstTarget(bot, me, boss, r, role);
+	}
+
+	/**
+	 * ADR-0101 (owner quiz 23.12; run 22.12: ~1 600 looks "AI IDLE target Pastu's Shadow" - the raid re-chose a target only when AiCombat
+	 * was not fighting): while AiCombat fights the boss or a guard, a damage dealer turns to the target of the order (a guard back alive, a
+	 * guard that would petrify him) and, standing with the right target and no hit, starts the fight afresh. A war enemy, an add - left as is.
+	 */
+	private static void keepTarget(AiBot bot, Player me, Raid r, Npc boss, Role role)
+	{
+		final Creature enemy = bot.getCombat().enemy();
+		if ((enemy == null) || ((enemy != boss) && !((enemy instanceof Monster m) && (m.getLeader() == boss))))
+		{
+			return;
+		}
+		final Creature target = r.epicId == 0 ? raidTarget(bot, me, boss, r, role) : enemy; // An epic keeps its own targets (firstTarget between fights).
+		final long now = System.currentTimeMillis();
+		if (target != enemy)
+		{
+			final boolean cursed = AiRaidGuards.curses(me, enemy);
+			if (AiRaidGuards.turn(bot.getName(), enemy == boss, cursed, now))
+			{
+				dbg(bot.getName(), tag(r) + "turns from " + enemy.getName() + " to " + target.getName() + (cursed ? " (the raid curse: 9+ levels below)" : ""));
+				bot.getCombat().engage(target, "рейд: бьёт " + target.getName());
+			}
+			return;
+		}
+		if (AiRaidGuards.stuck(bot.getName(), me, now))
+		{
+			dbg(bot.getName(), tag(r) + "stood with " + target.getName() + " and no hit for " + (AiRaidGuards.STUCK_MS / 1000) + " s - the fight afresh");
+			bot.getCombat().abandon("рейд: стоит с целью без удара");
+			bot.getCombat().engage(target, "рейд: снова бьёт " + target.getName());
+		}
+	}
+
+	/**
+	 * ADR-0101 (owner quiz 23.12: "when the guards respawn, turn from the boss to them at once"): the respawn pulse of AiRaidGuards saw a
+	 * guard of the boss back alive - every damage dealer hitting the boss itself turns to the order now (not at the end of its fight).
+	 */
+	static void guardsUp(Raid r, Npc boss)
+	{
+		if ((r.phase != Phase.FIGHT) || (r.epicId != 0) || AiRaidReview.plan(r.clanId, r.bossId).bossFirst())
+		{
+			return;
+		}
+		for (Map.Entry<String, Role> e : r.roles.entrySet())
+		{
+			if ((e.getValue() != Role.DD) && (e.getValue() != Role.DESTROYER))
+			{
+				continue;
+			}
+			final AiBot b = anyBot(e.getKey());
+			final Player p = b == null ? null : b.getPlayer();
+			if ((p == null) || p.isDead() || isBishop(p) || (b.getCombat().enemy() != boss))
+			{
+				continue;
+			}
+			final Creature t = raidTarget(b, p, boss, r, e.getValue());
+			if ((t != boss) && AiRaidGuards.turn(b.getName(), true, false, System.currentTimeMillis()))
+			{
+				dbg(b.getName(), tag(r) + "a guard is back: turns from " + r.bossName + " to " + t.getName());
+				b.getCombat().engage(t, "рейд: свита вернулась - бьёт " + t.getName());
+			}
 		}
 	}
 
@@ -3229,20 +3305,24 @@ final class AiRaid
 			}
 		}
 		// ADR-0090 (run 20.12: every squad hit the boss while its guards killed the mages and the healers in 40 seconds): the damage dealers
-		// take the boss's own guards first, the weakest one together; the tank holds the boss. Not on an epic (its own rules above).
+		// take the boss's own guards first; the tank holds the boss. Not on an epic (its own rules above).
+		// ADR-0101 (owner quiz 23.12): the guards' healers first, then the most dangerous by damage (a mage or a guard), lower HP among equals;
+		// a guard 9+ levels below this member is not his (the raid curse) - AiRaidGuards. The boss's minion list and the guards round it.
 		if ((r.epicId == 0) && (role != Role.TANK) && (role != Role.HEALER) && (role != Role.BUFFER) && !AiRaidReview.plan(r.clanId, r.bossId).bossFirst())
 		{
-			Monster weakest = null;
+			AiRaidGuards.watch(r, boss);
+			final Set<Monster> guards = new LinkedHashSet<>(AiRaidGuards.minions(boss));
 			for (Monster m : World.getVisibleObjectsInRange(boss, Monster.class, 1500))
 			{
-				if (!m.isDead() && (m != boss) && (m.getLeader() == boss) && ((weakest == null) || (m.getCurrentHp() < weakest.getCurrentHp())))
+				if (!m.isDead() && (m != boss) && (m.getLeader() == boss))
 				{
-					weakest = m;
+					guards.add(m);
 				}
 			}
-			if (weakest != null)
+			final Monster guard = AiRaidGuards.pick(me, guards);
+			if (guard != null)
 			{
-				return weakest;
+				return guard;
 			}
 		}
 		if (boss.getId() == CORE)
