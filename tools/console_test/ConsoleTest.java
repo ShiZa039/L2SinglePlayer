@@ -157,7 +157,7 @@ public class ConsoleTest
 		check(js.contains("'/api/ai/state'"), "ai.js: reads /api/ai/state");
 		for (String path : AiConsole.PATHS)
 		{
-			if (!path.equals(AiConsole.TRADERS_PATH) && !path.equals(AiConsole.SIGNS_OPEN_PATH))
+			if (!path.equals(AiConsole.TRADERS_PATH) && !path.equals(AiConsole.SIGNS_OPEN_PATH) && !path.equals(AiConsole.CRYSTALS_RELOAD_PATH)) // ADR-0101: the reload button is settings.js's
 			{
 				check(js.contains("'" + path + "'"), "ai.js: knows " + path);
 			}
@@ -334,7 +334,8 @@ public class ConsoleTest
 		{
 			used.add(apis.group(1));
 		}
-		check(used.equals(Set.of(AiConsole.SETTINGS_PATH, AiConsole.STATE, AiConsole.TRADERS_PATH, AiConsole.SIGNS_OPEN_PATH)), "settings.js: only " + AiConsole.STATE + ", " + AiConsole.SETTINGS_PATH + ", " + AiConsole.TRADERS_PATH + " and " + AiConsole.SIGNS_OPEN_PATH + " (" + used + ")");
+		check(used.equals(Set.of(AiConsole.SETTINGS_PATH, AiConsole.STATE, AiConsole.TRADERS_PATH, AiConsole.SIGNS_OPEN_PATH, AiConsole.CRYSTALS_RELOAD_PATH)), "settings.js: only " + AiConsole.STATE + ", " + AiConsole.SETTINGS_PATH + ", " + AiConsole.TRADERS_PATH + ", " + AiConsole.SIGNS_OPEN_PATH + " and " + AiConsole.CRYSTALS_RELOAD_PATH + " (" + used + ")");
+		check(js.contains("post(CRYSTALS_RELOAD_PATH") && !js.contains("fetch(CRYSTALS_RELOAD_PATH"), "settings.js: the crystals reload only through the POST helper (ADR-0101)");
 		check(js.contains("post(SIGNS_OPEN_PATH, ") && !js.contains("fetch(SIGNS_OPEN_PATH"), "settings.js: the Seven Signs registration is opened only through the POST helper");
 		check(js.contains("post(SETTINGS_PATH, ") && !js.contains("fetch(SETTINGS_PATH"), "settings.js: a setting is written only through the POST helper");
 		check(js.contains("post(TRADERS_PATH, ") && !js.contains("fetch(TRADERS_PATH"), "settings.js: a good is changed only through the POST helper");
@@ -595,6 +596,7 @@ public class ConsoleTest
 		bodies.put(AiConsole.SETTINGS_PATH, obj("key", "AmbientTalkMinutes", "value", "9"));
 		bodies.put(AiConsole.TRADERS_PATH, obj("op", "off", "id", (double) AiTraders.DEFAULT_IDS[0]));
 		bodies.put(AiConsole.SIGNS_OPEN_PATH, obj());
+		bodies.put(AiConsole.CRYSTALS_RELOAD_PATH, obj()); // ADR-0101: rereads data\aibots\crystals.json.
 		bodies.put(AiConsole.BOTS, obj());
 		bodies.put(AiConsole.AGENT_PATH, obj("act", "approve", "kind", "quest", "id", 212.0));
 		bodies.put(AiConsole.BOTS_SET, obj("name", "Nobody", "cloud", true));

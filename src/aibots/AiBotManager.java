@@ -780,6 +780,7 @@ public class AiBotManager
 				}
 				out.add("Debt " + bot.getName() + " -> " + d.player() + " " + d.amount() + " adena: " + (paid >= d.amount() ? "returned" : paid > 0 ? "returned " + paid + ", the rest is lost" : to == null ? "the player is offline - told at his login" : "the bot has no adena"));
 			}
+			out.addAll(AiCrystal.wipe(bot.getName(), bp)); // ADR-0101: the crystals a crystallizer owes a live player go into his bag.
 		}
 		// 1. Every bot leaves the world (saved first, so nothing is written after the delete).
 		int despawned = 0;
@@ -1478,6 +1479,10 @@ public class AiBotManager
 		{
 			AiDebugLog.log(target.getName(), "TRADE", "trade request from " + requester.getName());
 		}
+		if ((bot != null) && AiCrystal.onTradeRequest(bot, requester))
+		{
+			return true; // ADR-0101: a crystal order - the player's pieces in, or the crystals back.
+		}
 		if ((bot != null) && bot.getShots().onTradeRequest(requester))
 		{
 			return true; // Core 15.11: the player buys shots - the bot puts them in the window.
@@ -1603,6 +1608,10 @@ public class AiBotManager
 				{
 					break; // ADR-0089 (owner quiz 20.12): «можно с вами», «дайте пати» to a bot of a raid's squad - a seat in the raid (code).
 				}
+				if (isBot(target) && AiCrystal.onWord(_bots.get(target.getName().toLowerCase()), sender, text))
+				{
+					break; // ADR-0101 (owner quiz 23.12): «разбей на кристаллы» to a crystallizer bot - the order in two trades (code).
+				}
 				if (isBot(target))
 				{
 					final Conversation room = room("pm:" + target.getName() + "|" + sender.getName());
@@ -1661,6 +1670,10 @@ public class AiBotManager
 				if (!party && AiRaid.liveAsk(named, listeners, sender, text))
 				{
 					break; // ADR-0089 (owner report 20.12: "Можно с вами на РБ? Дайте пати" - nobody answered): a seat in the raid of the squad he stands at (code).
+				}
+				if (!party && AiCrystal.onNear(sender, text, named))
+				{
+					break; // ADR-0101 (owner quiz 23.12): «разбей на кристаллы» aloud to the one crystallizer bot he named.
 				}
 				if (!party)
 				{

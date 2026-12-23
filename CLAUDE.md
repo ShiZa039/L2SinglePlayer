@@ -334,8 +334,9 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    конфига передаёт `AiBotManager.farmLevelGap`); флага «к предмету не возвращаться» нет — вердикт (`AiFarm.verdict`)
    считается заново при каждой попытке; зону и мобов фарма ставит только `AiHunt.setFarmTarget`; запасной комплект входит в
    план желания (`AiFarm.keepPlan`) — излишком не продаётся. **«Просьба»** берётся только ботом с вердиктом `MOBS`
-   (`AiFarmAsk.canServe`); закрепление лота — в памяти, действует на ботов. **Катакомбы пачкой**: входит уже собранная пати
-   по приказу лидера (`AiSignsParty.order / tick`), новой пати под подземелье модуль не собирает; Разлом закрыт по-прежнему.
+   (`AiFarmAsk.canServe`); закрепление лота — в памяти, действует на ботов. **Катакомбы пачкой**: входит собранная пати
+   по приказу лидера (`AiSignsParty.order / tick`); с 23.12 (ADR-0101, слово владельца) пачку под катакомбы бот собирает и сам —
+   только `AiSignsCrew` (правила ниже); Разлом закрыт по-прежнему.
    Страница «Настройки сервера» — `http://127.0.0.1:8787/settings.html`: правило прежнее — GET только состояние, остальное
    POST; у настройки в `AiConsole.SETTINGS` обязательна вкладка (`TABS`). Из ревью 14.12: **цена «−1» — это «NPC этого не
    продаёт», а не «даром»** — `AiSocial.buyFromNpc` отказывает при отрицательной цене (ноль остаётся ценой); **ключ
@@ -566,6 +567,24 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    отложенной опасной команды, ничего не одобряет. Агент своих дел не начинает (`CloudTutorDrives = 0`, `CloudTutorAll = false`) — так у владельца, не менять молча.
    Проверка без игры: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\director_test\run.ps1` (22.12: DIRECTOR TEST ALL OK, 68); вместе с ним — `puppet_test`,
    `powers_test`, `quick_test`, `agent_test`, `companion_test`.
+   Кристаллы, гемы, Маммоны, катакомбы пачкой, свита (23.12, ADR-0101, ARCHITECTURE 18zzzo). Логика, ядро не вызывают: `AiCrystal.java` (правило «бить
+   ли», кандидаты, уровни, конфиг; фасад — вне семьи зовётся только `AiCrystal.*`), `AiCrystalDeal.java` (семья `AiCrystal`: гном, заказы ботов и живого
+   игрока, `crystal_orders.json`), `AiSignsMammon.java` (план Merchant of Mammon и Black Marketeer), `AiSignsCrew.java` (своя пачка в катакомбы).
+   Тело, ядро разрешено: `AiRaidGuards.java` (свита босса; зовёт только `AiRaid`).
+   **Кристаллизация**: бьётся **только Low своего грейда** — одно правило `AiCrystal.refusal` (уровень — `kb\gear_tier.json`; слово владельца —
+   `data\aibots\crystals.json`, перечитать — страница настроек); правило цены «кристаллы дороже вещи» не вводить (квиз 23.12). Кандидаты — только
+   `AiCrystal.candidates` (списки SELL / TRADE `AiSocial.sortBag`): новый путь, который ищет, что разбить, мимо него не пишется; тело кристаллизации
+   (`crystallizeOwn` / `crystallizeFor`) само спрашивает `AiSocial.keptFromBreak` — новый путь, который уничтожает вещь бота, спрашивает его же.
+   **Заказ живого игрока** — два трейда; долг пишет только `AiCrystalDeal.save` (через `.tmp`), ничего из заказа не бьётся без записи; вещь заказа
+   (`AiCrystal.held`) и должные игроку кристаллы (`AiCrystal.owedBy`) — не шмот, не склад, не торговец, не Рынок, не крафт гнома: новый путь, который
+   продаёт, сдаёт, тратит или надевает вещь бота, спрашивает оба. Вещь, которую поход не разбил, в Гиран снова не ведёт (`AiCrystal.notBroken`).
+   **Black Marketeer** — при нехватке адены и когда лишние AA лежат без дела 48 ч (`AiSignsTrade.aaIdleAge`, поверх перевыставленных лотов);
+   снятие SA — только способность чужого вида; неизвестную `AiCraft.saScore` способность не снимать. Продажа гемов / кристаллов за AA не вводится
+   (квиз 23.12: AA в датапаке не производится). **Своя пачка в катакомбы** — только `AiSignsCrew`: от 5, лекарь и танк, бафы перед входом; цель
+   в подземелье — только за `AiSignsCrew.crowded` (не больше одного свободного агрессивного соседа в 600). **Свита**: цель урона в рейде — только
+   `AiRaidGuards.pick` (лекари → самый опасный → меньше HP; свита на 9+ уровней ниже бойца — нет); вернувшаяся свита разворачивает урон с босса
+   из пульса (`AiRaid.guardsUp`) — так просил владелец, в тик бота не переносить. Проверка без игры: `tools\crystal_test`, `mammon_test`,
+   `raid_guards_test`, `signs_crew_test` (`run.ps1`), вместе с ними — `traders_test`, `luxury_test`, `recipe_fate_test`, `run1220_test`, `console_test`.
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
 5. Не выдумывать содержимое файла, который не открывался в этой сессии.
 
@@ -777,6 +796,8 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
   (гиды Семи Печатей из `AiSignsRules.DUNGEONS`); незнакомый type/cond выключает связь, `"off": true` гасит встроенную. Проверка — `tools\route_links_test\run.ps1`.
 - План шмота по классу `kb\class_gear.json` (Core 07.11, ARCHITECTURE 18l): `python kb\tools\kb_class_gear.py --kb kb --out kb --datapack kb\source\datapack.zip` (07.11d: купоны и их вещи, 18n) — после `gen_economy.py` (переписывает gear.json:
   убирает вещи петов/мобов, добавляет статы). Таблица ролей и сетов — в самом скрипте (правит Claude). Цены проф — `life.ini` `ProfessionFee1/2/3` (игроки) и `BotProfessionFee1/2/3` (боты), без пересборки, `//aibot reload`.
+  Уровни вещей `kb\gear_tier.json` (23.12, ADR-0101, ARCHITECTURE 18zzzo): `python kb\tools\gen_gear_tier.py --kb kb --out kb` — после `kb_class_gear.py`
+  (читает `class_gear.json`, `gear.json`); правки владельца — `kb\tools\gear_tier_overrides.txt`, руками json не править.
 - Кузнец и ресурсные квесты (Core 14.11, ARCHITECTURE 18r): `python kb\tools\gen_sa.py <datapack> kb` → `kb\special_abilities.json` (SA мультиселлов 1005 / Маммона, распечатка 1002,
   кристаллы душ с ценой ГМ-шопа); `python kb\tools\kb_craft_quests.py <datapack> kb` → `kb\craft_quests.json` (награды 631 / 627 / 640 / 647 из скриптов). `gen_gmshop.py` и `gen_economy.py`
   импортируют `gen_sa.py` (страницы «Soul Crystals» 9100402 и «Crystals D/C/B» 9100403, те же цены в `supplies.json`). Полный `gen_economy.py` перезаписывает gear.json/travel.json — после него

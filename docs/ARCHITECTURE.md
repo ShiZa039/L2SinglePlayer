@@ -134,4 +134,5 @@
 | 18zzzn | [18zzzn-rezhisser-scen.md](architecture/18zzzn-rezhisser-scen.md) | Режиссёр сцен (22.12, ADR-0097) |
 | 18zzzm | [18zzzm-odin-otvet-na-prosbu.md](architecture/18zzzm-odin-otvet-na-prosbu.md) | Один ответ на просьбу, характер Claude, быстрый голос (21.12, ADR-0096) |
 | 18zzzl | [18zzzl-oblachnyj-agent-so-svobodnymi.md](architecture/18zzzl-oblachnyj-agent-so-svobodnymi.md) | Облачный агент со свободными командами (21.12, ADR-0095) |
+| 18zzzo | [18zzzo-kristally-gemy-mammony-svita.md](architecture/18zzzo-kristally-gemy-mammony-svita.md) | Кристаллы и гемы, Маммоны, катакомбы пачкой, бижа, свита боссов (23.12, ADR-0101) |
 <!-- dev-docs:toc end -->
