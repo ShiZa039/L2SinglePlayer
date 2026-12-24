@@ -15,6 +15,7 @@ use super::TempDir;
 use crate::health::Health;
 use crate::hidden_step::{End, Step};
 use crate::launch::{missing_files, START_FILES};
+use crate::local_http::{Answer, HttpError, Request};
 use crate::memory::{Program, GB};
 use crate::outside::Outside;
 use crate::project::{Inspector, ProjectState};
@@ -30,6 +31,8 @@ const LOGIN_LINE: &str = r#""C:\L2\tools\jdk-27+35\bin\java.exe" -Xmx256m -jar .
 type Seen = (&'static [(u32, &'static str)], &'static [(u16, u32)]);
 /// What a step of the setup does here.
 type StepStub = Box<dyn Fn(&Path, &Step) -> io::Result<End> + Send + Sync>;
+/// What the web server of the game server answers here.
+type ApiStub = Box<dyn Fn(&Request) -> Result<Answer, HttpError> + Send + Sync>;
 
 /// The port of the pages in the settings of the bots.
 pub const MAP_PORT: u16 = 8787;
@@ -72,6 +75,10 @@ pub struct FakeWindows {
     pub step: Mutex<Arc<StepStub>>,
     pub steps: Mutex<Vec<Step>>,
     pub opened: Mutex<Vec<String>>,
+    /// What the web server of the game server answers; nobody is there unless a test says so.
+    pub api: Mutex<Arc<ApiStub>>,
+    /// Every request that went to it.
+    pub requests: Mutex<Vec<Request>>,
 }
 
 impl FakeWindows {
@@ -89,7 +96,13 @@ impl FakeWindows {
             step: Mutex::new(Arc::new(Box::new(|_, _| Ok(End::Code(0))))),
             steps: Mutex::default(),
             opened: Mutex::default(),
+            api: Mutex::new(Arc::new(Box::new(|_| Err(HttpError::Refused)))),
+            requests: Mutex::default(),
         })
+    }
+
+    pub fn api_does(&self, what: impl Fn(&Request) -> Result<Answer, HttpError> + Send + Sync + 'static) {
+        *self.api.lock().unwrap() = Arc::new(Box::new(what));
     }
 
     pub fn step_does(&self, what: impl Fn(&Path, &Step) -> io::Result<End> + Send + Sync + 'static) {
@@ -201,6 +214,12 @@ impl Outside for Arc<FakeWindows> {
         }
         self.opened.lock().unwrap().push(target.to_string_lossy().into_owned());
         Ok(())
+    }
+
+    fn module_api(&self, request: &Request) -> Result<Answer, HttpError> {
+        self.requests.lock().unwrap().push(request.clone());
+        let stub = self.api.lock().unwrap().clone();
+        stub(request)
     }
 }
 

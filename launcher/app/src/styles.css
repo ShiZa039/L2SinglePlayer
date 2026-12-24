@@ -818,6 +818,274 @@ input {
 	grid-column: 1 / -1;
 }
 
+/* The tabs of "Settings" (ADR-0100, package 2): "Launcher", then the author's settings of the bots. */
+.tabs {
+	display: flex;
+	gap: 4px;
+	border-bottom: 1px solid var(--line);
+}
+
+.tab {
+	height: 36px;
+	padding: 0 14px;
+	border-bottom: 2px solid transparent;
+	color: var(--muted);
+	white-space: nowrap;
+}
+
+.tab:hover {
+	color: var(--text);
+}
+
+.tab[aria-selected="true"] {
+	border-bottom-color: var(--gold);
+	color: var(--gold);
+}
+
+/* The panels lie one over another, as the pages do: the section is as high as the highest of them. */
+.tab-panels {
+	display: grid;
+}
+
+.tab-panel {
+	grid-area: 1 / 1;
+	display: grid;
+	gap: 10px;
+	align-content: start;
+	min-width: 0;
+}
+
+.tab-panel[inert] {
+	visibility: hidden;
+}
+
+.setting-state {
+	display: grid;
+	gap: 2px;
+	min-height: 23px;
+	overflow-wrap: anywhere;
+}
+
+.setting-state p + p {
+	font-size: 13px;
+}
+
+/* One line per key, three columns of one width on every line of a tab: the name with its "?" (the widest name, en, is 267 px),
+   the control (a number: field 120 + unit 84 + "Save" 102 with the gaps), what the last write came to. 12 lines of 38 px - the tab
+   with its head fits the content of the first window (1280 x 800 -> 708 px). */
+.settings-grid {
+	display: grid;
+}
+
+.setting {
+	display: grid;
+	grid-template-columns: 320px 360px minmax(0, 1fr);
+	align-items: center;
+	gap: 16px;
+	height: 38px;
+	min-width: 0;
+}
+
+.setting + .setting {
+	border-top: 1px solid var(--line);
+}
+
+.setting-control {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.setting-control > * {
+	min-width: 0;
+}
+
+.setting-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.setting-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.setting-help {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	border: 1px solid var(--muted);
+	border-radius: 50%;
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1;
+}
+
+.setting-help:hover {
+	border-color: var(--gold);
+	color: var(--gold);
+}
+
+.setting-hint {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	padding: 10px 14px;
+	border: 1px solid var(--gold);
+	border-radius: var(--radius);
+	background: var(--panel);
+	color: var(--text);
+	font-size: 14px;
+	line-height: 1.4;
+	user-select: text;
+}
+
+.setting-hint p + p {
+	margin-top: 6px;
+	font-size: 13px;
+}
+
+.setting-line {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.setting-line .setting-value {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* At the right edge of the column on every line: after a short number field and after a long text field. */
+.setting-save {
+	margin-left: auto;
+}
+
+.setting-value {
+	align-self: center;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	user-select: text;
+}
+
+.setting-input,
+.setting-select {
+	height: 30px;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--bg);
+	color: var(--text);
+	font: inherit;
+}
+
+.setting-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	user-select: text;
+}
+
+.setting-number {
+	flex: 0 0 120px;
+}
+
+.setting-input:focus,
+.setting-select:focus {
+	border-color: var(--gold);
+}
+
+.setting-input[aria-invalid="true"] {
+	border-color: var(--gold);
+	color: var(--gold);
+}
+
+.setting-select {
+	width: 260px;
+}
+
+.setting-unit {
+	flex: none;
+	width: 84px;
+	color: var(--muted);
+	font-size: 14px;
+}
+
+.setting-button {
+	flex: none;
+	height: 30px;
+	padding: 0 12px;
+	font-size: 14px;
+}
+
+.setting-button[aria-disabled="true"] {
+	border-style: dashed;
+	color: var(--muted);
+	cursor: not-allowed;
+}
+
+.setting-switch {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	justify-self: start;
+	height: 30px;
+}
+
+.setting-knob {
+	position: relative;
+	width: 40px;
+	height: 22px;
+	border: 1px solid var(--muted);
+	border-radius: 11px;
+	transition:
+		background-color var(--transition),
+		border-color var(--transition);
+}
+
+.setting-knob::after {
+	content: "";
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--muted);
+	transition:
+		transform var(--transition),
+		background-color var(--transition);
+}
+
+.setting-switch[aria-checked="true"] .setting-knob {
+	border-color: var(--gold);
+	background: #3a3122;
+}
+
+.setting-switch[aria-checked="true"] .setting-knob::after {
+	background: var(--gold);
+	transform: translateX(18px);
+}
+
+.setting-switch[aria-disabled="true"] {
+	cursor: not-allowed;
+}
+
+.setting-note {
+	min-width: 0;
+	overflow: hidden;
+	font-size: 13px;
+	line-height: 18px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	user-select: text;
+}
+
 /* The same number is the smallest width of the window: TWO_COLUMNS in src-tauri\src\fit.rs. */
 @media (min-width: 1160px) {
 	.diagnostics-panels:has(.side-panels) {

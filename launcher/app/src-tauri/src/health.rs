@@ -1,5 +1,5 @@
 // Asks a language model on this computer whether it is ready: GET /health of llama-server. While the model loads it answers 503.
-// The only connection the launcher makes, always to 127.0.0.1.
+// Always to 127.0.0.1. The other connection of the launcher - to the web server of the game server - is local_http.rs.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};

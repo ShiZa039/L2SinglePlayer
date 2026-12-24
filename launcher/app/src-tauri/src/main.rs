@@ -1,18 +1,22 @@
 // L2 Single Player launcher: the window, what is installed and what runs, the start of the world and of the game.
-// It writes no file. The only connections are to the language models of this computer (health.rs). It starts the start file of the
+// It writes no file. Its only connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the game
+// server of this folder for the settings of the bots (local_http.rs, module_api.rs). It starts the start file of the
 // server and the game, opens folders and addresses (launch.rs), and runs three steps of the setup without a window (hidden_step.rs):
 // the memory of the game server, the slots of the bot AI model and the report on the bots.
 
 // No console window behind the release build.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod author_settings;
 mod closing;
 mod fit;
 mod health;
 mod hidden_step;
 mod launch;
 mod llm_slots;
+mod local_http;
 mod memory;
+mod module_api;
 mod outside;
 mod pages;
 mod project;
@@ -37,6 +41,7 @@ use std::time::Instant;
 
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 
+use crate::author_settings::{AuthorSettings, SettingAnswer};
 use crate::closing::{Question, QUESTION_EVENT};
 use crate::hidden_step::StepFailure;
 use crate::outside::Windows;
@@ -100,6 +105,23 @@ async fn make_report(inspector: State<'_, Arc<Inspector>>) -> Result<Option<Step
     aside(inspector, Inspector::make_report).await
 }
 
+/// The settings of the bots: from the server of the world, or read from life.ini when the world sleeps.
+#[tauri::command]
+async fn author_settings(inspector: State<'_, Arc<Inspector>>) -> Result<AuthorSettings, String> {
+    aside(inspector, Inspector::author_settings).await
+}
+
+/// One key on a live world. Err - the key is not one of the list or the value is not one line (the code of the reason, the page
+/// has the words): nothing was sent.
+#[tauri::command]
+async fn set_author_setting(
+    inspector: State<'_, Arc<Inspector>>,
+    key: String,
+    value: String,
+) -> Result<SettingAnswer, String> {
+    aside(inspector, move |inspector| inspector.set_author_setting(&key, &value)).await?
+}
+
 fn show_main_window(app: &AppHandle<Wry>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
@@ -146,6 +168,8 @@ fn main() {
             open_page,
             open_logs,
             make_report,
+            author_settings,
+            set_author_setting,
             closing::stay,
             closing::close_launcher,
             fit::fit_window

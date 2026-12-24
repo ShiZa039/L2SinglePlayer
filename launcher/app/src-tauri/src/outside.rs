@@ -8,6 +8,7 @@ use std::path::Path;
 use crate::health::{self, Health};
 use crate::hidden_step::{self, End, Step};
 use crate::launch;
+use crate::local_http::{self, Answer, HttpError, Request};
 use crate::memory::Program;
 use crate::running::{self, Observed};
 use crate::state::Places;
@@ -27,6 +28,8 @@ pub trait Outside: Send + Sync {
     fn run_step(&self, root: &Path, step: &Step) -> io::Result<End>;
     /// An address in the browser or a folder in Explorer.
     fn open(&self, target: &OsStr) -> io::Result<()>;
+    /// One request to the web server of the game server on 127.0.0.1 (module_api.rs builds it).
+    fn module_api(&self, request: &Request) -> Result<Answer, HttpError>;
 }
 
 /// This computer.
@@ -67,5 +70,9 @@ impl Outside for Windows {
 
     fn open(&self, target: &OsStr) -> io::Result<()> {
         launch::open(target, None)
+    }
+
+    fn module_api(&self, request: &Request) -> Result<Answer, HttpError> {
+        local_http::send(request)
     }
 }

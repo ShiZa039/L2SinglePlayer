@@ -1,6 +1,8 @@
 // Invented answers of the core for the look of the pages: `npm run dev`, then http://localhost:1420/?demo=blocked.
 // Development only: main.tsx loads this file under import.meta.env.DEV, the release build does not have it. The verdicts are
 // written by hand: the real ones are made and tested in src-tauri\src\verdict.rs.
+// The settings of the bots (screen "Settings"): &settings=live | asleep | noFile | foreign | notServed | off | saving | refused |
+// unknown | strange | own; without it they follow the pages of the demo.
 import type {
 	Activity,
 	Command,
@@ -19,6 +21,7 @@ import type {
 	Verdict,
 	WizardStep,
 } from "./project";
+import type { AuthorSettings, Group, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Unit } from "./authorSettings";
 
 const BADGE = "ДЕМО / DEMO";
 const GB = 2 ** 30;
@@ -397,6 +400,166 @@ const DEMOS: Record<string, Loader | undefined> = {
 	checking: () => new Promise(() => {}),
 };
 
+/** A row of the demo settings: key, kind, tab, value in the file, unit, min, max, whole. The real table is in author_settings.rs. */
+type DemoSetting = [string, Kind, Group, string, Unit | null, number | null, number | null, boolean];
+
+const INT = 2_147_483_647;
+const DEMO_SETTINGS: DemoSetting[] = [
+	["GmShop", "bool", "server", "true", null, null, null, false],
+	["KarmaWashRate", "number", "server", "60", "times", 1, 1000, true],
+	["KarmaDeathLossPercent", "number", "server", "75", "percent", 25, 100, true],
+	["ProfessionFee1", "number", "server", "50000", "adena", 0, INT, true],
+	["ProfessionFee2", "number", "server", "250000", "adena", 0, INT, true],
+	["ProfessionFee3", "number", "server", "500000000", "adena", 0, INT, true],
+	["PanelWidth", "number", "server", "950", "pixels", 620, 1880, true],
+	["ClanCrests", "bool", "server", "true", null, null, null, false],
+	["CursedAura", "bool", "server", "false", null, null, null, false],
+	["SiegeHour", "number", "server", "20", "hourOfDay", 0, 23, true],
+	["ClanAnnounce", "bool", "server", "true", null, null, null, false],
+	["PkPerHour", "number", "botsLife", "0.4", "perHour", 0, 10, false],
+	["PkPlayers", "choice", "botsLife", "any", null, null, null, false],
+	["DuelPerHour", "number", "botsLife", "0.5", "perHour", 0, 20, false],
+	["PvpPerHour", "number", "botsLife", "0.25", "perHour", 0, 20, false],
+	["GoalRoads", "bool", "botsLife", "true", null, null, null, false],
+	["StrategyMinutes", "number", "botsLife", "120", "minutes", 2, null, false],
+	["AmbientTalkMinutes", "number", "botsLife", "6", "minutes", 0, null, false],
+	["ClanChatMinutes", "number", "botsLife", "18", "minutes", 0, null, false],
+	["ChronicleWeight", "number", "botsLife", "8", null, 1, null, true],
+	["ChronicleMinutes", "number", "botsLife", "30", "minutes", 5, null, false],
+	["BotProfessionFee1", "number", "botsEconomy", "50000", "adena", 0, INT, true],
+	["BotProfessionFee2", "number", "botsEconomy", "250000", "adena", 0, INT, true],
+	["BotProfessionFee3", "number", "botsEconomy", "25000000", "adena", 0, INT, true],
+	["BotCraftFeePercent", "number", "botsEconomy", "100", "percent", 0, 100, true],
+	["SupplyHoursMin", "number", "botsEconomy", "2", "hours", 0.5, 48, false],
+	["SupplyHoursBase", "number", "botsEconomy", "4", "hours", 0.5, 48, false],
+	["SupplyHoursMax", "number", "botsEconomy", "12", "hours", 0.5, 72, false],
+	["SupplySharePercent", "number", "botsEconomy", "50", "percent", 0, 100, true],
+	["LlmTimeoutSeconds", "number", "ai", "60", "seconds", 10, 600, true],
+	["LifeTimeoutSeconds", "number", "ai", "1200", "seconds", 30, 1800, true],
+	["OnlyWhenIdle", "bool", "ai", "true", null, null, null, false],
+	["ChatLaneJobs", "text", "ai", "DEATH ANALYSIS, MEMORY", null, null, null, false],
+	["ChatJobsPerMinute", "number", "ai", "3", "perMinute", 1, 20, true],
+	["ChatJobQuietSeconds", "number", "ai", "60", "seconds", 0, 600, false],
+	["ParallelJobs", "bool", "ai", "true", null, null, null, false],
+	["TranslitToCyrillic", "bool", "ai", "True", null, null, null, false],
+	["ChatTranslitToLatin", "bool", "ai", "True", null, null, null, false],
+	["CompanionSwearing", "bool", "ai", "True", null, null, null, false],
+	["BanterMinMinutes", "number", "ai", "3", "minutes", 0, 240, true],
+	["BanterMaxMinutes", "number", "ai", "6", "minutes", 0, 240, true],
+];
+
+/** ?settings=: the state of the screen "Settings" beside the demo; without it the screen follows the pages of the demo. */
+const SETTINGS_DEMOS = ["live", "asleep", "noFile", "foreign", "notServed", "off", "saving", "refused", "unknown", "strange", "own"] as const;
+type SettingsDemo = (typeof SETTINGS_DEMOS)[number];
+
+function switchOf(value: string | null): boolean | null {
+	const plain = value?.trim().toLowerCase();
+	return plain === "true" ? true : plain === "false" ? false : null;
+}
+
+function demoRow([key, kind, group, value, unit, min, max, integer]: DemoSetting, values: Map<string, string | null>): Row {
+	const now = values.has(key) ? values.get(key)! : value;
+	return {
+		key,
+		known: true,
+		kind,
+		value: now,
+		switch: kind === "bool" ? switchOf(now) : null,
+		note: null,
+		group,
+		choices: kind === "choice" ? ["never", "grudge", "any"] : [],
+		bounds: min === null ? null : { min, max, integer },
+		unit,
+	};
+}
+
+const SCREEN_OF_PAGES: Record<Pages["state"], ScreenState> = {
+	open: "live",
+	asleep: "asleep",
+	waking: "waking",
+	off: "off",
+	neverStarted: "noFile",
+	occupied: "occupied",
+	silent: "silent",
+	unknown: "unknown",
+};
+
+/** What the server would write: a number with its point, a switch in small letters (AiConsole.problem, AiConsole.write). */
+function demoWrite(kind: Kind, value: string): { stored: string } | { refused: string } {
+	const plain = value.trim();
+	if (kind === "number") {
+		const number = Number(plain.replace(",", "."));
+		return plain === "" || !Number.isFinite(number) || number < 0 ? { refused: "нужно число не меньше 0" } : { stored: plain.replace(",", ".") };
+	}
+	if (kind === "bool") {
+		const lower = plain.toLowerCase();
+		return lower === "true" || lower === "false" ? { stored: lower } : { refused: "нужно true или false" };
+	}
+	return { stored: plain };
+}
+
+function demoSettingsCore(asked: string | null, project: () => Promise<ProjectState>): SettingsCore {
+	const mode: SettingsDemo | null = SETTINGS_DEMOS.find((one) => one === asked) ?? null;
+	const values = new Map<string, string | null>();
+	if (mode === "own") {
+		values.set("GmShop", "maybe");
+	}
+	const settings = async (): Promise<AuthorSettings> => {
+		const now = await project();
+		const fromPages: ScreenState = now.root.state === "notFound" ? "noRoot" : now.pages ? SCREEN_OF_PAGES[now.pages.state] : "unknown";
+		const fixed: Partial<Record<SettingsDemo, ScreenState>> = { asleep: "asleep", noFile: "noFile", foreign: "foreign", notServed: "notServed", off: "off" };
+		const state: ScreenState = mode === null ? fromPages : (fixed[mode] ?? "live");
+		const file = state === "noFile" || state === "noRoot" ? new Map(DEMO_SETTINGS.map(([key]) => [key, null])) : values;
+		const rows = state === "noRoot" ? [] : DEMO_SETTINGS.map((setting) => demoRow(setting, file));
+		if (state === "foreign") {
+			for (const row of rows) {
+				row.value = row.kind === "number" ? "1" : row.value;
+			}
+		}
+		// Fourteen keys of a newer project: "Other 1" and "Other 2".
+		for (let index = 0; mode === "strange" && index < 14; index++) {
+			rows.push({
+				key: `MysteryKnob${index + 1}`,
+				known: false,
+				kind: "text",
+				value: "on the server only",
+				switch: null,
+				note: "A key of a newer project: the launcher shows it by its name and the comment of the server.",
+				group: "other",
+				choices: [],
+				bounds: null,
+				unit: null,
+			});
+		}
+		return {
+			state,
+			editable: state === "live",
+			port: 8787,
+			occupiedBy: state === "occupied" ? "AnotherProgram.exe" : null,
+			failure: state === "notServed" ? "http 404" : null,
+			rows,
+		};
+	};
+	const setSetting = async (key: string, value: string): Promise<SettingAnswer> => {
+		await pause(mode === "saving" ? 4000 : 600);
+		const before = await settings();
+		const row = before.rows.find((one) => one.key === key);
+		if (!before.editable || !row) {
+			return { outcome: { kind: "closed" }, settings: before };
+		}
+		if (mode === "unknown") {
+			return { outcome: { kind: "unknown" }, settings: before };
+		}
+		const answer = mode === "refused" ? { refused: "одна строка до 200 знаков" } : demoWrite(row.kind, value);
+		if ("refused" in answer) {
+			return { outcome: { kind: "refused", text: answer.refused }, settings: before };
+		}
+		values.set(key, answer.stored);
+		return { outcome: { kind: "saved" }, settings: await settings() };
+	};
+	return { settings, setSetting };
+}
+
 export interface Demo {
 	core: Core;
 	badge: string;
@@ -453,5 +616,6 @@ export function demoFromAddress(): Demo | undefined {
 		await pause(5000);
 		return name === "reportError" ? { kind: "failed", details: "exit code 1" } : null;
 	};
-	return { core: { state, report }, badge: BADGE, closeQuestion: asked.has("question") };
+	const project = () => current!("project_state");
+	return { core: { state, report, ...demoSettingsCore(asked.get("settings"), project) }, badge: BADGE, closeQuestion: asked.has("question") };
 }

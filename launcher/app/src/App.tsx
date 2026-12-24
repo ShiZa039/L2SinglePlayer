@@ -116,7 +116,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 		home: <Home check={check} onStart={start} />,
 		world: <WebPage check={check} kind="map" />,
 		mind: <WebPage check={check} kind="ai" />,
-		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} />,
+		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} core={core} shown={screen === "settings"} />,
 		diagnostics: <Diagnostics check={check} report={report} />,
 	};
 

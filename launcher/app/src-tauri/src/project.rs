@@ -8,6 +8,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::author_settings::{self, ApiMemo, AuthorSettings, Outcome, ScreenState, SettingAnswer, World};
 use crate::hidden_step::{self, FailureKind, StepFailure};
 use crate::launch;
 use crate::llm_slots::{self, LlmSlots, LogMemo};
@@ -73,6 +74,8 @@ pub struct Inspector {
     wake: Mutex<Wake>,
     /// Held while a report is made: minutes, so it is apart from the rest.
     report: Mutex<()>,
+    /// Held while the settings of the bots are read or written: never inside a check, so a start never waits for the web server.
+    api: Mutex<ApiMemo>,
 }
 
 /// What both locks keep stays usable after a panic: it is changed in one go.
@@ -98,6 +101,7 @@ impl Inspector {
             memo: Mutex::default(),
             wake: Mutex::default(),
             report: Mutex::default(),
+            api: Mutex::default(),
         }
     }
 
@@ -246,6 +250,47 @@ impl Inspector {
         let before = report::last_report(&path);
         let end = self.outside.run_step(&path, &report::step(report::hours(SystemTime::now(), last)));
         report::failure(end, before, report::last_report(&path))
+    }
+
+    /// The settings of the bots now: a fresh look at the servers and at the pages, no full check.
+    pub fn author_settings(&self) -> AuthorSettings {
+        let mut memo = lock(&self.api);
+        let Some((root, pages, pid)) = self.api_world() else {
+            return AuthorSettings::plain(ScreenState::NoRoot);
+        };
+        let world = World { root: &root, pages: &pages, pid };
+        author_settings::look(&world, &|request| self.outside.module_api(request), &mut memo)
+    }
+
+    /// Writes one key on a live world of this folder; the answer has the fresh list. Err - nothing was sent: the key is not one
+    /// of the list, or the value is not one line.
+    pub fn set_author_setting(&self, key: &str, value: &str) -> Result<SettingAnswer, String> {
+        let mut memo = lock(&self.api);
+        let Some((root, pages, pid)) = self.api_world() else {
+            return Ok(SettingAnswer { outcome: Outcome::Closed, settings: AuthorSettings::plain(ScreenState::NoRoot) });
+        };
+        let world = World { root: &root, pages: &pages, pid };
+        // The code of the reason: the page has its words.
+        author_settings::write(&world, key, value, &|request| self.outside.module_api(request), &mut memo)
+            .map_err(|rejected| rejected.code().to_string())
+    }
+
+    /// The folder, the pages as a check judges them, and the game server on its port.
+    fn api_world(&self) -> Option<(PathBuf, Pages, Option<u32>)> {
+        let ProjectRoot::Found { path } = find_root(self.given_root.as_deref(), &self.start) else {
+            return None;
+        };
+        let (seen, wake) = self.look_at_servers();
+        let game = running::game(&seen);
+        // As in a check: a server that stops is not one that starts.
+        let activity = match (game.activity, wake) {
+            (Activity::Starting, Wake::Stopping(_)) => Activity::Stopping,
+            (activity, _) => activity,
+        };
+        let listener = |port| seen.listener(port, &game.pids);
+        let pages = pages::judge(pages::read_port(&path), activity, wake.under_way(), listener);
+        let pid = game.pids.first().copied();
+        Some((path, pages, pid))
     }
 
     /// Whether a server works or is on its way up. Only the servers are looked at: quick enough for the thread of the window.

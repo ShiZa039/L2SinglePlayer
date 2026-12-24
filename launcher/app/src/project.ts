@@ -1,6 +1,7 @@
 // The answer of the core (src-tauri\src\project.rs), the hook that asks for it, and what the buttons ask of it.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SettingsCore } from "./authorSettings";
 import { Answers, mayLook, pauseAfter, Rechecker } from "./schedule";
 
 export type Condition = "ok" | "attention" | "missing";
@@ -222,7 +223,7 @@ export type Command =
 	| "open_page"
 	| "open_logs";
 
-export interface Core {
+export interface Core extends SettingsCore {
 	state: (command: Command, args?: Record<string, unknown>) => Promise<ProjectState>;
 	/** null - it was made and opened. */
 	report: () => Promise<StepFailure | null>;
@@ -233,7 +234,12 @@ class NoCoreError extends Error {}
 const ask = <T,>(command: string, args?: Record<string, unknown>): Promise<T> =>
 	isTauri() ? invoke<T>(command, args) : Promise.reject(new NoCoreError());
 
-export const LAUNCHER: Core = { state: ask, report: () => ask("make_report") };
+export const LAUNCHER: Core = {
+	state: ask,
+	report: () => ask("make_report"),
+	settings: () => ask("author_settings"),
+	setSetting: (key, value) => ask("set_author_setting", { key, value }),
+};
 
 const COMMANDS: Record<Busy, Command> = {
 	wake: "wake_world",

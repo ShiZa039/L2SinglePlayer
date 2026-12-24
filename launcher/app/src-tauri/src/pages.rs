@@ -1,5 +1,6 @@
 // The pages the game server itself shows in a browser of this computer (src\aibots\AiMap.java): the map of the world and "AI and
-// companions". The launcher only finds out whether they are there and opens their address; it asks nothing of them.
+// companions". The launcher finds out whether they are there and opens their address; of the web server behind them it asks only
+// the settings of the bots (module_api.rs, author_settings.rs).
 
 use std::path::Path;
 
@@ -8,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::running::{Activity, PortService};
 use crate::text::{read_text, FileText};
 
-/// Made by the server at its first start. It holds no password; its neighbours may, and they are never opened.
-const SETTINGS: &str = r"server\game\data\aibots\life.ini";
+/// The settings of the bots, made by the server at its first start. It holds no password; its neighbours may, and they are never
+/// opened.
+pub const LIFE_INI: &str = r"server\game\data\aibots\life.ini";
 /// The port of the pages, 0 - they are switched off.
 const PORT_KEY: &str = "MapPort";
 
@@ -54,7 +56,7 @@ pub fn parse_port(text: &str) -> MapPort {
 }
 
 pub fn read_port(root: &Path) -> MapPort {
-    match read_text(&root.join(SETTINGS)) {
+    match read_text(&root.join(LIFE_INI)) {
         FileText::Text(text) => parse_port(&text),
         FileText::Absent => MapPort::NeverStarted,
         FileText::Unreadable => MapPort::Unknown,
