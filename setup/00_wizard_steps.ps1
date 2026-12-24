@@ -5,7 +5,8 @@
 #  T                    a text of setup\00_wizard_text.json in the language of the window
 #  Get-L2State          read-only checks: files of the project, MariaDB (step 19), hosts, the URL port, java, the chat model, git,
 #                       the project against the record of the last build (Compare-L2BuildRecord, setup\09_build_record.ps1, 03.12)
-#  Get-L2Steps          the nine steps: state, lines, buttons (step 6 - setup\00_wizard_voice.ps1: 10.12, under the language model since 14.12)
+#  Get-L2Steps          the nine steps: state, lines, buttons (step 6 - setup\00_wizard_voice.ps1: 10.12, under the language model since 14.12;
+#                       24.12: step 2 "Database" - setup\00_wizard_db.ps1, Get-L2DbStep / Get-L2DbLocalStep)
 #  Get-L2StateWord / Get-L2StepHeading / Get-L2UpdStateText / Get-L2TitleTail   03.12: the branch in the list, the titles, -Check
 #  Get-L2FireView / Get-L2NewerLog   03.12: Fire.dll of the client for step 7 (memo), the newer of two logs
 #  Get-L2LogView        the end of a step's log and its hints in plain words
@@ -241,6 +242,17 @@ function Get-L2State {
   $st.Db = @(Get-L2MariaDb)
   $st.DbRec = $st.Db | Where-Object { $_.Recommended } | Select-Object -First 1
   $st.DbLogOk = Test-L2LogHas '02_database.log' 'SETUP 02 FINISHED'
+  # 24.12 (step 32): the mark of the local database of this folder and whether its mariadbd runs ($null - unknown).
+  $st.LocalDb = Get-L2LocalDbState $Root
+  $st.LocalDbRun = $null
+  if ($st.LocalDb) {
+    try {
+      $st.LocalDbRun = (@(Find-L2LocalDbProcess $Root).Count -gt 0)
+    }
+    catch {
+      $st.LocalDbRun = $null
+    }
+  }
   $st.UrlPort = Get-L2UrlPort
   $st.Geo = @(Get-ChildItem -LiteralPath (Join-Path $Root 'server\game\data\geodata') -Filter *.l2j -File -ErrorAction SilentlyContinue).Count
   $src = Join-Path $Root 'geodata_src'
@@ -398,40 +410,9 @@ function Get-L2Steps {
   if ($st.Git -and ($st.GitUse.Source -eq 'project')) { $lines += (T 'git_project') }
   $steps += (New-L2Step 'build' $status $lines $acts (Get-L2NewerLog '01_setup.log' '28_git.log'))
 
-  # 2. Database
-  $lines = @(); $acts = @(); $logName = Get-L2NewerLog '02_database.log' '29_mariadb.log'
-  foreach ($db in $st.Db) {
-    $service = if ($db.Service) { "$($db.Service) ($($db.State))" } else { T 'db_noservice' }
-    $answer = if ($db.Answers) { T 'db_answers' } else { T 'db_silent' }
-    $lines += (T 'db_found' $db.Product $db.Version $db.Dir $service $db.Port $answer)
-    # 04.12: a server without utf8mb4 (step 19 TooOld) is never recommended - say why and what to install.
-    if ($db.TooOld) { $lines += (T 'db_old' $db.Product $db.Version $db.Dir) }
-  }
-  $answering = @($st.Db | Where-Object { $_.Answers } | ForEach-Object { $_.Port })
-  if ($answering.Count -gt 1) { $lines += (T 'db_several' ($answering -join ', ')) }
-  $rec = $st.DbRec
-  if (-not $rec) {
-    $status = 'blocked'; $acts += (New-L2Action (T 'a_mariadb') (Join-Path $Setup '29_mariadb.bat') '' 'confirm' (T 'q_mariadb'))
-    # 04.12 (owner's quiz): servers were found, but every one is too old (no utf8mb4) - say that, not "none found".
-    # 05.12 (owner's quiz): only when all of them are too old (a usable one without a client next to an old one - db_none, as before).
-    if ((@($st.Db).Count -gt 0) -and (@($st.Db | Where-Object { -not $_.TooOld }).Count -eq 0)) { $lines += (T 'db_only_old') } else { $lines += (T 'db_none') }
-  }
-  else {
-    $lines += (T 'db_rec' $rec.Product $rec.Version $rec.Port)
-    if ($st.Server -and $st.DbLogOk) {
-      if ($st.UrlPort -eq $rec.Port) { $status = 'done'; $lines += (T 'db_done'); $lines += (T 'db_port_ok' $st.UrlPort) }
-      else {
-        $status = 'fix'; $logName = '18_db_port.log'
-        $lines += (T 'db_port_bad' $st.UrlPort $rec.Port)
-        if ($st.ServerRunning) { $lines += (T 'server_running') }
-        else { $acts += (New-L2Action (T 'a_port' $rec.Port) (Join-Path $Setup '18_db_port.bat') "-Port $($rec.Port)" 'run') }
-      }
-    }
-    elseif (-not $st.Zip) { $status = 'blocked'; $lines += (T 'db_need_build') }
-    else { $status = 'ready'; $lines += (T 'db_ready'); $acts += (New-L2Action (T 'a_db') (Join-Path $Setup '02_database.bat') '' 'run') }
-  }
-  $acts += (New-L2Action (T 'a_find_db') (Join-Path $Setup '19_find_mariadb.bat') '' 'run')
-  $steps += (New-L2Step 'db' $status $lines $acts $logName)
+  # 2. Database (24.12, owner's quiz "move the Database step out"): Get-L2DbStep of setup\00_wizard_db.ps1 - the servers of the
+  # system, step 32 for a new folder, the mark of the local database; the state $st.Db / DbRec / LocalDb of Get-L2State.
+  $steps += (Get-L2DbStep $st)
 
   # 3. Geodata
   $lines = @(); $acts = @()
@@ -655,6 +636,7 @@ function Get-L2LogView {
   if ($content -match 'has a space in its path|non-English letters in its path|inside Program Files') { $hints += (T 'h_path') }
   if ($content -match 'mysql\.exe not found') { $hints += (T 'h_db_notfound') }
   if ($content -match 'Root login failed|Could not log in as root') { $hints += (T 'h_root') }
+  if ($content -match 'SETUP 32( UNDO)? FAILED') { $hints += (T 'h_local_db') }  # 24.12: step 32, its undo or its start with the server
   if ($content -match 'Server is running') { $hints += (T 'h_running') }
   if ($content -match 'another version of the Mobius core') { $hints += (T 'h_core') }
   elseif ($content -match 'anchor not found') { $hints += (T 'h_anchor') }

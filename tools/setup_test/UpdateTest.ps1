@@ -598,6 +598,25 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   $log = Invoke-Step23 $zgs @('-Branch', 'main') -StepFile "$spoiledStep"
   $bkGs = Get-Backup $zgs
   Check "14.12 spoil caught (no exclusion of tools/git): tools\git\cmd\git.exe moved to files\ ($(Get-LastLine $log))" ($spoiledStep -and $bkGs -and (-not (Test-TestFile $zgs 'tools\git\cmd\git.exe')) -and (Test-TestFile $bkGs.FullName 'files\tools\git\cmd\git.exe'))
+  # 24.12 (owner's quiz "Launcher, local database"; step 32): database\ (the world of the local database) and tools\mariadb (its program)
+  # are not leftovers of a ZIP install either - the .gitignore of an older target (v2 here) does not name them.
+  $zl = New-ZipProject 'zl'
+  Write-TestFile $zl 'database/local_db.json' '{"format":1,"state":"ready"}'
+  Write-TestFile $zl 'database/data/l2jmobiusinterlude/characters.ibd' 'the world'
+  Write-TestFile $zl 'tools/mariadb/bin/mariadbd.exe' 'MariaDB of step 32'
+  $log = Invoke-Step23 $zl @('-Branch', 'main')
+  $bkL = Get-Backup $zl
+  Check "24.12: ZIP -> git copy (the .gitignore of v2 has no database/ and tools/mariadb/): database\ and tools\mariadb stay in place, not moved to files\, not in the log ($(Get-LastLine $log))" (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Head $zl) -eq $v2) -and ((Read-TestFile $zl 'database/data/l2jmobiusinterlude/characters.ibd') -eq 'the world') -and (Test-TestFile $zl 'database\local_db.json') -and ((Read-TestFile $zl 'tools/mariadb/bin/mariadbd.exe') -eq 'MariaDB of step 32') -and $bkL -and (-not (Test-TestFile $bkL.FullName 'files\database\local_db.json')) -and (-not (Test-TestFile $bkL.FullName 'files\tools\mariadb\bin\mariadbd.exe')) -and (-not ($log -match 'database/|tools/mariadb/')))
+  # Spoils of the check above: the engine without the exclusion of database / of tools/mariadb - that part goes to files\ as a leftover.
+  foreach ($localPart in @(@{ N = 'zls1'; Old = " + @(':(exclude)database')"; File = 'database\local_db.json' }, @{ N = 'zls2'; Old = " + @(':(exclude)tools/mariadb')"; File = 'tools\mariadb\bin\mariadbd.exe' })) {
+    $zls = New-ZipProject $localPart.N
+    Write-TestFile $zls 'database/local_db.json' '{"format":1,"state":"ready"}'
+    Write-TestFile $zls 'tools/mariadb/bin/mariadbd.exe' 'MariaDB of step 32'
+    $spoiledStep = New-SpoiledStep $zls $localPart.Old ''
+    $log = Invoke-Step23 $zls @('-Branch', 'main') -StepFile "$spoiledStep"
+    $bkLs = Get-Backup $zls
+    Check "24.12 spoil caught (no$($localPart.Old)): $($localPart.File) moved to files\ ($(Get-LastLine $log))" ($spoiledStep -and $bkLs -and (-not (Test-TestFile $zls $localPart.File)) -and (Test-TestFile $bkLs.FullName ('files\' + $localPart.File)))
+  }
   "== ZIP install: stops"
   $z2 = New-ZipProject 'z2'
   $hash0 = Get-TreeHash $z2
