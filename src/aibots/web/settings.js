@@ -161,19 +161,15 @@ const SettingsPage = (function () {
 		return { label: 'Открыть запись', disabled: false };
 	}
 
-	// ------------------------------------------------------------ the crystallization (ADR-0101): pure part
+	// ------------------------------------------------------------ the crystallization (ADR-0101, ADR-0103): pure part
 
-	/** The config of data\aibots\crystals.json and the tiers in one Russian line; no part "crystals" in the state - "not known". */
+	/** The owner's list of data\aibots\crystals.json (ADR-0103) in one Russian line; no part "crystals" in the state - "not known". */
 	function crystalsLine(c) {
 		if (!c || typeof c !== 'object') return 'Настройки кристаллизации неизвестны: сервер их не отдал.';
 		const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : DASH);
-		const t = c.tiers && typeof c.tiers === 'object' ? c.tiers : {};
-		const grades = Array.isArray(c.grades) && c.grades.length ? c.grades.join(', ') : 'никакие';
-		let line = (c.enabled === true ? 'Включена' : 'Выключена') + '. Грейды: ' + grades + '. «Не бить»: ' + num(c.never) + ', «всегда Low»: ' + num(c.alwaysLow)
-			+ '. Таблица: Low ' + num(t.LOW) + ', Mid ' + num(t.MID) + ', Top ' + num(t.TOP) + '. Заказов игроков в работе: ' + num(c.orders) + '.';
+		let line = (c.enabled === true ? 'Включена' : 'Выключена') + '. Вещей в списке владельца: ' + num(c.listed) + '. Заказов игроков в работе: ' + num(c.orders) + '.';
 		if (c.read) line += ' Файл прочитан ' + String(c.read) + '.';
 		if (c.error) line += ' Ошибка файла: ' + String(c.error) + '.';
-		if (c.tierError) line += ' Таблица: ' + String(c.tierError) + '.';
 		return line;
 	}
 

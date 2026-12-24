@@ -157,7 +157,7 @@ public class ConsoleTest
 		check(js.contains("'/api/ai/state'"), "ai.js: reads /api/ai/state");
 		for (String path : AiConsole.PATHS)
 		{
-			if (!path.equals(AiConsole.TRADERS_PATH) && !path.equals(AiConsole.SIGNS_OPEN_PATH) && !path.equals(AiConsole.CRYSTALS_RELOAD_PATH)) // ADR-0101: the reload button is settings.js's
+			if (!path.equals(AiConsole.TRADERS_PATH) && !path.equals(AiConsole.SIGNS_OPEN_PATH) && !path.equals(AiConsole.CRYSTALS_RELOAD_PATH) && !path.equals(AiConsole.CRYSTALS_LIST_PATH) && !path.equals(AiConsole.CRYSTALS_SAVE_PATH)) // ADR-0101: the reload button is settings.js's; ADR-0103: the list and the save are crystals.js's
 			{
 				check(js.contains("'" + path + "'"), "ai.js: knows " + path);
 			}
@@ -597,6 +597,8 @@ public class ConsoleTest
 		bodies.put(AiConsole.TRADERS_PATH, obj("op", "off", "id", (double) AiTraders.DEFAULT_IDS[0]));
 		bodies.put(AiConsole.SIGNS_OPEN_PATH, obj());
 		bodies.put(AiConsole.CRYSTALS_RELOAD_PATH, obj()); // ADR-0101: rereads data\aibots\crystals.json.
+		bodies.put(AiConsole.CRYSTALS_LIST_PATH, obj()); // ADR-0103: the rows of the page crystals.html.
+		bodies.put(AiConsole.CRYSTALS_SAVE_PATH, obj()); // ADR-0103: a body without a list changes nothing.
 		bodies.put(AiConsole.BOTS, obj());
 		bodies.put(AiConsole.AGENT_PATH, obj("act", "approve", "kind", "quest", "id", 212.0));
 		bodies.put(AiConsole.BOTS_SET, obj("name", "Nobody", "cloud", true));

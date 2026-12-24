@@ -1128,7 +1128,7 @@ public final class AiSocial
 	public static int junkCrystals(Player player, int crystalId, java.util.Set<Integer> wish)
 	{
 		int sum = 0;
-		for (Item item : AiCrystal.candidates(player, wish)) // ADR-0101: what the CRYSTALLIZE step breaks - only the Low pieces (ADR-0078: the same wish).
+		for (Item item : AiCrystal.candidates(player, wish)) // ADR-0101: what the CRYSTALLIZE step breaks - only the pieces of the owner's list, ADR-0103 (ADR-0078: the same wish).
 		{
 			if (canCrystallize(item) && (item.getTemplate().getCrystalItemId() == crystalId))
 			{
@@ -2196,7 +2196,7 @@ public final class AiSocial
 		final List<Item> out = new ArrayList<>();
 		for (Item it : sortBag(player, profile, wish, null, null).get(AiBrain.Use.TRADE))
 		{
-			if (!it.isStackable() && it.isTradeable() && (AiData.getGear(it.getId()) != null) && !AiCrystal.low(player, it)) // ADR-0101: a Low piece is broken, not listed.
+			if (!it.isStackable() && it.isTradeable() && (AiData.getGear(it.getId()) != null) && !AiCrystal.low(player, it)) // ADR-0101, ADR-0103: a piece of the owner's list is broken, not listed.
 			{
 				out.add(it);
 			}
@@ -2289,7 +2289,7 @@ public final class AiSocial
 			// Core 15.11g (user 15.11: "I don't see the bots selling the weapons, armor and jewelry they no longer use"): outgrown gear goes
 			// to the market first - kept in the bag while its lot is up (48 h) or it waits to be listed; then the merchant, as before.
 			// Core 28.11b: a piece not listed yet waits only while the bag has room (AiBag.ROOM_HOLD free slots).
-			// ADR-0101 (owner quiz 23.12): a Low piece of its grade is not held for the Market - it is broken into crystals (AiCrystal).
+			// ADR-0101 (owner quiz 23.12): a piece of the owner's list (ADR-0103) is not held for the Market - it is broken into crystals (AiCrystal).
 			if ((use == AiBrain.Use.SELL) && (g != null) && AiBag.mayHold(roomy, listed.contains(item.getObjectId()), unloading) && !AiCrystal.low(player, item) && AiBazaarBot.holdForMarket(player, item, listed, heldWeight))
 			{
 				use = AiBrain.Use.KEEP;

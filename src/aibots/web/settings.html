@@ -70,7 +70,7 @@
 			<button type="button" id="crystalsReloadBtn" class="primary" disabled>Перечитать</button>
 			<span id="crystalsRes" class="res" role="status"></span>
 		</div>
-		<p class="note">Боты бьют на кристаллы только вещи уровня Low своего грейда (таблица <code>kb\gear_tier.json</code>); топовое и хорошее идёт на Рынок, заточенное, аугментированное и с SA не бьётся никогда. Правила владельца — файл <code>server\game\data\aibots\crystals.json</code>: <code>enabled</code> (бить ли вообще), <code>grades</code> (какие грейды), <code>never</code> (id или имена, которые не бить), <code>always_low</code> (id или имена, которые бить). Правьте файл в блокноте и нажмите «Перечитать» — сервер прочтёт его сразу, без перезапуска.</p>
+		<p class="note">Боты сами бьют на кристаллы только вещи из вашего списка — он составляется на странице <a href="crystals.html">«Кристаллизация: что боты бьют сами»</a> (по грейдам, с иконками). Всё, что не в списке, бьётся только по заказу живого игрока. Список лежит в файле <code>server\game\data\aibots\crystals.json</code>; кнопка «Перечитать» нужна, только если файл правили руками.</p>
 	</section>
 
 	<section class="card wide tabpane" id="pane-phantoms" data-pane="phantoms" aria-labelledby="phantomsTitle" hidden>
