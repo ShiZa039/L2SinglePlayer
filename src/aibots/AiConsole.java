@@ -62,8 +62,12 @@ final class AiConsole
 	static final String AGENT_PATH = "/api/ai/agent";
 	/** ADR-0101 (owner quiz 23.12): the button "Перечитать" of settings.html, the tab "bots" - data\aibots\crystals.json read again (AiCrystal). */
 	static final String CRYSTALS_RELOAD_PATH = "/api/ai/crystals/reload";
+	/** ADR-0103 (owner quiz 24.12): the page crystals.html - the rows with the owner's marks (a POST without a body). */
+	static final String CRYSTALS_LIST_PATH = "/api/ai/crystals/list";
+	/** ADR-0103: the page crystals.html - {@code {"enabled": true / false, "list": [item ids]}} written to data\aibots\crystals.json. */
+	static final String CRYSTALS_SAVE_PATH = "/api/ai/crystals/save";
 	/** Every path of the console. */
-	static final Set<String> PATHS = Set.of(STATE, CLOUD_SETTINGS, CLOUD_KEY, CLOUD_TEST, CLOUD_MODELS, CLOUD_USAGE_RESET, MODES, BOTS, BOTS_SET, RELEASE, PUPPETS_RELEASE, SETTINGS_PATH, TRADERS_PATH, SIGNS_OPEN_PATH, AGENT_PATH, CRYSTALS_RELOAD_PATH);
+	static final Set<String> PATHS = Set.of(STATE, CLOUD_SETTINGS, CLOUD_KEY, CLOUD_TEST, CLOUD_MODELS, CLOUD_USAGE_RESET, MODES, BOTS, BOTS_SET, RELEASE, PUPPETS_RELEASE, SETTINGS_PATH, TRADERS_PATH, SIGNS_OPEN_PATH, AGENT_PATH, CRYSTALS_RELOAD_PATH, CRYSTALS_LIST_PATH, CRYSTALS_SAVE_PATH);
 
 	/** The name of the changer in the logs and the journal of powers. */
 	static final String BY = "browser";
@@ -231,6 +235,8 @@ final class AiConsole
 				case SIGNS_OPEN_PATH -> AiConsoleSigns.open();
 				case AGENT_PATH -> agent(body);
 				case CRYSTALS_RELOAD_PATH -> json(AiCrystal.reloadFromPage());
+				case CRYSTALS_LIST_PATH -> json(AiCrystal.listForPage());
+				case CRYSTALS_SAVE_PATH -> json(AiCrystal.saveFromPage(body));
 				default -> null;
 			};
 		}
@@ -271,7 +277,7 @@ final class AiConsole
 		m.put("settings", section("settings", AiConsole::settings));
 		m.put("traders", section("traders", AiTraders::state)); // T2: the goods of the Luxury Shop (settings.html, the tab "Traders")
 		m.put("signs", section("signs", AiConsoleSigns::state)); // ADR-0086: the Seven Signs week (settings.html, the tab "server")
-		m.put("crystals", section("crystals", AiCrystal::state)); // ADR-0101: the crystallization config and tiers (settings.html, the tab "bots")
+		m.put("crystals", section("crystals", AiCrystal::state)); // ADR-0101: the owner's crystallization list (settings.html, crystals.html, the tab "bots")
 		return json(m);
 	}
 

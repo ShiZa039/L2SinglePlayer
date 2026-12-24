@@ -2,6 +2,9 @@
 
 Пять новых файлов, одна база знаний, два файла состояния. Решения и квиз — ADR-0101.
 
+**24.12 (ADR-0103, раздел 18zzzp):** уровни Low / Mid / Top, `kb\gear_tier.json`, его генератор и ключи `grades` / `never` /
+`always_low` убраны — что бот бьёт сам, решает список владельца со страницы `crystals.html`. Ниже строки о них — история.
+
 | Файл | Вид | Что делает |
 |---|---|---|
 | `AiCrystal.java` | логика, фасад семьи | правило «бить ли» (`refusal`: только Low), кандидаты сумки (`candidates` — только SELL / TRADE `AiSocial.sortBag`), уровни из `kb\gear_tier.json`, конфиг `data\aibots\crystals.json` (`reloadFromPage`), покой неразбитого (`notBroken`, 6 ч), должное гнома (`owedBy` / `owes`), часть `crystals` страницы настроек |
