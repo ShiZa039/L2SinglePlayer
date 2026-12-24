@@ -359,6 +359,28 @@
 
 ## Проверенные API
 Формат: `Класс#метод(параметры) — файл — назначение`. Пути от `java/org/l2jmobius/`. Проверено по коммиту a4c31517.
+- ADR-0101 (23.12), кристаллизация гномом (`AiSocial.crystallizeOwn` / `mayBreak`, правила пакета `network/clientpackets/RequestCrystallizeItem.java`):
+  `CommonSkill.CRYSTALLIZE` (248) — gameserver/mechanics/skill/CommonSkill.java:52, `#getId()` — :65; `TradeItem#getObjectId()` —
+  gameserver/network/holders/TradeItem.java:81 (трейд переносит неделимую вещь с тем же objectId — `ItemContainer#transferItem` :356);
+  `ItemTemplate#getCrystalCount()` — gameserver/entity/item/ItemTemplate.java:414. Сверено ведущим 23.12 по рабочему дереву ядра.
+  Дополнено по ревью 23.12: `Creature#getSkillLevel(int)` — gameserver/entity/actor/Creature.java:5582; `Player#isInStoreMode()` — entity/actor/Player.java:1161;
+  `TradeList#isConfirmed()` — network/holders/TradeList.java:94, `#getItems()` — :112 (`Collection<TradeItem>`), `#getItemCount()` — :138;
+  `Item#isHeroItem()` — entity/item/instance/Item.java:868, `#isShadowItem()` — :1067, `#isTimeLimitedItem()` — :1600;
+  `ItemContainer#getInventoryItemCount(int, int)` — entity/itemcontainer/ItemContainer.java:182 (`int`), `(int, int, boolean)` — :194.
+- ADR-0101 (23.12), свита боссов (`AiRaidGuards`; строки — по рабочему дереву ядра этой машины): `NpcTemplate#getAISkills(AISkillScope)` —
+  gameserver/entity/actor/templates/NpcTemplate.java:513, `#getSkills()` — :503, `#getId()` — :262; `AISkillScope.HEAL` — entity/actor/enums/npc/AISkillScope.java
+  (списки наполняет data/xml/NpcData.java:610–690: HEAL — только мгновенный `EffectType.HEAL`, лечение со временем `HealOverTime` туда не попадает);
+  `CreatureTemplate#getBasePAtk()` — entity/actor/templates/CreatureTemplate.java:349, `#getBaseMAtk()` — :357, `#getBasePAtkSpd()` — :381, `#getBaseMAtkSpd()` — :389
+  (у NPC всегда 333: NpcData его не задаёт), `#getBaseAttackRange()` — :608; `Skill#isPassive()` — mechanics/skill/Skill.java:794, `#getEffects(EffectScope)` — :1202,
+  `#hasEffectType(EffectType, EffectType...)` — :1618, `#getPower()` — :405, `#getHitTime()` — :766, `#getReuseDelay()` — :756; `EffectType.HEAL / HP_DRAIN /
+  MAGICAL_ATTACK / DEATH_LINK` — mechanics/effects/EffectType.java:41 / :42 / :43 / :35; `Monster#hasMinions()` — entity/actor/instance/Monster.java:159 (без создания
+  списка), `#getMinionList()` — :164 (создаёт список, если его нет — звать только после `hasMinions()`), `MinionList#getSpawnedMinions()` — entity/actor/holders/npc/MinionList.java:84
+  (живые, `ConcurrentHashMap.newKeySet` :63; смерть убирает :180, появление добавляет :125); `Creature#isRaid()` — entity/actor/Creature.java:2770 (у миньона РБ — истина,
+  `Attackable#setIsRaidMinion` :1859), `#giveRaidCurse()` — :6759 (миньон — как его босс, Monster.java:205); проклятие рейда в ядре — Creature.java:5120 (удар) и :6063
+  (умение): уровень атакующего > уровня цели + 8 — окаменение 4515 / немота 4215, `abortAttack`, `abortCast`, `setIntentionIdle`; `NpcConfig.RAID_DISABLE_CURSE` —
+  gameserver/config/NpcConfig.java:77; `AbstractAI#getIntention()` — ai/AbstractAI.java:106, `Intention.IDLE / ACTIVE` — ai/Intention.java; `Creature#isMovementDisabled()` —
+  Creature.java:2907, `#isAttackingNow()` — :4038, `#isMoving()` — :3934; `Npc#getTemplate()` — entity/actor/Npc.java:336; `ThreadPool.scheduleAtFixedRate(Runnable, long, long)`
+  — commons/threads/ThreadPool.java:137.
 - ADR-0095 (21.12), агент и рейд: `Creature#getPAtk(Creature)` — entity/actor/Creature.java:6475, `#getPDef(Creature)` — :6485, `#getMAtk(Creature, Skill)` — :6430,
   `#getMDef(Creature, Skill)` — :6465, `#isFlying()` — :3080, `#isStunned()` — :3030, `getPAtkSpd()` / `getMAtkSpd()` — там же; `Skill#getTargetType()` —
   mechanics/skill/Skill.java:339, `#getAffectRange()` — :779; `World.getNearestVisibleObjectInRange(WorldObject, Class, int[, Predicate])` — entity/World.java:1368, :1483;
@@ -1083,6 +1105,15 @@
   проверял» — спящий мир принят (вкладки, значения для чтения), живой мир — не проверен, задача «Седьмой шаг» остаётся `[~]`. Свежий `origin/dev`
   `4f77483` (ADR-0101 автора: часть `crystals` в `state`, путь `/api/ai/crystals/reload`; ключей `life.ini` нет) пакет 2 не ломает — лаунчер
   незнакомые части ответа отбрасывает; вливать — после коммита пакета 2. Номера: автор занял ADR-0101 и ADR-0102 — свободный с 0103, шаг — с 31.
+- 2026-12-23 — Кристаллизация: бьётся только Low своего грейда (уровни — `kb\gear_tier.json`, слово владельца — `data\aibots\crystals.json`);
+  правило «кристаллы дороже вещи» не вводится — по справочным ценам так у 1 526 вещей из 1 572, гномы разбили бы почти всё (квиз 23.12, ADR-0101).
+- 2026-12-23 — Заказ живого игрока у гнома — два трейда с записью долга в `crystal_orders.json`; ничего из заказа не бьётся без записи,
+  должные кристаллы лежат в сумке гнома — одна потеря вещи игрока стоит дороже задержки (квиз 23.12 и ревью 23.12, ADR-0101).
+- 2026-12-23 — Своя пачка ботов в катакомбы (`AiSignsCrew`): запрет ADR-0063 снят словом владельца — без неё катакомбы пусты
+  (`OUTING not alone yet` 938 за день 22.12) (ADR-0101).
+- 2026-12-23 — Разворот урона на вернувшуюся свиту — из пульса 600 мс, не из тика бота: владелец просил «почти в ту же секунду» (ADR-0101).
+- 2026-12-23 — Black Marketeer: AA, которые лежат без дела 48 ч, считаются поверх перевыставленных лотов; снимается только SA чужого
+  вида, неизвестная `AiCraft.saScore` способность остаётся — 210 000 AA на догадку не тратятся (ревью 23.12, ADR-0101).
 - 2026-12-22 — Лаунчер, квизы 17.2 / 17.3 (владелец копии: «давай займёмся лаунчером дальше»; ADR-0100, план 17.2 / 17.3). Начало — **«dev +
   квиз»**: свежий `origin/dev` (41 коммит, до `30f51db`, `version: 2026.12.22.2`) влит в `feature/launcher` коммитом `e8abaca` сразу после зелёного
   `dev_docs.py check` (раздел 19 вынесен в файл, 119 разделов). Слоты 4B — **«переключатель + подсказка»** в «Интеллекте» (один / два слота,
@@ -3733,13 +3764,78 @@ ADR-0086 (20.12). Новых файлов модуля, крючков и фай
   клон `setup/litany` пересобран в эту ветку (`clone_build.py build` / `check` — OK; 22.12 — снова, после пересборки). Правило ADR-0070 «поменял механику — обнови
   страницу `docs/dev`» — когда появятся страницы механик.
 
-## Следующая сессия
-Лаунчер (ветка `feature/launcher`, рабочая копия `_worktrees\proto`; 22.12: `181fa46` — пакет 1 ADR-0100, отправлен в `origin`; пакет 2 —
-сделан, **не закоммичен** до слова владельца): владелец смотрит exe пакета 2 — задача «Седьмой шаг» (список проверки там же), затем коммит
-и пакеты 3–4 (запись на спящем мире шагом 31, «Торговцы», Семь Печатей). Сборка и проверки — `launcher\app\README.md` «Сборка»: без
-`CARGO_HOME` из `launcher\prototype\.cache` `cargo --offline` не находит `serde`. Свободные номера: ADR — с 0101, шаг установки — с 31
-(сверено с `origin/dev` `30f51db` 23.12).
+## Кристаллы, гемы, Маммоны, катакомбы, бижа, свита боссов (23.12, ADR-0101, ветка `feature/crystals-gems-bosses`)
 
+Разбор живого лога 22.12 (701 бот, `debug*.log` 07:51–23:25), до квиза:
+- C 40–51: 560 ботов, оружие C 0 %, сет C 0 %; у ~1 500 целей крафта «no source yet: Crystal: C-Grade» — `AiCraftChain.source` не видит
+  прилавок Luxury (`AiTraders`, кристаллы D–S в `traders.json`), поход не ставится (`NO TRIP` 2 413 против `TRIP` 540).
+- Кристаллизация у Supply Crafter есть (`AiTrip` шаг `CRYSTALLIZE`), за день не разбито ни одной вещи: лишнее уходит торговцу и на Рынок.
+- Гемы D/C/B продают Mineral Trader и бакалейщики (KB `shops.json`: 30063, 30081, 30893, 31263, 31274, 31307, 31319, 31442, 31443, 31952,
+  31963); куплено за день 11 раз; гемы A / S у NPC не продаются.
+- Катакомбы: `OUTING not alone yet` 938, `POSTPONED - no buffs` 115 — выходов почти нет.
+- Рейд на Pastu 22.12 22:34–23:00: урон брал свиту, но ~1 600 снимков «AI IDLE target Pastu's Shadow» — цель взята, удара нет
+  (`AiRaid`: повторный `engage` только при `!isFighting()` либо смене цели).
+- Бижа: в коде запрета на бижу D не найдено (`AiBrain.score`, `AiOutfitFit.mayWear`); надевание идёт только из `AiBot.equipBestNow`.
+
+Квиз владельца 23.12 (два раунда, ответы дословно по смыслу):
+1. **Кристаллизация**: лишнее + по заказу. Топовые оружие, броню и бижу не бить — на Рынок; хорошее, потенциально дорогое (даже не топ) —
+   тоже на Рынок. Бить только то, что считается Low своего грейда. Отличать — таблица по источникам + цена; гномы бьют шмот, если кристаллы
+   дороже вещи; топ-сеты защищены. По заказу — и боты, и живой игрок (гном Artisan / Warsmith рядом или Supply Crafter; игрок — трейдом за
+   плату; топовую вещь игрок может принести сам).
+2. **Luxury**: гемы D–S в продажу, тумблер на каждый, по умолчанию включены, авто-цена как у кристаллов; починить «нет источника» у
+   кристаллов C (правило видит Luxury и Mineral Trader).
+3. **Катакомбы**: боты сами собирают пачку (от 5, хил и танк), бафаются перед входом, тянут по 1–2 моба, в толпу комнаты не лезут. Запрет
+   ADR-0063 «новой пати под подземелье не собирать» снят словом владельца 23.12. Смену недели делает владелец (кнопка / страница).
+4. **Маммоны**: весь ассортимент Merchant of Mammon под план бота; продавать излишек гемов и кристаллов за АА, если выгоднее Рынка;
+   Black Marketeer — когда выгодно, а не только при нехватке адены.
+5. **Бижа**: видели у ботов 20–39 (у подписчика; логов нет) — строка лога причины и проверка бижи при получении вещи и подъёме уровня.
+6. **Свита боссов**: сначала хилы свиты, потом самый опасный по урону (маг или стража); при респавне свиты сразу переключаться с РБ на неё
+   (почти в ту же секунду). Стояние «с целью без удара» чинится в любом случае.
+Третий раунд квиза 23.12 (после записки архитектора): **бить только Low** — правило цены «кристаллы дороже вещи» не вводится (по
+справочным ценам кристаллы дороже продажи торговцу у 1 526 вещей из 1 572); плюс конфиг уровней, который удобно править руками и
+перечитывать из браузера (страница настроек). Пункт «гемы и кристаллы за АА» **убран** (ни один мультиселл датапака не производит 5575).
+Заказ живого игрока у гнома-бота — **два трейда с записью** (вещь → кристаллы обратно; долг гнома в файле, возврат после перезапуска).
+План файлов (записка архитектора 23.12): `kb\gear_tier.json` + `kb\tools\gen_gear_tier.py` (загрузка — `AiData.loadKb` → `AiCrystal.load`),
+`AiCrystal` + `AiCrystalDeal` (логика, фасад `AiCrystal.*`), `AiSignsMammon` (логика), `AiSignsCrew` (логика), `AiRaidGuards` (тело, зовёт
+только `AiRaid.firstTarget`); раздел архитектуры 18zzzo.
+Источники уровня вещей: поиск по сайтам 23.12 надёжных списков Low / Mid / Top Interlude не дал (strategywiki, l2db.net — без таблиц) —
+основа: таблица классов владельца `kb\class_gear.json` (лучшее на грейде по ролям), признак `top` и цены датапака.
+
+Итог 23.12 (ADR-0101, ARCHITECTURE 18zzzo, CHANGELOG 23.12):
+- [~] Кристаллизация Low: гном бьёт своё, боты — через гнома рядом или Supply Crafter в Гиране, живой игрок — два трейда с записью;
+  конфиг `crystals.json` и кнопка на странице настроек. Харнесс `tools\crystal_test`.
+- [~] Гемы D–S в Luxury (12 товаров, тумблеры), «нет источника» у кристаллов / гемов C — источник `luxury`. `traders_test`, `luxury_test`.
+- [~] Маммоны: план Merchant of Mammon (свитки заточки, A / S кристаллы и гемы, Blessed SoR), Black Marketeer по простою AA, снятие SA
+  (спит — случаев в базе знаний нет). `tools\mammon_test`.
+- [~] Своя пачка в катакомбы, осторожный пулл, отдых лидера. `tools\signs_crew_test`, `signs_test`, `group_clan_test`.
+- [~] Бижа: строка `EQUIP` о лучшей биже в сумке и причине, переодевание после изменения сумки. Причина не найдена.
+- [~] Свита: лекари → опасные → меньше HP, проклятие рейда учтено, «стоит без удара», пульс респавна. `tools\raid_guards_test`.
+- Ревью хранителя инвариантов 23.12: 15 находок, исправлены 13 (таблица — ADR-0101), по одной — вопрос в игре (порог пулла), одна — долг ниже.
+- [ ] Долг (CLAUDE.md 3.3): `AiSocial.java` 3 367 строк, `AiRaid.java` 3 816 — выше лимита 800 и до этой работы; `AiCrystalDeal.java` 831 (на
+  грани). Поделить по доменам (механика трейдов гнома и `jewelWatch` — отдельный файл тела; файл заказов игрока — из `AiCrystalDeal`; разбор
+  харнессов, прибитых к тексту) — отдельная задача, сначала квиз.
+- [ ] `tools\craft_kb_test` красный на любом дереве (23.12: 6 + 2 проверки): сравнивает `kb\crafting.json` / `trade.json` с HEAD, а писался под
+  коммит до ADR-0063 («the HEAD trade.json has no "mobs"»); у этой работы оба файла = HEAD. Чинить базу сравнения, как у `class_gear_table_test`.
+- Вопросы владельцу (квиз в следующей сессии): (1) предел урону в рейде «нижний уровень свиты + 8» (участник на босс + 8 проклят на свите);
+  (2) научить `AiCraft.saScore` Wild Blow / Blessed Body / Critical Slow / HP Regeneration / Miser — иначе снятие SA не работает;
+  (3) Red Crescent Earring (847) — Low по таблице (только строка No grade), защитить строкой `847 = Top` в `gear_tier_overrides.txt`?
+
+## Следующая сессия
+Лаунчер (ветка `feature/launcher`, рабочая копия `_worktrees\proto`): пакет 2 ADR-0100 — коммит `bfc804d` (24.12, отправлен в `origin`);
+вкладки и спящий мир владелец принял 24.12, живой мир — не проверен (задача «Седьмой шаг», список там же). Свежий `origin/dev` `4f77483`
+(ADR-0101) влит в ветку 24.12. Дальше — пакеты 3–4: запись на спящем мире шагом 31; «Торговцы» (с гемами ADR-0101), блок «Кристаллизация»
+(ADR-0101) и запись Семи Печатей — только на живом мире; начать с квиза. Сборка и проверки — `launcher\app\README.md` «Сборка»: без
+`CARGO_HOME` из `launcher\prototype\.cache` `cargo --offline` не находит `serde`. Свободные номера: ADR — с 0103, шаг установки — с 31
+(сверено с `origin` 24.12: автор занял ADR-0101 и ADR-0102).
+
+00000000000000. [~] **Кристаллы, гемы, Маммоны, катакомбы, бижа, свита (ADR-0101, ARCHITECTURE 18zzzo) — шаг 09, затем проверка в игре.** Ветка
+   `feature/crystals-gems-bosses` от `dev` `30f51db`, не закоммичено (чужое в дереве: `L2FileEditor\`, `hotfix\`, `setup\litany\proposals\` — в коммит не
+   брать). Харнессы — CHANGELOG 23.12. Сборка: `setup\09_build_bots` (когда ни один харнесс не идёт). В игре: (1) гном-бот Artisan / Warsmith — шёпотом
+   «разбей», трейд с вещью Low, второй трейд — кристаллы минус 10 %; перезапуск между трейдами — долг жив (`crystal_orders.json`); (2) debug.log —
+   строки `crystallized with its own skill`, `CRYSTALLIZE`, `MAMMON buy … because …`; (3) Luxury — гемы в окне 30098, страница `settings.html` блок
+   «Кристаллизация»; (4) неделю Семи Печатей сменить, катакомбы — `OUTING`, пулл по 1–2 моба, не стоит ли лидер без цели; (5) рейд — строки
+   `RAID … a guard is back`, бьют ли лекарей свиты первыми, нет ли «AI IDLE target»; (6) бижа — строки `EQUIP jewel … not put on`. Затем квиз по трём
+   вопросам раздела «Кристаллы, гемы…» и долг деления `AiSocial` / `AiRaid`. Следующий свободный ADR — 0102.
 0000000000000. **Документация (ADR-0098, ADR-0099) — PR в `dev`, затем первый PR автора после раскладки.** Раздел «Документация:
    `ARCHITECTURE.md` по разделам» выше. 22.12 ветка `feature/dev-docs` пересобрана на `dev` `7d117f3`, PR #53 открыт заново (квиз
    22.12) — ждёт вливания; после — первый PR автора, `check` зелёный. Агенту автора — сообщение владельца копии (раскладка, архив STATUS, список

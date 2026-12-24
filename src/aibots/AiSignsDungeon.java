@@ -79,6 +79,7 @@ final class AiSignsDungeon
 		int zoneMax;
 		long endLogged;
 		long nextOuting;
+		long restUntil; // ADR-0101: the pause after the last outing (rested) - not the roll's gap above, which the order's own leader had just set.
 		/** The guide's job waiting for the buffs, the purchases of the bot then, since when; {@code buffsDue} - postponed, no roll. */
 		AiSigns.Job prep;
 		int prepBought;
@@ -321,7 +322,7 @@ final class AiSignsDungeon
 	static boolean rested(AiBot bot, long now)
 	{
 		final Outing o = OUTINGS.get(bot.getName().toLowerCase());
-		return (o == null) || (now >= o.nextOuting);
+		return (o == null) || (now >= o.restUntil);
 	}
 
 	private static boolean dbg(AiBot bot)
@@ -409,7 +410,7 @@ final class AiSignsDungeon
 			return null;
 		}
 		o.nextOuting = now + OUTING_GAP_MS;
-		if ((!o.buffsDue || me.isInParty()) && (Rnd.get(3) != 0))
+		if ((!o.buffsDue || me.isInParty()) && (Rnd.get(3) != 0) && !AiSignsCrew.joins(bot, me, now)) // ADR-0101: an open crew takes it without the roll.
 		{
 			return null;
 		}
@@ -418,7 +419,7 @@ final class AiSignsDungeon
 			AiSignsParty.order(bot, me);
 			return null; // The order drives every seat from AiSignsParty.tick; busy() holds the leader here.
 		}
-		final AiSigns.Job j = AiCoach.dungeonReady(bot, me) ? outingJob(bot, me) : null; // Owner quiz 21.12: alone only with a weapon, shots, potions.
+		final AiSigns.Job j = AiSignsCrew.takes(bot, me, now) ? null : outingJob(bot, me); // Owner quiz 21.12: alone only with a weapon, shots, potions (AiCoach.dungeonReady); ADR-0101: else a crew.
 		if (j == null)
 		{
 			return null;
@@ -602,6 +603,7 @@ final class AiSignsDungeon
 			st.dungeon = null;
 			st.since = 0;
 			st.nextOuting = Math.max(st.nextOuting, now + OUTING_GAP_MS);
+			st.restUntil = now + OUTING_GAP_MS;
 			bot.getHunt().leaveDungeon();
 		}
 		if (me != null)
