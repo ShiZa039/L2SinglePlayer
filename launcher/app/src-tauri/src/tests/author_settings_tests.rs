@@ -87,34 +87,57 @@ fn block<'a>(text: &'a str, begin: &str, end: &str) -> &'a str {
     rest.find(end).map_or("", |stop| &rest[..stop])
 }
 
-/// AiConsole.SETTINGS: key -> kind in lower case, in the order of the file.
-fn author_settings(console: &str) -> Vec<(String, String)> {
-    let text = block(console, "static final Map<String, Kind> SETTINGS;", "SETTINGS = Collections.unmodifiableMap(m);");
+/// The strings of a Java `List.of("a", "b")`, given the text between its brackets.
+fn java_strings(list: &str) -> Vec<String> {
+    list.split(',').map(|piece| piece.trim().trim_matches('"').to_string()).filter(|piece| !piece.is_empty()).collect()
+}
+
+/// One line of a table of AiConsole that puts keys into the map `map`: the keys and the value given to all of them. The forms the
+/// author writes: `m.put("Key", V);`, `List.of("A", "B").forEach(key -> m.put(key, V));` and
+/// `AiLife.MIX_GROUPS.forEach(group -> m.put(AiLife.MIX_KEY + group, V));`. None - another form.
+fn put_line(line: &str, map: &str, life: &str) -> Option<(Vec<String>, String)> {
+    let value = |rest: &str, end: &str| rest.split_once(end).map(|(value, _)| value.trim().to_string());
+    if let Some(rest) = line.strip_prefix(&format!("{map}.put(\"")) {
+        let (key, rest) = rest.split_once("\", ")?;
+        return Some((vec![key.to_string()], value(rest, ");")?));
+    }
+    if let Some(rest) = line.strip_prefix("List.of(") {
+        let (keys, rest) = rest.split_once(").forEach(key -> ")?;
+        return Some((java_strings(keys), value(rest.strip_prefix(&format!("{map}.put(key, "))?, "));")?));
+    }
+    let rest = line.strip_prefix(&format!("AiLife.MIX_GROUPS.forEach(group -> {map}.put(AiLife.MIX_KEY + group, "))?;
+    let prefix = block(life, "static final String MIX_KEY = \"", "\";");
+    let groups = java_strings(block(life, "static final List<String> MIX_GROUPS = List.of(", ");"));
+    let keys = groups.iter().map(|group| format!("{prefix}{group}")).collect();
+    (!prefix.is_empty() && !groups.is_empty()).then_some((keys, value(rest, "));")?))
+}
+
+/// The table of AiConsole between two lines: (key, value) in its order; a line that puts in a form nobody here reads is a pair with an
+/// empty key and the line itself, so that the guard names it.
+fn author_table(sources: &Sources, begin: &str, end: &str, map: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for piece in text.split("m.put(\"").skip(1) {
-        let Some((key, rest)) = piece.split_once('"') else { continue };
-        let kind = rest.strip_prefix(", Kind.").and_then(|rest| rest.split_once(')')).map(|(kind, _)| kind.to_lowercase());
-        out.push((key.to_string(), kind.unwrap_or_default()));
+    for line in block(&sources.console, begin, end).lines().map(str::trim).filter(|line| !line.starts_with("//")) {
+        match put_line(line, map, &sources.life) {
+            Some((keys, value)) => out.extend(keys.into_iter().map(|key| (key, value.clone()))),
+            None if line.contains(&format!("{map}.put")) => out.push((String::new(), line.to_string())),
+            None => {}
+        }
     }
     out
 }
 
+/// AiConsole.SETTINGS: key -> kind in lower case, in the order of the file.
+fn author_settings(sources: &Sources) -> Vec<(String, String)> {
+    let table = author_table(sources, "static final Map<String, Kind> SETTINGS;", "SETTINGS = Collections.unmodifiableMap(m);", "m");
+    let kind = |value: String| value.strip_prefix("Kind.").map(str::to_lowercase).unwrap_or(value);
+    table.into_iter().map(|(key, value)| (key, kind(value))).collect()
+}
+
 /// AiConsole.TABS: key -> the value of its TAB_* constant.
-fn author_tabs(console: &str) -> BTreeMap<String, String> {
-    let text = block(console, "static final Map<String, String> TABS;", "TABS = Collections.unmodifiableMap(t);");
-    let mut out = BTreeMap::new();
-    for piece in text.split("for (String key : List.of(").skip(1) {
-        let Some((keys, rest)) = piece.split_once(')') else { continue };
-        let constant = rest.split_once("t.put(key, ").and_then(|(_, rest)| rest.split_once(')')).map(|(name, _)| name.trim());
-        let value = constant.and_then(|name| {
-            let line = format!("static final String {name} = \"");
-            console.split_once(line.as_str()).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value.to_string())
-        });
-        for key in keys.split(',').map(|key| key.trim().trim_matches('"')).filter(|key| !key.is_empty()) {
-            out.insert(key.to_string(), value.clone().unwrap_or_default());
-        }
-    }
-    out
+fn author_tabs(sources: &Sources) -> BTreeMap<String, String> {
+    let table = author_table(sources, "static final Map<String, String> TABS;", "TABS = Collections.unmodifiableMap(t);", "t");
+    let value_of = |name: &str| block(&sources.console, &format!("static final String {name} = \""), "\";").to_string();
+    table.into_iter().map(|(key, name)| if key.is_empty() { (key, name) } else { (key, value_of(&name)) }).collect()
 }
 
 /// The keys "setting.*" of a word file.
@@ -218,10 +241,17 @@ fn contract() -> Vec<(&'static str, String)> {
 fn guard(sources: &Sources) -> (Vec<String>, Vec<String>) {
     let mut failures = Vec::new();
     let mut warnings = Vec::new();
-    let settings = author_settings(&sources.console);
-    let tabs = author_tabs(&sources.console);
+    let settings = author_settings(sources);
+    let tabs = author_tabs(sources);
     if settings.is_empty() || tabs.is_empty() {
         failures.push("AiConsole.SETTINGS or TABS is not found".to_string());
+    }
+    for (key, line) in settings.iter().map(|(key, value)| (key, value)).chain(&tabs) {
+        if key.is_empty() {
+            failures.push(format!("AiConsole: a line of SETTINGS or TABS in a form the guard does not read: {line}"));
+        } else if !settings.iter().any(|(known, _)| known == key) || !tabs.contains_key(key) {
+            failures.push(format!("AiConsole: {key} is not in both SETTINGS and TABS"));
+        }
     }
     let mut seen = BTreeSet::new();
     for known in TABLE {
@@ -251,7 +281,7 @@ fn guard(sources: &Sources) -> (Vec<String>, Vec<String>) {
             failures.push(problem);
         }
     }
-    for (key, _) in &settings {
+    for (key, _) in settings.iter().filter(|(key, _)| !key.is_empty()) {
         if !TABLE.iter().any(|known| known.key == key) {
             warnings.push(format!("{key}: a key of AiConsole.SETTINGS without a row of the table - shown as a strange one"));
         }
@@ -284,7 +314,7 @@ fn author_settings_guard() {
     }
     println!("author_settings guard: {} keys of the table, {} warnings", TABLE.len(), warnings.len());
     assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(author_settings(CONSOLE).len(), 41);
+    assert_eq!(author_settings(&Sources::real()).len(), 61);
     assert_eq!(TABLE.len(), 41);
 }
 
@@ -302,8 +332,12 @@ fn author_settings_guard_corruptions() {
     // Another kind.
     fails(real().with(|s| &mut s.console, "m.put(\"CursedAura\", Kind.BOOL);", "m.put(\"CursedAura\", Kind.TEXT);"), "CursedAura: the kind");
     // Another tab.
-    fails(real().with(|s| &mut s.console, "t.put(key, TAB_SERVER);", "t.put(key, TAB_AI);"), "SiegeHour: the tab");
+    fails(real().with(|s| &mut s.console, "t.put(key, TAB_SERVER)", "t.put(key, TAB_AI)"), "SiegeHour: the tab");
     fails(real().with(|s| &mut s.console, "static final String TAB_BOTS = \"bots\";", "static final String TAB_BOTS = \"life\";"), "PkPlayers: the tab");
+    // A line in a form the guard does not read, a key on no tab.
+    fails(real().with(|s| &mut s.console, "m.put(\"GmShop\", Kind.BOOL);", "m.putIfAbsent(\"GmShop\", Kind.BOOL);"), "a form the guard does not read");
+    fails(real().with(|s| &mut s.console, "\"GoalRoads\", \"HumanTargets\"", "\"HumanTargets\""), "GoalRoads is not in both");
+    fails(real().with(|s| &mut s.life, "static final String MIX_KEY =", "static final String MIX_PREFIX ="), "a form the guard does not read");
     // Words missing in one language, words for a key outside the table.
     fails(real().with(|s| &mut s.en, "\"setting.GmShop.hint\":", "\"settings.GmShop.hint\":"), "en.ts: no words setting.GmShop.hint");
     fails(real().with(|s| &mut s.ru, "\"setting.PanelWidth.title\":", "\"setting.PanelWidth.name\":"), "ru.ts: no words setting.PanelWidth.title");
@@ -384,6 +418,7 @@ fn bounds_fit_catches_a_wrong_row_of_the_table() {
 #[test]
 fn a_new_author_key_is_only_a_warning() {
     let sources = Sources::real().with(|s| &mut s.console, "m.put(\"GmShop\", Kind.BOOL);", "m.put(\"GmShop\", Kind.BOOL);\n\t\tm.put(\"NewKey\", Kind.NUMBER);");
+    let sources = sources.with(|s| &mut s.console, "List.of(\"GmShop\", ", "List.of(\"GmShop\", \"NewKey\", ");
     let (failures, warnings) = guard(&sources);
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(warnings.iter().any(|warning| warning.starts_with("NewKey:")), "{warnings:?}");
@@ -391,12 +426,14 @@ fn a_new_author_key_is_only_a_warning() {
 
 #[test]
 fn the_guard_reads_the_whole_table_of_the_author() {
-    let settings = author_settings(CONSOLE);
-    let tabs = author_tabs(CONSOLE);
+    let settings = author_settings(&Sources::real());
+    let tabs = author_tabs(&Sources::real());
     assert_eq!(settings.iter().find(|(key, _)| key == "PkPlayers").map(|(_, kind)| kind.as_str()), Some("choice"));
     assert_eq!(tabs.get("GmShop").map(String::as_str), Some("server"));
     assert_eq!(tabs.get("GoalRoads").map(String::as_str), Some("bots"));
     assert_eq!(tabs.get("BanterMaxMinutes").map(String::as_str), Some("ai"));
+    assert_eq!(tabs.get("MixSpoilers").map(String::as_str), Some("bots"));
+    assert_eq!(settings.iter().find(|(key, _)| key == "MobDropInfo").map(|(_, kind)| kind.as_str()), Some("bool"));
     assert_eq!(tabs.len(), settings.len());
     // The groups of the launcher: 11 + 10 + 8 + 12.
     let count = |group: Group| TABLE.iter().filter(|known| known.group == group).count();

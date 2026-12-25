@@ -135,5 +135,9 @@
 | 18zzzm | [18zzzm-odin-otvet-na-prosbu.md](architecture/18zzzm-odin-otvet-na-prosbu.md) | Один ответ на просьбу, характер Claude, быстрый голос (21.12, ADR-0096) |
 | 18zzzl | [18zzzl-oblachnyj-agent-so-svobodnymi.md](architecture/18zzzl-oblachnyj-agent-so-svobodnymi.md) | Облачный агент со свободными командами (21.12, ADR-0095) |
 | 18zzzo | [18zzzo-kristally-gemy-mammony-svita.md](architecture/18zzzo-kristally-gemy-mammony-svita.md) | Кристаллы и гемы, Маммоны, катакомбы пачкой, бижа, свита боссов (23.12, ADR-0101) |
+| 18zzzp | [18zzzp-spisok-kristallizacii-stranicej.md](architecture/18zzzp-spisok-kristallizacii-stranicej.md) | Список кристаллизации страницей, иконки вещей (24.12, ADR-0103) |
+| 18zzzq | [18zzzq-stranica-rejting.md](architecture/18zzzq-stranica-rejting.md) | Страница «Рейтинг»: топы, статистика, история (24.12, ADR-0105) |
+| 18zzzu | [18zzzu-pati-po-sile-vybor-moba-hodba.md](architecture/18zzzu-pati-po-sile-vybor-moba-hodba.md) | Пати по силе, выбор моба и ходьба «как у людей», Семь Печатей всегда открыты, спойл только гномам, доли классов (24.12, ADR-0108) |
+| 18zzzv | [18zzzv-kraj-mira-otagr-i-sapporty.md](architecture/18zzzv-kraj-mira-otagr-i-sapporty.md) | Край мира, отагр монстра и уязвимые саппорты (25.12, ADR-0117) |
 | 19 | [19-launcher-okno-statusy-zapusk.md](architecture/19-launcher-okno-statusy-zapusk.md) | Лаунчер: окно, статусы, запуск мира и настройки (`launcher\app`, 2026-12-15, квизы, ADR-0079, ADR-0067 … ADR-0069, ADR-0100) |
 <!-- dev-docs:toc end -->
