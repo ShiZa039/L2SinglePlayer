@@ -199,7 +199,7 @@ public class QuestMatesTest
 		check("professionFocus is asked in professionCalls only", group.split("professionFocus\\(\\)", -1).length == 3);
 		wired("AiQuestMates", mates, "(fighters >= FIGHTERS_MIN) && b.getGroup().levelsMeanwhile(o)");
 		wired("AiQuestMates", mates, "b.getGroup().callToQuest(now);");
-		check("AiHunt asks «whose monster» in three places", hunt.split("AiQuestMates\\.handsOff\\(", -1).length == 4);
+		check("AiHunt asks «whose monster» in four places (ADR-0131: the queue lets go of a monster not its own)", hunt.split("AiQuestMates\\.handsOff\\(", -1).length == 5);
 		final String bot = Files.readString(src.resolve("AiBot.java"));
 		wired("AiBot", bot, "!AiQuestMates.waits(this, p)");
 		check("AiBot asks «whose monster» in three places", bot.split("AiQuestMates\\.handsOff\\(", -1).length == 4);
