@@ -1244,8 +1244,11 @@ public final class AiBrain
 		return new Wish(missing, targets);
 	}
 	
-	/** Zones where the wished items drop or are spoiled (bonus in AiRoutes.chooseZone). */
-	public static java.util.Set<Integer> wishZones(Wish wish)
+	/**
+	 * Zones where the wished items drop or are spoiled (bonus in AiRoutes.chooseZone).
+	 * @param canSpoil ADR-0108 (owner quiz 24.12): the bot knows Spoil - without it a zone where the item is only spoiled is no place for it
+	 */
+	public static java.util.Set<Integer> wishZones(Wish wish, boolean canSpoil)
 	{
 		final java.util.Set<Integer> zones = new java.util.HashSet<>();
 		for (int itemId : wish.missing().keySet()) // Core 14.11: what the goal lacks, not what it keeps.
@@ -1255,11 +1258,32 @@ public final class AiBrain
 			{
 				for (int[] z : good.zones())
 				{
-					zones.add(z[0]);
+					if (canSpoil || !onlySpoiled(itemId, z[0]))
+					{
+						zones.add(z[0]);
+					}
 				}
 			}
 		}
 		return zones;
+	}
+
+	/** ADR-0108: every monster the KB names for the item in this zone gives it to Spoil only (no monster named there - not known, {@code false}). */
+	private static boolean onlySpoiled(int itemId, int zoneId)
+	{
+		boolean spoiled = false;
+		for (AiData.FarmMob m : AiData.getFarmMobs(itemId))
+		{
+			if (m.zoneId() == zoneId)
+			{
+				if (!m.spoil())
+				{
+					return false;
+				}
+				spoiled = true;
+			}
+		}
+		return spoiled;
 	}
 	
 	// ---------------------------------------------------------------- the trip

@@ -1927,24 +1927,33 @@ public class AiBot
 		{
 			return null;
 		}
+		// ADR-0108 (owner quiz 24.12, round 3): the monster of its pair - before the peel and the leader's target: a monster on a mate of another
+		// pair is that pair's; one that is nobody's (AiHunt.unshared) goes by the rules below. A mystic with a live pet gets a new one only from
+		// the autoplay's socket (the pet first) - AiGoals.idleHunt keeps the hunt on for it.
+		final Monster ofPair = AiHunt.pairMob(player, leader);
+		if ((ofPair != null) && _hunt.unshared(player, _hunt.pressing(player)).isEmpty())
+		{
+			return AiHunt.petLeads(player, ofPair) ? null : ofPair;
+		}
 		// Phase 2b (user): a mob on a healer / mage of the party first - fighters pull it off (mages and supports do not).
 		if (!AiGroup.isSupport(player) && !AiGroup.isMystic(player))
 		{
 			final Monster peel = AiCombat.peelTarget(player, THREAT_RANGE);
-			if (peel != null)
+			if ((peel != null) && !AiHunt.otherPair(player, peel)) // ADR-0108 (round 3): another pair of the party is on it already.
 			{
 				return peel;
 			}
 		}
 		// Core 04.12 (user quiz 04.12: "a monster hits the pet, the group stands and watches"): a monster on a pet of the party is a threat too.
 		final Monster onPet = AiHunt.petThreat(player, THREAT_RANGE);
-		if (onPet != null)
+		if ((onPet != null) && !AiHunt.otherPair(player, onPet))
 		{
 			return onPet;
 		}
 		// Core 04.12b (user 04.12, quiz 04.12b): the monsters on the bot and its party mates before a new one of the leader - the leader's
 		// target when it is one of them, else its own choice (AiHunt.pressTarget).
 		final List<Monster> press = _hunt.pressing(player);
+		press.removeIf(m -> AiHunt.otherPair(player, m)); // ADR-0108 (round 3): a pair that waits for a new monster hits the leader's one, not the other pairs'.
 		if (!press.isEmpty())
 		{
 			final Monster m = _hunt.pressTarget(player, press, player.getTarget());
