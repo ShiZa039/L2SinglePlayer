@@ -6,7 +6,8 @@ import type { ProjectState } from "./project";
 
 /** Between a check and the next quiet one. */
 export const POLL_MS = 10_000;
-/** The same while the world wakes or falls asleep or a language model loads: the player waits for it. */
+/** The same while the world wakes or falls asleep, a language model loads or the database of the folder is busy: the player waits
+ * for it. */
 export const LOADING_POLL_MS = 3_000;
 /** The focus starts a new check not sooner than this after the last start. */
 export const FOCUS_PAUSE_MS = 5_000;
@@ -30,7 +31,8 @@ export function pauseAfter(state: Loading | null): number {
 	}
 	const { gameServer, loginServer, chatModel, memoryModel } = state.running;
 	const loads = [gameServer, loginServer, chatModel, memoryModel].some(({ activity }) => activity === "starting");
-	return loads || state.verdict.world === "starting" || state.verdict.world === "stopping" ? LOADING_POLL_MS : POLL_MS;
+	const { world } = state.verdict;
+	return loads || world === "starting" || world === "stopping" || world === "databaseBusy" ? LOADING_POLL_MS : POLL_MS;
 }
 
 /**

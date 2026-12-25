@@ -94,13 +94,21 @@ pub fn written(file: &Path) -> Option<SystemTime> {
     fs::metadata(file).and_then(|meta| meta.modified()).ok()
 }
 
+/// The exit code of a step that has ended by itself.
+pub fn exit_code(end: io::Result<End>) -> Result<i32, StepFailure> {
+    match end {
+        Err(error) => Err(StepFailure { kind: FailureKind::NotStarted, details: Some(error.to_string()) }),
+        Ok(End::TimedOut) => Err(StepFailure::plain(FailureKind::TimedOut)),
+        Ok(End::Code(code)) => Ok(code),
+    }
+}
+
 /// How a step with a log has ended; None - well. `before` - when the log was written last before the step: every step begins it
 /// anew, so an old log says nothing of this run, least of all "FINISHED".
 pub fn failure(end: io::Result<End>, log: &Path, before: Option<SystemTime>, finished: &str) -> Option<StepFailure> {
-    let code = match end {
-        Err(error) => return Some(StepFailure { kind: FailureKind::NotStarted, details: Some(error.to_string()) }),
-        Ok(End::TimedOut) => return Some(StepFailure::plain(FailureKind::TimedOut)),
-        Ok(End::Code(code)) => code,
+    let code = match exit_code(end) {
+        Ok(code) => code,
+        Err(failure) => return Some(failure),
     };
     let silent = written(log) == before;
     let text = match read_text(log) {

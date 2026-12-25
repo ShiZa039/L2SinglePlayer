@@ -148,7 +148,7 @@ test("what counts as loading", () => {
 			loginServer: service("loginServer"),
 			chatModel: service("chatModel"),
 			memoryModel: service("memoryModel"),
-			database: { activity: "running", processes: [], ports: null },
+			database: { activity: "running", processes: [], ports: null, local: null },
 		};
 		return { verdict: { world }, running } as Loading;
 	};
@@ -158,6 +158,7 @@ test("what counts as loading", () => {
 	// Just started: no process yet.
 	assert.equal(pauseAfter(state("starting")), LOADING_POLL_MS);
 	assert.equal(pauseAfter(state("stopping")), LOADING_POLL_MS);
+	assert.equal(pauseAfter(state("databaseBusy")), LOADING_POLL_MS);
 	assert.equal(pauseAfter(state("updating")), POLL_MS);
 	for (const name of ["gameServer", "loginServer", "chatModel", "memoryModel"] as const) {
 		assert.equal(pauseAfter(state("running", { [name]: "starting" })), LOADING_POLL_MS, name);
@@ -228,7 +229,7 @@ test("a world that wakes is looked at behind the back of the player too, until i
 test("a hidden window looks at no other world", () => {
 	assert.equal(mayLook(false, null), false);
 	assert.equal(mayLook(true, null), true);
-	for (const one of ["running", "stopping", "ready", "playable", "updating", "gameStopped", "unknown", "blocked"] as const) {
+	for (const one of ["running", "stopping", "ready", "playable", "updating", "databaseBusy", "databaseLost", "gameStopped", "unknown", "blocked"] as const) {
 		assert.equal(mayLook(false, { verdict: { world: one } }), false, one);
 	}
 	assert.equal(mayLook(false, { verdict: { world: "starting" } }), true);

@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use super::build_record::{self, BadRecord, HashMemo, Verdict};
 use super::{keys, Component, Condition, Fix, Message, Models, Places};
+use crate::local_db::{self, Config, Mark, ServerJava};
 use crate::text::{hosts_has_login, is_absent, last_log_end, read_text, FileText};
 
 /// A complete geodata pack of Interlude.
@@ -21,6 +22,8 @@ const NAMED_FILES: usize = 3;
 
 const DATABASE_LOG: &str = r"setup\logs\02_database.log";
 const DATABASE_DONE: &str = "SETUP 02 FINISHED";
+/// Repairs the database of the game folder: it downloads the program anew and writes the paths of this folder.
+const LOCAL_DATABASE_SETUP: &str = r"setup\32_local_db.bat";
 const BOTS_LOG: &str = r"setup\logs\09_build_bots.log";
 const BOTS_DONE: &str = "SETUP 09 FINISHED";
 const GEODATA_FOLDER: &str = r"server\game\data\geodata";
@@ -114,12 +117,39 @@ pub fn core(places: &Places) -> Component {
     Component { launch_part: true, blocks_launch: !java, remark, ..component("core", "build", state, messages) }
 }
 
+/// What is wrong with the database of the game folder itself, and what repairs it.
+fn local_database(root: &Path, mark: Mark) -> Option<(Condition, Message, Fix)> {
+    let wizard = Fix::Wizard { step: "db" };
+    let file = Fix::File { file: LOCAL_DATABASE_SETUP };
+    let parts = || Some((Condition::Missing, message(keys::DATABASE_LOCAL_PARTS, []), file));
+    let moved = || Some((Condition::Attention, message(keys::DATABASE_LOCAL_MOVED, []), file));
+    let not_read = |name: &'static str| Some((Condition::Attention, unreadable(name), file));
+    match (mark, local_db::config(root)) {
+        (Mark::Creating, _) => Some((Condition::Missing, message(keys::DATABASE_LOCAL_CREATING, []), wizard)),
+        (Mark::Bad, _) => Some((Condition::Attention, message(keys::DATABASE_LOCAL_BAD_MARK, []), wizard)),
+        (Mark::Ready, _) if !local_db::program_is_there(root) => parts(),
+        (Mark::Ready, Config::Absent | Config::Read { port: None, .. }) => parts(),
+        (Mark::Ready, Config::Unreadable) => not_read(local_db::CONFIG),
+        (Mark::Ready, Config::Read { elsewhere: true, .. }) => moved(),
+        (Mark::Ready, Config::Read { .. }) => match local_db::server_java(root) {
+            ServerJava::Own => None,
+            ServerJava::Elsewhere => moved(),
+            ServerJava::Unreadable(name) => not_read(name),
+        },
+    }
+}
+
 pub fn database(places: &Places) -> Component {
+    let mark = local_db::mark(&places.root);
+    if let Some((state, found, fix)) = mark.and_then(|mark| local_database(&places.root, mark)) {
+        return Component { launch_part: true, blocks_launch: true, fix, ..component("database", "db", state, vec![found]) };
+    }
+    let ok = if mark.is_some() { keys::DATABASE_LOCAL_OK } else { keys::DATABASE_OK };
     let (state, found) = if !places.at(r"server\game\config").is_dir() {
         (Condition::Missing, message(keys::DATABASE_NO_SERVER, []))
     } else {
         match read_text(&places.at(DATABASE_LOG)) {
-            FileText::Text(log) if log.contains(DATABASE_DONE) => (Condition::Ok, message(keys::DATABASE_OK, [])),
+            FileText::Text(log) if log.contains(DATABASE_DONE) => (Condition::Ok, message(ok, [])),
             FileText::Unreadable => (Condition::Attention, unreadable(DATABASE_LOG)),
             FileText::Text(_) | FileText::Absent => (Condition::Missing, message(keys::DATABASE_NOT_FINISHED, [])),
         }

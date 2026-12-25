@@ -2,6 +2,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsCore } from "./authorSettings";
+import { failureAfter } from "./localDatabase";
 import { Answers, mayLook, pauseAfter, Rechecker } from "./schedule";
 
 export type Condition = "ok" | "attention" | "missing";
@@ -43,10 +44,26 @@ export interface DatabaseService {
 	activity: Activity;
 	processes: string[];
 	ports: number[] | null;
+	/** The game folder has a database of its own: then `activity` is about it alone, and the two lists above are empty. */
+	local: LocalDatabase | null;
+}
+
+/** The database of the game folder (src-tauri\src\local_db.rs). */
+export interface LocalDatabase {
+	/** null - its settings name none. */
+	port: number | null;
+	/** "occupied" - the program on that port. */
+	occupiedBy: string | null;
+	/** It is made to the end and lies in its place, so it starts together with the world. */
+	ready: boolean;
+	/** It stayed at work without the world, and it may be stopped. */
+	stuck: boolean;
 }
 
 export type World =
 	| "noRoot"
+	/** The world works without the database of its folder: what is played now will not be saved. */
+	| "databaseLost"
 	| "running"
 	| "loginStopped"
 	| "starting"
@@ -55,8 +72,11 @@ export type World =
 	| "unknown"
 	| "gameStopped"
 	| "updating"
+	| "databaseBusy"
 	| "blocked"
 	| "noStartFile"
+	/** Another program holds the port of the database of the folder. */
+	| "databaseOccupied"
 	| "databaseStopped"
 	| "databaseUnknown"
 	| "playable"
@@ -184,6 +204,8 @@ export type Order =
 	| { kind: "undoMemory" }
 	/** Only 1 or 2 gets into the step. */
 	| { kind: "setSlots"; slots: 1 | 2 }
+	/** Of this folder; the core does it only while the database is stuck. */
+	| { kind: "stopDatabase" }
 	| { kind: "page"; page: "map" | "ai" }
 	| { kind: "logs" };
 export type Busy = Order["kind"];
@@ -210,6 +232,8 @@ export interface Check {
 	stepFailure: StepFailure | null;
 	/** The last change of the slots of the bot AI model did not go well. */
 	slotsFailure: StepFailure | null;
+	/** The last stop of the database of the folder did not go well. */
+	databaseFailure: StepFailure | null;
 }
 
 /** The commands of the core that answer with the state. */
@@ -220,6 +244,7 @@ export type Command =
 	| "set_server_memory"
 	| "undo_server_memory"
 	| "set_llm_slots"
+	| "stop_database"
 	| "open_page"
 	| "open_logs";
 
@@ -247,6 +272,7 @@ const COMMANDS: Record<Busy, Command> = {
 	setMemory: "set_server_memory",
 	undoMemory: "undo_server_memory",
 	setSlots: "set_llm_slots",
+	stopDatabase: "stop_database",
 	page: "open_page",
 	logs: "open_logs",
 };
@@ -274,6 +300,7 @@ export function useProject({ state: load }: Core): Check {
 	const [question, setQuestion] = useState<MemoryQuestion | null>(null);
 	const [stepFailure, setStepFailure] = useState<StepFailure | null>(null);
 	const [slotsFailure, setSlotsFailure] = useState<StepFailure | null>(null);
+	const [databaseFailure, setDatabaseFailure] = useState<StepFailure | null>(null);
 	const rechecker = useRef<Rechecker | null>(null);
 	const answers = useRef(new Answers<Answer>());
 	/** The last known state: a check that failed does not change what loads. */
@@ -285,6 +312,7 @@ export function useProject({ state: load }: Core): Check {
 		last.current = next.data ?? last.current;
 		setAnswer(next);
 		setRefused((last) => (last && last.world === next.data?.verdict.world ? last : null));
+		setDatabaseFailure((last) => failureAfter(last, next.data));
 	}, []);
 
 	useEffect(() => {
@@ -347,15 +375,19 @@ export function useProject({ state: load }: Core): Check {
 				setStepFailure(null);
 			} else if (kind === "setSlots") {
 				setSlotsFailure(null);
+			} else if (kind === "stopDatabase") {
+				setDatabaseFailure(null);
 			}
 			const gameOpens = new Promise((done) => setTimeout(done, kind === "play" ? GAME_OPENS_MS : 0));
 			try {
 				const data = await answers.current.ofCommand(() => load(COMMANDS[kind], args));
 				show({ data, failure: null });
 				setQuestion(data.memoryQuestion);
-				// Of this press only: opening a page says nothing of the memory, and the slots have their own card.
+				// Of this press only: opening a page says nothing of the memory, and the slots and the database have their own places.
 				if (kind === "setSlots") {
 					setSlotsFailure(data.stepFailure);
+				} else if (kind === "stopDatabase") {
+					setDatabaseFailure(failureAfter(data.stepFailure, data));
 				} else {
 					setStepFailure((last) => data.stepFailure ?? last);
 				}
@@ -363,7 +395,12 @@ export function useProject({ state: load }: Core): Check {
 				rechecker.current?.answered();
 				await gameOpens;
 			} catch (error) {
-				setRefused({ order, details: String(error), world: last.current?.verdict.world });
+				const details = String(error);
+				if (kind === "stopDatabase") {
+					setDatabaseFailure({ kind: "failed", details });
+				} else {
+					setRefused({ order, details, world: last.current?.verdict.world });
+				}
 				rechecker.current?.answered();
 			}
 			pressed.current = false;
@@ -374,5 +411,5 @@ export function useProject({ state: load }: Core): Check {
 
 	const closeQuestion = useCallback(() => setQuestion(null), []);
 
-	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure };
+	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, databaseFailure };
 }

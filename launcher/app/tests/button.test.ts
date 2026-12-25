@@ -8,7 +8,7 @@ test("the button does what the core allows", () => {
 });
 
 test("locked: the name of what it will do one day", () => {
-	for (const world of ["noRoot", "occupied", "unknown", "gameStopped", "loginStopped", "updating", "blocked", "noStartFile", "databaseStopped"] as const) {
+	for (const world of ["noRoot", "occupied", "unknown", "gameStopped", "loginStopped", "updating", "blocked", "noStartFile", "databaseStopped", "databaseBusy", "databaseLost"] as const) {
 		assert.deepEqual(buttonOf({ world, action: null }, null), { word: "home.wake", mark: "lock", action: null });
 	}
 	assert.deepEqual(buttonOf({ world: "running", action: null }, null), { word: "home.play", mark: "lock", action: null });
@@ -27,6 +27,8 @@ test("the world waits for the change of the server memory", () => {
 	for (const busy of ["setMemory", "undoMemory"] as const) {
 		assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, busy), { word: "home.wake", mark: "lock", action: null });
 	}
+	// The database of the folder goes down: the world would come up on it.
+	assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, "stopDatabase"), { word: "home.wake", mark: "lock", action: null });
 	// The browser or a folder opens: nothing to wait for.
 	assert.equal(buttonOf({ world: "ready", action: "wake" }, "page").action, "wake");
 });

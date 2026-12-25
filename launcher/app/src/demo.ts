@@ -9,7 +9,9 @@ import type {
 	Component,
 	ComponentId,
 	Core,
+	DatabaseService,
 	Fix,
+	LocalDatabase,
 	LlmSlots,
 	Message,
 	ModelService,
@@ -146,6 +148,19 @@ function llmSlots(setting: LlmSlots["setting"], running: number | null = null, c
 const TWO_SLOTS = llmSlots({ kind: "slots", slots: 2 });
 const ONE_SLOT = llmSlots({ kind: "slots", slots: 1 });
 
+/** The game folder has a database of its own. */
+function local(activity: Activity, changes: Partial<LocalDatabase> = {}): { database: DatabaseService } {
+	const own = { port: 3316, occupiedBy: null, ready: true, stuck: false, ...changes };
+	return { database: { activity, processes: [], ports: null, local: own } };
+}
+
+const LOCAL_GOOD = withChanges({ database: { messages: [message("database.localOk")] } });
+
+const DATABASE_FAILURE: StepFailure = {
+	kind: "failed",
+	details: "SETUP 32 FAILED (local database, -Stop): step 02 works with the local database now (PID 4242), then run setup\\32_local_db_stop.bat again. The database was not stopped.",
+};
+
 function pages(state: Pages["state"], occupiedBy: string | null = null): Pages {
 	return { state, port: state === "off" || state === "neverStarted" ? null : 8787, occupiedBy };
 }
@@ -189,6 +204,7 @@ interface Changes {
 const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory">>> = {
 	running: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
 	loginStopped: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
+	databaseLost: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
 	starting: { pages: pages("waking"), serverMemory: { ...BIG_PC, locked: "world" } },
 	stopping: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "world" } },
 	gameStopped: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "world" } },
@@ -236,7 +252,7 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 			loginServer: service("stopped", 2106),
 			chatModel: model("stopped", 8080),
 			memoryModel: model("stopped", 8081),
-			database: { activity: "running", processes: ["mariadbd.exe"], ports: [3306] },
+			database: { activity: "running", processes: ["mariadbd.exe"], ports: [3306], local: null },
 			...running,
 		},
 		...rest,
@@ -308,18 +324,39 @@ const DEMOS: Record<string, Loader | undefined> = {
 		running: {
 			chatModel: model("stopped", 8080, false),
 			memoryModel: model("stopped", 8081, false),
-			database: { activity: "stopped", processes: [], ports: null },
+			database: { activity: "stopped", processes: [], ports: null, local: null },
 		},
 		report: { state: "noLogs", logs: false },
 		llmSlots: null,
 	}),
 	databaseStopped: answer({
 		verdict: { world: "databaseStopped" },
-		running: { database: { activity: "stopped", processes: [], ports: null } },
+		running: { database: { activity: "stopped", processes: [], ports: null, local: null } },
 	}),
 	databaseUnknown: answer({
 		verdict: { world: "databaseUnknown" },
-		running: { database: { activity: "unknown", processes: [], ports: null } },
+		running: { database: { activity: "unknown", processes: [], ports: null, local: null } },
+	}),
+	/** The database of the game folder: its sleep is as it should be. */
+	localAsleep: answer({ verdict: READY, components: LOCAL_GOOD, running: local("stopped") }),
+	localRunning: answer({ verdict: PLAYS, components: LOCAL_GOOD, running: { ...ALL, ...local("running") } }),
+	/** It stayed at work without the world: the button is on both screens. */
+	localStuck: answer({ verdict: READY, components: LOCAL_GOOD, running: local("running", { stuck: true }) }),
+	/** The button fails. */
+	localStopError: answer({ verdict: READY, components: LOCAL_GOOD, running: local("running", { stuck: true }) }),
+	localBusy: answer({ verdict: { world: "databaseBusy", tone: "quiet" }, components: LOCAL_GOOD, running: local("starting") }),
+	/** The database of another game folder has the same port. */
+	localOccupied: answer({
+		verdict: { world: "databaseOccupied" },
+		components: LOCAL_GOOD,
+		running: local("occupied", { occupiedBy: "mariadbd.exe" }),
+	}),
+	/** The world works, its database does not. */
+	localLost: answer({ verdict: { world: "databaseLost", tone: "error" }, components: LOCAL_GOOD, running: { ...ALL, ...local("stopped") } }),
+	localCreating: answer({
+		verdict: { world: "blocked", ready: false, blocking: ["database"], partsReady: 3 },
+		components: withChanges({ database: { state: "missing", blocksLaunch: true, messages: [message("database.localCreating")] } }),
+		running: local("stopped", { ready: false }),
 	}),
 	starting: STARTING,
 	/** The first minute: nothing is ready, the 4B model answers first. */
@@ -332,7 +369,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 		verdict: { world: "running", tone: "ok", action: "play", remarks: ["botsStale", "llm"] },
 		running: {
 			...ALL,
-			database: { activity: "running", processes: ["mariadbd.exe"], ports: [3306, 33060] },
+			database: { activity: "running", processes: ["mariadbd.exe"], ports: [3306, 33060], local: null },
 		},
 	}),
 	runningClean: answer({ verdict: { world: "running", tone: "ok", action: "play" }, running: ALL }),
@@ -607,6 +644,15 @@ export function demoFromAddress(): Demo | undefined {
 			// The file is newer than the log of the start that fell now: its number is not tried yet.
 			const short = now.llmSlots.outOfMemory ? { outOfMemory: true, changedSince: true } : {};
 			const changed = { ...now, llmSlots: llmSlots({ kind: "slots", slots }, now.llmSlots.running, short) };
+			current = async () => changed;
+			return changed;
+		}
+		if (command === "stop_database") {
+			await pause(3000);
+			if (name === "localStopError") {
+				return { ...now, stepFailure: DATABASE_FAILURE };
+			}
+			const changed = { ...now, running: { ...now.running, ...local("stopped") } };
 			current = async () => changed;
 			return changed;
 		}

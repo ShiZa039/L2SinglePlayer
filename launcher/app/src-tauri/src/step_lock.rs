@@ -12,7 +12,7 @@ use crate::text::is_absent;
 const LOCKS: [&str; 2] = [r"setup\logs\23_update.lock", r"setup\logs\09_build_bots.lock"];
 
 /// The file is never made or changed, and it is closed at once.
-fn is_held(lock: &Path) -> bool {
+pub fn is_held(lock: &Path) -> bool {
     match OpenOptions::new().read(true).write(true).open(lock) {
         Ok(_) => false,
         // As in the wizard: no file, or a file closed to us for good, is no sign of a step; any other refusal is.

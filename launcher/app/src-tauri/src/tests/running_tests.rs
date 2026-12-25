@@ -31,7 +31,7 @@ fn seen(v4: &[(u16, u32)], v6: &[(u16, u32)], processes: &[(u32, &str)]) -> Obse
         listeners_v4: Some(v4.to_vec()),
         listeners_v6: Some(v6.to_vec()),
         processes: names(processes),
-        java: HashMap::new(),
+        ..Observed::default()
     }
 }
 
@@ -282,6 +282,10 @@ fn windows_gives_the_command_line() {
     assert!(win::command_line(4).is_err());
     assert_eq!(win::session_of(4), Some(0));
     assert_eq!(win::session_of(u32::MAX - 6), None);
+    let program = win::program_path(std::process::id()).unwrap();
+    assert!(win::lies_in(&program, std::env::current_exe().unwrap().parent().unwrap()), "{}", program.display());
+    assert_eq!(win::program_path(4), None);
+    assert_eq!(win::program_path(u32::MAX - 6), None);
 }
 
 /// Only looks at this computer, whatever runs here.

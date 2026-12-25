@@ -10,6 +10,7 @@ interface Words {
 
 const WORKS: Words = { title: "close.title", text: ["close.lives", "close.howToStop"] };
 const WORDS: Partial<Record<World, Words>> = {
+	databaseLost: { title: "close.title", text: ["close.databaseLost.lives"] },
 	starting: { title: "close.starting.title", text: ["close.starting.lives", "close.starting.howToStop"] },
 	stopping: { title: "close.stopping.title", text: ["close.stopping.lives"] },
 	gameStopped: { title: "close.login.title", text: ["close.login.lives"] },

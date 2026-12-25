@@ -34,16 +34,23 @@ pub fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub fn read_text(path: &Path) -> FileText {
-    for attempt in 0..READ_TRIES {
+/// The file may be closed for a moment while another program writes it.
+pub fn read_bytes_patiently(path: &Path) -> io::Result<Vec<u8>> {
+    for _ in 1..READ_TRIES {
         match read_bytes(path) {
-            Ok(bytes) => return FileText::Text(decode(&bytes)),
-            Err(e) if is_absent(&e) => return FileText::Absent,
-            Err(_) if attempt + 1 < READ_TRIES => std::thread::sleep(READ_PAUSE),
-            Err(_) => {}
+            Err(e) if !is_absent(&e) => std::thread::sleep(READ_PAUSE),
+            other => return other,
         }
     }
-    FileText::Unreadable
+    read_bytes(path)
+}
+
+pub fn read_text(path: &Path) -> FileText {
+    match read_bytes_patiently(path) {
+        Ok(bytes) => FileText::Text(decode(&bytes)),
+        Err(e) if is_absent(&e) => FileText::Absent,
+        Err(_) => FileText::Unreadable,
+    }
 }
 
 /// No such file, or no such folder on the way to it.

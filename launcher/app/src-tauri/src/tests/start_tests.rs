@@ -34,6 +34,9 @@ type StepStub = Box<dyn Fn(&Path, &Step) -> io::Result<End> + Send + Sync>;
 /// What the web server of the game server answers here.
 type ApiStub = Box<dyn Fn(&Request) -> Result<Answer, HttpError> + Send + Sync>;
 
+/// What Windows tells besides the scene.
+type MoreStub = Box<dyn Fn(&mut Observed) + Send + Sync>;
+
 /// The port of the pages in the settings of the bots.
 pub const MAP_PORT: u16 = 8787;
 
@@ -79,6 +82,7 @@ pub struct FakeWindows {
     pub api: Mutex<Arc<ApiStub>>,
     /// Every request that went to it.
     pub requests: Mutex<Vec<Request>>,
+    more: Mutex<Arc<MoreStub>>,
 }
 
 impl FakeWindows {
@@ -98,7 +102,12 @@ impl FakeWindows {
             opened: Mutex::default(),
             api: Mutex::new(Arc::new(Box::new(|_| Err(HttpError::Refused)))),
             requests: Mutex::default(),
+            more: Mutex::new(Arc::new(Box::new(|_| {}))),
         })
+    }
+
+    pub fn also_tells(&self, what: impl Fn(&mut Observed) + Send + Sync + 'static) {
+        *self.more.lock().unwrap() = Arc::new(Box::new(what));
     }
 
     pub fn api_does(&self, what: impl Fn(&Request) -> Result<Answer, HttpError> + Send + Sync + 'static) {
@@ -169,12 +178,16 @@ impl Outside for Arc<FakeWindows> {
         };
         let others = [(4, "mariadbd.exe"), (5, "llama-server.exe"), (6, "llama-server.exe"), (9, "other.exe")];
         let names = java.iter().map(|(pid, _)| (*pid, "java.exe")).chain(others);
-        Observed {
+        let mut seen = Observed {
             listeners_v4: Some(listeners.to_vec()),
             listeners_v6: Some(Vec::new()),
             processes: Some(names.map(|(pid, name)| (pid, name.to_string())).collect::<HashMap<_, _>>()),
             java: java.iter().map(|(pid, line)| (*pid, Java::Line(line.to_string()))).collect(),
-        }
+            ..Observed::default()
+        };
+        let more = self.more.lock().unwrap().clone();
+        more(&mut seen);
+        seen
     }
 
     fn health(&self, port: u16) -> Health {

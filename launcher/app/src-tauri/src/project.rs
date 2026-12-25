@@ -1,5 +1,6 @@
-// The answer of the commands of the page. A check, a start or a change of the server memory runs alone: a second call waits for the
-// first one. So two clicks start one world - the second sees the first - and the world never starts while its settings change.
+// The answer of the commands of the page. A check, a start or a step of the setup (all but the report) runs alone: a second call
+// waits for the first one. So two clicks start one world - the second sees the first - and the world never starts while its
+// settings change or its database stops.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use crate::author_settings::{self, ApiMemo, AuthorSettings, Outcome, ScreenState
 use crate::hidden_step::{self, FailureKind, StepFailure};
 use crate::launch;
 use crate::llm_slots::{self, LlmSlots, LogMemo};
+use crate::local_db;
 use crate::memory::{self, Limit, MemoryQuestion, Parts, WorldMemory};
 use crate::outside::Outside;
 use crate::pages::{self, Page, Pages, PagesState};
@@ -61,6 +63,7 @@ struct Memo {
     hashes: HashMemo,
     errors: ErrorMemo,
     model_log: LogMemo,
+    database: local_db::Alone,
 }
 
 pub struct Inspector {
@@ -145,7 +148,8 @@ impl Inspector {
     /// itself: Windows may ask the player something first, and the window may be closed meanwhile.
     fn take_the_start(&self, root: &Path) -> Option<Wake> {
         let mut wake = lock(&self.wake);
-        self.server_rests(root).then(|| std::mem::replace(&mut *wake, Wake::Asked(Instant::now())))
+        let free = self.server_rests(root) && !local_db::busy(root);
+        free.then(|| std::mem::replace(&mut *wake, Wake::Asked(Instant::now())))
     }
 
     /// Opens the game if the fresh check allows it.
@@ -208,6 +212,33 @@ impl Inspector {
         let before = hidden_step::written(&log);
         let end = self.outside.run_step(path, &change.step());
         let failure = hidden_step::failure(end, &log, before, llm_slots::FINISHED);
+        state = self.check(&mut memo);
+        state.step_failure = failure;
+        Ok(state)
+    }
+
+    /// Stops the database of this folder if the fresh check says that it stayed at work without the world.
+    pub fn stop_database(&self) -> Result<ProjectState, String> {
+        let mut memo = lock(&self.memo);
+        let mut state = self.check(&mut memo);
+        let ProjectRoot::Found { path } = &state.root else {
+            return Ok(state);
+        };
+        let stuck = state.running.database.local.as_ref().is_some_and(|local| local.stuck);
+        let look = || {
+            let (seen, wake) = self.look_at_servers();
+            local_db::look(path, &seen, wake.under_way(), step_runs(path))
+        };
+        // The same last look as before a start: the world may have been woken by hand meanwhile.
+        let Some(pid) = look().and_then(|look| look.alone).filter(|_| stuck) else {
+            state = self.check(&mut memo);
+            state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
+            return Ok(state);
+        };
+        let before = local_db::log_length(path);
+        let end = self.outside.run_step(path, &local_db::stop_step());
+        let still_works = look().is_some_and(|look| look.pid == Some(pid));
+        let failure = local_db::stop_failure(end, path, before, still_works);
         state = self.check(&mut memo);
         state.step_failure = failure;
         Ok(state)
@@ -336,8 +367,21 @@ impl Inspector {
             running.game_server.activity = Activity::Stopping;
         }
         let updating = path.is_some_and(step_runs);
-        let root_found = path.is_some();
-        let verdict = judge(Facts { root_found, components: &components, running: &running, wake, updating, missing_files });
+        let database = path.and_then(|path| local_db::look(path, &seen, wake.under_way(), updating));
+        memo.database = memo.database.seen(database.as_ref().and_then(|look| look.alone), Instant::now());
+        if let Some(look) = &database {
+            running.database = look.service(memo.database.stuck());
+        }
+        let verdict = judge(Facts {
+            root_found: path.is_some(),
+            components: &components,
+            running: &running,
+            wake,
+            updating,
+            database_busy: database.as_ref().is_some_and(|look| look.busy),
+            database_lost: database.as_ref().is_some_and(|look| look.lost),
+            missing_files,
+        });
         let computer = self.outside.memory();
         let total = computer.map(|computer| computer.total);
         let world = Parts {
@@ -391,6 +435,13 @@ impl Inspector {
             memory_question: None,
             step_failure: None,
         }
+    }
+
+    /// As if the database had been left alone that much earlier.
+    #[cfg(test)]
+    pub fn age_the_database(&self, by: std::time::Duration) {
+        let mut memo = lock(&self.memo);
+        memo.database = memo.database.older(by);
     }
 
     #[cfg(test)]

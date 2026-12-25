@@ -3,14 +3,15 @@
 #  -Start  for start_server.bat (it calls this only when database\local_db.json is there): no mark - exit 0, nothing done; a mark that
 #          is not 'ready' (creating - step 32 did not finish; one that cannot be read - its reason) - FAILED with the advice to run
 #          setup\32_local_db.bat, exit 1 (start_server.bat stops then - the servers never start without their database; 24.12, the
-#          review of P1b). Otherwise the lock of the local database is taken (held - FAILED, its holder named, exit 1), the stamp
-#          setup\logs\32_local_db_keep.start is written (the time, atomically), the database is started (or a running one of this folder
-#          taken) and waited for, the lock is freed; then, when no keeper holds its lock, a hidden "-Keep" of this script is started,
-#          and exit 0. A failure - the reason, exit 1.
+#          review of P1b). Otherwise the lock of the local database is taken (held - FAILED, its holder named, exit 1); run\login.bat or
+#          run\game.bat that start the Java of another folder (a copied or moved game folder; 25.12, owner's quiz) - FAILED with the
+#          advice to run setup\32_local_db.bat, exit 1; the stamp setup\logs\32_local_db_keep.start is written (the time, atomically),
+#          the database is started (or a running one of this folder taken) and waited for, the lock is freed; then, when no keeper holds its lock, a hidden "-Keep" of this script is started,
+#          and exit 0. A failure - the stamp is put back as it was before (25.12), the reason, exit 1.
 #  -Keep   holds setup\logs\32_local_db_keep.lock while it lives (a second -Keep ends at once). Waits for a Login / Game server of this
 #          folder (the rule of the library: java of <root>\tools\ with GameServer.jar / LoginServer.jar; a java whose path cannot be read
-#          counts too) at most -AppearSeconds (600; none came - it ends and leaves the database running: the launcher button or
-#          32_local_db_stop.bat stops it); then, when no such java has been seen for -GoneSeconds (15) in a row (run\game.bat restarts
+#          counts too - not one of the session 0, the services of Windows; 25.12, owner's quiz) at most -AppearSeconds (600; none came - it
+#          ends and leaves the database running: the launcher button or 32_local_db_stop.bat stops it); then, when no such java has been seen for -GoneSeconds (15) in a row (run\game.bat restarts
 #          the server by its exit code 2), the database is stopped with the login of server\game\config\Database.ini. A stamp of -Start
 #          newer than the start of the "no server" time (the server windows were closed and start_server.bat run again) sends it back
 #          to waiting -AppearSeconds anew. The database stopped by somebody else - it ends too. Its window is hidden (owner's word 24.12).
@@ -18,11 +19,15 @@
 #          counted - one line in the log per such time; the stop itself takes the lock (not taken - no stop, the time is counted anew).
 #  -Stop   stops the database with the login of Database.ini (32_local_db_stop.bat - before a test folder is deleted): refused while a
 #          Login / Game server of this folder runs or may run, or while the lock of the local database is held (its holder named); no
-#          login or the soft way failed - the own PID is stopped hard (see Stop-L2LocalDb). The lock is held for the stop.
+#          login or the soft way failed - the own PID is stopped hard (see Stop-L2LocalDb). The lock is held for the stop. 25.12 (owner's
+#          quiz): refused too while the stamp of -Start is younger than -FreshStartSeconds (60) and no server of this folder runs yet -
+#          start_server.bat has just taken the database and its servers are on the way (Test-L2LocalDbFreshStart). The keeper and the
+#          stops inside steps 02 / 05 do not ask this.
 #  The lock of the local database: setup\logs\32_local_db.lock (Open-L2LocalDbLock of the library; -LockFile - another path, for the
 #  harness; -Start hands it on to its keeper).
 # Log: setup\logs\32_local_db_run.log (appended, started anew past 512 KB) - never a password.
-param([switch]$Start, [switch]$Stop, [switch]$Keep, [int]$AppearSeconds = 600, [int]$GoneSeconds = 15, [int]$StartTimeoutSec = 40, [string]$LockFile = '')
+param([switch]$Start, [switch]$Stop, [switch]$Keep, [int]$AppearSeconds = 600, [int]$GoneSeconds = 15, [int]$StartTimeoutSec = 40, [string]$LockFile = '',
+  [int]$FreshStartSeconds = 60)
 $ErrorActionPreference = 'Stop'
 
 # The lock of the keeper (the same two functions as in setup\23_update.ps1 and 28_git.ps1).
@@ -111,14 +116,42 @@ function Get-L2LocalDbKeepStamp {
   return [long]0
 }
 
-# The stamp of -Start written atomically (a temporary file next to it, then replaced).
+# The stamp of -Start written atomically (a temporary file next to it, then replaced). What was there before, for
+# Restore-L2LocalDbKeepStamp: @{ Path; Before = its bytes, $null - no file }.
 function Set-L2LocalDbKeepStamp {
   param()
   $stampPath = Join-Path $PSScriptRoot 'logs\32_local_db_keep.start'
   [void][IO.Directory]::CreateDirectory((Split-Path -Parent $stampPath))
+  $stampSaved = @{ Path = $stampPath; Before = $null }
+  if ([IO.File]::Exists($stampPath)) { $stampSaved.Before = [IO.File]::ReadAllBytes($stampPath) }
   $stampTemp = $stampPath + '.' + $PID + '.tmp'
   [IO.File]::WriteAllText($stampTemp, "$([DateTime]::UtcNow.Ticks)", (New-Object System.Text.ASCIIEncoding))
   if ([IO.File]::Exists($stampPath)) { [IO.File]::Replace($stampTemp, $stampPath, [NullString]::Value) } else { [IO.File]::Move($stampTemp, $stampPath) }
+  return $stampSaved
+}
+
+# The database was not started (25.12): the stamp as it was before this -Start - start_server.bat has stopped, no server is on the way,
+# and -Stop must not wait for it. A failure is only a line in the log: the reason of -Start itself goes on.
+function Restore-L2LocalDbKeepStamp {
+  param($OldStamp)
+  try {
+    if ($null -eq $OldStamp.Before) { [IO.File]::Delete($OldStamp.Path); return }
+    $stampTemp = $OldStamp.Path + '.' + $PID + '.tmp'
+    [IO.File]::WriteAllBytes($stampTemp, $OldStamp.Before)
+    if ([IO.File]::Exists($OldStamp.Path)) { [IO.File]::Replace($stampTemp, $OldStamp.Path, [NullString]::Value) } else { [IO.File]::Move($stampTemp, $OldStamp.Path) }
+  } catch { Log "WARNING: the stamp of -Start ($($OldStamp.Path)) could not be put back ($($_.Exception.GetBaseException().Message.Trim())) - setup\32_local_db_stop.bat may ask to wait a minute." }
+}
+
+# Is the server about to come (25.12, owner's quiz, for -Stop): the database of this folder runs, no Login / Game server of it yet, and
+# the stamp of -Start is younger than $FreshStartSeconds. A stamp of the future (the clock was moved), an unreadable one, none - no.
+# A list of processes that cannot be read - no: Stop-L2LocalDb refuses by itself then.
+function Test-L2LocalDbFreshStart {
+  param()
+  $stampAge = ([DateTime]::UtcNow.Ticks - (Get-L2LocalDbKeepStamp)) / 10000000
+  if (($stampAge -lt 0) -or ($stampAge -ge $FreshStartSeconds)) { return $false }
+  if ((Get-L2LocalDbKeepOwnCount) -le 0) { return $false }
+  $servers = Get-L2LocalDbKeepServers
+  return (($null -ne $servers) -and ($servers.Count -eq 0))
 }
 
 function Invoke-L2LocalDbKeep {
@@ -207,8 +240,17 @@ try {
     $runLockTry = Open-L2LocalDbLock $LockFile "start_server.bat (32_local_db_run.ps1 -Start) PID $PID"
     if (-not $runLockTry.Lock) { throw "$($runLockTry.Why), then start the server again. The database was not started." }
     try {
-      Set-L2LocalDbKeepStamp
+      $stampSaved = $null
+      # 25.12 (owner's quiz): a copied or moved folder whose run\*.bat start the Java of the old one - its server is not seen as the
+      # server of this folder and the database would be stopped under the living world (only here - steps 02 / 05 start no server).
+      $foreignJava = @(Get-L2LocalDbRunForeign $Root)
+      if ($foreignJava.Count -gt 0) { throw "the game folder was moved or copied - $($foreignJava[0].File) starts the Java of another folder ($($foreignJava[0].Java)); run setup\32_local_db.bat, it writes the path of this folder, then start the server again. The database was not started." }
+      $stampSaved = Set-L2LocalDbKeepStamp
       $started = Start-L2LocalDb $Root $StartTimeoutSec
+    } catch {
+      $startFailure = $_
+      if ($stampSaved) { Restore-L2LocalDbKeepStamp $stampSaved }
+      throw $startFailure
     } finally { $runLockTry.Lock.Dispose() }
     $keepLockPath = Join-Path $PSScriptRoot 'logs\32_local_db_keep.lock'
     $keeperText = 'a keeper runs already'
@@ -225,6 +267,7 @@ try {
     $runLockTry = Open-L2LocalDbLock $LockFile "setup\32_local_db_stop.bat (32_local_db_run.ps1 -Stop) PID $PID"
     if (-not $runLockTry.Lock) { throw "$($runLockTry.Why), then run setup\32_local_db_stop.bat again. The database was not stopped." }
     try {
+      if (Test-L2LocalDbFreshStart) { throw "start_server.bat has just started the database (less than $FreshStartSeconds seconds ago), the Login / Game server of this folder is about to start - run setup\32_local_db_stop.bat again in a minute. The database was not stopped." }
       $login = Get-L2LocalDbLogin $Root
       $userName = ''; $loginSecret = ''
       if ($login) { $userName = $login.User; $loginSecret = $login.Password }

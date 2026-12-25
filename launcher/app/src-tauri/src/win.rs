@@ -1,10 +1,11 @@
-// Read-only Win32 helpers: SHA-256 of a file (BCrypt), process names (ToolHelp), the command line of a process, listening TCP
-// ports (IpHelper). Nothing here opens a connection or a file for writing; a process is opened only to ask about it.
+// Read-only Win32 helpers: SHA-256 of a file (BCrypt), process names (ToolHelp), the command line and the program of a process,
+// listening TCP ports (IpHelper). Nothing here opens a connection or a file for writing; a process is opened only to ask about it.
 
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use windows::core::PWSTR;
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, HANDLE, MAX_PATH,
@@ -22,7 +23,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::RemoteDesktop::{WTSEnumerateProcessesW, WTSFreeMemory, WTS_PROCESS_INFOW};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
-use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 
 use crate::text::open_shared;
 
@@ -31,6 +34,9 @@ const HASH_BUFFER: usize = 1024 * 1024;
 const TABLE_TRIES: usize = 8;
 /// A command line is a UNICODE_STRING: at most 64 KB after the structure itself.
 const COMMAND_LINE_BYTES: usize = std::mem::size_of::<UNICODE_STRING>() + 0x1_0000;
+
+/// The longest path of Windows, in UTF-16 units.
+const PATH_UNITS: usize = 32_768;
 
 /// A kernel handle closed exactly once, on drop.
 pub struct OwnedHandle(pub HANDLE);
@@ -131,6 +137,26 @@ pub fn process_names() -> io::Result<HashMap<u32, String>> {
 pub fn open_process(pid: u32) -> windows::core::Result<OwnedHandle> {
     // SAFETY: no memory is passed; the handle is owned by the wrapper.
     unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map(OwnedHandle)
+}
+
+/// The full path of the program of an open process.
+pub fn image_of(process: HANDLE) -> Option<PathBuf> {
+    let mut buffer = vec![0u16; PATH_UNITS];
+    let mut length = buffer.len() as u32;
+    // SAFETY: the buffer is writable for `length` units, the handle is open.
+    unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length) }.ok()?;
+    Some(PathBuf::from(String::from_utf16_lossy(&buffer[..length as usize])))
+}
+
+/// None - the process has ended or is closed to us.
+pub fn program_path(pid: u32) -> Option<PathBuf> {
+    image_of(open_process(pid).ok()?.0)
+}
+
+/// As Windows compares paths: in any case of the letters.
+pub fn lies_in(file: &Path, folder: &Path) -> bool {
+    let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    lower(file).starts_with(lower(folder))
 }
 
 /// System32 of this Windows.

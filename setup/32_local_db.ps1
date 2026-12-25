@@ -21,8 +21,8 @@
 #  The install, in this order:
 #   1. Refusals before anything is changed: the path of the folder (the rule of step 01 - no space, English letters only, not in
 #      Program Files); 32-bit Windows; a Login / Game server of this folder runs or may run (the rule of the library: java of
-#      <root>\tools\ with LoginServer.jar / GameServer.jar, or a java whose path cannot be read; a list that cannot be read is a refusal
-#      too); the folder already on the database of the system (step 02 finished, or server\game\config\Database.ini says Login = l2bot -
+#      <root>\tools\ with LoginServer.jar / GameServer.jar, or a java whose path cannot be read - not one of the session 0, 25.12; a
+#      list that cannot be read is a refusal too); the folder already on the database of the system (step 02 finished, or server\game\config\Database.ini says Login = l2bot -
 #      only that line is read) with no mark or with a mark creating; no mark and database\ is there and not empty (only
 #      local_db.json.tmp - the rest of a run stopped while writing the mark - is deleted, and the step goes on); a mark that cannot be
 #      read; a mark that is not ready and an own mariadbd of this folder runs (a run that was stopped - 32_local_db_stop.bat stops it); a
@@ -33,7 +33,13 @@
 #      written, the archive deleted. tools\mariadb that answers the pinned version without a record (a run stopped after the move) is
 #      adopted; one made by this step that does not answer is renamed aside (backup\mariadb\broken_<time>); another one - a refusal.
 #   3. A mark ready - FINISHED here (whether the database runs or sleeps); the data are never touched again. Paths of my.ini that lead
-#      outside <root>\database\ (the folder was copied or moved) - my.ini is written anew with the same port first.
+#      outside <root>\database\ (the folder was copied or moved) - my.ini is written anew with the same port first. 25.12 (owner's quiz):
+#      also when my.ini is not there or has no port / datadir in [mysqld] - the port: the one of my.ini, else the one of the URL line of
+#      server\game\config\Database.ini (127.0.0.1 / localhost, a port of point 4; only that line is used), else a free one. The database
+#      runs - a refusal. On every run: that URL line names another port or address than my.ini - a WARNING and the word to run step 02 in
+#      the end line. Then run\login.bat and run\game.bat (step 02 writes them): the full path of the Java of another folder
+#      (\tools\jdk-27*\bin\java.exe) is replaced by the one of this folder; no JDK here - a refusal, the files stay.
+#      A mark ready without database\data\mysql (a copy not made to the end) is refused in point 1, before anything is changed.
 #   4. The port: the first free one of 3316..3325 (nothing listens on it, any address; read from the table of Windows, no connection).
 #   5. The mark creating; database\, database\logs\, database\my.ini; a data folder of a run that was stopped is removed first.
 #   6. mariadb-install-db --datadir=<root>\database\data --port=<port> (database\ is there before); the my.ini it writes into the data
@@ -430,7 +436,7 @@ function Select-L2LocalDbPort {
     if (-not (Test-L2LocalDbPortBusy $candidate)) { return $candidate }
     Log "Port $candidate is taken$(if ($owner = Get-L2LocalDbPortOwner $candidate) { " ($owner)" }) - the next one"
   }
-  throw "every port of $PortFirst..$PortLast is taken - close the program that holds them (perhaps the local database of another game folder) and run this step again. The program is in place; database\ was not made."
+  throw "every port of $PortFirst..$PortLast is taken - close the program that holds them (perhaps the local database of another game folder) and run this step again. The program is in place; nothing was written into database\."
 }
 
 # database\my.ini: the only truth about the port. No password, no plugin-dir. log_warnings=1: "is it alive" asks mariadb-admin ping as
@@ -490,6 +496,60 @@ function Get-L2LocalDbSystemSign {
   return ''
 }
 
+# The port the game server is set to on this PC (25.12): of server\game\config\Database.ini only the line
+# URL = jdbc:mysql://127.0.0.1:<port>/... is used (no port in it - 3306, where the server goes then); 0 - no file, no such line, another
+# address. Any port: whether it may be one of the local database, the caller looks.
+function Get-L2LocalDbUrlPort {
+  param()
+  if (-not [IO.File]::Exists($GameIni)) { return 0 }
+  foreach ($iniLine in [IO.File]::ReadAllLines($GameIni)) {
+    if ($iniLine -notmatch '^URL\s*=') { continue }
+    if ($iniLine -notmatch '^URL\s*=\s*jdbc:(?:mysql|mariadb)://(?:127\.0\.0\.1|localhost)(?::(\d{1,5}))?/') { return 0 }
+    if ($Matches[1]) { return [int]$Matches[1] }
+    return 3306
+  }
+  return 0
+}
+
+# The Java of another folder in run\login.bat and run\game.bat replaced by the one of this folder (25.12, owner's quiz: a copied or moved
+# game folder; the rule - Select-L2LocalDbForeignJava of the library; the JDK - as step 02 takes it, the first folder tools\jdk-27*).
+# Only the path changes, every other byte stays; each file is replaced at once (a temporary file next to it). No JDK in this folder - a
+# refusal, the files stay as they are (start_server.bat refuses them too). $IniWritten - my.ini was written anew by this run: a refusal
+# says that it stays.
+function Repair-L2LocalDbRunJava {
+  param([bool]$IniWritten)
+  $foreignJava = @(Get-L2LocalDbRunForeign $DbPaths.Root)
+  if ($foreignJava.Count -eq 0) { return }
+  $foreignText = @($foreignJava | ForEach-Object { "$($_.File) -> $($_.Java)" }) -join '; '
+  $staysText = if ($IniWritten) { ' (database\my.ini, written anew by this run, stays)' } else { '' }
+  $homeJdk = @(Get-ChildItem -LiteralPath (Join-Path $DbPaths.Root 'tools') -Directory -Filter 'jdk-27*' -ErrorAction SilentlyContinue | Select-Object -First 1)
+  $homeJava = if ($homeJdk.Count -gt 0) { Join-Path $homeJdk[0].FullName 'bin\java.exe' } else { '' }
+  if ((-not $homeJava) -or (-not [IO.File]::Exists($homeJava))) {
+    # Step 01 brings the JDK only when there is no folder tools\jdk-27* at all.
+    if ($homeJava) { $jdkText = "tools\$($homeJdk[0].Name) of this one has no bin\java.exe"; $jdkAdvice = "delete the folder tools\$($homeJdk[0].Name), run setup\01_setup.bat (it brings the JDK)" }
+    else { $jdkText = 'there is no folder tools\jdk-27* in this one'; $jdkAdvice = 'run setup\01_setup.bat (it brings the JDK)' }
+    throw "the servers of this folder start the Java of another folder ($foreignText) - the game folder was moved or copied, and $jdkText. run\login.bat and run\game.bat were not changed$staysText. Now $jdkAdvice, then run this step again; start_server.bat refuses until then."
+  }
+  $byteText = [Text.Encoding]::GetEncoding(28591)
+  foreach ($batRel in @($foreignJava | ForEach-Object { $_.File } | Select-Object -Unique)) {
+    $batPath = Join-Path $DbPaths.Root $batRel
+    $batTemp = $batPath + '.tmp'
+    try {
+      $batBody = $byteText.GetString([IO.File]::ReadAllBytes($batPath))
+      $places = @(Select-L2LocalDbForeignJava $DbPaths.Root $batBody | Sort-Object At -Descending)
+      foreach ($place in $places) { $batBody = $batBody.Remove($place.At, $place.Len).Insert($place.At, $homeJava) }
+      [IO.File]::WriteAllBytes($batTemp, $byteText.GetBytes($batBody))
+      [IO.File]::Replace($batTemp, $batPath, [NullString]::Value)
+    } catch {
+      $batError = $_.Exception.GetBaseException().Message.Trim()
+      try { if ([IO.File]::Exists($batTemp)) { [IO.File]::Delete($batTemp) } } catch { }
+      throw "$batRel starts the Java of another folder and could not be written ($batError) - close the program that holds it (or take off its 'read-only'), then run this step again$staysText."
+    }
+    Log "${batRel}: the Java of another folder ($(@($places | ForEach-Object { $_.Java } | Select-Object -Unique) -join ', ')) replaced by $homeJava - the game folder was moved or copied."
+  }
+  if (@(Find-L2LocalDbProcess $DbPaths.Root).Count -gt 0) { Log "NOTE: the local database runs now. If a Login / Game server of this folder was started before this repair, close its window and run start_server.bat again - the keeper does not see a server on the Java of another folder." }
+}
+
 # What this step left in backup\mariadb: its archive, the download (*.part), the unpack folder (*.unpack), the folders renamed aside
 # (broken_*, removed_*) - each removed and named in the log; nothing else there is touched. Then an empty backup\mariadb is removed.
 function Remove-L2LocalDbLeftovers {
@@ -541,6 +601,13 @@ function Invoke-L2LocalDbInstall {
     }
   } elseif (-not $mark.State) {
     throw "the mark $($DbPaths.Mark) cannot be used: $($mark.Why). Nothing was changed - tell the developers."
+  } elseif (($mark.State -eq 'ready') -and (-not [IO.Directory]::Exists((Join-Path $DbPaths.DataDir 'mysql')))) {
+    # 25.12: a mark ready without the data - a copy of the game folder that was not made to the end. The other way (a new world) goes
+    # only for a folder without a sign of step 02: without the mark this step would refuse it as one on the database of the system.
+    $dataWhy = 'is not there'
+    if ([IO.Directory]::Exists($DbPaths.DataDir)) { $dataWhy = if (@([IO.Directory]::GetFileSystemEntries($DbPaths.DataDir)).Count -eq 0) { 'is empty' } else { 'has no system folder mysql' } }
+    $newWorldText = if ($systemWhy) { '' } else { " Or, for a new world, move the whole folder $shownDb away and run this step again." }
+    throw "the mark says that the local database is ready, but $(Get-L2LocalDbShown $DbPaths.DataDir) $dataWhy - the game folder was not copied to the end. Copy the whole folder $shownDb from the old game folder (its database must be stopped there - setup\32_local_db_stop.bat), then run this step again.$newWorldText Nothing was changed."
   }
   if ((-not $mark) -or ($mark.State -ne 'ready')) {
     try { $own = @(Find-L2LocalDbProcess $DbPaths.Root) }
@@ -555,25 +622,53 @@ function Invoke-L2LocalDbInstall {
   $programDone = Install-L2LocalDbProgram
   Log $programDone
 
-  # 3. Made already; the paths of my.ini written anew when the folder was copied or moved.
+  # 3. Made already; my.ini written anew when the folder was copied or moved, or when the file, its datadir or its port is gone
+  # (25.12, owner's quiz); then the Java of another folder in run\*.bat.
   if ($mark -and ($mark.State -eq 'ready')) {
+    $leftToDo = @()
+    $urlPort = Get-L2LocalDbUrlPort
+    $portChosen = $false
     $foreign = Get-L2LocalDbIniForeign $DbPaths.Root
-    if ($foreign) {
+    $iniWhy = ''
+    if (-not [IO.File]::Exists($DbPaths.MyIni)) { $iniWhy = 'is not there' }
+    elseif ($foreign -eq '(no datadir)') { $iniWhy = 'has no datadir in [mysqld]' }
+    elseif ($foreign) { $iniWhy = 'has the paths of another folder' }
+    elseif ($mark.Port -le 0) { $iniWhy = 'has no port in [mysqld]' }
+    if ($iniWhy) {
       $own = @(Find-L2LocalDbProcess $DbPaths.Root)
-      if ($own.Count -gt 0) { throw "the database of this folder runs (PID $(($own | ForEach-Object { $_.ProcessId }) -join ', ')) with paths of my.ini of another folder - nothing was changed; stop it with setup\32_local_db_stop.bat." }
+      if ($own.Count -gt 0) { throw "the database of this folder runs (PID $(($own | ForEach-Object { $_.ProcessId }) -join ', ')) and $(Get-L2LocalDbShown $DbPaths.MyIni) $iniWhy - nothing was changed; stop it with setup\32_local_db_stop.bat, then run this step again." }
       $keptPort = $mark.Port
+      $portText = "port $keptPort kept"
+      if (($keptPort -le 0) -and ($urlPort -ge $PortFirst) -and ($urlPort -le $PortLast)) {
+        $keptPort = $urlPort
+        $portText = "port $keptPort - the one the game server is set to (the URL line of server\game\config\Database.ini)"
+      }
       if ($keptPort -le 0) {
         $keptPort = Select-L2LocalDbPort
-        Log "my.ini had no port - port $keptPort chosen"
+        $portText = "port $keptPort chosen"
+        $portChosen = $true
       }
-      Log "The paths in $(Get-L2LocalDbShown $DbPaths.MyIni) lead to $foreign - the game folder was moved or copied; my.ini is written for $Root (port $keptPort kept, the data are not touched)."
+      if ($iniWhy -eq 'has the paths of another folder') { Log "The paths in $(Get-L2LocalDbShown $DbPaths.MyIni) lead to $foreign - the game folder was moved or copied; my.ini is written for $Root ($portText, the data are not touched)." }
+      else { Log "$(Get-L2LocalDbShown $DbPaths.MyIni) $iniWhy - it is written anew ($portText, the data are not touched)." }
       [void][IO.Directory]::CreateDirectory($DbPaths.LogsDir)
       Write-L2LocalDbIni $keptPort
       $mark = Get-L2LocalDbState $DbPaths.Root
     }
+    # 25.12: the game server is set to another port or address than my.ini - said on every run until step 02 sets it. No Database.ini -
+    # step 02 has not run yet: only a port chosen anew is worth a word.
+    $serverSays = ''
+    if ([IO.File]::Exists($GameIni)) {
+      if ($urlPort -ne $mark.Port) { $serverSays = "the URL line of server\game\config\Database.ini names $(if ($urlPort -gt 0) { "the port $urlPort of this PC" } else { 'no database of this PC' })" }
+    } elseif ($portChosen) { $serverSays = 'my.ini had no port and there is no server\game\config\Database.ini to take it from' }
+    if ($serverSays) {
+      Log "WARNING: $serverSays, the local database is on the port $($mark.Port) - the game server has to be set to it: run setup\02_database.bat."
+      $leftToDo += "run setup\02_database.bat now, it sets the game server to the port $($mark.Port)"
+    }
+    Repair-L2LocalDbRunJava ([bool]$iniWhy)
+    if ($leftToDo.Count -eq 0) { $leftToDo += 'nothing else to do' }
     $own = @(Find-L2LocalDbProcess $DbPaths.Root)
     $nowText = if ($own.Count -gt 0) { "it runs, PID $(($own | ForEach-Object { $_.ProcessId }) -join ', ')" } else { 'it sleeps' }
-    return "the local database of this folder is made (port $($mark.Port), $shownDb; $nowText) - nothing else to do"
+    return "the local database of this folder is made (port $($mark.Port), $shownDb; $nowText) - $($leftToDo -join '; ')"
   }
 
   # 4. The port.
@@ -660,6 +755,7 @@ try {
   if (-not [IO.File]::Exists($libScript)) { throw "setup\32_local_db_lib.ps1 is not next to this step - the setup folder is incomplete; take the whole folder again (setup\23_update.bat). Nothing was changed." }
   . $libScript
   $DbPaths = Get-L2LocalDbPaths $Root
+  $GameIni = Join-Path $Root 'server\game\config\Database.ini'
   if (-not $StateFile) { $StateFile = Join-Path $PSScriptRoot 'logs\32_local_db_state.json' }
   if (-not $ArchiveDir) { $ArchiveDir = Join-Path $Root 'backup\mariadb' }
   try { $ArchiveDir = [IO.Path]::GetFullPath($ArchiveDir).TrimEnd('\') } catch { throw "-ArchiveDir '$ArchiveDir' is not a folder path - $($_.Exception.GetBaseException().Message) Nothing was changed." }

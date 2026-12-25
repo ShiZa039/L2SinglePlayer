@@ -27,8 +27,8 @@
 # wiring by the tree, the path without the mark against its text from before), 02a and 29 - real runs of copies in a temporary
 # folder with the mark (a copy of 02a with the fix taken back is only parsed: it would go to the MariaDB service of this PC).
 # -TempRoot must be absent or empty, without spaces and non-English letters; inside a project tree only under its backup\ (ignored by
-# git). A java of this PC whose path cannot be read (started as administrator) is a refusal: the steps count it as "maybe the server of
-# this folder" in every temporary folder too. When nothing failed what this run made is removed, otherwise the folders are kept for a look.
+# git). A java of this PC whose path cannot be read (started as administrator; not one of a Windows service - the session 0) is a refusal:
+# the steps count it as "maybe the server of this folder" in every temporary folder too. When nothing failed what this run made is removed, otherwise the folders are kept for a look.
 # Result: LOCAL DB STEP TEST ALL OK (N) (exit 0); LOCAL DB STEP TEST FAILED (k of N) (exit 1).
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\LocalDbStepTest.ps1 -TempRoot <folder> [-RealArchive <zip>]
 param([Parameter(Mandatory)][string]$TempRoot, [string]$RealArchive = '')
@@ -58,7 +58,7 @@ if ((-not $refusal) -and [IO.Directory]::Exists($TempRoot) -and (@([IO.Directory
 if ((-not $refusal) -and (($TempRoot -match '\s') -or ($TempRoot -match '[^\x00-\x7F]'))) { $refusal = 'it has a space or non-English letters (step 32 refuses such a game folder)' }
 if ((-not $refusal) -and $RealArchive -and (-not [IO.File]::Exists($RealArchive))) { $refusal = "-RealArchive $RealArchive is not a file" }
 if (-not $refusal) {
-  $hiddenJava = @(Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" | Where-Object { (-not $_.ExecutablePath) -or (-not $_.CommandLine) })
+  $hiddenJava = @(Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" | Where-Object { ((-not $_.ExecutablePath) -or (-not $_.CommandLine)) -and ($_.SessionId -ne 0) })
   if ($hiddenJava.Count -gt 0) { $refusal = "java PID $(($hiddenJava | ForEach-Object { $_.ProcessId }) -join ', ') of this PC has a path that cannot be read (started as administrator?) - the steps take it for the server of every folder and refuse; close it or run this harness as administrator" }
 }
 if (-not $refusal) {
@@ -538,6 +538,11 @@ function Invoke-Run {
   $run = Invoke-Exe $PsExe (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Case.Run) + $RunArgs) $TimeoutMs
   return @{ Code = $run.Code; Out = $run.Out; Log = (Read-Text $Case.RunLog) }
 }
+# The stamp of -Start of a case (setup\logs\32_local_db_keep.start), written $SecondsAgo ago (below 0 - in the future).
+function Set-Stamp {
+  param($Case, [int]$SecondsAgo)
+  Write-Text (Join-Path $Case.Setup 'logs\32_local_db_keep.start') "$([DateTime]::UtcNow.AddSeconds(-$SecondsAgo).Ticks)"
+}
 function Set-Ctl {
   param([string]$CtlName, [string]$Mode)
   $ctlFile = Join-Path $Fx "ctl_$CtlName.txt"
@@ -709,7 +714,7 @@ try {
   $libFns = @($libTree.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
   Check "library: only function definitions at its top (it is dot-sourced) - $($libTop.Count) other statement(s)" ($libTop.Count -eq 0)
   Check "library: every function named *-L2LocalDb* and declaring param() ($($libFns.Count) functions)" (($libFns.Count -gt 10) -and (@($libFns | Where-Object { ($_.Name -notmatch '^[A-Z][A-Za-z]+-L2LocalDb') -or (-not $_.Body.ParamBlock) }).Count -eq 0))
-  foreach ($needFn in 'Get-L2LocalDbState', 'Find-L2LocalDbProcess', 'Test-L2LocalDbAlive', 'Start-L2LocalDb', 'Stop-L2LocalDb', 'New-L2LocalDbRoot', 'Get-L2LocalDbLogin', 'Select-L2LocalDbServers', 'Get-L2LocalDbServerSet', 'Get-L2LocalDbIniForeign', 'Get-L2LocalDbLockPath', 'Enter-L2LocalDbLock', 'Test-L2LocalDbLock', 'Open-L2LocalDbLock') {
+  foreach ($needFn in 'Get-L2LocalDbState', 'Find-L2LocalDbProcess', 'Test-L2LocalDbAlive', 'Start-L2LocalDb', 'Stop-L2LocalDb', 'New-L2LocalDbRoot', 'Get-L2LocalDbLogin', 'Select-L2LocalDbServers', 'Get-L2LocalDbServerSet', 'Get-L2LocalDbIniForeign', 'Select-L2LocalDbForeignJava', 'Get-L2LocalDbRunForeign', 'Get-L2LocalDbLockPath', 'Enter-L2LocalDbLock', 'Test-L2LocalDbLock', 'Open-L2LocalDbLock') {
     Check "library: $needFn is there" (@($libFns | Where-Object { $_.Name -eq $needFn }).Count -eq 1)
   }
 
@@ -813,15 +818,24 @@ try {
     [pscustomobject]@{ Name = 'java.exe'; ProcessId = 108; ExecutablePath = "$pr\tools\jdk\bin\java.exe"; CommandLine = $null },
     [pscustomobject]@{ Name = 'java.exe'; ProcessId = 109; ExecutablePath = "$pr\tools\jdk\bin\java.exe"; CommandLine = 'java -version' },
     [pscustomobject]@{ Name = 'node.exe'; ProcessId = 110; ExecutablePath = ''; CommandLine = '' },
-    [pscustomobject]@{ Name = 'javaw.exe'; ProcessId = 111; ExecutablePath = $null; CommandLine = $null })
-  $wantOwn = '101,102,106'
-  $wantMaybe = '107,108,111'
+    [pscustomobject]@{ Name = 'javaw.exe'; ProcessId = 111; ExecutablePath = $null; CommandLine = $null },
+    # 25.12 (owner's quiz): the session - 0 is a service of Windows; a person (1); no value - unknown (107, 108, 111 have no property at all).
+    [pscustomobject]@{ Name = 'java.exe'; ProcessId = 112; ExecutablePath = $null; CommandLine = $null; SessionId = [uint32]0 },
+    [pscustomobject]@{ Name = 'java.exe'; ProcessId = 113; ExecutablePath = "$pr\tools\jdk\bin\java.exe"; CommandLine = $null; SessionId = [uint32]0 },
+    [pscustomobject]@{ Name = 'java.exe'; ProcessId = 114; ExecutablePath = $null; CommandLine = $null; SessionId = [uint32]1 },
+    [pscustomobject]@{ Name = 'java.exe'; ProcessId = 115; ExecutablePath = "$pr\tools\jdk\bin\java.exe"; CommandLine = 'java -jar ..\libs\GameServer.jar'; SessionId = [uint32]0 },
+    [pscustomobject]@{ Name = 'java.exe'; ProcessId = 116; ExecutablePath = $null; CommandLine = $null; SessionId = $null })
+  $wantOwn = '101,102,106,115'
+  $wantMaybe = '107,108,111,114,116'
   $ruleOf = { param($setValue) "own $((@($setValue.Own) | Sort-Object) -join ','); maybe $((@($setValue.Maybe) | Sort-Object) -join ',')" }
   $sel = Select-L2LocalDbServers $pr $fakeSet
-  Check "Select-L2LocalDbServers: own = java / javaw of <root>\tools\ with the jar (case-blind), maybe = an empty path or command line; another folder, <root>2, toolsX, no jar, not java - none ($(& $ruleOf $sel))" ((& $ruleOf $sel) -eq "own $wantOwn; maybe $wantMaybe")
+  Check "Select-L2LocalDbServers: own = java / javaw of <root>\tools\ with the jar (case-blind), maybe = an empty path or command line in the session of a person or an unknown one, not in the session 0 (a service); a readable service of this folder - own; another folder, <root>2, toolsX, no jar, not java - none ($(& $ruleOf $sel))" ((& $ruleOf $sel) -eq "own $wantOwn; maybe $wantMaybe")
   $ruleMutants = @(
     @('any folder is this folder', "    if (`$exeText.StartsWith(`$toolsDir, [StringComparison]::OrdinalIgnoreCase)) { `$ownIds += [int]`$javaProc.ProcessId }", "    `$ownIds += [int]`$javaProc.ProcessId"),
-    @('an unreadable path is nobody', "    if ((-not `$exeText) -or (-not `$cmdText)) { `$maybeIds += [int]`$javaProc.ProcessId; continue }", "    if ((-not `$exeText) -or (-not `$cmdText)) { continue }"),
+    @('an unreadable path is nobody', "{ if (`$javaProc.SessionId -ne 0) { `$maybeIds += [int]`$javaProc.ProcessId }; continue }", "{ continue }"),
+    @('an unreadable service is maybe the server', "if (`$javaProc.SessionId -ne 0) { `$maybeIds", "if (`$true) { `$maybeIds"),
+    @('an unknown session is a service', "if (`$javaProc.SessionId -ne 0) { `$maybeIds", "if ([int]`$javaProc.SessionId -ne 0) { `$maybeIds"),
+    @('a service is never the server', "    `$exeText = [string]`$javaProc.ExecutablePath", "    if (`$javaProc.SessionId -eq 0) { continue }`r`n    `$exeText = [string]`$javaProc.ExecutablePath"),
     @('the folder without its backslash', "`$toolsDir = (Get-L2LocalDbPaths `$RootDir).Root + '\tools\'", "`$toolsDir = (Get-L2LocalDbPaths `$RootDir).Root + '\tools'"),
     @('javaw is not java', "if (@('java.exe', 'javaw.exe') -notcontains", "if (@('java.exe') -notcontains"))
   foreach ($ruleMutant in $ruleMutants) {
@@ -1047,6 +1061,7 @@ try {
   foreach ($leftOwn in @(Find-L2LocalDbProcess $ck.Proj)) { try { Stop-Process -Id $leftOwn.ProcessId -Force -ErrorAction Stop } catch { } }
   $r = Invoke-Run $c1 @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
   Check 'keeper: no server comes in 3 s - it ends and leaves the database running' (($r.Code -eq 0) -and (Wait-Until { (Read-Text $c1.RunLog).Contains('No Login / Game server came in 3 s') } 20) -and (Wait-Until { @(Get-Keepers $c1).Count -eq 0 } 10) -and ((Get-OwnCount $c1) -eq 1))
+  Set-Stamp $c1 70
   $r = Invoke-Run $c1 @('-Stop')
   Check "keeper -Stop (32_local_db_stop.bat): exit 0, stopped by itself with the login (code $($r.Code))" (($r.Code -eq 0) -and ((Get-OwnCount $c1) -eq 0) -and $r.Log.Contains('SETUP 32 FINISHED (local database, -Stop): the local database') -and $r.Log.Contains('stopped by itself'))
   Check 'keeper log: no password in it' ((-not (Read-Text $c1.RunLog).Contains('GameSecret42')) -and (-not (Read-Text $c1.RunLog).Contains($newRoot)))
@@ -1097,6 +1112,7 @@ try {
   Check "mutant '-Start without the lock' caught: the database $(if ((Get-OwnCount $cml) -gt 0) { 'was started' } else { 'was not started' }) while step 02 held the lock" ((Get-OwnCount $cml) -gt 0)
   if ((Get-OwnCount $cml) -eq 0) { [void](Start-L2LocalDb $cml.Proj 30) }
   [IO.File]::WriteAllText($cml.Run, (Get-Mutant $RunSrc '-Stop without the lock' @('    if (-not $runLockTry.Lock) { throw "$($runLockTry.Why), then run setup\32_local_db_stop.bat again. The database was not stopped." }', '')), $Utf8)
+  Set-Stamp $cml 70
   $heldLock = Enter-L2LocalDbLock $cml.Lock 'step 02 PID 4242'
   try { [void](Invoke-Run $cml @('-Stop')) } finally { $heldLock.Dispose() }
   Check "mutant '-Stop without the lock' caught: the database $(if ((Get-OwnCount $cml) -eq 0) { 'was stopped' } else { 'runs' }) while step 02 held the lock" ((Get-OwnCount $cml) -eq 0)
@@ -1174,6 +1190,406 @@ try {
   $cpm2 = New-Case 'mut_print_copy' 'p' @{ '32_local_db.ps1' = $mutPrint }
   $r = Invoke-Step32 $cpm2
   Check "mutant 'the print with the creation time' caught: the copied program is $(if ($r.Log.Contains('renamed to')) { 'not ours - renamed aside and unpacked anew' } else { 'ours' })" ($r.Log.Contains('renamed to') -or ($r.Code -ne 0))
+
+  "== A copied (or moved) game folder: run\login.bat and run\game.bat keep the Java of the old one (25.12, owner's quiz)"
+  # The rule on lines of a .bat: the game folder is D:\Games\L2New; what is named - the paths joined by '|'.
+  $javaRows = @(
+    @('"D:\Games\L2\tools\jdk-27+35\bin\java.exe" %JAVA_OPTS% -jar ..\libs\GameServer.jar', 'D:\Games\L2\tools\jdk-27+35\bin\java.exe'),
+    @('"D:\Games\L2New\tools\jdk-27+35\bin\java.exe" %JAVA_OPTS% -jar ..\libs\GameServer.jar', ''),
+    @('"d:\games\l2new\TOOLS\JDK-27\BIN\JAVA.EXE" -version', ''),
+    @('"D:\Games\L2New2\tools\jdk-27\bin\java.exe" -version', 'D:\Games\L2New2\tools\jdk-27\bin\java.exe'),
+    @('"D:\Games\L2New\run\..\tools\jdk-27\bin\java.exe" -version', ''),
+    @('"C:\Program Files\Java\jdk-27\bin\java.exe" -version', ''),
+    @('"D:\Games\L2\tools\jdk-21\bin\java.exe" -version', ''),
+    @('java -jar ..\libs\GameServer.jar', ''),
+    @('"%~dp0..\tools\jdk-27\bin\java.exe" -version', ''),
+    @('rem "D:\Games\L2\tools\jdk-27\bin\java.exe"', ''),
+    @(' @REM D:\Games\L2\tools\jdk-27\bin\java.exe', ''),
+    @(':: D:\Games\L2\tools\jdk-27\bin\java.exe', ''),
+    @('if exist "D:\A b\tools\jdk-27.0.1\bin\java.exe" "D:\A b\tools\jdk-27.0.1\bin\java.exe" -version', 'D:\A b\tools\jdk-27.0.1\bin\java.exe|D:\A b\tools\jdk-27.0.1\bin\java.exe'),
+    @('D:\tools\jdk-27\bin\java.exe -jar D:\x\y.jar', 'D:\tools\jdk-27\bin\java.exe'),
+    @('"D:/Games/L2/tools/jdk-27/bin/java.exe" -version', 'D:/Games/L2/tools/jdk-27/bin/java.exe'),
+    @('copy "D:\Games\L2\tools\jdk-27\bin\java.exe.bak" x', ''))
+  # The rows that come out wrong (numbers from 1; the place At / Len must give the path back from a text of several lines).
+  $javaRule = {
+    param($rowList)
+    $wrongRows = @()
+    for ($rowNo = 0; $rowNo -lt $rowList.Count; $rowNo++) {
+      $rowText = "@echo off`r`n" + $rowList[$rowNo][0] + "`r`npause"
+      $named = @(Select-L2LocalDbForeignJava 'D:\Games\L2New' $rowText)
+      $placeOk = @($named | Where-Object { $rowText.Substring($_.At, $_.Len) -cne $_.Java }).Count -eq 0
+      if (((@($named | ForEach-Object { $_.Java }) -join '|') -cne $rowList[$rowNo][1]) -or (-not $placeOk)) { $wrongRows += ($rowNo + 1) }
+    }
+    return ($wrongRows -join ',')
+  }
+  $javaWrong = & $javaRule $javaRows
+  Check "Select-L2LocalDbForeignJava on $($javaRows.Count) lines: <another folder>\tools\jdk-27*\bin\java.exe named with its place; this folder, the player's own Java, %~dp0, rem / :: - not$(if ($javaWrong) { "; wrong rows: $javaWrong" })" (-not $javaWrong)
+  foreach ($javaMutant in @(
+      @('the Java of this folder is of another one', "      if (`$javaFull.StartsWith(`$homeTools, [StringComparison]::OrdinalIgnoreCase)) { continue }`r`n", ''),
+      @('any Java with a full path', 'tools[\\/]jdk-27[^\\/":%<>|*?\r\n]*[\\/]bin', '[^\\/":%<>|*?\r\n]*[\\/]bin'),
+      @('the lines of rem too', "    if (`$batLine.Value -match '^\s*@?\s*(?:::|(?i:rem)(?:\s|`$))') { continue }`r`n", ''))) {
+    $javaMutWrong = Invoke-MutantLib (Get-Mutant $LibSrc $javaMutant[0] @($javaMutant[1], $javaMutant[2])) 'mut_java_lib.ps1' $javaRule $javaRows
+    Check "mutant '$($javaMutant[0])' caught: rows $javaMutWrong" ([bool]$javaMutWrong)
+  }
+  Check 'Get-L2LocalDbRunForeign: no run\ yet (step 02 has not run) - nothing' (@(Get-L2LocalDbRunForeign $c1.Proj).Count -eq 0)
+  # The two files as step 02 writes them: its own statement, taken from its tree, run here with a JDK folder.
+  $stepTwoTree = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Root 'setup\02_database.ps1'), [ref]$null, [ref]$null)
+  $batSet = @($stepTwoTree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$bat') }, $true))
+  $jdkSet = @($stepTwoTree.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$Jdk') }, $true))
+  Check 'step 02: one statement writes the text of run\*.bat, the JDK - the first folder tools\jdk-27* (step 32 takes the same one)' (($batSet.Count -eq 1) -and ($jdkSet.Count -eq 1) -and ($jdkSet[0].Right.Extent.Text -eq "(Get-ChildItem `$Tools -Directory -Filter 'jdk-27*' | Select-Object -First 1).FullName"))
+  $batTextOf = [scriptblock]::Create("param(`$srv, `$Jdk)`r`n" + $batSet[0].Extent.Text + "`r`nreturn (`$bat -replace '\r?\n', ""``r``n"")")
+  $putRun = {
+    param($Case, [string]$JdkDir)
+    foreach ($srvOne in @(@{ n = 'login'; jar = 'LoginServer.jar'; title = 'L2 Login Server' }, @{ n = 'game'; jar = 'GameServer.jar'; title = 'L2 Game Server' })) {
+      $batOut = Join-Path $Case.Proj "run\$($srvOne.n).bat"
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $batOut))
+      [IO.File]::WriteAllText($batOut, (& $batTextOf $srvOne $JdkDir), [Text.Encoding]::ASCII)
+    }
+  }
+  $flatText = { param([string]$FilePath) [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($FilePath)) }
+  $loginOf = { param($Case) Join-Path $Case.Proj 'run\login.bat' }
+  $gameOf = { param($Case) Join-Path $Case.Proj 'run\game.bat' }
+  $javaIn = { param($Case) Join-Path $Case.Proj 'tools\jdk-27+35\bin\java.exe' }
+  $cja = New-Case 'java_old'
+  [void][IO.Directory]::CreateDirectory((Split-Path -Parent (& $javaIn $cja)))
+  Copy-Item -LiteralPath $FakeExe -Destination (& $javaIn $cja)
+  $r = Invoke-Step32 $cja
+  & $putRun $cja (Join-Path $cja.Proj 'tools\jdk-27+35')
+  # The player's changes in game.bat: letters of code page 1251, a line that ends with LF only, a commented line with an old path.
+  $oldGame = (& $flatText (& $gameOf $cja)) + "rem " + [char]0xCF + [char]0xF0 + "`nset X=1`r`nrem D:\Old\tools\jdk-27\bin\java.exe"
+  [IO.File]::WriteAllBytes((& $gameOf $cja), [Text.Encoding]::GetEncoding(28591).GetBytes($oldGame))
+  $oldLogin = & $flatText (& $loginOf $cja)
+  Check 'step 02 text: the Java of the JDK folder in quotes, then %JAVA_OPTS% -jar ..\libs\<jar>, CRLF' ($oldGame.Contains("`r`n""$(& $javaIn $cja)"" %JAVA_OPTS% -jar ..\libs\GameServer.jar`r`n") -and $oldLogin.Contains("`r`n""$(& $javaIn $cja)"" %JAVA_OPTS% -jar ..\libs\LoginServer.jar`r`n"))
+  $r2 = Invoke-Step32 $cja
+  Check "the Java of this folder in run\*.bat: step 32 again - both files the same byte for byte, nothing else to do (end '$($r2.End)')" (($r.Code -eq 0) -and ($r2.Code -eq 0) -and ($r2.End -like '*nothing else to do*') -and ((& $flatText (& $gameOf $cja)) -ceq $oldGame) -and ((& $flatText (& $loginOf $cja)) -ceq $oldLogin))
+  # A copy repaired by the step of before 25.12 (the mutant): my.ini leads home, run\*.bat do not.
+  $copyJava = {
+    param([string]$CaseName)
+    $javaTo = Join-Path $Cases "$CaseName\p"
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $javaTo))
+    Copy-Item -LiteralPath $cja.Proj -Destination $javaTo -Recurse
+    return (New-Case $CaseName)
+  }
+  $cjb = & $copyJava 'java_copy'
+  [IO.File]::WriteAllText($cjb.Step, (Get-Mutant $StepSrc 'run\*.bat not looked at' @('    Repair-L2LocalDbRunJava ([bool]$iniWhy)', '')), $Utf8)
+  $r = Invoke-Step32 $cjb
+  $foreignSeen = @(Get-L2LocalDbRunForeign $cjb.Proj)
+  Check "mutant 'run\*.bat not looked at' caught: FINISHED, my.ini leads home, the servers start the Java of the old folder ($($foreignSeen.Count) file(s))" (($r.Code -eq 0) -and ('' -eq (Get-L2LocalDbIniForeign $cjb.Proj)) -and ($foreignSeen.Count -eq 2) -and ($foreignSeen[0].File -eq 'run\login.bat') -and ($foreignSeen[1].File -eq 'run\game.bat') -and (@($foreignSeen | Where-Object { $_.Java -cne (& $javaIn $cja) }).Count -eq 0))
+  [IO.File]::WriteAllText($cjb.Step, (Read-Crlf $StepSrc), $Utf8)
+  $javaAlien = Start-Hidden (& $javaIn $cja) @('-Xmx1g', '-jar', '..\libs\GameServer.jar')
+  [void](Wait-Until { @((Select-L2LocalDbServers $cja.Proj @(Get-CimInstance Win32_Process -Filter "ProcessId=$($javaAlien.Id)")).Own).Count -eq 1 } 10)
+  $alienSeen = Select-L2LocalDbServers $cjb.Proj @(Get-CimInstance Win32_Process -Filter "ProcessId=$($javaAlien.Id)")
+  Stop-Own $javaAlien
+  Check 'why it matters: a server started by such a run\game.bat is not seen as a server of the copy' ((@($alienSeen.Own).Count -eq 0) -and (@($alienSeen.Maybe).Count -eq 0))
+  $r = Invoke-Run $cjb @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
+  $startLine = @($r.Log.Split("`n") | Where-Object { $_ -match 'SETUP 32 ' }) | Select-Object -Last 1
+  Check "copy: -Start with the Java of the old folder in run\*.bat - exit 1, the file, the path and setup\32_local_db.bat named; no database, no keeper, no stamp ('$startLine')" (($r.Code -eq 1) -and $startLine.Contains('SETUP 32 FAILED (local database, -Start): the game folder was moved or copied - run\login.bat starts the Java of another folder (' + (& $javaIn $cja) + ')') -and $startLine.Contains('run setup\32_local_db.bat') -and $startLine.Contains('The database was not started.') -and ((Get-OwnCount $cjb) -eq 0) -and (@(Get-Keepers $cjb).Count -eq 0) -and (-not [IO.File]::Exists((Join-Path $cjb.Setup 'logs\32_local_db_keep.start'))) -and (-not (Test-L2LocalDbLock $cjb.Lock).Held))
+  $libStart = Start-L2LocalDb $cjb.Proj 30
+  Check 'copy: Start-L2LocalDb itself (steps 02 and 05 use it) is not refused by run\*.bat' ((-not $libStart.Already) -and ((Get-OwnCount $cjb) -eq 1))
+  [void](Stop-L2LocalDb $cjb.Proj '' '')
+  $loginLast = & $flatText (& $loginOf $cjb)
+  [IO.File]::WriteAllBytes((& $loginOf $cjb), [Text.Encoding]::GetEncoding(28591).GetBytes($loginLast.Replace((& $javaIn $cja), (& $javaIn $cjb))))
+  $r = Invoke-Run $cjb @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
+  Check "copy: -Start with only run\game.bat of the old folder - exit 1, that file named (code $($r.Code))" (($r.Code -eq 1) -and $r.Log.Contains('run\game.bat starts the Java of another folder') -and ((Get-OwnCount $cjb) -eq 0))
+  [IO.File]::WriteAllBytes((& $loginOf $cjb), [Text.Encoding]::GetEncoding(28591).GetBytes($loginLast))
+  [IO.File]::WriteAllText($cjb.Run, (Get-Mutant $RunSrc '-Start does not look at run\*.bat' @('      if ($foreignJava.Count -gt 0) { throw', '      if ($false) { throw')), $Utf8)
+  $r = Invoke-Run $cjb @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
+  Check "mutant '-Start does not look at run\*.bat' caught: code $($r.Code), own databases $(Get-OwnCount $cjb)" (($r.Code -eq 0) -and ((Get-OwnCount $cjb) -eq 1))
+  [IO.File]::WriteAllText($cjb.Run, (Read-Crlf $RunSrc), $Utf8)
+  [void](Wait-Until { @(Get-Keepers $cjb).Count -eq 0 } 20)
+  [void](Stop-L2LocalDb $cjb.Proj '' '')
+  # A file held by another program: a refusal, no temporary file left; then the repair.
+  $heldBat = New-Object IO.FileStream((& $gameOf $cjb), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+  try { $r = Invoke-Step32 $cjb } finally { $heldBat.Dispose() }
+  Check "copy: run\game.bat held by another program - exit 1, FAILED naming it, the file as it was, no .tmp left (end '$($r.End)')" (($r.Code -eq 1) -and ($r.End -like 'SETUP 32 FAILED*run\game.bat starts the Java of another folder and could not be written*') -and ((& $flatText (& $gameOf $cjb)) -ceq $oldGame) -and (@([IO.Directory]::GetFiles((Join-Path $cjb.Proj 'run'))).Count -eq 2))
+  # A read-only file: [IO.File]::Replace refuses it (access denied) and leaves the attribute - the advice of the refusal is true.
+  [IO.File]::SetAttributes((& $gameOf $cjb), [IO.FileAttributes]'Archive, ReadOnly')
+  $r = Invoke-Step32 $cjb
+  $attrNow = [IO.File]::GetAttributes((& $gameOf $cjb))
+  Check "copy: run\game.bat read-only - exit 1, FAILED naming it and 'read-only', the attribute and the text as they were ($attrNow), no .tmp left (end '$($r.End)')" (($r.Code -eq 1) -and ($r.End -like "SETUP 32 FAILED*run\game.bat starts the Java of another folder and could not be written*take off its 'read-only'*") -and ($attrNow -eq [IO.FileAttributes]'Archive, ReadOnly') -and ((& $flatText (& $gameOf $cjb)) -ceq $oldGame) -and (@([IO.Directory]::GetFiles((Join-Path $cjb.Proj 'run'))).Count -eq 2))
+  [IO.File]::SetAttributes((& $gameOf $cjb), [IO.FileAttributes]::Archive)
+  $r = Invoke-Step32 $cjb
+  $newGame =& $flatText (& $gameOf $cjb)
+  Check "copy: step 32 - FINISHED, both files start the Java of this folder, every other byte is the same (cp1251, LF, the rem line), said in the log (end '$($r.End)')" (($r.Code -eq 0) -and ($r.End -like '*nothing else to do*') -and ($newGame -ceq $oldGame.Replace((& $javaIn $cja), (& $javaIn $cjb))) -and ($newGame -cne $oldGame) -and ((& $flatText (& $loginOf $cjb)) -ceq $oldLogin.Replace((& $javaIn $cja), (& $javaIn $cjb))) -and $r.Log.Contains("run\game.bat: the Java of another folder ($(& $javaIn $cja)) replaced by $(& $javaIn $cjb)") -and (@([IO.Directory]::GetFiles((Join-Path $cjb.Proj 'run'))).Count -eq 2))
+  $r = Invoke-Step32 $cjb
+  Check "copy: step 32 once more - nothing changes, nothing else to do (end '$($r.End)')" (($r.Code -eq 0) -and ($r.End -like '*nothing else to do*') -and (-not $r.Log.Contains('replaced by')) -and ((& $flatText (& $gameOf $cjb)) -ceq $newGame))
+  $r = Invoke-Run $cjb @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
+  Check "copy: then -Start - exit 0, its database runs (code $($r.Code))" (($r.Code -eq 0) -and ((Get-OwnCount $cjb) -eq 1))
+  [void](Wait-Until { @(Get-Keepers $cjb).Count -eq 0 } 20)
+  [void](Stop-L2LocalDb $cjb.Proj '' '')
+  # Two folders tools\jdk-27*: the one step 02 takes (its own expression, run here on tools\ of the case).
+  $jdkOf = [scriptblock]::Create("param(`$Tools)`r`n" + $jdkSet[0].Right.Extent.Text)
+  $jdkFirst = Join-Path $cjb.Proj 'tools\jdk-27+12\bin\java.exe'
+  [void][IO.Directory]::CreateDirectory((Split-Path -Parent $jdkFirst))
+  Copy-Item -LiteralPath $FakeExe -Destination $jdkFirst
+  & $putRun $cjb (Join-Path $cja.Proj 'tools\jdk-27+35')
+  $r = Invoke-Step32 $cjb
+  $jdkTwo = Join-Path (& $jdkOf (Join-Path $cjb.Proj 'tools')) 'bin\java.exe'
+  Check "copy, two folders tools\jdk-27*: step 32 takes the one step 02 takes ($jdkTwo)" (($r.Code -eq 0) -and ($jdkTwo -cne (& $javaIn $cjb)) -and (& $flatText (& $gameOf $cjb)).Contains("""$jdkTwo""") -and (& $flatText (& $loginOf $cjb)).Contains("""$jdkTwo"""))
+  Remove-Item -LiteralPath (Join-Path $cjb.Proj 'tools\jdk-27+12') -Recurse -Force
+  # No JDK in this folder (tools\jdk-27* without bin\java.exe; then no such folder, and my.ini gone): FAILED, the files stay, my.ini
+  # written by the same run stays and is named; -Start refuses still.
+  & $putRun $cjb (Join-Path $cja.Proj 'tools\jdk-27+35')
+  $noJdkText = (& $flatText (& $loginOf $cjb)) + (& $flatText (& $gameOf $cjb))
+  $jdkStays = '(database\my.ini, written anew by this run, stays)'
+  foreach ($jdkState in 'a folder tools\jdk-27+35 without bin\java.exe', 'no folder tools\jdk-27*') {
+    if ($jdkState.StartsWith('no ')) {
+      Remove-Item -LiteralPath (Join-Path $cjb.Proj 'tools\jdk-27+35') -Recurse -Force
+      [IO.File]::Delete($cjb.MyIni)
+      $jdkTail = "there is no folder tools\jdk-27* in this one. run\login.bat and run\game.bat were not changed $jdkStays. Now run setup\01_setup.bat (it brings the JDK), then run this step again; start_server.bat refuses until then."
+    } else {
+      [IO.File]::Delete((& $javaIn $cjb))
+      $jdkTail = 'tools\jdk-27+35 of this one has no bin\java.exe. run\login.bat and run\game.bat were not changed. Now delete the folder tools\jdk-27+35, run setup\01_setup.bat (it brings the JDK), then run this step again; start_server.bat refuses until then.'
+    }
+    $r = Invoke-Step32 $cjb
+    Check "copy, ${jdkState}: exit 1, FAILED with the reason and step 01, the files as they were, my.ini there (end '$($r.End)')" (($r.Code -eq 1) -and $r.End.StartsWith('SETUP 32 FAILED: the servers of this folder start the Java of another folder (run\login.bat -> ') -and $r.End.EndsWith($jdkTail) -and [IO.File]::Exists($cjb.MyIni) -and (((& $flatText (& $loginOf $cjb)) + (& $flatText (& $gameOf $cjb))) -ceq $noJdkText))
+  }
+  $r = Invoke-Run $cjb @('-Start')
+  $startLine = @($r.Log.Split("`n") | Where-Object { $_ -match 'SETUP 32 ' }) | Select-Object -Last 1
+  Check "copy without a JDK: -Start still refuses, for the Java of the old folder (code $($r.Code), '$startLine')" (($r.Code -eq 1) -and ((Get-OwnCount $cjb) -eq 0) -and $startLine.Contains('SETUP 32 FAILED (local database, -Start): the game folder was moved or copied - run\login.bat starts the Java of another folder (' + (& $javaIn $cja) + ')'))
+  [IO.File]::WriteAllText($cjb.Step, (Get-Mutant $StepSrc 'no JDK is no failure' @('    throw "the servers of this folder start the Java of another folder', '    return; throw "the servers of this folder start the Java of another folder')), $Utf8)
+  $r = Invoke-Step32 $cjb
+  Check "mutant 'no JDK is no failure' caught: code $($r.Code) (end '$($r.End)')" (($r.Code -eq 0) -and (@(Get-L2LocalDbRunForeign $cjb.Proj).Count -eq 2))
+  [IO.File]::WriteAllText($cjb.Step, (Read-Crlf $StepSrc), $Utf8)
+  # A moved folder (the old one is gone); a Java the player wrote into login.bat himself stays.
+  $playerLogin = $oldLogin.Replace((& $javaIn $cja), 'C:\Program Files\Java\jdk-27\bin\java.exe')
+  [IO.File]::WriteAllBytes((& $loginOf $cja), [Text.Encoding]::GetEncoding(28591).GetBytes($playerLogin))
+  $oldJavaPath = & $javaIn $cja
+  $movedTo = Join-Path $Cases 'java_moved\p'
+  [void][IO.Directory]::CreateDirectory((Split-Path -Parent $movedTo))
+  [IO.Directory]::Move($cja.Proj, $movedTo)
+  $cjm = New-Case 'java_moved'
+  $r = Invoke-Step32 $cjm
+  Check "a moved folder: step 32 repairs my.ini and run\game.bat in one run; the player's own Java in login.bat stays (end '$($r.End)')" (($r.Code -eq 0) -and ($r.End -like '*nothing else to do*') -and ('' -eq (Get-L2LocalDbIniForeign $cjm.Proj)) -and ((& $flatText (& $gameOf $cjm)) -ceq $oldGame.Replace($oldJavaPath, (& $javaIn $cjm))) -and ((& $flatText (& $loginOf $cjm)) -ceq $playerLogin) -and (@(Get-L2LocalDbRunForeign $cjm.Proj).Count -eq 0))
+
+  "== The mark ready, my.ini gone or incomplete (25.12, owner's quiz)"
+  $ci = New-Case 'ini_gone'
+  $r = Invoke-Step32 $ci
+  $goodIni = Read-Text $ci.MyIni
+  $iniDataPrint = Get-DirPrint $ci.DataDir
+  # my.ini set to a text ('' - deleted), Database.ini of the game server with a URL ('' - no file), the step: @{ Run; Port; Whole }.
+  $iniRun = {
+    param([string]$IniBody, [string]$UrlText)
+    if ($IniBody) { Write-Text $ci.MyIni $IniBody } elseif ([IO.File]::Exists($ci.MyIni)) { [IO.File]::Delete($ci.MyIni) }
+    $gameIniFile = Join-Path $ci.Proj 'server\game\config\Database.ini'
+    if ($UrlText) { Write-Text $gameIniFile "# invented for the harness`r`nLogin = l2bot`r`nPassword = NotARealOne`r`nURL = $UrlText`r`n" } elseif ([IO.File]::Exists($gameIniFile)) { [IO.File]::Delete($gameIniFile) }
+    $iniOut = Invoke-Step32 $ci
+    $iniPort = Get-L2LocalDbPort $ci.MyIni
+    return @{ Run = $iniOut; Port = $iniPort; Whole = ((Read-Text $ci.MyIni) -ceq $goodIni.Replace('port=47400', "port=$iniPort")) }
+  }
+  $urlHead = 'jdbc:mysql://127.0.0.1:'
+  $urlTail = '/l2jmobiusinterlude?useUnicode=true'
+  # The word about step 02: one WARNING naming what the URL line names, the end line with the port of my.ini, no 'nothing else to do'.
+  $adviceSeen = {
+    param($StepRun, [string]$UrlSays, [int]$PortNow)
+    $StepRun.Log.Contains("WARNING: the URL line of server\game\config\Database.ini names $UrlSays, the local database is on the port $PortNow - ") -and ([regex]::Matches($StepRun.Log, 'WARNING').Count -eq 1) -and $StepRun.End.EndsWith("- run setup\02_database.bat now, it sets the game server to the port $PortNow")
+  }
+  $i1 = & $iniRun '' ($urlHead + '47405' + $urlTail)
+  Check "my.ini deleted: written anew with the port 47405 of the URL line, the data untouched, no login or password in the log, nothing else to do (port $($i1.Port), end '$($i1.Run.End)')" (($r.Code -eq 0) -and ($i1.Run.Code -eq 0) -and ($i1.Port -eq 47405) -and $i1.Whole -and $i1.Run.Log.Contains('database\my.ini is not there - it is written anew (port 47405 - the one the game server is set to') -and ($i1.Run.End -like '*nothing else to do*') -and (-not $i1.Run.Log.Contains('NotARealOne')) -and (-not $i1.Run.Out.Contains('NotARealOne')) -and ((Get-DirPrint $ci.DataDir) -eq $iniDataPrint))
+  $iniStart = Start-L2LocalDb $ci.Proj 30
+  Check 'my.ini written anew: the database starts on it and answers' ((-not $iniStart.Already) -and ($iniStart.Port -eq 47405) -and (Test-L2LocalDbAlive $ci.Proj))
+  # The database runs and my.ini is gone: a refusal, nothing written.
+  $iniDaemon = $iniStart.ProcessId
+  $i2 = & $iniRun '' ($urlHead + '47405' + $urlTail)
+  Check "my.ini deleted while the database runs: exit 1, FAILED, its PID and 32_local_db_stop.bat named, my.ini not written, it still runs (end '$($i2.Run.End)')" (($i2.Run.Code -eq 1) -and ($i2.Run.End -like "SETUP 32 FAILED*runs (PID $iniDaemon) and database\my.ini is not there - nothing was changed*32_local_db_stop.bat*") -and (-not [IO.File]::Exists($ci.MyIni)) -and ((Get-OwnCount $ci) -eq 1))
+  [IO.File]::WriteAllText($ci.Step, (Get-Mutant $StepSrc 'my.ini written while the database runs' @('      if ($own.Count -gt 0) { throw "the database of this folder runs', '      if ($false) { throw "the database of this folder runs')), $Utf8)
+  $i2m = & $iniRun '' ($urlHead + '47405' + $urlTail)
+  Check "mutant 'my.ini written while the database runs' caught: code $($i2m.Run.Code)" ($i2m.Run.Code -eq 0)
+  [IO.File]::WriteAllText($ci.Step, (Read-Crlf $StepSrc), $Utf8)
+  [void](Stop-L2LocalDb $ci.Proj '' '')
+  $iniDataPrint = Get-DirPrint $ci.DataDir
+  $i3 = & $iniRun $goodIni.Replace("port=47400`n", '') ($urlHead + '47406' + $urlTail)
+  Check "no port in my.ini: written anew with the port of the URL line (port $($i3.Port))" (($i3.Run.Code -eq 0) -and ($i3.Port -eq 47406) -and $i3.Whole -and $i3.Run.Log.Contains('has no port in [mysqld]'))
+  $i4 = & $iniRun ($goodIni -replace '(?m)^datadir=.*\n', '').Replace('port=47400', 'port=47403') ($urlHead + '47406' + $urlTail)
+  Check "no datadir in my.ini: written anew, its own port 47403 kept, not the one of the URL line (port $($i4.Port))" (($i4.Run.Code -eq 0) -and ($i4.Port -eq 47403) -and $i4.Whole -and $i4.Run.Log.Contains('has no datadir in [mysqld]') -and $i4.Run.Log.Contains('port 47403 kept') -and (& $adviceSeen $i4.Run 'the port 47406 of this PC' 47403))
+  $iniNow = Get-Sha $ci.MyIni
+  $i5 = Invoke-Step32 $ci
+  Check "again: my.ini the same, the game server is still set to 47406 - the WARNING and step 02 again, the data untouched (end '$($i5.End)')" (($i5.Code -eq 0) -and (& $adviceSeen $i5 'the port 47406 of this PC' 47403) -and ((Get-Sha $ci.MyIni) -eq $iniNow) -and (-not $i5.Log.Contains('written anew')) -and ((Get-DirPrint $ci.DataDir) -eq $iniDataPrint))
+  $i6 = & $iniRun ($goodIni -replace '(?m)^datadir=.*$', 'datadir=') ('jdbc:mariadb://localhost:47404' + $urlTail)
+  Check "an empty datadir= counts as none (port $($i6.Port) kept, the game server set to 47404 - step 02 named)" (($i6.Run.Code -eq 0) -and ($i6.Port -eq 47400) -and $i6.Whole -and (& $adviceSeen $i6.Run 'the port 47404 of this PC' 47400))
+  $i7 = & $iniRun '' ('jdbc:mariadb://localhost:47404' + $urlTail)
+  Check "my.ini deleted, the URL line of localhost: its port (port $($i7.Port))" (($i7.Run.Code -eq 0) -and ($i7.Port -eq 47404))
+  # A port chosen anew; the same step again: the word about step 02 stays while Database.ini names another port or address.
+  foreach ($urlRow in @(@('another address', "jdbc:mysql://192.168.1.5:47405$urlTail", 'no database of this PC'), @('a port outside the range (the database of the system)', "jdbc:mysql://127.0.0.1:3307$urlTail", 'the port 3307 of this PC'), @('no port in the URL', "jdbc:mysql://localhost$urlTail", 'the port 3306 of this PC'))) {
+    $i8 = & $iniRun '' $urlRow[1]
+    Check "my.ini deleted, $($urlRow[0]): a free port of the range, one WARNING and the end line name setup\02_database.bat (port $($i8.Port), end '$($i8.Run.End)')" (($i8.Run.Code -eq 0) -and ($i8.Port -eq 47400) -and $i8.Whole -and (& $adviceSeen $i8.Run $urlRow[2] 47400))
+    $i8b = Invoke-Step32 $ci
+    Check "  again, $($urlRow[0]): the same WARNING and end line, my.ini not written (end '$($i8b.End)')" (($i8b.Code -eq 0) -and (& $adviceSeen $i8b $urlRow[2] 47400) -and (-not $i8b.Log.Contains('written anew')))
+  }
+  $i8 = & $iniRun '' ''
+  Check "my.ini deleted, no Database.ini: a free port of the range, one WARNING and the end line name setup\02_database.bat (port $($i8.Port), end '$($i8.Run.End)')" (($i8.Run.Code -eq 0) -and ($i8.Port -eq 47400) -and $i8.Whole -and $i8.Run.Log.Contains('WARNING: my.ini had no port and there is no server\game\config\Database.ini to take it from, the local database is on the port 47400') -and $i8.Run.End.EndsWith('- run setup\02_database.bat now, it sets the game server to the port 47400'))
+  $i8b = Invoke-Step32 $ci
+  Check "  again, no Database.ini (step 02 has not run yet): nothing else to do (end '$($i8b.End)')" (($i8b.Code -eq 0) -and ($i8b.End -like '*nothing else to do*') -and (-not $i8b.Log.Contains('WARNING')))
+  $i8 = & $iniRun $goodIni.Replace('port=47400', 'port=47412') ($urlHead + '47412' + $urlTail)
+  Check "my.ini and the URL line name the same port outside the range: nothing else to do (end '$($i8.Run.End)')" (($i8.Run.Code -eq 0) -and ($i8.Port -eq 47412) -and ($i8.Run.End -like '*nothing else to do*') -and (-not $i8.Run.Log.Contains('WARNING')))
+  [IO.File]::WriteAllText($ci.Step, (Get-Mutant $StepSrc 'the URL line compared only when the port is chosen' @('      if ($urlPort -ne $mark.Port) {', '      if ($portChosen) {')), $Utf8)
+  $im = & $iniRun $goodIni ($urlHead + '47406' + $urlTail)
+  Check "mutant 'the URL line compared only when the port is chosen' caught (end '$($im.Run.End)')" (($im.Run.Code -eq 0) -and ($im.Run.End -like '*nothing else to do*'))
+  [IO.File]::WriteAllText($ci.Step, (Read-Crlf $StepSrc), $Utf8)
+  foreach ($iniMutant in @(
+      @('my.ini gone not seen', '    if ($iniWhy) {', '    if ($foreign) {', "$($urlHead)47405$urlTail", 0),
+      @('the port of the URL line not taken', '        $keptPort = $urlPort', '        $keptPort = 0', "$($urlHead)47405$urlTail", 47400),
+      @('any address of the URL line', '(?:127\.0\.0\.1|localhost)', '[^:/]+', "jdbc:mysql://192.168.1.5:47405$urlTail", 47405),
+      @('any port of the URL line', '      if (($keptPort -le 0) -and ($urlPort -ge $PortFirst) -and ($urlPort -le $PortLast)) {', '      if ($keptPort -le 0) {', "$($urlHead)3306$urlTail", 3306))) {
+    [IO.File]::WriteAllText($ci.Step, (Get-Mutant $StepSrc $iniMutant[0] @($iniMutant[1], $iniMutant[2])), $Utf8)
+    $im = & $iniRun '' $iniMutant[3]
+    Check "mutant '$($iniMutant[0])' caught: port $($im.Port) (end '$($im.Run.End)')" (($im.Run.Code -eq 0) -and ($im.Port -eq $iniMutant[4]))
+  }
+  [IO.File]::WriteAllText($ci.Step, (Read-Crlf $StepSrc), $Utf8)
+  # -Stop with the log of the case started anew: the last run only.
+  $stopRun = { if ([IO.File]::Exists($ci.RunLog)) { [IO.File]::Delete($ci.RunLog) }; $stopOut = Invoke-Run $ci @('-Stop'); return @{ Code = $stopOut.Code; Log = $stopOut.Log; Own = (Get-OwnCount $ci) } }
+
+  "== -Stop while my.ini does not name the port of the running database (25.12)"
+  [void](& $iniRun $goodIni ($urlHead + '47400' + $urlTail))
+  $usersSoft = Read-Users $ci
+  $usersSoft['l2bot@localhost'] = Get-TextSha 'NotARealOne'
+  Write-Text (Join-Path $ci.DataDir 'fake_users.txt') ((@($usersSoft.Keys | ForEach-Object { "$_=$($usersSoft[$_])" }) -join "`n") + "`n")
+  # The database started, then my.ini set to a text ('' - deleted), -Stop; the ports its mariadb-admin shutdown was sent to.
+  $softRun = {
+    param([string]$SoftIni)
+    Write-Text $ci.MyIni $goodIni
+    [void](Start-L2LocalDb $ci.Proj 30)
+    if ($SoftIni) { Write-Text $ci.MyIni $SoftIni } else { [IO.File]::Delete($ci.MyIni) }
+    $askedBefore = @(Get-Calls $ci.Proj | Where-Object { $_.Cmd -match ' shutdown\s*$' }).Count
+    $softOut = & $stopRun
+    $askedNow = @(Get-Calls $ci.Proj | Where-Object { $_.Cmd -match ' shutdown\s*$' } | Select-Object -Skip $askedBefore)
+    $softOut.Asked = (@($askedNow | ForEach-Object { if ($_.Cmd -match '--port=(\d+)') { $Matches[1] } }) -join ',')
+    return $softOut
+  }
+  foreach ($softRow in @(@('my.ini deleted', '', 'no port'), @('no port line in my.ini', $goodIni.Replace("port=47400`n", ''), 'no port'), @('my.ini names a port another program listens on', $goodIni.Replace('port=47400', 'port=47407'), 'the port 47407'))) {
+    $listenSoft = if ($softRow[2] -ne 'no port') { Open-Listener 47407 } else { $null }
+    $so = & $softRun $softRow[1]
+    if ($listenSoft) { Close-Listener $listenSoft }
+    Check "$($softRow[0]): -Stop asks the database on the port it listens on, it stops by itself, no password in the log (code $($so.Code), asked on $($so.Asked))" (($so.Code -eq 0) -and ($so.Own -eq 0) -and ($so.Asked -eq '47400') -and $so.Log.Contains("database\my.ini names $($softRow[2]) - the running database is asked on the port 47400 it listens on.") -and $so.Log.Contains('stopped by itself (mariadb-admin shutdown as l2bot)') -and (-not $so.Log.Contains('WARNING')) -and (-not $so.Log.Contains('NotARealOne')))
+  }
+  $ciLib = Join-Path $ci.Setup '32_local_db_lib.ps1'
+  [IO.File]::WriteAllText($ciLib, (Get-Mutant $LibSrc 'the port only from my.ini' @('  $portNumber = Get-L2LocalDbAskPort $ownIds $myIniPort', '  $portNumber = $myIniPort')), $Utf8)
+  $so = & $softRun ''
+  Check "mutant 'the port only from my.ini' caught: my.ini deleted - asked on '$($so.Asked)', stopped hard" (($so.Asked -eq '') -and $so.Log.Contains('stopped hard'))
+  $listenSoft = Open-Listener 47407
+  $so = & $softRun $goodIni.Replace('port=47400', 'port=47407')
+  Close-Listener $listenSoft
+  Check "mutant 'the port only from my.ini' caught: the password sent to the port of another program ($($so.Asked))" ($so.Asked -eq '47407')
+  [IO.File]::WriteAllText($ciLib, (Read-Crlf $LibSrc), $Utf8)
+  # Nothing to ask: the true reason in the log, then the hard way.
+  Write-Text $ci.MyIni $goodIni
+  $muteDb = Start-Hidden $ci.Daemon @('--fake-hang', "--defaults-file=$($ci.MyIni)")
+  [void](Wait-Until { (Get-OwnCount $ci) -eq 1 } 15)
+  $so = & $stopRun
+  Check "a login, but the process listens on no port: the reason in the log, stopped hard (code $($so.Code))" (($so.Code -eq 0) -and ($so.Own -eq 0) -and $so.Log.Contains("The port of the running database (PID $($muteDb.Id)) was not found: database\my.ini names 47400, and no port listened by that process is seen") -and (-not $so.Log.Contains('No login of the game server')) -and $so.Log.Contains('stopped hard'))
+  [void](Start-L2LocalDb $ci.Proj 30)
+  $adminExe = Join-Path $ci.Program 'bin\mariadb-admin.exe'
+  [IO.File]::Move($adminExe, "$adminExe.away")
+  $so = & $stopRun
+  [IO.File]::Move("$adminExe.away", $adminExe)
+  Check "a login, but no mariadb-admin.exe: the reason in the log, stopped hard (code $($so.Code))" (($so.Code -eq 0) -and ($so.Own -eq 0) -and $so.Log.Contains('There is no tools\mariadb\bin\mariadb-admin.exe - the database cannot be asked') -and (-not $so.Log.Contains('No login of the game server')) -and $so.Log.Contains('stopped hard'))
+  $i9 = & $iniRun '' ''
+  Check "the case is whole again for the next part (port $($i9.Port))" (($i9.Run.Code -eq 0) -and $i9.Whole)
+  [void](Start-L2LocalDb $ci.Proj 30)
+  $so = & $stopRun
+  Check "no Database.ini: 'No login of the game server' in the log, stopped hard (code $($so.Code))" (($so.Code -eq 0) -and ($so.Own -eq 0) -and $so.Log.Contains('No login of the game server (server\game\config\Database.ini)') -and $so.Log.Contains('stopped hard'))
+
+  "== -Stop right after start_server.bat (25.12, owner's quiz)"
+  Check 'keeper: -FreshStartSeconds is 60 by default' ((Read-Crlf $RunSrc).Contains('[int]$FreshStartSeconds = 60)'))
+  $freshText = "SETUP 32 FAILED (local database, -Stop): start_server.bat has just started the database (less than 60 seconds ago), the Login / Game server of this folder is about to start - run setup\32_local_db_stop.bat again in a minute. The database was not stopped."
+  $stampFile = Join-Path $ci.Setup 'logs\32_local_db_keep.start'
+  $dbUp = { if ((Get-OwnCount $ci) -eq 0) { [void](Start-L2LocalDb $ci.Proj 30) } }
+  $r = Invoke-Run $ci @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
+  $f1 = & $stopRun
+  Check "-Start, then -Stop at once, no server yet: exit 1, the reason and 'in a minute', the database runs, the lock is free (code $($f1.Code))" (($r.Code -eq 0) -and ($f1.Code -eq 1) -and $f1.Log.Contains($freshText) -and ($f1.Own -eq 1) -and (-not (Test-L2LocalDbLock $ci.Lock).Held))
+  [void](Wait-Until { @(Get-Keepers $ci).Count -eq 0 } 20)
+  Set-Stamp $ci 30
+  $f2 = & $stopRun
+  Check "the stamp 30 s old: refused still (code $($f2.Code))" (($f2.Code -eq 1) -and $f2.Log.Contains($freshText) -and ($f2.Own -eq 1))
+  $javaFresh = Start-FakeJava $ci
+  Set-Stamp $ci 0
+  $f3 = & $stopRun
+  Stop-Own $javaFresh
+  Check "a fresh stamp and the server runs already: refused by the server, as before (code $($f3.Code))" (($f3.Code -eq 1) -and $f3.Log.Contains('server of this folder runs') -and (-not $f3.Log.Contains('has just started')) -and ($f3.Own -eq 1))
+  foreach ($stampRow in @(@('61 s old', '61'), @('of the future (an hour)', '-3600'), @('unreadable', 'x'), @('not there', ''))) {
+    & $dbUp
+    if ($stampRow[1] -eq 'x') { Write-Text $stampFile 'not a number' } elseif (-not $stampRow[1]) { [IO.File]::Delete($stampFile) } else { Set-Stamp $ci ([int]$stampRow[1]) }
+    $f4 = & $stopRun
+    Check "the stamp $($stampRow[0]): no obstacle - exit 0, stopped (code $($f4.Code))" (($f4.Code -eq 0) -and ($f4.Own -eq 0) -and $f4.Log.Contains('SETUP 32 FINISHED (local database, -Stop): the local database'))
+  }
+  Set-Stamp $ci 0
+  $f5 = & $stopRun
+  Check "a fresh stamp and no database: exit 0, nothing to stop (code $($f5.Code))" (($f5.Code -eq 0) -and $f5.Log.Contains('nothing to stop'))
+  # The mutants: how each stops with the stamp of $SecondsAgo; the database runs or not.
+  foreach ($stampMutant in @(
+      @('-Stop does not look at the stamp', '      if (Test-L2LocalDbFreshStart) { throw', '      if ($false) { throw', 0, $true, 0),
+      @('a stamp of the future counts', '($stampAge -lt 0) -or ', '', -3600, $true, 1),
+      @('the age is not counted', ' -or ($stampAge -ge $FreshStartSeconds)', '', 3600, $true, 1),
+      @('a fresh stamp without a database', "  if ((Get-L2LocalDbKeepOwnCount) -le 0) { return `$false }`r`n", '', 0, $false, 1))) {
+    [IO.File]::WriteAllText($ci.Run, (Get-Mutant $RunSrc $stampMutant[0] @($stampMutant[1], $stampMutant[2])), $Utf8)
+    if ($stampMutant[4]) { & $dbUp } elseif ((Get-OwnCount $ci) -gt 0) { [void](Stop-L2LocalDb $ci.Proj '' '') }
+    Set-Stamp $ci $stampMutant[3]
+    $f6 = & $stopRun
+    Check "mutant '$($stampMutant[0])' caught: exit code $($f6.Code)" ($f6.Code -eq $stampMutant[5])
+  }
+  [IO.File]::WriteAllText($ci.Run, (Read-Crlf $RunSrc), $Utf8)
+  if ((Get-OwnCount $ci) -gt 0) { [void](Stop-L2LocalDb $ci.Proj '' '') }
+  # -Start that fails (its port is taken): the stamp is put back as it was - its text or no file; -Stop then does not wait for a server.
+  $failStart = {
+    param([string]$StampBefore)
+    if ($StampBefore) { Write-Text $stampFile $StampBefore } elseif ([IO.File]::Exists($stampFile)) { [IO.File]::Delete($stampFile) }
+    if ([IO.File]::Exists($ci.RunLog)) { [IO.File]::Delete($ci.RunLog) }
+    $portHolder = Open-Listener 47400
+    try { $failOut = Invoke-Run $ci @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2') } finally { Close-Listener $portHolder }
+    $failEnd = @($failOut.Log.Split("`n") | Where-Object { $_ -match 'SETUP 32 ' }) | Select-Object -Last 1
+    return @{ Refused = (($failOut.Code -eq 1) -and "$failEnd".Contains('SETUP 32 FAILED (local database, -Start): the port 47400 of the local database (database\my.ini) is taken by another program')); Log = $failOut.Log
+      Stamp = $(if ([IO.File]::Exists($stampFile)) { Read-Text $stampFile } else { 'no file' }); Left = @([IO.Directory]::GetFiles((Join-Path $ci.Setup 'logs'), '*keep.start.*.tmp')).Count }
+  }
+  $oldTicks = "$([DateTime]::UtcNow.AddHours(-5).Ticks)"
+  foreach ($stampPrior in @(@('an old one', $oldTicks, $oldTicks), @('none', '', 'no file'))) {
+    $f7 = & $failStart $stampPrior[1]
+    Check "a failed -Start, the stamp before - $($stampPrior[0]): its reason and exit 1, the stamp as it was ($($f7.Stamp)), no temporary file" ($f7.Refused -and ($f7.Stamp -ceq $stampPrior[2]) -and ($f7.Left -eq 0) -and (-not $f7.Log.Contains('WARNING')) -and (-not (Test-L2LocalDbLock $ci.Lock).Held))
+  }
+  & $dbUp
+  $f8 = & $stopRun
+  Check "after a failed -Start: -Stop does not wait for a server - exit 0, stopped (code $($f8.Code))" (($f8.Code -eq 0) -and ($f8.Own -eq 0))
+  [IO.File]::WriteAllText($ci.Run, (Get-Mutant $RunSrc 'the stamp of a failed -Start stays' @("      if (`$stampSaved) { Restore-L2LocalDbKeepStamp `$stampSaved }`r`n", '')), $Utf8)
+  $f7 = & $failStart ''
+  & $dbUp
+  $f8 = & $stopRun
+  Check "mutant 'the stamp of a failed -Start stays' caught: the stamp $($f7.Stamp), -Stop - code $($f8.Code)" ($f7.Refused -and ($f7.Stamp -ne 'no file') -and ($f8.Code -eq 1))
+  [void](Stop-L2LocalDb $ci.Proj '' '')
+  # The stamp cannot be put back (an error put into the copy): a WARNING, the reason of -Start stays the end line.
+  [IO.File]::WriteAllText($ci.Run, (Get-Mutant $RunSrc 'the stamp cannot be put back' @('    if ($null -eq $OldStamp.Before) {', "    throw 'no way back'`r`n    if (`$null -eq `$OldStamp.Before) {")), $Utf8)
+  $f7 = & $failStart $oldTicks
+  Check 'the stamp cannot be put back: a WARNING in the log, the reason of -Start is not hidden' ($f7.Refused -and $f7.Log.Contains('WARNING: the stamp of -Start (') -and $f7.Log.Contains('could not be put back (no way back)'))
+  [IO.File]::WriteAllText($ci.Run, (Read-Crlf $RunSrc), $Utf8)
+
+  "== The mark ready, the data not there (25.12): a copy that was not made to the end"
+  $cnd = New-Case 'no_data'
+  [void](Invoke-Step32 $cnd)
+  [IO.File]::Delete($cnd.MyIni)
+  $oldFolderBat = """D:\Old\tools\jdk-27\bin\java.exe"" -jar ..\libs\GameServer.jar`r`n"
+  Write-Text (Join-Path $cnd.Proj 'run\game.bat') $oldFolderBat
+  $dataAdvice = ' - the game folder was not copied to the end. Copy the whole folder database from the old game folder (its database must be stopped there - setup\32_local_db_stop.bat), then run this step again.'
+  $newWorld = ' Or, for a new world, move the whole folder database away and run this step again.'
+  $wholeOf = { (Get-DirPrint $cnd.DbDir) + '|' + (Get-DirPrint (Join-Path $cnd.Proj 'run')) + '|' + (Get-DirPrint (Join-Path $cnd.Proj 'tools')) + '|' + (@([IO.Directory]::GetDirectories($cnd.DbDir)) -join ',') }
+  $stepLog02 = Join-Path $cnd.Setup 'logs\02_database.log'
+  foreach ($dataRow in @(@('has no system folder mysql', { Remove-Item -LiteralPath (Join-Path $cnd.DataDir 'mysql') -Recurse -Force }), @('is empty', { Remove-Item -Path (Join-Path $cnd.DataDir '*') -Recurse -Force }), @('is not there', { [IO.Directory]::Delete($cnd.DataDir) }))) {
+    & $dataRow[1]
+    $wholeNow = & $wholeOf
+    $r = Invoke-Step32 $cnd
+    Check "ready, but database\data $($dataRow[0]): exit 1, FAILED with what to copy, no my.ini, run\game.bat and the rest as they were (end '$($r.End)')" (($r.Code -eq 1) -and ($r.End -ceq "SETUP 32 FAILED: the mark says that the local database is ready, but database\data $($dataRow[0])$dataAdvice$newWorld Nothing was changed.") -and ((& $wholeOf) -ceq $wholeNow) -and (-not [IO.File]::Exists($cnd.MyIni)))
+  }
+  [IO.File]::WriteAllText($cnd.Step, (Get-Mutant $StepSrc 'ready without the data goes on' @('  } elseif (($mark.State -eq ''ready'') -and (-not [IO.Directory]::Exists((Join-Path $DbPaths.DataDir ''mysql'')))) {', '  } elseif ($false) {')), $Utf8)
+  Remove-Item -LiteralPath (Join-Path $cnd.Proj 'run') -Recurse -Force
+  $r = Invoke-Step32 $cnd
+  Check "mutant 'ready without the data goes on' caught: code $($r.Code), my.ini written (end '$($r.End)')" (($r.Code -eq 0) -and [IO.File]::Exists($cnd.MyIni))
+  [IO.File]::WriteAllText($cnd.Step, (Read-Crlf $StepSrc), $Utf8)
+  # The second way of the advice: only where it works - not after step 02 (without the mark this step refuses such a folder).
+  Write-Text $stepLog02 "SETUP 02 FINISHED`r`n"
+  $r = Invoke-Step32 $cnd
+  [IO.Directory]::Move($cnd.DbDir, "$($cnd.DbDir)_away")
+  $r2 = Invoke-Step32 $cnd
+  Check "step 02 has finished here: no word of a new world - and that way would be refused (end '$($r.End)', without database\ '$($r2.End)')" (($r.Code -eq 1) -and ($r.End -ceq "SETUP 32 FAILED: the mark says that the local database is ready, but database\data is not there$dataAdvice Nothing was changed.") -and ($r2.Code -eq 1) -and ($r2.End -like 'SETUP 32 FAILED*already uses the database of the system*'))
+  [IO.File]::Delete($stepLog02)
+  $r = Invoke-Step32 $cnd
+  Check "no sign of step 02: database\ moved away, this step makes a new one (end '$($r.End)')" (($r.Code -eq 0) -and ((Read-Mark $cnd).state -eq 'ready') -and [IO.Directory]::Exists((Join-Path $cnd.DataDir 'mysql')))
 
   "== Stops: a run stopped in each phase, then again"
   $c2 = New-Case 'creating_ini'
@@ -1930,7 +2346,7 @@ try {
 
   # 32_local_db_run.ps1, parsed: -Start, -Stop and the keeper under the lock (the runs with a held lock are above).
   & $factCheck '32_local_db_run.ps1' $factsRun (Read-Crlf $RunSrc)
-  & $mutantFacts '32_local_db_run.ps1' $factsRun $RunSrc 'A: -Start frees the lock before the start' @("    try {`r`n      Set-L2LocalDbKeepStamp`r`n      `$started = Start-L2LocalDb `$Root `$StartTimeoutSec`r`n    } finally { `$runLockTry.Lock.Dispose() }", "    `$runLockTry.Lock.Dispose()`r`n    Set-L2LocalDbKeepStamp`r`n    `$started = Start-L2LocalDb `$Root `$StartTimeoutSec") @('A: -Start starts the database only under the lock (taken, refused when held, freed by the finally)')
+  & $mutantFacts '32_local_db_run.ps1' $factsRun $RunSrc 'A: -Start frees the lock before the start' @("      `$stampSaved = Set-L2LocalDbKeepStamp`r`n      `$started = Start-L2LocalDb `$Root `$StartTimeoutSec`r`n    } catch {`r`n      `$startFailure = `$_`r`n      if (`$stampSaved) { Restore-L2LocalDbKeepStamp `$stampSaved }`r`n      throw `$startFailure`r`n    } finally { `$runLockTry.Lock.Dispose() }", "    } finally { `$runLockTry.Lock.Dispose() }`r`n    [void](Set-L2LocalDbKeepStamp)`r`n   `$started = Start-L2LocalDb `$Root `$StartTimeoutSec") @('A: -Start starts the database only under the lock (taken, refused when held, freed by the finally)')
   & $mutantFacts '32_local_db_run.ps1' $factsRun $RunSrc 'A: -Stop does not free the lock in its finally' @('    } finally { $loginSecret = $null; $runLockTry.Lock.Dispose() }', "    } finally { `$loginSecret = `$null }`r`n    `$runLockTry.Lock.Dispose()") @('A: -Stop stops the database only under the lock')
   & $mutantFacts '32_local_db_run.ps1' $factsRun $RunSrc 'A: the keeper stops without the lock' @('          if ($keepDbLock.Lock) { break }', '          break') @('A: the keeper stops the database only after it took the lock (freed by its finally)')
 
@@ -2039,10 +2455,26 @@ if ($RealArchive) {
     $startReal = Start-L2LocalDb $cr.Proj 120
     $startReal2 = Start-L2LocalDb $cr.Proj 60
     Check "real: Start-L2LocalDb - started, again - taken (PID $($startReal.ProcessId))" ((-not $startReal.Already) -and $startReal2.Already -and ($startReal2.ProcessId -eq $startReal.ProcessId) -and ((Get-OwnCount $cr) -eq 1))
+    # 25.12: my.ini gone while the database runs - -Stop finds its port by its PID and asks it with the login of Database.ini (an
+    # invented one: l2bot with SHUTDOWN, as step 02 grants it).
+    $softSecret = 'Harness' + [guid]::NewGuid().ToString('N')
+    $grantSql = (@('localhost', '127.0.0.1') | ForEach-Object { "CREATE USER 'l2bot'@'$_' IDENTIFIED BY '$softSecret';`nGRANT SHUTDOWN ON *.* TO 'l2bot'@'$_';`n" }) -join ''
+    $granted = Invoke-L2LocalDbTool $clientExe $askArgs $grantSql $realSecret 30 @($softSecret)
+    $realGameIni = Join-Path $cr.Proj 'server\game\config\Database.ini'
+    Write-Text $realGameIni "# invented for the harness`r`nLogin = l2bot`r`nPassword = $softSecret`r`nURL = jdbc:mysql://127.0.0.1:$realPort/l2jmobiusinterlude`r`n"
+    [IO.File]::Delete($cr.MyIni)
     $r = Invoke-Run $cr @('-Stop')
-    Check "real: keeper -Stop without Database.ini - the own PID stopped hard (code $($r.Code))" (($r.Code -eq 0) -and $r.Log.Contains('stopped hard') -and ((Get-OwnCount $cr) -eq 0))
+    Check "real: keeper -Stop with my.ini gone - asked on the port $realPort it listens on, stopped by itself, no hard stop, no password in the log (code $($r.Code), grant $($granted.Code))" (($granted.Code -eq 0) -and ($r.Code -eq 0) -and ((Get-OwnCount $cr) -eq 0) -and $r.Log.Contains("database\my.ini names no port - the running database is asked on the port $realPort it listens on.") -and $r.Log.Contains('stopped by itself (mariadb-admin shutdown as l2bot)') -and (-not $r.Log.Contains('hard')) -and (-not $r.Log.Contains($softSecret)))
+    [IO.File]::Delete($realGameIni)
+    [IO.File]::WriteAllBytes($cr.MyIni, $iniBytes)
+    [void](Start-L2LocalDb $cr.Proj 120)
+    $r = Invoke-Run $cr @('-Stop')
+    Check "real: keeper -Stop without Database.ini -the own PID stopped hard (code $($r.Code))" (($r.Code -eq 0) -and $r.Log.Contains('stopped hard') -and ((Get-OwnCount $cr) -eq 0))
     $r = Invoke-Run $cr @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2', '-StartTimeoutSec', '120') 300000
     Check "real: keeper -Start - recovers after the hard stop and answers; the keeper ends after 3 s without a server" (($r.Code -eq 0) -and (Test-L2LocalDbAlive $cr.Proj) -and (Wait-Until { @(Get-Keepers $cr).Count -eq 0 } 30) -and ((Get-OwnCount $cr) -eq 1))
+    $r = Invoke-Run $cr @('-Stop')
+    Check "real: keeper -Stop right after -Start - refused (start_server.bat has just started the database), it runs and answers (code $($r.Code))" (($r.Code -eq 1) -and $r.Log.Contains('start_server.bat has just started the database') -and ((Get-OwnCount $cr) -eq 1) -and (Test-L2LocalDbAlive $cr.Proj))
+    Set-Stamp $cr 70
     $r = Invoke-Run $cr @('-Stop')
     Check "real: keeper -Stop - stopped (code $($r.Code))" (($r.Code -eq 0) -and ((Get-OwnCount $cr) -eq 0))
     $realDbPrint = Get-DirPrint $cr.DbDir

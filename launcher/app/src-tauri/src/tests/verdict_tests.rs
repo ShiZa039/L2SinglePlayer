@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use super::state_tests::{all, installed};
 use super::TempDir;
+use crate::local_db::LocalDatabase;
 use crate::running::Activity::{self, Occupied, Running as Up, Starting, Stopped, Stopping, Unknown};
 use crate::running::{DatabaseService, ModelService, PortService, Running};
 use crate::state::Component;
@@ -23,12 +24,26 @@ pub fn runs(game: Activity, login: Activity, database: Activity) -> Running {
         login_server: port(login, 2106),
         chat_model: model(8080),
         memory_model: model(8081),
-        database: DatabaseService { activity: database, processes: Vec::new(), ports: None },
+        database: DatabaseService { activity: database, processes: Vec::new(), ports: None, local: None },
+    }
+}
+
+/// A complete folder without a database of its own.
+fn facts<'a>(components: &'a [Component], running: &'a Running, wake: Wake) -> Facts<'a> {
+    Facts {
+        root_found: true,
+        components,
+        running,
+        wake,
+        updating: false,
+        database_busy: false,
+        database_lost: false,
+        missing_files: Vec::new(),
     }
 }
 
 fn with_wake(components: &[Component], running: &Running, wake: Wake) -> Verdict {
-    judge(Facts { root_found: true, components, running, wake, updating: false, missing_files: Vec::new() })
+    judge(facts(components, running, wake))
 }
 
 fn verdict(temp: &TempDir, game: Activity, login: Activity, database: Activity) -> Verdict {
@@ -48,6 +63,53 @@ fn ready_to_start() {
     assert_eq!((seen.parts_ready, seen.parts_total), (4, 4));
     // The voice is missing here, and it is no remark.
     assert!(seen.remarks.is_empty() && seen.blocking.is_empty());
+}
+
+/// The database of the game folder itself: it starts with the world, so its sleep closes nothing.
+#[test]
+fn a_database_of_the_folder() {
+    use World::{DatabaseBusy, DatabaseLost, DatabaseOccupied, Ready};
+    let (complete, empty) = (all(&installed()), all(&TempDir::new()));
+    let own = |game: Activity, login: Activity, database: Activity| {
+        let mut running = runs(game, login, database);
+        running.database.local = Some(LocalDatabase { port: Some(3316), occupied_by: None, ready: true, stuck: false });
+        running
+    };
+    let judged = |running: &Running, busy: bool, lost: bool| {
+        let seen = judge(Facts { database_busy: busy, database_lost: lost, ..facts(&complete, running, Wake::Idle) });
+        (seen.world, seen.tone, seen.action)
+    };
+    for database in [Up, Starting, Stopped, Unknown] {
+        let asleep = own(Stopped, Stopped, database);
+        assert_eq!(judged(&asleep, false, false), (Ready, Tone::Quiet, WAKE), "{database:?}");
+        assert_eq!(judged(&asleep, true, false), (DatabaseBusy, Tone::Quiet, None), "{database:?}");
+        assert_eq!(judged(&own(Up, Up, database), false, false), (World::Running, Tone::Ok, PLAY), "{database:?}");
+        assert_eq!(judged(&own(Up, Up, database), true, false), (World::Running, Tone::Ok, PLAY), "{database:?}");
+    }
+    // Whatever the login server does, the progress is not saved.
+    for login in [Up, Starting, Stopped, Occupied, Unknown] {
+        assert_eq!(judged(&own(Up, login, Stopped), false, true), (DatabaseLost, Tone::Error, None), "{login:?}");
+    }
+    // Its port is taken: the start file would refuse. It is judged where the database is, after all that comes before it.
+    let taken = own(Stopped, Stopped, Occupied);
+    assert_eq!(judged(&taken, false, false), (DatabaseOccupied, Tone::Attention, None));
+    assert_eq!(judged(&taken, true, false), (DatabaseBusy, Tone::Quiet, None));
+    assert_eq!(judged(&own(Up, Up, Occupied), false, false), (World::Running, Tone::Ok, PLAY));
+    assert_eq!(with_wake(&empty, &taken, Wake::Idle).world, World::Blocked);
+    let no_files = judge(Facts { missing_files: vec!["run/game"], ..facts(&complete, &taken, Wake::Idle) });
+    assert_eq!(no_files.world, World::NoStartFile);
+    let asleep = own(Stopped, Stopped, Stopped);
+    let busy = |components, wake, updating| {
+        judge(Facts { database_busy: true, updating, ..facts(components, &asleep, wake) }).world
+    };
+    // Its start is a part of the start of the world, and the update of the project tells more.
+    assert_eq!(busy(&complete, Wake::Asked(Instant::now()), false), World::Starting);
+    assert_eq!(busy(&complete, Wake::Idle, true), World::Updating);
+    assert_eq!(busy(&empty, Wake::Idle, false), DatabaseBusy);
+    // Something worth repairing is still named.
+    let temp = installed();
+    temp.file(r"src\new.java", "");
+    assert_eq!(with_wake(&all(&temp), &asleep, Wake::Idle).world, World::Playable);
 }
 
 /// Every pair of the two servers with every memory of the start, with a step of the setup and without, on a complete and on an
@@ -72,7 +134,7 @@ fn the_whole_table() {
     let wakes = [Wake::Idle, Wake::Asked(Instant::now()), Wake::Loading, Wake::Failed, Wake::Works(1), Wake::Stopping(1)];
     let (complete, empty) = (all(&installed()), all(&TempDir::new()));
     let judged = |components: &[Component], running: &Running, wake: Wake, updating: bool| {
-        judge(Facts { root_found: true, components, running, wake, updating, missing_files: Vec::new() })
+        judge(Facts { updating, ..facts(components, running, wake) })
     };
     let mut seen = 0;
     for (game, row) in games.into_iter().zip(table) {
@@ -132,7 +194,7 @@ fn no_start_files() {
     let judged = |temp: &TempDir, game: Activity, database: Activity| {
         let (components, running) = (all(temp), runs(game, Stopped, database));
         let missing_files = missing_files.clone();
-        judge(Facts { root_found: true, components: &components, running: &running, wake: Wake::Idle, updating: false, missing_files })
+        judge(Facts { missing_files, ..facts(&components, &running, Wake::Idle) })
     };
     let seen = judged(&temp, Stopped, Up);
     assert_eq!((seen.world, seen.action, &seen.missing_files), (World::NoStartFile, None, &missing_files));
@@ -226,6 +288,6 @@ fn runs_though_not_installed() {
 fn no_project_folder() {
     let running = runs(Stopped, Stopped, Up);
     let wake = Wake::Asked(Instant::now());
-    let seen = judge(Facts { root_found: false, components: &[], running: &running, wake, updating: true, missing_files: Vec::new() });
+    let seen = judge(Facts { root_found: false, updating: true, ..facts(&[], &running, wake) });
     assert_eq!((seen.world, seen.tone, seen.ready, seen.action), (World::NoRoot, Tone::Error, false, None));
 }

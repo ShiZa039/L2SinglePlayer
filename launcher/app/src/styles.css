@@ -590,6 +590,20 @@ input {
 	overflow-wrap: anywhere;
 }
 
+.stop-database {
+	display: grid;
+	gap: 8px;
+	justify-items: start;
+	margin-top: 8px;
+}
+
+.home .stop-database {
+	justify-items: center;
+	margin-top: 16px;
+	text-wrap: balance;
+	text-shadow: 0 1px 6px #000;
+}
+
 .memory-now {
 	display: flex;
 	flex-wrap: wrap;

@@ -22,7 +22,12 @@
 #  The server of this folder (owner's quiz 24.12): java.exe / javaw.exe with GameServer.jar / LoginServer.jar on its command line AND
 #  its program under <root>\tools\ (run\*.bat start "<root>\tools\jdk-27...\bin\java.exe"). "Maybe of this folder": java.exe /
 #  javaw.exe whose program path or command line cannot be read (started as administrator) - counted as of this folder (the database
-#  is not stopped, the steps refuse), as the undo of step 29 does. A java of another folder is not the server of this one.
+#  is not stopped, the steps refuse); 25.12 (owner's quiz) - except in the session 0 (the services of Windows; also the tasks of the
+#  Task Scheduler with "run whether the user is logged on or not" - see Select-L2LocalDbServers). The undo of step 29 has its own rule,
+#  without that exception. A java of another folder is not the server of this one.
+#  A copied or moved game folder (25.12, owner's quiz): run\login.bat and run\game.bat (step 02 writes them) keep the full path of the
+#  Java of the old folder - its server is not seen by the rule above. Step 32 writes the path of this folder into them, -Start of
+#  setup\32_local_db_run.ps1 refuses until then (Select-L2LocalDbForeignJava, Get-L2LocalDbRunForeign).
 #  A password is never written to a file, a log or a command line: a client gets it in the variable MYSQL_PWD of its own process
 #  only (the environment of the caller is never changed); SQL with a password goes into the standard input of mariadb.exe, and the
 #  output of a client has every password replaced by *** before anybody sees it.
@@ -76,7 +81,8 @@ function Get-L2LocalDbPort {
 }
 
 # A path of database\my.ini that does not lead into <root>\database\ ('' - all of them do): every value that is a full path (a drive
-# letter), in any section; no datadir in [mysqld] is such a path too. A copied or moved game folder keeps the paths of the old one.
+# letter), in any section; no datadir in [mysqld] (or an empty one) is such a path too. A copied or moved game folder keeps the paths of
+# the old one.
 function Get-L2LocalDbIniForeign {
   param([string]$RootDir)
   $paths = Get-L2LocalDbPaths $RootDir
@@ -89,7 +95,7 @@ function Get-L2LocalDbIniForeign {
     if ($iniLine -notmatch '^\s*([A-Za-z_\-]+)\s*=\s*(.*?)\s*$') { continue }
     $iniKey = $Matches[1].ToLowerInvariant()
     $iniValue = $Matches[2].Trim('"')
-    if (($section -eq 'mysqld') -and ($iniKey -eq 'datadir')) { $dataSeen = $true }
+    if (($section -eq 'mysqld') -and ($iniKey -eq 'datadir') -and $iniValue) { $dataSeen = $true }
     if ($iniValue -notmatch '^[A-Za-z]:[\\/]') { continue }
     $valueFull = ''
     try { $valueFull = [IO.Path]::GetFullPath($iniValue.Replace('/', '\')) } catch { return $iniValue }
@@ -148,9 +154,13 @@ function Get-L2LocalDbLoginName {
   return ''
 }
 
-# The rule "the server of this folder" on a list of process objects (Name, ProcessId, ExecutablePath, CommandLine - as Win32_Process):
-# @{ Own = PIDs of java.exe / javaw.exe with GameServer.jar / LoginServer.jar whose program is under <root>\tools\; Maybe = PIDs of
-# java.exe / javaw.exe whose program path or command line cannot be read }. Nothing else is looked at.
+# The rule "the server of this folder" on a list of process objects (Name, ProcessId, ExecutablePath, CommandLine, SessionId - as
+# Win32_Process): @{ Own = PIDs of java.exe / javaw.exe with GameServer.jar / LoginServer.jar whose program is under <root>\tools\; Maybe =
+# PIDs of java.exe / javaw.exe whose program path or command line cannot be read }. 25.12 (owner's quiz): not Maybe when it is of the
+# session 0 - the services of Windows run there (a java service of another program kept the database running for ever); an unknown
+# session (no value) stays Maybe - $null is not 0 here. Known and left so: the session 0 also has the tasks of the Task Scheduler with
+# "run whether the user is logged on or not" - a server of this folder started by such a task whose path cannot be read is not seen
+# here (with a path that can be read it is Own in any session). Nothing else is looked at.
 function Select-L2LocalDbServers {
   param([string]$RootDir, [object[]]$ProcessList)
   $toolsDir = (Get-L2LocalDbPaths $RootDir).Root + '\tools\'
@@ -161,11 +171,41 @@ function Select-L2LocalDbServers {
     if (@('java.exe', 'javaw.exe') -notcontains ([string]$javaProc.Name).ToLowerInvariant()) { continue }
     $exeText = [string]$javaProc.ExecutablePath
     $cmdText = [string]$javaProc.CommandLine
-    if ((-not $exeText) -or (-not $cmdText)) { $maybeIds += [int]$javaProc.ProcessId; continue }
+    if ((-not $exeText) -or (-not $cmdText)) { if ($javaProc.SessionId -ne 0) { $maybeIds += [int]$javaProc.ProcessId }; continue }
     if ($cmdText -notmatch '(?i)GameServer\.jar|LoginServer\.jar') { continue }
     if ($exeText.StartsWith($toolsDir, [StringComparison]::OrdinalIgnoreCase)) { $ownIds += [int]$javaProc.ProcessId }
   }
   return [pscustomobject]@{ Own = $ownIds; Maybe = $maybeIds }
+}
+
+# Whose Java a run\*.bat starts (25.12, owner's quiz), on its text: the places with a full path <another folder>\tools\jdk-27*\bin\java.exe
+# that is not under <root>\tools\ - objects Java (the path as it is written), At and Len (its place in the text); none - nothing. Lines of
+# rem / :: are not looked at. Any other Java (without \tools\jdk-27, or by %variables%) was put there by the player - not named here.
+function Select-L2LocalDbForeignJava {
+  param([string]$RootDir, [string]$BatText)
+  $homeTools = (Get-L2LocalDbPaths $RootDir).Root + '\tools\'
+  $javaPattern = '(?i)(?<![A-Za-z0-9_])[A-Za-z]:[\\/](?:[^":%<>|*?\r\n]*[\\/])?tools[\\/]jdk-27[^\\/":%<>|*?\r\n]*[\\/]bin[\\/]java\.exe(?![\w.\-])'
+  foreach ($batLine in [regex]::Matches($BatText, '[^\r\n]+')) {
+    if ($batLine.Value -match '^\s*@?\s*(?:::|(?i:rem)(?:\s|$))') { continue }
+    foreach ($javaHit in [regex]::Matches($batLine.Value, $javaPattern)) {
+      $javaFull = ''
+      try { $javaFull = [IO.Path]::GetFullPath($javaHit.Value.Replace('/', '\')) } catch { continue }
+      if ($javaFull.StartsWith($homeTools, [StringComparison]::OrdinalIgnoreCase)) { continue }
+      [pscustomobject]@{ Java = $javaHit.Value; At = ($batLine.Index + $javaHit.Index); Len = $javaHit.Length }
+    }
+  }
+}
+
+# The Java of another folder in run\login.bat and run\game.bat of a folder (Select-L2LocalDbForeignJava): objects File (run\<name>), Java;
+# nothing - none, or no such files yet (step 02 writes them). A file that cannot be read throws.
+function Get-L2LocalDbRunForeign {
+  param([string]$RootDir)
+  foreach ($batName in 'login.bat', 'game.bat') {
+    $batFile = Join-Path (Get-L2LocalDbPaths $RootDir).Root "run\$batName"
+    if (-not [IO.File]::Exists($batFile)) { continue }
+    $batBody = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($batFile))
+    foreach ($javaPlace in @(Select-L2LocalDbForeignJava $RootDir $batBody)) { [pscustomobject]@{ File = "run\$batName"; Java = $javaPlace.Java } }
+  }
 }
 
 # The servers of this folder now (Select-L2LocalDbServers on Win32_Process). A list that cannot be read throws - the callers refuse.
@@ -210,6 +250,19 @@ function Get-L2LocalDbPortOwnerIds {
   try { $rows = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq $PortAsked }) }
   catch { return $null }
   return , @($rows | ForEach-Object { [int]$_.OwningProcess } | Sort-Object -Unique)
+}
+
+# The port to ask the running database (its PIDs) on, 0 - none (25.12): the one of my.ini ($WrittenPort) when one of these processes listens
+# on it; else (my.ini or its port line is gone, or it was changed while the database runs) the one they listen on - the password never
+# goes to a port of another program. The table of owners cannot be read - the one of my.ini, as before.
+function Get-L2LocalDbAskPort {
+  param([int[]]$ProcessIds, [int]$WrittenPort)
+  try { $listenRows = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $ProcessIds -contains [int]$_.OwningProcess }) }
+  catch { return $WrittenPort }
+  $ownPorts = @($listenRows | ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
+  if ($ownPorts -contains $WrittenPort) { return $WrittenPort }
+  if ($ownPorts.Count -gt 0) { return $ownPorts[0] }
+  return 0
 }
 
 # Who listens on the port, for a message: "PID n" or ''.
@@ -437,8 +490,9 @@ function Start-L2LocalDb {
 
 # Stops the local database of a folder: refused while a Login / Game server of this folder runs (or may run - a java whose path cannot
 # be read) or when the list of processes cannot be read. The soft way - mariadb-admin shutdown as $User (the password in MYSQL_PWD of that
-# process only); then the own processes are waited for. The hard way (the own PIDs only, never while a server of this folder runs) -
-# only when the soft one failed or there is no login. A text of what was done.
+# process only) on the port the own process listens on (Get-L2LocalDbAskPort: my.ini may be gone - 25.12); then the own processes are
+# waited for. The hard way (the own PIDs only, never while a server of this folder runs) - only when the soft one failed or cannot be
+# tried: no login, no port, no mariadb-admin.exe - the note says which. A text of what was done.
 function Stop-L2LocalDb {
   param([string]$RootDir, [string]$User = '', [string]$Password = '', [int]$WaitSec = 60)
   $paths = Get-L2LocalDbPaths $RootDir
@@ -449,8 +503,16 @@ function Stop-L2LocalDb {
   catch { throw "$($_.Exception.Message) - nothing was stopped; run it again" }
   if ($own.Count -eq 0) { return 'the local database of this folder is not running - nothing to stop' }
   $ownIds = @($own | ForEach-Object { [int]$_.ProcessId })
-  $portNumber = Get-L2LocalDbPort $paths.MyIni
-  if ($User -and ($portNumber -gt 0) -and [IO.File]::Exists($paths.Admin)) {
+  $myIniPort = Get-L2LocalDbPort $paths.MyIni
+  $portNumber = Get-L2LocalDbAskPort $ownIds $myIniPort
+  if (-not $User) {
+    Write-L2LocalDbNote 'No login of the game server (server\game\config\Database.ini) - the database cannot be asked to stop by itself.'
+  } elseif (-not [IO.File]::Exists($paths.Admin)) {
+    Write-L2LocalDbNote 'There is no tools\mariadb\bin\mariadb-admin.exe - the database cannot be asked to stop by itself.'
+  } elseif ($portNumber -le 0) {
+    Write-L2LocalDbNote "The port of the running database (PID $($ownIds -join ', ')) was not found: database\my.ini names $(if ($myIniPort -gt 0) { $myIniPort } else { 'none' }), and no port listened by that process is seen - the database cannot be asked to stop by itself."
+  } else {
+    if ($portNumber -ne $myIniPort) { Write-L2LocalDbNote "database\my.ini names $(if ($myIniPort -gt 0) { "the port $myIniPort" } else { 'no port' }) - the running database is asked on the port $portNumber it listens on." }
     $shut = Invoke-L2LocalDbTool $paths.Admin @('--no-defaults', '--protocol=tcp', '--host=127.0.0.1', "--port=$portNumber", '--connect-timeout=5', "--user=$User", 'shutdown') '' $Password 90
     if ($shut.Code -eq 0) {
       if (Wait-L2LocalDbGone $ownIds $WaitSec) { return "the local database (PID $($ownIds -join ', ')) stopped by itself (mariadb-admin shutdown as $User)" }
@@ -458,8 +520,6 @@ function Stop-L2LocalDb {
     } else {
       Write-L2LocalDbNote "mariadb-admin shutdown as $User did not work: $(($shut.Out -split '\r?\n' | Where-Object { $_ -notmatch 'ssl-verify-server-cert' }) -join ' ')"
     }
-  } else {
-    Write-L2LocalDbNote 'No login of the game server (server\game\config\Database.ini) - the database cannot be asked to stop by itself.'
   }
   # The hard way: the servers are asked again; only the own PIDs of this folder.
   try { $busyText = Get-L2LocalDbServerRefusal $paths.Root }

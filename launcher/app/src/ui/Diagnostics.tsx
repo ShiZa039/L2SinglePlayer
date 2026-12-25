@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
-import { isWordKey, useWords } from "../i18n";
-import type { Activity, Check, Component, DatabaseService, Fix, Message, PortService, ProjectState } from "../project";
+import { isWordKey, useWords, type WordKey } from "../i18n";
+import { databaseWord } from "../localDatabase";
+import type { Activity, Check, Component, DatabaseService, Fix, LocalDatabase, Message, PortService, ProjectState } from "../project";
 import type { BotReport } from "../report";
 import { FilePath } from "./FilePath";
 import { LAUNCHER_COMMAND, WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
 import { PageHead } from "./PageHead";
+import { StopDatabase } from "./StopDatabase";
 
 const ACTIVITY_LOOKS: Record<Activity, { icon: IconName; tone: string }> = {
 	running: { icon: "ok", tone: "ok" },
@@ -73,25 +75,55 @@ function ComponentRow({ component }: { component: Component }) {
 	);
 }
 
-/** `off` - the core calls the model switched off: it looks stopped and says so. */
-function ServiceRow({ name, activity, off, note }: { name: string; activity: Activity; off: boolean; note: string | null }) {
+interface ServiceRowProps {
+	name: string;
+	activity: Activity;
+	/** Instead of the usual word of the activity. */
+	word?: WordKey;
+	note: string | null;
+	children?: ReactNode;
+}
+
+function ServiceRow({ name, activity, word = `activity.${activity}`, note, children }: ServiceRowProps) {
 	const { t } = useWords();
-	const { icon, tone } = ACTIVITY_LOOKS[off ? "stopped" : activity];
+	const { icon, tone } = ACTIVITY_LOOKS[activity];
 	return (
 		<li className="service">
 			<div className="component-head">
 				<h3>{name}</h3>
 				<StateMark icon={icon} tone={tone}>
-					{off ? t("model.off") : t(`activity.${activity}`)}
+					{t(word)}
 				</StateMark>
 			</div>
 			{note && <p>{note}</p>}
+			{children}
 		</li>
 	);
 }
 
-function RunningPanel({ running }: { running: ProjectState["running"] }) {
+function LocalDatabaseRow({ check, data, local: { port, occupiedBy } }: { check: Check; data: ProjectState; local: LocalDatabase }) {
 	const { t } = useWords();
+	const { activity } = data.running.database;
+	const word = databaseWord(data);
+	const portWord = activity === "occupied" ? "service.occupiedBy" : "service.port";
+	const portNote = port === null ? null : t(portWord, { port, name: occupiedBy });
+	const note = activity === "unknown" ? t("database.unknown") : word === "database.asleep" ? t("database.withWorld") : null;
+	return (
+		<ServiceRow
+			name={t("database.name")}
+			activity={activity}
+			word={word}
+			note={[portNote, note].filter((part) => part !== null).join(", ") || null}
+		>
+			<StopDatabase check={check} word="database.stuck" />
+		</ServiceRow>
+	);
+}
+
+function RunningPanel({ check, data }: { check: Check; data: ProjectState }) {
+	const { t } = useWords();
+	const { running } = data;
+	const { local } = running.database;
 	const portNote = ({ activity, port, occupiedBy }: PortService) => {
 		switch (activity) {
 			case "occupied":
@@ -116,14 +148,18 @@ function RunningPanel({ running }: { running: ProjectState["running"] }) {
 			<h2>{t("diag.running")}</h2>
 			<ul>
 				{(["database", "loginServer", "gameServer", "chatModel", "memoryModel"] as const).map((id) => {
+					if (id === "database" && local) {
+						return <LocalDatabaseRow key={id} check={check} data={data} local={local} />;
+					}
+					// The core calls the model switched off: it looks stopped and says so.
 					const off = id === "memoryModel" && running.memoryModel.switchedOff;
 					const note = id === "database" ? databaseNote(running[id]) : portNote(running[id]);
 					return (
 						<ServiceRow
 							key={id}
 							name={t(`service.${id}`)}
-							activity={running[id].activity}
-							off={off}
+							activity={off ? "stopped" : running[id].activity}
+							word={off ? "model.off" : undefined}
 							note={off ? t("service.memoryOff") : note}
 						/>
 					);
@@ -300,7 +336,7 @@ export function Diagnostics({ check, report }: Props) {
 				<MainPanel check={check} />
 				{data && (
 					<div className="side-panels">
-						<RunningPanel running={data.running} />
+						<RunningPanel check={check} data={data} />
 						<ProjectPanel data={data} />
 					</div>
 				)}

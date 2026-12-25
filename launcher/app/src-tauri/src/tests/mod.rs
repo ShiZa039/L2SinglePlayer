@@ -5,6 +5,7 @@ mod fit_tests;
 mod health_tests;
 mod hidden_step_tests;
 mod llm_slots_tests;
+mod local_db_tests;
 mod local_http_tests;
 mod memory_tests;
 mod module_api_tests;

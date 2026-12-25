@@ -2,9 +2,10 @@ import divider from "../assets/divider.svg";
 import { buttonOf, changesMemory } from "../button";
 import { isWordKey, useWords, type WordKey } from "../i18n";
 import { shortageArgs } from "../memory";
-import type { Action, Activity, Check, ModelService, Verdict } from "../project";
+import type { Action, Activity, Check, LocalDatabase, ModelService, Verdict } from "../project";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
+import { StopDatabase } from "./StopDatabase";
 
 const REASON_ID = "start-reason";
 
@@ -32,7 +33,8 @@ function worldStatus({ data, checking }: Check): Status {
 		return { word: "world.error", tone: "error", icon: "missing" };
 	}
 	const { world, tone } = data.verdict;
-	return { word: `world.${world}`, tone, icon: world === "starting" || world === "stopping" ? "checking" : TONE_ICONS[tone] };
+	const waits = world === "starting" || world === "stopping" || world === "databaseBusy";
+	return { word: `world.${world}`, tone, icon: waits ? "checking" : TONE_ICONS[tone] };
 }
 
 const MODEL_LOOKS: Record<Activity, Pick<Status, "tone" | "icon">> = {
@@ -94,7 +96,7 @@ function StatusRows({ check }: { check: Check }) {
 }
 
 /** What the button will do or why it is locked, in the words for the verdict of the core. */
-function VerdictReason({ verdict }: { verdict: Verdict }) {
+function VerdictReason({ verdict, database }: { verdict: Verdict; database: LocalDatabase | null }) {
 	const { t } = useWords();
 	const { world, action, blocking, remarks, occupied, missingFiles } = verdict;
 	const remarkWords = remarks.map((key) => {
@@ -110,6 +112,8 @@ function VerdictReason({ verdict }: { verdict: Verdict }) {
 			{world === "starting" && <p>{t("home.starting")}</p>}
 			{world === "stopping" && <p>{t("home.stopping")}</p>}
 			{world === "updating" && <p>{t("home.updating")}</p>}
+			{world === "databaseBusy" && <p>{t("home.databaseBusy")}</p>}
+			{world === "databaseLost" && <p className="tone-error">{t("home.databaseLost")}</p>}
 			{world === "running" && (
 				<p>{action === "play" ? t("home.running") : t("home.runningNoClient", { file: WIZARD_FILE })}</p>
 			)}
@@ -132,6 +136,9 @@ function VerdictReason({ verdict }: { verdict: Verdict }) {
 					<p>{t("diag.fixWizard", { file: WIZARD_FILE, step: t("step.db") })}</p>
 				</>
 			)}
+			{world === "databaseOccupied" && database && (
+				<p>{t("home.databaseOccupied", { port: database.port, name: database.occupiedBy })}</p>
+			)}
 			{world === "databaseStopped" && <p>{t("home.databaseStopped")}</p>}
 			{world === "databaseUnknown" && <p>{t("home.databaseUnknown")}</p>}
 		</>
@@ -148,7 +155,8 @@ function Reason({ check: { data, failure, refused, busy } }: { check: Check }) {
 				{starts && <p className="tone-error">{t("home.startError", { details: refused.details })}</p>}
 				{data.verdict.wakeFailed && <p className="tone-attention">{t("home.wakeFailed")}</p>}
 				{changesMemory(busy) && <p className="tone-attention">{t("home.memoryChanges")}</p>}
-				<VerdictReason verdict={data.verdict} />
+				{busy === "stopDatabase" && <p className="tone-attention">{t("home.databaseStops")}</p>}
+				<VerdictReason verdict={data.verdict} database={data.running.database.local} />
 				{data.memory?.short && <p className="tone-attention">{t("home.shortage", shortageArgs(data.memory))}</p>}
 			</>
 		);
@@ -190,6 +198,7 @@ export function Home({ check, onStart }: Props) {
 				<div className="reason" id={REASON_ID}>
 					<Reason check={check} />
 				</div>
+				<StopDatabase check={check} word="home.databaseStuck" />
 			</div>
 		</section>
 	);

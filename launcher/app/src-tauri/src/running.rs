@@ -1,12 +1,14 @@
-// What runs right now: who listens on which TCP port, the names of the processes, and the command lines of java.exe. The game
-// server opens its port minutes after the start, so a server is known by its process too.
+// What runs right now: who listens on which TCP port, the names of the processes, and the command lines of java.exe and
+// mariadbd.exe. The game server opens its port minutes after the start, so a server is known by its process too.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io;
+use std::path::PathBuf;
 
 use serde::Serialize;
 
 use crate::health::Health;
+use crate::local_db::LocalDatabase;
 use crate::state::Models;
 use crate::win;
 
@@ -18,6 +20,7 @@ pub const MEMORY_MODEL_PORT: u16 = 8081;
 const GAME_JAR: &str = "GameServer.jar";
 const LOGIN_JAR: &str = "LoginServer.jar";
 const JAVA: &[&str] = &["java.exe"];
+const MARIADB: &[&str] = &["mariadbd.exe"];
 pub const MODEL: &[&str] = &["llama-server.exe"];
 /// The services of Windows live here, people never do.
 pub const SERVICES_SESSION: u32 = 0;
@@ -68,6 +71,8 @@ pub struct DatabaseService {
     pub processes: Vec<String>,
     /// None - the ports are not known.
     pub ports: Option<Vec<u16>>,
+    /// The game folder has a database of its own: then `activity` is about it alone, and the two fields above are empty.
+    pub local: Option<LocalDatabase>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -97,14 +102,18 @@ pub struct Observed {
     pub processes: Option<HashMap<u32, String>>,
     /// By pid. Without the services of Windows whose command line is closed to us.
     pub java: HashMap<u32, Java>,
+    /// The command lines of mariadbd.exe by pid, by the same rule; None - closed to us.
+    pub databases: HashMap<u32, Option<String>>,
+    /// The full paths of the programs of both; without those that are closed to us.
+    pub programs: HashMap<u32, PathBuf>,
 }
 
 impl Observed {
-    fn listeners(&self) -> impl Iterator<Item = (u16, u32)> + '_ {
+    pub fn listeners(&self) -> impl Iterator<Item = (u16, u32)> + '_ {
         self.listeners_v4.iter().chain(&self.listeners_v6).flatten().copied()
     }
 
-    fn all_ports_seen(&self) -> bool {
+    pub fn all_ports_seen(&self) -> bool {
         self.listeners_v4.is_some() && self.listeners_v6.is_some()
     }
 
@@ -132,15 +141,19 @@ fn is_one_of(name: &str, wanted: &[&str]) -> bool {
     wanted.iter().any(|one| one.eq_ignore_ascii_case(name))
 }
 
-/// One of the arguments is a file with this name. Quotes only keep the spaces of an argument together.
-fn names_file(line: &str, file: &str) -> bool {
+/// The arguments of a command line. Quotes only keep the spaces of an argument together; those inside of it stay.
+pub fn arguments(line: &str) -> impl Iterator<Item = &str> {
     let mut quoted = false;
-    line.split(|c: char| {
+    line.split(move |c: char| {
         quoted ^= c == '"';
         c.is_whitespace() && !quoted
     })
     .map(|argument| argument.trim_matches('"'))
-    .any(|argument| argument.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case(file)))
+}
+
+/// One of the arguments is a file with this name.
+fn names_file(line: &str, file: &str) -> bool {
+    arguments(line).any(|argument| argument.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case(file)))
 }
 
 /// `ours` - whether this process (pid, name) is the service that has to be on the port.
@@ -200,11 +213,11 @@ fn model(seen: &Observed, port: u16, installed: bool, starts: bool, health: Opti
 
 fn database_service(seen: &Observed) -> DatabaseService {
     if seen.processes.is_none() {
-        return DatabaseService { activity: Activity::Unknown, processes: Vec::new(), ports: None };
+        return DatabaseService { activity: Activity::Unknown, processes: Vec::new(), ports: None, local: None };
     }
     let servers: HashMap<u32, &String> = seen.processes().filter(|(_, name)| is_one_of(name, DATABASES)).collect();
     if servers.is_empty() {
-        return DatabaseService { activity: Activity::Stopped, processes: Vec::new(), ports: None };
+        return DatabaseService { activity: Activity::Stopped, processes: Vec::new(), ports: None, local: None };
     }
     let ports: BTreeSet<u16> =
         seen.listeners().filter(|(_, owner)| servers.contains_key(owner)).map(|(port, _)| port).collect();
@@ -213,6 +226,7 @@ fn database_service(seen: &Observed) -> DatabaseService {
         activity: Activity::Running,
         processes: names.into_iter().cloned().collect(),
         ports: (seen.all_ports_seen() || !ports.is_empty()).then(|| ports.into_iter().collect()),
+        local: None,
     }
 }
 
@@ -263,14 +277,19 @@ pub fn decide(seen: &Observed, installed: Models, answers: Answers) -> Running {
     }
 }
 
-/// None - nothing to count: the process has ended, or it is a service of Windows that is closed to us. `session` is None when it
-/// is not known. Another user of this computer may run the server too, so only the session of the services is surely no player.
-pub fn java_of(line: io::Result<Option<String>>, session: impl FnOnce() -> Option<u32>) -> Option<Java> {
+/// The command line; Some(None) - it is closed to us. None - nothing to count: the process has ended, or it is a service of
+/// Windows that is closed to us. `session` is None when it is not known. Another user of this computer may run the server too, so
+/// only the session of the services is surely no player.
+pub fn told(line: io::Result<Option<String>>, session: impl FnOnce() -> Option<u32>) -> Option<Option<String>> {
     match line {
-        Ok(Some(line)) => Some(Java::Line(line)),
+        Ok(Some(line)) => Some(Some(line)),
         Ok(None) => None,
-        Err(_) => (session() != Some(SERVICES_SESSION)).then_some(Java::Hidden),
+        Err(_) => (session() != Some(SERVICES_SESSION)).then_some(None),
     }
+}
+
+pub fn java_of(line: io::Result<Option<String>>, session: impl FnOnce() -> Option<u32>) -> Option<Java> {
+    told(line, session).map(|line| line.map_or(Java::Hidden, Java::Line))
 }
 
 /// Takes milliseconds: the window asks this in its own thread before it closes.
@@ -278,11 +297,17 @@ pub fn observe() -> Observed {
     // Ports first: a process that starts in between is then at least in the list of names.
     let listeners_v4 = win::listeners_v4().ok();
     let listeners_v6 = win::listeners_v6().ok();
-    let mut seen = Observed { listeners_v4, listeners_v6, processes: win::process_names().ok(), java: HashMap::new() };
-    seen.java = seen
-        .processes()
-        .filter(|(_, name)| is_one_of(name, JAVA))
-        .filter_map(|(pid, _)| Some((pid, java_of(win::command_line(pid), || win::session_of(pid))?)))
+    let mut seen = Observed { listeners_v4, listeners_v6, processes: win::process_names().ok(), ..Observed::default() };
+    let pids = |names: &[&str]| seen.processes().filter(|(_, name)| is_one_of(name, names)).map(|(pid, _)| pid).collect::<Vec<_>>();
+    let (java, databases) = (pids(JAVA), pids(MARIADB));
+    seen.java = java
+        .iter()
+        .filter_map(|&pid| Some((pid, java_of(win::command_line(pid), || win::session_of(pid))?)))
         .collect();
+    seen.databases = databases
+        .iter()
+        .filter_map(|&pid| Some((pid, told(win::command_line(pid), || win::session_of(pid))?)))
+        .collect();
+    seen.programs = java.into_iter().chain(databases).filter_map(|pid| Some((pid, win::program_path(pid)?))).collect();
     seen
 }

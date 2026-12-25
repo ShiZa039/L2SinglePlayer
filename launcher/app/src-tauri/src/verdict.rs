@@ -15,6 +15,8 @@ const CLIENT: &str = "client";
 #[serde(rename_all = "camelCase")]
 pub enum World {
     NoRoot,
+    /// The world of this folder works without the database of the folder: what is played now will not be saved.
+    DatabaseLost,
     Running,
     /// The game server runs, the login server does not: nobody can enter.
     LoginStopped,
@@ -30,9 +32,13 @@ pub enum World {
     GameStopped,
     /// The update or the build of the project runs (step_lock.rs): it changes the files of the server.
     Updating,
+    /// The database of the game folder is being started, stopped or set up (local_db.rs).
+    DatabaseBusy,
     /// A part without which the game does not start is not ready.
     Blocked,
     NoStartFile,
+    /// Another program holds the port of the database of the game folder: it will not start.
+    DatabaseOccupied,
     DatabaseStopped,
     DatabaseUnknown,
     /// The world can be started, but something is worth repairing.
@@ -88,6 +94,9 @@ pub struct Facts<'a> {
     pub running: &'a Running,
     pub wake: Wake,
     pub updating: bool,
+    /// Both are false for a folder without a database of its own.
+    pub database_busy: bool,
+    pub database_lost: bool,
     pub missing_files: Vec<&'static str>,
 }
 
@@ -97,6 +106,8 @@ fn world(facts: &Facts, blocked: bool, remarks: bool) -> World {
     let either = |activity: Activity| game == activity || login == activity;
     if !facts.root_found {
         World::NoRoot
+    } else if game == Activity::Running && facts.database_lost {
+        World::DatabaseLost
     } else if game == Activity::Running {
         match login {
             Activity::Stopped | Activity::Occupied => World::LoginStopped,
@@ -115,12 +126,18 @@ fn world(facts: &Facts, blocked: bool, remarks: bool) -> World {
         World::GameStopped
     } else if facts.updating {
         World::Updating
+    } else if facts.database_busy {
+        World::DatabaseBusy
     } else if blocked {
         World::Blocked
     } else if !facts.missing_files.is_empty() {
         World::NoStartFile
     } else {
-        match facts.running.database.activity {
+        let database = &facts.running.database;
+        // The database of the game folder starts together with the world: its sleep is no trouble.
+        let may_start = database.local.is_some() && database.activity != Activity::Occupied;
+        match if may_start { Activity::Running } else { database.activity } {
+            Activity::Occupied => World::DatabaseOccupied,
             Activity::Running if remarks => World::Playable,
             Activity::Running => World::Ready,
             Activity::Stopped => World::DatabaseStopped,
@@ -136,9 +153,9 @@ pub fn judge(facts: Facts) -> Verdict {
     let parts_total = components.iter().filter(|c| c.launch_part).count();
     let world = world(&facts, !blocking.is_empty(), !remarks.is_empty());
     let tone = match world {
-        World::NoRoot => Tone::Error,
+        World::NoRoot | World::DatabaseLost => Tone::Error,
         World::Running => Tone::Ok,
-        World::Ready | World::Playable | World::Starting | World::Stopping => Tone::Quiet,
+        World::Ready | World::Playable | World::Starting | World::Stopping | World::DatabaseBusy => Tone::Quiet,
         _ => Tone::Attention,
     };
     let action = match world {
