@@ -1310,7 +1310,7 @@ final class AiCombat
 			return false;
 		}
 		final org.l2jmobius.gameserver.entity.actor.instance.Monster mob = peelTarget(me, PEEL_RANGE);
-		if (mob == null)
+		if ((mob == null) || AiHunt.otherPair(me, mob)) // ADR-0108 (round 3): another pair of the party is on it already.
 		{
 			return false;
 		}
