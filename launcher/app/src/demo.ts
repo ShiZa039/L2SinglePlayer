@@ -2,7 +2,7 @@
 // Development only: main.tsx loads this file under import.meta.env.DEV, the release build does not have it. The verdicts are
 // written by hand: the real ones are made and tested in src-tauri\src\verdict.rs.
 // The settings of the bots (screen "Settings"): &settings=live | asleep | noFile | foreign | notServed | off | saving | refused |
-// unknown | strange | own; without it they follow the pages of the demo.
+// unknown | strange | own; without it they follow the pages of the demo. The other parts of the live world: demoWorld.ts.
 import type {
 	Activity,
 	Command,
@@ -19,11 +19,14 @@ import type {
 	PortService,
 	ProjectState,
 	ServerMemory,
+	ServerRates,
 	StepFailure,
 	Verdict,
 	WizardStep,
 } from "./project";
-import type { AuthorSettings, Group, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Unit } from "./authorSettings";
+import type { AuthorSettings, Bounds, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Tab, Unit } from "./authorSettings";
+import { demoWorld } from "./demoWorld";
+import type { RateValues } from "./rates";
 
 const BADGE = "ДЕМО / DEMO";
 const GB = 2 ** 30;
@@ -145,6 +148,36 @@ function llmSlots(setting: LlmSlots["setting"], running: number | null = null, c
 	return { setting, running, outOfMemory: false, failedWith: null, changedSince: false, differs, locked: null, ...changes };
 }
 
+/** The rates of the project; &demo=ratesOwn has numbers of its own. */
+const PROJECT_RATES: ServerRates = {
+	values: {
+		RateXp: "25",
+		RateSp: "25",
+		RatePartyXp: "1",
+		RatePartySp: "1",
+		PetXpRate: "1",
+		ADENA: "25",
+		DeathDropChanceMultiplier: "5",
+		DeathDropAmountMultiplier: "5",
+		SpoilDropChanceMultiplier: "1",
+		SpoilDropAmountMultiplier: "25",
+		DropMaxOccurrencesNormal: "2",
+		RateQuestRewardXP: "2",
+		RateQuestRewardSP: "2",
+		RateQuestRewardAdena: "2",
+		RateQuestReward: "1",
+		RaidDropChanceMultiplier: "2",
+		RaidDropAmountMultiplier: "1",
+		RateDropManor: "3",
+	},
+	canUndo: false,
+	locked: null,
+};
+
+function ratesWith(values: RateValues, changes: Partial<ServerRates> = {}): ServerRates {
+	return { ...PROJECT_RATES, ...changes, values: { ...PROJECT_RATES.values, ...values } };
+}
+
 const TWO_SLOTS = llmSlots({ kind: "slots", slots: 2 });
 const ONE_SLOT = llmSlots({ kind: "slots", slots: 1 });
 
@@ -155,6 +188,11 @@ function local(activity: Activity, changes: Partial<LocalDatabase> = {}): { data
 }
 
 const LOCAL_GOOD = withChanges({ database: { messages: [message("database.localOk")] } });
+
+const RATES_FAILURE: StepFailure = {
+	kind: "failed",
+	details: "SETUP 33 FAILED: The process cannot access the file 'C:\\L2SinglePlayer\\server\\game\\config\\Rates.ini' because it is being used by another process.",
+};
 
 const DATABASE_FAILURE: StepFailure = {
 	kind: "failed",
@@ -198,10 +236,11 @@ interface Changes {
 	pages?: Pages | null;
 	report?: ProjectState["report"];
 	llmSlots?: LlmSlots | null;
+	serverRates?: ServerRates | null;
 }
 
 /** What the core says of the pages and of the settings while the servers do this. */
-const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory">>> = {
+const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates">>>> = {
 	running: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
 	loginStopped: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
 	databaseLost: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
@@ -215,7 +254,7 @@ const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "s
 		pages: pages("neverStarted"),
 		serverMemory: { ...BIG_PC, limit: { kind: "unknown" }, canUndo: false, locked: "noSetting" },
 	},
-	noRoot: { pages: null, serverMemory: null },
+	noRoot: { pages: null, serverMemory: null, serverRates: null },
 };
 
 function answer({ verdict, running, ...rest }: Changes): Loader {
@@ -244,6 +283,7 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 		pages: pages("asleep"),
 		report: { state: "ready", logs: true },
 		llmSlots: TWO_SLOTS,
+		serverRates: PROJECT_RATES,
 		memoryQuestion: null,
 		stepFailure: null,
 		...(verdict?.world && BY_WORLD[verdict.world]),
@@ -300,6 +340,21 @@ const DEMOS: Record<string, Loader | undefined> = {
 	slotsStepError: answer({ verdict: READY, llmSlots: TWO_SLOTS }),
 	/** An older version of the project: no step 30. */
 	slotsNoStep: answer({ verdict: READY, llmSlots: { ...TWO_SLOTS, locked: "noStep" } }),
+	/** Numbers of its own: the drop is not by the rule, a party and a pet have their own rates. */
+	ratesOwn: answer({
+		verdict: PLAYS,
+		running: ALL,
+		pages: pages("open"),
+		serverRates: ratesWith({ RateXp: "3", RatePartyXp: "1.66666667", PetXpRate: "0.5", SpoilDropAmountMultiplier: "7" }, { canUndo: true }),
+	}),
+	/** "Save" fails. */
+	ratesStepError: answer({ verdict: READY }),
+	/** An older version of the project: no step 33. */
+	ratesNoStep: answer({ verdict: READY, serverRates: ratesWith({}, { locked: "noStep" }) }),
+	/** The server is not installed. */
+	ratesNoFile: answer({ verdict: READY, serverRates: { values: {}, canUndo: false, locked: "noFile" } }),
+	/** A file somebody has spoiled by hand: a value that is no number, a key that is gone. */
+	ratesOdd: answer({ verdict: READY, serverRates: ratesWith({ RateSp: "lots", ADENA: undefined, RateQuestReward: undefined }) }),
 	pagesTaken: answer({ verdict: PLAYS, running: ALL, pages: pages("occupied", "AnotherProgram.exe") }),
 	pagesOff: answer({ verdict: PLAYS, running: ALL, pages: pages("off") }),
 	pagesSilent: answer({ verdict: PLAYS, running: ALL, pages: pages("silent") }),
@@ -382,7 +437,11 @@ const DEMOS: Record<string, Loader | undefined> = {
 		verdict: { world: "stopping", tone: "quiet" },
 		running: { ...ALL, gameServer: service("stopping", 7777) },
 	}),
-	updating: answer({ verdict: { world: "updating" }, llmSlots: { ...TWO_SLOTS, locked: "updating" } }),
+	updating: answer({
+		verdict: { world: "updating" },
+		llmSlots: { ...TWO_SLOTS, locked: "updating" },
+		serverRates: ratesWith({}, { locked: "updating" }),
+	}),
 	wakeFailed: answer({ verdict: { ...READY, wakeFailed: true }, running: MODELS }),
 	gameStopped: answer({
 		verdict: { world: "gameStopped", wakeFailed: true },
@@ -438,41 +497,38 @@ const DEMOS: Record<string, Loader | undefined> = {
 };
 
 /** A row of the demo settings: key, kind, tab, value in the file, unit, min, max, whole. The real table is in author_settings.rs. */
-type DemoSetting = [string, Kind, Group, string, Unit | null, number | null, number | null, boolean];
+type DemoSetting = [string, Kind, Tab, string, Unit | null, number | null, number | null, boolean];
 
 const INT = 2_147_483_647;
+/** In the order of the server. */
 const DEMO_SETTINGS: DemoSetting[] = [
-	["GmShop", "bool", "server", "true", null, null, null, false],
-	["KarmaWashRate", "number", "server", "60", "times", 1, 1000, true],
-	["KarmaDeathLossPercent", "number", "server", "75", "percent", 25, 100, true],
+	["LlmTimeoutSeconds", "number", "ai", "60", "seconds", 10, 600, true],
+	["LifeTimeoutSeconds", "number", "ai", "1200", "seconds", 30, 1800, true],
+	["StrategyMinutes", "number", "bots", "120", "minutes", 2, null, false],
+	["ChronicleWeight", "number", "bots", "8", null, 1, null, true],
+	["ChronicleMinutes", "number", "bots", "30", "minutes", 5, null, false],
+	["AmbientTalkMinutes", "number", "bots", "6", "minutes", 0, null, false],
+	["PkPerHour", "number", "bots", "0.4", "perHour", 0, 10, false],
+	["PkPlayers", "choice", "bots", "any", null, null, null, false],
+	["DuelPerHour", "number", "bots", "0.5", "perHour", 0, 20, false],
+	["PvpPerHour", "number", "bots", "0.25", "perHour", 0, 20, false],
 	["ProfessionFee1", "number", "server", "50000", "adena", 0, INT, true],
 	["ProfessionFee2", "number", "server", "250000", "adena", 0, INT, true],
 	["ProfessionFee3", "number", "server", "500000000", "adena", 0, INT, true],
+	["BotProfessionFee1", "number", "bots", "50000", "adena", 0, INT, true],
+	["BotProfessionFee2", "number", "bots", "250000", "adena", 0, INT, true],
+	["BotProfessionFee3", "number", "bots", "25000000", "adena", 0, INT, true],
+	["BotCraftFeePercent", "number", "bots", "100", "percent", 0, 100, true],
+	["SupplyHoursMin", "number", "bots", "2", "hours", 0.5, 48, false],
+	["SupplyHoursBase", "number", "bots", "4", "hours", 0.5, 48, false],
+	["SupplyHoursMax", "number", "bots", "12", "hours", 0.5, 72, false],
+	["SupplySharePercent", "number", "bots", "50", "percent", 0, 100, true],
 	["PanelWidth", "number", "server", "950", "pixels", 620, 1880, true],
 	["ClanCrests", "bool", "server", "true", null, null, null, false],
 	["CursedAura", "bool", "server", "false", null, null, null, false],
+	["ClanChatMinutes", "number", "bots", "18", "minutes", 0, null, false],
 	["SiegeHour", "number", "server", "20", "hourOfDay", 0, 23, true],
 	["ClanAnnounce", "bool", "server", "true", null, null, null, false],
-	["PkPerHour", "number", "botsLife", "0.4", "perHour", 0, 10, false],
-	["PkPlayers", "choice", "botsLife", "any", null, null, null, false],
-	["DuelPerHour", "number", "botsLife", "0.5", "perHour", 0, 20, false],
-	["PvpPerHour", "number", "botsLife", "0.25", "perHour", 0, 20, false],
-	["GoalRoads", "bool", "botsLife", "true", null, null, null, false],
-	["StrategyMinutes", "number", "botsLife", "120", "minutes", 2, null, false],
-	["AmbientTalkMinutes", "number", "botsLife", "6", "minutes", 0, null, false],
-	["ClanChatMinutes", "number", "botsLife", "18", "minutes", 0, null, false],
-	["ChronicleWeight", "number", "botsLife", "8", null, 1, null, true],
-	["ChronicleMinutes", "number", "botsLife", "30", "minutes", 5, null, false],
-	["BotProfessionFee1", "number", "botsEconomy", "50000", "adena", 0, INT, true],
-	["BotProfessionFee2", "number", "botsEconomy", "250000", "adena", 0, INT, true],
-	["BotProfessionFee3", "number", "botsEconomy", "25000000", "adena", 0, INT, true],
-	["BotCraftFeePercent", "number", "botsEconomy", "100", "percent", 0, 100, true],
-	["SupplyHoursMin", "number", "botsEconomy", "2", "hours", 0.5, 48, false],
-	["SupplyHoursBase", "number", "botsEconomy", "4", "hours", 0.5, 48, false],
-	["SupplyHoursMax", "number", "botsEconomy", "12", "hours", 0.5, 72, false],
-	["SupplySharePercent", "number", "botsEconomy", "50", "percent", 0, 100, true],
-	["LlmTimeoutSeconds", "number", "ai", "60", "seconds", 10, 600, true],
-	["LifeTimeoutSeconds", "number", "ai", "1200", "seconds", 30, 1800, true],
 	["OnlyWhenIdle", "bool", "ai", "true", null, null, null, false],
 	["ChatLaneJobs", "text", "ai", "DEATH ANALYSIS, MEMORY", null, null, null, false],
 	["ChatJobsPerMinute", "number", "ai", "3", "perMinute", 1, 20, true],
@@ -483,6 +539,30 @@ const DEMO_SETTINGS: DemoSetting[] = [
 	["CompanionSwearing", "bool", "ai", "True", null, null, null, false],
 	["BanterMinMinutes", "number", "ai", "3", "minutes", 0, 240, true],
 	["BanterMaxMinutes", "number", "ai", "6", "minutes", 0, 240, true],
+	["GoalRoads", "bool", "bots", "true", null, null, null, false],
+	["GmShop", "bool", "server", "true", null, null, null, false],
+	["KarmaWashRate", "number", "server", "60", "times", 1, 1000, true],
+	["KarmaDeathLossPercent", "number", "server", "75", "percent", 25, 100, true],
+	["SignsAlwaysOpen", "bool", "server", "false", null, null, null, false],
+	["SpoilDwarvesOnly", "bool", "server", "true", null, null, null, false],
+	["HumanTargets", "bool", "bots", "true", null, null, null, false],
+	["HuntSearchRange", "number", "bots", "4500", "gameUnits", 1400, 6000, true],
+	["MobChaseRange", "number", "server", "10000", "gameUnits", 1000, 50000, true],
+	["HumanWalk", "bool", "bots", "true", null, null, null, false],
+	["PartyPairs", "bool", "bots", "true", null, null, null, false],
+	["ShowMobLevel", "bool", "server", "true", null, null, null, false],
+	["ShowMobAggro", "bool", "server", "true", null, null, null, false],
+	["MobDropInfo", "bool", "server", "true", null, null, null, false],
+	["MixSpoilers", "number", "bots", "10", null, 0, 1000, true],
+	["MixCrafters", "number", "bots", "5", null, 0, 1000, true],
+	["MixNukers", "number", "bots", "20", null, 0, 1000, true],
+	["MixArchers", "number", "bots", "12", null, 0, 1000, true],
+	["MixFighters", "number", "bots", "11", null, 0, 1000, true],
+	["MixBuffers", "number", "bots", "13", null, 0, 1000, true],
+	["MixHealers", "number", "bots", "10", null, 0, 1000, true],
+	["MixDaggers", "number", "bots", "7", null, 0, 1000, true],
+	["MixTanks", "number", "bots", "7", null, 0, 1000, true],
+	["MixSummoners", "number", "bots", "5", null, 0, 1000, true],
 ];
 
 /** ?settings=: the state of the screen "Settings" beside the demo; without it the screen follows the pages of the demo. */
@@ -494,7 +574,7 @@ function switchOf(value: string | null): boolean | null {
 	return plain === "true" ? true : plain === "false" ? false : null;
 }
 
-function demoRow([key, kind, group, value, unit, min, max, integer]: DemoSetting, values: Map<string, string | null>): Row {
+function demoRow([key, kind, tab, value, unit, min, max, integer]: DemoSetting, values: Map<string, string | null>): Row {
 	const now = values.has(key) ? values.get(key)! : value;
 	return {
 		key,
@@ -502,10 +582,10 @@ function demoRow([key, kind, group, value, unit, min, max, integer]: DemoSetting
 		kind,
 		value: now,
 		switch: kind === "bool" ? switchOf(now) : null,
-		note: null,
-		group,
+		note: `The comment of life.ini above ${key}, in English.`,
+		tab,
 		choices: kind === "choice" ? ["never", "grudge", "any"] : [],
-		bounds: min === null ? null : { min, max, integer },
+		bounds: min === null ? null : { min, max, integer, zero: key === "MobChaseRange" } satisfies Bounds,
 		unit,
 	};
 }
@@ -535,12 +615,14 @@ function demoWrite(kind: Kind, value: string): { stored: string } | { refused: s
 	return { stored: plain };
 }
 
-function demoSettingsCore(asked: string | null, project: () => Promise<ProjectState>): SettingsCore {
-	const mode: SettingsDemo | null = SETTINGS_DEMOS.find((one) => one === asked) ?? null;
+function demoSettingsCore(asked: URLSearchParams, project: () => Promise<ProjectState>): SettingsCore {
+	const mode: SettingsDemo | null = SETTINGS_DEMOS.find((one) => one === asked.get("settings")) ?? null;
 	const values = new Map<string, string | null>();
 	if (mode === "own") {
 		values.set("GmShop", "maybe");
 	}
+	const valueOf = (key: string) => values.get(key) ?? DEMO_SETTINGS.find(([one]) => one === key)?.[3] ?? null;
+	const world = demoWorld(asked, valueOf);
 	const settings = async (): Promise<AuthorSettings> => {
 		const now = await project();
 		const fromPages: ScreenState = now.root.state === "notFound" ? "noRoot" : now.pages ? SCREEN_OF_PAGES[now.pages.state] : "unknown";
@@ -553,7 +635,7 @@ function demoSettingsCore(asked: string | null, project: () => Promise<ProjectSt
 				row.value = row.kind === "number" ? "1" : row.value;
 			}
 		}
-		// Fourteen keys of a newer project: "Other 1" and "Other 2".
+		// Fourteen keys of a newer project on a tab of its own: "Other".
 		for (let index = 0; mode === "strange" && index < 14; index++) {
 			rows.push({
 				key: `MysteryKnob${index + 1}`,
@@ -562,7 +644,7 @@ function demoSettingsCore(asked: string | null, project: () => Promise<ProjectSt
 				value: "on the server only",
 				switch: null,
 				note: "A key of a newer project: the launcher shows it by its name and the comment of the server.",
-				group: "other",
+				tab: "other",
 				choices: [],
 				bounds: null,
 				unit: null,
@@ -575,6 +657,7 @@ function demoSettingsCore(asked: string | null, project: () => Promise<ProjectSt
 			occupiedBy: state === "occupied" ? "AnotherProgram.exe" : null,
 			failure: state === "notServed" ? "http 404" : null,
 			rows,
+			parts: state === "live" ? world.parts() : null,
 		};
 	};
 	const setSetting = async (key: string, value: string): Promise<SettingAnswer> => {
@@ -594,7 +677,10 @@ function demoSettingsCore(asked: string | null, project: () => Promise<ProjectSt
 		values.set(key, answer.stored);
 		return { outcome: { kind: "saved" }, settings: await settings() };
 	};
-	return { settings, setSetting };
+	const worldAction: SettingsCore["worldAction"] = async (action) => {
+		return (await settings()).editable ? world.act(action) : { outcome: { kind: "closed" }, warning: null, data: null };
+	};
+	return { settings, setSetting, worldAction };
 }
 
 export interface Demo {
@@ -605,7 +691,7 @@ export interface Demo {
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** The buttons work here too: the world wakes and stays so, the memory of the server and the slots change, the report "takes" five
+/** The buttons work here too: the world wakes and stays so, the memory of the server, the slots and the rates change, the report "takes" five
  * seconds. */
 export function demoFromAddress(): Demo | undefined {
 	const asked = new URLSearchParams(location.search);
@@ -647,6 +733,17 @@ export function demoFromAddress(): Demo | undefined {
 			current = async () => changed;
 			return changed;
 		}
+		if ((command === "set_server_rates" || command === "undo_server_rates") && now.serverRates) {
+			await pause(1500);
+			if (name === "ratesStepError") {
+				return { ...now, stepFailure: RATES_FAILURE };
+			}
+			const undo = command === "undo_server_rates";
+			const values = undo ? PROJECT_RATES.values : { ...now.serverRates.values, ...(args?.values as RateValues) };
+			const changed = { ...now, serverRates: { ...now.serverRates, values, canUndo: !undo } };
+			current = async () => changed;
+			return changed;
+		}
 		if (command === "stop_database") {
 			await pause(3000);
 			if (name === "localStopError") {
@@ -663,5 +760,5 @@ export function demoFromAddress(): Demo | undefined {
 		return name === "reportError" ? { kind: "failed", details: "exit code 1" } : null;
 	};
 	const project = () => current!("project_state");
-	return { core: { state, report, ...demoSettingsCore(asked.get("settings"), project) }, badge: BADGE, closeQuestion: asked.has("question") };
+	return { core: { state, report, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
 }

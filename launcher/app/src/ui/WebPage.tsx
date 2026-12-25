@@ -1,42 +1,16 @@
 import { useId } from "react";
 import { useWords, type WordKey } from "../i18n";
 import type { Check, Pages } from "../project";
-import { Icon, type IconName } from "./icons";
-import { LlmSlotsCard } from "./LlmSlotsCard";
+import { Icon } from "./icons";
 import { PageHead } from "./PageHead";
 import { Unready } from "./Unready";
 
-type Kind = "map" | "ai";
-
-interface About {
-	title: WordKey;
-	subtitle: WordKey;
-	name: WordKey;
-	icon: IconName;
-	points: WordKey[];
-}
-
-const ABOUT: Record<Kind, About> = {
-	map: {
-		title: "nav.world",
-		subtitle: "page.map.subtitle",
-		name: "page.map.name",
-		icon: "world",
-		points: ["page.map.bots", "page.map.find", "page.map.roads"],
-	},
-	ai: {
-		title: "nav.mind",
-		subtitle: "page.ai.subtitle",
-		name: "page.ai.name",
-		icon: "mind",
-		points: ["page.ai.companions", "page.ai.cloud", "page.ai.bots"],
-	},
-};
+const POINTS: WordKey[] = ["page.map.bots", "page.map.find", "page.map.roads"];
 
 /** First the world has to be woken: the button says so itself. */
 const SLEEPS: Pages["state"][] = ["asleep", "neverStarted"];
 
-function OpenButton({ check, pages, kind }: { check: Check; pages: Pages; kind: Kind }) {
+function OpenButton({ check, pages }: { check: Check; pages: Pages }) {
 	const { t } = useWords();
 	const id = useId();
 	const { state, port, occupiedBy } = pages;
@@ -51,14 +25,14 @@ function OpenButton({ check, pages, kind }: { check: Check; pages: Pages; kind: 
 				className="primary action"
 				aria-disabled={!open}
 				aria-describedby={id}
-				onClick={() => open && perform({ kind: "page", page: kind })}
+				onClick={() => open && perform({ kind: "page", page: "map" })}
 			>
 				{!open && <Icon name={opening ? "checking" : "lock"} size={20} />}
 				<span>{t(word)}</span>
 			</button>
 			<div id={id} className="action-note">
 				<p>{t(`page.state.${state}`, { port, name: occupiedBy })}</p>
-				{refused?.order.kind === "page" && refused.order.page === kind && (
+				{refused?.order.kind === "page" && refused.order.page === "map" && (
 					<p className="tone-error">{t("page.refused", { details: refused.details })}</p>
 				)}
 			</div>
@@ -66,31 +40,28 @@ function OpenButton({ check, pages, kind }: { check: Check; pages: Pages; kind: 
 	);
 }
 
-/** A page of the game server that opens in the browser; under "Intelligence" - the slots of the bot AI model too. */
-export function WebPage({ check, kind }: { check: Check; kind: Kind }) {
+/** The map of the world: a page of the game server that opens in the browser. */
+export function WebPage({ check }: { check: Check }) {
 	const { t } = useWords();
-	const { title, subtitle, name, icon, points } = ABOUT[kind];
-	const slots = kind === "ai" ? check.data?.llmSlots : null;
 	return (
 		<section className="section">
-			<PageHead title={t(title)} subtitle={t(subtitle)} />
+			<PageHead title={t("nav.world")} subtitle={t("page.map.subtitle")} />
 			{check.data?.pages ? (
 				<section className="panel card">
 					<h2>
-						<Icon name={icon} size={28} />
-						<span>{t(name)}</span>
+						<Icon name="world" size={28} />
+						<span>{t("page.map.name")}</span>
 					</h2>
 					<ul className="points">
-						{points.map((point) => (
+						{POINTS.map((point) => (
 							<li key={point}>{t(point)}</li>
 						))}
 					</ul>
-					<OpenButton check={check} pages={check.data.pages} kind={kind} />
+					<OpenButton check={check} pages={check.data.pages} />
 				</section>
 			) : (
 				<Unready check={check} />
 			)}
-			{slots && <LlmSlotsCard check={check} slots={slots} />}
 		</section>
 	);
 }

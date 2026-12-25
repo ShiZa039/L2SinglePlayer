@@ -1,0 +1,144 @@
+{
+	"LABELS": {
+		"GmShop": {
+			"title": "ГМ-шоп включён",
+			"hint": "Выключено: торговец ГМ-шопа убран из мира для всех — ботов и игроков; боты добывают и крафтят вещи сами."
+		},
+		"KarmaWashRate": {
+			"title": "Отмыв кармы убийством монстра, во сколько раз быстрее ядра",
+			"hint": "1 — как в ядре (первое ПК отмывается примерно за 150 монстров своего уровня); 60 — за 2–3 монстра. От 1 до 1000. Для ботов и игроков."
+		},
+		"KarmaDeathLossPercent": {
+			"title": "Сколько кармы снимает смерть, %",
+			"hint": "25 — как в ядре; 75 — первое ПК сходит за две смерти. От 25 до 100. Для ботов и игроков."
+		},
+		"SignsAlwaysOpen": {
+			"title": "Запись Семи Печатей открыта всегда",
+			"hint": "Выключено — по календарю ядра, как на официальном сервере. Включено — сервер сам снова открывает запись после каждой смены периода: стороны и печати обнуляются при каждой такой смене по календарю ядра, недель «Проверки печатей» и Маммонов нет."
+		},
+		"SpoilDwarvesOnly": {
+			"title": "Spoil и Sweeper только у гномов",
+			"hint": "Для ботов и живых игроков. Выключено — у всех классов."
+		},
+		"HumanTargets": {
+			"title": "Выбор моба как у человека",
+			"hint": "Бот берёт свободного моба, не всегда ближайшего. Выключено — ближайший, как раньше."
+		},
+		"HuntSearchRange": {
+			"title": "Радиус поиска моба, игровых единиц",
+			"hint": "От 1400 до 6000, по умолчанию 4500; 1400 — как у ядра."
+		},
+		"HumanWalk": {
+			"title": "Человечная ходьба",
+			"hint": "У каждого бота личный сдвиг от дороги, паузы в городах, редкие остановки в поле. Выключено — как раньше, без пауз."
+		},
+		"PartyPairs": {
+			"title": "Пати ботов охотится парами",
+			"hint": "От четырёх бойцов пати делится на пары (ближник с дальником), у каждой пары свой моб рядом с лидером; тяжёлого добивают вместе. Лекарь и баффер остаются с лидером. В катакомбах, на рейде, с живым игроком в пати и когда пати прижали — все бьют одну цель. Выключено — вся пати бьёт одного моба, как раньше."
+		},
+		"ShowMobLevel": {
+			"title": "Уровень над именем монстра",
+			"hint": "Над монстрами и рейд-боссами видно «Lv 25». Действует сразу, для всех игроков."
+		},
+		"ShowMobAggro": {
+			"title": "Значки [A] и [G] над именем монстра",
+			"hint": "[A] — нападает первым, [G] — зовёт своих на помощь. Видно и у рейд-боссов. Действует сразу, для всех игроков."
+		},
+		"MobChaseRange": {
+			"title": "Как далеко монстр преследует, игровых единиц",
+			"hint": "Дальше этого расстояния от своего спавна монстр бросает цель, возвращается на место и восстанавливает HP и MP. Одинаково для ботов и игроков. По умолчанию 10000; 0 — как в NPC.ini ядра (там ограничения нет); иначе от 1000 до 50000. Рейд-боссов не касается. Действует сразу."
+		},
+		"MobDropInfo": {
+			"title": "Дроп и спойл по Shift+клику",
+			"hint": "Shift+клик по монстру открывает окно с его параметрами, кнопки Show Drop и Show Spoil — списки с шансами (на английском). У ГМа Shift+клик открывает окно ГМа — в нём кнопки Drop и Spoil (работают всегда). Выключено — Shift+клик у обычного игрока только выбирает цель."
+		},
+		"MixSpoilers": {
+			"title": "Доля новых ботов: спойлеры",
+			"hint": "Bounty Hunter. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixCrafters": {
+			"title": "Доля новых ботов: крафтеры",
+			"hint": "Warsmith. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixNukers": {
+			"title": "Доля новых ботов: маги",
+			"hint": "Sorcerer, Necromancer, Spellsinger, Spellhowler. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixArchers": {
+			"title": "Доля новых ботов: лучники",
+			"hint": "Hawkeye, Silver Ranger, Phantom Ranger. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixFighters": {
+			"title": "Доля новых ботов: бойцы",
+			"hint": "Gladiator, Warlord, Destroyer, Tyrant. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixBuffers": {
+			"title": "Доля новых ботов: бафферы",
+			"hint": "Prophet, Warcryer, Overlord, Bladedancer, Swordsinger. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixHealers": {
+			"title": "Доля новых ботов: лекари",
+			"hint": "Bishop, Elven Elder, Shillien Elder. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixDaggers": {
+			"title": "Доля новых ботов: кинжальщики",
+			"hint": "Treasure Hunter, Plains Walker, Abyss Walker. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixTanks": {
+			"title": "Доля новых ботов: танки",
+			"hint": "Paladin, Dark Avenger, Temple Knight, Shillien Knight. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		},
+		"MixSummoners": {
+			"title": "Доля новых ботов: суммонеры",
+			"hint": "Warlock, Elemental Summoner, Phantom Summoner. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic."
+		}
+	},
+	"MIX_GROUPS": {
+		"Spoilers": [
+			"спойлеры",
+			"Bounty Hunter"
+		],
+		"Crafters": [
+			"крафтеры",
+			"Warsmith"
+		],
+		"Nukers": [
+			"маги",
+			"Sorcerer, Necromancer, Spellsinger, Spellhowler"
+		],
+		"Archers": [
+			"лучники",
+			"Hawkeye, Silver Ranger, Phantom Ranger"
+		],
+		"Fighters": [
+			"бойцы",
+			"Gladiator, Warlord, Destroyer, Tyrant"
+		],
+		"Buffers": [
+			"бафферы",
+			"Prophet, Warcryer, Overlord, Bladedancer, Swordsinger"
+		],
+		"Healers": [
+			"лекари",
+			"Bishop, Elven Elder, Shillien Elder"
+		],
+		"Daggers": [
+			"кинжальщики",
+			"Treasure Hunter, Plains Walker, Abyss Walker"
+		],
+		"Tanks": [
+			"танки",
+			"Paladin, Dark Avenger, Temple Knight, Shillien Knight"
+		],
+		"Summoners": [
+			"суммонеры",
+			"Warlock, Elemental Summoner, Phantom Summoner"
+		]
+	},
+	"SIGNS_PERIODS": [
+		"Набор перед состязанием — запись ещё закрыта",
+		"Состязание — запись у жрецов открыта",
+		"Подсчёт итогов — запись закрыта",
+		"Подтверждение печатей — запись закрыта"
+	]
+}

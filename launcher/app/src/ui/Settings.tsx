@@ -1,11 +1,14 @@
-import { useId, useState, type KeyboardEvent } from "react";
-import { authorTabs, useAuthorSettings, type AuthorTab, type SettingsCore } from "../authorSettings";
+import { useEffect, useId, useState, type KeyboardEvent } from "react";
+import { pageTabs } from "../authorPages";
 import { useWords } from "../i18n";
 import type { Check } from "../project";
+import type { WorldScreen } from "../worldState";
 import { AuthorSettings } from "./AuthorSettings";
 import { Icon } from "./icons";
 import { PageHead } from "./PageHead";
 import { ServerMemoryCard } from "./ServerMemoryCard";
+import { Rates } from "./settings/Rates";
+import { PageButton } from "./settings/shared";
 import { Unready } from "./Unready";
 
 interface Props {
@@ -13,13 +16,21 @@ interface Props {
 	/** Whether the launcher asks about the memory before the world wakes. */
 	asks: boolean;
 	onAsks: (asks: boolean) => void;
-	/** The commands of the core for the settings of the bots. */
-	core: SettingsCore;
-	/** The screen "Settings" is the one on view. */
-	shown: boolean;
+	/** A tab that shows the live world is picked, or not: only then the server is asked. */
+	onAuthor: (picked: boolean) => void;
+	/** The live world with its parts and actions (useWorldState, App.tsx). */
+	world: WorldScreen;
 }
 
 const LAUNCHER = "launcher";
+const RATES = "rates";
+/** These show nothing of the live world. */
+const OWN_TABS = [LAUNCHER, RATES] as const;
+
+/** Development only: &tab=traders beside &screen=settings opens the page on this tab. */
+function firstTab(): string {
+	return (import.meta.env.DEV && new URLSearchParams(location.search).get("tab")) || LAUNCHER;
+}
 
 function QuestionCard({ asks, onAsks }: Pick<Props, "asks" | "onAsks">) {
 	const { t } = useWords();
@@ -55,31 +66,18 @@ function LauncherTab({ check, asks, onAsks }: Pick<Props, "check" | "asks" | "on
 }
 
 /**
- * "Launcher" first, then the tabs of the author's settings (ADR-0100, package 2). All panels lie one over another: the section is as
- * high as the highest of them, and the window grows for it once (App.tsx) instead of jumping from tab to tab.
+ * "Launcher" and "Rates" (ADR-0119) first, then the tabs of the author's page settings.html in his order (ADR-0118). The head and the tabs stay in place, a
+ * tab longer than the window scrolls inside (styles.css ".section-fill"). All panels are always here: what is typed in them stays.
  */
-export function Settings({ check, asks, onAsks, core, shown }: Props) {
+export function Settings({ check, asks, onAsks, onAuthor, world }: Props) {
 	const { t } = useWords();
 	const id = useId();
-	const [picked, setPicked] = useState<string>(LAUNCHER);
-	const screen = useAuthorSettings(core, {
-		shown: shown && picked !== LAUNCHER,
-		checkedAt: check.data?.checkedAt ?? null,
-		pagesOpen: check.data?.pages?.state === "open",
-	});
-	const author = authorTabs(screen.view?.settings.rows ?? []);
-	const tabs = [LAUNCHER, ...author.map((one) => one.id)];
-	// "Other" (or its part) goes away with the last key the launcher does not know.
-	const tab = tabs.includes(picked) ? picked : LAUNCHER;
-	const authorTab = (id: string): AuthorTab | undefined => author.find((one) => one.id === id);
-	const label = (id: string) => {
-		const one = authorTab(id);
-		if (!one) {
-			return t(`authorTab.${LAUNCHER}`);
-		}
-		const name = t(`authorTab.${one.group}`);
-		return one.pages > 1 ? t("authorTab.page", { name, n: one.page + 1 }) : name;
-	};
+	const [picked, setPicked] = useState(firstTab);
+	const tabs = [...OWN_TABS, ...pageTabs(world.settings.view?.settings.rows ?? [])] as const;
+	// "Other" goes away with the last key of a tab the launcher does not know.
+	const tab = tabs.find((one) => one === picked) ?? LAUNCHER;
+	const asksWorld = tab !== LAUNCHER && tab !== RATES && tab !== "phantoms";
+	useEffect(() => onAuthor(asksWorld), [onAuthor, asksWorld]);
 	const move = (event: KeyboardEvent<HTMLButtonElement>) => {
 		const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
 		if (step === 0) {
@@ -91,8 +89,10 @@ export function Settings({ check, asks, onAsks, core, shown }: Props) {
 		document.getElementById(`${id}-tab-${next}`)?.focus();
 	};
 	return (
-		<section className="section">
-			<PageHead title={t("nav.settings")} subtitle={t("settings.subtitle")} />
+		<section className="section section-fill settings-screen">
+			<PageHead title={t("nav.settings")} subtitle={t("settings.subtitle")}>
+				<PageButton check={check} page="settings" word="page.open" className="page-button-head" />
+			</PageHead>
 			<div className="tabs" role="tablist" aria-label={t("authorTab.tabs")}>
 				{tabs.map((one) => (
 					<button
@@ -107,26 +107,29 @@ export function Settings({ check, asks, onAsks, core, shown }: Props) {
 						onClick={() => setPicked(one)}
 						onKeyDown={move}
 					>
-						{label(one)}
+						{t(`authorTab.${one}`)}
 					</button>
 				))}
 			</div>
 			<div className="tab-panels">
-				{tabs.map((one) => {
-					const part = authorTab(one);
-					return (
-						<div
-							key={one}
-							role="tabpanel"
-							id={`${id}-panel-${one}`}
-							className="tab-panel"
-							aria-labelledby={`${id}-tab-${one}`}
-							inert={one !== tab}
-						>
-							{part ? <AuthorSettings screen={screen} tab={part} /> : <LauncherTab check={check} asks={asks} onAsks={onAsks} />}
-						</div>
-					);
-				})}
+				{tabs.map((one) => (
+					<div
+						key={one}
+						role="tabpanel"
+						id={`${id}-panel-${one}`}
+						className="tab-panel tab-panel-scroll"
+						aria-labelledby={`${id}-tab-${one}`}
+						inert={one !== tab}
+					>
+						{one === LAUNCHER ? (
+							<LauncherTab check={check} asks={asks} onAsks={onAsks} />
+						) : one === RATES ? (
+							<Rates check={check} />
+						) : (
+							<AuthorSettings check={check} world={world} tab={one} />
+						)}
+					</div>
+				))}
 			</div>
 		</section>
 	);

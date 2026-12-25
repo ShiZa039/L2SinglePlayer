@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import type { Demo } from "./demo";
 import "./styles.css";
+import "./mind.css";
+import "./settings.css";
 
 async function start(): Promise<void> {
 	let demo: Demo | undefined;

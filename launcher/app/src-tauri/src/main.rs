@@ -1,9 +1,9 @@
 // L2 Single Player launcher: the window, what is installed and what runs, the start of the world and of the game.
 // It writes no file. Its only connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the game
-// server of this folder for the settings of the bots (local_http.rs, module_api.rs). It starts the start file of the
-// server and the game, opens folders and addresses (launch.rs), and runs four steps of the setup without a window (hidden_step.rs):
-// the memory of the game server, the slots of the bot AI model, the stop of the database of the game folder and the report on the
-// bots.
+// server of this folder for the settings of the bots, the state of the world and the actions on it (local_http.rs, module_api.rs,
+// world_action.rs). It starts the start file of the server and the game, opens folders and addresses (launch.rs), and runs five steps
+// of the setup without a window (hidden_step.rs): the memory of the game server, the rates, the slots of the bot AI model, the stop
+// of the database of the game folder and the report on the bots.
 
 // No console window behind the release build.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -26,6 +26,7 @@ mod report;
 mod root;
 mod running;
 mod server_memory;
+mod server_rates;
 mod state;
 mod step_lock;
 mod text;
@@ -33,10 +34,12 @@ mod verdict;
 mod wake;
 mod win;
 mod win_memory;
+mod world_action;
 
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -49,6 +52,7 @@ use crate::hidden_step::StepFailure;
 use crate::outside::Windows;
 use crate::pages::Page;
 use crate::project::{Inspector, ProjectState};
+use crate::world_action::ActionAnswer;
 
 /// Label of the main window in tauri.conf.json.
 const MAIN_WINDOW: &str = "main";
@@ -85,6 +89,20 @@ async fn set_server_memory(inspector: State<'_, Arc<Inspector>>, variant: usize)
 #[tauri::command]
 async fn undo_server_memory(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
     aside(inspector, Inspector::undo_server_memory).await?
+}
+
+/// The numbers for the file of rates by their keys. Err - one of them is not a key of the list or not a plain number.
+#[tauri::command]
+async fn set_server_rates(
+    inspector: State<'_, Arc<Inspector>>,
+    values: BTreeMap<String, String>,
+) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.set_server_rates(&values)).await?
+}
+
+#[tauri::command]
+async fn undo_server_rates(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::undo_server_rates).await?
 }
 
 #[tauri::command]
@@ -129,6 +147,13 @@ async fn set_author_setting(
     aside(inspector, move |inspector| inspector.set_author_setting(&key, &value)).await?
 }
 
+/// One action of the closed list on a live world (world_action.rs). It comes as plain JSON: what is not understood must not be told
+/// in an error, it may hold the key of the cloud. Err - the code of the reason, nothing was sent.
+#[tauri::command]
+async fn world_action(inspector: State<'_, Arc<Inspector>>, action: serde_json::Value) -> Result<ActionAnswer, String> {
+    aside(inspector, move |inspector| inspector.world_action(action)).await?
+}
+
 fn show_main_window(app: &AppHandle<Wry>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
@@ -171,6 +196,8 @@ fn main() {
             play,
             set_server_memory,
             undo_server_memory,
+            set_server_rates,
+            undo_server_rates,
             set_llm_slots,
             stop_database,
             open_page,
@@ -178,6 +205,7 @@ fn main() {
             make_report,
             author_settings,
             set_author_setting,
+            world_action,
             closing::stay,
             closing::close_launcher,
             fit::fit_window

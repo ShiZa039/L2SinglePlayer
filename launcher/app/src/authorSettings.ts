@@ -1,9 +1,11 @@
-// The settings of the bots (life.ini) on the screen "Settings" (ADR-0100, package 2): what the core says of them
+// The settings of the bots (life.ini) on the screen "Settings" (ADR-0100, package 2; ADR-0118): what the core says of them
 // (src-tauri\src\author_settings.rs), when the page asks again, and the pure rules of a row. The core makes the rows ready: their
-// kind, bounds and unit; the words are in the dictionaries ("setting.<Key>.*").
-// The pure part needs no DOM: tests\authorSettings.test.ts runs it on a clock of its own.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Answers, POLL_MS } from "./schedule";
+// kind, bounds and unit; the tab, the comment and the order are the ones of the server. The words are in the dictionaries
+// ("setting.<Key>.*"), the author's own Russian ones in i18n\author.ru.json.
+// The hook that asks is in worldState.ts: one look for the settings and for the parts of the state. No DOM here:
+// tests\authorSettings.test.ts runs it on a clock of its own.
+import { POLL_MS } from "./schedule";
+import type { WorldAction, WorldAnswer, WorldParts } from "./worldState";
 
 export type ScreenState =
 	| "live"
@@ -22,9 +24,20 @@ export type ScreenState =
 	| "unknown"
 	| "noRoot";
 export type Kind = "number" | "bool" | "choice" | "text";
-/** The tabs of the launcher; "other" - the keys it does not know. */
-export type Group = "server" | "botsLife" | "botsEconomy" | "ai" | "other";
-export type Unit = "seconds" | "minutes" | "hours" | "hourOfDay" | "perHour" | "perMinute" | "adena" | "percent" | "pixels" | "times";
+/** The tabs of the author (AiConsole.TABS); "other" - a tab the launcher does not know. */
+export type Tab = "server" | "bots" | "ai" | "other";
+export type Unit =
+	| "seconds"
+	| "minutes"
+	| "hours"
+	| "hourOfDay"
+	| "perHour"
+	| "perMinute"
+	| "adena"
+	| "percent"
+	| "pixels"
+	| "times"
+	| "gameUnits";
 
 /** What the server will use: a value out of them is put into them. */
 export interface Bounds {
@@ -32,20 +45,22 @@ export interface Bounds {
 	max: number | null;
 	/** The fraction is cut, and nothing goes over 2 147 483 647. */
 	integer: boolean;
+	/** 0 is a value of its own beside the bounds ("without a limit"), and so is everything below 1. */
+	zero: boolean;
 }
 
 export interface Row {
 	key: string;
-	/** The launcher has its words for it; otherwise its name and the comment of the server are shown. */
+	/** The launcher has its words, bounds and unit for it; otherwise its name and the comment of the server are shown. */
 	known: boolean;
 	kind: Kind;
 	/** As in the file; null - not in the file (the world sleeps). */
 	value: string | null;
 	/** For "bool": true / false; null - a value of its own. */
 	switch: boolean | null;
-	/** The comment of the server, for a key the launcher does not know. */
+	/** The comment of life.ini above the key, in English; null - there is none. */
 	note: string | null;
-	group: Group;
+	tab: Tab;
 	choices: string[];
 	bounds: Bounds | null;
 	unit: Unit | null;
@@ -59,7 +74,10 @@ export interface AuthorSettings {
 	occupiedBy: string | null;
 	/** The kind of the trouble and the HTTP code, never a body. */
 	failure: string | null;
+	/** In the order of the server. */
 	rows: Row[];
+	/** The other parts of the state; null - not "live": only the server of this folder gives them. */
+	parts: WorldParts | null;
 }
 
 export type Outcome =
@@ -82,39 +100,28 @@ export interface SettingAnswer {
 export interface SettingsCore {
 	settings: () => Promise<AuthorSettings>;
 	setSetting: (key: string, value: string) => Promise<SettingAnswer>;
+	/** Rejects with a code of its reason ("notAnAction", "busy"). */
+	worldAction: (action: WorldAction) => Promise<WorldAnswer>;
 }
 
-/** The tabs of the author's settings in their order; "other" only when there is a key the launcher does not know. */
-export const GROUPS: Group[] = ["server", "botsLife", "botsEconomy", "ai"];
+/** The tabs of the author that are always there, in their order. */
+export const TABS: Tab[] = ["server", "bots", "ai"];
 
-/** The most lines a tab has: more would need a scroll bar (1280 x 800, styles.css ".setting"). */
-export const TAB_ROWS = 12;
-
-/** A tab of the author: a group, or a part of it when it has more than TAB_ROWS keys ("Other 1", "Other 2"...). */
-export interface AuthorTab {
-	id: string;
-	group: Group;
-	/** From 0. */
-	page: number;
-	pages: number;
+/** The three of the author always (before the first answer too), "other" only with a key of a tab the launcher does not know. */
+export function authorTabs(rows: Row[]): Tab[] {
+	return rows.some((row) => row.tab === "other") ? [...TABS, "other"] : TABS;
 }
 
-/** The four of the author always (before the first answer too), "other" only with a key the launcher does not know. */
-export function authorTabs(rows: Row[]): AuthorTab[] {
-	const tabs: AuthorTab[] = [];
-	for (const group of [...GROUPS, "other" as const]) {
-		const count = rows.filter((row) => row.group === group).length;
-		const pages = group === "other" ? Math.ceil(count / TAB_ROWS) : Math.max(1, Math.ceil(count / TAB_ROWS));
-		for (let page = 0; page < pages; page++) {
-			tabs.push({ id: pages > 1 ? `${group}${page + 1}` : group, group, page, pages });
-		}
-	}
-	return tabs;
+/** The keys of one tab, in the order of the server. */
+export function rowsOfTab(rows: Row[], tab: Tab): Row[] {
+	return rows.filter((row) => row.tab === tab);
 }
 
-/** The keys of one tab, in the order the core gave them. */
-export function rowsOfTab(rows: Row[], tab: AuthorTab): Row[] {
-	return rows.filter((row) => row.group === tab.group).slice(tab.page * TAB_ROWS, (tab.page + 1) * TAB_ROWS);
+const MIX = "Mix";
+
+/** The shares of the classes of the new bots ("Mix<group>"): the author's page has them in a block of their own on the tab "bots". */
+export function isMix(row: Row): boolean {
+	return row.tab === "bots" && row.key.startsWith(MIX);
 }
 
 const INT_MAX = 2_147_483_647;
@@ -132,6 +139,9 @@ export function parseNumber(text: string): number | null {
 /** What the server uses of a number it takes (AiLife.readConfig: (int) cuts, then the bounds). */
 export function usedNumber(value: number, bounds: Bounds): number {
 	let used = bounds.integer ? Math.min(Math.trunc(value), INT_MAX) : value;
+	if (bounds.zero && used <= 0) {
+		return 0;
+	}
 	used = Math.max(bounds.min, used);
 	return bounds.max === null ? used : Math.min(bounds.max, used);
 }
@@ -183,6 +193,15 @@ export function draftAfter(outcome: Outcome, typed: string, fresh: string | null
 		default:
 			return typed;
 	}
+}
+
+/** The drafts after a write of `typed`; `left` - draftAfter. What was typed into the field meanwhile stays. */
+export function draftsAfter(drafts: Record<string, string>, key: string, typed: string, left: string | null): Record<string, string> {
+	if (drafts[key] !== typed || left === typed) {
+		return drafts;
+	}
+	const { [key]: _written, ...rest } = drafts;
+	return left === null ? rest : { ...rest, [key]: left };
 }
 
 /** After a save: what the server wrote, if it is not what was typed ("1,5" -> "1.5", "TRUE" -> "true"). */
@@ -280,6 +299,9 @@ export class SettingsPoll {
 	}
 }
 
+/** Only a field keeps a draft: a switch and a list go to the server at once. */
+export const TYPED: Kind[] = ["number", "text"];
+
 /** The last write of a row and what came of it. */
 export type RowNote =
 	| { kind: "outcome"; outcome: Outcome; written: string | null }
@@ -288,7 +310,7 @@ export type RowNote =
 
 export interface AuthorScreen {
 	view: View | null;
-	/** The command failed: the page is open outside the launcher, or the core broke. */
+	/** The last look failed: the page is open outside the launcher, or the core broke. */
 	failure: string | null;
 	drafts: Record<string, string>;
 	setDraft: (key: string, text: string | null) => void;
@@ -296,117 +318,4 @@ export interface AuthorScreen {
 	busy: string | null;
 	notes: Record<string, RowNote>;
 	write: (key: string, value: string) => void;
-}
-
-interface Watch {
-	/** The screen of the settings on a tab of the author. */
-	shown: boolean;
-	/** The time of the last check of the launcher: the rhythm of a world that does not live. */
-	checkedAt: number | null;
-	/** The pages of the game server are open (the check of the launcher). */
-	pagesOpen: boolean;
-}
-
-function without<T>(record: Record<string, T>, key: string): Record<string, T> {
-	const rest = { ...record };
-	delete rest[key];
-	return rest;
-}
-
-/** Only a field keeps a draft: a switch and a list go to the server at once. */
-const TYPED: Kind[] = ["number", "text"];
-
-export function useAuthorSettings(core: SettingsCore, { shown, checkedAt, pagesOpen }: Watch): AuthorScreen {
-	const [view, setView] = useState<View | null>(null);
-	const [failure, setFailure] = useState<string | null>(null);
-	const [drafts, setDrafts] = useState<Record<string, string>>({});
-	const [busy, setBusy] = useState<string | null>(null);
-	const [notes, setNotes] = useState<Record<string, RowNote>>({});
-	const last = useRef<View | null>(null);
-	const watch = useRef({ shown, pagesOpen });
-	watch.current = { shown, pagesOpen };
-	const answers = useRef(new Answers<AuthorSettings | null>());
-	const poll = useRef<SettingsPoll | null>(null);
-	const writing = useRef(false);
-
-	const show = useCallback((settings: AuthorSettings) => {
-		const next = afterPoll(last.current, settings, Date.now());
-		last.current = next;
-		setView(next);
-		setFailure(null);
-	}, []);
-
-	useEffect(() => {
-		const load = async () => {
-			const settings = await answers.current.ofCheck(() =>
-				core.settings().catch((error: unknown) => {
-					setFailure(String(error));
-					return null;
-				}),
-			);
-			if (settings) {
-				show(settings);
-			}
-		};
-		const visible = () => document.visibilityState === "visible";
-		const current = new SettingsPoll({
-			load,
-			wanted: () => watch.current.shown && visible(),
-			live: () => watch.current.pagesOpen && last.current?.settings.state === "live",
-		});
-		poll.current = current;
-		const onFocus = () => current.now();
-		const onVisibility = () => visible() && current.now();
-		window.addEventListener("focus", onFocus);
-		document.addEventListener("visibilitychange", onVisibility);
-		return () => {
-			current.stop();
-			window.removeEventListener("focus", onFocus);
-			document.removeEventListener("visibilitychange", onVisibility);
-		};
-	}, [core, show]);
-
-	useEffect(() => {
-		if (shown) {
-			poll.current?.now();
-		}
-	}, [shown]);
-
-	useEffect(() => {
-		poll.current?.checked();
-	}, [checkedAt, pagesOpen]);
-
-	const setDraft = useCallback((key: string, text: string | null) => {
-		setDrafts((all) => (text === null ? without(all, key) : { ...all, [key]: text }));
-	}, []);
-
-	const write = useCallback(
-		async (key: string, value: string) => {
-			if (writing.current) {
-				return;
-			}
-			writing.current = true;
-			setBusy(key);
-			setNotes((all) => without(all, key));
-			try {
-				const answer = await answers.current.ofCommand(() => core.setSetting(key, value));
-				show(answer.settings);
-				const row = answer.settings.rows.find((one) => one.key.toLowerCase() === key.toLowerCase());
-				const fresh = row?.value ?? null;
-				const written = answer.outcome.kind === "saved" ? writtenOther(value, fresh) : null;
-				setNotes((all) => ({ ...all, [key]: { kind: "outcome", outcome: answer.outcome, written } }));
-				if (row && TYPED.includes(row.kind)) {
-					setDraft(key, draftAfter(answer.outcome, value, fresh));
-				}
-			} catch (error) {
-				setNotes((all) => ({ ...all, [key]: { kind: "rejected", details: String(error) } }));
-			}
-			writing.current = false;
-			setBusy(null);
-			poll.current?.written();
-		},
-		[core, show, setDraft],
-	);
-
-	return { view, failure, drafts, setDraft, busy, notes, write: (key, value) => void write(key, value) };
 }

@@ -24,7 +24,7 @@ test("waiting: from the press to the end of the loading, and while the game open
 });
 
 test("the world waits for the change of the server memory", () => {
-	for (const busy of ["setMemory", "undoMemory"] as const) {
+	for (const busy of ["setMemory", "undoMemory", "setRates", "undoRates"] as const) {
 		assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, busy), { word: "home.wake", mark: "lock", action: null });
 	}
 	// The database of the folder goes down: the world would come up on it.

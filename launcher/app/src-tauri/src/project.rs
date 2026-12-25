@@ -2,6 +2,7 @@
 // waits for the first one. So two clicks start one world - the second sees the first - and the world never starts while its
 // settings change or its database stops.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
@@ -9,11 +10,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::author_settings::{self, ApiMemo, AuthorSettings, Outcome, ScreenState, SettingAnswer, World};
-use crate::hidden_step::{self, FailureKind, StepFailure};
+use crate::author_settings::{self, ApiMemo, AuthorSettings, Outcome, Rejected, ScreenState, SettingAnswer, World};
+use crate::hidden_step::{self, FailureKind, Step, StepFailure};
 use crate::launch;
 use crate::llm_slots::{self, LlmSlots, LogMemo};
 use crate::local_db;
+use crate::local_http::Request;
 use crate::memory::{self, Limit, MemoryQuestion, Parts, WorldMemory};
 use crate::outside::Outside;
 use crate::pages::{self, Page, Pages, PagesState};
@@ -21,12 +23,14 @@ use crate::report::{self, Report, ReportState};
 use crate::root::{find_root, ProjectRoot};
 use crate::running::{self, Activity, Answers, ModelService, Observed, Running, CHAT_MODEL_PORT, MEMORY_MODEL_PORT};
 use crate::server_memory::{self, Change, ErrorMemo, ServerMemory, VARIANTS};
+use crate::server_rates::{self, ServerRates};
 use crate::state::build_record::HashMemo;
 use crate::state::{check_all, memory_model_bytes, models, Component};
 use crate::step_lock::step_runs;
 use crate::text::{read_text, FileText};
 use crate::verdict::{judge, Action, Facts, Verdict};
 use crate::wake::Wake;
+use crate::world_action::{self, ActionAnswer, WorldAction};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +51,7 @@ pub struct ProjectState {
     pub memory: Option<WorldMemory>,
     /// The four below are None without a project folder.
     pub server_memory: Option<ServerMemory>,
+    pub server_rates: Option<ServerRates>,
     pub pages: Option<Pages>,
     pub report: Option<Report>,
     /// The slots of the bot AI model; None without a project folder or without the model.
@@ -79,6 +84,8 @@ pub struct Inspector {
     report: Mutex<()>,
     /// Held while the settings of the bots are read or written: never inside a check, so a start never waits for the web server.
     api: Mutex<ApiMemo>,
+    /// Held while an action of the world is under way: a test of the cloud takes up to two minutes, so it is apart from `api`.
+    action: Mutex<()>,
 }
 
 /// What both locks keep stays usable after a panic: it is changed in one go.
@@ -105,6 +112,7 @@ impl Inspector {
             wake: Mutex::default(),
             report: Mutex::default(),
             api: Mutex::default(),
+            action: Mutex::default(),
         }
     }
 
@@ -186,13 +194,39 @@ impl Inspector {
             state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
             return Ok(state);
         }
-        let log = path.join(server_memory::LOG);
+        Ok(self.after_step(&mut memo, path, &change.step(), server_memory::LOG, change.finished()))
+    }
+
+    /// Runs a step that writes a log and checks again: the answer is what the files say after it, not what was asked for.
+    fn after_step(&self, memo: &mut Memo, path: &Path, step: &Step, log: &str, finished: &str) -> ProjectState {
+        let log = path.join(log);
         let before = hidden_step::written(&log);
-        let end = self.outside.run_step(path, &change.step());
-        let failure = hidden_step::failure(end, &log, before, change.finished());
-        state = self.check(&mut memo);
-        state.step_failure = failure;
-        Ok(state)
+        let end = self.outside.run_step(path, step);
+        let failure = hidden_step::failure(end, &log, before, finished);
+        ProjectState { step_failure: failure, ..self.check(memo) }
+    }
+
+    /// `values` - the numbers for the file by their keys: server_rates::Change::of lets only plain numbers into the step.
+    pub fn set_server_rates(&self, values: &BTreeMap<String, String>) -> Result<ProjectState, String> {
+        self.change_server_rates(&server_rates::Change::of(values)?)
+    }
+
+    pub fn undo_server_rates(&self) -> Result<ProjectState, String> {
+        self.change_server_rates(&server_rates::Change::Undo)
+    }
+
+    /// Runs step 33 if the fresh check allows it. The world may live: the server reads the file only at its start.
+    fn change_server_rates(&self, change: &server_rates::Change) -> Result<ProjectState, String> {
+        let mut memo = lock(&self.memo);
+        let mut state = self.check(&mut memo);
+        let ProjectRoot::Found { path } = &state.root else {
+            return Ok(state);
+        };
+        if !state.server_rates.as_ref().is_some_and(|rates| rates.allows(change)) {
+            state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
+            return Ok(state);
+        }
+        Ok(self.after_step(&mut memo, path, &change.step(), server_rates::LOG, server_rates::FINISHED))
     }
 
     /// Runs step 30 if the fresh check allows it. `slots` - only one of llm_slots::VARIANTS gets into the step; the answer is what
@@ -208,13 +242,7 @@ impl Inspector {
             state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
             return Ok(state);
         }
-        let log = path.join(llm_slots::LOG);
-        let before = hidden_step::written(&log);
-        let end = self.outside.run_step(path, &change.step());
-        let failure = hidden_step::failure(end, &log, before, llm_slots::FINISHED);
-        state = self.check(&mut memo);
-        state.step_failure = failure;
-        Ok(state)
+        Ok(self.after_step(&mut memo, path, &change.step(), llm_slots::LOG, llm_slots::FINISHED))
     }
 
     /// Stops the database of this folder if the fresh check says that it stayed at work without the world.
@@ -304,6 +332,31 @@ impl Inspector {
         // The code of the reason: the page has its words.
         author_settings::write(&world, key, value, &|request| self.outside.module_api(request), &mut memo)
             .map_err(|rejected| rejected.code().to_string())
+    }
+
+    /// One action of the world, only on the server of this folder. Err - nothing was sent: the action is not one of the list, or
+    /// another one is under way (it is not waited for).
+    pub fn world_action(&self, action: serde_json::Value) -> Result<ActionAnswer, String> {
+        let code = |rejected: Rejected| rejected.code().to_string();
+        let action = WorldAction::of(action).map_err(code)?;
+        let _alone = match self.action.try_lock() {
+            Ok(alone) => alone,
+            Err(TryLockError::Poisoned(left)) => left.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(code(Rejected::Busy)),
+        };
+        let ask = |request: &Request| self.outside.module_api(request);
+        // The lock of the settings only for the look at the server: they are read and written while the action goes on.
+        let port = {
+            let mut memo = lock(&self.api);
+            let Some((root, pages, pid)) = self.api_world() else {
+                return Ok(ActionAnswer::plain(Outcome::Closed));
+            };
+            author_settings::live_port(&World { root: &root, pages: &pages, pid }, &ask, &mut memo)
+        };
+        Ok(match port {
+            Ok(port) => world_action::run(&action, port, &ask),
+            Err(closed) => ActionAnswer::plain(closed.outcome),
+        })
     }
 
     /// The folder, the pages as a check judges them, and the game server on its port.
@@ -416,6 +469,7 @@ impl Inspector {
             pages::judge(pages::read_port(root), running.game_server.activity, wake.under_way(), listener)
         });
         let report = path.map(report::look);
+        let server_rates = path.map(|root| server_rates::look(root, updating));
         let llm_slots = path
             .filter(|_| installed.chat)
             .map(|root| llm_slots::look(root, llm_slots::model_pid(&seen), &mut memo.model_log, updating));
@@ -429,6 +483,7 @@ impl Inspector {
             running,
             memory,
             server_memory,
+            server_rates,
             pages,
             report,
             llm_slots,

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 registerHooks({
 	resolve: (specifier, context, next) => next(/^\.{1,2}\/\w+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
-const { afterPoll, authorTabs, draftAfter, GROUPS, numberHint, parseNumber, rowsOfTab, SettingsPoll, TAB_ROWS, writtenOther } = await import(
+const { afterPoll, authorTabs, draftAfter, draftsAfter, isMix, numberHint, parseNumber, rowsOfTab, SettingsPoll, TABS, writtenOther } = await import(
 	"../src/authorSettings.ts"
 );
 const { POLL_MS } = await import("../src/schedule.ts");
@@ -155,13 +155,13 @@ function settings(state: Settings["state"], value = "60"): Settings {
 		kind: "number",
 		value,
 		switch: null,
-		note: null,
-		group: "ai",
+		note: "Seconds of one answer.",
+		tab: "ai",
 		choices: [],
-		bounds: { min: 10, max: 600, integer: true },
+		bounds: { min: 10, max: 600, integer: true, zero: false },
 		unit: "seconds",
 	};
-	return { state, editable: state === "live", port: 8787, occupiedBy: null, failure: null, rows: [row] };
+	return { state, editable: state === "live", port: 8787, occupiedBy: null, failure: null, rows: [row], parts: state === "live" ? { modes: { powers: true } } : null };
 }
 
 test("a live list that stops answering stays, marked and read only; a sleeping world shows what it says", () => {
@@ -173,6 +173,7 @@ test("a live list that stops answering stays, marked and read only; a sleeping w
 		assert.equal(kept.at, 1000, "the time of the list that is shown");
 		assert.equal(kept.settings.editable, false);
 		assert.equal(kept.settings.rows[0]!.value, "60");
+		assert.deepEqual(kept.settings.parts, { modes: { powers: true } }, "the parts stay with the list they came with");
 		assert.equal(afterPoll(kept, settings(silent), 3000).at, 1000, "still the old one");
 	}
 	assert.deepEqual(afterPoll(first, settings("asleep", "75"), 2000), { settings: settings("asleep", "75"), at: 2000, stale: false });
@@ -196,19 +197,28 @@ test("a draft: gone after a save, kept after a refusal and when nobody knows", (
 	assert.equal(writtenOther("60", null), null);
 });
 
+test("what is typed while a write goes on stays", () => {
+	const drafts = { PkPlayers: "7", MixNuker: "20" };
+	assert.deepEqual(draftsAfter(drafts, "PkPlayers", "7", null), { MixNuker: "20" }, "saved: the field shows the list");
+	assert.equal(draftsAfter(drafts, "PkPlayers", "7", "7"), drafts, "refused: the typed text stays");
+	assert.equal(draftsAfter({ ...drafts, PkPlayers: "70" }, "PkPlayers", "7", null).PkPlayers, "70", "typed on after the press");
+	assert.deepEqual(draftsAfter({ MixNuker: "20" }, "PkPlayers", "7", "7"), { MixNuker: "20" }, "taken back by Escape: it does not return");
+});
+
 test("a look never overwrites a draft: the list and the drafts live apart, and only a write changes a draft", () => {
-	const source = readFileSync(new URL("../src/authorSettings.ts", import.meta.url), "utf8");
-	const hook = source.slice(source.indexOf("export function useAuthorSettings"));
+	const source = readFileSync(new URL("../src/worldState.ts", import.meta.url), "utf8");
+	const hook = source.slice(source.indexOf("export function useWorldState"));
+	assert.ok(hook.length > 1000);
 	const show = hook.slice(hook.indexOf("const show = useCallback"), hook.indexOf("useEffect("));
 	assert.doesNotMatch(show, /setDraft/, "showing a list touches no draft");
-	assert.equal([...hook.matchAll(/setDrafts\(/g)].length, 1, "only setDraft changes the drafts");
+	assert.equal([...hook.matchAll(/setDrafts\(/g)].length, 2, "only setDraft and a write change the drafts");
 	const write = hook.slice(hook.indexOf("const write = useCallback"));
-	assert.match(write, /setDraft\(key, draftAfter\(/);
+	assert.match(write, /setDrafts\(\(all\) => draftsAfter\(all, key, value, draftAfter\(/);
 	assert.match(write, /TYPED\.includes\(row\.kind\)/, "a switch and a list keep no draft");
 });
 
 test("the hint of a number: what the server takes, and what it will use", () => {
-	const bounds = { min: 10, max: 600, integer: true };
+	const bounds = { min: 10, max: 600, integer: true, zero: false };
 	assert.deepEqual(numberHint("60", bounds), { ok: true, uses: null });
 	assert.deepEqual(numberHint(" 60 ", bounds), { ok: true, uses: null });
 	assert.deepEqual(numberHint("5", bounds), { ok: true, uses: 10 });
@@ -219,45 +229,36 @@ test("the hint of a number: what the server takes, and what it will use", () => 
 	for (const bad of ["", " ", "abc", "-1", "1,2,3", "NaN", "Infinity", "1e999", "0x10", "--1"]) {
 		assert.deepEqual(numberHint(bad, bounds), { ok: false, uses: null }, bad);
 	}
-	assert.deepEqual(numberHint("0.4", { min: 0, max: 10, integer: false }), { ok: true, uses: null });
-	assert.deepEqual(numberHint("12.5", { min: 0, max: 10, integer: false }), { ok: true, uses: 10 });
-	assert.deepEqual(numberHint("0.2", { min: 0.5, max: 48, integer: false }), { ok: true, uses: 0.5 });
-	assert.deepEqual(numberHint("3000000000", { min: 0, max: 2_147_483_647, integer: true }), { ok: true, uses: 2_147_483_647 });
-	assert.deepEqual(numberHint("700", { min: 2, max: null, integer: false }), { ok: true, uses: null });
+	assert.deepEqual(numberHint("0.4", { min: 0, max: 10, integer: false, zero: false }), { ok: true, uses: null });
+	assert.deepEqual(numberHint("12.5", { min: 0, max: 10, integer: false, zero: false }), { ok: true, uses: 10 });
+	assert.deepEqual(numberHint("0.2", { min: 0.5, max: 48, integer: false, zero: false }), { ok: true, uses: 0.5 });
+	assert.deepEqual(numberHint("3000000000", { min: 0, max: 2_147_483_647, integer: true, zero: false }), { ok: true, uses: 2_147_483_647 });
+	assert.deepEqual(numberHint("700", { min: 2, max: null, integer: false, zero: false }), { ok: true, uses: null });
+	const chase = { min: 1000, max: 50_000, integer: true, zero: true };
+	for (const none of ["0", "0,9", "0.0"]) {
+		assert.deepEqual(numberHint(none, chase), { ok: true, uses: none === "0,9" ? 0 : null }, "0 is a value of its own");
+	}
+	assert.deepEqual(numberHint("1", chase), { ok: true, uses: 1000 });
+	assert.deepEqual(numberHint("60000", chase), { ok: true, uses: 50_000 });
+	assert.deepEqual(numberHint("10000", chase), { ok: true, uses: null });
+	assert.deepEqual(numberHint("-1", chase), { ok: false, uses: null });
 	assert.deepEqual(numberHint("7", null), { ok: true, uses: null }, "a key without bounds");
 	assert.equal(parseNumber("1,5"), 1.5);
 	assert.equal(parseNumber(".5"), 0.5);
 	assert.equal(parseNumber("+3"), 3);
 });
 
-function strange(index: number): Row {
-	return { ...settings("live").rows[0]!, key: `NewKey${index}`, known: false, kind: "text", group: "other", bounds: null, unit: null };
+function rowOf(key: string, tab: Row["tab"]): Row {
+	return { ...settings("live").rows[0]!, key, tab, known: false, kind: "text", bounds: null, unit: null };
 }
 
-test("\"Other\" without a limit: parts of 12 keys, \"Other 1\", \"Other 2\"..., each key once and in its order", () => {
-	for (const [count, parts] of [
-		[12, [12]],
-		[13, [12, 1]],
-		[26, [12, 12, 2]],
-	] as const) {
-		const rows = [settings("live").rows[0]!, ...Array.from({ length: count }, (_, index) => strange(index))];
-		const tabs = authorTabs(rows);
-		const other = tabs.filter((tab) => tab.group === "other");
-		assert.deepEqual(
-			other.map((tab) => tab.id),
-			parts.length === 1 ? ["other"] : parts.map((_, index) => `other${index + 1}`),
-		);
-		assert.deepEqual(
-			other.map((tab) => rowsOfTab(rows, tab).length),
-			[...parts],
-		);
-		assert.ok(other.every((tab) => tab.pages === parts.length));
-		const keys = other.flatMap((tab) => rowsOfTab(rows, tab).map((row) => row.key));
-		assert.deepEqual(keys, rows.slice(1).map((row) => row.key), "each once, in the order of the core");
-		assert.ok(tabs.every((tab) => rowsOfTab(rows, tab).length <= TAB_ROWS));
-		assert.deepEqual(rowsOfTab(rows, tabs.find((tab) => tab.id === "ai")!), [rows[0]]);
-	}
-	assert.ok("authorTab.page" in ru && "authorTab.page" in en);
+test("a key stands on the tab of the server, in the order of the server, known or not", () => {
+	const rows = [rowOf("B", "bots"), rowOf("Z", "server"), rowOf("MixTanks", "bots"), rowOf("A", "bots"), rowOf("Q", "other"), rowOf("Y", "server")];
+	const keys = (tab: Row["tab"]) => rowsOfTab(rows, tab).map((row) => row.key);
+	assert.deepEqual([keys("server"), keys("bots"), keys("ai"), keys("other")], [["Z", "Y"], ["B", "MixTanks", "A"], [], ["Q"]]);
+	assert.equal(authorTabs(rows).flatMap(keys).length, rows.length, "no key is lost");
+	assert.deepEqual(rows.filter(isMix).map((row) => row.key), ["MixTanks"]);
+	assert.equal(isMix(rowOf("MixTanks", "ai")), false, "a block of the tab of the bots only");
 });
 
 test("the words of the reasons of the core and of the new outcomes are in both languages", () => {
@@ -265,6 +266,8 @@ test("the words of the reasons of the core and of the new outcomes are in both l
 		"author.reason.notOneLine",
 		"author.reason.notAKey",
 		"author.reason.noSuchKey",
+		"author.reason.notAnAction",
+		"author.reason.busy",
 		"author.outcome.notSent",
 		"author.outcome.refusedSilent",
 	]) {
@@ -272,57 +275,50 @@ test("the words of the reasons of the core and of the new outcomes are in both l
 	}
 	// The code of a reason, not English words of the core: the page shows ru / en.
 	const core = readFileSync(new URL("../src-tauri/src/author_settings.rs", import.meta.url), "utf8");
-	for (const code of ["notOneLine", "notAKey", "noSuchKey"]) {
+	for (const code of ["notOneLine", "notAKey", "noSuchKey", "notAnAction", "busy"]) {
 		assert.ok(core.includes(`=> "${code}",`), code);
 	}
 });
 
-/** The table of the core: key and tab of every row (src-tauri\src\author_settings.rs). */
-function coreTable(): { key: string; group: string }[] {
-	const source = readFileSync(new URL("../src-tauri/src/author_settings.rs", import.meta.url), "utf8");
-	const table = source.slice(source.indexOf("pub const TABLE"));
-	const rows = [
-		...[...table.matchAll(/known\("(\w+)", Kind::\w+, Tab\w+, (\w+),/g)].map(([, key, group]) => ({ key: key!, group: group! })),
-		...[...table.matchAll(/switch\("(\w+)", Tab\w+, (\w+),/g)].map(([, key, group]) => ({ key: key!, group: group! })),
-		...[...table.matchAll(/key: "(\w+)",\s*kind: Kind::\w+,\s*tab: Tab\w+,\s*group: (\w+),/g)].map(([, key, group]) => ({ key: key!, group: group! })),
-	];
-	return rows.map(({ key, group }) => ({ key, group: group.charAt(0).toLowerCase() + group.slice(1) }));
+/** The table of the core: key and tab of every row, in its order (src-tauri\src\author_settings.rs). */
+function coreTable(): { key: string; tab: string }[] {
+	const source = readFileSync(new URL("../src-tauri/src/author_settings.rs", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+	const from = source.indexOf("pub const TABLE");
+	const table = source.slice(from, source.indexOf("\n];", from));
+	const row = /\b(?:known\("(\w+)", Kind::\w+, (\w+),|switch\("(\w+)", (\w+),|mix\("(\w+)"\)|key: "(\w+)",\s*kind: Kind::\w+,\s*tab: (\w+),)/g;
+	return [...table.matchAll(row)].map(([, a, aTab, b, bTab, mix, c, cTab]) => ({
+		key: (a ?? b ?? mix ?? c)!,
+		tab: (aTab ?? bTab ?? cTab ?? "Bots").toLowerCase(),
+	}));
 }
 
-test("the tabs: the four of the author in their order, \"Other\" only with a key the launcher does not know, none over 12 rows", () => {
-	assert.deepEqual(GROUPS, ["server", "botsLife", "botsEconomy", "ai"]);
-	const ids = (rows: Row[]) => authorTabs(rows).map((tab) => tab.id);
-	assert.deepEqual(ids([]), GROUPS, "before the first answer too");
-	assert.deepEqual(ids([settings("live").rows[0]!]), GROUPS);
-	assert.deepEqual(ids([strange(0)]), [...GROUPS, "other"]);
-	assert.equal(TAB_ROWS, 12);
+test("the tabs: the three of the author in their order, \"Other\" only with a key of a tab the launcher does not know", () => {
+	assert.deepEqual(TABS, ["server", "bots", "ai"]);
+	assert.deepEqual(authorTabs([]), TABS, "before the first answer too");
+	assert.deepEqual(authorTabs(settings("live").rows), TABS);
+	assert.deepEqual(authorTabs([rowOf("New", "server")]), TABS, "a new key of a known tab needs no other tab");
+	assert.deepEqual(authorTabs([rowOf("New", "other")]), [...TABS, "other"]);
 	const table = coreTable();
-	assert.equal(table.length, 41, "the whole table of the core is read");
-	const counts = Object.fromEntries(GROUPS.map((group) => [group, table.filter((row) => row.group === group).length]));
-	assert.deepEqual(counts, { server: 11, botsLife: 10, botsEconomy: 8, ai: 12 });
-	assert.ok(Object.values(counts).every((count) => count <= 12), "a tab fits the window without scrolling");
-	for (const tab of ["launcher", ...GROUPS, "other"]) {
+	assert.equal(table.length, 61, "the whole table of the core is read");
+	assert.equal(new Set(table.map(({ key }) => key)).size, 61);
+	const counts = Object.fromEntries(TABS.map((tab) => [tab, table.filter((row) => row.tab === tab).length]));
+	assert.deepEqual(counts, { server: 17, bots: 32, ai: 12 });
+	// The demo shows the same keys on the same tabs.
+	const demo = readFileSync(new URL("../src/demo.ts", import.meta.url), "utf8");
+	const rows = [...demo.matchAll(/^\t\["(\w+)", "\w+", "(\w+)", "/gm)].map(([, key, tab]) => ({ key: key!, tab: tab! }));
+	assert.deepEqual(rows, table);
+	for (const tab of ["launcher", "server", "traders", "bots", "phantoms", "other"]) {
 		assert.ok(`authorTab.${tab}` in ru, tab);
 	}
 });
 
-test("every key of the table has its own name and hint in both languages; both have the same keys", () => {
+test("both languages have the same keys; the words of the states and the units", () => {
+	// The words of the keys themselves: settingWords.test.ts.
 	assert.deepEqual(Object.keys(en).sort(), Object.keys(ru).sort());
-	const table = coreTable();
-	const words = new Set(table.flatMap(({ key }) => [`setting.${key}.title`, `setting.${key}.hint`]));
-	for (const dictionary of [ru, en]) {
-		const settingKeys = Object.keys(dictionary).filter((key) => key.startsWith("setting."));
-		assert.deepEqual(new Set(settingKeys), words, "no words of a key that is not in the table");
-		for (const key of words) {
-			assert.ok((dictionary as Record<string, string>)[key]!.trim().length > 0, key);
-		}
-	}
-	const titles = table.map(({ key }) => (ru as Record<string, string>)[`setting.${key}.title`]);
-	assert.equal(new Set(titles).size, titles.length, "two keys with one name");
 	assert.equal(ru["author.state.asleep"], "Менять можно, пока мир живой. На спящем мире — в следующей версии лаунчера.");
 	assert.equal(ru["author.state.noFile"], "Сначала оживите мир один раз: сервер создаст файл настроек.");
 	assert.equal(ru["author.notInFile"], "нет в файле");
-	for (const unit of ["seconds", "minutes", "hours", "hourOfDay", "perHour", "perMinute", "adena", "percent", "pixels", "times"]) {
+	for (const unit of ["seconds", "minutes", "hours", "hourOfDay", "perHour", "perMinute", "adena", "percent", "pixels", "times", "gameUnits"]) {
 		assert.ok(`unit.${unit}` in ru, unit);
 	}
 });

@@ -15,6 +15,11 @@ export function changesMemory(busy: Busy | null): boolean {
 	return busy === "setMemory" || busy === "undoMemory";
 }
 
+/** The same for its rates. */
+export function changesRates(busy: Busy | null): boolean {
+	return busy === "setRates" || busy === "undoRates";
+}
+
 export function buttonOf(verdict: Pick<Verdict, "world" | "action"> | undefined, busy: Busy | null): Button {
 	if (busy === "wake" || verdict?.world === "starting") {
 		return { word: "home.waking", mark: "wait", action: null };
@@ -26,7 +31,7 @@ export function buttonOf(verdict: Pick<Verdict, "world" | "action"> | undefined,
 		return { word: "home.opening", mark: "wait", action: null };
 	}
 	// The world would come up on a database that goes down.
-	if (verdict?.action && !changesMemory(busy) && busy !== "stopDatabase") {
+	if (verdict?.action && !changesMemory(busy) && !changesRates(busy) && busy !== "stopDatabase") {
 		return { word: `home.${verdict.action}`, mark: "none", action: verdict.action };
 	}
 	return { word: verdict?.world === "running" ? "home.play" : "home.wake", mark: "lock", action: null };

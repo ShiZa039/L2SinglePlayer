@@ -37,10 +37,13 @@ fn the_port_in_the_settings() {
 fn addresses() {
     assert_eq!(Page::Map.address(8787), "http://127.0.0.1:8787/");
     assert_eq!(Page::Ai.address(9000), "http://127.0.0.1:9000/ai.html");
-    // The page of the launcher names one of two, and nothing else gets through.
+    assert_eq!(Page::Settings.address(8787), "http://127.0.0.1:8787/settings.html");
+    assert_eq!(Page::Crystals.address(8787), "http://127.0.0.1:8787/crystals.html");
+    // The page of the launcher names one of four, and nothing else gets through.
     let parse = serde_json::from_str::<Page>;
     assert_eq!((parse(r#""map""#).unwrap(), parse(r#""ai""#).unwrap()), (Page::Map, Page::Ai));
-    for other in [r#""http://example.org""#, r#""../ai.html""#, r#""Map""#, "1"] {
+    assert_eq!((parse(r#""settings""#).unwrap(), parse(r#""crystals""#).unwrap()), (Page::Settings, Page::Crystals));
+    for other in [r#""rank""#, r#""http://example.org""#, r#""../ai.html""#, r#""Map""#, "1"] {
         assert!(parse(other).is_err(), "{other}");
     }
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
@@ -26,8 +26,8 @@ test("both languages have the same places for the arguments", () => {
 });
 
 test("every word is used somewhere", () => {
-	const folders = ["src", "src/ui"].map((folder) => new URL(`../${folder}/`, import.meta.url));
-	const files = folders.flatMap((folder) => readdirSync(folder).filter((name) => /\.tsx?$/.test(name)).map((name) => new URL(name, folder)));
+	const folders = ["src", "src/ui", "src/ui/settings", "src/ui/mind"].map((folder) => new URL(`../${folder}/`, import.meta.url));
+	const files = folders.filter((folder) => existsSync(folder)).flatMap((folder) => readdirSync(folder).filter((name) => /\.tsx?$/.test(name)).map((name) => new URL(name, folder)));
 	const sources = files.map((file) => readFileSync(file, "utf8")).join("\n");
 	// `page.state.${state}` stands for every word that begins so.
 	const made = [...sources.matchAll(/`([\w.]+\.)\$\{/g)].map(([, start]) => start!);

@@ -11,10 +11,13 @@ import { Diagnostics } from "./ui/Diagnostics";
 import { Footer } from "./ui/Footer";
 import { Home } from "./ui/Home";
 import { MemoryQuestionDialog } from "./ui/MemoryQuestionDialog";
+import { Mind } from "./ui/Mind";
+import { PageGuard } from "./ui/PageGuard";
 import { Settings } from "./ui/Settings";
 import { SideMenu } from "./ui/SideMenu";
 import { TitleBar } from "./ui/TitleBar";
 import { WebPage } from "./ui/WebPage";
+import { useWorldState } from "./worldState";
 
 const SCREENS = ["home", "world", "mind", "settings", "diagnostics"] as const;
 export type Screen = (typeof SCREENS)[number];
@@ -31,8 +34,9 @@ function useWindowFit(): void {
 			return;
 		}
 		const frame = [...document.querySelectorAll(".title-bar, .footer")];
-		// As high as their content whatever the window is. They stay in the page for good, so once is enough to find them.
-		const pages = [...document.querySelectorAll(".home-block, .section")];
+		// As high as their content whatever the window is. They stay in the page for good, so once is enough to find them. A screen of
+		// tabs that scroll inside is as high as the window: it asks for nothing (styles.css ".section-fill").
+		const pages = [...document.querySelectorAll(".home-block, .section:not(.section-fill)")];
 		const heightOf = (element: Element) => element.getBoundingClientRect().height;
 		let asked: number | null = null;
 		const observer = new ResizeObserver(() => {
@@ -85,6 +89,13 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const [asks, setAsks] = useState(asksAboutMemory);
 	const check = useProject(core);
 	const report = useReport(core);
+	const [onAuthorTab, setOnAuthorTab] = useState(false);
+	// One for all screens that show the live world: a screen adds itself to `shown` and takes what it needs.
+	const world = useWorldState(core, {
+		shown: (screen === "settings" && onAuthorTab) || screen === "mind",
+		checkedAt: check.data?.checkedAt ?? null,
+		pagesOpen: check.data?.pages?.state === "open",
+	});
 	const { open, stay } = useCloseQuestion(closeQuestion);
 	useWindowFit();
 
@@ -114,9 +125,9 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 
 	const pages: Record<Screen, ReactNode> = {
 		home: <Home check={check} onStart={start} />,
-		world: <WebPage check={check} kind="map" />,
-		mind: <WebPage check={check} kind="ai" />,
-		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} core={core} shown={screen === "settings"} />,
+		world: <WebPage check={check} />,
+		mind: <Mind check={check} world={world} shown={screen === "mind"} />,
+		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} onAuthor={setOnAuthorTab} world={world} />,
 		diagnostics: <Diagnostics check={check} report={report} />,
 	};
 
@@ -129,7 +140,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 					{/* All are always here, so that the window is high enough for any and the way from one to another changes nothing. */}
 					{SCREENS.map((one) => (
 						<div key={one} className="page" inert={screen !== one}>
-							{pages[one]}
+							<PageGuard>{pages[one]}</PageGuard>
 						</div>
 					))}
 				</main>

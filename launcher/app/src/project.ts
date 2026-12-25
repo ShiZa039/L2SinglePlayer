@@ -2,7 +2,9 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsCore } from "./authorSettings";
+import { changesRates } from "./button";
 import { failureAfter } from "./localDatabase";
+import type { RateValues } from "./rates";
 import { Answers, mayLook, pauseAfter, Rechecker } from "./schedule";
 
 export type Condition = "ok" | "attention" | "missing";
@@ -148,6 +150,14 @@ export interface LlmSlots {
 	locked: "noStep" | "updating" | null;
 }
 
+/** The rates of the world as Rates.ini has them (src-tauri\src\server_rates.rs). */
+export interface ServerRates {
+	values: RateValues;
+	/** There are rates from before the first change to go back to. */
+	canUndo: boolean;
+	locked: "noStep" | "noFile" | "updating" | null;
+}
+
 /** The pages of the game server in a browser (src-tauri\src\pages.rs). */
 export interface Pages {
 	state: "open" | "asleep" | "waking" | "off" | "neverStarted" | "occupied" | "silent" | "unknown";
@@ -183,8 +193,9 @@ export interface ProjectState {
 	};
 	/** Only while the world can be woken; null - not known. */
 	memory: WorldMemory | null;
-	/** These three are null without a project folder. */
+	/** These four are null without a project folder. */
 	serverMemory: ServerMemory | null;
+	serverRates: ServerRates | null;
 	pages: Pages | null;
 	report: ReportState | null;
 	/** null without a project folder or without the bot AI model. */
@@ -204,9 +215,12 @@ export type Order =
 	| { kind: "undoMemory" }
 	/** Only 1 or 2 gets into the step. */
 	| { kind: "setSlots"; slots: 1 | 2 }
+	/** Of the file (rates.ts viewRates "changes"); the core takes only plain numbers of the keys it knows. */
+	| { kind: "setRates"; values: Record<string, string> }
+	| { kind: "undoRates" }
 	/** Of this folder; the core does it only while the database is stuck. */
 	| { kind: "stopDatabase" }
-	| { kind: "page"; page: "map" | "ai" }
+	| { kind: "page"; page: "map" | "ai" | "settings" | "crystals" }
 	| { kind: "logs" };
 export type Busy = Order["kind"];
 
@@ -232,6 +246,8 @@ export interface Check {
 	stepFailure: StepFailure | null;
 	/** The last change of the slots of the bot AI model did not go well. */
 	slotsFailure: StepFailure | null;
+	/** The last change of the rates did not go well. */
+	ratesFailure: StepFailure | null;
 	/** The last stop of the database of the folder did not go well. */
 	databaseFailure: StepFailure | null;
 }
@@ -244,6 +260,8 @@ export type Command =
 	| "set_server_memory"
 	| "undo_server_memory"
 	| "set_llm_slots"
+	| "set_server_rates"
+	| "undo_server_rates"
 	| "stop_database"
 	| "open_page"
 	| "open_logs";
@@ -264,6 +282,7 @@ export const LAUNCHER: Core = {
 	report: () => ask("make_report"),
 	settings: () => ask("author_settings"),
 	setSetting: (key, value) => ask("set_author_setting", { key, value }),
+	worldAction: (action) => ask("world_action", { action }),
 };
 
 const COMMANDS: Record<Busy, Command> = {
@@ -272,6 +291,8 @@ const COMMANDS: Record<Busy, Command> = {
 	setMemory: "set_server_memory",
 	undoMemory: "undo_server_memory",
 	setSlots: "set_llm_slots",
+	setRates: "set_server_rates",
+	undoRates: "undo_server_rates",
 	stopDatabase: "stop_database",
 	page: "open_page",
 	logs: "open_logs",
@@ -300,6 +321,7 @@ export function useProject({ state: load }: Core): Check {
 	const [question, setQuestion] = useState<MemoryQuestion | null>(null);
 	const [stepFailure, setStepFailure] = useState<StepFailure | null>(null);
 	const [slotsFailure, setSlotsFailure] = useState<StepFailure | null>(null);
+	const [ratesFailure, setRatesFailure] = useState<StepFailure | null>(null);
 	const [databaseFailure, setDatabaseFailure] = useState<StepFailure | null>(null);
 	const rechecker = useRef<Rechecker | null>(null);
 	const answers = useRef(new Answers<Answer>());
@@ -375,6 +397,8 @@ export function useProject({ state: load }: Core): Check {
 				setStepFailure(null);
 			} else if (kind === "setSlots") {
 				setSlotsFailure(null);
+			} else if (changesRates(kind)) {
+				setRatesFailure(null);
 			} else if (kind === "stopDatabase") {
 				setDatabaseFailure(null);
 			}
@@ -383,9 +407,11 @@ export function useProject({ state: load }: Core): Check {
 				const data = await answers.current.ofCommand(() => load(COMMANDS[kind], args));
 				show({ data, failure: null });
 				setQuestion(data.memoryQuestion);
-				// Of this press only: opening a page says nothing of the memory, and the slots and the database have their own places.
+				// Of this press only: opening a page says nothing of the memory, and the slots, the rates and the database have their own places.
 				if (kind === "setSlots") {
 					setSlotsFailure(data.stepFailure);
+				} else if (changesRates(kind)) {
+					setRatesFailure(data.stepFailure);
 				} else if (kind === "stopDatabase") {
 					setDatabaseFailure(failureAfter(data.stepFailure, data));
 				} else {
@@ -411,5 +437,5 @@ export function useProject({ state: load }: Core): Check {
 
 	const closeQuestion = useCallback(() => setQuestion(null), []);
 
-	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, databaseFailure };
+	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, ratesFailure, databaseFailure };
 }

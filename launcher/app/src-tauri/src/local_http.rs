@@ -3,14 +3,15 @@
 // The answer is read exactly by its Content-Length - the end of the connection is not awaited; an answer without one, or one sent
 // in chunks, is not understood. Nothing here is written anywhere, and no body goes into an error.
 
+use std::fmt;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 /// For the connection: on this computer it is there at once or not at all.
 pub const CONNECT_LIMIT: Duration = Duration::from_millis(500);
-/// Bytes of the body of a request.
-pub const BODY_LIMIT: usize = 4096;
+/// Bytes of the body of a request: the settings of the cloud, 40 values of 200 characters, fit in.
+pub const BODY_LIMIT: usize = 64 * 1024;
 /// Bytes of the body of an answer.
 pub const ANSWER_LIMIT: usize = 4 * 1024 * 1024;
 /// Bytes of the head of an answer: the first line and the headers.
@@ -18,7 +19,8 @@ pub const HEAD_LIMIT: usize = 8 * 1024;
 const HEAD_END: &[u8] = b"\r\n\r\n";
 const PART: usize = 16 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Its Debug says nothing of the body: the body may hold the key of the cloud.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Request {
     pub port: u16,
     /// POST, else GET.
@@ -32,10 +34,29 @@ pub struct Request {
     pub limit: Duration,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("port", &self.port)
+            .field("post", &self.post)
+            .field("path", &self.path)
+            .field("body", &self.body.as_ref().map(|body| format!("{} bytes", body.len())))
+            .field("limit", &self.limit)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Its Debug says nothing of the body either.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Answer {
     pub status: u16,
     pub body: Vec<u8>,
+}
+
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Answer {{ status: {}, body: {} bytes }}", self.status, self.body.len())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

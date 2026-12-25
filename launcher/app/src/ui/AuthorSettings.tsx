@@ -1,323 +1,78 @@
-// One tab of the author's settings (life.ini; ADR-0100, package 2): the line of the state, then one line per key - its name with
-// the "?", the control, what the last write came to - in three columns of one width on every line. A switch and a list go to the
-// server at once, a number and a text with "Save" or Enter. On a world that does not live the values are only read. Every hint is
-// behind its "?": a tab of 12 keys fits the window without a scroll bar.
-import { useId, type KeyboardEvent, type ToggleEvent } from "react";
-import { isWordKey, useWords, type Translate, type WordArgs } from "../i18n";
-import { clockOf, numberHint, rowsOfTab, type AuthorScreen, type AuthorSettings, type AuthorTab, type Row, type RowNote } from "../authorSettings";
+// One tab of the author's page settings.html (ADR-0118): his explanation, the keys of life.ini in the order of the server, then his
+// blocks. What is not in the live world's answer is said so, as on his page; on a world that does not live the keys are only read.
+import type { ReactNode } from "react";
+import type { PageTab } from "../authorPages";
+import { isMix, rowsOfTab, type AuthorScreen, type Row } from "../authorSettings";
+import { useWords } from "../i18n";
+import type { Check } from "../project";
+import type { WorldScreen } from "../worldState";
+import { Crystals } from "./settings/Crystals";
+import { SettingRows, SettingsState } from "./settings/SettingRows";
+import { SevenSigns } from "./settings/SevenSigns";
+import { About } from "./settings/shared";
+import { Traders } from "./settings/Traders";
 
-/** The word of a key when the dictionary has it: the server may send a key or a choice the launcher does not know. */
-function wordOr(t: Translate, key: string, fallback: string, args?: WordArgs): string {
-	return isWordKey(key) ? t(key, args) : fallback;
+interface Props {
+	check: Check;
+	world: WorldScreen;
+	tab: PageTab;
 }
 
-function titleOf(t: Translate, row: Row): string {
-	return row.known ? wordOr(t, `setting.${row.key}.title`, row.key) : row.key;
-}
-
-function choiceWord(t: Translate, choice: string): string {
-	return wordOr(t, `author.choice.${choice}`, choice);
-}
-
-/** A value to read: on a world that does not live, and in the hint of the list. */
-function shownValue(t: Translate, row: Row): string {
-	if (row.value === null) {
-		return t("author.notInFile");
-	}
-	if (row.value.trim() === "") {
-		return t("author.empty");
-	}
-	if (row.kind === "bool" && row.switch !== null) {
-		return t(row.switch ? "author.on" : "author.offValue");
-	}
-	if (row.kind === "choice") {
-		return choiceWord(t, row.value.trim());
-	}
-	return row.unit ? `${row.value.trim()} ${t(`unit.${row.unit}`)}` : row.value.trim();
-}
-
-function Hint({ row }: { row: Row }) {
+function Rows({ screen, rows }: { screen: AuthorScreen; rows: Row[] }) {
 	const { t } = useWords();
-	const id = useId();
-	const title = titleOf(t, row);
-	const text = row.known ? wordOr(t, `setting.${row.key}.hint`, row.note ?? t("author.noNote")) : (row.note ?? t("author.noNote"));
-	const bounds = row.bounds;
-	// The popover lies in the top layer: it is put under its button when it opens, and stays inside the window.
-	const place = (event: ToggleEvent<HTMLDivElement>) => {
-		if (event.newState !== "open") {
-			return;
-		}
-		const button = document.getElementById(`${id}-button`);
-		const popover = event.currentTarget;
-		if (!button) {
-			return;
-		}
-		const near = button.getBoundingClientRect();
-		const width = Math.min(420, window.innerWidth - 16);
-		popover.style.width = `${width}px`;
-		popover.style.left = `${Math.max(8, Math.min(near.left, window.innerWidth - width - 8))}px`;
-		const below = near.bottom + 6;
-		popover.style.top = `${below}px`;
-		popover.style.bottom = "auto";
-		requestAnimationFrame(() => {
-			const height = popover.getBoundingClientRect().height;
-			if (below + height > window.innerHeight - 8) {
-				popover.style.top = `${Math.max(8, near.top - height - 6)}px`;
-			}
-		});
-	};
+	return rows.length > 0 ? <SettingRows screen={screen} rows={rows} /> : <p className="tone-quiet">{t("pane.noKeys")}</p>;
+}
+
+function Mix({ screen, rows }: { screen: AuthorScreen; rows: Row[] }) {
+	const { t } = useWords();
 	return (
-		<>
-			<button
-				type="button"
-				id={`${id}-button`}
-				className="setting-help"
-				popoverTarget={`${id}-hint`}
-				aria-label={t("author.help", { name: title })}
-			>
-				?
-			</button>
-			<div id={`${id}-hint`} popover="auto" className="setting-hint" onBeforeToggle={place}>
-				<p>{text}</p>
-				{!row.known && <p className="tone-quiet">{t("author.strange")}</p>}
-				{bounds && (
-					<p className="tone-quiet">
-						{bounds.max === null ? t("author.rangeFrom", { min: bounds.min }) : t("author.range", { min: bounds.min, max: bounds.max })}
-						{bounds.integer && ` ${t("author.whole")}`}
-					</p>
-				)}
-			</div>
-		</>
+		<section className="author-block">
+			<h2>{t("mix.title")}</h2>
+			<About word="mix.about" />
+			<Rows screen={screen} rows={rows} />
+		</section>
 	);
 }
 
-/**
- * Under the control: what is going on, what the last write came to, or what the server will make of the typed number. The hint of
- * a draft only while the line can be changed: a world that fell asleep, an old list or a server of another folder show no field.
- */
-function noteOf(t: Translate, row: Row, screen: AuthorScreen, editable: boolean): { text: string; tone: string } | null {
-	if (screen.busy === row.key) {
-		return { text: t("author.saving"), tone: "tone-quiet" };
-	}
-	const draft = screen.drafts[row.key];
-	if (editable && draft !== undefined && row.kind === "number") {
-		const hint = numberHint(draft, row.bounds);
-		if (!hint.ok) {
-			return { text: t("author.notNumber"), tone: "tone-attention" };
-		}
-		if (hint.uses !== null) {
-			return { text: t("author.willUse", { value: hint.uses }), tone: "tone-attention" };
-		}
-	}
-	const note: RowNote | undefined = screen.notes[row.key];
-	if (!note) {
-		return null;
-	}
-	if (note.kind === "rejected") {
-		// The core sends the code of its reason; anything else (the command broke) is shown as it is.
-		const reason = `author.reason.${note.details}`;
-		return { text: isWordKey(reason) ? t(reason) : t("author.rejected", { details: note.details }), tone: "tone-error" };
-	}
-	const { outcome } = note;
-	switch (outcome.kind) {
-		case "saved":
-			return {
-				text: note.written === null ? t("author.outcome.saved") : t("author.written", { value: note.written }),
-				tone: note.written === null ? "tone-ok" : "tone-attention",
-			};
-		case "refused":
-			return outcome.text.trim() === ""
-				? { text: t("author.outcome.refusedSilent"), tone: "tone-error" }
-				: { text: t(`author.outcome.${outcome.kind}`, { text: outcome.text }), tone: "tone-error" };
-		default:
-			return { text: t(`author.outcome.${outcome.kind}`), tone: "tone-attention" };
-	}
-}
-
-function Control({ row, screen, editable }: { row: Row; screen: AuthorScreen; editable: boolean }) {
-	const { t } = useWords();
-	const busy = screen.busy !== null;
-	if (!editable) {
-		const value = shownValue(t, row);
-		return (
-			<span className={row.value === null ? "setting-value tone-quiet" : "setting-value"} title={value}>
-				{value}
-			</span>
-		);
-	}
-	if (row.kind === "bool") {
-		if (row.switch === null) {
-			// A value of its own: no side of a switch is true, the player picks one.
+function paneOf({ check, world, tab }: Props, rows: Row[]): ReactNode {
+	const screen = world.settings;
+	switch (tab) {
+		case "server":
 			return (
-				<span className="setting-line">
-					<span className="setting-value tone-attention" title={t("author.own", { value: row.value ?? "" })}>
-						{t("author.own", { value: row.value ?? "" })}
-					</span>
-					<button type="button" className="secondary setting-button" aria-disabled={busy} onClick={() => busy || screen.write(row.key, "true")}>
-						{t("author.turnOn")}
-					</button>
-					<button type="button" className="secondary setting-button" aria-disabled={busy} onClick={() => busy || screen.write(row.key, "false")}>
-						{t("author.turnOff")}
-					</button>
-				</span>
+				<>
+					<About word="pane.server" />
+					<Rows screen={screen} rows={rowsOfTab(rows, "server")} />
+					<SevenSigns world={world} />
+				</>
+			);
+		case "traders":
+			return <Traders world={world} />;
+		case "bots": {
+			const all = rowsOfTab(rows, "bots");
+			return (
+				<>
+					<About word="pane.bots" />
+					<Rows screen={screen} rows={all.filter((row) => !isMix(row))} />
+					<Mix screen={screen} rows={all.filter(isMix)} />
+					<Crystals check={check} world={world} />
+				</>
 			);
 		}
-		const on = row.switch;
-		return (
-			<button
-				type="button"
-				role="switch"
-				className="setting-switch"
-				aria-checked={on}
-				aria-disabled={busy}
-				aria-label={titleOf(t, row)}
-				onClick={() => busy || screen.write(row.key, on ? "false" : "true")}
-			>
-				<span className="setting-knob" aria-hidden="true" />
-				<span>{t(on ? "author.on" : "author.offValue")}</span>
-			</button>
-		);
+		default:
+			return <Rows screen={screen} rows={rowsOfTab(rows, "other")} />;
 	}
-	if (row.kind === "choice") {
-		const current = (row.value ?? "").trim();
-		const own = !row.choices.includes(current);
-		return (
-			<select
-				className="setting-select"
-				value={current}
-				disabled={busy}
-				aria-label={titleOf(t, row)}
-				onChange={(event) => screen.write(row.key, event.currentTarget.value)}
-			>
-				{own && (
-					<option value={current} disabled>
-						{current === "" ? t("author.empty") : t("author.own", { value: current })}
-					</option>
-				)}
-				{row.choices.map((choice) => (
-					<option key={choice} value={choice}>
-						{choiceWord(t, choice)}
-					</option>
-				))}
-			</select>
-		);
+}
+
+export function AuthorSettings(props: Props) {
+	const { t } = useWords();
+	if (props.tab === "phantoms") {
+		return <p className="tone-quiet">{t("pane.phantoms")}</p>;
 	}
-	return <Field row={row} screen={screen} />;
-}
-
-/** AiConsole.VALUE_MAX: the server takes one line of up to so many characters (UTF-16, as maxLength counts them). */
-const VALUE_MAX = 200;
-
-/** A number or a text: the typed text is a draft until "Save"; a refused one stays. */
-function Field({ row, screen }: { row: Row; screen: AuthorScreen }) {
-	const { t } = useWords();
-	const draft = screen.drafts[row.key];
-	const value = row.value ?? "";
-	const text = draft ?? value;
-	const fits = row.kind !== "number" || numberHint(text, row.bounds).ok;
-	const mayWrite = draft !== undefined && fits && screen.busy === null;
-	const save = () => {
-		if (mayWrite) {
-			screen.write(row.key, text);
-		}
-	};
-	const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
-		if (event.key === "Enter") {
-			event.preventDefault();
-			save();
-		} else if (event.key === "Escape" && draft !== undefined) {
-			event.preventDefault();
-			screen.setDraft(row.key, null);
-		}
-	};
-	return (
-		<span className="setting-line">
-			<input
-				className={row.kind === "number" ? "setting-input setting-number" : "setting-input"}
-				type="text"
-				inputMode={row.kind === "number" ? "decimal" : "text"}
-				spellCheck={false}
-				value={text}
-				maxLength={VALUE_MAX}
-				aria-label={titleOf(t, row)}
-				aria-invalid={!fits}
-				onChange={(event) => {
-					const typed = event.currentTarget.value;
-					screen.setDraft(row.key, typed === value ? null : typed);
-				}}
-				onKeyDown={onKey}
-			/>
-			{/* Kept without a unit too: "Save" stands at one place on every line of the tab. */}
-			{row.kind === "number" && <span className="setting-unit">{row.unit ? t(`unit.${row.unit}`) : ""}</span>}
-			<button type="button" className="secondary setting-button setting-save" aria-disabled={!mayWrite} onClick={save}>
-				{t("author.save")}
-			</button>
-		</span>
-	);
-}
-
-function Setting({ row, screen, editable }: { row: Row; screen: AuthorScreen; editable: boolean }) {
-	const { t } = useWords();
-	const note = noteOf(t, row, screen, editable);
-	return (
-		<li className="setting">
-			<span className="setting-head">
-				<span className="setting-title" title={titleOf(t, row)}>
-					{titleOf(t, row)}
-				</span>
-				<Hint row={row} />
-			</span>
-			<span className="setting-control">
-				<Control row={row} screen={screen} editable={editable} />
-			</span>
-			{/* One line, so that a tab keeps its height: a longer note shows whole under the mouse; an empty one keeps its place. */}
-			<p className={`setting-note ${note?.tone ?? ""}`} role="status" title={note?.text}>
-				{note?.text ?? ""}
-			</p>
-		</li>
-	);
-}
-
-const PORTED = ["foreign", "occupied", "silent"];
-
-function StateLine({ settings, screen }: { settings: AuthorSettings; screen: AuthorScreen }) {
-	const { t } = useWords();
-	const { view, failure } = screen;
-	const tone = settings.state === "live" ? "tone-ok" : settings.editable ? "tone-quiet" : "tone-attention";
-	return (
-		<div className="setting-state" role="status">
-			<p className={view?.stale ? "tone-attention" : tone}>
-				{t(`author.state.${settings.state}`, PORTED.includes(settings.state) ? { port: settings.port ?? "" } : {})}
-				{view?.stale && ` ${t("author.stale", { time: clockOf(view.at) })}`}
-			</p>
-			{settings.failure && <p className="tone-quiet">{t("author.details", { details: settings.failure })}</p>}
-			{failure && <p className="tone-error">{t("author.error", { details: failure })}</p>}
-		</div>
-	);
-}
-
-/** The panel of one tab of the author. */
-export function AuthorSettings({ screen, tab }: { screen: AuthorScreen; tab: AuthorTab }) {
-	const { t } = useWords();
-	const settings = screen.view?.settings;
-	if (!settings) {
-		return (
-			<div className="setting-state" role="status">
-				<p className={screen.failure ? "tone-error" : "tone-quiet"}>
-					{screen.failure ? t("author.error", { details: screen.failure }) : t("author.loading")}
-				</p>
-			</div>
-		);
-	}
-	const rows = rowsOfTab(settings.rows, tab);
+	const { view } = props.world.settings;
 	return (
 		<>
-			<StateLine settings={settings} screen={screen} />
-			<ul className="settings-grid">
-				{rows.map((row) => (
-					<Setting key={row.key} row={row} screen={screen} editable={settings.editable && screen.view?.stale !== true} />
-				))}
-			</ul>
+			<SettingsState screen={props.world.settings} />
+			{view && view.settings.state !== "noRoot" && paneOf(props, view.settings.rows)}
 		</>
 	);
 }

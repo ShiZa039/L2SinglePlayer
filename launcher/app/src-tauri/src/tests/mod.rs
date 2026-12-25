@@ -1,5 +1,6 @@
 // Tests on temporary folders whose names have a space and Cyrillic letters.
 
+mod author_pages_tests;
 mod author_settings_tests;
 mod fit_tests;
 mod health_tests;
@@ -16,6 +17,7 @@ mod report_tests;
 mod root_tests;
 mod running_tests;
 mod server_memory_tests;
+mod server_rates_tests;
 mod start_tests;
 mod step_lock_tests;
 mod state_tests;
