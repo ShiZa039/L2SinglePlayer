@@ -555,6 +555,18 @@ public class AiBot
 		_pumpTask = ThreadPool.scheduleAtFixedRate(this::pump, PUMP_PERIOD_MS + Rnd.get(200), PUMP_PERIOD_MS);
 		AiRevive.manaGiftSpawned(this, player); // Core 27.11f: the one-time mana gift of a listed bot that comes in later.
 		AiGearGift.spawned(this, player); // Core 27.11j: the one-time A / S gear gift of a listed bot that comes in later.
+		if (_relogEscape)
+		{
+			_relogEscape = false; // ADR-0117: back from a relog - to town at once.
+			ThreadPool.schedule(() ->
+			{
+				// The scroll is read at once, not after "clearing" the monsters that came back: the reading is firm (startEscape).
+				if (!hasEscapeScroll() || !beginReading(true, "PANIC: after a relog"))
+				{
+					teleportToTown("PANIC: after a relog - no Scroll of Escape, /unstuck");
+				}
+			}, 1500);
+		}
 		LOGGER.info("AiBot: " + _name + " entered the world at " + player.getX() + ", " + player.getY() + ", " + player.getZ() + ".");
 		if (dbg())
 		{
@@ -615,6 +627,46 @@ public class AiBot
 				LOGGER.log(Level.WARNING, "AiBot: " + _name + " could not log in again", e);
 			}
 		}, 10_000);
+	}
+
+	/** ADR-0117: out of the game for this long at {@link #relog}. */
+	static final long RELOG_MS = 10_000;
+	/** ADR-0117: the bot comes back from {@link #relog} - it reads its scroll at once. */
+	private volatile boolean _relogEscape;
+
+	/**
+	 * ADR-0117 (owner 25.12: "cannot shake the monsters off in 1-2 minutes - relog, the monster lets go after it; right after the
+	 * relogin - SoE or /unstuck to town"): the bot leaves the game as at {@link #despawn}, comes back in {@value #RELOG_MS} ms where
+	 * it stood and reads a Scroll of Escape, without one - /unstuck. Asked only by AiHunt.clearChasers for a vulnerable support alone.
+	 */
+	void relog(String why)
+	{
+		final Player player = _player;
+		if (player == null)
+		{
+			return;
+		}
+		LOGGER.info("AiBot: " + _name + " relogs (" + why + ").");
+		if (dbg())
+		{
+			dbg("SYS", "RELOG at " + pos(player) + ": " + why + " - back in " + (RELOG_MS / 1000) + " s, then a Scroll of Escape / /unstuck");
+		}
+		event("escape", "не смог" + _persona.g("", "ла") + " оторваться от мобов - перезашёл в игру");
+		_escapeUntil = 0;
+		_clearing = false;
+		_relogEscape = true;
+		despawn();
+		ThreadPool.schedule(() ->
+		{
+			try
+			{
+				spawn();
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBot: " + _name + " could not log in again after a relog", e);
+			}
+		}, RELOG_MS);
 	}
 
 	/** Saves the character and removes it from the world. */
@@ -1588,7 +1640,7 @@ public class AiBot
 			event("death", "погиб (убил " + killer + "), лежит и ждёт воскрешения союзников");
 			if (dbg())
 			{
-				dbg("DEATH", "waits for a resurrection up to " + (AiRevive.RES_WAIT_MS / 1000) + " s (reviver near / raid / siege)");
+				dbg("DEATH", "waits for a resurrection up to " + (AiRevive.RES_WAIT_MS / 1000) + " s (reviver / live party member near / raid / siege)");
 			}
 			_deathAt = System.currentTimeMillis();
 			ThreadPool.schedule(this::resWait, 3000);
@@ -1647,6 +1699,7 @@ public class AiBot
 			reviveAt(TeleportWhereType.TOWN);
 			return;
 		}
+		AiRevive.handOver(this, player); // ADR-0117: nobody alive can resurrect - its scrolls go to a survivor that came to it.
 		ThreadPool.schedule(this::resWait, 3000);
 	}
 
@@ -2272,7 +2325,7 @@ public class AiBot
 		_escapeScroll = scroll;
 		_escapeWhy = why;
 		_escapeBroken = false;
-		_escapeFirm = why.startsWith("PANIC") || why.startsWith("drowning") || (p.getCurrentHp() < (p.getMaxHp() * ESCAPE_FIRM_HP));
+		_escapeFirm = why.startsWith("PANIC") || why.startsWith("drowning") || (p.getCurrentHp() < (p.getMaxHp() * ESCAPE_FIRM_HP)) || AiFrail.alone(p); // ADR-0117: a vulnerable support alone never turns to fight.
 		_escapeUntil = System.currentTimeMillis() + ms;
 		p.broadcastPacket(new org.l2jmobius.gameserver.network.serverpackets.MagicSkillUse(p, p, scroll ? 2013 : 1050, 1, (int) ms, 0));
 		if (dbg())
@@ -2375,7 +2428,7 @@ public class AiBot
 		}
 		final long now = System.currentTimeMillis();
 		final boolean runOut = (now - _clearSince) > CLEAR_RUN_MS;
-		final int left = _hunt.clearChasers(p, runOut);
+		final int left = _hunt.clearChasers(p, runOut, now - _clearSince);
 		if (left > 0)
 		{
 			return;

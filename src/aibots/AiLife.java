@@ -210,6 +210,10 @@ final class AiLife
 		"# ADR-0108 (owner quiz 24.12, round 3): Shift + click on a monster opens the window with its drop and spoil (true / false, default", //
 		"# true); for a GM - the buttons Drop and Spoil of the GM's own window. false - as config\\NPC.ini of the core says (AltGameViewNpc: False).", //
 		"MobDropInfo = true", //
+		"# ADR-0117 (owner 25.12): how far from its spawn a monster chases, game units (default 10000; 0 - as config\\NPC.ini of the core", //
+		"# says, there the check is off; else 1000..50000). Farther than that it drops its target, walks home and is healed. The same for", //
+		"# the bots and the live players; raid bosses and spawns with their own chase range are not changed. Works at once.", //
+		"MobChaseRange = 10000", //
 		"# ADR-0108 (owner quiz 24.12): the shares of the classes of the new bots (//aibot roster, //aibot dynamic), by groups - weights,", //
 		"# any numbers 0..1000 (the share of a group is its weight / the sum; inside a group the 2nd professions get equal shares; all", //
 		"# zero - every profession equally, as before). The defaults: dwarves 15 % (spoilers 10, crafters 5), the rest by roles.", //
@@ -306,6 +310,10 @@ final class AiLife
 	static final int HUNT_SEARCH_MIN = 1400;
 	static final int HUNT_SEARCH_MAX = 6000;
 	static final int HUNT_SEARCH_DEFAULT = 4500;
+	/** ADR-0117 (owner 25.12): game units from its spawn a monster chases; 0 - the core's own NPC.ini. */
+	static final int MOB_CHASE_DEFAULT = 10_000;
+	static final int MOB_CHASE_MIN = 1000;
+	static final int MOB_CHASE_MAX = 50_000;
 	/** The start of the life.ini keys of the class mix: {@code MixSpoilers} ... {@code MixSummoners}. */
 	static final String MIX_KEY = "Mix";
 	/** The groups of life.ini Mix* in the order of {@link #classMix} (the keys are {@link #MIX_KEY} + the name). */
@@ -333,6 +341,7 @@ final class AiLife
 	private static volatile boolean _showMobAggro = SHOW_MOB_AGGRO_DEFAULT;
 	private static volatile boolean _mobDropInfo = MOB_DROP_INFO_DEFAULT;
 	private static volatile int _huntSearchRange = HUNT_SEARCH_DEFAULT;
+	private static volatile int _mobChaseRange = MOB_CHASE_DEFAULT;
 	/** Replaced as a whole after the file is read, never changed in place (the bots' creation reads it from other threads). */
 	private static volatile int[] _classMix = MIX_DEFAULT.clone();
 
@@ -388,6 +397,18 @@ final class AiLife
 	static int huntSearchRange()
 	{
 		return _huntSearchRange;
+	}
+
+	/** @return life.ini MobChaseRange, game units (0 - the core's own; else {@value #MOB_CHASE_MIN}..{@value #MOB_CHASE_MAX}): the consumer is AiMobInfo.plugChase */
+	static int mobChaseRange()
+	{
+		return _mobChaseRange;
+	}
+
+	/** ADR-0117 (pure): the value of the key - 0 stays 0 ("as the core"), anything else goes into the limits. */
+	static int mobChase(int value)
+	{
+		return value <= 0 ? 0 : Math.max(MOB_CHASE_MIN, Math.min(MOB_CHASE_MAX, value));
 	}
 
 	/** @return life.ini Mix* - a copy of the weights 0..1000 of {@link #MIX_GROUPS}, in their order: the consumer is AiClassMix.shares */
@@ -565,6 +586,7 @@ final class AiLife
 			boolean showMobAggro = SHOW_MOB_AGGRO_DEFAULT;
 			boolean mobDropInfo = MOB_DROP_INFO_DEFAULT;
 			int huntSearchRange = HUNT_SEARCH_DEFAULT;
+			int mobChaseRange = MOB_CHASE_DEFAULT;
 			final int[] classMix = MIX_DEFAULT.clone();
 			final java.util.function.BiConsumer<String, String> cloud = AiCloudSettings.reading(); // Companion (09.12): Cloud* to their defaults, then read by AiCloudSettings
 			for (String raw : Files.readAllLines(CONFIG, StandardCharsets.UTF_8))
@@ -631,6 +653,7 @@ final class AiLife
 					case "showmoblevel" -> showMobLevel = !value.equalsIgnoreCase("false");
 					case "showmobaggro" -> showMobAggro = !value.equalsIgnoreCase("false");
 					case "mobdropinfo" -> mobDropInfo = !value.equalsIgnoreCase("false");
+					case "mobchaserange" -> mobChaseRange = mobChase((int) num(value, MOB_CHASE_DEFAULT));
 					case "huntsearchrange" -> huntSearchRange = Math.max(HUNT_SEARCH_MIN, Math.min(HUNT_SEARCH_MAX, (int) num(value, HUNT_SEARCH_DEFAULT)));
 					default ->
 					{
@@ -658,6 +681,7 @@ final class AiLife
 			_showMobAggro = showMobAggro;
 			_mobDropInfo = mobDropInfo;
 			_huntSearchRange = huntSearchRange;
+			_mobChaseRange = mobChaseRange;
 			_classMix = classMix;
 		}
 		catch (Exception e)
@@ -696,6 +720,7 @@ final class AiLife
 		try
 		{
 			AiMobInfo.plug(showMobLevel(), showMobAggro(), mobDropInfo());
+			AiMobInfo.plugChase(mobChaseRange());
 		}
 		catch (LinkageError | RuntimeException e)
 		{

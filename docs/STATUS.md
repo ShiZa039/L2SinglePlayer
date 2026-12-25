@@ -359,6 +359,14 @@
 
 ## Проверенные API
 Формат: `Класс#метод(параметры) — файл — назначение`. Пути от `java/org/l2jmobius/`. Проверено по коммиту a4c31517.
+- ADR-0117 (25.12; отагр монстра, уязвимые саппорты): `NpcConfig.AGGRO_DISTANCE_CHECK_ENABLED / _RANGE / _RESTORE_LIFE` —
+  gameserver/config/NpcConfig.java:58, :59, :63 (чтение `:104–105`; `NPC.ini` False / 2000 / True; у рейдов свои `_RAIDS / _RAID_RANGE`);
+  правило — `AttackableAI#thinkAttack` → `hasStrayedFromSpawn(Attackable, Spawn)` — gameserver/ai/AttackableAI.java:829, :865
+  (сброс агра, лечение, путь на спавн, свита тоже); `Npc#getSpawn()` — entity/actor/Npc.java:1362; `Spawn extends Location` —
+  entity/spawns/Spawn.java:55; `Npc#isAggressive()` :369 (у `Monster` — instance/Monster.java:97), `Npc#getAggroRange()` :377;
+  `Creature#isParalyzed()` — entity/actor/Creature.java:2933, `isRooted()` :2958, `isSleeping()` :3023, `isStunned()` :3028;
+  `Player#startTrade(Player)` — entity/actor/Player.java:5958, `getActiveTradeList()` :5909 (в `TradeList` проверок «мёртв» нет —
+  трейд от павшего проходит); класс пати — gameserver/entity/groups/Party.java. Сверено ведущим 25.12 по рабочему дереву ядра.
 - ADR-0101 (23.12), кристаллизация гномом (`AiSocial.crystallizeOwn` / `mayBreak`, правила пакета `network/clientpackets/RequestCrystallizeItem.java`):
   `CommonSkill.CRYSTALLIZE` (248) — gameserver/mechanics/skill/CommonSkill.java:52, `#getId()` — :65; `TradeItem#getObjectId()` —
   gameserver/network/holders/TradeItem.java:81 (трейд переносит неделимую вещь с тем же objectId — `ItemContainer#transferItem` :356);
@@ -1141,8 +1149,17 @@
 <!-- dev-docs:status end -->
 
 ## Журнал решений
-- 2026-12-25 — Отход «держать дистанцию» — не дальше 1500, шаги не ближе 2000 к краю мира, бот у края — в город;
-  умения против нежити не трогать (квиз 25.12, ADR-0117; Ulanor пятился 4 минуты и вышел за край).
+- 2026-12-25 — Монстр гонится не дальше 10 000 от спавна (`MobChaseRange`, поля ядра, без крючка), лечится на возврате;
+  поводок отхода бота убран (слово владельца 25.12 «плохая реализация» и второй квиз: «убрать поводок», «восстанавливать»;
+  ADR-0117).
+- 2026-12-25 — «Уязвимый саппорт» — Cleric / Bishop / Cardinal, Prophet / Hierophant, Elven Oracle / Elder / Eva's Saint,
+  Shillien Oracle / Elder / Saint (слово владельца во втором квизе; Warlock, Elemental Summoner, Blade Dancer, Sword Singer,
+  Warcryer, Overlord и их первые профессии — самостоятельные). Один уходит «когда проигрывает» (третий квиз): HP < 50 %,
+  < 70 % при двух монстрах, и перед свитком под монстрами — умение остановки, бег от спавна, релог через 90 с. В пати —
+  кайт и рес бойца под ударом. Ожидание реса — 2 минуты (второй квиз), свитков воскрешения — до 20 на походе, павший
+  отдаёт свитки живому (ADR-0117).
+- 2026-12-25 — Шаги не ближе 2000 к краю мира, бот у края — в город; умения против нежити не трогать (первый квиз 25.12:
+  «оба замка», «не менять»; ответ «поводок 1500» отменён вторым квизом; ADR-0117; Ulanor ушёл за край).
 - 2026-12-24 — Пати берёт мобов по своей силе (средний уровень + бонус размера − среднее отставание шмота, не ниже «старший −3»), а
   не по худшему шмоту: семеро 26–31 час били мобов 20–22 без опыта (квиз 24.12, ADR-0108).
 - 2026-12-24 — Моба выбирает сам бот в тике охоты, розетка автоплея только спрашивает за O(1): ядро давало всем рядом одного
@@ -3640,9 +3657,13 @@ ADR-0086 (20.12). Новых файлов модуля, крючков и фай
 - Замечено: `tools\map_api_test\run.ps1` берёт JDK только из `tools\jdk-27+35`; при другой сборке JDK 27 (`jdk-27.0.1.1+4`) не запускается.
 
 ## Следующая сессия
-00000000000000000. [~] **Край мира и поводок отхода (ADR-0117, ARCHITECTURE 18zzzv) — гейты, шаг 09, игра.** Ветка `fix/world-edge` от `dev` 2026.12.25, отдельный PR в `dev`. Прошли только компиляция и `tools\edge_test` (сервер
-   работал). При остановленном сервере — `walk_test`, `walk_style_test`, `hunt_pick_test`, `hunt_fixes_test`,
-   `hunt_zone_test`, `press_test`, затем `setup\09_build_bots`. В игре: нет `pump exception` с `oldZoneRegion`.
+00000000000000000. [~] **Край мира, отагр монстра, уязвимые саппорты (ADR-0117, ARCHITECTURE 18zzzv) — гейты, шаг 09, игра.** Ветка `fix/world-edge`, PR #70 в `dev`.
+   25.12 при работающем сервере прошли: `frail_test`, `edge_test`, `console_test` и соседние (числа — `docs\CHANGELOG.md`, 25.12).
+   Не гонялись: `supply_test`, `mana_test` (запуск из `server\game`), `money_order_test`, `perf_test`, шаг 09. В игре: отагр на
+   10 000 с лечением (и у живого игрока), уход и релог саппорта-одиночки, кайт саппорта в пати и рес бойца под ударом,
+   ожидание реса 2 минуты, передача свитков от павшего, 20 свитков в походе, нет `pump exception` с `oldZoneRegion`.
+   Открыто: свитки от павшего бота живому игроку не передаются (нужен трейд с окном); после релога монстр рядом может
+   взять бота на агр снова — смотреть по строкам `RELOG` в debug.log.
 0000000000000000. [~] **Охота, ходьба, спойл, доли классов, Семь Печатей (ADR-0108, ARCHITECTURE 18zzzu) — штатные гейты, шаг 09, игра.**
    Ветка `feature/human-hunt-walk`: закоммичено 25.12, влит `dev` `c9f05dc`, один общий PR в `dev` (слово владельца 24.12);
    шагом 09 не собрано. Сначала при остановленном сервере — штатные `run.ps1`

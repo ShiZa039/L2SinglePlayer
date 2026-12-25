@@ -1,4 +1,4 @@
-# ADR-0117 harness (owner report 25.12, a bot off the map): the edge of the world and the leash of the stepping back - pure rules and the
+# ADR-0117 harness (owner report 25.12, a bot off the map): the edge of the world and the monsters' chase range - pure rules and the
 # places of the source that ask them. Compiles the module (src\aibots) and EdgeTest.java with JDK 27 against server\libs into
 # tools\edge_test\build and runs it. No game, no database. The last line: "EDGE TEST ALL OK (N)" or "EDGE TEST FAILED (...)".
 $ErrorActionPreference = 'Stop'

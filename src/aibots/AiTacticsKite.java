@@ -42,10 +42,6 @@ final class AiTacticsKite
 	static final int MELEE_REACH = 150;
 	private static final long STEP_GAP_MS = 700;
 	private static final long COVER_MAX_MS = 8000;
-	/** ADR-0117 (owner quiz 25.12 "the leash"): a bot steps back no farther than this from where it began. */
-	static final int LEASH = 1500;
-	/** ADR-0117: no step wanted for this long - the fight is over, the next step back begins anew. */
-	static final long LEASH_RESET_MS = 15_000;
 
 	/** Bot name -> {cover x, y, z, since}. */
 	private static final Map<String, long[]> COVER = new ConcurrentHashMap<>();
@@ -108,27 +104,6 @@ final class AiTacticsKite
 		return 0;
 	}
 
-	/** ADR-0117 (pure): is the leash taken anew - a new fight, or the bot is far from the old place (teleported, walked away). */
-	static boolean newLeash(long sinceWanted, double fromStart)
-	{
-		return (sinceWanted > LEASH_RESET_MS) || (fromStart > (LEASH + 700));
-	}
-
-	/**
-	 * ADR-0117: one step back within the leash. {@code false} - no point, or it would be farther than {@value #LEASH} from where the bot
-	 * began stepping back: it stands and fights (25.12: Ulanor stepped back for 4 minutes, ~33 000 units, off the map).
-	 */
-	static boolean retreat(AiTactics.State st, Player me, Location to, long now)
-	{
-		if (newLeash(now - st.leashSeen, Math.hypot(me.getX() - st.leashX, me.getY() - st.leashY)))
-		{
-			st.leashX = me.getX();
-			st.leashY = me.getY();
-		}
-		st.leashSeen = now;
-		return (to != null) && (Math.hypot(to.getX() - st.leashX, to.getY() - st.leashY) <= LEASH) && AiTactics.moveTo(me, to);
-	}
-
 	/**
 	 * The ranged bot's move now, before its cast: back off when the enemy (or another melee one on it) is inside the kept distance and the
 	 * bot can outrun it (or has Dash), else nothing - it fights where it stands.
@@ -139,7 +114,8 @@ final class AiTacticsKite
 		{
 			return null;
 		}
-		if (!AiTactics.hasRanged(me))
+		final boolean frail = AiFrail.is(me) && me.isInParty(); // ADR-0117 (owner 25.12): in a party it only kites and waits for its fighters.
+		if (!frail && !AiTactics.hasRanged(me))
 		{
 			return null; // ADR-0056: nothing to hit with from a distance (an Orc Mystic before its first attack spell) - stand and fight by hand.
 		}
@@ -184,7 +160,7 @@ final class AiTacticsKite
 		{
 			return null;
 		}
-		final boolean faster = threat.getMoveSpeed() < (mySpeed * 0.98);
+		final boolean faster = frail || (threat.getMoveSpeed() < (mySpeed * 0.98)); // ADR-0117: a vulnerable support in a party kites whatever the speed.
 		if (!faster)
 		{
 			// As fast or faster: Dash (an archer, a dagger with a bow) and run; without it - fight here (control is the caller's).
@@ -204,7 +180,7 @@ final class AiTacticsKite
 			}
 		}
 		final int step = (int) Math.max(220, Math.min(650, (safe - threatD) + 120));
-		if (retreat(st, me, AiTactics.away(me, threat, step), now))
+		if (AiTactics.moveTo(me, AiTactics.away(me, threat, step)))
 		{
 			st.lastKite = now;
 			return new Step(Kind.MOVED, null, null, "кайт: держит " + safe + " от " + threat.getName() + " (" + (int) threatD + ")");

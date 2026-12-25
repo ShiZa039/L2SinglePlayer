@@ -648,6 +648,16 @@ final class AiHunt
 		}
 		final int attackers = chasers(player);
 		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
+		return losing(player, attackers, hp);
+	}
+
+	/** The bot runs away now: the usual thresholds; ADR-0117 - a vulnerable support alone leaves earlier ({@link AiFrail#losing}). */
+	private static boolean losing(Player player, int attackers, double hp)
+	{
+		if (AiFrail.alone(player))
+		{
+			return AiFrail.losing(attackers, hp);
+		}
 		return (attackers > 0) && ((hp < PANIC_HP) || ((attackers >= PANIC_PACK) && (hp < PANIC_HP_PACK)));
 	}
 
@@ -667,11 +677,37 @@ final class AiHunt
 			return false;
 		}
 		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
-		if ((hp >= PANIC_HP) && ((attackers < PANIC_PACK) || (hp >= PANIC_HP_PACK)))
+		if (!losing(player, attackers, hp))
 		{
 			return false;
 		}
 		final WorldObject target = player.getTarget();
+		if (AiFrail.alone(player) && (player.getKarma() <= 0)) // A red name is not sent to town (Core 16.11) - it runs as before.
+		{
+			// ADR-0117 (owner 25.12): a vulnerable support alone does not run in circles for 15-45 s first - it goes for its scroll at once;
+			// with the monsters on it the reading waits for AiFrail (clearChasers): a stopping skill, else the run from their spawn.
+			if (_bot.isEscaping())
+			{
+				return true;
+			}
+			final String why = "PANIC: a support alone, " + attackers + " monster(s) on it, HP " + (int) (hp * 100) + "%";
+			if (!_bot.useEscapeScroll(why))
+			{
+				_bot.teleportToTown(why + " - no Scroll of Escape, /unstuck");
+			}
+			if (!_bot.isEscaping())
+			{
+				return false; // Stunned, asleep: the next tick asks again.
+			}
+			onDeath(player, target == null ? "?" : target.getName(), target instanceof Creature c ? c.getLevel() : 0, true);
+			_bot.stand();
+			if (dbg())
+			{
+				dbg("HUNT", "PANIC at " + AiBot.pos(player) + ": a support alone, HP " + (int) player.getCurrentHp() + "/" + player.getMaxHp() + ", " + attackers + " monster(s) on me - stops them or runs from their spawn, then reads");
+			}
+			_bot.event("escape", "один не справляюсь (" + attackers + " мобов на мне, HP " + (int) (hp * 100) + "%) - ухожу");
+			return true;
+		}
 		onDeath(player, target == null ? "?" : target.getName(), target instanceof Creature c ? c.getLevel() : 0, true);
 		stopHunting();
 		player.setTarget(null);
@@ -779,7 +815,7 @@ final class AiHunt
 			}
 			else
 			{
-				_fleeTo = fleePoint(player);
+				_fleeTo = AiFrail.alone(player) ? frailPoint(player) : fleePoint(player);
 				_fleeStraight = false;
 			}
 			if (dbg())
@@ -801,6 +837,13 @@ final class AiHunt
 		}
 		_bot.getMove().go(_fleeTo[0], _fleeTo[1], _fleeTo[2], 100, why);
 		return true;
+	}
+
+	/** ADR-0117: a vulnerable support alone runs away from the spawn of its monsters, past the aggressive ones; no such way - the usual point. */
+	private int[] frailPoint(Player player)
+	{
+		final int[] point = AiFrail.runPoint(player);
+		return point != null ? point : fleePoint(player);
 	}
 
 	/** Core 04.12: a point away from the monsters the geodata lets the bot run to in one straight line ({@link #STRAIGHT_RUN}), or {@code null}. */
@@ -871,9 +914,10 @@ final class AiHunt
 	 * else runs ({@link #runFrom}); after {@code runOutMs} of running it fights whatever is on it.
 	 * @return the number of monsters still on the bot (0 - it may read now)
 	 */
-	int clearChasers(Player player, boolean runOut)
+	int clearChasers(Player player, boolean runOut, long ranMs)
 	{
-		final List<Monster> on = World.getVisibleObjectsInRange(player, Monster.class, CHASE_RANGE, m -> AiBot.onMe(m, player));
+		final boolean frail = AiFrail.alone(player);
+		final List<Monster> on = frail ? AiFrail.chasers(player) : World.getVisibleObjectsInRange(player, Monster.class, CHASE_RANGE, m -> AiBot.onMe(m, player));
 		if (on.isEmpty())
 		{
 			if (_fleeTo != null)
@@ -884,6 +928,30 @@ final class AiHunt
 			return 0;
 		}
 		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
+		if (frail)
+		{
+			// ADR-0117 (owner 25.12): it never turns to fight them. Stopped - reads; a stopping skill - casts; else runs; too long - relogs.
+			switch (AiFrail.step(_bot, player, on, ranMs))
+			{
+				case SAFE ->
+				{
+					_fleeTo = null;
+					return 0;
+				}
+				case CAST -> setHunting(false);
+				case RELOG ->
+				{
+					_fleeTo = null;
+					_bot.relog("a support alone, " + on.size() + " monster(s) on it for " + (ranMs / 1000) + " s");
+				}
+				default ->
+				{
+					setHunting(false);
+					runFrom(player, on.size(), hp, "саппорт уходит от мобов");
+				}
+			}
+			return on.size();
+		}
 		double weakest = 1;
 		int above = 0;
 		for (Monster m : on)

@@ -7,8 +7,8 @@ import java.nio.file.Path;
 import org.l2jmobius.gameserver.entity.World;
 
 /**
- * ADR-0117 harness (owner report 25.12: Ulanor stepped back off the map): the pure rules of the edge of the world and of the leash, and
- * the places of the source that must ask them. No game, no database, no KB. The project root is the argument.
+ * ADR-0117 harness (owner report 25.12: Ulanor stepped back off the map): the pure rules of the edge of the world and of the monsters'
+ * chase range (life.ini MobChaseRange), and the places of the source that must ask them. No game, no database, no KB. The project root is the argument.
  */
 public class EdgeTest
 {
@@ -34,6 +34,12 @@ public class EdgeTest
 		check(src.contains(text), file + " lacks: " + text);
 	}
 
+	private static void lacks(Path root, String file, String text) throws Exception
+	{
+		final String src = Files.readString(root.resolve("src").resolve("aibots").resolve(file), StandardCharsets.UTF_8);
+		check(!src.contains(text), file + " still has: " + text);
+	}
+
 	public static void main(String[] args) throws Exception
 	{
 		final int x0 = World.WORLD_X_MIN;
@@ -49,17 +55,20 @@ public class EdgeTest
 		check(AiMove.edgeSafe(x0 + 1600, 0, x0 + 1900, 0), "in the strip - a step out is taken");
 		check(AiMove.edgeSafe(x0 + 1600, 0, x0 + 1600, 400), "in the strip - along the edge");
 
-		check(!AiTacticsKite.newLeash(700, 600), "the same fight keeps its leash");
-		check(AiTacticsKite.newLeash(AiTacticsKite.LEASH_RESET_MS + 1, 600), "a new fight");
-		check(AiTacticsKite.newLeash(700, 5000), "far from the old place");
-		check(!AiTacticsKite.newLeash(700, AiTacticsKite.LEASH), "at the end of the leash it stays");
+		check(AiLife.MOB_CHASE_DEFAULT == 10_000, "owner 25.12: a monster gives up 10000 from its spawn");
+		check(AiLife.mobChase(10_000) == 10_000, "the default passes");
+		check(AiLife.mobChase(0) == 0, "0 - the core's own rule");
+		check(AiLife.mobChase(-5) == 0, "a negative number is 0");
+		check(AiLife.mobChase(300) == AiLife.MOB_CHASE_MIN, "too short a range is raised");
+		check(AiLife.mobChase(900_000) == AiLife.MOB_CHASE_MAX, "too long a range is cut");
 
 		final Path root = Path.of(args[0]);
 		has(root, "AiTactics.java", "AiMove.edgeSafe(me.getX(), me.getY(), x, y) && canWalk(me, x, y, z)");
-		has(root, "AiTacticsKite.java", "retreat(st, me, AiTactics.away(me, threat, step), now)");
+		has(root, "AiLife.java", "AiMobInfo.plugChase(mobChaseRange())");
+		has(root, "AiMobInfo.java", "NpcConfig.AGGRO_DISTANCE_CHECK_ENABLED = on");
+		has(root, "AiMobInfo.java", "NpcConfig.AGGRO_DISTANCE_CHECK_RESTORE_LIFE = ");
+		lacks(root, "AiTacticsKite.java", "LEASH");
 		has(root, "AiTacticsKite.java", "!AiMove.edgeSafe(me.getX(), me.getY(), x, y)");
-		has(root, "AiTacticsFight.java", "AiTacticsKite.retreat(st, me, away, now)");
-		has(root, "AiTacticsFight.java", "AiTacticsKite.retreat(st, me, away(me, m, 300), now)");
 		has(root, "AiHunt.java", "AiMove.edgeSafe(player.getX(), player.getY(), x, y) && geo.canMoveToTarget(");
 		has(root, "AiHunt.java", "AiMove.edgeSafe(player.getX(), player.getY(), x, y) && _bot.getMove().canReach(x, y, z)");
 		has(root, "AiCombat.java", "!AiMove.edgeSafe(me.getX(), me.getY(), x, y)");

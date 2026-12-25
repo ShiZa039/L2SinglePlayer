@@ -88,6 +88,48 @@ final class AiMobInfo
 		}
 	}
 
+	/** The core's own {check on, range, heal} of the chase as NPC.ini gave them, kept at the first {@link #plugChase}. */
+	private static int[] _coreChase;
+
+	/**
+	 * ADR-0117 (owner 25.12: "the aggro of a monster holds within 10000 of its spawn; farther it drops the target and walks home" - a bot
+	 * led two monsters 33 000 away and off the map): life.ini MobChaseRange over the core's own check (config\NPC.ini
+	 * AggroDistanceCheckEnabled / Range / RestoreLife: off, 2000, on). The core does the rest itself (AttackableAI.thinkAttack): the
+	 * monster and its minions lose the aggro, are healed (owner quiz 25.12) and walk to the spawn. Raid bosses have their own keys of
+	 * the core and a spawn with its own chaseRange keeps it - neither is touched. No core hook. Never throws.
+	 * @param range game units; 0 - as the core's NPC.ini says
+	 */
+	static synchronized void plugChase(int range)
+	{
+		try
+		{
+			if (_coreChase == null)
+			{
+				_coreChase = new int[]
+				{
+					NpcConfig.AGGRO_DISTANCE_CHECK_ENABLED ? 1 : 0,
+					NpcConfig.AGGRO_DISTANCE_CHECK_RANGE,
+					NpcConfig.AGGRO_DISTANCE_CHECK_RESTORE_LIFE ? 1 : 0
+				};
+			}
+			final boolean on = range > 0 ? true : _coreChase[0] == 1;
+			final int far = range > 0 ? range : _coreChase[1];
+			final boolean heal = range > 0 ? true : _coreChase[2] == 1;
+			if ((NpcConfig.AGGRO_DISTANCE_CHECK_ENABLED == on) && (NpcConfig.AGGRO_DISTANCE_CHECK_RANGE == far) && (NpcConfig.AGGRO_DISTANCE_CHECK_RESTORE_LIFE == heal))
+			{
+				return;
+			}
+			NpcConfig.AGGRO_DISTANCE_CHECK_ENABLED = on;
+			NpcConfig.AGGRO_DISTANCE_CHECK_RANGE = far;
+			NpcConfig.AGGRO_DISTANCE_CHECK_RESTORE_LIFE = heal;
+			LOGGER.info("AiMobInfo: a monster chases " + (on ? "no farther than " + far + " from its spawn, then walks home" + (heal ? " healed" : "") : "without a limit") + " (life.ini MobChaseRange).");
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			LOGGER.warning("AiMobInfo: the chase range of the monsters stays the core's own - " + e);
+		}
+	}
+
 	/** Every live player gets the monsters around him once more, with the new title (the core itself checks what he may see). */
 	private static void resend()
 	{

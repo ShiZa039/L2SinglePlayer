@@ -115,10 +115,6 @@ final class AiTactics
 	static final class State
 	{
 		long lastKite;
-		/** ADR-0117: where the stepping back began and when a step was last wanted ({@link AiTacticsKite#retreat}). */
-		int leashX;
-		int leashY;
-		long leashSeen;
 		long chaseSince;
 		int chaseTarget;
 		long lastBehind;

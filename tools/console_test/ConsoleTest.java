@@ -466,7 +466,7 @@ public class ConsoleTest
 		check(AiConsole.SETTINGS.get(GM_SHOP) == AiConsole.Kind.BOOL && "server".equals(AiConsole.TABS.get(GM_SHOP)), "tabs: GmShop is a BOOL of the tab server");
 		check("bots".equals(AiConsole.TABS.get("GoalRoads")), "tabs: GoalRoads - bots");
 		check("ai".equals(AiConsole.TABS.get("ChatTranslitToLatin")), "tabs: ChatTranslitToLatin - ai");
-		final List<String> server = List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo");
+		final List<String> server = List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "MobChaseRange");
 		final List<String> bots = new ArrayList<>(List.of("PkPerHour", "PkPlayers", "DuelPerHour", "PvpPerHour", "BotProfessionFee1", "BotProfessionFee2", "BotProfessionFee3", "BotCraftFeePercent", "SupplyHoursMin", "SupplyHoursBase", "SupplyHoursMax", "SupplySharePercent", "ClanChatMinutes", "AmbientTalkMinutes", "StrategyMinutes", "ChronicleWeight", "ChronicleMinutes", "GoalRoads", "HumanTargets", "HuntSearchRange", "HumanWalk", "PartyPairs"));
 		AiLife.MIX_GROUPS.forEach(g -> bots.add("Mix" + g)); // ADR-0108: the shares of the classes of the new bots.
 		boolean layout = true;
@@ -967,6 +967,15 @@ public class ConsoleTest
 			check(accepted(setting(key, "true")), "ADR-0108 round 3: " + key + " = true again");
 		}
 		check(AiLife.partyPairs() && coreMobInfo().equals(List.of(true, true, true)), "ADR-0108 round 3: everything on again: " + coreMobInfo());
+		// ADR-0117 (owner 25.12): MobChaseRange - 10000 by default, put over the core's own chase check at once; 0 - as NPC.ini says.
+		check((AiConsole.SETTINGS.get("MobChaseRange") == AiConsole.Kind.NUMBER) && String.valueOf(stateValue("MobChaseRange")).startsWith("10000\u0000"), "ADR-0117: MobChaseRange is a NUMBER key, 10000 by default");
+		check((AiLife.mobChaseRange() == 10_000) && NpcConfig.AGGRO_DISTANCE_CHECK_ENABLED && (NpcConfig.AGGRO_DISTANCE_CHECK_RANGE == 10_000) && NpcConfig.AGGRO_DISTANCE_CHECK_RESTORE_LIFE, "ADR-0117: the core's check is on at 10000 with the heal");
+		check(accepted(setting("MobChaseRange", "6000")) && (AiLife.mobChaseRange() == 6000) && (NpcConfig.AGGRO_DISTANCE_CHECK_RANGE == 6000), "ADR-0117: MobChaseRange = 6000 - applied at once");
+		final Field chase = AiMobInfo.class.getDeclaredField("_coreChase");
+		chase.setAccessible(true);
+		final int[] own = (int[]) chase.get(null);
+		check(accepted(setting("MobChaseRange", "0")) && (AiLife.mobChaseRange() == 0) && (NpcConfig.AGGRO_DISTANCE_CHECK_ENABLED == (own[0] == 1)) && (NpcConfig.AGGRO_DISTANCE_CHECK_RANGE == own[1]), "ADR-0117: MobChaseRange = 0 - the core's own values are back");
+		check(accepted(setting("MobChaseRange", "10000")) && (NpcConfig.AGGRO_DISTANCE_CHECK_RANGE == 10_000) && NpcConfig.AGGRO_DISTANCE_CHECK_ENABLED, "ADR-0117: MobChaseRange = 10000 again");
 	}
 
 	/** ADR-0038: the four keys - in the template with units, appended to an old life.ini, applied at once, 0 / false are values. */
