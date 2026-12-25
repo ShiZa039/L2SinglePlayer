@@ -834,7 +834,7 @@ final class AiHunt
 				final int x = player.getX() + (int) (Math.cos(a) * dist);
 				final int y = player.getY() + (int) (Math.sin(a) * dist);
 				final int z = geo.getHeight(x, y, player.getZ());
-				if (geo.canMoveToTarget(player.getX(), player.getY(), player.getZ(), x, y, z, player.getInstanceId()))
+				if (AiMove.edgeSafe(player.getX(), player.getY(), x, y) && geo.canMoveToTarget(player.getX(), player.getY(), player.getZ(), x, y, z, player.getInstanceId()))
 				{
 					return new int[]
 					{
@@ -938,7 +938,7 @@ final class AiHunt
 			final int x = player.getX() + (int) (Math.cos(a) * FLEE_DISTANCE);
 			final int y = player.getY() + (int) (Math.sin(a) * FLEE_DISTANCE);
 			final int z = GeoEngine.getInstance().getHeight(x, y, player.getZ());
-			if (_bot.getMove().canReach(x, y, z))
+			if (AiMove.edgeSafe(player.getX(), player.getY(), x, y) && _bot.getMove().canReach(x, y, z))
 			{
 				return new int[]
 				{

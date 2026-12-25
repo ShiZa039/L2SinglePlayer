@@ -2220,6 +2220,28 @@ final class AiMove
 		return new Hop(px, py, pz, 0, null, tried);
 	}
 	
+	/** ADR-0117 (owner quiz 25.12): no step away / flee point closer to the edge of the world than this. */
+	static final int EDGE_STEP = 2000;
+	/** ADR-0117: a bot closer to the edge than this (or beyond it) is taken to the nearest town (AiBot). */
+	static final int EDGE_RESCUE = 1500;
+
+	/** ADR-0117 (pure): how far (x, y) is from the edge of the world, negative - beyond it. */
+	static int edgeDistance(int x, int y)
+	{
+		return Math.min(Math.min(x - World.WORLD_X_MIN, World.WORLD_X_MAX - x), Math.min(y - World.WORLD_Y_MIN, World.WORLD_Y_MAX - y));
+	}
+
+	/**
+	 * ADR-0117 (pure): may a step from one point to another be taken - the end is {@value #EDGE_STEP} clear of the edge, or (a bot already
+	 * in that strip) no closer to the edge than the start. The flat tiles at the edge are walkable for the geodata (25.12: Ulanor stepped
+	 * back to X -131076 and the core threw on every move of his, 43 881 errors).
+	 */
+	static boolean edgeSafe(int fromX, int fromY, int toX, int toY)
+	{
+		final int to = edgeDistance(toX, toY);
+		return (to >= EDGE_STEP) || (to >= edgeDistance(fromX, fromY));
+	}
+
 	/** @return "direct" / "path N nodes" if the point can be walked to, else {@code null} */
 	/** Core 06.11 (AiRescue scouting): the walkable height at x, y nearest to {@code z} (z itself without geodata). */
 	static int groundZ(int x, int y, int z)

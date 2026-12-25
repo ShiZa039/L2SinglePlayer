@@ -679,6 +679,10 @@ public class AiBot
 			{
 				return;
 			}
+			if (edgeRescue(p))
+			{
+				return;
+			}
 			syncLook(p);
 			if (isEscaping())
 			{
@@ -2384,6 +2388,41 @@ public class AiBot
 			dbg("TELEPORT", "nobody on it after " + ((now - _clearSince) / 1000) + " s - reads " + (scroll ? "a Scroll of Escape" : "/unstuck") + " now (" + _escapeWhy + ")");
 		}
 		beginReading(scroll, _escapeWhy + (scroll || !_escapeScroll ? "" : " - the scroll is gone, /unstuck"));
+	}
+
+	/**
+	 * ADR-0117 (owner quiz 25.12 "both locks"): a bot at the edge of the world or beyond it goes to the nearest town at once. Beyond the
+	 * edge the core throws on every change of position, a teleport too (no zone region there): the position is put back inside directly
+	 * first, by the Location, then everything is the usual way. A dead one is only put back - its revive teleports it.
+	 */
+	private boolean edgeRescue(Player p)
+	{
+		final int x = p.getX();
+		final int y = p.getY();
+		final int left = AiMove.edgeDistance(x, y);
+		if ((left >= AiMove.EDGE_RESCUE) || p.isTeleporting())
+		{
+			return false;
+		}
+		if (left < 0)
+		{
+			p.getLocation().setXYZ(Math.max(World.WORLD_X_MIN + 100, Math.min(World.WORLD_X_MAX - 100, x)), Math.max(World.WORLD_Y_MIN + 100, Math.min(World.WORLD_Y_MAX - 100, y)), p.getZ());
+		}
+		if (p.isDead())
+		{
+			return false;
+		}
+		_escapeUntil = 0;
+		_clearing = false;
+		_hunt.setHunting(false);
+		halt();
+		if (dbg())
+		{
+			dbg("STUCK", "at the edge of the world " + x + "," + y + " (" + left + " to it) - to the nearest town");
+		}
+		event("teleport", "забрёл на край мира и вернулся в город");
+		teleportToTownNow("at the edge of the world");
+		return true;
 	}
 
 	/** Instant teleport to the nearest town (the end of SoE / /unstuck, a revive in town). */

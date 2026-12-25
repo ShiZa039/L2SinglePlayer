@@ -138,4 +138,5 @@
 | 18zzzp | [18zzzp-spisok-kristallizacii-stranicej.md](architecture/18zzzp-spisok-kristallizacii-stranicej.md) | Список кристаллизации страницей, иконки вещей (24.12, ADR-0103) |
 | 18zzzq | [18zzzq-stranica-rejting.md](architecture/18zzzq-stranica-rejting.md) | Страница «Рейтинг»: топы, статистика, история (24.12, ADR-0105) |
 | 18zzzu | [18zzzu-pati-po-sile-vybor-moba-hodba.md](architecture/18zzzu-pati-po-sile-vybor-moba-hodba.md) | Пати по силе, выбор моба и ходьба «как у людей», Семь Печатей всегда открыты, спойл только гномам, доли классов (24.12, ADR-0108) |
+| 18zzzv | [18zzzv-kraj-mira-i-povodok.md](architecture/18zzzv-kraj-mira-i-povodok.md) | Край мира и поводок отхода (25.12, ADR-0117) |
 <!-- dev-docs:toc end -->

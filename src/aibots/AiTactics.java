@@ -115,6 +115,10 @@ final class AiTactics
 	static final class State
 	{
 		long lastKite;
+		/** ADR-0117: where the stepping back began and when a step was last wanted ({@link AiTacticsKite#retreat}). */
+		int leashX;
+		int leashY;
+		long leashSeen;
 		long chaseSince;
 		int chaseTarget;
 		long lastBehind;
@@ -707,7 +711,7 @@ final class AiTactics
 			final int x = (int) (me.getX() + (Math.cos(a) * step));
 			final int y = (int) (me.getY() + (Math.sin(a) * step));
 			final int z = GeoEngine.getInstance().getHeight(x, y, me.getZ());
-			if ((Math.abs(z - me.getZ()) < 150) && canWalk(me, x, y, z) && (Math.hypot(x - enemy.getX(), y - enemy.getY()) > me.calculateDistance2D(enemy)))
+			if ((Math.abs(z - me.getZ()) < 150) && AiMove.edgeSafe(me.getX(), me.getY(), x, y) && canWalk(me, x, y, z) && (Math.hypot(x - enemy.getX(), y - enemy.getY()) > me.calculateDistance2D(enemy)))
 			{
 				return new Location(x, y, z);
 			}

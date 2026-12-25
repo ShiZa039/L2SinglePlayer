@@ -422,7 +422,7 @@ final class AiTacticsFight
 		if (ri.kite() && (dd < DESTROYER_KITE) && !held(target) && (target != enemy) && ((now - st.lastKite) > DESTROYER_GAP_MS) && !me.isMovementDisabled())
 		{
 			final org.l2jmobius.gameserver.entity.Location away = away(me, target, 350);
-			if ((away != null) && moveTo(me, away))
+			if (AiTacticsKite.retreat(st, me, away, now))
 			{
 				st.lastKite = now;
 				return new Step(Kind.MOVED, null, null, "отходит от дестра " + target.getName() + " и бьёт с дистанции");
@@ -850,7 +850,7 @@ final class AiTacticsFight
 			{
 				if (!m.isAlikeDead() && (AiBot.victimOf(m) instanceof Player v) && (v != me) && (v.getParty() == me.getParty()) && melee(m))
 				{
-					if (moveTo(me, away(me, m, 300)))
+					if (AiTacticsKite.retreat(st, me, away(me, m, 300), now))
 					{
 						st.lastKite = now;
 						return true;
