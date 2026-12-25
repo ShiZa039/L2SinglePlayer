@@ -1933,8 +1933,13 @@ final class AiCombat
 		final double dx = me.getX() - enemy.getX();
 		final double dy = me.getY() - enemy.getY();
 		final double len = Math.max(1, Math.hypot(dx, dy));
-		final int x = (int) (me.getX() + ((dx / len) * 1800));
-		final int y = (int) (me.getY() + ((dy / len) * 1800));
+		int x = (int) (me.getX() + ((dx / len) * 1800));
+		int y = (int) (me.getY() + ((dy / len) * 1800));
+		if (!AiMove.edgeSafe(me.getX(), me.getY(), x, y))
+		{
+			x = me.getX() - (x - me.getX()); // ADR-0117: the edge of the world that way - the other way.
+			y = me.getY() - (y - me.getY());
+		}
 		if (dbg())
 		{
 			dbg("FLEE from " + enemy.getName() + " to " + x + "," + y);
