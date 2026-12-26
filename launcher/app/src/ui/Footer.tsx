@@ -21,6 +21,10 @@ function line({ data, checking }: Check): Line {
 	if (world === "noRoot") {
 		return { word: "footer.noRoot", icon: "missing", tone: "error" };
 	}
+	const job = data.setup?.job;
+	if (job) {
+		return { word: job.kind === "install" ? "footer.installing" : "footer.updating", icon: "checking", tone: "quiet" };
+	}
 	if (world === "noStartFile" || world === "updating") {
 		return { word: `world.${world}`, icon: "attention", tone: "attention" };
 	}

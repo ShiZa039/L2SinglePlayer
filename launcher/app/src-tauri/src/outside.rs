@@ -7,13 +7,18 @@ use std::path::Path;
 
 use crate::folder_processes::{self, Process};
 use crate::health::{self, Health};
-use crate::hidden_step::{self, End, Step};
+use crate::hidden_step::{self, End, Going, Step};
 use crate::launch;
 use crate::local_http::{self, Answer, HttpError, Request};
 use crate::memory::Program;
 use crate::running::{self, Observed};
+use crate::setup_plan::Run;
 use crate::state::Places;
+use crate::update_check::{self, GitEnd};
+use crate::win;
 use crate::win_memory::{self, Memory};
+
+const POWERSHELL: &str = "powershell.exe";
 
 pub trait Outside: Send + Sync {
     fn places(&self, root: &Path) -> Places;
@@ -27,6 +32,12 @@ pub trait Outside: Send + Sync {
     fn play(&self, root: &Path) -> io::Result<()>;
     /// Waits for the end of the step.
     fn run_step(&self, root: &Path, step: &Step) -> io::Result<End>;
+    /// Starts a step of the installation or of the update with its screen written to this file, and does not wait for it.
+    fn start_step(&self, root: &Path, run: &Run, screen: &Path) -> io::Result<Box<dyn Going>>;
+    /// The command lines of the powershell.exe at work; those closed to us are left out: a step runs under the same user.
+    fn powershells(&self) -> io::Result<Vec<String>>;
+    /// `inside` - about the project folder; else the folder is only where a Git may be.
+    fn git(&self, root: &Path, inside: bool, args: &[&str]) -> GitEnd;
     /// An address in the browser or a folder in Explorer.
     fn open(&self, target: &OsStr) -> io::Result<()>;
     /// One request to the web server of the game server on 127.0.0.1 (module_api.rs builds it).
@@ -71,6 +82,20 @@ impl Outside for Windows {
 
     fn run_step(&self, root: &Path, step: &Step) -> io::Result<End> {
         hidden_step::run(root, step)
+    }
+
+    fn start_step(&self, root: &Path, run: &Run, screen: &Path) -> io::Result<Box<dyn Going>> {
+        Ok(Box::new(hidden_step::start(root, run.step.file, &run.args, screen)?))
+    }
+
+    fn powershells(&self) -> io::Result<Vec<String>> {
+        let list = win::processes()?;
+        let ours = list.iter().filter(|process| process.name.eq_ignore_ascii_case(POWERSHELL));
+        Ok(ours.filter_map(|process| win::command_line(process.pid).ok().flatten()).collect())
+    }
+
+    fn git(&self, root: &Path, inside: bool, args: &[&str]) -> GitEnd {
+        update_check::git(root, inside, args)
     }
 
     fn open(&self, target: &OsStr) -> io::Result<()> {

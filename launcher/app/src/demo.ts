@@ -27,6 +27,7 @@ import type {
 	WizardStep,
 } from "./project";
 import type { AuthorSettings, Bounds, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Tab, Unit } from "./authorSettings";
+import { demoGitHub, demoWork, SETUP_DEMOS, SETUP_READY } from "./demoSetup";
 import { demoWorld } from "./demoWorld";
 import type { RateValues } from "./rates";
 
@@ -240,6 +241,7 @@ interface Changes {
 	llmSlots?: LlmSlots | null;
 	serverRates?: ServerRates | null;
 	sleep?: Sleep | null;
+	setup?: ProjectState["setup"];
 }
 
 /** Nothing goes on and there are no buttons: the world does not work. */
@@ -263,7 +265,7 @@ const NO_SLEEP: Sleep = {
 const AWAKE: Sleep = { ...NO_SLEEP, canSleep: true, canRestart: true };
 
 /** What the core says of the pages and of the settings while the servers do this. */
-const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates" | "sleep">>>> = {
+const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates" | "sleep" | "setup">>>> = {
 	running: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" }, sleep: AWAKE },
 	loginStopped: {
 		pages: pages("open"),
@@ -277,12 +279,13 @@ const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "s
 	gameStopped: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "world" } },
 	occupied: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "occupied" } },
 	unknown: { pages: pages("unknown"), serverMemory: { ...BIG_PC, locked: "unknown" } },
-	updating: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "updating" } },
+	updating: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "updating" }, setup: { ...SETUP_READY, closed: "busy" } },
+	installing: { pages: pages("neverStarted"), serverMemory: { ...BIG_PC, locked: "updating" } },
 	blocked: {
 		pages: pages("neverStarted"),
 		serverMemory: { ...BIG_PC, limit: { kind: "unknown" }, canUndo: false, locked: "noSetting" },
 	},
-	noRoot: { pages: null, serverMemory: null, serverRates: null, sleep: null },
+	noRoot: { pages: null, serverMemory: null, serverRates: null, sleep: null, setup: null },
 };
 
 function answer({ verdict, running, ...rest }: Changes): Loader {
@@ -313,6 +316,7 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 		llmSlots: TWO_SLOTS,
 		serverRates: PROJECT_RATES,
 		sleep: NO_SLEEP,
+		setup: SETUP_READY,
 		memoryQuestion: null,
 		stepFailure: null,
 		...(verdict?.world && BY_WORLD[verdict.world]),
@@ -383,7 +387,15 @@ function endsByForce(): Loader {
 	};
 }
 
+/** The page "Setup" (demoSetup.ts): the steps close the settings that start steps of their own. */
+const SETUPS = Object.entries(SETUP_DEMOS).map(([name, { setup, verdict, parts }]): [string, Loader] => {
+	const locked = setup.job ? { llmSlots: { ...TWO_SLOTS, locked: "updating" }, serverRates: ratesWith({}, { locked: "updating" }) } as const : {};
+	const bare = { components: BLOCKED, llmSlots: null, running: { chatModel: model("stopped", 8080, false), memoryModel: model("stopped", 8081, false, true) } };
+	return [name, answer({ setup, verdict, ...locked, ...(parts === "none" ? bare : parts === "works" && { running: ALL }) })];
+});
+
 const DEMOS: Record<string, Loader | undefined> = {
+	...Object.fromEntries(SETUPS),
 	/** The world is put to sleep from the launcher. The seconds stand here; they go after a press in ?demo=runningClean. */
 	sleepCountdown: sleeping("stopping", { ...FALLS, stage: "countdown", by: "console", left: 9, canCancel: true }),
 	/** The launcher was opened again in the middle of its own countdown. */
@@ -557,7 +569,8 @@ const DEMOS: Record<string, Loader | undefined> = {
 		verdict: { world: "stopping", tone: "quiet" },
 		running: { ...ALL, gameServer: service("stopping", 7777) },
 	}),
-	updating: answer({
+	/** A step works in a window of its own or was left by a launcher that is closed; "updating" is the work of this one. */
+	updatingElsewhere: answer({
 		verdict: { world: "updating" },
 		llmSlots: { ...TWO_SLOTS, locked: "updating" },
 		serverRates: ratesWith({}, { locked: "updating" }),
@@ -883,6 +896,12 @@ export function demoFromAddress(): Demo | undefined {
 			current = next;
 			return next(command);
 		}
+		if (command === "install_server" || command === "update_project") {
+			await pause(300);
+			const work = demoWork(command === "install_server" ? "install" : "update", args?.sleep === true, now);
+			current = async () => work();
+			return work();
+		}
 		if (command === "stop_database") {
 			await pause(3000);
 			if (name === "localStopError") {
@@ -899,5 +918,10 @@ export function demoFromAddress(): Demo | undefined {
 		return name === "reportError" ? { kind: "failed", details: "exit code 1" } : null;
 	};
 	const project = () => current!("project_state");
-	return { core: { state, report, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
+	const gitHub = demoGitHub(asked);
+	const checkUpdate: Core["checkUpdate"] = async () => {
+		await pause(1200);
+		return gitHub(await project());
+	};
+	return { core: { state, report, checkUpdate, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
 }

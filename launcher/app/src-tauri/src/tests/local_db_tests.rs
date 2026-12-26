@@ -27,8 +27,8 @@ use crate::verdict::{Action, World};
 
 const PROGRAM: &str = r"tools\mariadb\bin\mariadbd.exe";
 const CONFIG: &str = r"database\my.ini";
-const MARK: &str = r"database\local_db.json";
-const LOCK: &str = r"setup\logs\32_local_db.lock";
+pub const MARK: &str = r"database\local_db.json";
+pub const LOCK: &str = r"setup\logs\32_local_db.lock";
 const LOG: &str = r"setup\logs\32_local_db_run.log";
 const STARTED: &str = r"setup\logs\32_local_db_keep.start";
 const SERVER_FILES: [&str; 2] = [r"run\login.bat", r"run\game.bat"];
@@ -55,10 +55,19 @@ fn settings(root: &Path, port: &str) -> String {
 /// A complete game folder with a database of its own.
 fn own_folder() -> TempDir {
     let temp = project();
-    temp.file(PROGRAM, "");
-    temp.file(CONFIG, settings(temp.path(), "3316"));
-    temp.file(MARK, READY);
+    make_database(&temp);
     temp
+}
+
+/// (the file, what is in it)
+pub fn what_step_32_leaves(root: &Path) -> [(&'static str, String); 3] {
+    [(PROGRAM, String::new()), (CONFIG, settings(root, "3316")), (MARK, READY.to_string())]
+}
+
+pub fn make_database(temp: &TempDir) {
+    for (file, text) in what_step_32_leaves(temp.path()) {
+        temp.file(file, text);
+    }
 }
 
 fn line(root: &Path) -> String {

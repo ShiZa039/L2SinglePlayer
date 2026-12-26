@@ -2,7 +2,8 @@ import divider from "../assets/divider.svg";
 import { buttonOf, changesMemory } from "../button";
 import { isWordKey, useWords, type WordKey } from "../i18n";
 import { shortageArgs } from "../memory";
-import type { Action, Activity, Check, LocalDatabase, ModelService, Verdict } from "../project";
+import type { Action, Activity, Check, LocalDatabase, ModelService, ProjectState, Verdict } from "../project";
+import { helpOf, offersUpdate, wholePercent, type News } from "../setup";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
 import { SleepButtons, SleepReason } from "./SleepWorld";
@@ -12,6 +13,9 @@ const REASON_ID = "start-reason";
 
 interface Props {
 	check: Check;
+	/** What GitHub says of a new version. */
+	news: News;
+	/** "install" - only opens the page "Setup". */
 	onStart: (action: Action) => void;
 }
 
@@ -34,7 +38,7 @@ function worldStatus({ data, checking }: Check): Status {
 		return { word: "world.error", tone: "error", icon: "missing" };
 	}
 	const { world, tone } = data.verdict;
-	const waits = world === "starting" || world === "stopping" || world === "restarting" || world === "databaseBusy";
+	const waits = world === "starting" || world === "stopping" || world === "restarting" || world === "databaseBusy" || Boolean(data.setup?.job);
 	return { word: `world.${world}`, tone, icon: waits ? "checking" : TONE_ICONS[tone] };
 }
 
@@ -58,7 +62,8 @@ function modelStatus(model: ModelService | undefined): Status {
 	return { word: absent ? "model.notInstalled" : activity === "stopping" ? "activity.stopping" : `model.${activity}`, ...MODEL_LOOKS[activity] };
 }
 
-function StatusRow({ icon, name, status }: { icon: IconName; name: string; status: Status }) {
+/** `percent` - of the installation or of the update that goes on. */
+function StatusRow({ icon, name, status, percent }: { icon: IconName; name: string; status: Status; percent?: number }) {
 	const { t } = useWords();
 	return (
 		<>
@@ -66,7 +71,11 @@ function StatusRow({ icon, name, status }: { icon: IconName; name: string; statu
 			<span className="status-name">{name}</span>
 			<span className={`status-state tone-${status.tone}`}>
 				<Icon name={status.icon} size={20} />
-				<span>{t(status.word)}</span>
+				<span className="status-word">
+					<span>{t(status.word)}</span>
+					{/* It changes every second: the page "Setup" has it for those who listen. */}
+					{percent !== undefined && <small aria-hidden="true">{t("home.percent", { percent: wholePercent(percent) })}</small>}
+				</span>
 			</span>
 		</>
 	);
@@ -83,7 +92,7 @@ function StatusRows({ check }: { check: Check }) {
 	const memoryModel = data?.running.memoryModel;
 	return (
 		<div className="statuses" role="status">
-			<StatusRow icon="world" name={t("home.world")} status={worldStatus(check)} />
+			<StatusRow icon="world" name={t("home.world")} status={worldStatus(check)} percent={data?.setup?.job?.percent} />
 			{models && (
 				<>
 					<StatusRow icon="mind" name={t("service.chatModel")} status={modelStatus(data?.running.chatModel)} />
@@ -96,22 +105,43 @@ function StatusRows({ check }: { check: Check }) {
 	);
 }
 
+/** What is not set up yet: what the launcher does itself and what is left to the setup wizard. */
+function Blocked({ data }: { data: ProjectState }) {
+	const { t } = useWords();
+	const { installs, closed, wizard } = helpOf(data);
+	const names = (ids: Verdict["blocking"]) => ids.map((id) => t(`component.${id}`));
+	const itself = installs.length > 0;
+	return (
+		<>
+			{itself ? <p>{t("home.installs", { list: names(installs) })}</p> : <p>{t("home.blocked", { list: names(data.verdict.blocking) })}</p>}
+			{closed && <p>{t(closed, { file: WIZARD_FILE })}</p>}
+			{wizard.length > 0 && (
+				<p>{t(itself || closed ? "home.wizardRest" : "home.openWizard", { list: names(wizard), file: WIZARD_FILE })}</p>
+			)}
+		</>
+	);
+}
+
 interface VerdictProps {
-	verdict: Verdict;
+	data: ProjectState;
 	database: LocalDatabase | null;
 	/** The lines about the sleep of the world say what goes on with it (SleepReason). */
 	falls: boolean;
 }
 
 /** What the button will do or why it is locked, in the words for the verdict of the core. */
-function VerdictReason({ verdict, database, falls }: VerdictProps) {
+function VerdictReason({ data, database, falls }: VerdictProps) {
 	const { t } = useWords();
-	const { world, action, blocking, remarks, occupied, missingFiles } = verdict;
+	const { world, action, blocking, remarks, occupied, missingFiles } = data.verdict;
+	const job = data.setup?.job;
 	const remarkWords = remarks.map((key) => {
 		const word = `remark.${key}`;
 		return isWordKey(word) ? t(word) : key;
 	});
 	const otherRepairs = remarks.length > 0 || blocking.some((id) => id !== "client");
+	if (job) {
+		return <p>{t(job.kind === "install" ? "home.jobInstall" : "home.jobUpdate")}</p>;
+	}
 	return (
 		<>
 			{world === "noRoot" && <p>{t("home.noRoot")}</p>}
@@ -132,12 +162,7 @@ function VerdictReason({ verdict, database, falls }: VerdictProps) {
 				<p>{t("home.occupied", { port: occupied.port, name: occupied.occupiedBy })}</p>
 			)}
 			{world === "unknown" && <p>{t("home.unknown")}</p>}
-			{world === "blocked" && (
-				<>
-					<p>{t("home.blocked", { list: blocking.map((id) => t(`component.${id}`)) })}</p>
-					<p>{t("home.openWizard", { file: WIZARD_FILE })}</p>
-				</>
-			)}
+			{world === "blocked" && <Blocked data={data} />}
 			{world === "noStartFile" && (
 				<>
 					<p>{t("home.noStartFile", { list: missingFiles })}</p>
@@ -162,11 +187,11 @@ function Reason({ check }: { check: Check }) {
 		return (
 			<>
 				{starts && <p className="tone-error">{t("home.startError", { details: refused.details })}</p>}
-				{data.verdict.wakeFailed && <p className="tone-attention">{t("home.wakeFailed")}</p>}
+				{data.verdict.wakeFailed && !data.setup?.job && <p className="tone-attention">{t("home.wakeFailed")}</p>}
 				{changesMemory(busy) && <p className="tone-attention">{t("home.memoryChanges")}</p>}
 				{busy === "stopDatabase" && <p className="tone-attention">{t("home.databaseStops")}</p>}
 				<SleepReason check={check} />
-				<VerdictReason verdict={data.verdict} database={data.running.database.local} falls={(data.sleep?.stage ?? "idle") !== "idle"} />
+				<VerdictReason data={data} database={data.running.database.local} falls={(data.sleep?.stage ?? "idle") !== "idle"} />
 				{data.memory?.short && <p className="tone-attention">{t("home.shortage", shortageArgs(data.memory))}</p>}
 			</>
 		);
@@ -177,9 +202,25 @@ function Reason({ check }: { check: Check }) {
 	return <p>{t(failure.kind === "noCore" ? "diag.noCoreText" : "home.error")}</p>;
 }
 
-function StartButton({ check: { data, busy }, onStart }: Props) {
+/** A new version is out: the way to the page "Setup". */
+function UpdateNews({ check: { data }, news, onStart }: Props) {
 	const { t } = useWords();
-	const { word, mark, action } = buttonOf(data?.verdict, busy);
+	if (!data || !offersUpdate(data.setup, news)) {
+		return null;
+	}
+	return (
+		<div className="home-update">
+			<p>{t("home.updateNews")}</p>
+			<button type="button" className="secondary action" onClick={() => onStart("install")}>
+				<span>{t("home.updateGo")}</span>
+			</button>
+		</div>
+	);
+}
+
+function StartButton({ check: { data, busy }, onStart }: Omit<Props, "news">) {
+	const { t } = useWords();
+	const { word, mark, action } = buttonOf(data?.verdict, busy, data?.setup?.job);
 	// Not `disabled`: the button would lose the focus of the keyboard at the very press.
 	return (
 		<button
@@ -195,7 +236,7 @@ function StartButton({ check: { data, busy }, onStart }: Props) {
 	);
 }
 
-export function Home({ check, onStart }: Props) {
+export function Home({ check, news, onStart }: Props) {
 	const { t } = useWords();
 	return (
 		<section className="home">
@@ -209,6 +250,7 @@ export function Home({ check, onStart }: Props) {
 				<div className="reason" id={REASON_ID}>
 					<Reason check={check} />
 				</div>
+				<UpdateNews check={check} news={news} onStart={onStart} />
 				<StopDatabase check={check} word="home.databaseStuck" />
 			</div>
 		</section>

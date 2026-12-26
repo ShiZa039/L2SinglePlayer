@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use self::build_record::HashMemo;
-pub use self::components::{memory_model_bytes, models};
+pub use self::components::{is_for_the_wizard, local_database_is_broken, memory_model_bytes, models, schema, Log, Schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,10 +84,10 @@ pub struct Models {
 }
 
 /// All components in the order of the wizard steps; without the voice when this version of the project has none.
-pub fn check_all(places: &Places, memo: &mut HashMemo) -> Vec<Component> {
+pub fn check_all(places: &Places, memo: &mut HashMemo, log: Log) -> Vec<Component> {
     let mut core = components::core(places);
-    let database = components::database(places);
-    let bots = components::bots(places, memo);
+    let database = components::database(places, log);
+    let bots = components::bots(places, memo, log);
     // The wizard opens the launch by the database and the bots alone. Here the core closes it without Java, else only as the
     // step before them: they cannot be made without it.
     core.blocks_launch |= core.state != Condition::Ok && (database.blocks_launch || bots.blocks_launch);

@@ -26,13 +26,13 @@ const GAME: u32 = 100;
 const LOGIN: u32 = 200;
 /// Of this folder, besides the two servers.
 const WINDOWS: [u32; 4] = [301, 302, 303, 304];
-const MODEL: u32 = 400;
+pub const MODEL: u32 = 400;
 /// Of nobody here: the database, its watchman, the game, another folder of the game. So is every number from here on.
-const STRANGERS: [u32; 6] = [500, 501, 502, 600, 601, 602];
+pub const STRANGERS: [u32; 6] = [500, 501, 502, 600, 601, 602];
 
 /// What the game server of the computer does.
-struct Computer {
-    list: Vec<Process>,
+pub struct Computer {
+    pub list: Vec<Process>,
     /// The pages answer from this process.
     page: Option<u32>,
     world: Value,
@@ -41,7 +41,7 @@ struct Computer {
     /// Told to end, in this order.
     ended: Vec<u32>,
     /// Does not end when told to.
-    immortal: Vec<u32>,
+    pub immortal: Vec<u32>,
     status: u16,
     /// How many times it was asked for its processes.
     listed: usize,
@@ -65,11 +65,11 @@ fn java(pid: u32, parent: u32, folder: &str, line: &str) -> Process {
     process(pid, "java.exe", Some(&format!(r"{folder}\tools\jdk-27+35\bin\java.exe")), Some(line)).child_of(parent)
 }
 
-struct Test {
-    temp: TempDir,
-    windows: Arc<FakeWindows>,
-    inspector: Arc<Inspector>,
-    computer: Arc<Mutex<Computer>>,
+pub struct Test {
+    pub temp: TempDir,
+    pub windows: Arc<FakeWindows>,
+    pub inspector: Arc<Inspector>,
+    pub computer: Arc<Mutex<Computer>>,
 }
 
 fn world(home: &str, phase: &str, kind: Option<&str>, by: Option<&str>, left: u32) -> Value {
@@ -81,7 +81,7 @@ fn answer(status: u16, body: &Value) -> Result<Answer, HttpError> {
 }
 
 /// A world of this folder that works, started by its start file, and another folder of the game that works beside it.
-fn working() -> Test {
+pub fn working() -> Test {
     let temp = project();
     temp.file(LIFE_INI, format!("MapPort = {MAP_PORT}\r\n"));
     temp.file(r"run\game.bat", LOOP);
@@ -155,16 +155,16 @@ fn working() -> Test {
     Test { temp, windows, inspector, computer }
 }
 
-const STOP: &str = "/api/ai/world/stop";
+pub const STOP: &str = "/api/ai/world/stop";
 const RESTART: &str = "/api/ai/world/restart";
-const CANCEL: &str = "/api/ai/world/cancel";
+pub const CANCEL: &str = "/api/ai/world/cancel";
 
 impl Test {
     fn home(&self) -> String {
         self.temp.path().join(r"server\game").to_string_lossy().into_owned()
     }
 
-    fn world(&self, phase: &str, kind: Option<&str>, by: Option<&str>, left: u32) -> Value {
+    pub fn world(&self, phase: &str, kind: Option<&str>, by: Option<&str>, left: u32) -> Value {
         world(&self.home(), phase, kind, by, left)
     }
 
@@ -173,15 +173,15 @@ impl Test {
     }
 
     /// The next POST to this path is answered so.
-    fn answers(&self, path: &'static str, ok: bool, world: Value) {
+    pub fn answers(&self, path: &'static str, ok: bool, world: Value) {
         self.computer.lock().unwrap().posts.push((path, ok, (!ok).then_some("слова сервера"), world));
     }
 
-    fn view(&self) -> SleepView {
+    pub fn view(&self) -> SleepView {
         self.inspector.inspect().sleep.unwrap()
     }
 
-    fn game_ends(&self, saved: bool) {
+    pub fn game_ends(&self, saved: bool) {
         if saved {
             self.temp.file(LOG, "INFO: x\r\nThe server has been successfully shut down in 37 seconds.\r\n");
         }
@@ -192,17 +192,17 @@ impl Test {
         self.computer.lock().unwrap().ended.clone()
     }
 
-    fn posts(&self) -> Vec<&'static str> {
+    pub fn posts(&self) -> Vec<&'static str> {
         self.windows.requests.lock().unwrap().iter().filter(|request| request.post).map(|request| request.path).collect()
     }
 
     /// Nobody looks meanwhile.
-    fn waits(&self, time: Duration) {
+    pub fn waits(&self, time: Duration) {
         self.inspector.sleeper().wait(time);
     }
 
     /// The page looks all the time.
-    fn passes(&self, time: Duration) {
+    pub fn passes(&self, time: Duration) {
         for _ in 0..time.as_secs().div_ceil(5) {
             self.waits(Duration::from_secs(5));
             self.view();

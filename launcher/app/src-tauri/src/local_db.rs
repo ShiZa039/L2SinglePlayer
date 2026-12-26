@@ -240,7 +240,12 @@ pub fn program_is_there(root: &Path) -> bool {
 
 /// Something works with the database of this folder right now: starts it, stops it or sets it up.
 pub fn busy(root: &Path) -> bool {
-    mark(root).is_some() && is_held(&root.join(LOCK))
+    mark(root).is_some() && lock_is_held(root)
+}
+
+/// The same for a folder without a mark yet: step 32 makes the mark long after its start.
+pub fn lock_is_held(root: &Path) -> bool {
+    is_held(&root.join(LOCK))
 }
 
 fn same_path(one: &Path, other: &Path) -> bool {

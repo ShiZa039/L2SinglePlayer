@@ -1,4 +1,4 @@
-// Tests on temporary folders whose names have a space and Cyrillic letters.
+// Tests on temporary folders. The names of most of them have a space and Cyrillic letters.
 
 mod author_pages_tests;
 mod author_settings_tests;
@@ -12,6 +12,7 @@ mod local_http_tests;
 mod memory_tests;
 mod module_api_tests;
 mod pages_tests;
+mod project_git_tests;
 mod project_tests;
 mod record_tests;
 mod report_tests;
@@ -19,12 +20,17 @@ mod root_tests;
 mod running_tests;
 mod server_memory_tests;
 mod server_rates_tests;
+mod setup_guard_tests;
+mod setup_job_tests;
+mod setup_plan_tests;
+mod setup_progress_tests;
 mod sleep_tests;
 mod sleeper_tests;
 mod start_tests;
 mod step_lock_tests;
 mod state_tests;
 mod text_tests;
+mod update_check_tests;
 mod verdict_tests;
 mod wake_tests;
 mod world_part_tests;
@@ -40,8 +46,17 @@ pub struct TempDir(PathBuf);
 
 impl TempDir {
     pub fn new() -> Self {
+        Self::named("l2sp тест ")
+    }
+
+    /// The server can be built in this one: step 01 refuses a path like that of the others.
+    pub fn plain() -> Self {
+        Self::named("l2sp_test_")
+    }
+
+    pub fn named(start: &str) -> Self {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("l2sp тест {} {number}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("{start}{}_{number}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
         Self(path)
     }

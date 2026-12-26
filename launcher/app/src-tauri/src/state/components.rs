@@ -46,6 +46,24 @@ const VOICE_FILES: [&str; 7] = [
     r"voice\voices\ru_RU-ruslan-medium.onnx.json",
 ];
 
+/// Whether the logs of the steps may be opened. A step opens its log anew for every line, and a line it writes while somebody reads is
+/// lost; a lost "FINISHED" makes a good step a failed one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Log {
+    AtRest,
+    /// A step writes them right now: they count as ones that cannot be read.
+    BeingWritten,
+}
+
+impl Log {
+    fn text(self, log: &Path) -> FileText {
+        match self {
+            Log::AtRest => read_text(log),
+            Log::BeingWritten => FileText::Unreadable,
+        }
+    }
+}
+
 fn message<const N: usize>(key: &'static str, args: [(&str, Value); N]) -> Message {
     Message { key, args: args.into_iter().map(|(name, value)| (name.to_string(), value)).collect::<Map<_, _>>() }
 }
@@ -139,20 +157,63 @@ fn local_database(root: &Path, mark: Mark) -> Option<(Condition, Message, Fix)> 
     }
 }
 
-pub fn database(places: &Places) -> Component {
+/// The database of the game folder itself is not whole: step 32 repairs it.
+pub fn local_database_is_broken(root: &Path, mark: Mark) -> bool {
+    local_database(root, mark).is_some()
+}
+
+/// How far step 02 has come: the server is unpacked and its tables are in the database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schema {
+    NoServer,
+    NotFinished,
+    /// Its log cannot be read, or the step writes it right now.
+    Unreadable,
+    Done,
+}
+
+/// Whether the log of step 02 ends well; None - it cannot be read.
+fn schema_log(root: &Path, log: Log) -> Option<bool> {
+    match log.text(&root.join(DATABASE_LOG)) {
+        FileText::Text(log) => Some(log.contains(DATABASE_DONE)),
+        FileText::Absent => Some(false),
+        FileText::Unreadable => None,
+    }
+}
+
+pub fn schema(root: &Path, log: Log) -> Schema {
+    if !root.join(r"server\game\config").is_dir() {
+        return Schema::NoServer;
+    }
+    match schema_log(root, log) {
+        Some(true) => Schema::Done,
+        Some(false) => Schema::NotFinished,
+        None => Schema::Unreadable,
+    }
+}
+
+/// The folder lives on the database of the system, and its step 02 has work to do: the server was unpacked, or the step had finished
+/// before the server was taken away. That step asks for a password then, and step 32 refuses a folder like this: only the wizard goes on.
+pub fn is_for_the_wizard(root: &Path, log: Log) -> bool {
+    let begun = match schema(root, log) {
+        Schema::NotFinished => true,
+        Schema::NoServer => schema_log(root, log) == Some(true),
+        Schema::Unreadable | Schema::Done => false,
+    };
+    begun && local_db::mark(root).is_none()
+}
+
+pub fn database(places: &Places, log: Log) -> Component {
     let mark = local_db::mark(&places.root);
     if let Some((state, found, fix)) = mark.and_then(|mark| local_database(&places.root, mark)) {
         return Component { launch_part: true, blocks_launch: true, fix, ..component("database", "db", state, vec![found]) };
     }
     let ok = if mark.is_some() { keys::DATABASE_LOCAL_OK } else { keys::DATABASE_OK };
-    let (state, found) = if !places.at(r"server\game\config").is_dir() {
-        (Condition::Missing, message(keys::DATABASE_NO_SERVER, []))
-    } else {
-        match read_text(&places.at(DATABASE_LOG)) {
-            FileText::Text(log) if log.contains(DATABASE_DONE) => (Condition::Ok, message(ok, [])),
-            FileText::Unreadable => (Condition::Attention, unreadable(DATABASE_LOG)),
-            FileText::Text(_) | FileText::Absent => (Condition::Missing, message(keys::DATABASE_NOT_FINISHED, [])),
-        }
+    let (state, found) = match schema(&places.root, log) {
+        Schema::NoServer => (Condition::Missing, message(keys::DATABASE_NO_SERVER, [])),
+        Schema::Done => (Condition::Ok, message(ok, [])),
+        Schema::Unreadable => (Condition::Attention, unreadable(DATABASE_LOG)),
+        Schema::NotFinished => (Condition::Missing, message(keys::DATABASE_NOT_FINISHED, [])),
     };
     let blocks_launch = state != Condition::Ok;
     Component { launch_part: true, blocks_launch, ..component("database", "db", state, vec![found]) }
@@ -203,10 +264,10 @@ fn build_message(verdict: Verdict) -> Option<Message> {
     })
 }
 
-pub fn bots(places: &Places, memo: &mut HashMemo) -> Component {
+pub fn bots(places: &Places, memo: &mut HashMemo, log: Log) -> Component {
     let mut missing = Vec::new();
     let mut attention = Vec::new();
-    match read_text(&places.at(BOTS_LOG)) {
+    match log.text(&places.at(BOTS_LOG)) {
         FileText::Absent => missing.push(message(keys::BOTS_NOT_BUILT, [])),
         FileText::Unreadable => attention.push(unreadable(BOTS_LOG)),
         FileText::Text(log) => match last_log_end(&log) {

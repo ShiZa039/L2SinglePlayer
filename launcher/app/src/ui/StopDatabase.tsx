@@ -9,7 +9,8 @@ export function StopDatabase({ check, word }: { check: Check; word: WordKey }) {
 	const { t } = useWords();
 	const { data, busy, databaseFailure, perform } = check;
 	const stop = data && stopOf(data.running.database.local, busy, databaseFailure?.kind ?? null);
-	if (!stop) {
+	// The steps of the setup work with the database themselves.
+	if (!stop || data?.setup?.job) {
 		return null;
 	}
 	const { stuck, button, failure } = stop;

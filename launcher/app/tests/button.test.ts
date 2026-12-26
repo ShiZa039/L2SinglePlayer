@@ -24,6 +24,19 @@ test("waiting: from the press to the end of the loading, and while the game open
 	assert.deepEqual(buttonOf({ world: "running", action: "play" }, "play"), { word: "home.opening", mark: "wait", action: null });
 });
 
+test("Install is the way to the page Setup: open whatever goes on, and during the work it leads to its course", () => {
+	const install = { word: "home.install", mark: "none", action: "install" };
+	assert.deepEqual(buttonOf({ world: "blocked", action: "install" }, null), install);
+	assert.deepEqual(buttonOf({ world: "blocked", action: "install" }, "setMemory"), install);
+	assert.deepEqual(buttonOf({ world: "installing", action: null }, null, { kind: "install" }), { word: "home.installCourse", mark: "wait", action: "install" });
+	assert.deepEqual(buttonOf({ world: "updating", action: null }, null, { kind: "update" }), { word: "home.updateCourse", mark: "wait", action: "install" });
+	// The step of somebody else: no course to show.
+	assert.deepEqual(buttonOf({ world: "updating", action: null }, null, null), { word: "home.wake", mark: "lock", action: null });
+	for (const busy of ["install", "update"] as const) {
+		assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, busy), { word: "home.wake", mark: "lock", action: null });
+	}
+});
+
 test("the world waits for the change of the server memory", () => {
 	for (const busy of ["setMemory", "undoMemory", "setRates", "undoRates"] as const) {
 		assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, busy), { word: "home.wake", mark: "lock", action: null });

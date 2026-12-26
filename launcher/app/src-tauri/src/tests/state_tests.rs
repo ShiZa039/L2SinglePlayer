@@ -8,7 +8,7 @@ use super::record_tests::{built_project, touch};
 use super::TempDir;
 use crate::state::build_record::HashMemo;
 use crate::state::Condition::{Attention, Missing, Ok as Good};
-use crate::state::{check_all, models, Component, Condition, Fix, Places};
+use crate::state::{check_all, models, Component, Condition, Fix, Log, Places};
 
 const GOOD_HOSTS: &str = "127.0.0.1 localhost\r\n127.0.0.1 l2authd.lineage2.com\r\n";
 const LOG_02: &str = r"setup\logs\02_database.log";
@@ -37,7 +37,7 @@ pub const OLD_START_LLM: &str = "@echo off\r\nset HAS8=0\r\nif exist \"%~dp0mode
 
 pub fn all(temp: &TempDir) -> Vec<Component> {
     let places = Places { root: temp.path().to_path_buf(), hosts: temp.path().join("hosts") };
-    check_all(&places, &mut HashMemo::default())
+    check_all(&places, &mut HashMemo::default(), Log::AtRest)
 }
 
 fn one(temp: &TempDir, id: &str) -> Component {

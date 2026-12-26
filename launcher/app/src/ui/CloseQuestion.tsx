@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useWords, type WordKey } from "../i18n";
 import type { ProjectState, World } from "../project";
+import { closingJob } from "../setup";
 import { closingStuck, offersSleep } from "../sleep";
 import { Question } from "./Question";
 
@@ -23,7 +24,11 @@ const WORDS: Partial<Record<World, Words>> = {
 };
 
 function wordsOf(state: ProjectState | null): Words {
-	const { sleep = null, verdict } = state ?? {};
+	const { sleep = null, verdict, setup } = state ?? {};
+	// The world that falls asleep before the work may be stuck: what that means is more important than the work that has not begun.
+	if (setup?.job && !sleep?.question) {
+		return closingJob(setup.job);
+	}
 	if (sleep?.question) {
 		return closingStuck(sleep.question, sleep.kind);
 	}
@@ -65,7 +70,7 @@ export function CloseQuestion({ state, waits, onStay, onSleep }: Props) {
 			stay={t("close.stay")}
 			go={t("close.close")}
 			onGo={close}
-			more={offersSleep(state?.sleep ?? null) ? sleep : undefined}
+			more={!state?.setup?.job && offersSleep(state?.sleep ?? null) ? sleep : undefined}
 			waits={waits}
 			onClosed={onStay}
 		>

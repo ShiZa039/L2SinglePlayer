@@ -2,7 +2,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsCore } from "./authorSettings";
-import { changesRates } from "./button";
+import { changesRates, startsJob } from "./button";
 import { failureAfter } from "./localDatabase";
 import type { RateValues } from "./rates";
 import { Answers, mayLook, pauseAfter, Rechecker } from "./schedule";
@@ -75,6 +75,9 @@ export type World =
 	| "occupied"
 	| "unknown"
 	| "gameStopped"
+	/** The launcher sets up the server. */
+	| "installing"
+	/** The launcher updates the project, or a step of the setup works in a window of its own. */
 	| "updating"
 	| "databaseBusy"
 	| "blocked"
@@ -86,7 +89,8 @@ export type World =
 	| "playable"
 	| "ready";
 
-export type Action = "wake" | "play";
+/** install - only the way to the page "Setup": the button there starts it. */
+export type Action = "wake" | "play" | "install";
 
 /** Decided by the core (src-tauri\src\verdict.rs); the page only finds the words. */
 export interface Verdict {
@@ -221,7 +225,117 @@ export interface Sleep {
 
 /** A step of the setup did not go well (src-tauri\src\hidden_step.rs). */
 export interface StepFailure {
-	kind: "notStarted" | "timedOut" | "failed" | "busy" | "closed";
+	/**
+	 * noStep - the project folder has no file of the step, `details` is its path; wizardDatabase - the database of this folder was set up
+	 * by the wizard, and only the wizard can finish it.
+	 */
+	kind: "notStarted" | "timedOut" | "failed" | "busy" | "closed" | "noStep" | "wizardDatabase";
+	details: string | null;
+}
+
+/** The stages of a work, in the words of the page. */
+export type StageId = "look" | "asleep" | "download" | "replace" | "core" | "database" | "schema" | "bots" | "geodata";
+/** What a stage does now. */
+export type PhaseId =
+	| "look"
+	| "asleep"
+	| "checks"
+	| "git"
+	| "java"
+	| "ant"
+	| "mobius"
+	| "build"
+	| "dbDownload"
+	| "dbUnpack"
+	| "dbMake"
+	| "unpackServer"
+	| "dbRoot"
+	| "dbImport"
+	| "sources"
+	| "hooks"
+	| "compile"
+	| "deploy"
+	| "rules"
+	| "geodata"
+	| "fetch"
+	| "snapshot"
+	| "check";
+export type JobKind = "install" | "update";
+
+export interface StageView {
+	id: StageId;
+	state: "waiting" | "running" | "done" | "skipped" | "failed";
+	seconds: number | null;
+}
+
+export interface Job {
+	kind: JobKind;
+	/** 0-100, by the usual time of the stages; it never goes back. */
+	percent: number;
+	stages: StageView[];
+	/** bytes, total - of a download; total null - the size is not known. slow - much longer than usual. */
+	now: { phase: PhaseId; bytes: number | null; total: number | null; slow: boolean };
+	/** Seconds since its start. */
+	seconds: number;
+}
+
+export interface JobEnd {
+	kind: JobKind;
+	result:
+		/** changed - an update brought another version; an installation is always true. */
+		| { kind: "done"; changed: boolean }
+		| { kind: "failed"; stage: StageId; failure: StepFailure }
+		/** The world did not fall asleep with everything saved for sure: the work was not begun. */
+		| { kind: "notAsleep"; why: "unknown" | "forced" | "left" | "cancelled" | "refused" }
+		/** The new version does not fit this folder, or it could not be found out: nothing was changed, and the world was not touched. */
+		| { kind: "notFit"; why: "noLocalDb" | "unknown" };
+	stages: StageView[];
+	seconds: number;
+}
+
+export interface InstallPlan {
+	/** What is missing, in the order of the work; empty - everything is in place. */
+	stages: StageId[];
+	/** About how long they take. */
+	seconds: number;
+	/** What lies in geodata_src while there is no geodata on the server; null - there is. Only "zip" is a stage of the launcher. */
+	geodata: "zip" | "l2d" | "packed" | "none" | null;
+	/** A stage of the plan cannot be done in this folder: its path does not suit the build, or a step of it is not there. The update can. */
+	closed: "path" | "noStep" | null;
+}
+
+/** Where the project folder came from. */
+export type Folder =
+	/** channel - main, stage or dev: the launcher updates only these. */
+	| { kind: "git"; branch: string; sha: string; channel: boolean }
+	| { kind: "zip" }
+	/** A copy of a developer, or its .git cannot be read. */
+	| { kind: "own" };
+
+/** Setting up and updating (the page "Setup"). */
+export interface Setup {
+	/** Goes on now. */
+	job: Job | null;
+	/** How the last work of this run of the launcher ended. */
+	last: JobEnd | null;
+	install: InstallPlan;
+	folder: Folder;
+	/** The last update broke off: the next one puts the files back first. */
+	unfinished: boolean;
+	/** The world works and can be put to sleep from here: the player is asked before the work. */
+	needsSleep: boolean;
+	/** Why neither work can be begun. */
+	closed: "world" | "unknown" | "busy" | null;
+}
+
+/** What GitHub says of the channel of the folder. */
+export interface UpdateAnswer {
+	kind: "latest" | "newer" | "noGit" | "noAnswer" | "noBranch" | "closed";
+	branch: string | null;
+	sha: string | null;
+	tip: string | null;
+	/** Changes in the new version; null - not known before the download. */
+	count: number | null;
 	details: string | null;
 }
 
@@ -250,6 +364,8 @@ export interface ProjectState {
 	llmSlots: LlmSlots | null;
 	/** null without a project folder. */
 	sleep: Sleep | null;
+	/** null without a project folder. */
+	setup: Setup | null;
 	/** These two come only in the answer of a command, and the next check has none. */
 	memoryQuestion: MemoryQuestion | null;
 	stepFailure: StepFailure | null;
@@ -279,6 +395,12 @@ export type Order =
 	| { kind: "answerStuck"; force: boolean }
 	/** The world goes on falling asleep, the launcher stays. */
 	| { kind: "keepOpen" }
+	/** Both only begin the work, its course is in ProjectState.setup. sleep - the player agreed that the world falls asleep first. */
+	| { kind: "install"; sleep: boolean }
+	/** channel - only for a folder from an archive. */
+	| { kind: "update"; sleep: boolean; channel: "main" | "stage" | null }
+	| { kind: "setupLog" }
+	| { kind: "geodataFolder" }
 	| { kind: "page"; page: "map" | "ai" | "settings" | "crystals" }
 	| { kind: "logs" };
 export type Busy = Order["kind"];
@@ -309,6 +431,8 @@ export interface Check {
 	ratesFailure: StepFailure | null;
 	/** The last stop of the database of the folder did not go well. */
 	databaseFailure: StepFailure | null;
+	/** The last installation or update was not begun. How one that was begun ended is in ProjectState.setup. */
+	setupFailure: StepFailure | null;
 }
 
 /** The commands of the core that answer with the state. */
@@ -327,6 +451,10 @@ export type Command =
 	| "cancel_world_stop"
 	| "answer_stuck"
 	| "keep_launcher_open"
+	| "install_server"
+	| "update_project"
+	| "open_setup_log"
+	| "open_geodata_folder"
 	| "open_page"
 	| "open_logs";
 
@@ -334,6 +462,8 @@ export interface Core extends SettingsCore {
 	state: (command: Command, args?: Record<string, unknown>) => Promise<ProjectState>;
 	/** null - it was made and opened. */
 	report: () => Promise<StepFailure | null>;
+	/** Asks GitHub for the number of the last version, nothing more. */
+	checkUpdate: () => Promise<UpdateAnswer>;
 }
 
 class NoCoreError extends Error {}
@@ -344,6 +474,7 @@ const ask = <T,>(command: string, args?: Record<string, unknown>): Promise<T> =>
 export const LAUNCHER: Core = {
 	state: ask,
 	report: () => ask("make_report"),
+	checkUpdate: () => ask("check_update"),
 	settings: () => ask("author_settings"),
 	setSetting: (key, value) => ask("set_author_setting", { key, value }),
 	worldAction: (action) => ask("world_action", { action }),
@@ -363,6 +494,10 @@ const COMMANDS: Record<Busy, Command> = {
 	cancelStop: "cancel_world_stop",
 	answerStuck: "answer_stuck",
 	keepOpen: "keep_launcher_open",
+	install: "install_server",
+	update: "update_project",
+	setupLog: "open_setup_log",
+	geodataFolder: "open_geodata_folder",
 	page: "open_page",
 	logs: "open_logs",
 };
@@ -392,6 +527,7 @@ export function useProject({ state: load }: Core): Check {
 	const [slotsFailure, setSlotsFailure] = useState<StepFailure | null>(null);
 	const [ratesFailure, setRatesFailure] = useState<StepFailure | null>(null);
 	const [databaseFailure, setDatabaseFailure] = useState<StepFailure | null>(null);
+	const [setupFailure, setSetupFailure] = useState<StepFailure | null>(null);
 	const rechecker = useRef<Rechecker | null>(null);
 	const answers = useRef(new Answers<Answer>());
 	/** The last known state: a check that failed does not change what loads. */
@@ -404,6 +540,7 @@ export function useProject({ state: load }: Core): Check {
 		setAnswer(next);
 		setRefused((last) => (last && last.world === next.data?.verdict.world ? last : null));
 		setDatabaseFailure((last) => failureAfter(last, next.data));
+		setSetupFailure((last) => (next.data?.setup?.job ? null : last));
 	}, []);
 
 	useEffect(() => {
@@ -432,7 +569,7 @@ export function useProject({ state: load }: Core): Check {
 		const current = new Rechecker({
 			check,
 			wanted: () => mayLook(visible(), last.current),
-			pause: () => pauseAfter(last.current),
+			pause: () => pauseAfter(last.current, visible()),
 		});
 		rechecker.current = current;
 		const onFocus = () => current.focus();
@@ -462,6 +599,7 @@ export function useProject({ state: load }: Core): Check {
 			pressed.current = true;
 			setBusy(kind);
 			setRefused(null);
+			setSetupFailure(null);
 			if (kind === "setMemory" || kind === "undoMemory") {
 				setStepFailure(null);
 			} else if (kind === "setSlots") {
@@ -483,6 +621,8 @@ export function useProject({ state: load }: Core): Check {
 					setRatesFailure(data.stepFailure);
 				} else if (kind === "stopDatabase") {
 					setDatabaseFailure(failureAfter(data.stepFailure, data));
+				} else if (startsJob(kind)) {
+					setSetupFailure(data.stepFailure);
 				} else {
 					setStepFailure((last) => data.stepFailure ?? last);
 				}
@@ -506,5 +646,5 @@ export function useProject({ state: load }: Core): Check {
 
 	const closeQuestion = useCallback(() => setQuestion(null), []);
 
-	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, ratesFailure, databaseFailure };
+	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, ratesFailure, databaseFailure, setupFailure };
 }

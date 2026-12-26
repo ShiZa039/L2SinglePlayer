@@ -1,0 +1,155 @@
+/* The page "Setup" and what Home says of it. Shared classes - styles.css. */
+
+/* The head stays in place, the cards scroll under it. */
+.setup-screen {
+	grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.setup-cards {
+	display: grid;
+	gap: 10px;
+	align-content: start;
+	min-width: 0;
+}
+
+.setup-lines {
+	display: grid;
+	gap: 4px;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+/* The words of the step as they are. */
+.setup-details {
+	font-size: 14px;
+	white-space: pre-line;
+}
+
+.setup-course {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 16px;
+}
+
+.setup-course h2 {
+	margin: 0;
+	font-size: 26px;
+}
+
+.setup-percent {
+	min-width: 88px;
+	color: var(--gold);
+	font: 40px/1.1 var(--heading);
+	font-variant-numeric: lining-nums tabular-nums;
+}
+
+.setup-passed {
+	margin-left: auto;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.setup-track {
+	height: 14px;
+	overflow: hidden;
+	border: 1px solid var(--muted);
+	border-radius: 7px;
+	background: var(--bg);
+}
+
+/* As long as the pause between two checks (JOB_POLL_MS): the bar never stands still while the percent goes. */
+.setup-fill {
+	height: 100%;
+	background: linear-gradient(90deg, #a98547, #d9bb84);
+	transition: width 1s linear;
+}
+
+.setup-now {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.setup-stages {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* Mark, name, state, time. */
+.panel .setup-stage {
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr) 130px 64px;
+	align-items: center;
+	gap: 0 12px;
+	min-height: 30px;
+}
+
+.setup-stage > .tone-attention,
+.setup-stage > .tone-ok,
+.setup-stage > .tone-quiet,
+.setup-stage > .tone-error {
+	display: flex;
+}
+
+.setup-stage-waiting,
+.setup-stage-skipped {
+	color: var(--muted);
+}
+
+.setup-stage-running {
+	font-weight: 600;
+}
+
+.setup-time {
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+	font-weight: 400;
+	text-align: right;
+}
+
+.setup-small {
+	font-size: 14px;
+}
+
+.setup-news {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 24px;
+}
+
+.setup-geodata {
+	display: grid;
+	gap: 8px;
+	justify-items: start;
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+}
+
+/* The switch stands before its longer words. */
+.updates-switch {
+	flex: none;
+}
+
+/* Home: the percent under the word of the state. */
+.status-word {
+	display: grid;
+	line-height: 1.25;
+}
+
+.status-word small {
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+
+.home-update {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 8px 16px;
+	margin-top: 12px;
+	text-shadow: 0 1px 6px #000;
+}

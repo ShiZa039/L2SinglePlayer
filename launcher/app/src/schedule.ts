@@ -1,8 +1,9 @@
 // When the launcher looks again: by the button, and quietly - when the window gets the focus back and every 10 seconds while it
-// is seen, every 3 while something loads, every second while the world is put to sleep or restarted. Behind the back of the player it looks only at a world that wakes. Never two checks at
+// is seen, every 3 while something loads, every second while the world is put to sleep or restarted and while the server is set up or
+// updated. Behind the back of the player it looks only at a world that wakes and at that work, every 3 seconds. Never two checks at
 // once. And which answer counts when a check and a start overlap.
 // No DOM and no React here: tests\schedule.test.ts runs it on a clock of its own.
-import type { ProjectState, Sleep } from "./project";
+import type { ProjectState, Setup, Sleep } from "./project";
 
 /** Between a check and the next quiet one. */
 export const POLL_MS = 10_000;
@@ -11,6 +12,8 @@ export const POLL_MS = 10_000;
 export const LOADING_POLL_MS = 3_000;
 /** The same while the world is put to sleep or restarted: the seconds of the countdown are seen. */
 export const SLEEP_POLL_MS = 1_000;
+/** The same while the server is set up or updated: the percent goes. */
+export const JOB_POLL_MS = 1_000;
 /** The focus starts a new check not sooner than this after the last start. */
 export const FOCUS_PAUSE_MS = 5_000;
 
@@ -27,11 +30,17 @@ export interface Options {
 /** What the pause depends on. */
 export type Loading = Pick<ProjectState, "running"> & { verdict: Pick<ProjectState["verdict"], "world"> } & {
 	sleep?: Pick<Sleep, "stage" | "busy"> | null;
+	/** `job` - only whether there is one. */
+	setup?: { job: Pick<NonNullable<Setup["job"]>, "kind"> | null } | null;
 };
 
-export function pauseAfter(state: Loading | null): number {
+/** `visible` - nobody sees the seconds of a hidden window. */
+export function pauseAfter(state: Loading | null, visible = true): number {
 	if (!state) {
 		return POLL_MS;
+	}
+	if (state.setup?.job) {
+		return visible ? JOB_POLL_MS : LOADING_POLL_MS;
 	}
 	if (state.sleep && (state.sleep.busy || state.sleep.stage !== "idle")) {
 		return SLEEP_POLL_MS;
@@ -43,11 +52,12 @@ export function pauseAfter(state: Loading | null): number {
 }
 
 /**
- * Nothing is asked behind the back of the player, except about a world that wakes. Otherwise the launcher would miss that it did:
- * the world played and stopped while the window was minimized would look like one that never came up.
+ * Nothing is asked behind the back of the player, except about a world that wakes and about the setup. Otherwise the launcher would
+ * miss that it did: the world played and stopped while the window was minimized would look like one that never came up. And the setup
+ * takes minutes: its end is there when the player comes back.
  */
-export function mayLook(visible: boolean, state: Pick<Loading, "verdict"> | null): boolean {
-	return visible || state?.verdict.world === "starting";
+export function mayLook(visible: boolean, state: Pick<Loading, "verdict" | "setup"> | null): boolean {
+	return visible || state?.verdict.world === "starting" || Boolean(state?.setup?.job);
 }
 
 /**

@@ -7,7 +7,7 @@ export const ratesEn: Record<keyof typeof ratesRu, string> = {
 	"rates.when.later": "The server reads the rates once, at its start: the new ones take effect when the world wakes.",
 	"rates.locked.noStep": "In this version of the project the launcher cannot change the rates - they can only be read here.",
 	"rates.locked.noFile": "There is no file of the rates, or it could not be read. It comes with the server, after the setup.",
-	"rates.locked.updating": "The project is being updated or built. Wait for the end, then change the rates.",
+	"rates.locked.updating": "The project is being set up, updated or built. Wait for the end, then change the rates.",
 	"rates.presets": "Preset:",
 	"rates.preset.retail": "As on the official server",
 	"rates.preset.project": "As in the project",

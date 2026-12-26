@@ -16,7 +16,7 @@ use crate::state::build_record::{compare, HashMemo, Verdict};
 use crate::state::keys;
 
 /// A file of the launcher sources, from the folder src-tauri.
-fn source(relative: &str) -> String {
+pub fn source(relative: &str) -> String {
     std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)).unwrap()
 }
 
@@ -106,6 +106,11 @@ fn shape_of_the_answer() {
         "question": null, "outcome": null, "refusal": null,
     });
     assert_eq!(json["sleep"], sleep);
+    let setup = json!({
+        "job": null, "last": null, "folder": {"kind": "zip"}, "unfinished": false, "needsSleep": false, "closed": "world",
+        "install": {"stages": ["core", "database", "schema", "bots"], "seconds": 514, "geodata": "none", "closed": "path"},
+    });
+    assert_eq!(json["setup"], setup);
     for name in ["memory", "memoryQuestion", "stepFailure"] {
         assert_eq!(json.get(name), Some(&Value::Null), "{name}");
     }
@@ -113,7 +118,7 @@ fn shape_of_the_answer() {
     let missing = Inspector::new("0.1.0", Some(temp.folder("empty")), PathBuf::new(), windows).inspect();
     let json = serde_json::to_value(&missing).unwrap();
     assert_eq!((&json["serverMemory"], &json["pages"], &json["report"]), (&Value::Null, &Value::Null, &Value::Null));
-    assert_eq!(json["sleep"], Value::Null);
+    assert_eq!((&json["sleep"], json.get("setup")), (&Value::Null, Some(&Value::Null)));
     assert_eq!(json["root"]["state"], "notFound");
     assert_eq!((&json["verdict"]["world"], &json["components"]), (&json!("noRoot"), &json!([])));
 }

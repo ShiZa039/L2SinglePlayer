@@ -2,6 +2,7 @@ import type { WordKey } from "./index";
 import { mindEn } from "./mindEn";
 import { ratesEn } from "./ratesEn";
 import { settingsEn } from "./settingsEn";
+import { setupEn } from "./setupEn";
 import { sleepEn } from "./sleepEn";
 
 // The English words: exactly the keys of ru.ts, a missing or an extra one is an error of tsc.
@@ -10,6 +11,7 @@ export const en: Record<WordKey, string> = {
 	...ratesEn,
 	...mindEn,
 	...sleepEn,
+	...setupEn,
 	"app.name": "L2 Single Player",
 	"app.later": "later",
 	"app.langLabel": "Language",
@@ -48,7 +50,7 @@ export const en: Record<WordKey, string> = {
 	"home.seeDiagnostics": "Something is worth repairing: see Diagnostics.",
 	"home.starting": "The server is loading, usually for a few minutes. Do not close its windows.",
 	"home.stopping": "The server is saving the world and what the bots learned in this session. Do not close the windows of the server and of the language models: wait until the window with the Actions menu closes by itself.",
-	"home.updating": "The project is being updated or built. Wait until the setup window says FINISHED, then wake the world.",
+	"home.updating": "A step of the setup, the update or the build is working. If it has a window of its own, wait until it says FINISHED; if there is no window, wait a little: the launcher will see the end by itself.",
 	"home.gameStopped": "The login server is running, the game server is not. If you have just started the server, wait a little. If it stays like this for long, close the server windows and wake the world again.",
 	"home.loginStopped": "The game server is running, the login server is not: you cannot enter the game. Stop the game server (menu Actions\u00a0→\u00a0Shutdown in its window) and wake the world again.",
 	"home.noStartFile": "The start files are missing: {list}.",
@@ -149,7 +151,7 @@ export const en: Record<WordKey, string> = {
 	"memory.locked.world": "First stop the world: the memory can be changed only while it sleeps.",
 	"memory.locked.occupied": "A port of the server is taken by another program, so the memory cannot be changed. Home says which one.",
 	"memory.locked.unknown": "Could not find out whether the world is stopped, so the memory cannot be changed.",
-	"memory.locked.updating": "The project is being updated or built. Wait until it ends, then change the memory.",
+	"memory.locked.updating": "The project is being set up, updated or built. Wait until it ends, then change the memory.",
 	"memory.locked.noSetting": "The launcher did not find how much memory the server may take, so it cannot change that. The step \"Database\" of the setup wizard creates this setting.",
 	"memory.locked.noStep": "In this version of the project the launcher cannot change the memory of the server.",
 	"memory.failed": "Could not change the memory of the server. Try again.",
@@ -177,7 +179,7 @@ export const en: Record<WordKey, string> = {
 	"slots.current": "now",
 	"slots.later": "Works from the next start of the language models.",
 	"slots.locked.noStep": "In this version of the project the launcher cannot change the slots of the model.",
-	"slots.locked.updating": "The project is being updated or built. Wait until it ends, then change the slots.",
+	"slots.locked.updating": "The project is being set up, updated or built. Wait until it ends, then change the slots.",
 	"slots.failed": "Could not change the slots of the model. Try again.",
 
 	"author.state.live": "The world is live: a change goes to the server at once.",

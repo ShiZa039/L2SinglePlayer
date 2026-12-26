@@ -1,9 +1,14 @@
 // L2 Single Player launcher: the window, what is installed and what runs, the start of the world and of the game.
-// It writes no file. Its only connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the game
-// server of this folder for the settings of the bots, the state of the world and the actions on it (local_http.rs, module_api.rs,
-// world_action.rs). It starts the start file of the server and the game, opens folders and addresses (launch.rs), and runs five steps
-// of the setup without a window (hidden_step.rs): the memory of the game server, the rates, the slots of the bot AI model, the stop
-// of the database of the game folder and the report on the bots.
+// The only files it writes itself are the screens of the steps of the installation and of the update, in setup\logs: 01_setup.log and
+// launcher_step.log (setup_job.rs). Its connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the
+// game server of this folder for the settings of the bots, the state of the world and the actions on it (local_http.rs, module_api.rs,
+// world_action.rs). Two questions leave this computer, both by git to the main repository on GitHub (update_check.rs): the last commit of
+// the branch of this folder, when the page asks for it, and the names of the files of that branch, before an update of a folder with a
+// database of its own. The second one keeps a repository in setup\tmp\launcher_look for its few seconds.
+// It starts the start file of the server and the game, opens folders and addresses (launch.rs), and runs steps of the setup without a
+// window (hidden_step.rs): the memory of the game server, the rates, the slots of the bot AI model, the stop of the database of the
+// game folder, the report on the bots; for the installation - 01, 32, 02, 09 and 06, for the update - 23 (setup_plan.rs). These steps
+// download what they need themselves.
 // It ends processes, and only of this folder of the game (folder_processes.rs, sleep.rs): when the player puts the world to sleep and
 // the game server has ended by itself - the login server, the language models and the windows of their start files; the game server
 // itself - only when it did not end and the player answered so. The database and its watchman are never among them.
@@ -26,17 +31,22 @@ mod module_api;
 mod outside;
 mod pages;
 mod project;
+mod project_git;
 mod report;
 mod root;
 mod running;
 mod server_memory;
 mod server_rates;
+mod setup_job;
+mod setup_plan;
+mod setup_progress;
 mod sleep;
 mod sleep_view;
 mod sleeper;
 mod state;
 mod step_lock;
 mod text;
+mod update_check;
 mod verdict;
 mod wake;
 mod win;
@@ -60,6 +70,7 @@ use crate::hidden_step::StepFailure;
 use crate::outside::Windows;
 use crate::pages::Page;
 use crate::project::{Inspector, ProjectState};
+use crate::update_check::UpdateAnswer;
 use crate::world_action::ActionAnswer;
 
 /// Label of the main window in tauri.conf.json.
@@ -191,6 +202,38 @@ async fn keep_launcher_open(inspector: State<'_, Arc<Inspector>>) -> Result<Proj
     aside(inspector, Inspector::keep_launcher_open).await
 }
 
+/// Sets up what is missing. The answer comes at once: the work goes on by itself and is seen in `setup.job` of every check. `sleep` -
+/// the player agrees to put the world to sleep first. Not begun - `stepFailure` says why.
+#[tauri::command]
+async fn install_server(inspector: State<'_, Arc<Inspector>>, sleep: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.install_server(sleep)).await
+}
+
+/// The same for the update. `channel` - "main" or "stage", only for a folder from a ZIP. Err "notAChannel" - any other word.
+#[tauri::command]
+async fn update_project(
+    inspector: State<'_, Arc<Inspector>>,
+    sleep: bool,
+    channel: Option<String>,
+) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.update_project(sleep, channel.as_deref())).await?
+}
+
+#[tauri::command]
+async fn check_update(inspector: State<'_, Arc<Inspector>>) -> Result<UpdateAnswer, String> {
+    aside(inspector, Inspector::check_update).await
+}
+
+#[tauri::command]
+async fn open_setup_log(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::open_setup_log).await?
+}
+
+#[tauri::command]
+async fn open_geodata_folder(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::open_geodata_folder).await?
+}
+
 /// Lives as long as the launcher. A world that falls asleep must reach its end also when the page of a hidden window rests.
 fn look_after_the_sleep(app: AppHandle<Wry>) {
     std::thread::spawn(move || loop {
@@ -264,6 +307,11 @@ fn main() {
             cancel_world_stop,
             answer_stuck,
             keep_launcher_open,
+            install_server,
+            update_project,
+            check_update,
+            open_setup_log,
+            open_geodata_folder,
             closing::stay,
             closing::close_launcher,
             fit::fit_window

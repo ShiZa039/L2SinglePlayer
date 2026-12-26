@@ -6,6 +6,7 @@ use super::TempDir;
 use crate::local_db::LocalDatabase;
 use crate::running::Activity::{self, Occupied, Running as Up, Starting, Stopped, Stopping, Unknown};
 use crate::running::{DatabaseService, ModelService, PortService, Running};
+use crate::setup_plan::JobKind;
 use crate::sleep_view::Power;
 use crate::state::Component;
 use crate::verdict::{judge, Action, Facts, Tone, Verdict, World};
@@ -37,6 +38,8 @@ fn facts<'a>(components: &'a [Component], running: &'a Running, wake: Wake) -> F
         running,
         wake,
         power: None,
+        job: None,
+        can_install: false,
         updating: false,
         database_busy: false,
         database_lost: false,
@@ -292,6 +295,52 @@ fn no_project_folder() {
     let wake = Wake::Asked(Instant::now());
     let seen = judge(Facts { root_found: false, updating: true, ..facts(&[], &running, wake) });
     assert_eq!((seen.world, seen.tone, seen.ready, seen.action), (World::NoRoot, Tone::Error, false, None));
+}
+
+/// The launcher itself sets up or updates the server: whatever the servers and the parts do meanwhile, no button is open.
+#[test]
+fn the_launcher_sets_up_the_server() {
+    let (complete, empty) = (all(&installed()), all(&TempDir::new()));
+    for (job, world) in [(JobKind::Install, World::Installing), (JobKind::Update, World::Updating)] {
+        for components in [&complete, &empty] {
+            for game in [Up, Starting, Stopping, Stopped, Occupied, Unknown] {
+                let running = runs(game, Stopped, Stopped);
+                let of_job = Facts {
+                    job: Some(job),
+                    can_install: true,
+                    updating: true,
+                    power: Some(Power::Stopping),
+                    ..facts(components, &running, Wake::Idle)
+                };
+                let seen = judge(of_job);
+                assert_eq!((seen.world, seen.tone, seen.action), (world, Tone::Quiet, None), "{game:?}");
+            }
+        }
+    }
+    let running = runs(Stopped, Stopped, Up);
+    // An update from the wizard: what the launcher does not follow it only names.
+    let foreign = judge(Facts { updating: true, ..facts(&complete, &running, Wake::Idle) });
+    assert_eq!((foreign.world, foreign.tone), (World::Updating, Tone::Attention));
+}
+
+#[test]
+fn the_button_install() {
+    let running = runs(Stopped, Stopped, Up);
+    let can = |components: &[Component]| judge(Facts { can_install: true, ..facts(components, &running, Wake::Idle) });
+    let seen = can(&all(&TempDir::new()));
+    assert_eq!((seen.world, seen.action), (World::Blocked, Some(Action::Install)));
+    assert_eq!(serde_json::to_value(seen.action).unwrap(), "install");
+    // Something stands in its way.
+    assert_eq!(judge(facts(&all(&TempDir::new()), &running, Wake::Idle)).action, None);
+    // Only the game itself is missing: that is for the wizard.
+    let temp = installed();
+    fs::remove_file(temp.path().join(r"client\system\l2.exe")).unwrap();
+    let seen = can(&all(&temp));
+    assert_eq!((seen.world, seen.action), (World::Blocked, None));
+    // An old build closes nothing: the world can be woken.
+    let temp = installed();
+    temp.file(r"src\new.java", "");
+    assert_eq!(can(&all(&temp)).action, WAKE);
 }
 
 /// While the launcher puts the world to sleep the servers go one by one: whatever they do, no button is open and nothing is wrong.

@@ -1,11 +1,11 @@
 // Runs a step of the setup folder without a window, as its .bat would: the same script, only nobody has to press a key after it.
 // The input is closed, so a question of the step gets an empty answer at once.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
@@ -63,6 +63,45 @@ pub fn run(root: &Path, step: &Step) -> io::Result<End> {
     }
 }
 
+/// A step that goes on by itself. To forget it is not to stop it: nobody may break a step off in the middle.
+pub trait Going: Send {
+    /// None - it has not ended yet.
+    fn code(&mut self) -> io::Result<Option<i32>>;
+}
+
+impl Going for Child {
+    fn code(&mut self) -> io::Result<Option<i32>> {
+        Ok(self.try_wait()?.map(|status| status.code().unwrap_or(-1)))
+    }
+}
+
+/// Starts a step with its screen written to a file, begun anew, and does not wait for it. A file and not a pipe: when the launcher is
+/// closed the step goes on, and a broken pipe would fail its next word. Through cmd, as its .bat does: "chcp 65001" is what makes the
+/// words of Windows on that screen UTF-8.
+pub fn start(root: &Path, file: &str, args: &[String], screen: &Path) -> io::Result<Child> {
+    let system = win::system_folder()?;
+    let screen = File::create(screen)?;
+    let mut line = format!(
+        r#"/d /s /c "chcp 65001 >nul & "{}" -NoProfile -ExecutionPolicy Bypass -File "{}""#,
+        system.join(POWERSHELL).display(),
+        root.join(file).display(),
+    );
+    // Made by the core alone: the name of a branch.
+    for arg in args {
+        line.push(' ');
+        line.push_str(arg);
+    }
+    line.push('"');
+    Command::new(system.join("cmd.exe"))
+        .raw_arg(line)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(screen.try_clone()?)
+        .stderr(screen)
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .spawn()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FailureKind {
@@ -74,6 +113,10 @@ pub enum FailureKind {
     Busy,
     /// Something stands in its way; the fresh state says what.
     Closed,
+    /// The folder has no file of the step; `details` - its path from the project folder.
+    NoStep,
+    /// The database of this folder is one of the system, and its step has not finished: only the wizard goes on with it.
+    WizardDatabase,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

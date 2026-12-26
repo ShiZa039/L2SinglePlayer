@@ -5,6 +5,7 @@ import type { Demo } from "./demo";
 import "./styles.css";
 import "./mind.css";
 import "./settings.css";
+import "./setup.css";
 
 async function start(): Promise<void> {
 	let demo: Demo | undefined;

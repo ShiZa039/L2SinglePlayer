@@ -5,17 +5,22 @@
 use serde::Serialize;
 
 use crate::running::{Activity, PortService, Running};
+use crate::setup_plan::JobKind;
 use crate::sleep_view::Power;
 use crate::state::Component;
 use crate::wake::Wake;
 
 /// The component of the game itself: without it there is nothing to play with.
 const CLIENT: &str = "client";
+/// Those the launcher sets up itself.
+const SERVER_PARTS: [&str; 3] = ["core", "database", "bots"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum World {
     NoRoot,
+    /// The launcher sets up the server (setup_job.rs).
+    Installing,
     /// The world of this folder works without the database of the folder: what is played now will not be saved.
     DatabaseLost,
     Running,
@@ -33,7 +38,7 @@ pub enum World {
     Unknown,
     /// The login server runs, the game server does not.
     GameStopped,
-    /// The update or the build of the project runs (step_lock.rs): it changes the files of the server.
+    /// The update or the build of the project runs (step_lock.rs), or the launcher updates it: the files of the server change.
     Updating,
     /// The database of the game folder is being started, stopped or set up (local_db.rs).
     DatabaseBusy,
@@ -65,6 +70,8 @@ pub enum Tone {
 pub enum Action {
     Wake,
     Play,
+    /// Opens the page of the installation.
+    Install,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -98,6 +105,10 @@ pub struct Facts<'a> {
     pub wake: Wake,
     /// The world is being put to sleep or restarted (sleep_view.rs).
     pub power: Option<Power>,
+    /// The launcher itself sets up or updates the server.
+    pub job: Option<JobKind>,
+    /// The launcher can set up what is missing.
+    pub can_install: bool,
     pub updating: bool,
     /// Both are false for a folder without a database of its own.
     pub database_busy: bool,
@@ -111,6 +122,12 @@ fn world(facts: &Facts, blocked: bool, remarks: bool) -> World {
     let either = |activity: Activity| game == activity || login == activity;
     if !facts.root_found {
         World::NoRoot
+    } else if let Some(job) = facts.job {
+        // It puts the world to sleep itself, so that is a part of it.
+        match job {
+            JobKind::Install => World::Installing,
+            JobKind::Update => World::Updating,
+        }
     } else if let Some(power) = facts.power {
         // Before all else: the servers come and go one by one meanwhile, and none of that is a trouble.
         match power {
@@ -166,7 +183,9 @@ pub fn judge(facts: Facts) -> Verdict {
     let tone = match world {
         World::NoRoot | World::DatabaseLost => Tone::Error,
         World::Running => Tone::Ok,
-        World::Ready
+        World::Updating if facts.job.is_some() => Tone::Quiet,
+        World::Installing
+        | World::Ready
         | World::Playable
         | World::Starting
         | World::Stopping
@@ -177,6 +196,7 @@ pub fn judge(facts: Facts) -> Verdict {
     let action = match world {
         World::Ready | World::Playable => Some(Action::Wake),
         World::Running if !blocking.contains(&CLIENT) => Some(Action::Play),
+        World::Blocked if facts.can_install && SERVER_PARTS.iter().any(|part| blocking.contains(part)) => Some(Action::Install),
         _ => None,
     };
     let servers = [&facts.running.game_server, &facts.running.login_server];

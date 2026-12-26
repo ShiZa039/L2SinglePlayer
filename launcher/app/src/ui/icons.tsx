@@ -50,6 +50,7 @@ const SHAPES = {
 	checking: <path d="M12 3a9 9 0 1 1-8.500 6" />,
 	again: <path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500V8H15" />,
 	report: <path d="M6 3h8.500L18 6.500V21H6zM14 3v4h4M9 12h6M9 15.500h6" />,
+	install: <path d="M12 3.500V14m0 0 4-4m-4 4-4-4M4 14.500V20h16v-5.500" />,
 	folder: <path d="M3 6h6l2 2.500h10V19H3z" />,
 	lock: <path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3" />,
 } satisfies Record<string, ReactNode>;

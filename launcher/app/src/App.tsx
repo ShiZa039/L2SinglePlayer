@@ -14,13 +14,15 @@ import { MemoryQuestionDialog } from "./ui/MemoryQuestionDialog";
 import { Mind } from "./ui/Mind";
 import { PageGuard } from "./ui/PageGuard";
 import { Settings } from "./ui/Settings";
+import { Setup } from "./ui/Setup";
+import { useUpdates } from "./ui/SetupUpdate";
 import { SideMenu } from "./ui/SideMenu";
 import { SleepAndClose, StuckQuestion } from "./ui/SleepWorld";
 import { TitleBar } from "./ui/TitleBar";
 import { WebPage } from "./ui/WebPage";
 import { useWorldState } from "./worldState";
 
-const SCREENS = ["home", "world", "mind", "settings", "diagnostics"] as const;
+const SCREENS = ["home", "world", "mind", "settings", "setup", "diagnostics"] as const;
 export type Screen = (typeof SCREENS)[number];
 
 function initialScreen(): Screen {
@@ -105,6 +107,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const [asks, setAsks] = useState(asksAboutMemory);
 	const check = useProject(core);
 	const report = useReport(core);
+	const updates = useUpdates(core, check.data);
 	const [onAuthorTab, setOnAuthorTab] = useState(false);
 	// One for all screens that show the live world: a screen adds itself to `shown` and takes what it needs.
 	const world = useWorldState(core, {
@@ -130,7 +133,19 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 		setAsks(next);
 	};
 
-	const start = (action: Action) => check.perform(action === "wake" ? { kind: "wake", anyway: !asks } : { kind: "play" });
+	const start = (action: Action) => {
+		if (action === "install") {
+			setScreen("setup");
+		} else {
+			check.perform(action === "wake" ? { kind: "wake", anyway: !asks } : { kind: "play" });
+		}
+	};
+
+	/** The page "Setup" wakes the world as Home does, and the course of it is seen there. */
+	const wakeFromSetup = () => {
+		setScreen("home");
+		start("wake");
+	};
 
 	const wakeAnyway = (never: boolean) => {
 		if (never) {
@@ -141,10 +156,11 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	};
 
 	const pages: Record<Screen, ReactNode> = {
-		home: <Home check={check} onStart={start} />,
+		home: <Home check={check} news={updates.news} onStart={start} />,
 		world: <WebPage check={check} />,
 		mind: <Mind check={check} world={world} shown={screen === "mind"} />,
-		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} onAuthor={setOnAuthorTab} world={world} />,
+		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} updates={updates} onAuthor={setOnAuthorTab} world={world} />,
+		setup: <Setup check={check} updates={updates} onWake={wakeFromSetup} />,
 		diagnostics: <Diagnostics check={check} report={report} />,
 	};
 

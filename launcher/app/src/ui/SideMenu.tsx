@@ -9,6 +9,7 @@ const SECTIONS: { word: WordKey; icon: IconName; screen?: Screen }[] = [
 	{ word: "nav.mind", icon: "mind", screen: "mind" },
 	{ word: "nav.saves", icon: "saves" },
 	{ word: "nav.settings", icon: "settings", screen: "settings" },
+	{ word: "nav.setup", icon: "install", screen: "setup" },
 	{ word: "nav.diagnostics", icon: "diagnostics", screen: "diagnostics" },
 ];
 

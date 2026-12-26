@@ -14,14 +14,16 @@ use super::step_lock_tests::{hold, BUILD, UPDATE};
 use super::TempDir;
 use crate::folder_processes::Process;
 use crate::health::Health;
-use crate::hidden_step::{End, Step};
+use crate::hidden_step::{End, Going, Step};
 use crate::launch::{missing_files, START_FILES};
 use crate::local_http::{Answer, HttpError, Request};
 use crate::memory::{Program, GB};
 use crate::outside::Outside;
 use crate::project::{Inspector, ProjectState};
 use crate::running::{Activity, Java, Observed};
+use crate::setup_plan::Run;
 use crate::state::Places;
+use crate::update_check::GitEnd;
 use crate::verdict::{Action, World};
 use crate::win_memory::Memory;
 
@@ -41,6 +43,11 @@ type EndStub = Box<dyn Fn(&Process) -> io::Result<()> + Send + Sync>;
 
 /// What Windows tells besides the scene.
 type MoreStub = Box<dyn Fn(&mut Observed) + Send + Sync>;
+
+/// What a step of the installation does here: the folder, the step and the file of its screen.
+type GoStub = Box<dyn Fn(&Path, &Run, &Path) -> io::Result<Box<dyn Going>> + Send + Sync>;
+/// What git says to its arguments; true - it is asked about the project folder.
+type GitStub = Box<dyn Fn(bool, &[&str]) -> GitEnd + Send + Sync>;
 
 /// The port of the pages in the settings of the bots.
 pub const MAP_PORT: u16 = 8787;
@@ -90,6 +97,12 @@ pub struct FakeWindows {
     more: Mutex<Arc<MoreStub>>,
     list: Mutex<Arc<ListStub>>,
     end: Mutex<Arc<EndStub>>,
+    go: Mutex<Arc<GoStub>>,
+    /// The steps of the installation and of the update that were started.
+    pub runs: Mutex<Vec<Run>>,
+    /// The command lines of the powershell.exe; None - Windows does not tell.
+    pub powershells: Mutex<Option<Vec<String>>>,
+    git: Mutex<Arc<GitStub>>,
 }
 
 impl FakeWindows {
@@ -112,7 +125,19 @@ impl FakeWindows {
             more: Mutex::new(Arc::new(Box::new(|_| {}))),
             list: Mutex::new(Arc::new(Box::new(|| Ok(Vec::new())))),
             end: Mutex::new(Arc::new(Box::new(|_| panic!("no test asked to end a process")))),
+            go: Mutex::new(Arc::new(Box::new(|_, _, _| panic!("no test asked to start a step")))),
+            runs: Mutex::default(),
+            powershells: Mutex::new(Some(Vec::new())),
+            git: Mutex::new(Arc::new(Box::new(|_, _| panic!("no test asked git")))),
         })
+    }
+
+    pub fn goes(&self, what: impl Fn(&Path, &Run, &Path) -> io::Result<Box<dyn Going>> + Send + Sync + 'static) {
+        *self.go.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn git_says(&self, what: impl Fn(bool, &[&str]) -> GitEnd + Send + Sync + 'static) {
+        *self.git.lock().unwrap() = Arc::new(Box::new(what));
     }
 
     pub fn also_tells(&self, what: impl Fn(&mut Observed) + Send + Sync + 'static) {
@@ -238,6 +263,21 @@ impl Outside for Arc<FakeWindows> {
         stub(root, step)
     }
 
+    fn start_step(&self, root: &Path, run: &Run, screen: &Path) -> io::Result<Box<dyn Going>> {
+        self.runs.lock().unwrap().push(run.clone());
+        let stub = self.go.lock().unwrap().clone();
+        stub(root, run, screen)
+    }
+
+    fn powershells(&self) -> io::Result<Vec<String>> {
+        self.powershells.lock().unwrap().clone().ok_or_else(|| io::Error::from_raw_os_error(5))
+    }
+
+    fn git(&self, _root: &Path, inside: bool, args: &[&str]) -> GitEnd {
+        let stub = self.git.lock().unwrap().clone();
+        stub(inside, args)
+    }
+
     fn open(&self, target: &OsStr) -> io::Result<()> {
         if self.refuse.load(Ordering::SeqCst) {
             return Err(io::Error::from_raw_os_error(2));
@@ -263,10 +303,20 @@ impl Outside for Arc<FakeWindows> {
     }
 }
 
+/// The steps the launcher runs for the installation and for the update. One that is there stays: the build record knows what is in it.
+pub fn steps(temp: &TempDir) {
+    for step in ["01_setup", "32_local_db", "02_database", "09_build_bots", "06_geodata", "23_update"] {
+        let file = format!(r"setup\{step}.ps1");
+        if !temp.path().join(&file).exists() {
+            temp.file(&file, "");
+        }
+    }
+}
+
 /// Installed, with the files that start the world.
 pub fn project() -> TempDir {
     let temp = installed();
-    temp.file(r"setup\01_setup.ps1", "");
+    steps(&temp);
     for file in START_FILES {
         temp.file(file, "");
     }
