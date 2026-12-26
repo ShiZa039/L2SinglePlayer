@@ -136,6 +136,18 @@ final class AiLife
 		"CloudTokensPerHour = 200000", //
 		"CloudTokensPerDay = 1500000", //
 		"CloudUsdPerDay = 0.50", //
+		"# The cloud tutor (ADR-0091; works while CloudEnabled = true): it reads lost raids, repeated deaths, stuck quests and failed dungeon outings, changes the bot by a closed list and may lead one step by step.", //
+		"# Its own money, apart from the limits above: US dollars an hour (0 - the tutor is off) and a day (0 - no limit); bots it leads at once (0..5).", //
+		"CloudTutorUsdPerHour = 1", //
+		"CloudTutorUsdPerDay = 10", //
+		"CloudTutorDrives = 1", //
+		"# Whose troubles the tutor takes: true - every bot (the general analysis), false - only the bots with the cloud model (chosen on the settings page).", //
+		"CloudTutorAll = false", //
+		"# The cloud agent (ADR-0095): writes open commands for its characters - requests of players, quests nobody passes, raids. false - the closed list of actions of before.", //
+		"# Its money is the tutor's day limit above; CloudTutorDrives = 0 or CloudTutorAll = false - it takes no work of its own, only requests.", //
+		"CloudAgent = true", //
+		"# Questions to the model one work may take (5..300).", //
+		"CloudAgentSteps = 100", //
 		"# Prices, US dollars per 1 million tokens in / out, of the model and of the strong model (0 = the built-in table by model id;", //
 		"# a model not in the table - price 0, marked \"price not set\" in the status, the dollar limit does not see it).", //
 		"CloudPriceIn = 0", //
@@ -162,7 +174,64 @@ final class AiLife
 		"# G1a (owner 14.12): the GM shop - its merchant by every town gatekeeper - for the bots and the live players (true / false,", //
 		"# default true); false - the merchant leaves the world, an open GM shop window stops selling, the bots plan no GM shop purchase.", //
 		"# Works at once after the settings page or //aibot reload, no restart.", //
-		"GmShop = true");
+		"GmShop = true", //
+		"# ADR-0086 (owner quiz 19.12): how fast the karma is washed off, for the bots and the live players alike.", //
+		"# KarmaWashRate - the karma a monster kill takes, times the core's own (1 - as the core: about 150 kills for the first PK;", //
+		"# 60 - 2-3 kills of monsters of the player's level). KarmaDeathLossPercent - the share of the karma a death takes, percent", //
+		"# (25 - as the core; 75 - the first PK is gone in two deaths). Both work after //aibot reload; the core's //reload config", //
+		"# puts the core's own kill rate back until the next //aibot reload.", //
+		"KarmaWashRate = 60", //
+		"KarmaDeathLossPercent = 75", //
+		"# ADR-0108 (owner quiz 24.12): the Seven Signs registration is kept open (true / false, default false - the core's calendar, as on", //
+		"# the official server). true - at the server start and after every period change of the calendar the registration (the", //
+		"# competition period) is opened again: the catacombs are always open, the sides and the seals are reset every time the core", //
+		"# closes the week (a Monday 18:00), no Seal Validation week and no Mammons.", //
+		"SignsAlwaysOpen = false", //
+		"# ADR-0108 (owner quiz 24.12): Spoil and Sweeper only for the dwarves, as on the official server - for the bots and the live", //
+		"# players alike (true / false, default true). false - every class has them again (the project's rule C1 of setup 10).", //
+		"SpoilDwarvesOnly = true", //
+		"# ADR-0108 (owner quiz 24.12): a bot out of a party chooses its monster as a player does - a free one (nobody else's fight, no", //
+		"# other bot running to it), not always the nearest (true / false, default true); false - the core's nearest monster, as before.", //
+		"HumanTargets = true", //
+		"# How far a bot looks for its next monster, game units (1400 - the core's own search; 1400..6000, default 4500). The core", //
+		"# sees only the neighbour regions of the world grid: about 2000 for sure, about 4000 at most - more than that changes nothing.", //
+		"HuntSearchRange = 4500", //
+		"# ADR-0108 (owner quiz 24.12): the bots walk as people do - each one off the road by its own drifting shift, short pauses and", //
+		"# short runs in towns, a rare stop in the field (true / false, default true); false - the fixed lanes without pauses, as before.", //
+		"HumanWalk = true", //
+		"# ADR-0108 (owner quiz 24.12, round 3): a bots' party on a hunt splits into pairs, each pair on its own monster near the leader", //
+		"# (true / false, default true); false - the whole party on one monster, as before.", //
+		"PartyPairs = true", //
+		"# ADR-0108 (owner quiz 24.12, round 3): what every player sees over the name of a monster and a raid boss (true / false, default", //
+		"# true): ShowMobLevel - its level, \"Lv 25\"; ShowMobAggro - the marks [A] (aggressive) and [G] (calls its own for help).", //
+		"# false - as config\\NPC.ini of the core says (ShowNpcLevel, ShowNpcAggression: False). Works at once, no restart.", //
+		"ShowMobLevel = true", //
+		"ShowMobAggro = true", //
+		"# ADR-0108 (owner quiz 24.12, round 3): Shift + click on a monster opens the window with its drop and spoil (true / false, default", //
+		"# true); for a GM - the buttons Drop and Spoil of the GM's own window. false - as config\\NPC.ini of the core says (AltGameViewNpc: False).", //
+		"MobDropInfo = true", //
+		"# ADR-0117 (owner 25.12): how far from its spawn a monster chases, game units (default 10000; 0 - as config\\NPC.ini of the core", //
+		"# says, there the check is off; else 1000..50000). Farther than that it drops its target, walks home and is healed. The same for", //
+		"# the bots and the live players; raid bosses and spawns with their own chase range are not changed. Works at once.", //
+		"MobChaseRange = 10000", //
+		"# ADR-0108 (owner quiz 24.12): the shares of the classes of the new bots (//aibot roster, //aibot dynamic), by groups - weights,", //
+		"# any numbers 0..1000 (the share of a group is its weight / the sum; inside a group the 2nd professions get equal shares; all", //
+		"# zero - every profession equally, as before). The defaults: dwarves 15 % (spoilers 10, crafters 5), the rest by roles.", //
+		"# MixSpoilers - Bounty Hunter; MixCrafters - Warsmith; MixNukers - Sorcerer, Necromancer, Spellsinger, Spellhowler;", //
+		"# MixArchers - Hawkeye, Silver Ranger, Phantom Ranger; MixFighters - Gladiator, Warlord, Destroyer, Tyrant;", //
+		"# MixBuffers - Prophet, Warcryer, Overlord, Bladedancer, Swordsinger; MixHealers - Bishop, Elven Elder, Shillien Elder;", //
+		"# MixDaggers - Treasure Hunter, Plains Walker, Abyss Walker; MixTanks - Paladin, Dark Avenger, Temple Knight, Shillien Knight;", //
+		"# MixSummoners - Warlock, Elemental Summoner, Phantom Summoner.", //
+		"MixSpoilers = 10", //
+		"MixCrafters = 5", //
+		"MixNukers = 20", //
+		"MixArchers = 12", //
+		"MixFighters = 11", //
+		"MixBuffers = 13", //
+		"MixHealers = 10", //
+		"MixDaggers = 7", //
+		"MixTanks = 7", //
+		"MixSummoners = 5");
 
 	private static volatile int _timeout = 60;
 	private static volatile int _lifeTimeout = 1200;
@@ -221,6 +290,144 @@ final class AiLife
 	/** G1a (owner 14.12): life.ini GmShop - the GM shop is open (AiGmShop.open); only "false" closes it. */
 	static final boolean GM_SHOP_DEFAULT = true;
 	private static volatile boolean _gmShop = GM_SHOP_DEFAULT;
+
+	/** ADR-0086 (owner quiz 19.12): life.ini KarmaWashRate (times the core's own, 1..1000) and KarmaDeathLossPercent (percent, 25..100). */
+	private static volatile int _karmaWashRate = AiKarma.WASH_RATE_DEFAULT;
+	private static volatile int _karmaDeathLoss = AiKarma.DEATH_LOSS_DEFAULT;
+
+	// ---------------------------------------------------------------- ADR-0108 (owner quiz 24.12): the keys of the run 24.12
+
+	static final boolean SIGNS_ALWAYS_OPEN_DEFAULT = false;
+	static final boolean SPOIL_DWARVES_ONLY_DEFAULT = true;
+	static final boolean HUMAN_TARGETS_DEFAULT = true;
+	static final boolean HUMAN_WALK_DEFAULT = true;
+	/** ADR-0108 (owner quiz 24.12, round 3): the pairs of a party, the level and the marks over a monster, its drop window; only "false" switches off. */
+	static final boolean PARTY_PAIRS_DEFAULT = true;
+	static final boolean SHOW_MOB_LEVEL_DEFAULT = true;
+	static final boolean SHOW_MOB_AGGRO_DEFAULT = true;
+	static final boolean MOB_DROP_INFO_DEFAULT = true;
+	/** Game units: the core's own search of the autoplay (AutoPlay.ini LongRange) - the lowest HuntSearchRange. */
+	static final int HUNT_SEARCH_MIN = 1400;
+	static final int HUNT_SEARCH_MAX = 6000;
+	static final int HUNT_SEARCH_DEFAULT = 4500;
+	/** ADR-0117 (owner 25.12): game units from its spawn a monster chases; 0 - the core's own NPC.ini. */
+	static final int MOB_CHASE_DEFAULT = 10_000;
+	static final int MOB_CHASE_MIN = 1000;
+	static final int MOB_CHASE_MAX = 50_000;
+	/** The start of the life.ini keys of the class mix: {@code MixSpoilers} ... {@code MixSummoners}. */
+	static final String MIX_KEY = "Mix";
+	/** The groups of life.ini Mix* in the order of {@link #classMix} (the keys are {@link #MIX_KEY} + the name). */
+	static final List<String> MIX_GROUPS = List.of("Spoilers", "Crafters", "Nukers", "Archers", "Fighters", "Buffers", "Healers", "Daggers", "Tanks", "Summoners");
+	/** The default weights of {@link #MIX_GROUPS} (owner quiz 24.12: dwarves 15 %, the rest by roles; the sum is 100). */
+	private static final int[] MIX_DEFAULT =
+	{
+		10,
+		5,
+		20,
+		12,
+		11,
+		13,
+		10,
+		7,
+		7,
+		5
+	};
+	private static volatile boolean _signsAlwaysOpen = SIGNS_ALWAYS_OPEN_DEFAULT;
+	private static volatile boolean _spoilDwarvesOnly = SPOIL_DWARVES_ONLY_DEFAULT;
+	private static volatile boolean _humanTargets = HUMAN_TARGETS_DEFAULT;
+	private static volatile boolean _humanWalk = HUMAN_WALK_DEFAULT;
+	private static volatile boolean _partyPairs = PARTY_PAIRS_DEFAULT;
+	private static volatile boolean _showMobLevel = SHOW_MOB_LEVEL_DEFAULT;
+	private static volatile boolean _showMobAggro = SHOW_MOB_AGGRO_DEFAULT;
+	private static volatile boolean _mobDropInfo = MOB_DROP_INFO_DEFAULT;
+	private static volatile int _huntSearchRange = HUNT_SEARCH_DEFAULT;
+	private static volatile int _mobChaseRange = MOB_CHASE_DEFAULT;
+	/** Replaced as a whole after the file is read, never changed in place (the bots' creation reads it from other threads). */
+	private static volatile int[] _classMix = MIX_DEFAULT.clone();
+
+	/** @return life.ini SignsAlwaysOpen (true / false, default false): the consumer is AiSigns.keepOpen */
+	static boolean signsAlwaysOpen()
+	{
+		return _signsAlwaysOpen;
+	}
+
+	/** @return life.ini SpoilDwarvesOnly (true / false, default true): the only consumer is AiSpoilRule.dwarvesOnly */
+	static boolean spoilDwarvesOnly()
+	{
+		return _spoilDwarvesOnly;
+	}
+
+	/** @return life.ini HumanTargets (true / false, default true): the consumer is AiHuntPick.on */
+	static boolean humanTargets()
+	{
+		return _humanTargets;
+	}
+
+	/** @return life.ini HumanWalk (true / false, default true): the consumer is AiWalkStyle.on */
+	static boolean humanWalk()
+	{
+		return _humanWalk;
+	}
+
+	/** @return life.ini PartyPairs (true / false, default true): the consumer is AiPartyPairs.on */
+	static boolean partyPairs()
+	{
+		return _partyPairs;
+	}
+
+	/** @return life.ini ShowMobLevel (true / false, default true): the consumer is AiMobInfo.plug */
+	static boolean showMobLevel()
+	{
+		return _showMobLevel;
+	}
+
+	/** @return life.ini ShowMobAggro (true / false, default true): the consumer is AiMobInfo.plug */
+	static boolean showMobAggro()
+	{
+		return _showMobAggro;
+	}
+
+	/** @return life.ini MobDropInfo (true / false, default true): the consumer is AiMobInfo.plug */
+	static boolean mobDropInfo()
+	{
+		return _mobDropInfo;
+	}
+
+	/** @return life.ini HuntSearchRange, game units ({@value #HUNT_SEARCH_MIN}..{@value #HUNT_SEARCH_MAX}): the consumer is AiHuntPick.range */
+	static int huntSearchRange()
+	{
+		return _huntSearchRange;
+	}
+
+	/** @return life.ini MobChaseRange, game units (0 - the core's own; else {@value #MOB_CHASE_MIN}..{@value #MOB_CHASE_MAX}): the consumer is AiMobInfo.plugChase */
+	static int mobChaseRange()
+	{
+		return _mobChaseRange;
+	}
+
+	/** ADR-0117 (pure): the value of the key - 0 stays 0 ("as the core"), anything else goes into the limits. */
+	static int mobChase(int value)
+	{
+		return value <= 0 ? 0 : Math.max(MOB_CHASE_MIN, Math.min(MOB_CHASE_MAX, value));
+	}
+
+	/** @return life.ini Mix* - a copy of the weights 0..1000 of {@link #MIX_GROUPS}, in their order: the consumer is AiClassMix.shares */
+	static int[] classMix()
+	{
+		return _classMix.clone();
+	}
+
+	/** @return life.ini KarmaWashRate - the karma a monster kill takes, times the core's own (1 - as the core); the consumer is AiPkDrop.plugKarmaWash */
+	static int karmaWashRate()
+	{
+		return _karmaWashRate;
+	}
+
+	/** @return life.ini KarmaDeathLossPercent - the share of the karma a death takes, percent (25 - as the core); the consumer is AiPkDrop.karmaAtDeath */
+	static int karmaDeathLoss()
+	{
+		return _karmaDeathLoss;
+	}
 
 	/** @return life.ini GmShop (true / false, default true): the only consumer is AiGmShop.open */
 	static boolean gmShop()
@@ -369,6 +576,18 @@ final class AiLife
 			boolean goalRoads = GOAL_ROADS_DEFAULT; // E10: a missing key - the goal roads on.
 			boolean gmShop = GM_SHOP_DEFAULT; // G1a: a missing key - the GM shop open.
 			boolean parallelJobs = PARALLEL_JOBS_DEFAULT; // Owner quiz 14.12 evening: a missing key - the second slot used.
+			// ADR-0108: the same rule - read by the bots' threads, written once after the file.
+			boolean signsAlwaysOpen = SIGNS_ALWAYS_OPEN_DEFAULT;
+			boolean spoilDwarvesOnly = SPOIL_DWARVES_ONLY_DEFAULT;
+			boolean humanTargets = HUMAN_TARGETS_DEFAULT;
+			boolean humanWalk = HUMAN_WALK_DEFAULT;
+			boolean partyPairs = PARTY_PAIRS_DEFAULT;
+			boolean showMobLevel = SHOW_MOB_LEVEL_DEFAULT;
+			boolean showMobAggro = SHOW_MOB_AGGRO_DEFAULT;
+			boolean mobDropInfo = MOB_DROP_INFO_DEFAULT;
+			int huntSearchRange = HUNT_SEARCH_DEFAULT;
+			int mobChaseRange = MOB_CHASE_DEFAULT;
+			final int[] classMix = MIX_DEFAULT.clone();
 			final java.util.function.BiConsumer<String, String> cloud = AiCloudSettings.reading(); // Companion (09.12): Cloud* to their defaults, then read by AiCloudSettings
 			for (String raw : Files.readAllLines(CONFIG, StandardCharsets.UTF_8))
 			{
@@ -424,12 +643,46 @@ final class AiLife
 					case "bantermaxminutes" -> _banterMax = Math.max(0, Math.min(240, (int) num(value, BANTER_MAX_DEFAULT)));
 					case "goalroads" -> goalRoads = !value.equalsIgnoreCase("false");
 					case "gmshop" -> gmShop = !value.equalsIgnoreCase("false");
-					default -> cloud.accept(key, value); // Cloud* keys (the rest is ignored there)
+					case "karmawashrate" -> _karmaWashRate = Math.max(1, Math.min(1000, (int) num(value, AiKarma.WASH_RATE_DEFAULT)));
+					case "karmadeathlosspercent" -> _karmaDeathLoss = Math.max(AiKarma.CORE_DEATH_LOSS, Math.min(100, (int) num(value, AiKarma.DEATH_LOSS_DEFAULT)));
+					case "signsalwaysopen" -> signsAlwaysOpen = value.equalsIgnoreCase("true");
+					case "spoildwarvesonly" -> spoilDwarvesOnly = !value.equalsIgnoreCase("false");
+					case "humantargets" -> humanTargets = !value.equalsIgnoreCase("false");
+					case "humanwalk" -> humanWalk = !value.equalsIgnoreCase("false");
+					case "partypairs" -> partyPairs = !value.equalsIgnoreCase("false");
+					case "showmoblevel" -> showMobLevel = !value.equalsIgnoreCase("false");
+					case "showmobaggro" -> showMobAggro = !value.equalsIgnoreCase("false");
+					case "mobdropinfo" -> mobDropInfo = !value.equalsIgnoreCase("false");
+					case "mobchaserange" -> mobChaseRange = mobChase((int) num(value, MOB_CHASE_DEFAULT));
+					case "huntsearchrange" -> huntSearchRange = Math.max(HUNT_SEARCH_MIN, Math.min(HUNT_SEARCH_MAX, (int) num(value, HUNT_SEARCH_DEFAULT)));
+					default ->
+					{
+						final int group = mixGroup(key);
+						if (group >= 0)
+						{
+							classMix[group] = Math.max(0, Math.min(1000, (int) num(value, MIX_DEFAULT[group]))); // 0 is a value: the group gets no new bot.
+						}
+						else
+						{
+							cloud.accept(key, value); // Cloud* keys (the rest is ignored there)
+						}
+					}
 				}
 			}
 			_goalRoads = goalRoads;
 			_gmShop = gmShop;
 			_parallelJobs = parallelJobs;
+			_signsAlwaysOpen = signsAlwaysOpen;
+			_spoilDwarvesOnly = spoilDwarvesOnly;
+			_humanTargets = humanTargets;
+			_humanWalk = humanWalk;
+			_partyPairs = partyPairs;
+			_showMobLevel = showMobLevel;
+			_showMobAggro = showMobAggro;
+			_mobDropInfo = mobDropInfo;
+			_huntSearchRange = huntSearchRange;
+			_mobChaseRange = mobChaseRange;
+			_classMix = classMix;
 		}
 		catch (Exception e)
 		{
@@ -440,8 +693,86 @@ final class AiLife
 		AiTemper.setSwearing(_swearing);
 		AiBanter.setMinutes(_banterMin, _banterMax); // ADR-0038: max 0 - no banter (a legal value).
 		AiGmShop.settingRead(); // G1a: GmShop changed - the NPCs and the open windows in the thread pool, not under this lock.
+		plugKarma(); // ADR-0086: the core's karma rate of a monster kill follows life.ini KarmaWashRate.
+		spoilRule(); // ADR-0108: SpoilDwarvesOnly changed - the players' Spoil / Sweeper in the thread pool, not under this lock.
+		mobInfo(); // ADR-0108 (round 3): the level, the marks and the drop window of the monsters follow life.ini.
+		LOGGER.info("AiLife: Seven Signs registration " + (_signsAlwaysOpen ? "kept open (SignsAlwaysOpen)" : "by the core's calendar") + ", Spoil and Sweeper " + (_spoilDwarvesOnly ? "only for the dwarves" : "for every class") + ", human choice of a monster " + (_humanTargets ? "on" : "off") + " (search " + _huntSearchRange + "), human walk " + (_humanWalk ? "on" : "off") + ", pairs in a party " + (_partyPairs ? "on" : "off") + ", over a monster: level " + (_showMobLevel ? "on" : "off") + ", marks " + (_showMobAggro ? "on" : "off") + ", drop window " + (_mobDropInfo ? "on" : "off") + ", class mix " + java.util.Arrays.toString(_classMix) + " (" + String.join(" / ", MIX_GROUPS) + ").");
 		LOGGER.info("AiLife: translit to Cyrillic for the model " + (_translit ? "on" : "off") + ", bot chat to Latin " + (_chatTranslit ? "on" : "off") + ", swearing tempers " + (_swearing ? "on" : "off") + ", companions' banter " + (_banterMax == 0 ? "off" : "after " + _banterMin + ".." + _banterMax + " min of the owner's silence") + ".");
 		LOGGER.info("AiLife: chat model " + _chatUrl + " (timeout " + _timeout + " s), background model " + (_lifeUrl.isEmpty() ? "none (shares chat)" : _lifeUrl + " (timeout " + _lifeTimeout + " s)") + ", strategy every " + (_strategyMs / 60_000) + " min, chapter at weight " + _chronicleWeight + ", not sooner than " + (_chronicleMs / 60_000) + " min after the last one, ambient talk " + (_ambientMs / 60_000) + " min, PK " + _pkPerHour + "/h (players: " + _pkPlayers + "), duel " + _duelPerHour + "/h, PvP " + _pvpPerHour + "/h, Class Manager players " + PROFESSION_FEES[0][0] + " / " + PROFESSION_FEES[0][1] + " / " + PROFESSION_FEES[0][2] + ", bots " + PROFESSION_FEES[1][0] + " / " + PROFESSION_FEES[1][1] + " / " + PROFESSION_FEES[1][2] + " adena, bots pay " + _botCraftFeePercent + "% of the crafters' fee, consumables " + _supplyHoursMin + " / " + _supplyHoursBase + " / " + _supplyHoursMax + " h, at most " + _supplySharePercent + "% of the bag a trip, on the chat model: " + (_chatLaneJobs.isEmpty() ? "none" : String.join(", ", new java.util.TreeSet<>(_chatLaneJobs)) + " (" + _chatJobsPerMinute + "/min, quiet " + (_chatJobQuietMs / 1000) + " s after a player)") + ", second slot of the chat model " + (_parallelJobs ? "used when it has one" : "off (ParallelJobs false)") + ".");
+	}
+
+	/** ADR-0108: life.ini SpoilDwarvesOnly goes to the players' skills (AiSpoilRule, the body); a harness without the core's classes has no body to load. */
+	private static void spoilRule()
+	{
+		try
+		{
+			AiSpoilRule.settingRead();
+		}
+		catch (LinkageError | RuntimeException e)
+		{
+			LOGGER.fine("AiLife: no core here - SpoilDwarvesOnly is not applied (" + e + ").");
+		}
+	}
+
+	/** ADR-0108 (owner quiz 24.12, round 3): life.ini ShowMobLevel, ShowMobAggro, MobDropInfo go to the core (AiMobInfo, the body); a harness without the core's classes has no body to load. */
+	private static void mobInfo()
+	{
+		try
+		{
+			AiMobInfo.plug(showMobLevel(), showMobAggro(), mobDropInfo());
+			AiMobInfo.plugChase(mobChaseRange());
+		}
+		catch (LinkageError | RuntimeException e)
+		{
+			LOGGER.fine("AiLife: no core here - ShowMobLevel, ShowMobAggro and MobDropInfo are not applied (" + e + ").");
+		}
+	}
+
+	/** ADR-0108: life.ini SignsAlwaysOpen - AiSigns (the body) opens the registration again when the core's calendar has closed it. */
+	private static void signsKeeper()
+	{
+		if (!_signsAlwaysOpen)
+		{
+			return;
+		}
+		try
+		{
+			AiSigns.keepOpen();
+		}
+		catch (LinkageError | RuntimeException e)
+		{
+			LOGGER.log(Level.WARNING, "AiLife: SignsAlwaysOpen - the Seven Signs registration was not opened: " + e);
+		}
+	}
+
+	/** ADR-0108: the index of a life.ini key "mix<group>" (lower case) in {@link #MIX_GROUPS}, -1 - not such a key. */
+	private static int mixGroup(String key)
+	{
+		if (!key.startsWith("mix"))
+		{
+			return -1;
+		}
+		for (int i = 0; i < MIX_GROUPS.size(); i++)
+		{
+			if (MIX_GROUPS.get(i).toLowerCase(Locale.ROOT).equals(key.substring(3)))
+			{
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	/** ADR-0086: life.ini KarmaWashRate goes to the core (AiPkDrop, the body); a harness without the core's classes has no body to load. */
+	private static void plugKarma()
+	{
+		try
+		{
+			AiPkDrop.plugKarmaWash(_karmaWashRate);
+		}
+		catch (LinkageError e)
+		{
+			LOGGER.fine("AiLife: no core here - KarmaWashRate is not applied (" + e + ").");
+		}
 	}
 
 	/** Core 28.11: "DEATH ANALYSIS, MEMORY" -> {DEATH ANALYSIS, MEMORY} (upper case); empty -> none. */
@@ -712,6 +1043,12 @@ final class AiLife
 				// ADR-0054: the meter of the caches - how many walking fields were counted and how many came from the cache, the NPC searches.
 				AiDebugLog.log("-", "SYS", "PERF " + AiRoutes.fieldStats() + "; " + AiSocial.npcIndexStats());
 			}
+			signsKeeper(); // ADR-0108: life.ini SignsAlwaysOpen - the registration the core's calendar closed is opened again.
+			if (((_tickNo % AiEconomy.EVERY_TICKS) == 0) && AiDebugLog.on("-"))
+			{
+				AiEconomy.log(bots); // ADR-0085: the meter of the economy - how the bots of every grade are dressed, what they lack, what was made.
+				AiDebugLog.log("-", "SYS", AiClanStock.line()); // ADR-0088: the clans' common stocks - parts and gear in / out, the treasuries' purchases.
+			}
 			// Core 06.11: decisions first, on their own lane (the chat model on the GPU) - a quest the bot is stuck at, then the
 			// career strategy of the bot whose turn is the most overdue (never asked first). The stories below never hold them up.
 			if (!bots.isEmpty() && !llm.decisionBusy() && !storyTurn)
@@ -976,6 +1313,7 @@ final class AiLife
 			user.append(line).append('\n');
 		}
 		user.append("Прежде: ").append(p.relationText(r.name)).append('\n');
+		user.append("Прежние записи не повторяй: запомни только новое из этого разговора. Нового нет — memory оставь пустой строкой.\n"); // ADR-0090.
 		user.append("Ответь JSON:\n- memory: что ").append(p.getName()).append(" запомнит об этой встрече — одна фраза от первого лица, в его манере (не пересказ всего разговора, а суть: что узнал, что почувствовал, что обещано);\n");
 		user.append("- affinity: изменение симпатии к ").append(r.name).append(" от -20 до 20;\n- trust: изменение доверия от -20 до 20;\n");
 		user.append("- notable: true, если встреча достойна летописи (клятва, ссора, угроза, сделка, тайна, начало дружбы или вражды);\n- chronicle: если notable — одна фраза для летописи в голосе барда, иначе пустая строка.");
@@ -989,8 +1327,8 @@ final class AiLife
 			final String mem = AiLlm.cleanup(AiData.getString(json, "memory", ""));
 			final int aff = Math.max(-20, Math.min(20, AiData.getInt(json, "affinity")));
 			final int trust = Math.max(-20, Math.min(20, AiData.getInt(json, "trust")));
-			p.adjust(other, aff, trust, mem);
-			if ((mem != null) && !mem.isBlank())
+			final boolean kept = p.adjust(other, aff, trust, mem); // ADR-0090: a memory that loops or repeats a note already kept is dropped.
+			if (kept)
 			{
 				p.remember(mem, other);
 			}
@@ -1001,7 +1339,7 @@ final class AiLife
 			}
 			if (AiDebugLog.on(p.getName()))
 			{
-				AiDebugLog.log(p.getName(), "STORY", "MEMORY of " + other + ": \"" + mem + "\" affinity " + (aff >= 0 ? "+" : "") + aff + ", trust " + (trust >= 0 ? "+" : "") + trust + " -> " + p.relationText(other) + (AiData.getBoolean(json, "notable", false) ? " | CHRONICLE: " + line : ""));
+				AiDebugLog.log(p.getName(), "STORY", "MEMORY of " + other + ": \"" + mem + "\" affinity " + (aff >= 0 ? "+" : "") + aff + ", trust " + (trust >= 0 ? "+" : "") + trust + " -> " + p.relationText(other) + (kept || (mem == null) || mem.isBlank() ? "" : " | NOT KEPT: repeats what is remembered") + (AiData.getBoolean(json, "notable", false) ? " | CHRONICLE: " + line : ""));
 			}
 		});
 	}

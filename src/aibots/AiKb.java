@@ -322,6 +322,7 @@ final class AiKb
 		_buylists = Collections.unmodifiableMap(buylists);
 		_luxury = Collections.unmodifiableMap(luxury);
 		_sources = Collections.unmodifiableMap(sources);
+		_sellers = new java.util.concurrent.ConcurrentHashMap<>(); // After the data it is built from.
 		_townNames = Collections.unmodifiableMap(towns);
 		_ready = !items.isEmpty();
 		LOGGER.info("AiKb: loaded " + items.size() + " items, " + npcs.size() + " NPCs, " + buylists.size() + " shops, " + quests.size() + " quests, " + towns.size() + " towns, " + _synonyms.size() + " synonym lines in " + (System.currentTimeMillis() - started) + " ms.");
@@ -779,10 +780,19 @@ final class AiKb
 		return -1;
 	}
 
-	/** NPC ids of merchants that sell the item. */
+	/** ADR-0090: merchants of an item, found once per KB load (JFR 20.12, 701 bots: the scan of every buylist was 5 % of the server's CPU). */
+	private static volatile Map<Integer, HashSet<Integer>> _sellers = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** NPC ids of merchants that sell the item (the caller's own copy, in the order of the first search: callers remove from it). */
+	@SuppressWarnings("unchecked")
 	static Set<Integer> sellersOf(int itemId)
 	{
-		final Set<Integer> out = new HashSet<>();
+		return (Set<Integer>) _sellers.computeIfAbsent(itemId, AiKb::findSellers).clone();
+	}
+
+	private static HashSet<Integer> findSellers(int itemId)
+	{
+		final HashSet<Integer> out = new HashSet<>();
 		for (Source s : _sources.getOrDefault(itemId, List.of()))
 		{
 			if (s.how().equals("shop"))

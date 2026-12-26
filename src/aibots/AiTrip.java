@@ -54,6 +54,8 @@ final class AiTrip
 		ESCAPE,
 		/** Core 18.11c: the clan warehouse - the share, gear given / taken / returned, loans, raid loot, the leader's withdrawal. */
 		CLAN_WH,
+		/** ADR-0088: the piece the clan's treasury pays for by the dressing queue (AiClanFund) - at a merchant of this town. */
+		CLAN_GEAR,
 		/** Core 18.11c: the leader buys the clan's eggs / level items / mana potions in the GM shop (bots only). */
 		CLAN_SHOP,
 		/** Core 18.11c: the leader raises the clan level / learns clan skills at a village master. */
@@ -70,6 +72,13 @@ final class AiTrip
 		TRAVEL,
 		/** ADR-0076 (owner quiz 16.12): a C piece for crystals in the Luxury Shop of Giran (AiTripGear) - before the steps that spend the crystals on shots and crafts. */
 		LUXURY,
+		/**
+		 * ADR-0087 (owner quiz 19.12, round 5): the GM shop closed - the leader buys the item of the clan level 3-5 at the Luxury trader
+		 * of Giran (bots only, AiClanLife.doLuxury; the trip goes to Giran for it).
+		 */
+		CLAN_LUXURY,
+		/** ADR-0087: the clan level at a village master of Giran - CLAN_MASTER waited for the item (or its town had no master). */
+		CLAN_GIRAN,
 		MARKET_BUY,
 		/** Core 14.11: buy missing goal items from another bot - it comes to this town (AiMarket, AiMeet sale). */
 		BOT_MARKET,
@@ -220,6 +229,17 @@ final class AiTrip
 		_nextTripCheck = 0;
 	}
 
+	/** ADR-0090: a running trip waits for the end of a party / raid / fight this long at most (ms), then it is dropped. */
+	static final long PARTY_WAIT_MS = 2 * 60_000L;
+	/** Since when the running trip waits in a party (0 - it does not). */
+	private long _partyWaitSince;
+
+	/** The rule of the wait (pure): the trip waited from {@code since} (0 - not yet) longer than {@value #PARTY_WAIT_MS} ms. */
+	static boolean partyWaitOver(long since, long now)
+	{
+		return (since > 0) && ((now - since) > PARTY_WAIT_MS);
+	}
+
 	/** Core 27.11e: a running trip is dropped (a siege duty came: no shop / warehouse trip over it); the next check after the usual gap. */
 	synchronized void drop(String why)
 	{
@@ -284,8 +304,10 @@ final class AiTrip
 			case BANK_OUT -> "идёшь к кладовщику взять из копилки на шмот";
 			case SUPPLY_BANK -> "идёшь к кладовщику взять из копилки на заряды и банки";
 			case CLAN_WH -> "идёшь к кладовщику: дела клана (взнос, склад клана)";
+			case CLAN_GEAR -> "идёшь к торговцу за вещью, которую оплачивает казна клана";
 			case CLAN_SHOP -> "идёшь в ГМ-шоп за вещами для клана";
-			case CLAN_MASTER -> "идёшь к магистру: уровень клана и клановые умения";
+			case CLAN_MASTER, CLAN_GIRAN -> "идёшь к магистру: уровень клана и клановые умения";
+			case CLAN_LUXURY -> "идёшь к торговцу Luxury в Гиране за предметом на уровень клана";
 			case GM_SHOP -> "идёшь в ГМ-шоп за экипировкой";
 			case GEAR_SHOP -> "идёшь к торговцу за экипировкой";
 			case TRAVEL -> "добираешься до Гирана через телепортистов";
@@ -357,8 +379,24 @@ final class AiTrip
 		final long now = System.currentTimeMillis();
 		if (me.isInParty() || _bot.getCombat().isGroupBusy())
 		{
-			return _trip != null; // Never leave a party / raid / event / siege / fight; a running trip waits (R4).
+			// Never leave a party / raid / event / siege / fight; a running trip waits (R4) - but not for ever. ADR-0090 (run 20.12: nine
+			// bots taken by a raid in the middle of a trip stood up to 2.3 hours in the raid's party, their own parties with them): a trip
+			// waiting longer than PARTY_WAIT_MS is dropped, the next check plans a new one when the bot is free.
+			if (_trip == null)
+			{
+				_partyWaitSince = 0;
+				return false;
+			}
+			if (partyWaitOver(_partyWaitSince, now))
+			{
+				_partyWaitSince = 0;
+				drop("ждал в пати дольше " + (PARTY_WAIT_MS / 60_000) + " мин");
+				return false;
+			}
+			_partyWaitSince = _partyWaitSince == 0 ? now : _partyWaitSince;
+			return true;
 		}
+		_partyWaitSince = 0;
 		if (_trip != null)
 		{
 			if (_bot.isUnderAttack())
@@ -402,7 +440,7 @@ final class AiTrip
 			_nextTripCheck = now + TRIP_CHECK_MS;
 			_bot.equipBestNow(); // Loot worth wearing needs no trip.
 			final AiBrain.Wish wish = AiBrain.wishlist(AiSocial.snapshot(me, minutesSinceMarket(), Set.of()), _bot.getName(), _bot.getSupply().rates().income()); // Core 06.12c: the jewels by the means.
-			final Set<Integer> zones = AiBrain.wishZones(wish);
+			final Set<Integer> zones = AiBrain.wishZones(wish, AiSpoilRule.canSpoil(me)); // ADR-0108: a place where it is only spoiled - for who knows Spoil.
 			if (!zones.equals(_wishZones))
 			{
 				_wishZones = zones;
@@ -543,6 +581,18 @@ final class AiTrip
 				_forced = false;
 				return false;
 			}
+			if (AiClanLife.luxuryWork(_bot))
+			{
+				// ADR-0087 (owner quiz 19.12, round 5): the GM shop closed - the item of the clan level is at the Luxury trader of Giran.
+				plan = plan.toGiran("за предметом на уровень клана - к торговцу Luxury");
+			}
+			// ADR-0101 (owner quiz 23.12): the pieces of the owner's list (ADR-0103) become crystals - a crystallizer breaks its own here, the others (and what
+			// is above its skill) go through the Supply Crafter of Giran.
+			final int lowLeft = AiCrystal.breakOwn(_bot, me, wish.items());
+			if ((lowLeft > 0) && !plan.giran())
+			{
+				plan = plan.toGiran("разбить на кристаллы вещи из списка: " + lowLeft);
+			}
 			_forced = false;
 			_escapeTried = false;
 			_escapeReads = 0;
@@ -633,11 +683,20 @@ final class AiTrip
 				{
 					if (keeper != null)
 					{
-						for (String line : AiClanLife.doWh(_bot, me, keeper))
+						// ADR-0088: with the prices of this town's merchants - the treasury may order a piece for the first of the queue.
+						for (String line : AiClanLife.doWh(_bot, me, keeper, new AiClanFund.Town(id -> _gear.priceHere(me, id), AiClanFund.slotsOf(_trip.gmGear()))))
 						{
 							_bot.event("clan", line);
 						}
 					}
+					nextStep();
+				}
+				break;
+			}
+			case CLAN_GEAR:
+			{
+				if (_gear.clanStep(me, AiClanFund.order(_bot))) // ADR-0088: AiTripGear - the treasury pays at the merchant.
+				{
 					nextStep();
 				}
 				break;
@@ -658,7 +717,32 @@ final class AiTrip
 				}
 				break;
 			}
+			case CLAN_LUXURY:
+			{
+				final Npc trader = find(me, n -> n.getId() == AiTraders.LUXURY_NPC);
+				if ((trader == null) || walkTo(me, trader))
+				{
+					if (trader != null)
+					{
+						for (String line : AiClanLife.doLuxury(_bot, me, trader)) // ADR-0087: the clan level item, the GM shop closed.
+						{
+							_bot.event("clan", line);
+						}
+					}
+					else
+					{
+						if (dbg())
+						{
+							dbg("TRIP", "the Luxury trader " + AiTraders.LUXURY_NPC + " is not in reach of " + AiBot.pos(me) + " - the clan level item is not bought, the errand ends");
+						}
+						AiClanLife.luxuryMissed(_bot);
+					}
+					nextStep();
+				}
+				break;
+			}
 			case CLAN_MASTER:
+			case CLAN_GIRAN:
 			{
 				final Npc master = find(me, n -> n instanceof org.l2jmobius.gameserver.entity.actor.instance.VillageMaster);
 				if ((master == null) || walkTo(me, master))
@@ -770,12 +854,17 @@ final class AiTrip
 				{
 					if (crafter != null)
 					{
-						for (Item item : AiSocial.junk(me, AiSocial.profile(me), _wish.items()))
+						// ADR-0101 (owner quiz 23.12): only the pieces of the owner's list (AiCrystal, ADR-0103); a crystallizer bot standing here takes them for a
+						// tenth of the crystals first, the Supply Crafter breaks the rest for its fee.
+						AiCrystal.orderNear(_bot, me, AiCrystal.candidates(me, _wish.items()), _wish.items(), false);
+						for (Item item : AiCrystal.candidates(me, _wish.items()))
 						{
-							if (AiSocial.canCrystallize(item))
-							{
-								AiSocial.crystallize(me, item.getObjectId(), crafter);
-							}
+							AiSocial.crystallize(me, item.getObjectId(), crafter);
+						}
+						final int unbroken = AiCrystal.notBroken(me, _wish.items()); // Review 23.12: no new trip through Giran for them (no loop).
+						if (dbg() && (unbroken > 0))
+						{
+							dbg("SHOP", "CRYSTALLIZE: " + unbroken + " piece(s) of the list not broken (fee / bag) - sold as junk later, not a reason for Giran");
 						}
 						final AiData.Recipe shots = AiBrain.shotRecipe(AiBrain.shotFor(AiSocial.profile(me), AiSocial.weaponGrade(me)));
 						int made = 0;
@@ -1037,12 +1126,15 @@ final class AiTrip
 				case RECOVERY -> recoveryUseful();
 				case SUPPLY_BANK -> _trip.supplyFromBank() > 0;
 				case CLAN_WH -> AiClanLife.whWork(_bot);
+				case CLAN_GEAR -> AiClanFund.order(_bot) != null; // ADR-0088: the order of this trip's clan warehouse visit.
 				case CLAN_SHOP -> AiClanLife.shopWork(_bot);
 				case CLAN_MASTER -> AiClanLife.masterWork(_bot);
 				case BANK_OUT -> _trip.fromBank() > 0; // N1: gear, or the profession fee.
 				case GM_SHOP -> AiGmShop.open() && !_trip.townGear().isEmpty(); // G1a: a closed GM shop - no step.
 				case GEAR_SHOP -> _gear.left(_trip.townGear()); // G1b: what the GM shop did not sell.
 				case LUXURY -> _trip.luxury() != 0; // ADR-0076
+				case CLAN_LUXURY -> _trip.giran() && AiClanLife.luxuryWork(_bot); // ADR-0087
+				case CLAN_GIRAN -> _trip.giran() && AiClanLife.masterWork(_bot); // ADR-0087
 				case TRAVEL, CRYSTALLIZE, WAREHOUSE_OUT -> _trip.giran();
 				// Core 15.11e (user: "no time wasted sitting in stores - the chat and the Market"): the Giran stores and the meeting sales
 				// are replaced by the Market (AiBazaarBot, every ~10 min out of a fight) - these steps are never taken.
@@ -1461,6 +1553,8 @@ final class AiTrip
 		if (target instanceof Merchant)
 		{
 			final int before = AiBag.stacks(me);
+			// ADR-0101 (owner quiz 23.12): going to Giran, only the pieces of the owner's list become crystals at the Supply Crafter (AiCrystal); the rest of the junk is sold.
+			final Set<Integer> forCrystals = _trip.giran() ? AiCrystal.candidateIds(me, _wish.items()) : Set.of();
 			final Set<Integer> needs = AiMarket.needs(_wish);
 			for (Item item : AiSocial.junk(me, AiSocial.profile(me), _wish.items())) // ADR-0078: a recipe of the goal is no junk.
 			{
@@ -1468,7 +1562,7 @@ final class AiTrip
 				{
 					continue; // ADR-0078: a recipe of the bot's own plan or stock (AiMarket.needs) is not sold either.
 				}
-				if (!_trip.giran() || !AiSocial.canCrystallize(item)) // Going to Giran: D/C junk becomes crystals for shots.
+				if (!forCrystals.contains(item.getObjectId())) // Going to Giran: the pieces of the owner's list become crystals (ADR-0101, ADR-0103).
 				{
 					sold += AiSocial.sellToNpc(me, item, target);
 				}
@@ -2614,6 +2708,7 @@ final class AiTrip
 			}
 			if (result.success() && (AiData.getGear(r.product()) != null))
 			{
+				AiEconomy.made(AiEconomy.Way.CRAFT, r.product(), 1, _bot.getName()); // ADR-0085: the ECONOMY line.
 				AiSocial.say(me, org.l2jmobius.gameserver.network.enums.ChatType.GENERAL, "yes! " + r.name());
 			}
 			if (AiData.getGear(r.product()) != null)

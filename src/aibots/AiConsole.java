@@ -48,13 +48,27 @@ final class AiConsole
 	static final String CLOUD_MODELS = "/api/ai/cloud/models";
 	static final String CLOUD_USAGE_RESET = "/api/ai/cloud/usage/reset";
 	static final String MODES = "/api/ai/modes";
+	/** ADR-0092: the bots and their models (the search by the name), the model or the full control of one. */
+	static final String BOTS = "/api/ai/bots";
+	static final String BOTS_SET = "/api/ai/bots/set";
 	static final String RELEASE = "/api/ai/companions/release";
 	static final String PUPPETS_RELEASE = "/api/ai/puppets/release";
 	static final String SETTINGS_PATH = "/api/ai/settings";
 	/** T2 (owner 14.12): the goods of the Luxury Shop - the tab "Traders" of settings.html (AiConsoleTraders). */
 	static final String TRADERS_PATH = "/api/ai/traders";
+	/** ADR-0086 (owner quiz 19.12), ADR-0108 (24.12): the buttons "open the Seven Signs registration" and "next period" of settings.html, the tab "server" (AiConsoleSigns). */
+	static final String SIGNS_OPEN_PATH = "/api/ai/signs/open";
+	static final String SIGNS_NEXT_PATH = "/api/ai/signs/next";
+	/** ADR-0095 (owner quiz 21.12: "after my approval"): what the cloud agent has found out - {@code {"act": "approve" | "reject" | "again", "kind", "id"}}; {@code {"act": "quest", "id"}} - look into this quest first. */
+	static final String AGENT_PATH = "/api/ai/agent";
+	/** ADR-0101 (owner quiz 23.12): the button "Перечитать" of settings.html, the tab "bots" - data\aibots\crystals.json read again (AiCrystal). */
+	static final String CRYSTALS_RELOAD_PATH = "/api/ai/crystals/reload";
+	/** ADR-0103 (owner quiz 24.12): the page crystals.html - the rows with the owner's marks (a POST without a body). */
+	static final String CRYSTALS_LIST_PATH = "/api/ai/crystals/list";
+	/** ADR-0103: the page crystals.html - {@code {"enabled": true / false, "list": [item ids]}} written to data\aibots\crystals.json. */
+	static final String CRYSTALS_SAVE_PATH = "/api/ai/crystals/save";
 	/** Every path of the console. */
-	static final Set<String> PATHS = Set.of(STATE, CLOUD_SETTINGS, CLOUD_KEY, CLOUD_TEST, CLOUD_MODELS, CLOUD_USAGE_RESET, MODES, RELEASE, PUPPETS_RELEASE, SETTINGS_PATH, TRADERS_PATH);
+	static final Set<String> PATHS = Set.of(STATE, CLOUD_SETTINGS, CLOUD_KEY, CLOUD_TEST, CLOUD_MODELS, CLOUD_USAGE_RESET, MODES, BOTS, BOTS_SET, RELEASE, PUPPETS_RELEASE, SETTINGS_PATH, TRADERS_PATH, SIGNS_NEXT_PATH, SIGNS_OPEN_PATH, AGENT_PATH, CRYSTALS_RELOAD_PATH, CRYSTALS_LIST_PATH, CRYSTALS_SAVE_PATH);
 
 	/** The name of the changer in the logs and the journal of powers. */
 	static final String BY = "browser";
@@ -138,6 +152,17 @@ final class AiConsole
 		m.put("BanterMaxMinutes", Kind.NUMBER);
 		m.put("GoalRoads", Kind.BOOL); // E10: the goal roads on / off (AiGoalRoads.on).
 		m.put("GmShop", Kind.BOOL); // 14.12: the GM shop merchant in the world for everybody (false - removed)
+		// ADR-0086 (owner quiz 19.12): how fast the karma goes - times the core's own a monster kill, percent a death.
+		m.put("KarmaWashRate", Kind.NUMBER);
+		m.put("KarmaDeathLossPercent", Kind.NUMBER);
+		// ADR-0108 (owner quiz 24.12): the Seven Signs registration kept open, Spoil only for the dwarves, the human choice of a monster and
+		// its search range (game units), the human walk, the shares of the classes of the new bots (weights by groups).
+		List.of("SignsAlwaysOpen", "SpoilDwarvesOnly", "HumanTargets").forEach(key -> m.put(key, Kind.BOOL));
+		m.put("HuntSearchRange", Kind.NUMBER);
+		m.put("MobChaseRange", Kind.NUMBER); // ADR-0117: game units from its spawn a monster chases (0 - the core's own).
+		// Round 3 of the quiz: the pairs of a bots' party, the level and the marks [A] / [G] over a monster, its drop and spoil window.
+		List.of("HumanWalk", "PartyPairs", "ShowMobLevel", "ShowMobAggro", "MobDropInfo").forEach(key -> m.put(key, Kind.BOOL));
+		AiLife.MIX_GROUPS.forEach(group -> m.put(AiLife.MIX_KEY + group, Kind.NUMBER));
 		SETTINGS = Collections.unmodifiableMap(m);
 	}
 
@@ -146,18 +171,10 @@ final class AiConsole
 	static
 	{
 		final Map<String, String> t = new LinkedHashMap<>();
-		for (String key : List.of("GmShop", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce"))
-		{
-			t.put(key, TAB_SERVER);
-		}
-		for (String key : List.of("PkPerHour", "PkPlayers", "DuelPerHour", "PvpPerHour", "BotProfessionFee1", "BotProfessionFee2", "BotProfessionFee3", "BotCraftFeePercent", "SupplyHoursMin", "SupplyHoursBase", "SupplyHoursMax", "SupplySharePercent", "ClanChatMinutes", "AmbientTalkMinutes", "StrategyMinutes", "ChronicleWeight", "ChronicleMinutes", "GoalRoads"))
-		{
-			t.put(key, TAB_BOTS);
-		}
-		for (String key : List.of("LlmTimeoutSeconds", "LifeTimeoutSeconds", "OnlyWhenIdle", "ChatLaneJobs", "ChatJobsPerMinute", "ChatJobQuietSeconds", "ParallelJobs", "TranslitToCyrillic", "ChatTranslitToLatin", "CompanionSwearing", "BanterMinMinutes", "BanterMaxMinutes"))
-		{
-			t.put(key, TAB_AI);
-		}
+		List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "MobChaseRange").forEach(key -> t.put(key, TAB_SERVER));
+		List.of("PkPerHour", "PkPlayers", "DuelPerHour", "PvpPerHour", "BotProfessionFee1", "BotProfessionFee2", "BotProfessionFee3", "BotCraftFeePercent", "SupplyHoursMin", "SupplyHoursBase", "SupplyHoursMax", "SupplySharePercent", "ClanChatMinutes", "AmbientTalkMinutes", "StrategyMinutes", "ChronicleWeight", "ChronicleMinutes", "GoalRoads", "HumanTargets", "HuntSearchRange", "HumanWalk", "PartyPairs").forEach(key -> t.put(key, TAB_BOTS));
+		AiLife.MIX_GROUPS.forEach(group -> t.put(AiLife.MIX_KEY + group, TAB_BOTS)); // ADR-0108: the shares of the classes of the new bots.
+		List.of("LlmTimeoutSeconds", "LifeTimeoutSeconds", "OnlyWhenIdle", "ChatLaneJobs", "ChatJobsPerMinute", "ChatJobQuietSeconds", "ParallelJobs", "TranslitToCyrillic", "ChatTranslitToLatin", "CompanionSwearing", "BanterMinMinutes", "BanterMaxMinutes").forEach(key -> t.put(key, TAB_AI));
 		TABS = Collections.unmodifiableMap(t);
 	}
 
@@ -206,10 +223,22 @@ final class AiConsole
 				case CLOUD_MODELS -> AiCloud.models();
 				case CLOUD_USAGE_RESET -> usageReset();
 				case MODES -> modes(body);
+				case BOTS -> json(AiModels.list());
+				case BOTS_SET ->
+				{
+					final String why = body instanceof Map<?, ?> m ? AiModels.change(m) : ERR_NOT_OBJECT;
+					yield result(why == null, why);
+				}
 				case RELEASE -> release(body);
 				case PUPPETS_RELEASE -> releasePuppets(body);
 				case SETTINGS_PATH -> setting(body);
 				case TRADERS_PATH -> AiConsoleTraders.handle(body);
+				case SIGNS_OPEN_PATH -> AiConsoleSigns.open();
+				case SIGNS_NEXT_PATH -> AiConsoleSigns.next();
+				case AGENT_PATH -> agent(body);
+				case CRYSTALS_RELOAD_PATH -> json(AiCrystal.reloadFromPage());
+				case CRYSTALS_LIST_PATH -> json(AiCrystal.listForPage());
+				case CRYSTALS_SAVE_PATH -> json(AiCrystal.saveFromPage(body));
 				default -> null;
 			};
 		}
@@ -223,16 +252,17 @@ final class AiConsole
 
 	// ---------------------------------------------------------------- the state
 
-	/** {@code {"cloud", "modes", "companions", "puppets", "banter", "voice", "local", "settings", "traders"}}. */
+	/** {@code {"cloud", "modes", "companions", "puppets", "banter", "voice", "local", "settings", "traders", "signs"}}. */
 	static String state()
 	{
 		final Map<String, Object> m = new LinkedHashMap<>();
 		m.put("cloud", section("cloud", AiConsole::cloud));
+		m.put("tutor", section("tutor", AiTutor::state)); // ADR-0091: the cloud tutor - money, bots under control, the journal.
+		m.put("agent", section("agent", AiAgent::state)); // ADR-0095: the cloud agent - its work now, the guides to approve, the queue, the journal.
 		m.put("modes", section("modes", () ->
 		{
 			final Map<String, Object> modes = new LinkedHashMap<>();
 			modes.put("powers", AiCompanion.powers());
-			modes.put("cloud", AiCompanion.cloud());
 			return modes;
 		}));
 		m.put("companions", section("companions", AiConsole::companions));
@@ -248,6 +278,8 @@ final class AiConsole
 		}));
 		m.put("settings", section("settings", AiConsole::settings));
 		m.put("traders", section("traders", AiTraders::state)); // T2: the goods of the Luxury Shop (settings.html, the tab "Traders")
+		m.put("signs", section("signs", AiConsoleSigns::state)); // ADR-0086: the Seven Signs week (settings.html, the tab "server")
+		m.put("crystals", section("crystals", AiCrystal::state)); // ADR-0101: the owner's crystallization list (settings.html, crystals.html, the tab "bots")
 		return json(m);
 	}
 
@@ -502,7 +534,7 @@ final class AiConsole
 
 	// ---------------------------------------------------------------- modes and companions
 
-	/** {@code {"powers": bool}} and / or {@code {"cloud": bool}}; every change - a line of the journal of powers. */
+	/** {@code {"powers": bool}}; every change - a line of the journal of powers. */
 	private static String modes(Object body)
 	{
 		if (!(body instanceof Map<?, ?> map))
@@ -510,34 +542,39 @@ final class AiConsole
 			return result(false, ERR_NOT_OBJECT);
 		}
 		final Object powers = map.get("powers");
-		final Object cloud = map.get("cloud");
-		if ((powers == null) && (cloud == null))
+		if (!(powers instanceof Boolean on))
 		{
-			return result(false, "нужно {\"powers\": true|false} и / или {\"cloud\": true|false}");
+			return result(false, "нужно {\"powers\": true|false}");
 		}
-		if (((powers != null) && !(powers instanceof Boolean)) || ((cloud != null) && !(cloud instanceof Boolean)))
-		{
-			return result(false, "режим — true или false");
-		}
-		if (powers instanceof Boolean on)
-		{
-			AiCompanion.setPowers(on, BY);
-			AiPowers.journal(BY, "-", "the mode of powers " + (on ? "ON" : "OFF"), "set from the settings page");
-		}
-		if (cloud instanceof Boolean on)
-		{
-			AiCompanion.setCloud(on, BY);
-			AiPowers.journal(BY, "-", "the cloud for the companions " + (on ? "ON" : "OFF"), "set from the settings page");
-		}
+		AiCompanion.setPowers(on, BY);
+		AiPowers.journal(BY, "-", "the mode of powers " + (on ? "ON" : "OFF"), "set from the settings page");
 		final Map<String, Object> m = new LinkedHashMap<>();
 		m.put("ok", true);
 		m.put("error", null);
 		m.put("powers", AiCompanion.powers());
-		m.put("cloud", AiCompanion.cloud());
 		return json(m);
 	}
 
 	/** {@code {"name": "..."}} - the companion of that name goes back to its own business. */
+	private static String agent(Object body)
+	{
+		if (!(body instanceof Map<?, ?> map) || !(map.get("act") instanceof String act) || !(map.get("id") instanceof Number id))
+		{
+			return result(false, "нужно {\"act\": \"approve | reject | again | quest\", \"kind\": \"quest | raid\", \"id\": номер}");
+		}
+		final String kind = map.get("kind") instanceof String k ? k : "quest";
+		String why = act.equals("quest") ? AiAgentQuests.want(id.intValue()) : AiAgentGuides.decide(kind, id.intValue(), act);
+		if ((why == null) && act.equals("approve") && kind.equals("quest"))
+		{
+			AiAgentQuests.invite(id.intValue(), Integer.MAX_VALUE); // Whoever had given the quest up may take it again.
+		}
+		if (why == null)
+		{
+			LOGGER.info("AiConsole: the agent's " + kind + " " + id.intValue() + " - " + act + " by the " + BY);
+		}
+		return result(why == null, why);
+	}
+
 	private static String release(Object body)
 	{
 		if (!(body instanceof Map<?, ?> map))

@@ -124,6 +124,28 @@ final class AiCraft
 	 * they do not take the goal away later, only new ones do ({@link #rival}): a bag that does not change never changes the goal.
 	 */
 	private static final Map<String, Set<Integer>> PASSED = new ConcurrentHashMap<>();
+	/**
+	 * ADR-0088 (the clan's book of needs): bot name -> the bill of its last wish - what the goal of now takes from its stocks and what the
+	 * rest of its plan still lacks (the leaves). Read by the clanmates' threads (AiClanStock); dropped with the goal ({@link #forget}).
+	 */
+	private static final Map<String, Bill> BILLS = new ConcurrentHashMap<>();
+
+	/**
+	 * ADR-0088: the bill of a wish beyond what AiBrain.Wish carries.
+	 * @param goalUsed item -> count the goal of now takes from the bag and the warehouse (AiCraftChain.Bom.used of the goal alone)
+	 * @param planLacks item -> count the other pieces of the plan lack after the goal took its part (their leaves)
+	 */
+	record Bill(Map<Integer, Integer> goalUsed, Map<Integer, Integer> planLacks)
+	{
+		static final Bill NONE = new Bill(Map.of(), Map.of());
+	}
+
+	/** ADR-0088: the bill of the bot's last wish ({@link Bill#NONE} - no goal). */
+	static Bill bill(String bot)
+	{
+		return bot == null ? Bill.NONE : BILLS.getOrDefault(bot, Bill.NONE);
+	}
+
 	/** Core 26.11b: bot name -> its last goal for the priority journal: {craft grade, item id, set name, goal words}. */
 	private static final Map<String, String[]> LAST = new ConcurrentHashMap<>();
 	/** Core 26.11b (user 26.11: "from 70 they save for S - S recipe quests, S resources and parts into the warehouse"): the stock level. */
@@ -150,6 +172,30 @@ final class AiCraft
 	}
 
 	// ---------------------------------------------------------------- the phase (AiCraftGrade)
+
+	/** ADR-0084: the bot gets the pieces of its next grade already - D / C 10 levels before it opens, B and up 3 (AiCraftGrade.nearNext). */
+	static boolean nearNext(int level)
+	{
+		return AiCraftGrade.nearNext(level);
+	}
+
+	/** ADR-0084: the grade the goals of a bot of this level are planned for - D from 10, C from 30 (AiCraftGrade.planGrade). */
+	static int planGrade(int level)
+	{
+		return AiCraftGrade.planGrade(level);
+	}
+
+	/** ADR-0084: the bot holds a piece of this slot and grade to grow into already - the bag and the warehouse (AiCraftGrade.aheadHeld). */
+	static boolean aheadHeld(AiBrain.Profile p, Map<Integer, Integer> bag, Map<Integer, Integer> bank, AiData.Gear g)
+	{
+		return AiCraftGrade.aheadHeld(p, bag, bank, g);
+	}
+
+	/** ADR-0084: from Lv 45 a slot that holds D or better takes no other piece below C (AiCraftGrade.dStopped). */
+	static boolean dStopped(int level, int pieceGrade, long wornScore)
+	{
+		return AiCraftGrade.dStopped(level, pieceGrade, wornScore);
+	}
 
 	/** Core 26.11b: the grade of the bot's set - the lowest grade worn over the set slots (AiCraftGrade.setGrade). */
 	static int setGrade(AiBrain.Snapshot s)
@@ -239,6 +285,7 @@ final class AiCraft
 				STICKY.remove(bot);
 				SEEN.remove(bot);
 				PASSED.remove(bot);
+				BILLS.remove(bot);
 				journal(bot, s, null, false, jewels, found.size());
 			}
 			return new AiBrain.Wish(Map.of(), List.of(), 0, 0, Set.copyOf(keep), stock);
@@ -292,11 +339,17 @@ final class AiCraft
 		final AiCraftChain.Bom goal = AiCraftChain.expand(AiCraftChain.needOf(best.recipe(), 1), held, s.level());
 		final Map<Integer, Integer> make = new LinkedHashMap<>(goal.make());
 		final Map<Integer, Integer> plan = new LinkedHashMap<>(goal.used());
+		final Map<Integer, Integer> planLacks = new LinkedHashMap<>();
 		for (Map.Entry<Target, Integer> e : planTargets(all, best, s, jewels).entrySet())
 		{
 			final AiCraftChain.Bom more = AiCraftChain.expand(AiCraftChain.needOf(e.getKey().recipe(), e.getValue()), held, s.level());
 			more.make().forEach((k, v) -> make.merge(k, v, Integer::sum));
 			more.used().forEach((k, v) -> plan.merge(k, v, Integer::sum));
+			more.leaves().forEach((k, v) -> planLacks.merge(k, v, Integer::sum));
+		}
+		if (bot != null)
+		{
+			BILLS.put(bot, new Bill(Map.copyOf(goal.used()), Map.copyOf(planLacks))); // ADR-0088: the clan's book of needs reads it.
 		}
 		// 14.12: the plan kept by count carries the spare kit of a recipe below 100 % (AiFarm.keepPlan) - the surplus is what lies above it.
 		return new AiBrain.Wish(goal.leaves(), targets, best.recipe().id(), best.item(), Set.copyOf(keep), stock, make, AiFarm.keepPlan(plan, best.recipe().id()));
@@ -484,6 +537,7 @@ final class AiCraft
 		STICKY.keySet().removeIf(name -> (now - SEEN.getOrDefault(name, 0L)) > GOAL_TTL_MS);
 		SEEN.keySet().retainAll(STICKY.keySet());
 		PASSED.keySet().retainAll(STICKY.keySet());
+		BILLS.keySet().retainAll(STICKY.keySet());
 	}
 
 	/**
@@ -600,6 +654,12 @@ final class AiCraft
 					continue; // A full armor / robe of the set covers the legs (Avadon Robe, Dark Crystal Robe...).
 				}
 				final List<Integer> mine = AiCraftGrade.setPieces(plan, set, slot);
+				// ADR-0084: ahead of the level a slot whose piece of the plan is of a lower grade (ADR-0077: a No grade Devotion part in the D row)
+				// is no goal - the bot may wear that piece today, the other set is not crafted in its place.
+				if ((armor > AiBrain.gradeForLevel(s.level())) && mine.stream().map(AiData::getGear).anyMatch(g -> (g != null) && (g.grade() < armor)))
+				{
+					continue;
+				}
 				final List<Integer> pieces = mine.stream().anyMatch(AiCraftGrade::craftable) ? mine : AiCraftGrade.setPieces(plan, set == 1 ? 2 : 1, slot);
 				addSlot(out, s, p, slot, worn, AiGearDeal.craftPieces(s, bot, worn, pieces));
 			}
@@ -662,14 +722,15 @@ final class AiCraft
 	static int jewelTarget(AiBrain.Snapshot s, String bot, double income)
 	{
 		final int levelGrade = AiBrain.gradeForLevel(s.level());
+		final int top = AiCraftGrade.planGrade(s.level()); // ADR-0084: D from Lv 10, C from 30 - a few levels before the grade opens.
 		final AiBrain.Profile p = s.profile();
-		if ((levelGrade < CRAFT_FROM) || (p == null) || p.role().isEmpty())
+		if ((top < CRAFT_FROM) || (p == null) || p.role().isEmpty())
 		{
 			return 0;
 		}
-		final int floor = AiCraftGrade.floorFor(levelGrade);
+		final int floor = AiCraftGrade.floorFor(levelGrade); // The jewels go by the means (owner quiz 06.12): the D floor stays to Lv 51.
 		final double means = (double) s.adena() + s.bank() + (Math.max(0, income) * MEANS_HOURS);
-		for (int g = levelGrade; g > floor; g--)
+		for (int g = top; g > floor; g--)
 		{
 			final long cost = jewelSetCost(s, g);
 			if ((cost >= 0) && (cost <= means))
@@ -759,7 +820,8 @@ final class AiCraft
 				break;
 			}
 			final AiData.Gear gear = AiData.getGear(id);
-			if ((gear == null) || (s.have(id) > 0) || (AiBrain.score(gear, p, s.level()) <= worn))
+			// ADR-0084: a D / C piece planned ahead of its level is valued at the level it opens at (AiBrain.score gives 0 above the level's grade).
+			if ((gear == null) || (s.have(id) > 0) || (AiBrain.score(gear, p, AiCraftGrade.planLevel(s.level())) <= worn))
 			{
 				continue;
 			}
@@ -938,7 +1000,7 @@ final class AiCraft
 		}
 		else if (best == null)
 		{
-			why = AiBrain.gradeForLevel(s.level()) < CRAFT_FROM ? "below D" : "the set of " + gradeName(setGrade(s)) + " is complete for Lv " + s.level() + " (or its D / C pieces are bought - AiGearDeal)";
+			why = AiCraftGrade.planGrade(s.level()) < CRAFT_FROM ? "below D" : "the set of " + gradeName(setGrade(s)) + " is complete for Lv " + s.level() + " (or its D / C pieces are bought - AiGearDeal)";
 		}
 		else if (!was[0].equals(now[0]) || !was[4].equals(now[4]))
 		{

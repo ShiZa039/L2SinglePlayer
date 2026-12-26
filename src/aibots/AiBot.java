@@ -555,6 +555,18 @@ public class AiBot
 		_pumpTask = ThreadPool.scheduleAtFixedRate(this::pump, PUMP_PERIOD_MS + Rnd.get(200), PUMP_PERIOD_MS);
 		AiRevive.manaGiftSpawned(this, player); // Core 27.11f: the one-time mana gift of a listed bot that comes in later.
 		AiGearGift.spawned(this, player); // Core 27.11j: the one-time A / S gear gift of a listed bot that comes in later.
+		if (_relogEscape)
+		{
+			_relogEscape = false; // ADR-0117: back from a relog - to town at once.
+			ThreadPool.schedule(() ->
+			{
+				// The scroll is read at once, not after "clearing" the monsters that came back: the reading is firm (startEscape).
+				if (!hasEscapeScroll() || !beginReading(true, "PANIC: after a relog"))
+				{
+					teleportToTown("PANIC: after a relog - no Scroll of Escape, /unstuck");
+				}
+			}, 1500);
+		}
 		LOGGER.info("AiBot: " + _name + " entered the world at " + player.getX() + ", " + player.getY() + ", " + player.getZ() + ".");
 		if (dbg())
 		{
@@ -617,6 +629,46 @@ public class AiBot
 		}, 10_000);
 	}
 
+	/** ADR-0117: out of the game for this long at {@link #relog}. */
+	static final long RELOG_MS = 10_000;
+	/** ADR-0117: the bot comes back from {@link #relog} - it reads its scroll at once. */
+	private volatile boolean _relogEscape;
+
+	/**
+	 * ADR-0117 (owner 25.12: "cannot shake the monsters off in 1-2 minutes - relog, the monster lets go after it; right after the
+	 * relogin - SoE or /unstuck to town"): the bot leaves the game as at {@link #despawn}, comes back in {@value #RELOG_MS} ms where
+	 * it stood and reads a Scroll of Escape, without one - /unstuck. Asked only by AiHunt.clearChasers for a vulnerable support alone.
+	 */
+	void relog(String why)
+	{
+		final Player player = _player;
+		if (player == null)
+		{
+			return;
+		}
+		LOGGER.info("AiBot: " + _name + " relogs (" + why + ").");
+		if (dbg())
+		{
+			dbg("SYS", "RELOG at " + pos(player) + ": " + why + " - back in " + (RELOG_MS / 1000) + " s, then a Scroll of Escape / /unstuck");
+		}
+		event("escape", "не смог" + _persona.g("", "ла") + " оторваться от мобов - перезашёл в игру");
+		_escapeUntil = 0;
+		_clearing = false;
+		_relogEscape = true;
+		despawn();
+		ThreadPool.schedule(() ->
+		{
+			try
+			{
+				spawn();
+			}
+			catch (Exception e)
+			{
+				LOGGER.log(Level.WARNING, "AiBot: " + _name + " could not log in again after a relog", e);
+			}
+		}, RELOG_MS);
+	}
+
 	/** Saves the character and removes it from the world. */
 	synchronized void despawn()
 	{
@@ -676,6 +728,10 @@ public class AiBot
 		{
 			final Player p = _player;
 			if ((p == null) || watchTeleport(p) || !p.isSpawned())
+			{
+				return;
+			}
+			if (edgeRescue(p))
 			{
 				return;
 			}
@@ -795,6 +851,7 @@ public class AiBot
 				_buffs.watchEffects(p); // Core 02.12 (quiz 02.12): buffs stripped at once (a monster's Cancel), monsters' debuffs - debug only.
 				_supply.tick(System.currentTimeMillis(), !p.isDead() && (p.isInCombat() || _combat.isFighting())); // Core 06.12: fight hours only.
 				_coach.tick(); // Owner quiz 14.12: a model analysis refused by a busy chat model waits here (retry 15 s, up to 10 min).
+				gearWatch(p, System.currentTimeMillis()); // ADR-0101: gear that came into the bag (a pickup, a trade) is tried on.
 				if ((++_slowTick % SLOW_TICKS) == 0)
 				{
 					// Companion (09.12, owner quiz): on service no supply meter, no shout for help, no paid profession (her level and professions follow the owner).
@@ -824,6 +881,7 @@ public class AiBot
 					_bazaar.tick(p); // Core 15.11e: the market, gated inside (~10 min, out of a fight).
 					_enchant.tick(p); // Core 28.11b: one enchant scroll on a worn piece, gated inside (out of a fight, 6 s).
 					AiSignsTrade.marketTick(this, p); // Core 19.11b: the surplus Ancient Adena on the Market, gated inside (10 min).
+					AiCrystal.tick(this, p); // ADR-0101: a crystallizer's orders of live players and its own Low pieces, gated inside (20 s / 10 min).
 				}
 			}
 			if ((p != null) && waterGuard(p))
@@ -868,6 +926,11 @@ public class AiBot
 			{
 				// Owner report 11.12 (quiz 11.12): a spoiled corpse is swept before anything else leads the bot away (the follow of the leader,
 				// a new spot, a quest walk, a clan duty) - a few seconds; the sweep queue lets go by itself (AiReflex).
+				return;
+			}
+			if ((p != null) && AiAgent.tick(this, p))
+			{
+				_wdSince = 0; // ADR-0095: the cloud agent leads this character by its commands (its own pump) - nothing else does meanwhile.
 				return;
 			}
 			if ((p != null) && AiCompanion.serving(this))
@@ -916,6 +979,11 @@ public class AiBot
 			if ((p != null) && !p.isDead() && AiPkDrop.tick(this, p))
 			{
 				_wdSince = 0; // Core 03.12: walking to things that fell out of it / a friend at a death, or bringing a live player his.
+				return;
+			}
+			if ((p != null) && !p.isDead() && AiClanBring.tick(this, p))
+			{
+				_wdSince = 0; // ADR-0088: a chief brings the clan's piece to the live player whose turn it is in the dressing queue.
 				return;
 			}
 			if ((p != null) && !p.isDead() && _pvp.tick(p))
@@ -979,6 +1047,12 @@ public class AiBot
 			if (dbg())
 			{
 				dbg("ZONE", "KARMA CLOCK: red now (karma " + p.getKarma() + ") - reset by force in " + (AiKarma.KARMA_RESET_MS / 60_000) + " min if not washed off");
+			}
+			// ADR-0086 (owner quiz 19.12): the core has just taken a PK-limited (coupon) weapon off - the spare of the bag goes on now,
+			// not at the next equip check (the run of 19.12: up to 10 minutes with bare hands, a weapon lying in the bag).
+			if (p.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND) == null)
+			{
+				equipBestNow();
 			}
 			return;
 		}
@@ -1566,7 +1640,7 @@ public class AiBot
 			event("death", "погиб (убил " + killer + "), лежит и ждёт воскрешения союзников");
 			if (dbg())
 			{
-				dbg("DEATH", "waits for a resurrection up to " + (AiRevive.RES_WAIT_MS / 1000) + " s (reviver near / raid / siege)");
+				dbg("DEATH", "waits for a resurrection up to " + (AiRevive.RES_WAIT_MS / 1000) + " s (reviver / live party member near / raid / siege)");
 			}
 			_deathAt = System.currentTimeMillis();
 			ThreadPool.schedule(this::resWait, 3000);
@@ -1625,6 +1699,7 @@ public class AiBot
 			reviveAt(TeleportWhereType.TOWN);
 			return;
 		}
+		AiRevive.handOver(this, player); // ADR-0117: nobody alive can resurrect - its scrolls go to a survivor that came to it.
 		ThreadPool.schedule(this::resWait, 3000);
 	}
 
@@ -1909,24 +1984,33 @@ public class AiBot
 		{
 			return null;
 		}
+		// ADR-0108 (owner quiz 24.12, round 3): the monster of its pair - before the peel and the leader's target: a monster on a mate of another
+		// pair is that pair's; one that is nobody's (AiHunt.unshared) goes by the rules below. A mystic with a live pet gets a new one only from
+		// the autoplay's socket (the pet first) - AiGoals.idleHunt keeps the hunt on for it.
+		final Monster ofPair = AiHunt.pairMob(player, leader);
+		if ((ofPair != null) && _hunt.unshared(player, _hunt.pressing(player)).isEmpty())
+		{
+			return AiHunt.petLeads(player, ofPair) ? null : ofPair;
+		}
 		// Phase 2b (user): a mob on a healer / mage of the party first - fighters pull it off (mages and supports do not).
 		if (!AiGroup.isSupport(player) && !AiGroup.isMystic(player))
 		{
 			final Monster peel = AiCombat.peelTarget(player, THREAT_RANGE);
-			if (peel != null)
+			if ((peel != null) && !AiHunt.otherPair(player, peel)) // ADR-0108 (round 3): another pair of the party is on it already.
 			{
 				return peel;
 			}
 		}
 		// Core 04.12 (user quiz 04.12: "a monster hits the pet, the group stands and watches"): a monster on a pet of the party is a threat too.
 		final Monster onPet = AiHunt.petThreat(player, THREAT_RANGE);
-		if (onPet != null)
+		if ((onPet != null) && !AiHunt.otherPair(player, onPet))
 		{
 			return onPet;
 		}
 		// Core 04.12b (user 04.12, quiz 04.12b): the monsters on the bot and its party mates before a new one of the leader - the leader's
 		// target when it is one of them, else its own choice (AiHunt.pressTarget).
 		final List<Monster> press = _hunt.pressing(player);
+		press.removeIf(m -> AiHunt.otherPair(player, m)); // ADR-0108 (round 3): a pair that waits for a new monster hits the leader's one, not the other pairs'.
 		if (!press.isEmpty())
 		{
 			final Monster m = _hunt.pressTarget(player, press, player.getTarget());
@@ -1935,7 +2019,9 @@ public class AiBot
 				return m;
 			}
 		}
-		if ((leader.getTarget() instanceof Creature target) && target.isMonster() && !target.isAlikeDead() && target.isAutoAttackable(player))
+		// ADR-0089 (owner quiz 20.12): the monster a LIVE leader only holds in target is his business until he says «ассист» / «бей»
+		// (AiAssist: the mode); a bot leader's target - as before.
+		if ((AiAssist.monster(player, leader) instanceof Creature target) && target.isMonster() && !target.isAlikeDead() && target.isAutoAttackable(player))
 		{
 			return target;
 		}
@@ -2239,7 +2325,7 @@ public class AiBot
 		_escapeScroll = scroll;
 		_escapeWhy = why;
 		_escapeBroken = false;
-		_escapeFirm = why.startsWith("PANIC") || why.startsWith("drowning") || (p.getCurrentHp() < (p.getMaxHp() * ESCAPE_FIRM_HP));
+		_escapeFirm = why.startsWith("PANIC") || why.startsWith("drowning") || (p.getCurrentHp() < (p.getMaxHp() * ESCAPE_FIRM_HP)) || AiFrail.alone(p); // ADR-0117: a vulnerable support alone never turns to fight.
 		_escapeUntil = System.currentTimeMillis() + ms;
 		p.broadcastPacket(new org.l2jmobius.gameserver.network.serverpackets.MagicSkillUse(p, p, scroll ? 2013 : 1050, 1, (int) ms, 0));
 		if (dbg())
@@ -2342,7 +2428,7 @@ public class AiBot
 		}
 		final long now = System.currentTimeMillis();
 		final boolean runOut = (now - _clearSince) > CLEAR_RUN_MS;
-		final int left = _hunt.clearChasers(p, runOut);
+		final int left = _hunt.clearChasers(p, runOut, now - _clearSince);
 		if (left > 0)
 		{
 			return;
@@ -2355,6 +2441,41 @@ public class AiBot
 			dbg("TELEPORT", "nobody on it after " + ((now - _clearSince) / 1000) + " s - reads " + (scroll ? "a Scroll of Escape" : "/unstuck") + " now (" + _escapeWhy + ")");
 		}
 		beginReading(scroll, _escapeWhy + (scroll || !_escapeScroll ? "" : " - the scroll is gone, /unstuck"));
+	}
+
+	/**
+	 * ADR-0117 (owner quiz 25.12 "both locks"): a bot at the edge of the world or beyond it goes to the nearest town at once. Beyond the
+	 * edge the core throws on every change of position, a teleport too (no zone region there): the position is put back inside directly
+	 * first, by the Location, then everything is the usual way. A dead one is only put back - its revive teleports it.
+	 */
+	private boolean edgeRescue(Player p)
+	{
+		final int x = p.getX();
+		final int y = p.getY();
+		final int left = AiMove.edgeDistance(x, y);
+		if ((left >= AiMove.EDGE_RESCUE) || p.isTeleporting())
+		{
+			return false;
+		}
+		if (left < 0)
+		{
+			p.getLocation().setXYZ(Math.max(World.WORLD_X_MIN + 100, Math.min(World.WORLD_X_MAX - 100, x)), Math.max(World.WORLD_Y_MIN + 100, Math.min(World.WORLD_Y_MAX - 100, y)), p.getZ());
+		}
+		if (p.isDead())
+		{
+			return false;
+		}
+		_escapeUntil = 0;
+		_clearing = false;
+		_hunt.setHunting(false);
+		halt();
+		if (dbg())
+		{
+			dbg("STUCK", "at the edge of the world " + x + "," + y + " (" + left + " to it) - to the nearest town");
+		}
+		event("teleport", "забрёл на край мира и вернулся в город");
+		teleportToTownNow("at the edge of the world");
+		return true;
 	}
 
 	/** Instant teleport to the nearest town (the end of SoE / /unstuck, a revive in town). */
@@ -2492,6 +2613,13 @@ public class AiBot
 		_manualGearUntil = System.currentTimeMillis() + (30 * 60_000L);
 	}
 
+	/** ADR-0095: the quest step that wanted another weapon is over - its own things on again. */
+	void gearAgain()
+	{
+		_manualGearUntil = 0;
+		equipBestNow();
+	}
+
 	/** R5-S: an NPC button / item that teleported the bot (Siff, a scroll) - finish the teleport of a client-less player. */
 	void finishTeleportIfNeeded()
 	{
@@ -2500,6 +2628,38 @@ public class AiBot
 		{
 			finishTeleport(player);
 		}
+	}
+
+	/** ADR-0101: the bag's gear is looked at this often, ms (a pickup or a trade is tried on within it, out of a fight). */
+	private static final long GEAR_WATCH_MS = 30_000L;
+	private long _gearWatchNext;
+	private long _gearSeen;
+
+	/**
+	 * ADR-0101 (owner report 23.12: the bots of 20-39 carry D jewels in the bag and run in No grade): the unequipped gear of the bag changed
+	 * (autoloot, a trade, a purchase) - {@link #equipBestNow} once, out of a fight; before, only the trip check and a few steps put things on.
+	 */
+	private void gearWatch(Player p, long now)
+	{
+		if (now < _gearWatchNext)
+		{
+			return;
+		}
+		_gearWatchNext = now + GEAR_WATCH_MS;
+		long sig = 0;
+		for (Item item : p.getInventory().getItems())
+		{
+			if (!item.isEquipped() && (AiData.getGear(item.getId()) != null))
+			{
+				sig += (item.getObjectId() * 31L) ^ item.getId();
+			}
+		}
+		if ((sig == _gearSeen) || p.isDead() || p.isInCombat() || _combat.isFighting() || isEscaping() || p.isProcessingTransaction() || p.isInStoreMode())
+		{
+			return; // Nothing new, or later (the signature is not taken until the bag is looked at out of a fight).
+		}
+		_gearSeen = sig;
+		equipBestNow();
 	}
 
 	/** Puts on better gear from the bag and refreshes potion / shot auto use. */
@@ -2791,7 +2951,11 @@ public class AiBot
 		final String group = _group.promptLine();
 		final String buffs = _buffs.promptLine();
 		final String pvp = _pvp.promptLine();
-		return _memory.stateForPrompt() + hands + (dialog == null ? "" : "\n" + dialog.forPrompt()) + (busy.isEmpty() ? "" : "\nЗанят: " + busy + " (в город сейчас не пойдёшь).") + party + help + led + (group.isEmpty() ? "" : "\n" + group) + (buffs.isEmpty() ? "" : "\n" + buffs) + (pvp.isEmpty() ? "" : "\n" + pvp);
+		// ADR-0089 (owner report 20.12: "Talara said I could join, nobody sent a party"): the raid it is in and the assist mode - facts
+		// of the state, so that its words match what the code does.
+		final String raid = AiRaid.promptLine(this);
+		final String assist = AiAssist.promptLine(this);
+		return _memory.stateForPrompt() + hands + (dialog == null ? "" : "\n" + dialog.forPrompt()) + (busy.isEmpty() ? "" : "\nЗанят: " + busy + " (в город сейчас не пойдёшь).") + party + help + led + (group.isEmpty() ? "" : "\n" + group) + (buffs.isEmpty() ? "" : "\n" + buffs) + (pvp.isEmpty() ? "" : "\n" + pvp) + raid + assist;
 	}
 	
 	/** R4-fix3: what the bot says instead of a false "иди за мной / я знаю дорогу" while it needs or gets a guide. */

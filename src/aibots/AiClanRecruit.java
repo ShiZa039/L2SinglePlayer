@@ -108,6 +108,8 @@ final class AiClanRecruit
 	private static final Map<Integer, Long> LAST_RECRUIT = new ConcurrentHashMap<>();
 	private static final Map<Integer, Long> LAST_PRESS = new ConcurrentHashMap<>();
 	private static final Map<String, Long> LAST_CALL = new ConcurrentHashMap<>();
+	/** ADR-0108: "clan id>war killer" (lower-case name) -> when the clan was last called against him for a death. */
+	private static final Map<String, Long> WAR_CALLS = new ConcurrentHashMap<>();
 
 	private AiClanRecruit()
 	{
@@ -124,6 +126,25 @@ final class AiClanRecruit
 	static boolean openTo(AiClan.State s, String name)
 	{
 		return ((System.currentTimeMillis() - s.num(LEFT + name, 0)) > 2 * 3_600_000L);
+	}
+
+	/**
+	 * ADR-0087 (19.12: seven clans of the worlds before, without a character, took the join requests - {@link #askToJoin} returned in
+	 * silence): somebody in the clan answers a request - its bot leader, a bot officer, or its live leader who is online. The same
+	 * three as in {@link #askToJoin}.
+	 */
+	static boolean answerable(AiClan.State s, Clan clan)
+	{
+		if ((s == null) || (clan == null) || (clan.getMembersCount() == 0))
+		{
+			return false;
+		}
+		if ((AiClan.bot(AiClanCore.leaderName(clan)) != null) || AiClan.bots(clan).stream().anyMatch(x -> s.isOfficer(x.getName())))
+		{
+			return true;
+		}
+		final Player live = AiClanCore.leader(clan);
+		return (live != null) && live.isOnline();
 	}
 
 	static void askToJoin(AiBot b, AiClan.State s, double score)
@@ -817,20 +838,23 @@ final class AiClanRecruit
 		}
 	}
 
-	/** A pressed or attacked member calls its clanmates (and friends) - those who are willing come (AiClanDuty HELP). */
-	static void callClan(AiBot victim, Player enemy, String why)
+	/**
+	 * A pressed or attacked member calls its clanmates (and friends) - those who are willing come (AiClanDuty HELP).
+	 * @return {@code true} if the call went out ({@code false} - the member called a moment ago, or has nobody to call)
+	 */
+	static boolean callClan(AiBot victim, Player enemy, String why)
 	{
 		final long now = System.currentTimeMillis();
 		final Long last = LAST_CALL.get(key(victim.getName()));
 		if ((last != null) && ((now - last) < 180_000))
 		{
-			return;
+			return false;
 		}
 		LAST_CALL.put(key(victim.getName()), now);
 		final Player vp = victim.getPlayer();
 		if ((vp == null) || (enemy == null) || (vp.getClan() == null) || AiCraftLab.isLabClan(vp.getClanId()) || AiCombat.own(vp, enemy))
 		{
-			return; // Core 26.11c: the craft lab calls nobody; nobody is called against his own side.
+			return false; // Core 26.11c: the craft lab calls nobody; nobody is called against his own side.
 		}
 		final AiClan.State s = AiClan.stateOf(vp);
 		AiSocial.say(vp, ChatType.CLAN, "Помогите! " + enemy.getName() + " — " + why + ". Я у " + victim.placeName() + ".");
@@ -852,9 +876,41 @@ final class AiClanRecruit
 				}
 			}
 		}
+		return true;
 	}
 
 	// ---------------------------------------------------------------- revenge
+
+	/**
+	 * ADR-0108 (owner quiz 24.12, round 3; pure, harness): the clan answers this war killer now - at most once in
+	 * AiConflict.WAR_ENGAGE_GAP_MS per pair "clan - killer". Marks the pair when it does.
+	 * @param calls the pair -> the last answer
+	 */
+	static synchronized boolean takeWarCall(Map<String, Long> calls, String pair, long now)
+	{
+		final Long at = calls.get(pair);
+		if ((at != null) && ((now - at) < AiConflict.WAR_ENGAGE_GAP_MS))
+		{
+			return false;
+		}
+		if (calls.size() > 1000)
+		{
+			calls.values().removeIf(t -> (now - t) >= AiConflict.WAR_ENGAGE_GAP_MS);
+		}
+		calls.put(pair, now);
+		return true;
+	}
+
+	/** ADR-0108 (owner quiz 24.12, round 3): a member killed by a war enemy, a bot or a living player alike - its free clanmates are called against him. */
+	private static void answerWarDeath(AiBot victim, Player killer, Clan clan)
+	{
+		final long now = System.currentTimeMillis();
+		final String pair = clan.getId() + ">" + key(killer.getName());
+		if (takeWarCall(WAR_CALLS, pair, now) && !callClan(victim, killer, "враг по вару, я уже лежу"))
+		{
+			WAR_CALLS.remove(pair, now); // The fallen called a moment ago (in the fight itself) - the next death may call.
+		}
+	}
 
 	/** A bot of a clan was killed by a player (AiBotManager.onCreatureDeath): a grievance; maybe a revenge squad. */
 	static void onMemberKilled(AiBot victim, Player killer)
@@ -879,6 +935,12 @@ final class AiClanRecruit
 		}
 		if (war || AiSiege.busy(victim))
 		{
+			if (!AiSiege.busy(victim) && AiClanCore.warFoes(vp, killer))
+			{
+				// ADR-0108 (owner quiz 24.12, round 3): the clan answers a war killer (was: not at all). A mutual war only - in a one-sided
+				// one the killer is "white" for the clanmates (AiCombat.white) and AiConflict.onKilled signs the truce.
+				answerWarDeath(victim, killer, clan);
+			}
 			return; // A war death - the war's own count; a siege - the siege.
 		}
 		if (AiRival.enemies(vp, killer))

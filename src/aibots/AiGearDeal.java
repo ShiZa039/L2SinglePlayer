@@ -591,6 +591,19 @@ final class AiGearDeal
 		return best;
 	}
 
+	/** A line of the lot is this item. */
+	private static boolean sells(AiBazaar.Lot lot, int itemId)
+	{
+		for (AiBazaar.Line l : lot.lines)
+		{
+			if (l.itemId == itemId)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * The cheapest adena lot of the Market for the piece that AiBazaarBot.buyGear would take: a SELL lot of another owner the bot sees, no
 	 * barter, one line (or per unit), at most the buyer's limit of a piece below B (the GM shop cap of its reference price, AiBazaar.gmCapped).
@@ -599,9 +612,11 @@ final class AiGearDeal
 	static long marketPrice(AiData.Gear g, String bot)
 	{
 		long best = NO_PRICE;
-		for (AiBazaar.Lot lot : AiBazaar.lotsFor(bot))
+		// ADR-0091 (profile 21.12: 5 % of the server's CPU - every lot was asked "whose Market" twice for every piece of a plan): the lots of
+		// this item only, the owner's side by Lot.visibleTo.
+		for (AiBazaar.Lot lot : AiBazaar.lots())
 		{
-			if ((lot.kind != AiBazaar.Kind.SELL) || ((bot != null) && lot.owner.equalsIgnoreCase(bot)) || !lot.visibleTo(bot) || !lot.items.isEmpty() || (!lot.perUnit && (lot.lines.size() != 1)))
+			if ((lot.kind != AiBazaar.Kind.SELL) || !lot.items.isEmpty() || (!lot.perUnit && (lot.lines.size() != 1)) || !sells(lot, g.id()) || ((bot != null) && lot.owner.equalsIgnoreCase(bot)) || !lot.visibleTo(bot))
 			{
 				continue;
 			}
@@ -688,7 +703,8 @@ final class AiGearDeal
 			{
 				return ids;
 			}
-			if ((g == null) || (s.have(id) > 0) || (AiBrain.score(g, s.profile(), s.level()) <= worn))
+			// ADR-0084: a D / C piece planned ahead of its level is valued at the level it opens at (as AiCraft.addSlot).
+			if ((g == null) || (s.have(id) > 0) || (AiBrain.score(g, s.profile(), AiCraftGrade.planLevel(s.level())) <= worn))
 			{
 				continue;
 			}
@@ -723,7 +739,13 @@ final class AiGearDeal
 		for (AiCraft.Target t : AiCraft.candidates(s, null))
 		{
 			final AiData.Gear g = AiData.getGear(t.item());
-			if ((g != null) && (g.grade() < AiCraft.GRADE_B) && !t.hard() && !s.spares().contains(t.item())) // ADR-0074: a hard piece is no goal - bought then.
+			final int si = g == null ? -1 : AiBrain.worstSlot(t.slot(), s.worn());
+			// ADR-0084: the C goal a bot of 45+ has over an armor / weapon slot still below D (D is no goal any more) does not close the slot -
+			// the cheap D piece in between is still bought (ADR-0074: "No grade in the hand - a cheap D is a step").
+			final boolean overNoGrade = (si >= 0) && !AiBrain.isJewel(t.slot()) && AiCraftGrade.overNoGrade(s.level(), g.grade(), s.worn()[si]);
+			// ADR-0074: a hard piece is no goal - bought then. ADR-0084: a goal ahead of the level (a C piece at 32) does not close the slot -
+			// the bot still buys what it can wear today.
+			if ((g != null) && (g.grade() < AiCraft.GRADE_B) && !overNoGrade && (g.grade() <= AiBrain.gradeForLevel(s.level())) && !t.hard() && !s.spares().contains(t.item()))
 			{
 				out.add(t.slot());
 			}
@@ -829,6 +851,10 @@ final class AiGearDeal
 				if ((g.full() && !slot.equals("chest")) || gm.contains(g.id()))
 				{
 					continue;
+				}
+				if (AiCraftGrade.dStopped(s.level(), g.grade(), planned[slotIndex]))
+				{
+					continue; // ADR-0084 (owner 19.12: "nobody walks in D after 45"): a slot with D or better takes no other piece below C.
 				}
 				final int price = (int) deals.get(g.id()).price();
 				if (town && (planned[slotIndex] > 0) && (price > stepLimit(s, g, townGrade)))

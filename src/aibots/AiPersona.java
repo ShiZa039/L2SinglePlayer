@@ -463,8 +463,12 @@ final class AiPersona
 	void addLesson(String from, String lesson)
 	{
 		final List<String> lessons = new ArrayList<>(lessons());
+		if (lessons.stream().anyMatch(l -> l.startsWith(AiChronicle.cut(lesson.replace("|", "/"), 120))))
+		{
+			return;
+		}
 		lessons.add(AiChronicle.cut(lesson.replace("|", "/"), 120) + " (" + from + ")");
-		while (lessons.size() > 5)
+		while (lessons.size() > (AiModels.cloud(_name) ? 12 : 5)) // ADR-0094: the cloud model learns the words of its player.
 		{
 			lessons.remove(0);
 		}
@@ -740,9 +744,13 @@ final class AiPersona
 		}
 	}
 
-	/** Changes affinity / trust (clamped to -100..100) and optionally remembers a note about the person. */
-	void adjust(String who, int affinity, int trust, String note)
+	/**
+	 * Changes affinity / trust (clamped to -100..100) and optionally remembers a note about the person.
+	 * @return {@code true} when the note was kept; a note that loops or repeats one already kept is not (ADR-0090, AiEcho)
+	 */
+	boolean adjust(String who, int affinity, int trust, String note)
 	{
+		boolean kept = false;
 		final Relation r = relation(who);
 		synchronized (r)
 		{
@@ -756,9 +764,11 @@ final class AiPersona
 			{
 				r.grudge = false;
 			}
-			if ((note != null) && !note.isBlank())
+			final String cut = (note == null) || note.isBlank() ? null : AiChronicle.cut(note, 180);
+			if ((cut != null) && AiEcho.fresh(cut, r.notes))
 			{
-				r.notes.addLast(AiChronicle.cut(note, 180));
+				r.notes.addLast(cut);
+				kept = true;
 				while (r.notes.size() > MAX_NOTES)
 				{
 					r.notes.removeFirst();
@@ -766,6 +776,7 @@ final class AiPersona
 			}
 		}
 		_dirty = true;
+		return kept;
 	}
 
 	/**
@@ -982,29 +993,25 @@ final class AiPersona
 	 */
 	String chatPersona(String className, int level, String other, String path, String context)
 	{
+		return chatPersona(className, level, other, path, context, false);
+	}
+
+	/** @param plain ADR-0096: a character of her own is given apart (Claude on service): without the manner of the people, the motto and the saga */
+	String chatPersona(String className, int level, String other, String path, String context, boolean plain)
+	{
 		final StringBuilder sb = new StringBuilder();
-		sb.append("Ты — ").append(_name).append(", ").append(raceWord()).append(", ").append(className).append(' ').append(level).append(" уровня. Ты живёшь в мире Адена, это твой настоящий мир.\n");
-		final String raceText = AiChronicle.raceText(_race);
-		if (!raceText.isEmpty())
+		sb.append("Ты — ").append(_name).append(", ").append(raceWord()).append(", ").append(className).append(' ').append(level).append(" уровня.");
+		sb.append(plain ? "\n" : " Ты живёшь в мире Адена, это твой настоящий мир.\n");
+		if (!plain)
 		{
-			sb.append("Твой народ: ").append(AiChronicle.cut(raceText, 520)).append(AiChronicle.FEUD_RULE).append('\n'); // Core 03.12
+			manner(sb);
 		}
-		sb.append("Характер: ").append(traitsText()).append(". Мат: ").append(swearingText()).append('.');
-		if (!_speech.isBlank())
-		{
-			sb.append(" Манера речи: ").append(_speech).append('.');
-		}
-		if (!_motto.isBlank())
-		{
-			sb.append(" Твоя присказка: «").append(_motto).append("».");
-		}
-		sb.append("\nТвоя история: ").append(storyText(650)).append('\n');
 		final AiDossier d = _dossier;
 		if (d != null)
 		{
 			// Core 18.11: the past from the dossier (the truth - no other kin, places or events), and what is still forgotten.
-			sb.append("Твоё прошлое (правда, не выдумывай сверх этого): ").append(d.coreText()).append('\n');
-			final List<String> forgotten = d.forgotten();
+			sb.append("Твоё прошлое (правда, не выдумывай сверх этого): ").append(plain ? AiChronicle.cut(d.coreText(), 260) : d.coreText()).append('\n');
+			final List<String> forgotten = plain ? List.of() : d.forgotten();
 			if (!forgotten.isEmpty())
 			{
 				sb.append("Ещё не вспомнил").append(g("", "а")).append(" после Пробуждения: ").append(String.join(", ", forgotten)).append(" — об этом только обрывки, честно говори «не помню».\n");
@@ -1024,17 +1031,17 @@ final class AiPersona
 		{
 			sb.append("Уроки, которые тебе дали (помни и следуй): ").append(String.join("; ", lessons)).append('\n');
 		}
-		final String mem = memoriesText(4, null);
+		final String mem = plain ? "" : memoriesText(4, null);
 		if (!mem.isEmpty())
 		{
 			sb.append("Твои воспоминания: ").append(mem).append('\n');
 		}
-		final String line = heritageLine();
+		final String line = plain ? "" : heritageLine();
 		if (!line.isEmpty())
 		{
 			sb.append(line).append('\n');
 		}
-		final String stories = heritageStories(other, context);
+		final String stories = plain ? "" : heritageStories(other, context);
 		if (!stories.isEmpty())
 		{
 			sb.append(stories);
@@ -1044,6 +1051,26 @@ final class AiPersona
 			sb.append("Собеседник: ").append(relationText(other)).append('\n');
 		}
 		return sb.toString();
+	}
+
+	/** The people, the traits, the manner of speech, the motto and the story. */
+	private void manner(StringBuilder sb)
+	{
+		final String raceText = AiChronicle.raceText(_race);
+		if (!raceText.isEmpty())
+		{
+			sb.append("Твой народ: ").append(AiChronicle.cut(raceText, 520)).append(AiChronicle.FEUD_RULE).append('\n'); // Core 03.12
+		}
+		sb.append("Характер: ").append(traitsText()).append(". Мат: ").append(swearingText()).append('.');
+		if (!_speech.isBlank())
+		{
+			sb.append(" Манера речи: ").append(_speech).append('.');
+		}
+		if (!_motto.isBlank())
+		{
+			sb.append(" Твоя присказка: «").append(_motto).append("».");
+		}
+		sb.append("\nТвоя история: ").append(storyText(650)).append('\n');
 	}
 
 	// ---------------------------------------------------------------- N1c: the past generation
@@ -1193,7 +1220,10 @@ final class AiPersona
 		}
 		for (Object m : AiData.getList(json, "memories"))
 		{
-			_memories.addLast(new Memory((long) AiData.getDouble(m, "time"), AiData.getString(m, "text", ""), AiData.getString(m, "about", "")));
+			if (!AiEcho.loops(AiData.getString(m, "text", ""))) // ADR-0090: a looped memory is not read back.
+			{
+				_memories.addLast(new Memory((long) AiData.getDouble(m, "time"), AiData.getString(m, "text", ""), AiData.getString(m, "about", "")));
+			}
 		}
 		if (AiData.get(json, "career") instanceof Map<?, ?> map)
 		{
@@ -1224,10 +1254,12 @@ final class AiPersona
 			r.theyKilledMe = AiData.getInt(o, "theyKilledMe");
 			r.iKilledThem = AiData.getInt(o, "iKilledThem");
 			r.unsummarized = AiData.getInt(o, "unsummarized");
+			final List<String> notes = new ArrayList<>();
 			for (Object n : AiData.getList(o, "notes"))
 			{
-				r.notes.addLast(String.valueOf(n));
+				notes.add(String.valueOf(n));
 			}
+			r.notes.addAll(AiEcho.distinct(notes)); // ADR-0090: a file written before the echo guard - loops and repeats are left out.
 			for (Object n : AiData.getList(o, "talk"))
 			{
 				r.talk.addLast(String.valueOf(n));
