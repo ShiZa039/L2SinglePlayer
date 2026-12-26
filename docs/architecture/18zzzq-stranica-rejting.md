@@ -1,4 +1,4 @@
-## 18zzzq. Страница «Рейтинг»: топы, статистика, история (24.12, ADR-0105, ADR-0110)
+## 18zzzq. Страница «Рейтинг»: топы, статистика, история (24.12, ADR-0105, ADR-0110, ADR-0139)
 
 | Файл | Вид | Что делает |
 |---|---|---|
@@ -10,12 +10,19 @@
 
 ### Данные
 
-- `GET /api/rank` → `{updated, keep, people: [{name, lvl, cls, race, role, clan, pvp, pk, adena, human}], clans: [{name, lvl, leader, members,
+- `GET /api/rank` → `{updated, keep, people: [{name, lvl, cls, race, role, clan, post, pvp, pk, adena, human}], clans: [{name, lvl, leader, members,
   rep, adena, pvp, pk}]}`. Считается не чаще раза в `KEEP_MS` (10 минут), страница сама ждёт `updated + keep`.
 - Не идут: ГМы, боты лабораторий, персонажи в очереди на удаление, «недоделанные» боты (`unfinished`: не в игре, 1 уровень, адены нет;
   кроме Claude). Живой — аккаунт без `AiBot.ACCOUNT_PREFIX`.
 - Роли: `tank`, `melee`, `rogue`, `dagger`, `archer`, `mage`, `summoner`, `healer`, `support`, `spoiler`, `crafter`, `none` (без профессии). Одна
   таблица — `AiMapRank.role`; подписи — `ROLES` в `rank.js`. Новая роль — в обоих местах.
+
+### Люди клана (ADR-0139)
+
+- `#clans&clan=<клан>` — таблица людей клана из того же `/api/rank`, все сразу, без топ-100. Ссылки: имя клана во вкладке «Кланы» и колонка «Клан».
+- `post` — место в клане: `leader`, `officer`, `captain`, `member`, `academy`, `""` — без клана. Правило одно — `AiMapRank.post`: офицер — ранг 2
+  или офицер по `AiClan.State`; капитан — командир подразделения; подписи и порядок — `POSTS` в `rank.js`. Новое место — в обоих.
+- Сервер старой сборки `post` не отдаёт: страница колонку «Звание» не показывает.
 
 ### Вещи (ADR-0110)
 

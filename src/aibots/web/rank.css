@@ -22,6 +22,9 @@ tr.human .who { color: var(--accent); }
 .m1 .medal { background: #f5c542; }
 .m2 .medal { background: #c5ced9; }
 .m3 .medal { background: #d08c52; }
+.allclans { display: inline-block; margin-bottom: 8px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--text); background: var(--panel2); text-decoration: none; }
+.allclans:hover { border-color: #4b5a70; }
+.allclans[hidden] { display: none; }
 table.rank td.empty { color: var(--muted); }
 
 /* The filters and the tab "Statistics". */
