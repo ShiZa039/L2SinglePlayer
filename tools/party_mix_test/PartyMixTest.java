@@ -116,6 +116,22 @@ public final class PartyMixTest
 		check((AiPartyMix.judge(new Unit(SE, 44, true), party(WIZARD), false, 0, 0, false, 6).refusal() == null) && (AiPartyMix.judge(new Unit(SE, 45, true), party(WIZARD), false, LONG, LONG, true, 6).refusal() != null), "... of a mystic 9");
 		check((AiPartyMix.judge(u(ROGUE), party(WARRIOR, WARRIOR, SCOUT), true, LONG, LONG, true, 3).refusal() != null) && (AiPartyMix.judge(u(CLERIC), party(WARRIOR, WARRIOR, SCOUT), false, 0, 0, false, 3).refusal() == null), "a full small party takes no fighter, a healer it does");
 		check((AiPartyMix.target(0.1, false) == 3) && (AiPartyMix.target(0.99, false) == 6) && (AiPartyMix.target(0.1, true) == 3) && (AiPartyMix.target(0.75, true) == 6), "small parties go to the fat monsters too, big ones more often");
+		// ADR-0135: a party with an orc buffer.
+		for (int orc : new int[] {SHAMAN, OVERLORD, WARCRYER})
+		{
+			check(score(orc, WARRIOR, ROGUE, SCOUT) > score(orc, WARRIOR), "the bigger party of fighters first, class " + orc);
+			check(score(WARRIOR, ROGUE, orc) > score(WARRIOR, ROGUE), "a fighter: the party with the buffer first, class " + orc);
+			check(AiPartyMix.buffed(party(WARRIOR, orc)), "buffed, class " + orc);
+			check("боец".equals(AiPartyMix.need(party(WARRIOR, ROGUE, SCOUT, CLERIC, orc), 4)), "three fighters are few for him, class " + orc);
+		}
+		check(!AiPartyMix.buffed(party(WARRIOR, CLERIC, PROPHET)) && !AiPartyMix.buffed(party(WIZARD, SE)), "not a Prophet, not the mana help");
+		final int[] sizes = new int[7];
+		for (int i = 0; i < 100; i++)
+		{
+			sizes[AiPartyMix.buffedTarget((i + 0.5) / 100)]++;
+		}
+		check((sizes[3] == 15) && (sizes[4] == 25) && (sizes[5] == 25) && (sizes[6] == 35), "3-6 fighters, mostly 4-6");
+		check(AiPartyMix.style(party(WARRIOR, WARRIOR, ROGUE, SCOUT, RAIDER, KNIGHT, CLERIC, PROPHET, WARCRYER)) == Style.NORMAL, "nine: six fighters, two healers and the buffer");
 		check(AiPartyMix.shillien(42) && AiPartyMix.shillien(43) && AiPartyMix.shillien(112) && !AiPartyMix.shillien(30), "who never hunts alone");
 	}
 
@@ -376,7 +392,7 @@ public final class PartyMixTest
 	private static void wiring(Path src) throws Exception
 	{
 		final Map<String, List<String>> parts = new LinkedHashMap<>();
-		parts.put("AiGroup.java", List.of("AiPartyMix.judge(AiPartyMix.unit(p), AiPartyMix.units(members), bond,", "if (affairs(p, now) != null)", "AiPartyMix.misplaced(AiPartyMix.unit(p), AiPartyMix.units(mates))", "|| (shillien(p) && !professionCalls(p))", "leave(\"собрался отряд на мой квест профессии - иду туда\", false);", "(verdictAt(p, op, now, false).refusal() != null) || !available(p)", "verdictAt(p, lp, now, true).refusal() != null", "AiPartyMix.need(AiPartyMix.units(members), targetOf(owner))", "leave(broken, false);", "_segment.kill(mob.getLevel(), mob.getSkillLevel(4408));", "measure(p, now);", "_segment.close(_bot.getName(), System.currentTimeMillis());", "AiSignsCrew.signed(m.getName())"));
+		parts.put("AiGroup.java", List.of("AiPartyMix.judge(AiPartyMix.unit(p), AiPartyMix.units(members), bond,", "if (affairs(p, now) != null)", "AiPartyMix.misplaced(AiPartyMix.unit(p), AiPartyMix.units(mates))", "|| (shillien(p) && !professionCalls(p))", "leave(\"собрался отряд на мой квест профессии - иду туда\", false);", "(verdictAt(p, op, now, false).refusal() != null) || !available(p)", "verdictAt(p, lp, now, true).refusal() != null", "AiPartyMix.need(AiPartyMix.units(members), targetOf(owner))", "AiPartyMix.buffed(AiPartyMix.units(membersOf(owner))) ? AiPartyMix.buffedTarget(roll)", "leave(broken, false);", "_segment.kill(mob.getLevel(), mob.getSkillLevel(4408));", "measure(p, now);", "_segment.close(_bot.getName(), System.currentTimeMillis());", "AiSignsCrew.signed(m.getName())"));
 		parts.put("AiHunt.java", List.of("if (!_manualByPlayer && _bot.getGroup().waitsForParty(player))"));
 		parts.put("AiQuest.java", List.of("!strictOn(_active) && _bot.getGroup().waitsForParty(player) && !AiQuestMates.callsInTown(_bot, player)"));
 		parts.put("AiBot.java", List.of("final boolean watched = !_group.waitsForParty(p) &&"));
