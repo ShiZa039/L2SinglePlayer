@@ -766,6 +766,9 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    Ключи `life.ini` `SignsDungeons` и `Festival` (оба `true`; страница настроек): новый путь в катакомбы или на Фестиваль спрашивает
    `AiSignsDungeon.on()` / `AiFestival.on()`. Проверка без игры: `tools\deadly_road_test`, `tools\pk_drop_test`, `tools\after_death_test`
    (`run.ps1`; числа — `docs\CHANGELOG.md`, 25.12); вместе с ними — `frail_test`, `supply_test`, `first_set_test`, `signs_test`, `walk_test`.
+   Белый враг посреди боя (26.12, ADR-0133, ARCHITECTURE 18zx; новых файлов модуля нет): новый путь, который меняет боту цель-игрока в идущем бою,
+   спрашивает `AiTacticsFight.barred` (своя сторона или белый). Побелел один — бой идёт дальше с `nextFighting`; охота — только когда таких нет.
+   Проверка — `tools\white_focus_test\run.ps1`; вместе с ним — `pvp_karma_test`, `war_test`.
    Квесты при входе и зал Cruma Tower (25.12, ADR-0127, ARCHITECTURE 18zzzy; новых файлов модуля нет). **Квесты бота** ядро само не загружает
    (`Quest.playerEnter` — только в пакете клиента): после каждого `Player.load` бота их грузит `AiBot.spawn`, до `spawnMe`. **Телепорт в зал, до
    которого ближе дойти** (`AiJourney.sameHall`), планировщик считает ходьбой: новую цепочку «выйти и войти снова» не вводить. Проверка без игры —

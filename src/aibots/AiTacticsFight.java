@@ -276,7 +276,7 @@ final class AiTacticsFight
 		Player best = null;
 		for (Player p : World.getVisibleObjectsInRange(me, Player.class, 1100))
 		{
-			if (p.isDead() || (p == sleeping) || AiTacticsOdds.asleep(p) || p.isInsideZone(ZoneId.PEACE) || !((sleeping instanceof Player sp) && sameSide(p, sp)) || AiTacticsOdds.ally(me, p) || mine(me, p))
+			if (p.isDead() || (p == sleeping) || AiTacticsOdds.asleep(p) || p.isInsideZone(ZoneId.PEACE) || !((sleeping instanceof Player sp) && sameSide(p, sp)) || AiTacticsOdds.ally(me, p) || barred(me, p))
 			{
 				continue;
 			}
@@ -291,7 +291,7 @@ final class AiTacticsFight
 		}
 		for (Player p : World.getVisibleObjectsInRange(me, Player.class, 900))
 		{
-			if (!p.isDead() && (p != sleeping) && !AiTacticsOdds.asleep(p) && !mine(me, p) && (AiBot.victimOf(p) instanceof Player v) && ((v == me) || AiTacticsOdds.ally(me, v)))
+			if (!p.isDead() && (p != sleeping) && !AiTacticsOdds.asleep(p) && !barred(me, p) && (AiBot.victimOf(p) instanceof Player v) && ((v == me) || AiTacticsOdds.ally(me, v)))
 			{
 				return p; // Someone else of theirs hits our side.
 			}
@@ -596,7 +596,7 @@ final class AiTacticsFight
 		double bestD = 300;
 		for (Player p : World.getVisibleObjectsInRange(me, Player.class, 600))
 		{
-			if ((p != e) && !p.isDead() && sameSide(p, e) && !mine(me, p) && (me.calculateDistance2D(p) < bestD))
+			if ((p != e) && !p.isDead() && sameSide(p, e) && !barred(me, p) && (me.calculateDistance2D(p) < bestD))
 			{
 				best = p;
 				bestD = me.calculateDistance2D(p);
@@ -621,6 +621,42 @@ final class AiTacticsFight
 	}
 
 	/**
+	 * ADR-0133 (user quiz 26.12): nobody a fight may switch to - its own side, or a white player (a kill gives karma, AiCombat.white). The
+	 * party's focus kept sending a Destroyer back to a white healer, the white rule ended his whole fight every time.
+	 */
+	static boolean barred(Player me, Player p)
+	{
+		return mine(me, p) || AiCombat.white(me, p);
+	}
+
+	/**
+	 * ADR-0133: {@code foe} turned white - the nearest one who still fights: of his side (party, clan, alliance) and hitting ours, or
+	 * hitting this bot himself. {@code null} - nobody, the fight is over.
+	 */
+	static Player nextFighting(Player me, Player foe)
+	{
+		Player best = null;
+		for (Player p : World.getVisibleObjectsInRange(me, Player.class, 1100))
+		{
+			if ((p == foe) || p.isDead() || barred(me, p) || AiCursed.truce(me, p) || p.isInsideZone(ZoneId.PEACE) || AiTacticsOdds.asleep(p) || !(AiBot.victimOf(p) instanceof Player v))
+			{
+				continue;
+			}
+			if (stillFights(v == me, sameSide(p, foe), AiCombat.own(me, v)) && ((best == null) || (me.calculateDistance2D(p) < me.calculateDistance2D(best))))
+			{
+				best = p;
+			}
+		}
+		return best;
+	}
+
+	/** ADR-0133 (pure): an enemy worth going on with - he hits me, or he is of the white one's side and hits one of ours. */
+	static boolean stillFights(boolean hitsMe, boolean hisSide, boolean hitsOurs)
+	{
+		return hitsMe || (hisSide && hitsOurs);
+	}
+
+	/**
 	 * Group PvP focus (quiz): a tank / melee peels the enemy that goes for its party's healer; the damage dealers of a party hit one target
 	 * of the enemy side - lowest priority (healer 0, mage 1, archer / dagger 2, buffer 3, warrior 4, tank 5), then the lowest HP; the
 	 * party keeps it {@value AiTactics#FOCUS_MS} ms.
@@ -640,7 +676,7 @@ final class AiTacticsFight
 			// party's, the clan's, the alliance's) is the whole party's focus - every damage dealer, not only the tanks and warriors.
 			for (Player p : World.getVisibleObjectsInRange(me, Player.class, 900))
 			{
-				if (!p.isDead() && sameSide(p, e) && !mine(me, p) && !AiTacticsOdds.asleep(p) && (AiBot.victimOf(p) instanceof Player v) && !v.isDead() && ((v.getParty() == me.getParty()) || AiCombat.own(me, v)) && (role(v) == Role.HEALER))
+				if (!p.isDead() && sameSide(p, e) && !barred(me, p) && !AiTacticsOdds.asleep(p) && (AiBot.victimOf(p) instanceof Player v) && !v.isDead() && ((v.getParty() == me.getParty()) || AiCombat.own(me, v)) && (role(v) == Role.HEALER))
 				{
 					FOCUS.put(key, new long[]
 					{
@@ -655,15 +691,15 @@ final class AiTacticsFight
 		if ((f != null) && (f[1] > now))
 		{
 			final Player t = World.getPlayer((int) f[0]);
-			if ((t != null) && !t.isDead() && !mine(me, t) && !AiTacticsOdds.asleep(t) && (me.calculateDistance2D(t) < 1200) && (sameSide(t, e) || (t == e)) && !better(me, e, killOrder(me, t)))
+			if ((t != null) && !t.isDead() && !barred(me, t) && !AiTacticsOdds.asleep(t) && (me.calculateDistance2D(t) < 1200) && (sameSide(t, e) || (t == e)) && !better(me, e, killOrder(me, t)))
 			{
 				return t;
 			}
 		}
-		Player best = AiTacticsOdds.asleep(e) || mine(me, e) ? null : e;
+		Player best = AiTacticsOdds.asleep(e) || barred(me, e) ? null : e; // A white one of its own choice (the first hit) stays when nobody else fights.
 		for (Player p : World.getVisibleObjectsInRange(me, Player.class, 1100))
 		{
-			if (p.isDead() || !(sameSide(p, e) || (p == e)) || mine(me, p) || p.isInsideZone(ZoneId.PEACE) || AiTacticsOdds.asleep(p))
+			if (p.isDead() || !(sameSide(p, e) || (p == e)) || barred(me, p) || p.isInsideZone(ZoneId.PEACE) || AiTacticsOdds.asleep(p))
 			{
 				continue;
 			}
@@ -696,7 +732,7 @@ final class AiTacticsFight
 	{
 		for (Player p : World.getVisibleObjectsInRange(me, Player.class, 1100))
 		{
-			if (!p.isDead() && !AiTacticsOdds.asleep(p) && (sameSide(p, e) || (p == e)) && !mine(me, p) && !p.isInsideZone(ZoneId.PEACE) && (killOrder(me, p) < kept))
+			if (!p.isDead() && !AiTacticsOdds.asleep(p) && (sameSide(p, e) || (p == e)) && !barred(me, p) && !p.isInsideZone(ZoneId.PEACE) && (killOrder(me, p) < kept))
 			{
 				return true;
 			}

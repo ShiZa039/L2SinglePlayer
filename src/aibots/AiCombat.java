@@ -945,7 +945,8 @@ final class AiCombat
 	 * Core 03.12 (user quiz 03.12 "white": "the fight breaks off as soon as the enemy turns white; the first hit is allowed"): a foe that
 	 * was flagged / red and is white now - the fight ends at once; a foe white from the start has {@value #WHITE_GRACE_MS} ms to answer the
 	 * first hit; a white foe below {@value #WHITE_LOW_HP_PCT} % is not hit again. The PREDATOR's PK and a war both ways go on (the caller).
-	 * @return {@code true} if the fight was ended
+	 * ADR-0133 (user quiz 26.12): only the white one is left alone - while another enemy still fights, the fight goes on with that one.
+	 * @return {@code true} if the fight was ended or went over to another enemy
 	 */
 	private boolean whiteStop(Player me, Player foe)
 	{
@@ -980,12 +981,38 @@ final class AiCombat
 		}
 		_whiteLeft.values().removeIf(t -> t < now);
 		_whiteLeft.put(foe.getName().toLowerCase(), now + WHITE_LEFT_MS);
+		final Player next = AiTacticsFight.nextFighting(me, foe);
+		if ((next != null) && goOnWith(me, foe, next, why))
+		{
+			return true;
+		}
 		final boolean feud = _feud;
 		_feud = false; // No "next enemy of the other side" after this one.
 		endFight("WHITE: " + why + " - a kill would give karma, the fight is over", false);
 		if (feud)
 		{
 			AiRival.noAnswer(me, foe); // The fight over the place: the silent side gives way.
+		}
+		return true;
+	}
+
+	/** ADR-0133: the running fight leaves the white {@code foe} and goes on with {@code next} - no hunt in between. */
+	private synchronized boolean goOnWith(Player me, Player foe, Player next, String why)
+	{
+		if (_enemy != foe)
+		{
+			return false; // Ended or turned to another one meanwhile.
+		}
+		_enemy = next;
+		_whiteSince = 0;
+		_foeAnswered = false;
+		_fightStarted = System.currentTimeMillis();
+		_blindSince = 0;
+		me.getAI().setIntentionActive(); // The attack on the white one stops.
+		me.setTarget(next);
+		if (dbg())
+		{
+			dbg("WHITE: " + foe.getName() + " - " + why + "; goes on with " + next.getName());
 		}
 		return true;
 	}
