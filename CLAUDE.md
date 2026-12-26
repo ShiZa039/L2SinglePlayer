@@ -1030,6 +1030,8 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
   короткую папку.
 - План квестов `kb\quest_plan.json` (R3, ARCHITECTURE 17b; 07.11c `NOT_FOR_BOTS`, 07.11d `probe`): `python kb\tools\kb_quest_plan.py --kb kb --src kb\source\datapack.zip --out kb`
   (нужны quests.json, quest_journal.json, npcs.json, items.json). Пересобирать после пересборки KB или клиента.
+  Шаги «убить» (26.12, ADR-0134) берутся из `onKill` скрипта — руками в плане не править. Проверка: `python tools\quest_kill_steps_test\check.py
+  [--data <папка data датапака>]` (26.12: QUEST KILL STEPS ALL OK (326)); гонять после пересборки плана.
 - Метрика релиза: `python kb\tools\scorecard.py --log server\game\log\aibots\debug.log --kb kb` (застейджить debug.log и kb\npcs.json); цифры — в STATUS.
 - Проверка Core 16.11 без игры: харнесс `Core1611Test` в пакете модуля (KB из `data/aibots/kb`): `AiBrain.tripNeed / tripUrgent / planTrip` суммонера (кристаллы 2 000 за 0), `AiBrain.use` / `cheapGood` по всему
   trade.json и gear.json (ни одна часть / рецепт / A+ не SELL — правило до 17.12; с ADR-0078 никому не нужный рецепт D / ресурса — SELL), `AiQuestPlan.Step.pickFor` (#105), `AiCoach.noteDeadly / deadlyLevel`. Достижимость квестов — харнесс `QuestReach2`: для каждого шага
