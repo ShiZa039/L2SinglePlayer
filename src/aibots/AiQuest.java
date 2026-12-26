@@ -155,6 +155,7 @@ final class AiQuest
 	/** ADR-0056: an NPC gave / took a quest item with the cond unchanged - the other NPCs are asked again, at most this many times a cond. */
 	private static final int REASKS_PER_COND = 6;
 	private final Map<Integer, Long> _banned = new ConcurrentHashMap<>();
+	private volatile long _isleUntil; // ADR-0138: the bot has left Devil's Isle - its quests there wait (set by the thread of the death).
 	private volatile long _nextChoose; // ADR-0059: the GM's thread writes it too (force, unforce, resetBans).
 	private volatile Boolean _profByQuest; // Decision for the current tier: earn (true) or buy (false); null = not decided.
 	private volatile int _profTier = -1;
@@ -606,6 +607,16 @@ final class AiQuest
 						break;
 					}
 				}
+			}
+			if ((_active != null) && (_forced != _active.id()) && isleWaits(_active))
+			{
+				_bot.event("quest", "откладываю квест «" + _active.name() + "» на час - на острове меня убивают");
+				if (dbg())
+				{
+					dbg("QUEST #" + _active.id() + " " + _active.name() + ": put aside - the bot has left Devil's Isle for " + ((_isleUntil - System.currentTimeMillis()) / 60_000) + " min");
+				}
+				end();
+				_bot.getHunt().setQuestTarget(null, null, false);
 			}
 			if ((_active != null) && !strictOn(_active) && !_active.kinds().contains("prof1") && !_active.kinds().contains("prof2") && (proofPick(player) != null))
 			{
@@ -1830,7 +1841,7 @@ final class AiQuest
 		final int[] village = homeVillage(player); // ADR-0086: the start NPC of the race's own beginner-shot quest stands in its village.
 		for (AiQuestPlan.Plan p : AiQuestPlan.all())
 		{
-			if (p.kinds().contains("prof1") || p.kinds().contains("prof2") || _banned.containsKey(p.id()) || refusedToAll(p.id(), level) || AiLearned.isNpcBanned(p.startNpc()) || (level < p.min()) || (level > (p.max() > 0 ? p.max() : p.min() + 12)) || (!p.classes().isEmpty() && !p.classes().contains(classId)) || done.contains("," + p.id() + ",") || (p.startXyz().length < 3))
+			if (p.kinds().contains("prof1") || p.kinds().contains("prof2") || _banned.containsKey(p.id()) || isleWaits(p) || refusedToAll(p.id(), level) || AiLearned.isNpcBanned(p.startNpc()) || (level < p.min()) || (level > (p.max() > 0 ? p.max() : p.min() + 12)) || (!p.classes().isEmpty() && !p.classes().contains(classId)) || done.contains("," + p.id() + ",") || (p.startXyz().length < 3))
 			{
 				continue;
 			}
@@ -2460,6 +2471,33 @@ final class AiQuest
 	}
 
 	/** Gives up the quest at hand with the reason code ({@link AiQuestLog#CODES}): the bot's own pause of it, the journal's DROPPED. */
+	/** ADR-0138: the bot gave Devil's Isle up until then - only this bot, only the quests hunted there, never a profession quest. */
+	void leaveIsle(long until)
+	{
+		_isleUntil = until;
+	}
+
+	private boolean isleWaits(AiQuestPlan.Plan plan)
+	{
+		return (System.currentTimeMillis() < _isleUntil) && isleQuest(plan);
+	}
+
+	static boolean isleQuest(AiQuestPlan.Plan plan)
+	{
+		if (plan.kinds().contains("prof1") || plan.kinds().contains("prof2"))
+		{
+			return false;
+		}
+		for (AiQuestPlan.Step s : plan.steps())
+		{
+			if ((s.spots().length > 0) && AiConflict.onIsle(s.spots()[0][0], s.spots()[0][1]))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void drop(String say, String why, String code)
 	{
 		drop(say, why, code, AiQuestLog.Ev.DROPPED);

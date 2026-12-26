@@ -235,6 +235,13 @@ public class QuestQueueTest
 			}
 		}
 		check("meet steps: " + meets, meets == 2);
+		// ADR-0138: the quests a bot puts aside when it leaves Devil's Isle.
+		final java.util.TreeSet<Integer> isle = new java.util.TreeSet<>();
+		AiQuestPlan.all().stream().filter(AiQuest::isleQuest).forEach(p -> isle.add(p.id()));
+		check("the quests of Devil's Isle: " + isle, isle.equals(Set.of(365, 366)));
+		final java.util.TreeSet<Integer> zones = new java.util.TreeSet<>();
+		AiData.getZones().stream().filter(z -> AiConflict.onIsle(z.x(), z.y())).forEach(z -> zones.add(z.id()));
+		check("the zones of Devil's Isle: " + zones, zones.equals(Set.of(462, 488, 503, 505, 548, 568, 571)));
 	}
 
 	private static void ground(String geodata)
@@ -289,6 +296,9 @@ public class QuestQueueTest
 	{
 		final String quest = Files.readString(src.resolve("AiQuest.java"));
 		wired("AiQuest", quest, "return meet(player, plan, step);");
+		wired("AiQuest", quest, "(_forced != _active.id()) && isleWaits(_active)");
+		wired("AiQuest", quest, "|| isleWaits(p) || refusedToAll(");
+		wired("AiConflict", Files.readString(src.resolve("AiConflict.java")), "bot.getQuest().leaveIsle(until);");
 		final int at = quest.indexOf("private boolean meet(");
 		final String meet = at < 0 ? "" : quest.substring(at, quest.indexOf("private boolean ask(", at));
 		check("meet: Raldo first, then the monster", (meet.indexOf("findNpc(") > 0) && (meet.indexOf("findNpc(") < meet.indexOf("huntFor(")));
