@@ -690,6 +690,10 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    отдаёт `decide`; добивающий в пати — только `Track.best`. Списки `kb\class_combat.json` ради охоты не править — ими дерётся и PvP. Проверка —
    `tools\hunt_skills_test\run.ps1` (26.12: HUNT SKILLS TEST ALL OK (536)); гонять после правок `AiHuntSkills`, `AiTactics.autoSkills`,
    `AiTacticsFight.pveTick`, `AiReflex.spoilReflex`, `kb\class_combat.json`.
+   Очередь расчёта путей (26.12, ADR-0136, ARCHITECTURE 18zzzze; новых файлов нет). Кто бросает запрос пути (`AiPath.request`), не дождавшись
+   ответа, зовёт `AiPath.cancel` — иначе потоки считают ненужное и очередь встаёт у всех ботов; сколько ждать — только `AiPath.worthWaiting`.
+   Проверка — `tools\path_queue_test\run.ps1` (26.12: PATH QUEUE TEST ALL OK (30)); гонять после правок `AiPath`, `AiMove` (запрос пути), с ним —
+   `move_stuck_test`, `walk_test`.
    Край мира, отагр монстра и уязвимые саппорты (25.12, ADR-0117, ARCHITECTURE 18zzzv; квизы 25.12). Тело, ядро разрешено:
    `AiFrail.java` (уязвимый саппорт: кто, когда уходит, умение остановки, точка бега, бойцы пати). **Край мира**: код, который
    сам выбирает боту точку «прочь от кого-то», спрашивает `AiMove.edgeSafe`; бот у края переносится в город
