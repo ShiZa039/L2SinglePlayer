@@ -3,7 +3,7 @@
 import type { Action, Busy, Verdict } from "./project";
 
 export interface Button {
-	word: "home.wake" | "home.waking" | "home.asleep" | "home.play" | "home.opening";
+	word: "home.wake" | "home.waking" | "home.asleep" | "home.restarts" | "home.play" | "home.opening";
 	/** wait - something is on its way; lock - the reason stands under the button; none - it can be pressed. */
 	mark: "wait" | "lock" | "none";
 	/** What a press does; null - nothing. */
@@ -26,6 +26,9 @@ export function buttonOf(verdict: Pick<Verdict, "world" | "action"> | undefined,
 	}
 	if (verdict?.world === "stopping") {
 		return { word: "home.asleep", mark: "wait", action: null };
+	}
+	if (verdict?.world === "restarting") {
+		return { word: "home.restarts", mark: "wait", action: null };
 	}
 	if (busy === "play") {
 		return { word: "home.opening", mark: "wait", action: null };

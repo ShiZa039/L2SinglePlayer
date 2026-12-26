@@ -2,12 +2,14 @@ import type { WordKey } from "./index";
 import { mindEn } from "./mindEn";
 import { ratesEn } from "./ratesEn";
 import { settingsEn } from "./settingsEn";
+import { sleepEn } from "./sleepEn";
 
 // The English words: exactly the keys of ru.ts, a missing or an extra one is an error of tsc.
 export const en: Record<WordKey, string> = {
 	...settingsEn,
 	...ratesEn,
 	...mindEn,
+	...sleepEn,
 	"app.name": "L2 Single Player",
 	"app.later": "later",
 	"app.langLabel": "Language",
@@ -32,6 +34,7 @@ export const en: Record<WordKey, string> = {
 	"home.wake": "Wake the world",
 	"home.waking": "The world is waking…",
 	"home.asleep": "Falling asleep…",
+	"home.restarts": "Restarting…",
 	"home.play": "Play",
 	"home.opening": "The game is opening…",
 	"home.blocked": "Not ready yet: {list}.",
@@ -44,7 +47,7 @@ export const en: Record<WordKey, string> = {
 	"home.runningNoClient": "The world is running, but the game (client) is not ready. Open the setup wizard: {file}",
 	"home.seeDiagnostics": "Something is worth repairing: see Diagnostics.",
 	"home.starting": "The server is loading, usually for a few minutes. Do not close its windows.",
-	"home.stopping": "The server is saving the world. Wait until its window with the Actions menu closes by itself.",
+	"home.stopping": "The server is saving the world and what the bots learned in this session. Do not close the windows of the server and of the language models: wait until the window with the Actions menu closes by itself.",
 	"home.updating": "The project is being updated or built. Wait until the setup window says FINISHED, then wake the world.",
 	"home.gameStopped": "The login server is running, the game server is not. If you have just started the server, wait a little. If it stays like this for long, close the server windows and wake the world again.",
 	"home.loginStopped": "The game server is running, the login server is not: you cannot enter the game. Stop the game server (menu Actions\u00a0→\u00a0Shutdown in its window) and wake the world again.",
@@ -70,6 +73,7 @@ export const en: Record<WordKey, string> = {
 	"world.running": "Running",
 	"world.starting": "Waking…",
 	"world.stopping": "Falling asleep…",
+	"world.restarting": "Restarting…",
 	"world.updating": "Updating",
 	"world.occupied": "Port is taken",
 	"world.unknown": "Unknown",
@@ -97,12 +101,20 @@ export const en: Record<WordKey, string> = {
 	"close.title": "The world is still running",
 	"close.lives": "The launcher will close, the world will stay: the server and the language models run in their own windows.",
 	"close.howToStop": "To stop the world, choose Actions\u00a0→\u00a0Shutdown in the window of the game server, confirm, and type the seconds, for example 10. When that window closes by itself, the world is saved, and the other windows can be closed with the cross.",
+	"close.sleep": "You can put the world to sleep first: it is saved, the other windows close by themselves, and then the launcher closes too.",
 	"close.databaseLost.lives": "The world runs without its database, and your progress is not saved. The launcher will close, the windows of the servers will stay - you can close them with the cross.",
 	"close.starting.title": "The world is still waking",
 	"close.starting.lives": "The launcher will close, the world will go on loading: the server and the language models run in their own windows.",
 	"close.starting.howToStop": "If you need to stop the world, wait until it has loaded and choose Actions\u00a0→\u00a0Shutdown in the window of the game server.",
 	"close.stopping.title": "The world is still falling asleep",
-	"close.stopping.lives": "The launcher will close, the server will finish saving the world and close by itself.",
+	"close.stopping.lives": "The launcher will close, the server will finish saving the world and what the bots learned, and close by itself. Until then do not close the windows of the server and of the language models.",
+	"close.stopping.followed": "While the launcher is open, it will close the login server and the language models when the world sleeps. If you close it now, the world will finish saving by itself, and these windows will stay - you can close them with the cross after the game server.",
+	"close.stuck.slow": "The game server has still not closed: it may still be writing down the world and what the bots have learned. Do not close the windows of the server and of the language models while it works.",
+	"close.stuck.slowStart": "The new game server does not answer: it may still be loading. Do not close its windows.",
+	"close.stuck.broken": "The saving of the world broke off, and the game server will not close by itself any more. The reason is in its window.",
+	"close.stuck.windows": "If you close the launcher now, the windows of the server and of the language models stay: you will have to watch and close them yourself. For the help of the launcher choose “Stay”.",
+	"close.restarting.title": "The world is still restarting",
+	"close.restarting.lives": "The launcher will close, the world will be saved and load again: the server and the language models run in their own windows.",
 	"close.login.title": "The login server is still running",
 	"close.login.lives": "The launcher will close, the login server will stay in its window. That window can be closed with the cross.",
 	"close.stay": "Stay",

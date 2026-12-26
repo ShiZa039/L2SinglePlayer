@@ -4,6 +4,9 @@
 // world_action.rs). It starts the start file of the server and the game, opens folders and addresses (launch.rs), and runs five steps
 // of the setup without a window (hidden_step.rs): the memory of the game server, the rates, the slots of the bot AI model, the stop
 // of the database of the game folder and the report on the bots.
+// It ends processes, and only of this folder of the game (folder_processes.rs, sleep.rs): when the player puts the world to sleep and
+// the game server has ended by itself - the login server, the language models and the windows of their start files; the game server
+// itself - only when it did not end and the player answered so. The database and its watchman are never among them.
 
 // No console window behind the release build.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -11,6 +14,7 @@
 mod author_settings;
 mod closing;
 mod fit;
+mod folder_processes;
 mod health;
 mod hidden_step;
 mod launch;
@@ -27,6 +31,9 @@ mod root;
 mod running;
 mod server_memory;
 mod server_rates;
+mod sleep;
+mod sleep_view;
+mod sleeper;
 mod state;
 mod step_lock;
 mod text;
@@ -35,6 +42,7 @@ mod wake;
 mod win;
 mod win_memory;
 mod world_action;
+mod world_part;
 
 #[cfg(test)]
 mod tests;
@@ -42,7 +50,7 @@ mod tests;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 
@@ -56,6 +64,8 @@ use crate::world_action::ActionAnswer;
 
 /// Label of the main window in tauri.conf.json.
 const MAIN_WINDOW: &str = "main";
+/// How often a world that falls asleep is looked after without the page.
+const LOOK_AFTER: Duration = Duration::from_secs(1);
 
 /// Away from the thread of the window: a check may read many files, a step may take minutes.
 async fn aside<T: Send + 'static>(
@@ -154,6 +164,45 @@ async fn world_action(inspector: State<'_, Arc<Inspector>>, action: serde_json::
     aside(inspector, move |inspector| inspector.world_action(action)).await?
 }
 
+/// "Put the world to sleep"; `close` - and close the launcher when it sleeps. What stood in the way is in the answer (`sleep.refusal`),
+/// as with the four below.
+#[tauri::command]
+async fn sleep_world(inspector: State<'_, Arc<Inspector>>, close: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.sleep_world(close)).await
+}
+
+#[tauri::command]
+async fn restart_world(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::restart_world).await
+}
+
+#[tauri::command]
+async fn cancel_world_stop(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::cancel_world_stop).await
+}
+
+#[tauri::command]
+async fn answer_stuck(inspector: State<'_, Arc<Inspector>>, force: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.answer_stuck(force)).await
+}
+
+#[tauri::command]
+async fn keep_launcher_open(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::keep_launcher_open).await
+}
+
+/// Lives as long as the launcher. A world that falls asleep must reach its end also when the page of a hidden window rests.
+fn look_after_the_sleep(app: AppHandle<Wry>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(LOOK_AFTER);
+        if app.state::<Arc<Inspector>>().look_after_the_sleep() {
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                let _ = window.destroy();
+            }
+        }
+    });
+}
+
 fn show_main_window(app: &AppHandle<Wry>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
@@ -174,6 +223,10 @@ fn main() {
         .manage(Arc::new(Inspector::new(env!("CARGO_PKG_VERSION"), given_root, exe_folder(), Windows)))
         .manage(fit::Asked::default())
         .manage(Question::default())
+        .setup(|app| {
+            look_after_the_sleep(app.handle().clone());
+            Ok(())
+        })
         .on_window_event(|window, event| match event {
             WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
                 let _ = fit::refit(window);
@@ -206,6 +259,11 @@ fn main() {
             author_settings,
             set_author_setting,
             world_action,
+            sleep_world,
+            restart_world,
+            cancel_world_stop,
+            answer_stuck,
+            keep_launcher_open,
             closing::stay,
             closing::close_launcher,
             fit::fit_window

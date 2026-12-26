@@ -1,14 +1,16 @@
 // When the launcher looks again: by the button, and quietly - when the window gets the focus back and every 10 seconds while it
-// is seen, every 3 while something loads. Behind the back of the player it looks only at a world that wakes. Never two checks at
+// is seen, every 3 while something loads, every second while the world is put to sleep or restarted. Behind the back of the player it looks only at a world that wakes. Never two checks at
 // once. And which answer counts when a check and a start overlap.
 // No DOM and no React here: tests\schedule.test.ts runs it on a clock of its own.
-import type { ProjectState } from "./project";
+import type { ProjectState, Sleep } from "./project";
 
 /** Between a check and the next quiet one. */
 export const POLL_MS = 10_000;
 /** The same while the world wakes or falls asleep, a language model loads or the database of the folder is busy: the player waits
  * for it. */
 export const LOADING_POLL_MS = 3_000;
+/** The same while the world is put to sleep or restarted: the seconds of the countdown are seen. */
+export const SLEEP_POLL_MS = 1_000;
 /** The focus starts a new check not sooner than this after the last start. */
 export const FOCUS_PAUSE_MS = 5_000;
 
@@ -23,16 +25,21 @@ export interface Options {
 }
 
 /** What the pause depends on. */
-export type Loading = Pick<ProjectState, "running"> & { verdict: Pick<ProjectState["verdict"], "world"> };
+export type Loading = Pick<ProjectState, "running"> & { verdict: Pick<ProjectState["verdict"], "world"> } & {
+	sleep?: Pick<Sleep, "stage" | "busy"> | null;
+};
 
 export function pauseAfter(state: Loading | null): number {
 	if (!state) {
 		return POLL_MS;
 	}
+	if (state.sleep && (state.sleep.busy || state.sleep.stage !== "idle")) {
+		return SLEEP_POLL_MS;
+	}
 	const { gameServer, loginServer, chatModel, memoryModel } = state.running;
 	const loads = [gameServer, loginServer, chatModel, memoryModel].some(({ activity }) => activity === "starting");
 	const { world } = state.verdict;
-	return loads || world === "starting" || world === "stopping" || world === "databaseBusy" ? LOADING_POLL_MS : POLL_MS;
+	return loads || world === "starting" || world === "stopping" || world === "restarting" || world === "databaseBusy" ? LOADING_POLL_MS : POLL_MS;
 }
 
 /**

@@ -12,6 +12,7 @@ use std::time::Duration;
 use super::state_tests::{installed, BIG_MODEL_FILE, BIG_SWITCH, NEW_START_LLM, START_LLM};
 use super::step_lock_tests::{hold, BUILD, UPDATE};
 use super::TempDir;
+use crate::folder_processes::Process;
 use crate::health::Health;
 use crate::hidden_step::{End, Step};
 use crate::launch::{missing_files, START_FILES};
@@ -33,6 +34,10 @@ type Seen = (&'static [(u32, &'static str)], &'static [(u16, u32)]);
 type StepStub = Box<dyn Fn(&Path, &Step) -> io::Result<End> + Send + Sync>;
 /// What the web server of the game server answers here.
 type ApiStub = Box<dyn Fn(&Request) -> Result<Answer, HttpError> + Send + Sync>;
+
+/// The servers, the models and the consoles of the computer, and what comes of an order to end one.
+type ListStub = Box<dyn Fn() -> io::Result<Vec<Process>> + Send + Sync>;
+type EndStub = Box<dyn Fn(&Process) -> io::Result<()> + Send + Sync>;
 
 /// What Windows tells besides the scene.
 type MoreStub = Box<dyn Fn(&mut Observed) + Send + Sync>;
@@ -83,6 +88,8 @@ pub struct FakeWindows {
     /// Every request that went to it.
     pub requests: Mutex<Vec<Request>>,
     more: Mutex<Arc<MoreStub>>,
+    list: Mutex<Arc<ListStub>>,
+    end: Mutex<Arc<EndStub>>,
 }
 
 impl FakeWindows {
@@ -103,11 +110,21 @@ impl FakeWindows {
             api: Mutex::new(Arc::new(Box::new(|_| Err(HttpError::Refused)))),
             requests: Mutex::default(),
             more: Mutex::new(Arc::new(Box::new(|_| {}))),
+            list: Mutex::new(Arc::new(Box::new(|| Ok(Vec::new())))),
+            end: Mutex::new(Arc::new(Box::new(|_| panic!("no test asked to end a process")))),
         })
     }
 
     pub fn also_tells(&self, what: impl Fn(&mut Observed) + Send + Sync + 'static) {
         *self.more.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn lists(&self, what: impl Fn() -> io::Result<Vec<Process>> + Send + Sync + 'static) {
+        *self.list.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn end_does(&self, what: impl Fn(&Process) -> io::Result<()> + Send + Sync + 'static) {
+        *self.end.lock().unwrap() = Arc::new(Box::new(what));
     }
 
     pub fn api_does(&self, what: impl Fn(&Request) -> Result<Answer, HttpError> + Send + Sync + 'static) {
@@ -233,6 +250,16 @@ impl Outside for Arc<FakeWindows> {
         self.requests.lock().unwrap().push(request.clone());
         let stub = self.api.lock().unwrap().clone();
         stub(request)
+    }
+
+    fn folder_processes(&self) -> io::Result<Vec<Process>> {
+        let stub = self.list.lock().unwrap().clone();
+        stub()
+    }
+
+    fn end_process(&self, process: &Process) -> io::Result<()> {
+        let stub = self.end.lock().unwrap().clone();
+        stub(process)
     }
 }
 

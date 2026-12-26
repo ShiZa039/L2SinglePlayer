@@ -108,8 +108,11 @@ test("the page asks for the actions of the core, all of them and no other", () =
 	const core = readFileSync(new URL("../src-tauri/src/world_action.rs", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 	const from = core.indexOf("pub enum WorldAction {");
 	const known = [...core.slice(from, core.indexOf("\n}", from)).matchAll(/^    ([A-Z]\w*)(?: \{|,)/gm)].map(([, name]) => name!);
-	assert.equal(known.length, 18);
-	assert.deepEqual([...asked].sort(), known.map((name) => name[0]!.toLowerCase() + name.slice(1)).sort());
+	// Those of the sleep of the world have commands of their own (project.ts): the core refuses them here.
+	const apart = [...core.slice(core.indexOf("pub fn is_of_the_sleep")).split("\n    }")[0]!.matchAll(/Self::(\w+)/g)].map(([, name]) => name!);
+	assert.deepEqual(apart, ["WorldStop", "WorldRestart", "WorldCancel"]);
+	assert.equal(known.length, 18 + apart.length);
+	assert.deepEqual([...asked].sort(), known.filter((name) => !apart.includes(name)).map((name) => name[0]!.toLowerCase() + name.slice(1)).sort());
 });
 
 test("who may spend the cloud", () => {

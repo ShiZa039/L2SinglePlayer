@@ -20,6 +20,8 @@ import type {
 	ProjectState,
 	ServerMemory,
 	ServerRates,
+	Sleep,
+	SleepOutcome,
 	StepFailure,
 	Verdict,
 	WizardStep,
@@ -237,15 +239,41 @@ interface Changes {
 	report?: ProjectState["report"];
 	llmSlots?: LlmSlots | null;
 	serverRates?: ServerRates | null;
+	sleep?: Sleep | null;
 }
 
+/** Nothing goes on and there are no buttons: the world does not work. */
+const NO_SLEEP: Sleep = {
+	stage: "idle",
+	kind: null,
+	by: null,
+	left: null,
+	busy: false,
+	closing: false,
+	canSleep: false,
+	canRestart: false,
+	canCancel: false,
+	closed: null,
+	restartClosed: null,
+	question: null,
+	outcome: null,
+	refusal: null,
+};
+/** The world works, and its server has the paths. */
+const AWAKE: Sleep = { ...NO_SLEEP, canSleep: true, canRestart: true };
+
 /** What the core says of the pages and of the settings while the servers do this. */
-const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates">>>> = {
-	running: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
-	loginStopped: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
-	databaseLost: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" } },
+const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates" | "sleep">>>> = {
+	running: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" }, sleep: AWAKE },
+	loginStopped: {
+		pages: pages("open"),
+		serverMemory: { ...BIG_PC, locked: "world" },
+		sleep: { ...AWAKE, canRestart: false, restartClosed: "noLogin" },
+	},
+	databaseLost: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" }, sleep: AWAKE },
 	starting: { pages: pages("waking"), serverMemory: { ...BIG_PC, locked: "world" } },
 	stopping: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "world" } },
+	restarting: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "world" } },
 	gameStopped: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "world" } },
 	occupied: { pages: pages("asleep"), serverMemory: { ...BIG_PC, locked: "occupied" } },
 	unknown: { pages: pages("unknown"), serverMemory: { ...BIG_PC, locked: "unknown" } },
@@ -254,7 +282,7 @@ const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "s
 		pages: pages("neverStarted"),
 		serverMemory: { ...BIG_PC, limit: { kind: "unknown" }, canUndo: false, locked: "noSetting" },
 	},
-	noRoot: { pages: null, serverMemory: null, serverRates: null },
+	noRoot: { pages: null, serverMemory: null, serverRates: null, sleep: null },
 };
 
 function answer({ verdict, running, ...rest }: Changes): Loader {
@@ -284,6 +312,7 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 		report: { state: "ready", logs: true },
 		llmSlots: TWO_SLOTS,
 		serverRates: PROJECT_RATES,
+		sleep: NO_SLEEP,
 		memoryQuestion: null,
 		stepFailure: null,
 		...(verdict?.world && BY_WORLD[verdict.world]),
@@ -304,7 +333,98 @@ const STARTING = answer({ verdict: { world: "starting", tone: "quiet" }, running
 
 const PLAYS: Partial<Verdict> = { world: "running", tone: "ok", action: "play" };
 
+/** The world that works, falls asleep or restarts, with these changes of its sleep. */
+function sleeping(world: "running" | "stopping" | "restarting", changes: Partial<Sleep>): Loader {
+	const works = world === "running";
+	return answer({
+		verdict: works ? PLAYS : { world, tone: "quiet" },
+		running: ALL,
+		sleep: { ...(works ? AWAKE : NO_SLEEP), ...changes },
+	});
+}
+
+const FALLS: Partial<Sleep> = { kind: "stop", busy: true };
+const RESTARTS: Partial<Sleep> = { kind: "restart", busy: true };
+
+function slept(outcome: SleepOutcome): Loader {
+	return answer({ verdict: READY, sleep: { ...NO_SLEEP, outcome } });
+}
+
+/** By a clock of its own, so that the buttons can be tried: the countdown, the saving, the end. */
+function countsDown(kind: "stop" | "restart", closing: boolean): Loader {
+	const from = Date.now();
+	const world = kind === "stop" ? "stopping" : "restarting";
+	const course = { kind, busy: true, closing } as const;
+	return (command) => {
+		const passed = (Date.now() - from) / 1000;
+		if (passed < 15) {
+			const left = Math.ceil(15 - passed);
+			return sleeping(world, { ...course, stage: "countdown", by: "console", left, canCancel: left >= 2 })(command);
+		}
+		if (passed < 21) {
+			return sleeping(world, { ...course, stage: "saving" })(command);
+		}
+		if (passed < 25) {
+			return sleeping(world, { ...course, stage: kind === "stop" ? "rest" : "loading" })(command);
+		}
+		return kind === "stop"
+			? slept({ kind: "asleep", saved: "yes", left: [], unread: [] })(command)
+			: sleeping("running", { outcome: { kind: "restarted" } })(command);
+	};
+}
+
+function endsByForce(): Loader {
+	const from = Date.now();
+	return (command) => {
+		const passed = Date.now() - from;
+		return passed < 5000
+			? sleeping("stopping", { ...FALLS, stage: passed < 2500 ? "forcing" : "rest" })(command)
+			: slept({ kind: "asleep", saved: "forced", left: [], unread: [] })(command);
+	};
+}
+
 const DEMOS: Record<string, Loader | undefined> = {
+	/** The world is put to sleep from the launcher. The seconds stand here; they go after a press in ?demo=runningClean. */
+	sleepCountdown: sleeping("stopping", { ...FALLS, stage: "countdown", by: "console", left: 9, canCancel: true }),
+	/** The launcher was opened again in the middle of its own countdown. */
+	sleepReopened: sleeping("running", { stage: "countdown", kind: "stop", by: "console", left: 9, canRestart: false, canCancel: true }),
+	/** From the window of the server or by a GM. */
+	sleepOther: sleeping("running", { stage: "countdown", kind: "stop", by: "other", left: 47, canRestart: false }),
+	sleepOtherJoined: sleeping("stopping", { ...FALLS, stage: "countdown", by: "other", left: 41 }),
+	sleepOtherRestart: sleeping("running", { stage: "countdown", kind: "restart", by: "other", left: 47, canSleep: false, canRestart: false }),
+	sleepCancelling: sleeping("stopping", { ...FALLS, stage: "cancelling" }),
+	sleepSaving: sleeping("stopping", { ...FALLS, stage: "saving" }),
+	sleepRest: sleeping("stopping", { ...FALLS, stage: "rest" }),
+	sleepForcing: sleeping("stopping", { ...FALLS, stage: "forcing" }),
+	/** "Put to sleep and close" in the middle of it. */
+	sleepClosing: sleeping("stopping", { ...FALLS, stage: "countdown", by: "console", left: 9, canCancel: true, closing: true }),
+	sleepClosingSaving: sleeping("stopping", { ...FALLS, stage: "saving", closing: true }),
+	/** With &question - the cross while this question is open. */
+	sleepSlow: sleeping("stopping", { ...FALLS, stage: "saving", question: { why: "slow", forceFailed: false } }),
+	sleepBroken: sleeping("stopping", { ...FALLS, stage: "broken", question: { why: "broken", forceFailed: false } }),
+	sleepForceFailed: sleeping("stopping", { ...FALLS, stage: "saving", question: { why: "slow", forceFailed: true } }),
+	sleepCancelled: sleeping("running", { outcome: { kind: "cancelled" } }),
+	sleepNotStarted: sleeping("running", { outcome: { kind: "notStarted" } }),
+	sleepRefused: sleeping("running", { refusal: { kind: "server", text: "отсчёт уже идёт" } }),
+	asleep: slept({ kind: "asleep", saved: "yes", left: [], unread: [] }),
+	asleepUnknown: slept({ kind: "asleep", saved: "unknown", left: [], unread: [] }),
+	asleepForced: slept({ kind: "asleep", saved: "forced", left: [], unread: [] }),
+	asleepLeft: slept({ kind: "asleep", saved: "yes", left: ["llama-server.exe (5120)", "cmd.exe (4242)"], unread: ["java.exe (6604)"] }),
+	restartCountdown: sleeping("restarting", { ...RESTARTS, stage: "countdown", by: "console", left: 9, canCancel: true }),
+	restartSaving: sleeping("restarting", { ...RESTARTS, stage: "saving" }),
+	restartLoading: sleeping("restarting", { ...RESTARTS, stage: "loading" }),
+	/** The old server does not end. */
+	restartStuck: sleeping("restarting", { ...RESTARTS, stage: "saving", question: { why: "slow", forceFailed: false } }),
+	/** The new one does not answer. */
+	restartSlow: sleeping("restarting", { ...RESTARTS, stage: "loading", question: { why: "slowStart", forceFailed: false } }),
+	restarted: sleeping("running", { outcome: { kind: "restarted" } }),
+	/** The start file of the game server does not start it again. */
+	restartNoLoop: sleeping("running", { canRestart: false, restartClosed: "noLoop" }),
+	/** A version of the project without the paths. */
+	sleepNotServed: sleeping("running", { ...NO_SLEEP, closed: { kind: "notServed" } }),
+	sleepNoAnswer: sleeping("running", { ...NO_SLEEP, closed: { kind: "noAnswer" } }),
+	sleepBlind: sleeping("running", { ...NO_SLEEP, closed: { kind: "blind", why: "нет поля Shutdown._shutdownMode" } }),
+	sleepForeign: sleeping("running", { ...NO_SLEEP, closed: { kind: "foreign", home: "D:\\OtherGame\\server\\game" } }),
 	ready: answer({ verdict: READY, memory: { need: 23 * GB, free: 41.3 * GB, total: 63.9 * GB, short: false } }),
 	/** The memory is not enough: "Wake" asks first. */
 	shortage: answer({ verdict: READY, memory: SHORT, serverMemory: SMALL_PC }),
@@ -691,7 +811,7 @@ export interface Demo {
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** The buttons work here too: the world wakes and stays so, the memory of the server, the slots and the rates change, the report "takes" five
+/** The buttons work here too: the world wakes and stays so, the memory of the server, the slots and the rates change, the world falls asleep and restarts, the report "takes" five
  * seconds. */
 export function demoFromAddress(): Demo | undefined {
 	const asked = new URLSearchParams(location.search);
@@ -743,6 +863,25 @@ export function demoFromAddress(): Demo | undefined {
 			const changed = { ...now, serverRates: { ...now.serverRates, values, canUndo: !undo } };
 			current = async () => changed;
 			return changed;
+		}
+		const answers: Partial<Record<Command, () => Loader>> = {
+			sleep_world: () => countsDown("stop", args?.close === true),
+			restart_world: () => countsDown("restart", false),
+			cancel_world_stop: () => sleeping("running", { outcome: { kind: "cancelled" } }),
+			answer_stuck: () => (args?.force ? endsByForce() : async () => ({ ...now, sleep: now.sleep && { ...now.sleep, question: null } })),
+			keep_launcher_open: () => {
+				const before = current!;
+				return async (asked) => {
+					const then = await before(asked);
+					return { ...then, sleep: then.sleep && { ...then.sleep, closing: false } };
+				};
+			},
+		};
+		const next = answers[command]?.();
+		if (next) {
+			await pause(300);
+			current = next;
+			return next(command);
 		}
 		if (command === "stop_database") {
 			await pause(3000);

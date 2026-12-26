@@ -25,7 +25,7 @@ pub const READ_LIMIT: Duration = Duration::from_secs(3);
 pub const WRITE_LIMIT: Duration = Duration::from_secs(10);
 /// The parts of the state the page gets besides "settings". A new part of the author is not here until the launcher knows it.
 pub const PARTS: &[&str] =
-    &["cloud", "tutor", "agent", "modes", "companions", "puppets", "banter", "voice", "local", "traders", "signs", "crystals"];
+    &["cloud", "tutor", "agent", "modes", "companions", "puppets", "banter", "voice", "local", "traders", "signs", "crystals", "world"];
 /// The part of the state with the settings and the usage of the cloud model.
 const CLOUD: &str = "cloud";
 /// Rows of the part "settings" (AiConsole has 61); more - the answer is not understood.

@@ -70,6 +70,8 @@ export type World =
 	| "loginStopped"
 	| "starting"
 	| "stopping"
+	/** The world falls asleep and wakes again by itself. */
+	| "restarting"
 	| "occupied"
 	| "unknown"
 	| "gameStopped"
@@ -171,6 +173,52 @@ export interface ReportState {
 	logs: boolean;
 }
 
+/** How the last sleep or restart of the world ended. */
+export type SleepOutcome =
+	| {
+			kind: "asleep";
+			/** unknown - the server has gone, and its log does not say that it saved; forced - it was ended by force. */
+			saved: "yes" | "unknown" | "forced";
+			/** Programs of this folder that did not close. */
+			left: string[];
+			/** It could not be found out whether they are of this folder: they were not touched. */
+			unread: string[];
+	  }
+	| { kind: "restarted" | "cancelled" | "notStarted" | "restartGoes" | "stopGoes" | "wokeAgain" | "restartFailed" };
+
+/** Why nothing was begun or cancelled; "server" - its own words. */
+export type SleepRefusal = { kind: "server"; text: string } | { kind: "noAnswer" | "closed" | "underway" };
+
+/** The game server does not end (or, for a restart, does not come): the player decides. */
+export interface SleepQuestion {
+	why: "slow" | "slowStart" | "broken";
+	/** It was told to end by force and is still there. */
+	forceFailed: boolean;
+}
+
+/** Putting the world to sleep and restarting it (src-tauri\src\sleep_view.rs). */
+export interface Sleep {
+	stage: "idle" | "countdown" | "cancelling" | "saving" | "broken" | "loading" | "forcing" | "rest";
+	kind: "stop" | "restart" | null;
+	/** console - a launcher, also before it was opened again; other - the window of the server or a GM. */
+	by: "console" | "other" | null;
+	/** Seconds. */
+	left: number | null;
+	/** The launcher follows it to the end; false - it is only shown. */
+	busy: boolean;
+	/** The launcher closes itself when the world sleeps. */
+	closing: boolean;
+	canSleep: boolean;
+	canRestart: boolean;
+	canCancel: boolean;
+	/** Why there are no buttons though a game server answers. */
+	closed: { kind: "notServed" | "noAnswer" } | { kind: "blind"; why: string | null } | { kind: "foreign"; home: string } | null;
+	restartClosed: "noLoop" | "noLogin" | null;
+	question: SleepQuestion | null;
+	outcome: SleepOutcome | null;
+	refusal: SleepRefusal | null;
+}
+
 /** A step of the setup did not go well (src-tauri\src\hidden_step.rs). */
 export interface StepFailure {
 	kind: "notStarted" | "timedOut" | "failed" | "busy" | "closed";
@@ -200,6 +248,8 @@ export interface ProjectState {
 	report: ReportState | null;
 	/** null without a project folder or without the bot AI model. */
 	llmSlots: LlmSlots | null;
+	/** null without a project folder. */
+	sleep: Sleep | null;
 	/** These two come only in the answer of a command, and the next check has none. */
 	memoryQuestion: MemoryQuestion | null;
 	stepFailure: StepFailure | null;
@@ -220,6 +270,15 @@ export type Order =
 	| { kind: "undoRates" }
 	/** Of this folder; the core does it only while the database is stuck. */
 	| { kind: "stopDatabase" }
+	/** close - and close the launcher when the world sleeps. */
+	| { kind: "sleep"; close: boolean }
+	| { kind: "restart" }
+	/** The countdown of a launcher. */
+	| { kind: "cancelStop" }
+	/** force - end the game server; false - wait more. */
+	| { kind: "answerStuck"; force: boolean }
+	/** The world goes on falling asleep, the launcher stays. */
+	| { kind: "keepOpen" }
 	| { kind: "page"; page: "map" | "ai" | "settings" | "crystals" }
 	| { kind: "logs" };
 export type Busy = Order["kind"];
@@ -263,6 +322,11 @@ export type Command =
 	| "set_server_rates"
 	| "undo_server_rates"
 	| "stop_database"
+	| "sleep_world"
+	| "restart_world"
+	| "cancel_world_stop"
+	| "answer_stuck"
+	| "keep_launcher_open"
 	| "open_page"
 	| "open_logs";
 
@@ -294,6 +358,11 @@ const COMMANDS: Record<Busy, Command> = {
 	setRates: "set_server_rates",
 	undoRates: "undo_server_rates",
 	stopDatabase: "stop_database",
+	sleep: "sleep_world",
+	restart: "restart_world",
+	cancelStop: "cancel_world_stop",
+	answerStuck: "answer_stuck",
+	keepOpen: "keep_launcher_open",
 	page: "open_page",
 	logs: "open_logs",
 };

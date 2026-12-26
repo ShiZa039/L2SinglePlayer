@@ -6,6 +6,7 @@ use super::TempDir;
 use crate::local_db::LocalDatabase;
 use crate::running::Activity::{self, Occupied, Running as Up, Starting, Stopped, Stopping, Unknown};
 use crate::running::{DatabaseService, ModelService, PortService, Running};
+use crate::sleep_view::Power;
 use crate::state::Component;
 use crate::verdict::{judge, Action, Facts, Tone, Verdict, World};
 use crate::wake::Wake;
@@ -35,6 +36,7 @@ fn facts<'a>(components: &'a [Component], running: &'a Running, wake: Wake) -> F
         components,
         running,
         wake,
+        power: None,
         updating: false,
         database_busy: false,
         database_lost: false,
@@ -290,4 +292,21 @@ fn no_project_folder() {
     let wake = Wake::Asked(Instant::now());
     let seen = judge(Facts { root_found: false, updating: true, ..facts(&[], &running, wake) });
     assert_eq!((seen.world, seen.tone, seen.ready, seen.action), (World::NoRoot, Tone::Error, false, None));
+}
+
+/// While the launcher puts the world to sleep the servers go one by one: whatever they do, no button is open and nothing is wrong.
+#[test]
+fn a_world_put_to_sleep_or_restarted() {
+    let complete = all(&installed());
+    for (power, world) in [(Power::Stopping, World::Stopping), (Power::Restarting, World::Restarting)] {
+        for game in [Up, Starting, Stopping, Stopped, Occupied, Unknown] {
+            for login in [Up, Starting, Stopped, Occupied, Unknown] {
+                let running = runs(game, login, Stopped);
+                let judged = |facts: Facts| judge(Facts { power: Some(power), database_lost: true, updating: true, ..facts });
+                let seen = judged(facts(&complete, &running, Wake::Idle));
+                assert_eq!((seen.world, seen.tone, seen.action), (world, Tone::Quiet, None), "{game:?} {login:?}");
+                assert_eq!(judge(Facts { root_found: false, power: Some(power), ..facts(&[], &running, Wake::Idle) }).world, World::NoRoot);
+            }
+        }
+    }
 }

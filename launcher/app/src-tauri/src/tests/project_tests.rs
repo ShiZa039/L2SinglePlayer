@@ -100,6 +100,12 @@ fn shape_of_the_answer() {
     assert_eq!(json["serverMemory"], memory);
     assert_eq!(json["pages"], json!({"state": "unknown", "port": null, "occupiedBy": null}));
     assert_eq!(json["report"], json!({"state": "noStep", "logs": false}));
+    let sleep = json!({
+        "stage": "idle", "kind": null, "by": null, "left": null, "busy": false, "closing": false,
+        "canSleep": false, "canRestart": false, "canCancel": false, "closed": null, "restartClosed": null,
+        "question": null, "outcome": null, "refusal": null,
+    });
+    assert_eq!(json["sleep"], sleep);
     for name in ["memory", "memoryQuestion", "stepFailure"] {
         assert_eq!(json.get(name), Some(&Value::Null), "{name}");
     }
@@ -107,6 +113,7 @@ fn shape_of_the_answer() {
     let missing = Inspector::new("0.1.0", Some(temp.folder("empty")), PathBuf::new(), windows).inspect();
     let json = serde_json::to_value(&missing).unwrap();
     assert_eq!((&json["serverMemory"], &json["pages"], &json["report"]), (&Value::Null, &Value::Null, &Value::Null));
+    assert_eq!(json["sleep"], Value::Null);
     assert_eq!(json["root"]["state"], "notFound");
     assert_eq!((&json["verdict"]["world"], &json["components"]), (&json!("noRoot"), &json!([])));
 }

@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::Path;
 
+use crate::folder_processes::{self, Process};
 use crate::health::{self, Health};
 use crate::hidden_step::{self, End, Step};
 use crate::launch;
@@ -30,6 +31,10 @@ pub trait Outside: Send + Sync {
     fn open(&self, target: &OsStr) -> io::Result<()>;
     /// One request to the web server of the game server on 127.0.0.1 (module_api.rs builds it).
     fn module_api(&self, request: &Request) -> Result<Answer, HttpError>;
+    /// The servers, the models and the consoles of this computer, of whatever folder.
+    fn folder_processes(&self) -> io::Result<Vec<Process>>;
+    /// Ends this very process; Ok also when it is there no more.
+    fn end_process(&self, process: &Process) -> io::Result<()>;
 }
 
 /// This computer.
@@ -74,5 +79,13 @@ impl Outside for Windows {
 
     fn module_api(&self, request: &Request) -> Result<Answer, HttpError> {
         local_http::send(request)
+    }
+
+    fn folder_processes(&self) -> io::Result<Vec<Process>> {
+        folder_processes::list()
+    }
+
+    fn end_process(&self, process: &Process) -> io::Result<()> {
+        folder_processes::end(process)
     }
 }

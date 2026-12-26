@@ -5,6 +5,7 @@
 use serde::Serialize;
 
 use crate::running::{Activity, PortService, Running};
+use crate::sleep_view::Power;
 use crate::state::Component;
 use crate::wake::Wake;
 
@@ -22,8 +23,10 @@ pub enum World {
     LoginStopped,
     /// On its way up: a process of the game server is there, or the launcher has just started it.
     Starting,
-    /// The game server has closed its port and saves the world.
+    /// The game server has closed its port and saves the world, or the launcher puts the world to sleep.
     Stopping,
+    /// The game server ends and starts again by itself.
+    Restarting,
     /// Another program holds a port of the server.
     Occupied,
     /// Windows did not say whether the server runs.
@@ -93,6 +96,8 @@ pub struct Facts<'a> {
     pub components: &'a [Component],
     pub running: &'a Running,
     pub wake: Wake,
+    /// The world is being put to sleep or restarted (sleep_view.rs).
+    pub power: Option<Power>,
     pub updating: bool,
     /// Both are false for a folder without a database of its own.
     pub database_busy: bool,
@@ -106,6 +111,12 @@ fn world(facts: &Facts, blocked: bool, remarks: bool) -> World {
     let either = |activity: Activity| game == activity || login == activity;
     if !facts.root_found {
         World::NoRoot
+    } else if let Some(power) = facts.power {
+        // Before all else: the servers come and go one by one meanwhile, and none of that is a trouble.
+        match power {
+            Power::Stopping => World::Stopping,
+            Power::Restarting => World::Restarting,
+        }
     } else if game == Activity::Running && facts.database_lost {
         World::DatabaseLost
     } else if game == Activity::Running {
@@ -155,7 +166,12 @@ pub fn judge(facts: Facts) -> Verdict {
     let tone = match world {
         World::NoRoot | World::DatabaseLost => Tone::Error,
         World::Running => Tone::Ok,
-        World::Ready | World::Playable | World::Starting | World::Stopping | World::DatabaseBusy => Tone::Quiet,
+        World::Ready
+        | World::Playable
+        | World::Starting
+        | World::Stopping
+        | World::Restarting
+        | World::DatabaseBusy => Tone::Quiet,
         _ => Tone::Attention,
     };
     let action = match world {

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -24,6 +24,8 @@ use crate::root::{find_root, ProjectRoot};
 use crate::running::{self, Activity, Answers, ModelService, Observed, Running, CHAT_MODEL_PORT, MEMORY_MODEL_PORT};
 use crate::server_memory::{self, Change, ErrorMemo, ServerMemory, VARIANTS};
 use crate::server_rates::{self, ServerRates};
+use crate::sleep_view::SleepView;
+use crate::sleeper::{Place, Sleeper};
 use crate::state::build_record::HashMemo;
 use crate::state::{check_all, memory_model_bytes, models, Component};
 use crate::step_lock::step_runs;
@@ -31,6 +33,7 @@ use crate::text::{read_text, FileText};
 use crate::verdict::{judge, Action, Facts, Verdict};
 use crate::wake::Wake;
 use crate::world_action::{self, ActionAnswer, WorldAction};
+use crate::world_part::Kind;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +52,8 @@ pub struct ProjectState {
     pub running: Running,
     /// Whether the memory is enough for the world; only while the world can be woken. None - not known.
     pub memory: Option<WorldMemory>,
+    /// How the world is put to sleep or restarted, and whether it can be; None without a project folder.
+    pub sleep: Option<SleepView>,
     /// The four below are None without a project folder.
     pub server_memory: Option<ServerMemory>,
     pub server_rates: Option<ServerRates>,
@@ -61,6 +66,9 @@ pub struct ProjectState {
     /// Only in the answer of a command that ran a step of the setup: the step did not go well.
     pub step_failure: Option<StepFailure>,
 }
+
+/// The page looks once a second while the world falls asleep; without a look for longer than this the launcher looks itself.
+const NEGLECTED: Duration = Duration::from_millis(1500);
 
 /// What the checks remember between them.
 #[derive(Default)]
@@ -86,6 +94,8 @@ pub struct Inspector {
     api: Mutex<ApiMemo>,
     /// Held while an action of the world is under way: a test of the cloud takes up to two minutes, so it is apart from `api`.
     action: Mutex<()>,
+    /// Puts the world to sleep and restarts it. It has locks of its own, and the thread of the window only asks whether it is busy.
+    sleeper: Sleeper,
 }
 
 /// What both locks keep stays usable after a panic: it is changed in one go.
@@ -113,6 +123,7 @@ impl Inspector {
             report: Mutex::default(),
             api: Mutex::default(),
             action: Mutex::default(),
+            sleeper: Sleeper::default(),
         }
     }
 
@@ -142,6 +153,7 @@ impl Inspector {
         let wake = if started.is_ok() { Wake::Asked(Instant::now()) } else { before };
         *lock(&self.wake) = wake;
         started.map_err(|error| error.to_string())?;
+        self.sleeper.forget();
         // "Waking" already, by what was remembered.
         Ok(self.check(&mut memo))
     }
@@ -156,7 +168,7 @@ impl Inspector {
     /// itself: Windows may ask the player something first, and the window may be closed meanwhile.
     fn take_the_start(&self, root: &Path) -> Option<Wake> {
         let mut wake = lock(&self.wake);
-        let free = self.server_rests(root) && !local_db::busy(root);
+        let free = !self.sleeper.busy() && self.server_rests(root) && !local_db::busy(root);
         free.then(|| std::mem::replace(&mut *wake, Wake::Asked(Instant::now())))
     }
 
@@ -339,6 +351,9 @@ impl Inspector {
     pub fn world_action(&self, action: serde_json::Value) -> Result<ActionAnswer, String> {
         let code = |rejected: Rejected| rejected.code().to_string();
         let action = WorldAction::of(action).map_err(code)?;
+        if action.is_of_the_sleep() {
+            return Err(code(Rejected::NotAnAction));
+        }
         let _alone = match self.action.try_lock() {
             Ok(alone) => alone,
             Err(TryLockError::Poisoned(left)) => left.into_inner(),
@@ -357,6 +372,50 @@ impl Inspector {
             Ok(port) => world_action::run(&action, port, &ask),
             Err(closed) => ActionAnswer::plain(closed.outcome),
         })
+    }
+
+    /// A deed of the sleeper between two checks: the page sees what the world came to at once.
+    fn with_sleeper(&self, deed: impl FnOnce(&Sleeper, Place)) -> ProjectState {
+        let mut memo = lock(&self.memo);
+        if let ProjectRoot::Found { path } = find_root(self.given_root.as_deref(), &self.start) {
+            deed(&self.sleeper, Place { root: &path, outside: &*self.outside });
+        }
+        self.check(&mut memo)
+    }
+
+    /// Asks the server to stop the world and follows it: when the game server has gone, the rest of this folder is ended.
+    /// `close` - the window closes itself then. What stands in its way is in the answer.
+    pub fn sleep_world(&self, close: bool) -> ProjectState {
+        self.with_sleeper(|sleeper, place| sleeper.begin(place, Kind::Stop, close))
+    }
+
+    /// Asks the server to restart itself; nothing else is touched.
+    pub fn restart_world(&self) -> ProjectState {
+        self.with_sleeper(|sleeper, place| sleeper.begin(place, Kind::Restart, false))
+    }
+
+    pub fn cancel_world_stop(&self) -> ProjectState {
+        self.with_sleeper(|sleeper, place| sleeper.cancel(place))
+    }
+
+    /// The answer to the question about a server that does not end. `force` - it is ended, and what it has not written is lost.
+    pub fn answer_stuck(&self, force: bool) -> ProjectState {
+        self.with_sleeper(|sleeper, place| sleeper.answer(place, force))
+    }
+
+    /// The world goes on falling asleep, the window stays.
+    pub fn keep_launcher_open(&self) -> ProjectState {
+        self.with_sleeper(|sleeper, _| sleeper.keep_open())
+    }
+
+    /// From a thread of its own every second: the page of a hidden window may be asleep itself. Whether the window has to close now.
+    pub fn look_after_the_sleep(&self) -> bool {
+        if self.sleeper.is_neglected(NEGLECTED) {
+            if let ProjectRoot::Found { path } = find_root(self.given_root.as_deref(), &self.start) {
+                self.sleeper.look(Place { root: &path, outside: &*self.outside }, &self.look_at_servers().0);
+            }
+        }
+        self.sleeper.takes_the_close()
     }
 
     /// The folder, the pages as a check judges them, and the game server on its port.
@@ -379,6 +438,9 @@ impl Inspector {
 
     /// Whether a server works or is on its way up. Only the servers are looked at: quick enough for the thread of the window.
     pub fn world_lives(&self) -> bool {
+        if self.sleeper.busy() {
+            return true;
+        }
         let (seen, wake) = self.look_at_servers();
         let (game, login) = running::servers(&seen);
         let lives = |activity: Activity| matches!(activity, Activity::Running | Activity::Starting);
@@ -415,6 +477,8 @@ impl Inspector {
         let project_version = path.and_then(project_version);
         // After the long part: what runs is as fresh as it can be.
         let (seen, wake) = self.look_at_servers();
+        let slept = path.map(|root| self.sleeper.look(Place { root, outside: &*self.outside }, &seen));
+        let (sleep, power) = slept.map_or((None, None), |(view, power)| (Some(view), power));
         let mut running = running::decide(&seen, installed, self.ask_models(&seen));
         if matches!(wake, Wake::Stopping(_)) && running.game_server.activity == Activity::Starting {
             running.game_server.activity = Activity::Stopping;
@@ -430,6 +494,7 @@ impl Inspector {
             components: &components,
             running: &running,
             wake,
+            power,
             updating,
             database_busy: database.as_ref().is_some_and(|look| look.busy),
             database_lost: database.as_ref().is_some_and(|look| look.lost),
@@ -482,6 +547,7 @@ impl Inspector {
             components,
             running,
             memory,
+            sleep,
             server_memory,
             server_rates,
             pages,
@@ -490,6 +556,11 @@ impl Inspector {
             memory_question: None,
             step_failure: None,
         }
+    }
+
+    #[cfg(test)]
+    pub fn sleeper(&self) -> &Sleeper {
+        &self.sleeper
     }
 
     /// As if the database had been left alone that much earlier.

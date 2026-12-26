@@ -6,15 +6,20 @@ interface Props {
 	title: string;
 	/** The safe answer: it has the focus, and Esc is the same. */
 	stay: string;
-	go: string;
+	/** The other answer; without it there is only the safe one. */
+	go?: string;
 	/** `close` - takes the question away; the focus returns to the button that brought it. */
-	onGo: (close: () => void) => void;
+	onGo?: (close: () => void) => void;
+	/** One more answer, on a line of its own under the title of the two. */
+	more?: { word: string; onPress: (close: () => void) => void };
+	/** The answers but the safe one are closed for a moment. */
+	waits?: boolean;
 	onClosed: () => void;
 	children: ReactNode;
 }
 
 /** A question over the whole window: nothing else can be pressed until it is answered. */
-export function Question({ icon, title, stay, go, onGo, onClosed, children }: Props) {
+export function Question({ icon, title, stay, go, onGo, more, waits = false, onClosed, children }: Props) {
 	const id = useId();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const safe = useRef<HTMLButtonElement>(null);
@@ -39,12 +44,19 @@ export function Question({ icon, title, stay, go, onGo, onClosed, children }: Pr
 				{children}
 			</div>
 			<div className="question-buttons">
-				<button ref={safe} type="button" className="primary" onClick={close}>
+				{more && (
+					<button type="button" className="secondary question-more" aria-disabled={waits} onClick={() => waits || more.onPress(close)}>
+						{more.word}
+					</button>
+				)}
+				<button ref={safe} type="button" className={go ? "primary" : "primary question-more"} onClick={close}>
 					{stay}
 				</button>
-				<button type="button" className="secondary" onClick={() => onGo(close)}>
-					{go}
-				</button>
+				{go && (
+					<button type="button" className="secondary" aria-disabled={waits} onClick={() => waits || onGo?.(close)}>
+						{go}
+					</button>
+				)}
 			</div>
 		</dialog>
 	);

@@ -5,6 +5,7 @@ import { shortageArgs } from "../memory";
 import type { Action, Activity, Check, LocalDatabase, ModelService, Verdict } from "../project";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
+import { SleepButtons, SleepReason } from "./SleepWorld";
 import { StopDatabase } from "./StopDatabase";
 
 const REASON_ID = "start-reason";
@@ -33,7 +34,7 @@ function worldStatus({ data, checking }: Check): Status {
 		return { word: "world.error", tone: "error", icon: "missing" };
 	}
 	const { world, tone } = data.verdict;
-	const waits = world === "starting" || world === "stopping" || world === "databaseBusy";
+	const waits = world === "starting" || world === "stopping" || world === "restarting" || world === "databaseBusy";
 	return { word: `world.${world}`, tone, icon: waits ? "checking" : TONE_ICONS[tone] };
 }
 
@@ -95,8 +96,15 @@ function StatusRows({ check }: { check: Check }) {
 	);
 }
 
+interface VerdictProps {
+	verdict: Verdict;
+	database: LocalDatabase | null;
+	/** The lines about the sleep of the world say what goes on with it (SleepReason). */
+	falls: boolean;
+}
+
 /** What the button will do or why it is locked, in the words for the verdict of the core. */
-function VerdictReason({ verdict, database }: { verdict: Verdict; database: LocalDatabase | null }) {
+function VerdictReason({ verdict, database, falls }: VerdictProps) {
 	const { t } = useWords();
 	const { world, action, blocking, remarks, occupied, missingFiles } = verdict;
 	const remarkWords = remarks.map((key) => {
@@ -110,7 +118,7 @@ function VerdictReason({ verdict, database }: { verdict: Verdict; database: Loca
 			{action === "wake" && <p>{t("home.ready")}</p>}
 			{world === "playable" && <p>{t("home.remarks", { list: remarkWords.join("; ") })}</p>}
 			{world === "starting" && <p>{t("home.starting")}</p>}
-			{world === "stopping" && <p>{t("home.stopping")}</p>}
+			{world === "stopping" && !falls && <p>{t("home.stopping")}</p>}
 			{world === "updating" && <p>{t("home.updating")}</p>}
 			{world === "databaseBusy" && <p>{t("home.databaseBusy")}</p>}
 			{world === "databaseLost" && <p className="tone-error">{t("home.databaseLost")}</p>}
@@ -146,8 +154,9 @@ function VerdictReason({ verdict, database }: { verdict: Verdict; database: Loca
 }
 
 /** While a new check runs, the reason of the last answer stays. */
-function Reason({ check: { data, failure, refused, busy } }: { check: Check }) {
+function Reason({ check }: { check: Check }) {
 	const { t } = useWords();
+	const { data, failure, refused, busy } = check;
 	if (data) {
 		const starts = refused?.order.kind === "wake" || refused?.order.kind === "play";
 		return (
@@ -156,7 +165,8 @@ function Reason({ check: { data, failure, refused, busy } }: { check: Check }) {
 				{data.verdict.wakeFailed && <p className="tone-attention">{t("home.wakeFailed")}</p>}
 				{changesMemory(busy) && <p className="tone-attention">{t("home.memoryChanges")}</p>}
 				{busy === "stopDatabase" && <p className="tone-attention">{t("home.databaseStops")}</p>}
-				<VerdictReason verdict={data.verdict} database={data.running.database.local} />
+				<SleepReason check={check} />
+				<VerdictReason verdict={data.verdict} database={data.running.database.local} falls={(data.sleep?.stage ?? "idle") !== "idle"} />
 				{data.memory?.short && <p className="tone-attention">{t("home.shortage", shortageArgs(data.memory))}</p>}
 			</>
 		);
@@ -195,6 +205,7 @@ export function Home({ check, onStart }: Props) {
 				<img className="divider" src={divider} alt="" width={400} height={20} draggable={false} />
 				<StatusRows check={check} />
 				<StartButton check={check} onStart={onStart} />
+				<SleepButtons check={check} />
 				<div className="reason" id={REASON_ID}>
 					<Reason check={check} />
 				</div>

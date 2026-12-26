@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { heightToAsk } from "./fit";
 import { initialLang, LangContext, saveLang, type Lang } from "./i18n";
 import { asksAboutMemory, saveAsksAboutMemory } from "./memory";
-import { LAUNCHER, useProject, type Action, type Core } from "./project";
+import { LAUNCHER, useProject, type Action, type Check, type Core } from "./project";
 import { useReport } from "./report";
 import { CloseQuestion } from "./ui/CloseQuestion";
 import { Diagnostics } from "./ui/Diagnostics";
@@ -15,6 +15,7 @@ import { Mind } from "./ui/Mind";
 import { PageGuard } from "./ui/PageGuard";
 import { Settings } from "./ui/Settings";
 import { SideMenu } from "./ui/SideMenu";
+import { SleepAndClose, StuckQuestion } from "./ui/SleepWorld";
 import { TitleBar } from "./ui/TitleBar";
 import { WebPage } from "./ui/WebPage";
 import { useWorldState } from "./worldState";
@@ -75,6 +76,21 @@ function useCloseQuestion(openAtStart: boolean): { open: boolean; stay: () => vo
 	return { open, stay };
 }
 
+/**
+ * "Do not close the launcher", said while it was about to close itself. The launcher does one thing at a time: a press that comes in
+ * the middle of another one is kept and goes right after it.
+ */
+function useKeepOpen({ busy, perform }: Check): { asked: boolean; keep: () => void } {
+	const [asked, setAsked] = useState(false);
+	useEffect(() => {
+		if (asked && busy === null) {
+			setAsked(false);
+			perform({ kind: "keepOpen" });
+		}
+	}, [asked, busy, perform]);
+	return { asked: asked || busy === "keepOpen", keep: useCallback(() => setAsked(true), []) };
+}
+
 interface Props {
 	/** Another source of the answer and its mark on the screen (development only). */
 	core?: Core;
@@ -97,6 +113,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 		pagesOpen: check.data?.pages?.state === "open",
 	});
 	const { open, stay } = useCloseQuestion(closeQuestion);
+	const keepOpen = useKeepOpen(check);
 	useWindowFit();
 
 	useEffect(() => {
@@ -131,6 +148,21 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 		diagnostics: <Diagnostics check={check} report={report} />,
 	};
 
+	const { data, busy, perform } = check;
+	const sleep = data?.sleep ?? null;
+	/** One question at a time. The one the player asked for by the cross comes first: the core takes it for shown, and the next cross
+	 * closes the window. The one about a game server that does not end waits behind it; it goes with the press, and it comes back if the
+	 * press came to nothing. */
+	const stuck = busy === null ? (sleep?.question ?? null) : null;
+	let asked: ReactNode = null;
+	if (open) {
+		asked = <CloseQuestion state={data} waits={busy !== null} onStay={stay} onSleep={() => perform({ kind: "sleep", close: true })} />;
+	} else if (stuck) {
+		asked = <StuckQuestion question={stuck} kind={sleep?.kind ?? null} onAnswer={(force) => perform({ kind: "answerStuck", force })} />;
+	} else if (sleep?.closing && !keepOpen.asked) {
+		asked = <SleepAndClose sleep={sleep} waits={busy !== null} onKeepOpen={keepOpen.keep} onCancel={() => perform({ kind: "cancelStop" })} />;
+	}
+
 	return (
 		<LangContext value={lang}>
 			<div className="app">
@@ -148,7 +180,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 				{check.question && (
 					<MemoryQuestionDialog question={check.question} onCancel={check.closeQuestion} onAnyway={wakeAnyway} />
 				)}
-				{open && <CloseQuestion world={check.data?.verdict.world} onStay={stay} />}
+				{asked}
 			</div>
 		</LangContext>
 	);

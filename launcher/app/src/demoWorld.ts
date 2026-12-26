@@ -222,6 +222,7 @@ function partsOf(empty: boolean): WorldParts {
 		traders: { open: false, adenaRate: 10, error: null, goods: empty ? [] : goods() },
 		signs: { period: 3, name: PERIODS[3]!, cycle: 4, minutes: 3_125, open: false, steps: 2, line: "Seal Validation, cycle 4", keeper: false },
 		crystals: { file: "data\\aibots\\crystals.json", enabled: true, listed: empty ? 0 : 512, error: null, read: "20:31:05", orders: empty ? 0 : 1 },
+		world: { stop: true, why: null, home: "C:\\L2SinglePlayer\\server\\game", phase: "up", kind: null, by: null, left: 0, players: 1 },
 	};
 }
 

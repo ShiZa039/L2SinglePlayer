@@ -36,6 +36,20 @@ export interface WorldParts {
 	traders?: TradersPart | null;
 	signs?: SignsPart | null;
 	crystals?: CrystalsPart | null;
+	world?: WorldPart | null;
+}
+
+/** Whether the server can be put to sleep from outside and what goes on with it. The screens take it from ProjectState.sleep: the core
+ * checks whose world it is and follows it. */
+export interface WorldPart {
+	stop?: boolean;
+	why?: string | null;
+	home?: string;
+	phase?: "up" | "countdown" | "saving" | "cancelling" | "broken" | null;
+	kind?: "stop" | "restart" | null;
+	by?: "console" | "other" | null;
+	left?: number;
+	players?: number;
 }
 
 /** Dollars for a million tokens; known: false - the server knows no price of this model. */

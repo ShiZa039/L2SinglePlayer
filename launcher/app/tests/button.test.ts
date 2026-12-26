@@ -20,6 +20,7 @@ test("waiting: from the press to the end of the loading, and while the game open
 	assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, "wake"), waking);
 	assert.deepEqual(buttonOf({ world: "starting", action: null }, null), waking);
 	assert.deepEqual(buttonOf({ world: "stopping", action: null }, null), { word: "home.asleep", mark: "wait", action: null });
+	assert.deepEqual(buttonOf({ world: "restarting", action: null }, null), { word: "home.restarts", mark: "wait", action: null });
 	assert.deepEqual(buttonOf({ world: "running", action: "play" }, "play"), { word: "home.opening", mark: "wait", action: null });
 });
 

@@ -203,6 +203,9 @@ fn what_every_action_sends() {
         ("/api/ai/signs/open", json!({})),
         ("/api/ai/signs/next", json!({})),
         ("/api/ai/crystals/reload", json!({})),
+        ("/api/ai/world/stop", json!({})),
+        ("/api/ai/world/restart", json!({})),
+        ("/api/ai/world/cancel", json!({})),
     ];
     let actions = every_action();
     assert_eq!(actions.len(), bodies.len());
@@ -246,6 +249,10 @@ fn what_is_not_sent() {
         json!({ "kind": "botCloud", "name": "Orard" }),
         json!({ "kind": "botCloud", "name": "Orard", "cloud": "yes" }),
         json!({ "kind": "botCloud", "name": "Orard", "cloud": true, "path": "/api/ai/modes" }),
+        // The sleep and the restart have commands of their own: only there is it checked whose world answers.
+        json!({ "kind": "worldStop" }),
+        json!({ "kind": "worldRestart" }),
+        json!({ "kind": "worldCancel" }),
         // Without a name the server lets every animated NPC of the owner go.
         puppet("Kain", ""),
         puppet("Kain", "  "),

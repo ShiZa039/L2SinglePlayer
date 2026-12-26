@@ -1,7 +1,7 @@
 // `npm test`: node runs TypeScript itself and has the test runner built in, no package is needed.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { Answers, FOCUS_PAUSE_MS, LOADING_POLL_MS, mayLook, pauseAfter, POLL_MS, Rechecker, type Loading } from "../src/schedule.ts";
+import { Answers, FOCUS_PAUSE_MS, LOADING_POLL_MS, mayLook, pauseAfter, POLL_MS, Rechecker, SLEEP_POLL_MS, type Loading } from "../src/schedule.ts";
 
 /** How long a check takes here. */
 const CHECK_MS = 100;
@@ -163,6 +163,12 @@ test("what counts as loading", () => {
 	for (const name of ["gameServer", "loginServer", "chatModel", "memoryModel"] as const) {
 		assert.equal(pauseAfter(state("running", { [name]: "starting" })), LOADING_POLL_MS, name);
 	}
+	assert.equal(pauseAfter(state("restarting")), LOADING_POLL_MS);
+	// Every second while the world is put to sleep or restarted, by whomever; a world that only can be is looked at as usual.
+	assert.equal(pauseAfter({ ...state("stopping"), sleep: { stage: "saving", busy: true } }), SLEEP_POLL_MS);
+	assert.equal(pauseAfter({ ...state("running"), sleep: { stage: "countdown", busy: false } }), SLEEP_POLL_MS);
+	assert.equal(pauseAfter({ ...state("running"), sleep: { stage: "idle", busy: false } }), POLL_MS);
+	assert.equal(pauseAfter({ ...state("ready"), sleep: null }), POLL_MS);
 });
 
 /** An answer given by hand. */

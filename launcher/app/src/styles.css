@@ -460,8 +460,20 @@ button {
 }
 
 .question-buttons button {
-	height: 44px;
+	min-height: 44px;
+	padding: 4px 12px;
 	font-weight: 600;
+}
+
+/* The third answer, over the two; and the only one. */
+.question-more {
+	grid-column: 1 / -1;
+}
+
+.question-buttons [aria-disabled="true"] {
+	border-style: dashed;
+	color: var(--muted);
+	cursor: not-allowed;
 }
 
 .secondary {
@@ -582,6 +594,15 @@ input {
 	min-width: 0;
 	color: var(--muted);
 	overflow-wrap: anywhere;
+}
+
+/* Under the main button of the Home page. */
+.sleep-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px 16px;
+	margin-top: 12px;
 }
 
 .step-failure {

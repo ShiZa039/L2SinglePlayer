@@ -1,5 +1,6 @@
 // What runs right now: who listens on which TCP port, the names of the processes, and the command lines of java.exe and
-// mariadbd.exe. The game server opens its port minutes after the start, so a server is known by its process too.
+// mariadbd.exe. The game server opens its port minutes after the start, so a server is known by its process too. Here it is a server
+// of any folder of the game: a second one must not start beside it. Which of them are of this folder: folder_processes.rs.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io;
@@ -17,8 +18,8 @@ const LOGIN_PORT: u16 = 2106;
 pub const CHAT_MODEL_PORT: u16 = 8080;
 pub const MEMORY_MODEL_PORT: u16 = 8081;
 /// The same marks as in setup\23_update.ps1.
-const GAME_JAR: &str = "GameServer.jar";
-const LOGIN_JAR: &str = "LoginServer.jar";
+pub const GAME_JAR: &str = "GameServer.jar";
+pub const LOGIN_JAR: &str = "LoginServer.jar";
 const JAVA: &[&str] = &["java.exe"];
 const MARIADB: &[&str] = &["mariadbd.exe"];
 pub const MODEL: &[&str] = &["llama-server.exe"];
@@ -152,7 +153,7 @@ pub fn arguments(line: &str) -> impl Iterator<Item = &str> {
 }
 
 /// One of the arguments is a file with this name.
-fn names_file(line: &str, file: &str) -> bool {
+pub fn names_file(line: &str, file: &str) -> bool {
     arguments(line).any(|argument| argument.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case(file)))
 }
 
@@ -179,6 +180,13 @@ fn port_service(seen: &Observed, port: u16, ours: impl Fn(u32, &str) -> bool) ->
 /// A java.exe that may serve on the port of this server. One whose command line is closed to us counts by the port alone.
 fn may_be(seen: &Observed, pid: u32, name: &str, jar: &str) -> bool {
     is_one_of(name, JAVA) && !matches!(seen.java.get(&pid), Some(Java::Line(line)) if !names_file(line, jar))
+}
+
+/// Whether the process is still there and still may be a game server: Windows gives the pid of an ended one to another program.
+/// None - Windows did not say. One whose command line is closed to us is not taken for ended.
+pub fn game_lives(seen: &Observed, pid: u32) -> Option<bool> {
+    let name = seen.processes.as_ref()?.get(&pid);
+    Some(name.is_some_and(|name| may_be(seen, pid, name, GAME_JAR)))
 }
 
 fn server(seen: &Observed, port: u16, jar: &str) -> PortService {

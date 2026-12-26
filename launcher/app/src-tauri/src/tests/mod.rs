@@ -3,6 +3,7 @@
 mod author_pages_tests;
 mod author_settings_tests;
 mod fit_tests;
+mod folder_processes_tests;
 mod health_tests;
 mod hidden_step_tests;
 mod llm_slots_tests;
@@ -18,12 +19,15 @@ mod root_tests;
 mod running_tests;
 mod server_memory_tests;
 mod server_rates_tests;
+mod sleep_tests;
+mod sleeper_tests;
 mod start_tests;
 mod step_lock_tests;
 mod state_tests;
 mod text_tests;
 mod verdict_tests;
 mod wake_tests;
+mod world_part_tests;
 
 use std::fs;
 use std::path::{Path, PathBuf};

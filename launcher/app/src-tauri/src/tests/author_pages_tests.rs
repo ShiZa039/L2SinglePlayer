@@ -460,6 +460,9 @@ pub(super) fn every_action() -> Vec<Value> {
         json!({ "kind": "signsOpen" }),
         json!({ "kind": "signsNext" }),
         json!({ "kind": "crystalsReload" }),
+        json!({ "kind": "worldStop" }),
+        json!({ "kind": "worldRestart" }),
+        json!({ "kind": "worldCancel" }),
     ]
 }
 
@@ -574,7 +577,7 @@ fn author_pages_guard() {
     let console = CONSOLE.replace("\r\n", "\n");
     let (paths, parts) = (author_paths(&console), author_parts(&console));
     println!("author_pages guard: {} paths, {} parts, {} lines", paths.len(), parts.len(), ACTION_LINES.len());
-    assert_eq!((paths.len(), parts.len()), (19, 13));
+    assert_eq!((paths.len(), parts.len()), (22, 14));
     for (file, source, line) in ACTION_LINES {
         assert!(has_line(source, line), "{file} changed, world_action.rs counts on: {line}");
     }

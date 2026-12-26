@@ -175,7 +175,7 @@ pub fn foreign_java<'a>(text: &'a str, root: &Path) -> Vec<&'a str> {
 }
 
 /// `rem` or `::`, maybe after an `@`.
-fn is_remark(line: &str) -> bool {
+pub fn is_remark(line: &str) -> bool {
     let line = line.trim_start();
     let line = line.strip_prefix('@').unwrap_or(line).trim_start();
     line.starts_with("::") || line.split(char::is_whitespace).next().is_some_and(|word| word.eq_ignore_ascii_case("rem"))

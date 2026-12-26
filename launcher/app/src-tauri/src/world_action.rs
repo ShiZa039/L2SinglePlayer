@@ -31,6 +31,9 @@ pub const TRADERS: &str = "/api/ai/traders";
 pub const SIGNS_OPEN: &str = "/api/ai/signs/open";
 pub const SIGNS_NEXT: &str = "/api/ai/signs/next";
 pub const CRYSTALS_RELOAD: &str = "/api/ai/crystals/reload";
+pub const WORLD_STOP: &str = "/api/ai/world/stop";
+pub const WORLD_RESTART: &str = "/api/ai/world/restart";
+pub const WORLD_CANCEL: &str = "/api/ai/world/cancel";
 
 /// The server itself waits for the cloud up to 120 seconds (CloudTimeoutSeconds) after 5 for the connection.
 pub const CLOUD_LIMIT: Duration = Duration::from_secs(150);
@@ -156,6 +159,10 @@ pub enum WorldAction {
     SignsOpen,
     SignsNext,
     CrystalsReload,
+    /// The three below are sent only by sleeper.rs, which checks whose world answers.
+    WorldStop,
+    WorldRestart,
+    WorldCancel,
 }
 
 /// One name in one line. Never an empty one: the server lets ALL animated NPCs of an owner go when it gets no name.
@@ -204,6 +211,11 @@ impl WorldAction {
         }
     }
 
+    /// It puts the world to sleep or restarts it: the page asks for that by commands of their own.
+    pub fn is_of_the_sleep(&self) -> bool {
+        matches!(self, Self::WorldStop | Self::WorldRestart | Self::WorldCancel)
+    }
+
     /// The path, the body and the time it may take.
     fn parts(&self) -> (&'static str, Value, Duration) {
         let quick = |path, body| (path, body, WRITE_LIMIT);
@@ -228,6 +240,10 @@ impl WorldAction {
             Self::SignsOpen => quick(SIGNS_OPEN, json!({})),
             Self::SignsNext => quick(SIGNS_NEXT, json!({})),
             Self::CrystalsReload => quick(CRYSTALS_RELOAD, json!({})),
+            // An empty object, not an empty body: the server fails on that one.
+            Self::WorldStop => quick(WORLD_STOP, json!({})),
+            Self::WorldRestart => quick(WORLD_RESTART, json!({})),
+            Self::WorldCancel => quick(WORLD_CANCEL, json!({})),
         }
     }
 
