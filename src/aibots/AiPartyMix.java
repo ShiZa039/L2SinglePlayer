@@ -17,7 +17,7 @@ import org.l2jmobius.gameserver.entity.actor.Player;
  * <li><b>Mages</b>: 1-2 nukers and one who fills their mana (Shillien Elder first, then Elven Elder). Nobody else (ADR-0130, user 26.12: "Bishops,
  * Warcryers, Overlords, Prophets look for melee fighters; with mages - only the mana help"): no patience, friendship or luck changes it.</li>
  * <li><b>Fighters</b>: 2-3 and one healer (Cleric, Bishop, Prophet; then an Elder); 4-6 and two healers, three with six fighters. One knight,
- * one buffer (shaman, Overlord, Warcryer) at most. With a spoiler among them the mana help is as welcome as a healer (ADR-0130).</li>
+ * one buffer (shaman, Overlord, Warcryer) at most; with him 3-6 fighters, mostly 4-6 (ADR-0135). With a spoiler among them the mana help is as welcome as a healer (ADR-0130).</li>
  * <li><b>On the average</b>: these are weights, not bans. {@link Style#SECOND} and {@link Style#MIXED} come after a while of looking, for a
  * clanmate or a friend, or by luck. Hard are only the level band, the size, "a healer without mana help and a buffer never with mages alone" and "a
  * Shillien Oracle / Elder never hunts alone".</li>
@@ -77,6 +77,10 @@ final class AiPartyMix
 	static final int MAX_FIGHTERS = 6;
 	static final int SMALL_FIGHTERS = 3;
 	static final int SAME_FIGHTERS = 3;
+	/** ADR-0135: a fighter and a party with a buffer are so much dearer to each other (a point is a thousand of distance). */
+	static final int BUFFED_SCORE = 15;
+	/** ADR-0135: ... and a buffer goes to the bigger party: points for each of its fighters. */
+	static final int BUFFER_A_FIGHTER = 5;
 	/** Mages and fighters together: a small party only. */
 	static final int MAX_MIXED = 4;
 
@@ -240,6 +244,7 @@ final class AiPartyMix
 		};
 		score += bond ? 20 : 0;
 		score += needs(kind, members) ? 15 : 0;
+		score += fighter && buffed(members) ? BUFFED_SCORE : kind == Kind.BUFFER ? fighters(members) * BUFFER_A_FIGHTER : 0;
 		if ((kind == Kind.CHARGER) ? shillien(joiner.cls()) : (members.size() == 1) && shillien(members.get(0).cls()))
 		{
 			score += count(after, Kind.NUKER) > 0 ? 10 : 0; // Shillien Elder before Elven Elder for the mages: Empower.
@@ -301,6 +306,21 @@ final class AiPartyMix
 	static int target(double roll, boolean fat)
 	{
 		return fat ? (roll < 0.30 ? SMALL_FIGHTERS : roll < 0.50 ? 4 : roll < 0.70 ? 5 : MAX_FIGHTERS) : roll < 0.65 ? SMALL_FIGHTERS : roll < 0.80 ? 4 : roll < 0.92 ? 5 : MAX_FIGHTERS;
+	}
+
+	/**
+	 * Pure, ADR-0135 (user 26.12: "Warcryers are to level with the melee, their buffs are great for fighters", "big parties for the Warcryers"):
+	 * how many fighters a party with a shaman, an Overlord or a Warcryer gathers - 3-6, mostly 4-6, wherever it hunts.
+	 */
+	static int buffedTarget(double roll)
+	{
+		return roll < 0.15 ? SMALL_FIGHTERS : roll < 0.40 ? 4 : roll < 0.65 ? 5 : MAX_FIGHTERS;
+	}
+
+	/** Pure, ADR-0135: a shaman, an Overlord or a Warcryer among them. */
+	static boolean buffed(List<Unit> units)
+	{
+		return count(units, Kind.BUFFER) > 0;
 	}
 
 	/** Pure: "N2 F0 H0 C1 B0" - the key of the make-up in the statistics (a knight is a fighter). */

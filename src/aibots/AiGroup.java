@@ -370,7 +370,8 @@ final class AiGroup
 		{
 			return AiPartyMix.MAX_FIGHTERS;
 		}
-		return AiPartyMix.target(bot == null ? 0 : bot.getGroup()._targetRoll, fatAt(owner));
+		final double roll = bot == null ? 0 : bot.getGroup()._targetRoll;
+		return AiPartyMix.buffed(AiPartyMix.units(membersOf(owner))) ? AiPartyMix.buffedTarget(roll) : AiPartyMix.target(roll, fatAt(owner)); // ADR-0135: the buffs of an orc are for many fighters.
 	}
 
 	/**
