@@ -34,6 +34,7 @@ final class AiQuestPlan
 	{
 	}
 
+	/** @param kind talk / hunt / kill / ask; meet (ADR-0137) - {@code npc} appears where one of {@code mobs} has died */
 	record Step(int cond, String kind, int npc, int[] xyz, List<Need> items, Set<Integer> mobs, int[][] spots, String title, int mobMax, List<Pick> picks)
 	{
 		Step(int cond, String kind, int npc, int[] xyz, List<Need> items, Set<Integer> mobs, int[][] spots, String title, int mobMax)

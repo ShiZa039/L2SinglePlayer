@@ -8,6 +8,18 @@
 
 ---
 
+## 2026-12-26 — NPC квеста, который появляется после убийства (ADR-0137)
+
+- **Источник:** прогон 26.12 01:52, Trial of the Challenger; слово пользователя участника 26.12.
+- **Было → стало:** Raldo стоит 100 секунд там, где убит Baraham, а боты уходили к другим NPC, и дальше cond 7 не прошёл никто → бот говорит с
+  Raldo на месте; его нет — ждёт в очереди у моба и убивает снова. То же после Succubus Queen.
+- **Файлы:** `src\aibots\AiQuest.java`, `AiQuestPlan.java`; `kb\tools\kb_quest_plan.py`, `kb\quest_plan.json` (только #211); `tools\quest_queue_test`,
+  `reach_test`, `quest_audit_test`.
+- **Проверки:** ГОТОВО (без игры) — QUEST QUEUE 91, QUEST MATES 985, QUEST WORK 173 + THRESHOLD 36, QUEST LOG 82, AGENT 148, QUEST AUDIT SELFTEST 29,
+  DEV DOCS CHECK 1333, GUIDE CHECK 247. НЕ ОЦЕНЕНО — `reach_test` не запускался (при работающем сервере).
+- **Запуск:** НЕ ПРОВЕРЕНО — проверка в игре за владельцем.
+- **Что проверить:** `talked to Raldo` и `cond 7 -> cond 8` в debug.log; первые сданные Trial of the Challenger.
+
 ## 2026-12-26 — Очередь к единственному мобу квеста (ADR-0131)
 
 - **Источник:** прогон 25.12 23:57, Trial of the Challenger; решения пользователя участника 26.12.

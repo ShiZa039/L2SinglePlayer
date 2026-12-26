@@ -204,7 +204,7 @@ public class QuestQueueTest
 		{
 			for (AiQuestPlan.Step s : p.steps())
 			{
-				if (("hunt".equals(s.kind()) || "kill".equals(s.kind())) && (AiQuestQueue.of(s.mobs()) != null))
+				if (("hunt".equals(s.kind()) || "kill".equals(s.kind()) || "meet".equals(s.kind())) && (AiQuestQueue.of(s.mobs()) != null))
 				{
 					steps++;
 					System.out.println("  queue: #" + p.id() + " " + p.name() + ", " + s.title() + " " + s.mobs());
@@ -212,6 +212,29 @@ public class QuestQueueTest
 			}
 		}
 		check("steps with a queue: " + steps, steps >= 4);
+		// ADR-0137: Raldo appears where Baraham / the Succubus Queen has died - the bot waits in the same queue.
+		final AiQuestPlan.Plan challenger = AiQuestPlan.get(211);
+		for (int[] m : new int[][] {{7, 27113, 6}, {10, 27114, 9}})
+		{
+			final AiQuestPlan.Step s = challenger.step(m[0]);
+			check("#211 cond " + m[0] + ": meets Raldo", s.kind().equals("meet") && (s.npc() == 30646) && s.mobs().equals(Set.of(m[1])) && s.items().isEmpty());
+			check("#211 cond " + m[0] + ": at the place of the kill", (s.spots().length == 1) && java.util.Arrays.equals(s.spots()[0], challenger.step(m[2]).spots()[0]));
+			check("#211 cond " + m[0] + ": the queue of cond " + m[2], AiQuestQueue.of(s.mobs()) == AiQuestQueue.of(challenger.step(m[2]).mobs()));
+		}
+		check("Raldo has no spawn of his own", AiKb.spawnTotal(30646) == 0);
+		int meets = 0;
+		for (AiQuestPlan.Plan p : AiQuestPlan.all())
+		{
+			for (AiQuestPlan.Step s : p.steps())
+			{
+				if (s.kind().equals("meet"))
+				{
+					meets++;
+					check("#" + p.id() + " cond " + s.cond() + ": a meet step has its NPC, monster and place", (s.npc() > 0) && !s.mobs().isEmpty() && (s.spots().length > 0));
+				}
+			}
+		}
+		check("meet steps: " + meets, meets == 2);
 	}
 
 	private static void ground(String geodata)
@@ -264,6 +287,12 @@ public class QuestQueueTest
 
 	private static void wiring(Path src) throws Exception
 	{
+		final String quest = Files.readString(src.resolve("AiQuest.java"));
+		wired("AiQuest", quest, "return meet(player, plan, step);");
+		final int at = quest.indexOf("private boolean meet(");
+		final String meet = at < 0 ? "" : quest.substring(at, quest.indexOf("private boolean ask(", at));
+		check("meet: Raldo first, then the monster", (meet.indexOf("findNpc(") > 0) && (meet.indexOf("findNpc(") < meet.indexOf("huntFor(")));
+		check("meet: never closes the quest as «not spawned»", !meet.contains("talkTo(player") && !meet.contains("ban("));
 		wired("AiQuestMates", Files.readString(src.resolve("AiQuestMates.java")), "if (AiQuestQueue.handsOff(me, c))");
 		wired("AiCursed", Files.readString(src.resolve("AiCursed.java")), "if (AiQuestQueue.together(me, foe) && !me.isCursedWeaponEquipped() && !foe.isCursedWeaponEquipped())");
 		final String rival = Files.readString(src.resolve("AiRival.java"));

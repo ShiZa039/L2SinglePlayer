@@ -52,6 +52,7 @@ final class AiQuest
 	private static final int NPC_INTERACT = 150;
 	/** Beyond this the bot travels like to a hunting zone (road / gatekeeper); nearer it walks to the NPC itself. */
 	private static final int NEAR_NPC = 1800;
+	private static final int MEET_RANGE = 2500; // ADR-0137: the queue at the monster is up to 1 200 long (AiQuestQueue.REACH).
 	private static final int NEAR_NPC_MARGIN = 900;
 	/** Core 06.11b: the quest NPC the bot walks to by itself (within {@value #NEAR_NPC} + margin), 0 = none. */
 	private int _nearNpc;
@@ -440,7 +441,7 @@ final class AiQuest
 			return null;
 		}
 		final AiQuestPlan.Step step = plan.step(qs.getCond());
-		final boolean hunt = (step != null) && ("hunt".equals(step.kind()) || "kill".equals(step.kind()));
+		final boolean hunt = (step != null) && ("hunt".equals(step.kind()) || "kill".equals(step.kind()) || "meet".equals(step.kind()));
 		return new StepNow(plan, qs.getCond(), hunt, hunt && collected(player, step), step == null ? "" : step.title());
 	}
 
@@ -779,6 +780,11 @@ final class AiQuest
 				_activity = "по квесту «" + plan.name() + "» (шаг: " + step.title() + ") охотишься" + targetText(step);
 				return huntFor(player, plan, step);
 			}
+			case "meet":
+			{
+				_activity = "по квесту «" + plan.name() + "» (шаг: " + step.title() + ") ждёшь NPC, который появится, когда моб убит" + targetText(step);
+				return meet(player, plan, step);
+			}
 			default:
 			{
 				_activity = "по квесту «" + plan.name() + "» расспрашиваешь NPC";
@@ -796,6 +802,7 @@ final class AiQuest
 	private long _scriptEnded;
 	private boolean _scriptBusy;
 	private boolean _questGear;
+	private int _met; // ADR-0137: the object id of the NPC of a "meet" step already talked to (each kill brings a new one).
 
 	/** The commands of the guide one after another. @return {@code true} while they lead the bot */
 	private boolean script(AiQuestPlan.Plan plan, AiAgentGuides.Fix fix)
@@ -1280,6 +1287,36 @@ final class AiQuest
 		}
 		_activity = "по квесту «" + plan.name() + "» добываешь любое из: " + needText(player, step) + " (" + have + "/" + target + ")" + targetText(step);
 		return huntFor(player, plan, step);
+	}
+
+	/**
+	 * ADR-0137 (Q211: Raldo stands for 100 s where Baraham has died, the bots went to ask Kash, Martien and Filaur - 23 came to this step,
+	 * nobody passed it): the NPC the script spawns at the death of a monster. He stands here - talk to him, whoever has killed the
+	 * monster; not here - to the place of the monster and hunt it again: every kill brings him. He has no spawn of his own, so
+	 * {@link #talkTo} is not for him: it would call him "not spawned" and close the quest.
+	 * @return {@code true} while this engine moves the bot itself
+	 */
+	private boolean meet(Player player, AiQuestPlan.Plan plan, AiQuestPlan.Step step)
+	{
+		final Npc npc = AiSocial.findNpc(player, MEET_RANGE, n -> (n.getId() == step.npc()) && (n.getObjectId() != _met));
+		if (npc == null)
+		{
+			return huntFor(player, plan, step);
+		}
+		if (player.calculateDistance2D(npc) > NPC_INTERACT)
+		{
+			_bot.getHunt().setHunting(false);
+			if (_bot.getMove().goNpc(npc, NPC_INTERACT - 40, "идёт к " + npc.getName() + " по квесту «" + plan.name() + "»") == AiMove.Result.BLOCKED)
+			{
+				_met = npc.getObjectId(); // No way to this one: the next one.
+				return false;
+			}
+			return true;
+		}
+		_bot.getMove().reset();
+		_met = npc.getObjectId();
+		dialog(player, plan, npc, step.title());
+		return true;
 	}
 
 	/** "ask": the quest's NPCs not asked in this cond yet, nearest first; none left = give the quest up. */
