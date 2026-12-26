@@ -148,4 +148,5 @@
 | 18zzzza | [18zzzza-bystraya-okhota.md](architecture/18zzzza-bystraya-okhota.md) | Быстрая охота (25.12, ADR-0129) |
 | 18zzzzb | [18zzzzb-ochered-k-mobu-kvesta.md](architecture/18zzzzb-ochered-k-mobu-kvesta.md) | Очередь к единственному мобу квеста (26.12, ADR-0131) |
 | 18zzzzc | [18zzzzc-umeniya-na-ohote.md](architecture/18zzzzc-umeniya-na-ohote.md) | Умения на охоте и оверхит (26.12, ADR-0132) |
+| 18zzzze | [18zzzze-ochered-putey.md](architecture/18zzzze-ochered-putey.md) | Очередь расчёта путей без затора (26.12, ADR-0136) |
 <!-- dev-docs:toc end -->

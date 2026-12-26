@@ -1105,7 +1105,7 @@ final class AiLife
 			if (((_tickNo % PERF_EVERY) == 0) && AiDebugLog.on("-"))
 			{
 				// ADR-0054: the meter of the caches - how many walking fields were counted and how many came from the cache, the NPC searches.
-				AiDebugLog.log("-", "SYS", "PERF " + AiRoutes.fieldStats() + "; " + AiSocial.npcIndexStats());
+				AiDebugLog.log("-", "SYS", "PERF " + AiRoutes.fieldStats() + "; " + AiSocial.npcIndexStats() + "; " + AiPath.stats());
 			}
 			signsKeeper(); // ADR-0108: life.ini SignsAlwaysOpen - the registration the core's calendar closed is opened again.
 			if (((_tickNo % AiEconomy.EVERY_TICKS) == 0) && AiDebugLog.on("-"))

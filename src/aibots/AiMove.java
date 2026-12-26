@@ -209,7 +209,7 @@ final class AiMove
 	static final int GEO_GOAL = 9000;
 	/** Geodata searches per goal (the first one, then after failures with the stuck points avoided). */
 	private static final int GEO_MAX_SEARCHES = 4;
-	/** A search not answered in this time is given up (the hop planner walks meanwhile). */
+	/** A search not answered in this time is given up (the hop planner walks meanwhile); one already running - {@link AiPath#worthWaiting}. */
 	private static final long GEO_WAIT_MS = 6000;
 	/** Frozen: the walk is wanted, the bot is not busy, but it does not move at all for this long (06.11: 7 bots in clan hall doors). */
 	private static final long FROZEN_MS = 10_000;
@@ -343,6 +343,7 @@ final class AiMove
 
 	private void dropGeo()
 	{
+		AiPath.cancel(_geoTicket); // ADR-0136: nobody waits for it - the workers do not search it.
 		_geoTicket = null;
 		_geoJoin = -1;
 		_geoJoinRoad = null;
@@ -708,7 +709,7 @@ final class AiMove
 		{
 			if (!_geoTicket.done)
 			{
-				if ((now - _geoTicket.created) < GEO_WAIT_MS)
+				if (AiPath.worthWaiting(now, _geoTicket.created, _geoTicket.started, GEO_WAIT_MS))
 				{
 					_frozenSince = now; // Waiting for the path is not being stuck.
 					_stillSince = now;
@@ -718,6 +719,7 @@ final class AiMove
 				{
 					dbg("MOVE", why + ": geodata search not answered in " + (GEO_WAIT_MS / 1000) + " s - walking the old way meanwhile");
 				}
+				AiPath.cancel(_geoTicket); // ADR-0136: it asks again soon - the old request must not be searched too.
 				_geoTicket = null;
 				_deadlySearch = false;
 			}
