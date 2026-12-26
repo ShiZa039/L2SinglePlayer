@@ -2470,7 +2470,6 @@ final class AiQuest
 		drop(say, why, code);
 	}
 
-	/** Gives up the quest at hand with the reason code ({@link AiQuestLog#CODES}): the bot's own pause of it, the journal's DROPPED. */
 	/** ADR-0138: the bot gave Devil's Isle up until then - only this bot, only the quests hunted there, never a profession quest. */
 	void leaveIsle(long until)
 	{
@@ -2498,6 +2497,7 @@ final class AiQuest
 		return false;
 	}
 
+	/** Gives up the quest at hand with the reason code ({@link AiQuestLog#CODES}): the bot's own pause of it, the journal's DROPPED. */
 	private void drop(String say, String why, String code)
 	{
 		drop(say, why, code, AiQuestLog.Ev.DROPPED);
