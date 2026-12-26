@@ -21,6 +21,8 @@ import org.l2jmobius.gameserver.geoengine.GeoEngine;
  */
 public class PathQueueTest
 {
+	/** The workers have a low priority: on a busy computer a search of 0.6 s takes several seconds - no check depends on the speed. */
+	static final long WAIT = 50_000;
 	static int ok;
 	static int bad;
 
@@ -207,7 +209,7 @@ public class PathQueueTest
 			final int y = minY + 6000 + ((i / 8) * 2800);
 			final int z = geo.getHeight(x, y, 0);
 			final AiPath.Ticket t = AiPath.request(x, y, z, x + 2000, y + 2000, z + 6000, 60, 0, List.of(), "probe");
-			await(t, 5000);
+			await(t, WAIT);
 			if (t.done && t.budget)
 			{
 				from = new int[]
@@ -238,7 +240,7 @@ public class PathQueueTest
 			}), "crowd"));
 		}
 		final long begin = System.currentTimeMillis();
-		while ((all.get(0).started == 0) && ((System.currentTimeMillis() - begin) < 3000))
+		while ((all.get(0).started == 0) && ((System.currentTimeMillis() - begin) < WAIT))
 		{
 			Thread.sleep(1);
 		}
@@ -255,10 +257,11 @@ public class PathQueueTest
 			y - 5000,
 			z
 		}), "after the crowd");
-		await(last, 10_000);
+		await(last, WAIT);
 		check(last.done && last.budget, "the next request is searched");
 		check(all.subList(4, 30).stream().allMatch(t -> (t.started == 0) && (t.expanded == 0)), "26 cancelled requests were never searched");
-		check((last.started - last.created) < 5000, "the next request did not wait for them (" + (last.started - last.created) + " ms)");
+		final long before = all.subList(0, 4).stream().mapToLong(t -> t.ms).sum();
+		check((last.started - last.created) <= (before + 1000), "the next request waited only for the 4 not cancelled (" + (last.started - last.created) + " ms, their searches " + before + " ms)");
 		AiPath.cancel(last);
 		AiPath.cancel(null);
 		check(!last.cancelled, "an answered ticket is not cancelled, null is no error");
@@ -273,7 +276,7 @@ public class PathQueueTest
 		});
 		final AiPath.Ticket d1 = AiPath.request(x, y, z, x + 2100, y + 2300, z + 6000, 60, 0, List.of(), danger, "danger 1");
 		check(!d1.done, "the first way round monsters is searched");
-		await(d1, 5000);
+		await(d1, WAIT);
 		check(d1.budget && (d1.started > 0), "and runs out of the budget");
 		final AiPath.Ticket d2 = AiPath.request(x, y, z, x + 2100, y + 2300, z + 6000, 60, 0, List.of(), List.<int[]> of(new int[]
 		{
