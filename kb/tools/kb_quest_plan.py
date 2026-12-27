@@ -182,6 +182,47 @@ class Builder:
 					"spots": self.spots_for(mobs, None), "mob_levels": [min(lv), max(lv)] if lv else None, "title": (steps[0].get("title", "") if steps else "")}]
 		self.log.append(f"  quest {qid}: hunt step from the script - {name} ({item}) of {len(mobs)} monsters with spawns (onKill drop, no journal count)")
 
+	# ------------------------------------------------------------ ADR-0134: steps only a kill moves on
+	@staticmethod
+	def method_body(src, name):
+		m = re.search(r"\b" + name + r"\s*\([^)]*\)\s*\{", src)
+		if not m:
+			return ""
+		body = src[m.end():]
+		end = re.search(r"\n\t@Override|\n\tpublic\s|\n\tprivate\s", body)
+		return body[:end.start()] if end else body
+
+	def kill_conds(self, src):
+		"""cond -> monsters whose kill moves it on (onKill: `case MOB: ... isCond(N) ... setCond(M)`, M > N)."""
+		consts = {k: int(v) for k, v in re.findall(r"\b([A-Z_][A-Z0-9_]*)\s*=\s*(\d+)\s*;", src)}
+		parts = re.split(r"((?:case\s+(?:[A-Z_][A-Z0-9_]*|\d+)\s*:\s*)+)", self.method_body(src, "onKill"))
+		out = defaultdict(set)
+		for labels, block in zip(parts[1::2], parts[2::2]):
+			mobs = {int(x) if x.isdigit() else consts.get(x) for x in re.findall(r"case\s+([A-Z0-9_]+)", labels)} - {None}
+			tests = list(re.finditer(r"isCond\((\d+)\)|getCond\(\)\s*==\s*(\d+)", block))
+			for i, t in enumerate(tests):
+				cond = int(t.group(1) or t.group(2))
+				branch = block[t.end():tests[i + 1].start() if i + 1 < len(tests) else len(block)]
+				if any(int(n) > cond for n in re.findall(r"setCond\((\d+)", branch)):
+					out[cond] |= mobs
+		return out
+
+	def kill_steps(self, qid, src, steps, jsteps):
+		"""ADR-0134 (Q215 cond 10: the journal says "kill Nahir" and names Petron - the plan said "talk to Petron", nobody passed it): a talk /
+		ask step the script moves on by the kill of one kind of monster is a kill step. Several kinds (Q213 cond 16: four items of four
+		monsters) and monsters without a spawn (the script spawns them after a talk) stay as they are."""
+		conds = self.kill_conds(src)
+		places = {s["cond"]: s.get("xyz") for s in jsteps}
+		for st in steps:
+			mobs = sorted(conds.get(st["cond"], ()))
+			if st["do"] not in ("talk", "ask") or len(mobs) != 1 or not self.npcs.get(mobs[0], {}).get("spawns"):
+				continue
+			was = f"{st['do']} {st.get('npc_name', '')}".strip()
+			title, cond, level = st["title"], st["cond"], self.npcs[mobs[0]].get("level")
+			st.clear()
+			st.update({"cond": cond, "do": "kill", "mobs": mobs, "spots": self.spots_for(mobs, places.get(cond)), "mob_levels": [level, level] if level else None, "title": title})
+			self.log.append(f"  quest {qid} cond {cond}: {was} -> kill {self.npcs[mobs[0]]['name']} ({mobs[0]}), the script's onKill")
+
 	# ------------------------------------------------------------ script events
 	def action_events(self, src):
 		"""onEvent labels whose branch changes the quest (accept, give, take, finish)."""
@@ -384,6 +425,32 @@ class Builder:
 				break
 		return [list(p) for p in out]
 
+	# ------------------------------------------------------------ ADR-0137: the NPC that appears at a kill
+	def meet_steps(self, qid, src, steps):
+		"""Q211 cond 7 / 10: onKill of Baraham sets cond 7 and spawns Raldo for 100 s where he has died. Raldo has no spawn, so the plan said
+		"ask" and the bots went to the other NPCs. An ask step the kill leads to, with an NPC of addTalkId spawned by the same case = "meet":
+		the NPC, the monsters and their places."""
+		consts = {k: int(v) for k, v in re.findall(r"\b([A-Z_][A-Z0-9_]*)\s*=\s*(\d+)\s*;", src)}
+		talks = {consts.get(n) for a in re.findall(r"addTalkId\(([^)]*)\)", src) for n in re.findall(r"\w+", a)} - {None}
+		m = re.search(r"\bonKill\s*\([^)]*\)\s*\{", src)
+		if not m:
+			return
+		body = re.split(r"\n\t@Override|\n\tpublic\s|\n\tprivate\s", src[m.end():])[0]
+		parts = re.split(r"((?:case\s+[A-Z_][A-Z0-9_]*\s*:\s*)+)", body)
+		for labels, block in zip(parts[1::2], parts[2::2]):
+			mobs = sorted({consts.get(x) for x in re.findall(r"case\s+([A-Z0-9_]+)", labels)} - {None})
+			npcs = [consts.get(x) for x in re.findall(r"addSpawn\((\w+)\s*,", block)]
+			npcs = [n for n in npcs if n in talks and not self.npcs.get(n, {}).get("spawns")]
+			conds = {int(c) for c in re.findall(r"setCond\((\d+)", block)}
+			spots = self.spots_for(mobs, None) if mobs else []
+			for st in steps:
+				if st["do"] == "ask" and st["cond"] in conds and npcs and spots:
+					lv = [self.npcs[x]["level"] for x in mobs if self.npcs.get(x, {}).get("level")]
+					title = st.pop("title", "")
+					st.update({"do": "meet", "npc": npcs[0], "npc_name": self.npcs.get(npcs[0], {}).get("name", ""), "mobs": mobs, "spots": spots,
+						"mob_levels": [min(lv), max(lv)] if lv else None, "title": title})
+					self.log.append(f"  quest {qid} cond {st['cond']}: ask -> meet {st['npc_name']} ({npcs[0]}) where {mobs} died, the script's onKill")
+
 	def build_quest(self, qid):
 		q, j = self.quests.get(qid), self.journal.get(qid)
 		if not q or not j or not j.get("on_server"):
@@ -470,7 +537,9 @@ class Builder:
 				if st["do"] == "hunt" and mobs and all(mm in picks and picks[mm] in qitems for mm in mobs):
 					st["picks"] = [{"have": picks[mm], "mobs": [mm], "spots": self.spots_for([mm], None)} for mm in mobs]
 					self.log.append(f"  quest {qid} cond {st['cond']}: monster by item {{{', '.join(f'{picks[mm]}: {mm}' for mm in mobs)}}}")
+		self.meet_steps(qid, src, steps)
 		self.script_fixes(qid, q, src, steps)
+		self.kill_steps(qid, src, steps, jsteps)
 		actions, all_events = self.action_events(src)
 		sp = start["spawns"][0]
 		# Time estimate (minutes) and value (adena equivalent) for choosing.
@@ -561,7 +630,8 @@ def main():
 	plan, changes = b.build()
 	meta = {"generator": "kb/tools/kb_quest_plan.py", "built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
 			"source": "kb/quest_journal.json (client) + kb/quests.json + datapack scripts (onEvent labels, village_master)",
-			"note": "steps by cond: talk (npc, xyz) / hunt (items with count and monsters, spots) / kill (monsters, spots; done when the cond changes); "
+			"note": "steps by cond: talk (npc, xyz) / hunt (items with count and monsters, spots) / kill (monsters, spots; done when the cond changes) / "
+					"meet (npc appears where one of the monsters has died); "
 					"events = onEvent labels that change the quest; professions = village master class changes (proof items, event, masters)",
 			"quests": len(plan), "professions": len(changes)}
 	with open(f"{a.out}/quest_plan.json", "w", encoding="utf-8") as f:

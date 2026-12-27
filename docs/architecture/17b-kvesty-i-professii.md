@@ -33,3 +33,6 @@
 
 **Лог** (категория `QUEST`): `CHOSE quest`, `talked to X, cond a -> b, clicks [...]`, `cond a -> b`, `DONE`, `GIVEN UP: причина`,
 `PROFESSION ... EARN/BUY (цифры)`, `PROFESSION at <мастер>: CHANGED`. Scorecard: `qDone`, `qGaveUp`, `profQ`.
+
+**Шаг «убить» по скрипту (26.12, ADR-0134).** Генератор читает `onKill`: шаг, который скрипт двигает убийством одного вида мобов со
+спавном, — `kill`, даже если журнал называет в нём NPC. Проверка — `tools\quest_kill_steps_test\check.py`.

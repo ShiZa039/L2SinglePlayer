@@ -52,6 +52,7 @@ final class AiQuest
 	private static final int NPC_INTERACT = 150;
 	/** Beyond this the bot travels like to a hunting zone (road / gatekeeper); nearer it walks to the NPC itself. */
 	private static final int NEAR_NPC = 1800;
+	private static final int MEET_RANGE = 2500; // ADR-0137: the queue at the monster is up to 1 200 long (AiQuestQueue.REACH).
 	private static final int NEAR_NPC_MARGIN = 900;
 	/** Core 06.11b: the quest NPC the bot walks to by itself (within {@value #NEAR_NPC} + margin), 0 = none. */
 	private int _nearNpc;
@@ -154,6 +155,7 @@ final class AiQuest
 	/** ADR-0056: an NPC gave / took a quest item with the cond unchanged - the other NPCs are asked again, at most this many times a cond. */
 	private static final int REASKS_PER_COND = 6;
 	private final Map<Integer, Long> _banned = new ConcurrentHashMap<>();
+	private volatile long _isleUntil; // ADR-0138: the bot has left Devil's Isle - its quests there wait (set by the thread of the death).
 	private volatile long _nextChoose; // ADR-0059: the GM's thread writes it too (force, unforce, resetBans).
 	private volatile Boolean _profByQuest; // Decision for the current tier: earn (true) or buy (false); null = not decided.
 	private volatile int _profTier = -1;
@@ -424,6 +426,37 @@ final class AiQuest
 		_partyAsked = null;
 	}
 
+	/** ADR-0122: the step the bot is at; {@code collected} - the items of the hunt are in the bag. */
+	record StepNow(AiQuestPlan.Plan plan, int cond, boolean hunt, boolean collected, String title)
+	{
+	}
+
+	/** ADR-0122: the quest and the step now, {@code null} - no quest under way (read by other bots too: from the core's quest state). */
+	StepNow stepNow()
+	{
+		final AiQuestPlan.Plan plan = _active;
+		final Player player = _bot.getPlayer();
+		final QuestState qs = (plan == null) || (player == null) ? null : player.getQuestState(plan.script());
+		if ((qs == null) || !qs.isStarted())
+		{
+			return null;
+		}
+		final AiQuestPlan.Step step = plan.step(qs.getCond());
+		final boolean hunt = (step != null) && ("hunt".equals(step.kind()) || "kill".equals(step.kind()) || "meet".equals(step.kind()));
+		return new StepNow(plan, qs.getCond(), hunt, hunt && collected(player, step), step == null ? "" : step.title());
+	}
+
+	/** ADR-0122: the call for companions, heard by live players too (AiBot.helpTick shouts it); {@code null} - the call is over. */
+	void callMates(String what)
+	{
+		_helpNeed = what;
+		_helpNeedAt = System.currentTimeMillis();
+		_helpTarget = null;
+		_helpTargetName = null;
+		_helpFee = 0;
+		_helpGuide = false;
+	}
+
 	boolean isPartyQuest()
 	{
 		return _partyQuest;
@@ -498,18 +531,44 @@ final class AiQuest
 			// travel-only quest place): the party hunts a real zone; the quest place comes back when the bot is on its own.
 			_bot.getHunt().setQuestTarget(null, null, false);
 		}
+		if ((player != null) && !strictOn(_active) && _bot.getGroup().waitsForParty(player) && !AiQuestMates.callsInTown(_bot, player))
+		{
+			// ADR-0130: in town, at a hunt of the profession quest, she goes on to AiQuestMates.holds and calls - before it she stood there silent.
+			// ADR-0114: a Shillien Elder without a party goes alone only for her profession - the other quests wait, their timers too.
+			_activeSince += dt;
+			_condSince += dt;
+			_bot.getHunt().setQuestTarget(null, null, false);
+			return false;
+		}
 		if ((player == null) || player.isDead() || player.isTeleporting() || (player.isInParty() && !_partyQuest) || AiQuestPlan.all().isEmpty() || (player.getKarma() > 0))
 		{
 			return false; // Core 16.11: no quest (no profession run, no new quest) with a red name.
 		}
 		try
 		{
+			if ((_active != null) && _bot.getHunt().inQueue())
+			{
+				_activeSince += dt; // ADR-0131: the queue for the only monster of the step is not a stuck quest.
+				_condSince += dt;
+			}
 			if (_bot.isUnderAttack())
 			{
 				return false; // Fight first (AiHunt).
 			}
 			if (profession(player))
 			{
+				return true;
+			}
+			if (AiQuestMates.holds(_bot, player))
+			{
+				// ADR-0122 (user 25.12): died 3-4 times alone at the quest of the 2nd profession - calls for companions in town, the timers wait.
+				_activeSince += dt;
+				_condSince += dt;
+				_activity = "квест «" + _active.name() + "»: ищешь спутников, один не прошёл";
+				if (player.isAutoPlaying())
+				{
+					_bot.setHunting(false);
+				}
 				return true;
 			}
 			if ((_active != null) && _bot.getRescue().holds())
@@ -549,6 +608,16 @@ final class AiQuest
 						break;
 					}
 				}
+			}
+			if ((_active != null) && (_forced != _active.id()) && isleWaits(_active))
+			{
+				_bot.event("quest", "откладываю квест «" + _active.name() + "» на час - на острове меня убивают");
+				if (dbg())
+				{
+					dbg("QUEST #" + _active.id() + " " + _active.name() + ": put aside - the bot has left Devil's Isle for " + ((_isleUntil - System.currentTimeMillis()) / 60_000) + " min");
+				}
+				end();
+				_bot.getHunt().setQuestTarget(null, null, false);
 			}
 			if ((_active != null) && !strictOn(_active) && !_active.kinds().contains("prof1") && !_active.kinds().contains("prof2") && (proofPick(player) != null))
 			{
@@ -723,6 +792,11 @@ final class AiQuest
 				_activity = "по квесту «" + plan.name() + "» (шаг: " + step.title() + ") охотишься" + targetText(step);
 				return huntFor(player, plan, step);
 			}
+			case "meet":
+			{
+				_activity = "по квесту «" + plan.name() + "» (шаг: " + step.title() + ") ждёшь NPC, который появится, когда моб убит" + targetText(step);
+				return meet(player, plan, step);
+			}
 			default:
 			{
 				_activity = "по квесту «" + plan.name() + "» расспрашиваешь NPC";
@@ -740,6 +814,7 @@ final class AiQuest
 	private long _scriptEnded;
 	private boolean _scriptBusy;
 	private boolean _questGear;
+	private int _met; // ADR-0137: the object id of the NPC of a "meet" step already talked to (each kill brings a new one).
 
 	/** The commands of the guide one after another. @return {@code true} while they lead the bot */
 	private boolean script(AiQuestPlan.Plan plan, AiAgentGuides.Fix fix)
@@ -925,7 +1000,7 @@ final class AiQuest
 	}
 
 	/** Spots {x, y, z, count} of the monsters by their spawns, the nearest to {@code anchor} first, every kind covered. */
-	private static int[][] spotsOf(Set<Integer> mobs, int[] anchor)
+	static int[][] spotsOf(Set<Integer> mobs, int[] anchor)
 	{
 		final List<int[][]> byMob = new ArrayList<>();
 		for (int id : mobs)
@@ -1156,6 +1231,12 @@ final class AiQuest
 			}
 		}
 		AiQuestWork.noteHunting(plan.id(), _bot.getName(), System.currentTimeMillis());
+		final AiData.Zone together = AiQuestMates.place(player, plan, step);
+		if (together != null)
+		{
+			_bot.getHunt().setQuestTarget(together, AiQuestMates.mobs(player), false); // ADR-0122: one place for the whole pack.
+			return false;
+		}
 		final int[] c = spots[0];
 		_bot.getHunt().setQuestTarget(new AiData.Zone(zoneId, "квест «" + plan.name() + "» (" + step.title() + ")", c[0], c[1], c[2], 2000, Math.max(1, player.getLevel() - 5), player.getLevel() + 5, player.getLevel(), 0, 0, "", spots), mobs, false);
 		return false;
@@ -1218,6 +1299,36 @@ final class AiQuest
 		}
 		_activity = "по квесту «" + plan.name() + "» добываешь любое из: " + needText(player, step) + " (" + have + "/" + target + ")" + targetText(step);
 		return huntFor(player, plan, step);
+	}
+
+	/**
+	 * ADR-0137 (Q211: Raldo stands for 100 s where Baraham has died, the bots went to ask Kash, Martien and Filaur - 23 came to this step,
+	 * nobody passed it): the NPC the script spawns at the death of a monster. He stands here - talk to him, whoever has killed the
+	 * monster; not here - to the place of the monster and hunt it again: every kill brings him. He has no spawn of his own, so
+	 * {@link #talkTo} is not for him: it would call him "not spawned" and close the quest.
+	 * @return {@code true} while this engine moves the bot itself
+	 */
+	private boolean meet(Player player, AiQuestPlan.Plan plan, AiQuestPlan.Step step)
+	{
+		final Npc npc = AiSocial.findNpc(player, MEET_RANGE, n -> (n.getId() == step.npc()) && (n.getObjectId() != _met));
+		if (npc == null)
+		{
+			return huntFor(player, plan, step);
+		}
+		if (player.calculateDistance2D(npc) > NPC_INTERACT)
+		{
+			_bot.getHunt().setHunting(false);
+			if (_bot.getMove().goNpc(npc, NPC_INTERACT - 40, "идёт к " + npc.getName() + " по квесту «" + plan.name() + "»") == AiMove.Result.BLOCKED)
+			{
+				_met = npc.getObjectId(); // No way to this one: the next one.
+				return false;
+			}
+			return true;
+		}
+		_bot.getMove().reset();
+		_met = npc.getObjectId();
+		dialog(player, plan, npc, step.title());
+		return true;
 	}
 
 	/** "ask": the quest's NPCs not asked in this cond yet, nearest first; none left = give the quest up. */
@@ -1304,6 +1415,7 @@ final class AiQuest
 				final String who = npcText(npcId);
 				// R4-fix2: the bot remembers what help it needs (show the way / money for the teleport) and asks for it in chat.
 				final int fee = hunt.questBlockFee();
+				final boolean deadly = hunt.isQuestBlockedByDeadly(); // User quiz 25.12: asked before the target is dropped below.
 				if (reason.startsWith("далеко") || (fee > 0))
 				{
 					needHelp(plan, "нужно к " + who + " (" + why + "): " + reason + (fee > 0 ? " (у меня {adena})" : ""), xyz, who, fee, false);
@@ -1313,7 +1425,7 @@ final class AiQuest
 					needHelp(plan, "нужно к " + who + " (" + why + "), но не могу найти к нему дорогу - нужен кто-то, кто проведёт («иди за мной, покажу»)", xyz, who, 0, true);
 				}
 				rescueOrDrop(fee > 0 ? AiRescue.Kind.NO_MONEY : AiRescue.Kind.NO_WAY, reason.isEmpty() ? "не смог дойти до " + who : reason, "NPC " + npcId + " at " + xyz[0] + "," + xyz[1] + " unreachable / too far: " + reason, fee > 0 ? AiQuestLog.CODE_NO_MONEY : AiQuestLog.CODE_NO_PATH);
-				if (!_bot.getRescue().holds() && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
+				if (!_bot.getRescue().holds() && !deadly && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
 				{
 					AiLearned.ban("npc:" + npcId, "NPC " + npcId + " (quest " + plan.name() + ")", _bot.getName(), xyz[0], xyz[1]); // P2: for every bot - only once the rescue gave up.
 				}
@@ -1658,6 +1770,14 @@ final class AiQuest
 		return null;
 	}
 
+	/** ADR-0130: every proof is in the bag and the level is there - it only has to walk to the master. */
+	boolean classDue()
+	{
+		final Player player = _bot.getPlayer();
+		final AiQuestPlan.Change change = player == null ? null : targetChange(player);
+		return (change != null) && (player.getLevel() >= change.level()) && hasAll(player, change.items());
+	}
+
 	/** Core 03.12: the bot is busy with its profession quest now (AiGroup: no party for it). */
 	boolean professionFocus()
 	{
@@ -1718,7 +1838,7 @@ final class AiQuest
 		final boolean shareSpent = (_onlineMs > (20 * 60_000)) && (((double) _questMs / _onlineMs) > MAX_QUEST_SHARE);
 		final boolean smallOnes = _bot.getCareer().wantsSideQuests() && !shareSpent;
 		final String done = player.getVariables().getString(VAR_DONE, "");
-		final AiRoutes.Field field = AiRoutes.field(player.getX(), player.getY(), player.getZ(), player.getLevel());
+		final AiRoutes.Field field = AiRoutes.field(player.getX(), player.getY(), player.getZ(), player.getLevel(), _bot.getName());
 		// R5-W: the way to the start NPC by the journey planner (walking, teleports within the bot's adena, SoE), not walking only.
 		final AiJourney.Reach reach = AiJourney.reach(field, AiJourney.budget(player.getAdena()), _bot.escapeArrival());
 		AiQuestPlan.Plan best = null;
@@ -1730,7 +1850,7 @@ final class AiQuest
 		final int[] village = homeVillage(player); // ADR-0086: the start NPC of the race's own beginner-shot quest stands in its village.
 		for (AiQuestPlan.Plan p : AiQuestPlan.all())
 		{
-			if (p.kinds().contains("prof1") || p.kinds().contains("prof2") || _banned.containsKey(p.id()) || refusedToAll(p.id(), level) || AiLearned.isNpcBanned(p.startNpc()) || (level < p.min()) || (level > (p.max() > 0 ? p.max() : p.min() + 12)) || (!p.classes().isEmpty() && !p.classes().contains(classId)) || done.contains("," + p.id() + ",") || (p.startXyz().length < 3))
+			if (p.kinds().contains("prof1") || p.kinds().contains("prof2") || _banned.containsKey(p.id()) || isleWaits(p) || refusedToAll(p.id(), level) || AiLearned.isNpcBanned(p.startNpc()) || (level < p.min()) || (level > (p.max() > 0 ? p.max() : p.min() + 12)) || (!p.classes().isEmpty() && !p.classes().contains(classId)) || done.contains("," + p.id() + ",") || (p.startXyz().length < 3))
 			{
 				continue;
 			}
@@ -2191,6 +2311,12 @@ final class AiQuest
 		}
 	}
 
+	/** ADR-0130: {@link #isPaused} without ending the pause - other bots' threads ask it too. */
+	boolean waitsPause(Player player)
+	{
+		return (System.currentTimeMillis() < _pausedUntil) && (player.getLevel() < _pausedLevel);
+	}
+
 	private boolean isPaused(Player player)
 	{
 		if (_pausedUntil == 0)
@@ -2320,6 +2446,7 @@ final class AiQuest
 	private void rescueOrDrop(AiRescue.Kind kind, String say, String why, String code)
 	{
 		final AiQuestPlan.Plan plan = _active;
+		final boolean deadly = (kind == AiRescue.Kind.NO_WAY) && (_bot.getHunt().isQuestBlockedByDeadly() || _bot.getMove().blockedByDeadly()); // User quiz 25.12.
 		if (plan != null)
 		{
 			AiAgentGuides.failed(_bot.getName(), plan.id(), Math.max(0, _cond), why);
@@ -2342,7 +2469,47 @@ final class AiQuest
 			}
 			return;
 		}
+		if ((plan != null) && deadly && AiQuestMates.covers(plan))
+		{
+			// User quiz 25.12: the way past monsters far above the bot is shut to it for a while - the quest of the second profession is
+			// never given up for that (ADR-0122), the step waits until the closures end.
+			_bot.getHunt().setQuestTarget(null, null, false);
+			journal(plan, AiQuestLog.Ev.PROBLEM, _cond, code, kind + ": " + why);
+			if (dbg())
+			{
+				dbg("QUEST #" + plan.id() + " " + plan.name() + ": deadly monsters on every way to the step - it waits, the quest stays");
+			}
+			pause(System.currentTimeMillis() + AiRoutes.SHUT_MS, (_bot.getPlayer() == null ? 1 : _bot.getPlayer().getLevel()) + 1);
+			return;
+		}
 		drop(say, why, code);
+	}
+
+	/** ADR-0138: the bot gave Devil's Isle up until then - only this bot, only the quests hunted there, never a profession quest. */
+	void leaveIsle(long until)
+	{
+		_isleUntil = until;
+	}
+
+	private boolean isleWaits(AiQuestPlan.Plan plan)
+	{
+		return (System.currentTimeMillis() < _isleUntil) && isleQuest(plan);
+	}
+
+	static boolean isleQuest(AiQuestPlan.Plan plan)
+	{
+		if (plan.kinds().contains("prof1") || plan.kinds().contains("prof2"))
+		{
+			return false;
+		}
+		for (AiQuestPlan.Step s : plan.steps())
+		{
+			if ((s.spots().length > 0) && AiConflict.onIsle(s.spots()[0][0], s.spots()[0][1]))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Gives up the quest at hand with the reason code ({@link AiQuestLog#CODES}): the bot's own pause of it, the journal's DROPPED. */

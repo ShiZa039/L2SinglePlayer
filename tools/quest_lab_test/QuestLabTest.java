@@ -533,7 +533,7 @@ public final class QuestLabTest
 		check(lab.indexOf("deleteBot(") == delete && lab.indexOf("deleteBot(", delete + 1) < 0, "AiQuestLab: deleteBot only in removeNow");
 		check(lab.contains(".getQuest().force(a.quest(), true)"), "AiQuestLab: the quest forced strictly");
 		check(lab.contains("AiQuestLog.labSink("), "AiQuestLab.init: the sink of AiQuestLog");
-		check(craft.contains("return isCraftLab(name) ? SPEED : 1;") && craft.contains("return isCraftLab(name) ? QUEST_ITEM_BONUS : 1f;") && craft.contains("return isCraftLab(name) || AiQuestLab.is(name);"), "AiCraftLab: isLab knows the quest lab, the rates only the craft lab");
+		check(craft.contains("return isCraftLab(name) ? SPEED : 1;") && craft.contains("return isCraftLab(name) ? QUEST_ITEM_BONUS : 1f;") && craft.contains("return isCraftLab(name) || AiQuestLab.is(name) || AiDungeonLab.is(name);"), "AiCraftLab: isLab knows the quest lab, the rates only the craft lab");
 		check(bot.contains("Pattern.compile(\"^[A-Za-z][A-Za-z0-9]{2,15}$\")"), "AiBot.NAME_PATTERN is the copy this harness checks the names with");
 	}
 
