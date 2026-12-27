@@ -37,6 +37,7 @@ import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
 import org.l2jmobius.gameserver.entity.clan.Clan;
+import org.l2jmobius.gameserver.entity.clan.ClanMember;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.item.type.EtcItemType;
@@ -64,8 +65,8 @@ final class AiMapRank
 	private static long _countedAt;
 	private static Thread _historyThread;
 
-	/** One character. */
-	record Row(String name, int level, PlayerClass prof, String clan, int pvp, int pk, long adena, boolean human)
+	/** One character; post - the place in the clan ({@link #post}). */
+	record Row(String name, int level, PlayerClass prof, String clan, String post, int pvp, int pk, long adena, boolean human)
 	{
 	}
 
@@ -124,7 +125,7 @@ final class AiMapRank
 					if (!p.isGM())
 					{
 						final long stored = p.getWarehouse() == null ? 0 : p.getWarehouse().getAdena();
-						rows.add(new Row(name, p.getLevel(), p.getPlayerClass(), clanName(p.getClanId()), p.getPvpKills(), p.getPkKills(), p.getAdena() + stored, human));
+						rows.add(new Row(name, p.getLevel(), p.getPlayerClass(), clanName(p.getClanId()), post(p.getClanId(), p.getObjectId()), p.getPvpKills(), p.getPkKills(), p.getAdena() + stored, human));
 					}
 					continue;
 				}
@@ -137,7 +138,7 @@ final class AiMapRank
 				{
 					continue;
 				}
-				rows.add(new Row(name, rs.getInt("level"), PlayerClass.getPlayerClass(rs.getInt("classid")), clanName(rs.getInt("clanid")), rs.getInt("pvpkills"), rs.getInt("pkkills"), rs.getLong("adena"), human));
+				rows.add(new Row(name, rs.getInt("level"), PlayerClass.getPlayerClass(rs.getInt("classid")), clanName(rs.getInt("clanid")), post(rs.getInt("clanid"), rs.getInt("charId")), rs.getInt("pvpkills"), rs.getInt("pkkills"), rs.getLong("adena"), human));
 			}
 		}
 		return rows;
@@ -153,6 +154,34 @@ final class AiMapRank
 	{
 		final Clan clan = clanId <= 0 ? null : ClanTable.getInstance().getClan(clanId);
 		return clan == null ? "" : clan.getName();
+	}
+
+	/** The place of a character in the clan; "" - no clan. */
+	private static String post(int clanId, int charId)
+	{
+		final Clan clan = clanId <= 0 ? null : ClanTable.getInstance().getClan(clanId);
+		final ClanMember m = clan == null ? null : clan.getClanMember(charId);
+		if (m == null)
+		{
+			return "";
+		}
+		final AiClan.State s = AiClan.state(clanId);
+		final boolean officer = (m.getPowerGrade() == AiClanCore.GRADE_OFFICER) || ((s != null) && s.isOfficer(m.getName()));
+		return post(clan.getLeaderId() == charId, officer, clan.getAllSubPledges().stream().anyMatch(sub -> sub.getLeaderId() == charId), m.getPledgeType());
+	}
+
+	/** The highest place wins: leader, officer (rank 2), captain (heads a royal guard or an order of knights), academy pupil, member. */
+	static String post(boolean leader, boolean officer, boolean captain, int pledgeType)
+	{
+		if (leader)
+		{
+			return "leader";
+		}
+		if (AiClanCore.academyType(pledgeType))
+		{
+			return "academy";
+		}
+		return officer ? "officer" : captain ? "captain" : "member";
 	}
 
 	/** All the clans; PvP and PK - the sums of the members (of the rows given). */
@@ -246,7 +275,7 @@ final class AiMapRank
 		String comma = "";
 		for (Row r : rows)
 		{
-			sb.append(comma).append("{\"name\":").append(AiLlm.jsonString(r.name())).append(",\"lvl\":").append(r.level()).append(",\"cls\":").append(AiLlm.jsonString(String.valueOf(r.prof()))).append(",\"race\":\"").append(race(r.prof())).append("\",\"role\":\"").append(role(r.prof())).append('"').append(",\"clan\":").append(AiLlm.jsonString(r.clan())).append(",\"pvp\":").append(r.pvp()).append(",\"pk\":").append(r.pk()).append(",\"adena\":").append(r.adena()).append(",\"human\":").append(r.human()).append('}');
+			sb.append(comma).append("{\"name\":").append(AiLlm.jsonString(r.name())).append(",\"lvl\":").append(r.level()).append(",\"cls\":").append(AiLlm.jsonString(String.valueOf(r.prof()))).append(",\"race\":\"").append(race(r.prof())).append("\",\"role\":\"").append(role(r.prof())).append('"').append(",\"clan\":").append(AiLlm.jsonString(r.clan())).append(",\"post\":\"").append(r.post()).append("\",\"pvp\":").append(r.pvp()).append(",\"pk\":").append(r.pk()).append(",\"adena\":").append(r.adena()).append(",\"human\":").append(r.human()).append('}');
 			comma = ",";
 		}
 		sb.append(']');

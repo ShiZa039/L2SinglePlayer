@@ -621,7 +621,7 @@ final class AiTacticsFight
 	}
 
 	/**
-	 * ADR-0133 (user quiz 26.12): nobody a fight may switch to - its own side, or a white player (a kill gives karma, AiCombat.white). The
+	 * ADR-0142 (user quiz 26.12): nobody a fight may switch to - its own side, or a white player (a kill gives karma, AiCombat.white). The
 	 * party's focus kept sending a Destroyer back to a white healer, the white rule ended his whole fight every time.
 	 */
 	static boolean barred(Player me, Player p)
@@ -630,7 +630,7 @@ final class AiTacticsFight
 	}
 
 	/**
-	 * ADR-0133: {@code foe} turned white - the nearest one who still fights: of his side (party, clan, alliance) and hitting ours, or
+	 * ADR-0142: {@code foe} turned white - the nearest one who still fights: of his side (party, clan, alliance) and hitting ours, or
 	 * hitting this bot himself. {@code null} - nobody, the fight is over.
 	 */
 	static Player nextFighting(Player me, Player foe)
@@ -650,7 +650,7 @@ final class AiTacticsFight
 		return best;
 	}
 
-	/** ADR-0133 (pure): an enemy worth going on with - he hits me, or he is of the white one's side and hits one of ours. */
+	/** ADR-0142 (pure): an enemy worth going on with - he hits me, or he is of the white one's side and hits one of ours. */
 	static boolean stillFights(boolean hitsMe, boolean hisSide, boolean hitsOurs)
 	{
 		return hitsMe || (hisSide && hitsOurs);

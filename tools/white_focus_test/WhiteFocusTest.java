@@ -3,7 +3,7 @@ package org.l2jmobius.gameserver.aibots;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** ADR-0133 harness: a white foe is no target in the middle of a fight, the fight goes on with the one who still hits. No game, no database. */
+/** ADR-0142 harness: a white foe is no target in the middle of a fight, the fight goes on with the one who still hits. No game, no database. */
 public class WhiteFocusTest
 {
 	static int ok;

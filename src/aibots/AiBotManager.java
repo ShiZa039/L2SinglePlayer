@@ -374,28 +374,51 @@ public class AiBotManager
 	private static final int NAME_DRAWS = 320;
 	
 	/**
-	 * Core 30.11c (bug report 29.11 item 9, user quiz 30.11): a free name of the people of {@code baseClassId} and of a sex drawn
-	 * here ({@link AiNames}: "Aldren", "Sylwen", "Grokar"). Short names first; when they are taken - a middle syllable, then two;
-	 * never a digit (the old generator had 600 names for everybody, then "Silion47", then "Bot1234"). Not a name of a wiped bot (the
-	 * chronicle remembers them) and no stray memory file.
+	 * ADR-0128 (user quiz 25.12): a free real nickname of a Lineage 2 player ({@link AiNames#nicksFor}): one of the class of
+	 * {@code baseClassId} first; the sex - as the nickname says, else drawn here. Names of wiped bots come back only when no fresh
+	 * nickname is left. The names of syllables (Core 30.11c: "Aldren", "Sylwen") are the last resort - no file or every nickname in use -
+	 * so that a bot is still created.
 	 * @return the name, or {@code null} when no free one was found - the bot is not created then
 	 */
 	static String randomName(int baseClassId)
 	{
-		final String race = AiNames.raceOf(baseClassId);
 		final boolean female = Rnd.get(2) == 1;
+		final List<AiNames.Nick> nicks = AiNames.nicksFor(baseClassId);
+		for (boolean retiredToo : new boolean[]
+		{
+			false,
+			true
+		})
+		{
+			for (AiNames.Nick nick : nicks)
+			{
+				if (freeName(nick.name(), retiredToo) && AiNames.take(nick.name(), nick.female() == null ? female : nick.female()))
+				{
+					return nick.name();
+				}
+			}
+		}
+		final String race = AiNames.raceOf(baseClassId);
+		if (!nicks.isEmpty())
+		{
+			LOGGER.warning("AiBotManager: none of " + nicks.size() + " real nicknames is free - a name of syllables for a " + race + ".");
+		}
 		for (int attempt = 0; attempt < NAME_DRAWS; attempt++)
 		{
 			final String name = AiNames.make(race, female, attempt < NAME_SHORT_DRAWS ? 0 : attempt < NAME_LONGER_DRAWS ? 1 : 2);
-			// Companion (09.12, owner quiz): her name is never given to an ordinary bot.
-			if ((name != null) && AiBot.isValidName(name) && !AiCompanion.is(name) && !org.l2jmobius.gameserver.data.sql.CharInfoTable.getInstance().doesCharNameExist(name) && !retiredNames().contains(name.toLowerCase()) && !Files.exists(AiPersona.DIR.resolve(name.toLowerCase() + ".json")))
+			if ((name != null) && freeName(name, false) && AiNames.take(name, female))
 			{
-				AiNames.reserve(name, female);
 				return name;
 			}
 		}
 		LOGGER.warning("AiBotManager: no free name for a " + race + (female ? " woman" : " man") + " in " + NAME_DRAWS + " draws - the bot is not created.");
 		return null;
+	}
+
+	/** Nobody has the name: not Claude's (09.12, owner quiz), no character, no stray memory file; a wiped bot's - only with {@code retiredToo}. */
+	private static boolean freeName(String name, boolean retiredToo)
+	{
+		return AiBot.isValidName(name) && !AiCompanion.is(name) && (retiredToo || !retiredNames().contains(name.toLowerCase())) && !org.l2jmobius.gameserver.data.sql.CharInfoTable.getInstance().doesCharNameExist(name) && !Files.exists(AiPersona.DIR.resolve(name.toLowerCase() + ".json"));
 	}
 	
 	/**
@@ -781,7 +804,7 @@ public class AiBotManager
 		return true;
 	}
 
-	/** N1b: lower-case names of wiped bots (never given to a new bot - the chronicle and players remember them). */
+	/** N1b: lower-case names of wiped bots (the chronicle and players remember them; given again only when no fresh nickname is left - ADR-0128). */
 	private static final Path RETIRED_FILE = Path.of("data", "aibots", "retired.txt");
 	private static volatile java.util.Set<String> _retired;
 
@@ -1039,7 +1062,7 @@ public class AiBotManager
 			final List<String> lines = new ArrayList<>();
 			if (!Files.exists(RETIRED_FILE))
 			{
-				lines.add("# Names of wiped AI bots (//aibot wipe) - never given to a new bot. One per line.");
+				lines.add("# Names of wiped AI bots (//aibot wipe) - given to a new bot only when no fresh nickname is left. One per line.");
 			}
 			for (String n : chars.values())
 			{
@@ -3497,6 +3520,7 @@ public class AiBotManager
 				case "reload":
 				{
 					AiData.loadKb();
+					AiNames.reload(); // ADR-0128: kb\nicknames.json (the bots in the world keep their names).
 					AiTemper.reload(); // ADR-0038: kb\tempers.json (the tempers already chosen stay).
 					AiPuppet.reloadDoubles(); // ADR-0038: the map of the epic doubles (the doubles and their names).
 					AiPowers.load(); // ADR-0037: kb\powers.json (the catalog of powers).

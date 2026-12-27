@@ -945,7 +945,7 @@ final class AiCombat
 	 * Core 03.12 (user quiz 03.12 "white": "the fight breaks off as soon as the enemy turns white; the first hit is allowed"): a foe that
 	 * was flagged / red and is white now - the fight ends at once; a foe white from the start has {@value #WHITE_GRACE_MS} ms to answer the
 	 * first hit; a white foe below {@value #WHITE_LOW_HP_PCT} % is not hit again. The PREDATOR's PK and a war both ways go on (the caller).
-	 * ADR-0133 (user quiz 26.12): only the white one is left alone - while another enemy still fights, the fight goes on with that one.
+	 * ADR-0142 (user quiz 26.12): only the white one is left alone - while another enemy still fights, the fight goes on with that one.
 	 * @return {@code true} if the fight was ended or went over to another enemy
 	 */
 	private boolean whiteStop(Player me, Player foe)
@@ -996,7 +996,7 @@ final class AiCombat
 		return true;
 	}
 
-	/** ADR-0133: the running fight leaves the white {@code foe} and goes on with {@code next} - no hunt in between. */
+	/** ADR-0142: the running fight leaves the white {@code foe} and goes on with {@code next} - no hunt in between. */
 	private synchronized boolean goOnWith(Player me, Player foe, Player next, String why)
 	{
 		if (_enemy != foe)

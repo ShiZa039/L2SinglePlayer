@@ -64,7 +64,7 @@
 город красного, дорога без городов), AiRoutes (`plan(…, avoidTowns)`, `townNodes`, `dijkstra` с запретными узлами), AiMeet (`Bring`, `startBring`, `afterBring`, `prepare`),
 AiTrip (`askSupplies`), AiBot (`AiPkDrop.tick`), AiBotManager (`AiPkDrop.onPlayerDeath`), `setup\10_server_rules.ps1` (раздел 12), `tools\conflict_test\ConflictTest.java`.
 
-### Белый враг и остальные (26.12, ADR-0133)
+### Белый враг и остальные (26.12, ADR-0142)
 
 - Белый не цель ни для одной смены цели в бою: `AiTacticsFight.barred` (своя сторона или `AiCombat.white`) — в `focus`, `better`, `awake`,
   `nearestEnemy` и `AiTacticsPos.visibleOther`. Свой первый удар по белому (`engage`) по-прежнему разрешён: бот держит выбранную цель.

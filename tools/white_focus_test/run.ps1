@@ -1,4 +1,4 @@
-# White foe in a party fight (ADR-0133): who the fight goes on with, and the wiring by the text of the sources with spoiled copies.
+# White foe in a party fight (ADR-0142): who the fight goes on with, and the wiring by the text of the sources with spoiled copies.
 # Compiles the module (src\aibots) and WhiteFocusTest.java with JDK 27 against server\libs into tools\white_focus_test\build\classes and runs it in
 # tools\white_focus_test\build\work. Writes nothing outside tools\white_focus_test\build.
 #  -DepsRoot <folder>  where tools\jdk-27* and server\libs are (a git worktree has none of its own); the project root by default.
