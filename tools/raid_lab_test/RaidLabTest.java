@@ -241,10 +241,10 @@ public class RaidLabTest
 		final String labSrc = text(project.resolve("src").resolve("aibots").resolve("AiDungeonLab.java"));
 		final String raidSrc = text(project.resolve("src").resolve("aibots").resolve("AiRaid.java"));
 		check(drive.contains("final Npc raid = (g != null) && AiDungeonLab.started(g.id) ? AiDungeonLab.raidFight(g.id) : null;"), "fight: only a started group fights a boss by itself");
-		check(drive.contains("final Creature target = AiRaid.labTarget(me, boss);") && drive.contains("combat.engage(target,"), "fight: the target is the raid's, the fight is AiCombat's");
+		check(drive.contains("final Creature target = AiDungeonLab.front(me) && !(AiBot.victimOf(boss) instanceof Player) ? boss : AiRaid.labTarget(me, boss);") && drive.contains("combat.engage(target,"), "fight: the target is the raid's, the fight is AiCombat's");
 		check(drive.contains("!AiGroup.isSupport(me) && (me.getTarget() != target)"), "fight: a healer keeps its own targets");
 		check(raidSrc.contains("static Creature labTarget(Player me, Npc boss)") && raidSrc.contains("AiRaidGuards.pick(me, onBack.isEmpty() ? guards : onBack)") && raidSrc.contains("if (AiGroup.isTank(me) || AiGroup.isSupport(me))"), "fight: the tank and the support at the boss, the damage on the guards by the raid's order, a guard on a mystic first");
-		check(labSrc.contains("RAID_FIGHT.remove(group);\n\t\tfor (AiDungeonLabState.Spec s") || labSrc.contains("RAID_FIGHT.remove(group);\r\n\t\tfor (AiDungeonLabState.Spec s"), "fight: the stop ends it");
+		check(labSrc.replace("\r\n", "\n").contains("RAID_FIGHT.remove(group);\n\t\tRAID_BUFF.remove(group);\n\t\tfor (AiDungeonLabState.Spec s"), "fight: the stop ends it");
 		check(labSrc.split("RAID_FIGHT\\.remove\\(group\\);", -1).length == 3, "fight: the stop and the reset end it");
 		check(labSrc.contains("final String why = start(group);") && labSrc.contains("RAID_FIGHT.put(group, boss);"), "fight: it goes through the lab's one start");
 		check(labSrc.contains("items.merge(AiRevive.RES_SCROLL, AiRevive.RES_CARRY, Math::max);") && labSrc.contains("items.merge(AiBrain.MANA_POTION, KIT_MANA, Math::max);"), "kit: resurrection scrolls and mana potions for every lab bot");
