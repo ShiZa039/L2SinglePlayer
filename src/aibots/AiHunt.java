@@ -1555,7 +1555,7 @@ final class AiHunt
 	private boolean killedMe(Player me, Monster m)
 	{
 		final AiDeathMemory deaths = _bot.getDeaths();
-		if (!deaths.refusesAny() || m.isRaid() || m.isRaidMinion() || (pressTier(me, AiBot.victimOf(m), true) >= 0))
+		if (_labRoom || !deaths.refusesAny() || m.isRaid() || m.isRaidMinion() || (pressTier(me, AiBot.victimOf(m), true) >= 0))
 		{
 			return false;
 		}
@@ -5670,7 +5670,7 @@ final class AiHunt
 			{
 				aggressive.add(m);
 			}
-			return !m.isAlikeDead() && !m.isRaid() && (!_labRoom || labOk(player, m)) && !_pairSkip.contains(m.getObjectId()) && (_labRoom || (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel))) && (_labRoom || (m.getLevel() >= minLevel) || fat.test(m) || AiBot.onMe(m, player) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId())) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && !AiQuestMates.handsOff(player, m) && (_labRoom || (!killedMe(player, m) && (!walledOff(_walledOff, m.getX(), m.getY(), m.getZ(), searched) || AiBot.onMe(m, player)))) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400)) && (!human || !_pickIgnore.containsKey(m.getObjectId()) || AiBot.onMe(m, player)) && (freeOrMine(m, player) || (human && (pickAccess(m, player) != AiHuntPick.Access.NO)));
+			return !m.isAlikeDead() && !m.isRaid() && (!_labRoom || labOk(player, m)) && !_pairSkip.contains(m.getObjectId()) && (_labRoom || (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel))) && (_labRoom || (m.getLevel() >= minLevel) || fat.test(m) || AiBot.onMe(m, player) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId())) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && !AiQuestMates.handsOff(player, m) && !killedMe(player, m) && (_labRoom || !walledOff(_walledOff, m.getX(), m.getY(), m.getZ(), searched) || AiBot.onMe(m, player)) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400)) && (!human || !_pickIgnore.containsKey(m.getObjectId()) || AiBot.onMe(m, player)) && (freeOrMine(m, player) || (human && (pickAccess(m, player) != AiHuntPick.Access.NO)));
 		}));
 		if (_labRoom && found.isEmpty() && dbg())
 		{

@@ -26,7 +26,10 @@ $libs = Join-Path $DepsRoot 'server\libs\*'
 $sources = @(Get-ChildItem (Join-Path $projectDir 'src\aibots\*.java') | ForEach-Object { $_.FullName }) + (Join-Path $PSScriptRoot 'FleePotionTest.java')
 $sources += @(Get-ChildItem (Join-Path $handlers 'skill\effects\*.java') | ForEach-Object { $_.FullName })
 $sources += @('EffectMasterHandler.java', 'skill\targets\Self.java', 'items\ItemSkills.java', 'items\ItemSkillsTemplate.java') | ForEach-Object { Join-Path $handlers $_ }
-& (Join-Path $jdkDir.FullName 'bin\javac.exe') -proc:none -nowarn -encoding UTF-8 -d $classDir -cp $libs $sources
+# The list of the sources goes by a file: with the module's new files the command line is longer than Windows takes.
+$sourceList = Join-Path $buildDir 'sources.txt'
+[System.IO.File]::WriteAllLines($sourceList, [string[]]@($sources | ForEach-Object { '"' + $_.Replace('\', '/') + '"' }))
+& (Join-Path $jdkDir.FullName 'bin\javac.exe') -proc:none -nowarn -encoding UTF-8 -d $classDir -cp $libs "@$sourceList"
 if ($LASTEXITCODE -ne 0) { Write-Output 'FLEE POTION TEST FAILED: does not compile'; exit 1 }
 $javaExe = Join-Path $jdkDir.FullName 'bin\java.exe'
 cmd /c "cd /d `"$workDir`" && `"$javaExe`" -Dstdout.encoding=UTF-8 -cp `"$classDir;$libs`" org.l2jmobius.gameserver.aibots.FleePotionTest `"$projectDir`" `"$gameDir`" 2>stderr.log"

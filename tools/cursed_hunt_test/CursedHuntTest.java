@@ -117,7 +117,8 @@ public class CursedHuntTest
 			return (i > b.indexOf("d <= FIGHT_RANGE")) && (i < b.indexOf("holder.getZ(), 600,"));
 		};
 		wired(cursed, "&& !charging(o.weaponId(), holder, now)", "", waits, "a hunter waits for the others before it comes near; next to him it fights as before");
-		check(combat.split("[^.\\w]_enemy = ", -1).length == 5, "no new place sets the enemy of a fight");
+		// ADR-0142 added the fifth place (goOnWith: a running fight goes on with one who already hits) after this harness was written.
+		check(combat.split("[^.\\w]_enemy = ", -1).length == 6, "no new place sets the enemy of a fight");
 		System.exit(bad == 0 ? 0 : 1);
 	}
 }
