@@ -250,7 +250,13 @@ final class AiMap
 				case "/api/keepitems" -> post ? AiBag.saveKeep(body) : AiBag.keepJson(); // Core 03.12: the dear items (never to a merchant).
 				default ->
 				{
-					final String api = AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.
+					final String raid = AiRaidLabApi.handle(path, post, q, body); // ADR-0144: the raid lab (bosses, squads, fight plans).
+					if (raid != null)
+					{
+						yield raid;
+					}
+					final String lab = AiDungeonLabApi.handle(path, post, q, body); // ADR-0143: the dungeon lab (its page and Claude's control).
+					final String api = lab != null ? lab : AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.
 					yield api != null ? api : path.startsWith(AiConsole.PREFIX) ? AiConsole.handle(path, post, q, body) : null; // ADR-0037: the "AI and companions" page.
 				}
 			};

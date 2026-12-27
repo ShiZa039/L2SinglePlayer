@@ -855,7 +855,7 @@ public class AiBot
 				if ((++_slowTick % SLOW_TICKS) == 0)
 				{
 					// Companion (09.12, owner quiz): on service no supply meter, no shout for help, no paid profession (her level and professions follow the owner).
-					final boolean companion = AiCompanion.serving(this);
+					final boolean companion = AiCompanion.serving(this) || AiDungeonLab.is(_name); // ADR-0143: the dungeon lab's bot asks nobody for help either.
 					if (!companion)
 					{
 						supplyWindow(p);
@@ -868,7 +868,7 @@ public class AiBot
 					}
 				}
 				// Companion (09.12, owner quiz): on service the slow business of the other bots (groups, deals, clan, market, enchant) does not take her.
-				if (!p.isDead() && !isEscaping() && !AiCompanion.serving(this))
+				if (!p.isDead() && !isEscaping() && !AiCompanion.serving(this) && !AiDungeonLab.is(_name)) // ADR-0143: nor a bot of the dungeon lab.
 				{
 					if (!AiRaid.busy(this) && !AiSiege.busy(this) && !AiFestival.busy(this))
 					{
@@ -931,6 +931,11 @@ public class AiBot
 			if ((p != null) && AiAgent.tick(this, p))
 			{
 				_wdSince = 0; // ADR-0095: the cloud agent leads this character by its commands (its own pump) - nothing else does meanwhile.
+				return;
+			}
+			if ((p != null) && AiDungeonLab.tick(this, p))
+			{
+				_wdSince = 0; // ADR-0143: a bot of the dungeon lab is led only by the lab (the owner's buttons, commands by hand, its group's behaviour).
 				return;
 			}
 			if ((p != null) && AiCompanion.serving(this))
@@ -1634,6 +1639,10 @@ public class AiBot
 		_career.onDeath();
 		stopHunting();
 		_move.reset();
+		if (AiDungeonLab.onDeath(this, killer))
+		{
+			return; // ADR-0143: a bot of the dungeon lab lies where it fell until the owner's "everybody to the start".
+		}
 		// Core 19.11 (user 19.11 quiz): a reviver of the party / clan near, a raid or a siege - it lies and waits for a resurrection.
 		if (AiRevive.awaitRes(this, _player))
 		{

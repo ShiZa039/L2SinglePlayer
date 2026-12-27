@@ -3283,6 +3283,39 @@ final class AiRaid
 	 * Nurses / healers of the boss first (Queen Ant's Nurse Ants - two DDs on them all the time, Orfen's Riba Iren, Core's Susceptors),
 	 * minions on the healers next, the boss.
 	 */
+	/**
+	 * ADR-0144 (the raid lab, first run 27.12: "they spread over the guards, nobody heals, nobody resurrects"): whom a member of a lab
+	 * squad fights - the order of firstTarget without a clan's raid. The tank holds the boss; a healer or a buffer fights "at" the boss
+	 * (the fight decision of AiCombat then heals, buffs and resurrects); the damage takes the boss's guards first - one that is on a
+	 * mystic of its party before the rest (the owner 27.12), then the order of AiRaidGuards.pick - and the boss after them. No epic's
+	 * rules: the lab copies no epic.
+	 */
+	static Creature labTarget(Player me, Npc boss)
+	{
+		if (AiGroup.isTank(me) || AiGroup.isSupport(me))
+		{
+			return boss;
+		}
+		final Set<Monster> guards = new LinkedHashSet<>(AiRaidGuards.minions(boss));
+		for (Monster m : World.getVisibleObjectsInRange(boss, Monster.class, 1500))
+		{
+			if (!m.isDead() && (m != boss) && (m.getLeader() == boss))
+			{
+				guards.add(m);
+			}
+		}
+		final Set<Monster> onBack = new LinkedHashSet<>();
+		for (Monster m : guards)
+		{
+			if ((AiBot.victimOf(m) instanceof Player v) && AiGroup.isMystic(v) && me.isInParty() && (v.getParty() == me.getParty()))
+			{
+				onBack.add(m);
+			}
+		}
+		final Monster guard = AiRaidGuards.pick(me, onBack.isEmpty() ? guards : onBack);
+		return guard != null ? guard : boss;
+	}
+
 	private static Creature firstTarget(AiBot bot, Player me, Npc boss, Raid r, Role role)
 	{
 		if (boss.getId() == QUEEN_ANT)
@@ -3673,6 +3706,10 @@ final class AiRaid
 		if ((me == null) || me.isDead() || !AiAct.canUseItems(me))
 		{
 			return false; // Owner report 11.12: no potion while stunned / asleep / paralyzed - like a player.
+		}
+		if (AiDungeonLab.noMana(me.getName()))
+		{
+			return false; // ADR-0144 (owner 27.12): the lab's switch "no mana potions" for a squad - only its test bots.
 		}
 		final Item potion = me.getInventory().getItemByItemId(AiBrain.MANA_POTION);
 		if ((potion == null) || (potion.getCount() <= 0) || (potion.getEtcItem() == null))

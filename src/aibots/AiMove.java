@@ -2875,7 +2875,7 @@ final class AiMove
 	 */
 	private boolean unhurried(Player player, long now)
 	{
-		if (_liveGoal || !stepsAsideAt(_arrive) || player.isInCombat() || ((now - _fightAt) < AiWalkStyle.AFTER_FIGHT_MS) || (player.getKarma() > 0) || (player.getPvpFlag() != 0))
+		if (AiDungeonLab.is(player.getName()) || _liveGoal || !stepsAsideAt(_arrive) || player.isInCombat() || ((now - _fightAt) < AiWalkStyle.AFTER_FIGHT_MS) || (player.getKarma() > 0) || (player.getPvpFlag() != 0))
 		{
 			return false;
 		}

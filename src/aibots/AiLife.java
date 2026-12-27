@@ -214,6 +214,9 @@ final class AiLife
 		"# says, there the check is off; else 1000..50000). Farther than that it drops its target, walks home and is healed. The same for", //
 		"# the bots and the live players; raid bosses and spawns with their own chase range are not changed. Works at once.", //
 		"MobChaseRange = 10000", //
+		"# ADR-0144 (owner 27.12): the debug tools - the dungeon lab and the raid lab (pages dlab.html, rlab.html) - true / false, default", //
+		"# true. false - their pages only show: nothing is created, moved or started, the groups stand, the chat signs - and = are plain chat.", //
+		"DebugLabs = true", //
 		"# ADR-0108 (owner quiz 24.12): the shares of the classes of the new bots (//aibot roster, //aibot dynamic), by groups - weights,", //
 		"# any numbers 0..1000 (the share of a group is its weight / the sum; inside a group the 2nd professions get equal shares; all", //
 		"# zero - every profession equally, as before). The defaults: dwarves 15 % (spoilers 10, crafters 5), the rest by roles.", //
@@ -306,6 +309,7 @@ final class AiLife
 	static final boolean SHOW_MOB_LEVEL_DEFAULT = true;
 	static final boolean SHOW_MOB_AGGRO_DEFAULT = true;
 	static final boolean MOB_DROP_INFO_DEFAULT = true;
+	static final boolean DEBUG_LABS_DEFAULT = true;
 	/** Game units: the core's own search of the autoplay (AutoPlay.ini LongRange) - the lowest HuntSearchRange. */
 	static final int HUNT_SEARCH_MIN = 1400;
 	static final int HUNT_SEARCH_MAX = 6000;
@@ -342,6 +346,7 @@ final class AiLife
 	private static volatile boolean _mobDropInfo = MOB_DROP_INFO_DEFAULT;
 	private static volatile int _huntSearchRange = HUNT_SEARCH_DEFAULT;
 	private static volatile int _mobChaseRange = MOB_CHASE_DEFAULT;
+	private static volatile boolean _debugLabs = DEBUG_LABS_DEFAULT;
 	/** Replaced as a whole after the file is read, never changed in place (the bots' creation reads it from other threads). */
 	private static volatile int[] _classMix = MIX_DEFAULT.clone();
 
@@ -385,6 +390,12 @@ final class AiLife
 	static boolean showMobAggro()
 	{
 		return _showMobAggro;
+	}
+
+	/** @return life.ini DebugLabs (true / false, default true): the consumers are AiDungeonLabApi.handle / heard, AiRaidLabApi.handle, AiDungeonLab.started */
+	static boolean debugLabs()
+	{
+		return _debugLabs;
 	}
 
 	/** @return life.ini MobDropInfo (true / false, default true): the consumer is AiMobInfo.plug */
@@ -587,6 +598,7 @@ final class AiLife
 			boolean mobDropInfo = MOB_DROP_INFO_DEFAULT;
 			int huntSearchRange = HUNT_SEARCH_DEFAULT;
 			int mobChaseRange = MOB_CHASE_DEFAULT;
+			boolean debugLabs = DEBUG_LABS_DEFAULT;
 			final int[] classMix = MIX_DEFAULT.clone();
 			final java.util.function.BiConsumer<String, String> cloud = AiCloudSettings.reading(); // Companion (09.12): Cloud* to their defaults, then read by AiCloudSettings
 			for (String raw : Files.readAllLines(CONFIG, StandardCharsets.UTF_8))
@@ -654,6 +666,7 @@ final class AiLife
 					case "showmobaggro" -> showMobAggro = !value.equalsIgnoreCase("false");
 					case "mobdropinfo" -> mobDropInfo = !value.equalsIgnoreCase("false");
 					case "mobchaserange" -> mobChaseRange = mobChase((int) num(value, MOB_CHASE_DEFAULT));
+					case "debuglabs" -> debugLabs = !value.equalsIgnoreCase("false");
 					case "huntsearchrange" -> huntSearchRange = Math.max(HUNT_SEARCH_MIN, Math.min(HUNT_SEARCH_MAX, (int) num(value, HUNT_SEARCH_DEFAULT)));
 					default ->
 					{
@@ -682,6 +695,7 @@ final class AiLife
 			_mobDropInfo = mobDropInfo;
 			_huntSearchRange = huntSearchRange;
 			_mobChaseRange = mobChaseRange;
+			_debugLabs = debugLabs;
 			_classMix = classMix;
 		}
 		catch (Exception e)

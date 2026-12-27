@@ -306,6 +306,30 @@ public final class AiSocial
 		}
 	}
 
+	/** ADR-0143: one of the two is a bot of the dungeon lab and the other is a bot of the world (a live player may join the lab's party to watch). */
+	static boolean labApart(Player a, Player b)
+	{
+		final boolean la = AiDungeonLab.is(a.getName());
+		final boolean lb = AiDungeonLab.is(b.getName());
+		return (la != lb) && AiBotManager.getInstance().isBot(la ? b : a);
+	}
+
+	/**
+	 * ADR-0143: a line of the dungeon lab to a live player, shown as a whisper from a name no character bears ("Claude"); cut and
+	 * transliterated like a bot's line ({@link #parts}).
+	 */
+	static void labLine(Player to, String from, String text)
+	{
+		if ((to == null) || (text == null) || text.isBlank())
+		{
+			return;
+		}
+		for (String part : parts(text))
+		{
+			to.sendPacket(new CreatureSay(to, ChatType.WHISPER, from, part));
+		}
+	}
+
 	/**
 	 * ADR-0039 (voice): a system line to a live player (a refused voice whisper: "Чтобы шепнуть, укажите имя"), transliterated like a bot's
 	 * line - the NA client has no Cyrillic glyphs.
@@ -574,6 +598,10 @@ public final class AiSocial
 		{
 			return "A quest lab bot plays its quest alone - no party."; // ADR-0059: the test of a quest is not helped and helps nobody.
 		}
+		if (labApart(bot, requestor))
+		{
+			return "A dungeon lab bot parties only with the lab's own bots."; // ADR-0143.
+		}
 		if (hitBy(bot, requestor))
 		{
 			return bot.getName() + " was attacked by " + requestor.getName() + " lately - no party.";
@@ -636,6 +664,10 @@ public final class AiSocial
 		if (AiQuestLab.is(bot.getName()) || AiQuestLab.is(target.getName()))
 		{
 			return "бот лаборатории квестов - без пати"; // ADR-0059: the test of a quest is not helped and helps nobody.
+		}
+		if (labApart(bot, target))
+		{
+			return "бот лаборатории подземелий - пати только со своими"; // ADR-0143.
 		}
 		if (hitBy(bot, target) || hitBy(target, bot))
 		{

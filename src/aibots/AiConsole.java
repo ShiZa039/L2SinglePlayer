@@ -162,6 +162,7 @@ final class AiConsole
 		m.put("MobChaseRange", Kind.NUMBER); // ADR-0117: game units from its spawn a monster chases (0 - the core's own).
 		// Round 3 of the quiz: the pairs of a bots' party, the level and the marks [A] / [G] over a monster, its drop and spoil window.
 		List.of("HumanWalk", "PartyPairs", "ShowMobLevel", "ShowMobAggro", "MobDropInfo").forEach(key -> m.put(key, Kind.BOOL));
+		m.put("DebugLabs", Kind.BOOL); // ADR-0144: the debug tools (the dungeon lab and the raid lab) on / off.
 		AiLife.MIX_GROUPS.forEach(group -> m.put(AiLife.MIX_KEY + group, Kind.NUMBER));
 		SETTINGS = Collections.unmodifiableMap(m);
 	}
@@ -171,7 +172,7 @@ final class AiConsole
 	static
 	{
 		final Map<String, String> t = new LinkedHashMap<>();
-		List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "MobChaseRange").forEach(key -> t.put(key, TAB_SERVER));
+		List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "MobChaseRange", "DebugLabs").forEach(key -> t.put(key, TAB_SERVER));
 		List.of("PkPerHour", "PkPlayers", "DuelPerHour", "PvpPerHour", "BotProfessionFee1", "BotProfessionFee2", "BotProfessionFee3", "BotCraftFeePercent", "SupplyHoursMin", "SupplyHoursBase", "SupplyHoursMax", "SupplySharePercent", "ClanChatMinutes", "AmbientTalkMinutes", "StrategyMinutes", "ChronicleWeight", "ChronicleMinutes", "GoalRoads", "HumanTargets", "HuntSearchRange", "HumanWalk", "PartyPairs").forEach(key -> t.put(key, TAB_BOTS));
 		AiLife.MIX_GROUPS.forEach(group -> t.put(AiLife.MIX_KEY + group, TAB_BOTS)); // ADR-0108: the shares of the classes of the new bots.
 		List.of("LlmTimeoutSeconds", "LifeTimeoutSeconds", "OnlyWhenIdle", "ChatLaneJobs", "ChatJobsPerMinute", "ChatJobQuietSeconds", "ParallelJobs", "TranslitToCyrillic", "ChatTranslitToLatin", "CompanionSwearing", "BanterMinMinutes", "BanterMaxMinutes").forEach(key -> t.put(key, TAB_AI));

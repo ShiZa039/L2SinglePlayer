@@ -200,8 +200,13 @@ final class AiQuestLab
 	 */
 	static List<int[]> kitFor(AiBrain.Profile profile, int level)
 	{
+		return kitFor(profile, level, AiBrain.gradeForLevel(level));
+	}
+
+	/** ADR-0143: the same kit with the gear of a grade the caller names (the dungeon lab: the owner chooses the grade). */
+	static List<int[]> kitFor(AiBrain.Profile profile, int level, int grade)
+	{
 		final List<int[]> out = new ArrayList<>();
-		final int grade = AiBrain.gradeForLevel(level);
 		final AiData.GearPlan plan = profile == null ? null : profile.plan(grade);
 		int weaponGrade = 0;
 		boolean bow = false;
@@ -545,7 +550,7 @@ final class AiQuestLab
 	}
 
 	/** The memory of a lab bot is not kept: its file and the copy AiBotManager.deleteBot archived (data\aibots\archive\<minute>\memory). */
-	private static void forgetMemory(String name, long since)
+	static void forgetMemory(String name, long since)
 	{
 		final String file = name.toLowerCase() + ".json";
 		try

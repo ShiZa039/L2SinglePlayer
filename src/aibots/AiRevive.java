@@ -332,7 +332,8 @@ final class AiRevive
 			return false;
 		}
 		// ADR-0117 (owner 25.12): every fighter of the party is down - a vulnerable support raises one with the monster still on it.
-		final boolean desperate = AiFrail.is(me) && AiFrail.fightersDown(me);
+		// ADR-0144 (owner 27.12: "somebody fell - raise him at once; the mages and whoever is free, not the melee"): so does the lab's squad.
+		final boolean desperate = (AiFrail.is(me) && AiFrail.fightersDown(me)) || AiDungeonLab.raidReviver(me);
 		if (fighting && !desperate && (role(me) != AiTactics.Role.HEALER))
 		{
 			release(me.getName());
@@ -362,9 +363,9 @@ final class AiRevive
 			{
 				continue;
 			}
-			if (AiBotManager.getInstance().isBot(dead) && !waiting(dead.getName()))
+			if (AiBotManager.getInstance().isBot(dead) && !waiting(dead.getName()) && !AiDungeonLab.is(dead.getName()))
 			{
-				continue; // It went to town already.
+				continue; // It went to town already. ADR-0144: a lab's bot never goes - it lies until the reset (it was skipped here: nobody raised it).
 			}
 			seen(dead.getObjectId(), now);
 			if (!bookedByOther(dead.getObjectId(), me.getName(), now) && !beingRaised(dead, me))

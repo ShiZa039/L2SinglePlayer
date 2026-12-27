@@ -247,7 +247,7 @@ public class FrailTest
 		has(root, "AiTacticsKite.java", "final boolean frail = AiFrail.is(me) && me.isInParty();");
 		has(root, "AiTacticsKite.java", "if (!frail && !AiTactics.hasRanged(me))");
 		has(root, "AiTacticsFight.java", "|| (role == Role.ARCHER) || AiFrail.is(me)))");
-		has(root, "AiRevive.java", "final boolean desperate = AiFrail.is(me) && AiFrail.fightersDown(me);");
+		has(root, "AiRevive.java", "final boolean desperate = (AiFrail.is(me) && AiFrail.fightersDown(me)) || AiDungeonLab.raidReviver(me);");
 		has(root, "AiRevive.java", "if (fighting && !desperate && (role(me) != AiTactics.Role.HEALER))");
 		has(root, "AiRevive.java", "AiSocial.giveFromDead(dead, p, scroll.getId(),");
 		has(root, "AiSocial.java", "(donor.isDead() != deadDonor) || receiver.isDead()");

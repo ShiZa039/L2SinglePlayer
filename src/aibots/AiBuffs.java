@@ -6030,6 +6030,33 @@ final class AiBuffs
 		return null;
 	}
 
+	/**
+	 * ADR-0144 (owner 27.12: "everybody must have every buff, a buff on reuse is waited for, not skipped"): the first buff of mine a
+	 * party member near me still lacks - whatever my reuse and MP say now ({@link #nextPartyBuff} skips those: fine in a fight, wrong
+	 * for "is the party buffed"). Only a question: nothing is cast.
+	 * @return the buff and the member, {@code null} - nobody near lacks a buff of mine
+	 */
+	static Cast owedPartyBuff(Player me)
+	{
+		if ((me == null) || me.isDead() || !me.isInParty())
+		{
+			return null;
+		}
+		for (Player m : me.getParty().getMembers())
+		{
+			if (m.isDead() || (me.calculateDistance3D(m) > 900))
+			{
+				continue;
+			}
+			final boolean consent = AiBotManager.getInstance().isBot(m) && botConsents(m);
+			for (Skill s : sellable(me, m, true, consent, true))
+			{
+				return new Cast(s, castOnSelf(s) ? me : m);
+			}
+		}
+		return null;
+	}
+
 	/** Core 27.11j: a member with fewer buffs than this is "naked" (just risen) - buffed first. */
 	private static final int NAKED_BUFFS = 4;
 

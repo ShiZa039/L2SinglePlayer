@@ -573,6 +573,10 @@ final class AiHunt
 			_fleeUntil = 0;
 			_fleeTo = null;
 		}
+		if (AiDungeonLab.is(_bot.getName()))
+		{
+			return; // ADR-0143: a death or an escape in the dungeon lab is the owner's to judge - no coach, no measures, no search for a party.
+		}
 		if ((player == null) || ((now - _lastDeath) < SAME_DEATH_MS))
 		{
 			return;
@@ -638,6 +642,10 @@ final class AiHunt
 	/** 06.11 (AiBot, a fight with a monster under AiCombat): would {@link #panic} run away now? */
 	boolean panicDue(Player player)
 	{
+		if (_labStay)
+		{
+			return false; // ADR-0143: the dungeon lab told this bot to stand its ground.
+		}
 		if (_guardRun)
 		{
 			return false; // Core 04.12: on its way to die at the guards - no running away.
@@ -663,6 +671,10 @@ final class AiHunt
 
 	boolean panic(Player player)
 	{
+		if (_labStay)
+		{
+			return false; // ADR-0143: the dungeon lab told this bot to stand its ground.
+		}
 		if (_guardRun)
 		{
 			return false; // Core 04.12: on its way to die at the guards - no running away.
@@ -2715,6 +2727,118 @@ final class AiHunt
 		}
 	}
 
+	// ---------------------------------------------------------------- ADR-0143: the room of the dungeon lab
+
+	private volatile boolean _labRoom;
+	private volatile boolean _labStay;
+	private volatile boolean _labStrict;
+	private volatile int _labX;
+	private volatile int _labY;
+	private volatile int _labZ;
+	private volatile int _labLeash;
+
+	/**
+	 * ADR-0143 (owner quiz 25.12): the dungeon lab gives its bot a room - a point and a leash. The bot hunts there with its usual fight
+	 * (the same search, press, pairs, rest), takes no monster farther than the leash from the point unless it already fights the bot or
+	 * its party, and never leaves the place by itself: an empty room is waited out (the lab moves it on).
+	 * @param strict a monster outside the leash is taken only when it fights the bot itself (a train: the group waits at its place)
+	 */
+	void labRoom(String name, int x, int y, int z, int leash, boolean strict)
+	{
+		_labStrict = strict;
+		_labLeash = leash;
+		if (_labRoom && (_labX == x) && (_labY == y) && (_labZ == z) && (_manualZone != null))
+		{
+			return;
+		}
+		_labX = x;
+		_labY = y;
+		_labZ = z;
+		_labRoom = true;
+		_manualZone = new AiData.Zone(-1, name, x, y, z, leash, 1, 99, 1, 0, 0, "", null);
+		_manualByPlayer = true;
+		_fallbackSince = System.currentTimeMillis();
+		_townReplanUntil = 0;
+		_zone = null;
+		_inZone = true; // The lab itself walks the bot to the room (AiDungeonLab.drive) - no travel by the roads under the ground.
+		_spot = _manualZone.spots()[0];
+		_lastPrey = System.currentTimeMillis();
+		_emptyReported = false;
+		if (dbg())
+		{
+			dbg("ZONE", "DUNGEON LAB: the room " + name + " at " + x + "," + y + "," + z + ", leash " + leash + (strict ? ", the party's monsters outside it are not taken" : ""));
+		}
+	}
+
+	/** ADR-0143: a bot of the dungeon lab does not run away and reads no scroll when about to die (the owner's switch; on - while it stands). */
+	void labStay(boolean stay)
+	{
+		_labStay = stay;
+	}
+
+	/** ADR-0143: a bot of the dungeon lab keeps to its room - the autoplay does not lead it to a monster outside the leash. */
+	Creature labAutoPlay(Player me, Creature core)
+	{
+		final Creature picked = autoPlayTarget(me, core);
+		return _labRoom && (picked instanceof Monster m) && !labOk(me, m) ? null : picked;
+	}
+
+	/** ADR-0143: the lab takes its room back (hold, reset, deletion). */
+	void labRoomOff()
+	{
+		if (!_labRoom)
+		{
+			return;
+		}
+		_labRoom = false;
+		_manualZone = null;
+		_manualByPlayer = false;
+		_zone = null;
+		_inZone = false;
+		_spot = null;
+		_fleeUntil = 0;
+		_fleeTo = null;
+		dropPick("");
+	}
+
+	/** ADR-0143: a lab bot died or was put back to the start - the run and the claimed monster are dropped; no coach, no measures. */
+	void labDeath()
+	{
+		_fleeUntil = 0;
+		_fleeTo = null;
+		dropPick("");
+	}
+
+	/** ADR-0143 (first run 26.12): why a lab bot sees no monster to take - the first rule each live one near fails; a debug line only. */
+	private void labWhy(Player player, AiData.Zone zone, int reach, boolean human)
+	{
+		// ADR-0143: why a lab bot sees no monster to take - the first rule each one near fails.
+		final StringBuilder why = new StringBuilder();
+		for (Monster m : World.getVisibleObjectsInRange(player, Monster.class, reach))
+		{
+			if (m.isAlikeDead())
+			{
+				continue;
+			}
+			why.append(why.length() == 0 ? "" : "; ").append(m.getName()).append(' ').append((int) player.calculateDistance2D(m)).append(": ").append(!labOk(player, m) ? "out of the room" : _pairSkip.contains(m.getObjectId()) ? "other pair" : m.isInsideZone(ZoneId.PEACE) ? "peace" : !m.isAutoAttackable(player) ? "not attackable" : ((zone != null) && !zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400)) ? "out of the zone spot" : (human && _pickIgnore.containsKey(m.getObjectId()) && !AiBot.onMe(m, player)) ? "ignored" : !freeOrMine(m, player) ? "held by another" : "ok?");
+		}
+		dbg("HUNT", "LAB: nothing to take within " + reach + " - " + (why.length() == 0 ? "no live monster" : why));
+	}
+
+	/** ADR-0143: a monster the lab bot may take - inside the leash of its room, or one that fights it or its party already. */
+	private boolean labOk(Player me, Monster m)
+	{
+		final long dx = m.getX() - _labX;
+		final long dy = m.getY() - _labY;
+		final long leash = _labLeash;
+		if (((dx * dx) + (dy * dy)) <= (leash * leash))
+		{
+			return true;
+		}
+		final Creature victim = AiBot.victimOf(m);
+		return (victim == me) || (!_labStrict && (victim instanceof Player v) && me.isInParty() && (v.getParty() == me.getParty()));
+	}
+
 	/** Core 19.11b: the end of a dungeon outing (the zones by level again). */
 	void leaveDungeon()
 	{
@@ -4107,7 +4231,7 @@ final class AiHunt
 		}
 		// ADR-0108: the autoplay found nothing free near the bot - looks farther at once, not after the combat stance and the idle ticks.
 		// Round 3: so does the leader of the pairs - he is in the combat stance as long as any pair fights.
-		final boolean seek = ((human && _seekNow && (_pick == null)) || (paired && !player.isMoving())) && (target == null) && (System.currentTimeMillis() >= _seekAfter) && !_reflex.sweeping();
+		final boolean seek = ((human && _seekNow && (_pick == null)) || (paired && !player.isMoving()) || (_labRoom && !player.isMoving())) && (target == null) && (System.currentTimeMillis() >= _seekAfter) && !_reflex.sweeping();
 		if (!seek && ((target != null) || player.isMoving() || player.isInCombat()))
 		{
 			_idleTicks = 0;
@@ -4718,15 +4842,19 @@ final class AiHunt
 			{
 				aggressive.add(m);
 			}
-			return !m.isAlikeDead() && !m.isRaid() && !_pairSkip.contains(m.getObjectId()) && (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel)) && ((m.getLevel() >= minLevel) || AiBot.onMe(m, player) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId())) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400)) && (!human || !_pickIgnore.containsKey(m.getObjectId()) || AiBot.onMe(m, player)) && (freeOrMine(m, player) || (human && (pickAccess(m, player) != AiHuntPick.Access.NO)));
+			return !m.isAlikeDead() && !m.isRaid() && (!_labRoom || labOk(player, m)) && !_pairSkip.contains(m.getObjectId()) && (_labRoom || (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel))) && (_labRoom || (m.getLevel() >= minLevel) || AiBot.onMe(m, player) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId())) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400)) && (!human || !_pickIgnore.containsKey(m.getObjectId()) || AiBot.onMe(m, player)) && (freeOrMine(m, player) || (human && (pickAccess(m, player) != AiHuntPick.Access.NO)));
 		}));
+		if (_labRoom && found.isEmpty() && dbg())
+		{
+			labWhy(player, zone, reach, human);
+		}
 		// R4-fix P3: one at a time - a monster standing in a pack counts farther (30.10: deaths to packs of werewolves).
 		final Map<Monster, Integer> crowd = new java.util.HashMap<>();
 		for (Monster m : found)
 		{
 			crowd.put(m, human ? around(aggressive, m, CROWD_RANGE, o -> true) : World.getVisibleObjectsInRange(m, Monster.class, CROWD_RANGE, o -> !o.isAlikeDead() && o.isAggressive()).size());
 		}
-		if (System.currentTimeMillis() < _pullOneUntil)
+		if (!_labRoom && (System.currentTimeMillis() < _pullOneUntil)) // ADR-0143: in a lab room the owner decides what is fought - no level and crowd rules.
 		{
 			// R4-fix2b: AiCoach found "several monsters at once" - only monsters with no aggressive neighbour that could join.
 			found.removeIf(m -> !AiBot.onMe(m, player) && ((human ? around(aggressive, m, PULL_ONE_RANGE, o -> !AiBot.onMe(o, player)) : World.getVisibleObjectsInRange(m, Monster.class, PULL_ONE_RANGE, o -> !o.isAlikeDead() && o.isAggressive() && !AiBot.onMe(o, player)).size()) > 0));

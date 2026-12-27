@@ -133,6 +133,8 @@ public class AiBotManager
 		AiManor.init(); // Core 19.11b: the manor of the castles without an owner, the lords' manor by character.
 		AiCraftLab.init(); // Core 26.11b: a running craft lab goes on after a restart (craftlab.json).
 		AiAgent.wake(); // ADR-0095: the cloud agent - quests nobody passes, raids, requests of the players.
+		AiDungeonLab.init(); // ADR-0143: the dungeon lab (dungeon_lab.json, dungeon_rooms.json; every group stands until the owner's button).
+		AiRaidLab.init(); // Raid lab (owner quiz 27.12): raid_lab.json, the pulse of boss facts; nothing acts until a button.
 		AiQuestLab.init(); // ADR-0059: the quest lab (questlab.json: the active quests back in the queue, their bots deleted; the sink of AiQuestLog).
 		AiSiegeSmith.init(); // Core 27.11 (user quiz 27.11): a Warsmith for every bot clan without one (3 min after the start).
 		dynamicLoad(); // Owner quiz 14.12 evening: a running //aibot dynamic plan goes on after a restart (dynamic.json).
@@ -1267,7 +1269,7 @@ public class AiBotManager
 		}
 		try
 		{
-			return bot.getHunt().autoPlayTarget(player, picked);
+			return bot.getHunt().labAutoPlay(player, picked); // ADR-0143: autoPlayTarget, kept inside the room of a lab bot.
 		}
 		catch (Exception e)
 		{
@@ -1687,6 +1689,10 @@ public class AiBotManager
 		{
 			AiDebugLog.log("-", "CHAT", "IN " + type + " " + sender.getName() + (target != null ? " -> " + target.getName() : "") + " at " + AiBot.pos(sender) + ": " + text);
 		}
+		if (AiDungeonLabApi.heard(sender.isGM(), sender.getName(), text, sender.getX(), sender.getY(), sender.getZ(), () -> AiDungeonLab.mark(sender, AiDungeonLabApi.cut(text.trim().substring(1).trim()))))
+		{
+			return; // ADR-0143: "-text" - the GM's word to Claude, "=text" - his mark in the dungeon lab's timeline; the bots do not hear it.
+		}
 		AiVoice.whispered(sender.getName(), ((type == ChatType.WHISPER) && isBot(target) && !AiCompanion.relayed(target.getName(), text)) ? target.getName() : null); // ADR-0039: whom he whispered last (a voice "+" without a name goes there); not a power's relayed order.
 		AiBanter.heard(sender.getName()); // ADR-0038: any line of the owner drops a running banter and restarts the silence.
 		if (AiPuppet.onChat(sender, type, target, text))
@@ -2029,6 +2035,15 @@ public class AiBotManager
 	{
 		if ((bot == null) || !bot.isSpawned())
 		{
+			return;
+		}
+		if (AiDungeonLab.is(bot.getName()))
+		{
+			// ADR-0143: a dungeon lab bot does not talk by the model - a live player's line to it (a whisper, its name) is his word to Claude.
+			if (speakerIsPlayer && (mentioned || (channel == ChatType.WHISPER)))
+			{
+				AiDungeonLabLog.add("OWNER", speaker, "(to " + bot.getName() + ") " + AiDungeonLabApi.cut(text));
+			}
 			return;
 		}
 		final Player bp = bot.getPlayer();
@@ -2683,6 +2698,10 @@ public class AiBotManager
 
 	private String startTalk(AiBot a, AiBot b)
 	{
+		if (AiDungeonLab.is(a.getName()) || AiDungeonLab.is(b.getName()))
+		{
+			return "a dungeon lab bot does not chat"; // ADR-0143: its lines are Claude's, by a command.
+		}
 		final Player ap = a.getPlayer();
 		final Conversation room = room("talk:" + a.getName() + "|" + b.getName());
 		final int turns = 2 + (int) Math.round((a.getPersona().traits().sociability() + b.getPersona().traits().sociability()) * 1.5);
