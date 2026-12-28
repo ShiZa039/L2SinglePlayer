@@ -6,6 +6,8 @@ only for the calls inside it: shell commands as "Bash" with tool_input.command a
 session id), file edits as "apply_patch" with the patch text in tool_input.command (the paths are in its "*** Add/Update/Delete
 File:" and "*** Move to:" headers); MCP tools come as "mcp__<server>__<tool>". The JavaScript of "exec" itself reaches no file and
 no network (no require / process / fetch, import is refused - checked on 0.179): all its input and output goes through tools.*.
+Names change between versions (Bash, shell, shell_command, local_shell, exec_command ...), so a shell call is known by the form of
+its input, not by the name: anything with a "command" or "cmd" in it, at any depth - except apply_patch (shell_lines).
 A JSON "deny" on stdout with exit 0 blocks the call ("Command blocked by PreToolUse hook: <reason>").
 The working folder (live 19.12, Codex 0.179.0-alpha.5.1): exec_command({cmd, workdir: X}) gives a PreToolUse event with cwd = X
 and tool_input = {"command": ...} - the workdir is not in tool_input, it comes as the event cwd. work_folder takes
@@ -20,7 +22,7 @@ Codex has no "ask": such an answer marks the hook as failed and the call goes on
 
 tools.write_stdin({session_id, chars}) is never seen by a hook (probe 18.12, Codex 0.179; unified_exec = false did not change it):
 exec_command("cmd /q") passes the guard, and the commands typed into that session afterwards run unchecked. So (owner quiz
-18.12) after the rules of guard.py the shell tools (SHELL_TOOLS) are denied every command that opens an interactive shell or an
+18.12) after the rules of guard.py the shell calls are denied every command that opens an interactive shell or an
 interpreter reading its commands from stdin - cmd without /c, powershell / pwsh without -Command / -File or with -NoExit or
 "-Command -", bash / sh / zsh / wsl without a command, python / node / perl / ruby / irb / ipython without a script, database
 and network clients without a command, jshell / jrunscript without a script (interactive_command); each segment of the line
@@ -40,20 +42,24 @@ more) and a script written to a file are forbidden by the rules text, not here. 
 A FAILED hook lets the call through in Codex: exit 1, output that is not JSON and a timeout all end as "failed" and the command
 runs. Only a JSON deny or exit 2 (reason on stderr) blocks. So (owner quiz 18.12):
   - every failure this script can see ends as exit 2 with the reason on stderr: guard.py that does not load, a crash outside
-    the check, the watchdog (WATCHDOG_SECONDS, under the 15 s timeout of the hook) when the check hangs;
-  - what this script cannot see (no Python, a broken path, a silent exit) is covered by the command in .codex/hooks.json:
-    cmd /d /s /c "python <this file> || (echo <reason> 1>&2 & exit /b 2)" - Codex does not start hook commands through cmd,
-    so the failure branch works only inside the explicit cmd wrapper, and it must echo a reason: exit 2 with an empty
-    stderr is "failed" too and the call runs.
+    the check;
+  - a check that hangs is ended by the watchdog of faulthandler (WATCHDOG_SECONDS, under the 15 s timeout of the hook): a thread
+    of C that needs no GIL - a regular expression holds the GIL to its end, a Python timer would wait for it. It ends the process
+    with exit 1;
+  - exit 1 and what this script cannot see (no Python, a broken path, a silent exit) are covered by the command in .codex/hooks.json:
+    cmd /d /s /c "cd /d <this folder> && python codex_guard.py || (echo <reason> 1>&2 & exit /b 2)" - Codex does not start hook
+    commands through cmd, so the failure branch works only inside the explicit cmd wrapper, and it must echo a reason: exit 2
+    with an empty stderr is "failed" too and the call runs. "cd /d" takes a path with spaces without quotes (quotes inside the
+    wrapper would not survive every shell on the way); a folder that is not there fails into the same branch.
 The rules live in guard.py (this file maps the input and the answer and reuses its command parser); the only rule of its own is
 the interactive-shell denial above, which Claude Code does not need (its shell has no write_stdin). Self-test: .codex/hooks/test_codex_guard.py; the
 same in a real Codex: python tools/litany/codex_probe.py.
 """
+import faulthandler
 import json
 import os
 import re
 import sys
-import threading
 from pathlib import Path
 from typing import NamedTuple
 
@@ -61,7 +67,6 @@ sys.dont_write_bytecode = True  # no __pycache__ beside the Claude guard
 GUARD_DIR = Path(__file__).resolve().parents[2] / ".claude" / "hooks"
 WATCHDOG_SECONDS = 10.0  # seconds; the hook timeout in .codex/hooks.json is 15 s, and a timeout would let the call through
 
-SHELL_TOOLS = ("Bash", "shell", "local_shell", "exec_command", "unified_exec")  # Bash per the docs; the rest - older names
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$", re.M)
 ASK_PREFIX = ("Codex cannot ask the owner (an 'ask' answer would let the call through), so this call is denied. Do not retry it"
               " and do not work around it: stop and give the owner the exact command - he runs it himself. Guard: ")
@@ -131,7 +136,7 @@ def capture(decision: str, reason: str) -> None:
 
 
 def refuse(reason: str) -> None:
-    """The emergency block: the reason on stderr, exit 2 at once (also from the watchdog thread)."""
+    """The emergency block: the reason on stderr, exit 2 at once."""
     try:
         sys.stderr.buffer.write(("codex_guard.py: " + reason + FAILURE_TAIL + "\n").encode("utf-8", "replace"))
         sys.stderr.buffer.flush()
@@ -140,9 +145,8 @@ def refuse(reason: str) -> None:
 
 
 def start_watchdog(seconds: float) -> None:
-    timer = threading.Timer(seconds, refuse, args=(f"the check did not finish in {seconds:g} s (watchdog).",))
-    timer.daemon = True
-    timer.start()
+    """After the seconds: "Timeout" and the place of the hang on stderr, exit 1 (the wrapper of .codex/hooks.json makes it 2)."""
+    faulthandler.dump_traceback_later(seconds, exit=True, file=sys.__stderr__)
 
 
 def load_guard() -> None:
@@ -165,11 +169,28 @@ def deny(reason: str) -> None:
     sys.exit(0)
 
 
-def command_text(tool_input: dict) -> str:
-    command = tool_input.get("command")
-    if isinstance(command, list):  # an argv list (older shell tool) - checked as one line
-        return " ".join(str(part) for part in command)
-    return str(command or tool_input.get("cmd") or "")
+def shell_lines(value) -> list[str]:
+    """The commands of a shell call: every "command" / "cmd" of the input, at any depth; a list (argv) is checked as one line."""
+    if isinstance(value, list):
+        return [line for item in value for line in shell_lines(item)]
+    if not isinstance(value, dict):
+        return []
+    lines = []
+    for key, item in value.items():
+        argv = isinstance(item, list) and not any(isinstance(part, (dict, list)) for part in item)
+        if str(key).lower() in ("command", "cmd") and (argv or isinstance(item, str)):
+            lines.append(" ".join(str(part) for part in item) if argv else item)
+        else:
+            lines += shell_lines(item)
+    return lines
+
+
+def without_commands(value):
+    """The rest of the input of an MCP tool, for check_other."""
+    if isinstance(value, dict):
+        return {key: without_commands(item) for key, item in value.items() if str(key).lower() not in ("command", "cmd")
+                or not isinstance(item, (str, list))}
+    return [without_commands(item) for item in value] if isinstance(value, list) else value
 
 
 def check_patch(tool_input: dict) -> None:
@@ -316,14 +337,17 @@ def main() -> None:
     except Exception as error:
         deny(f"codex_guard.py could not read the hook input ({type(error).__name__}); run python .codex/hooks/test_codex_guard.py.")
     try:
-        if tool in SHELL_TOOLS:
-            command = command_text(tool_input)
+        if tool == "apply_patch":
+            check_patch(tool_input)
+            return
+        commands = shell_lines(tool_input)
+        for command in commands:
             guard.check_command({"command": command}, work_folder(event, tool_input), None)  # None: every reading (unseen shell)
             check_interactive(command)
-        elif tool == "apply_patch":
-            check_patch(tool_input)
-        else:
+        if not commands:
             check_other(tool_input)
+        elif tool.startswith("mcp__"):
+            check_other(without_commands(tool_input))
     except Decision as decision:
         kind, reason = decision.args
         deny(ASK_PREFIX + reason if kind == "ask" else reason)

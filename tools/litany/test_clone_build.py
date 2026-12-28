@@ -50,6 +50,7 @@ def write_json(path: Path, data: dict) -> None:
 def env() -> dict[str, str]:
     result = dict(os.environ)
     result["PYTHONDONTWRITEBYTECODE"] = "1"
+    result["LITANY_DEV_CHECK"] = "off"  # the trees here are no copies of the repository; the network is never asked
     return result
 
 
@@ -70,6 +71,8 @@ WRAPPER = (
     "import clone_build as cb\n"
     "cb.ROOT = layer\n"
     "cb.git = lambda *args: 'abc1234' if args[0] == 'rev-parse' else ''\n"
+    "if os.environ.get('CLONE_TEST_NO_SELF_TEST'):\n"
+    "    cb.self_test = lambda *args: True\n"
     "extra = json.loads(os.environ.get('CLONE_TEST_EXTRA', '[]'))\n"
     "if extra:\n"
     "    table = cb.entries\n"
@@ -77,8 +80,10 @@ WRAPPER = (
     "sys.argv = ['clone_build.py', *sys.argv[2:]]\n"
     "cb.main()\n"
 )
-LAYER_PARTS = (".claude/settings.json", ".claude/hooks", ".claude/agents", ".claude/skills", ".claude/rules", "docs/litany",
-               "tools/litany/clone_src", "tools/litany/clone_build.py", "tools/litany/module_map.py", "tools/litany/team_check.py")
+LAYER_PARTS = (".claude/settings.json", ".codex/hooks.json", ".codex/hooks", ".claude/hooks", ".claude/agents", ".claude/skills", ".claude/rules", "docs/litany",
+               "tools/litany/clone_src", "tools/litany/clone_build.py", "tools/litany/module_map.py", "tools/litany/team_check.py",
+               "tools/litany/rules_text.py", "tools/litany/agents_check.py", "tools/litany/public_check.py")
+WORDS = ".claude/private_words.txt"  # the personal list of the copy is made up; the real one is never read here
 LAYER = Path()
 
 
@@ -90,15 +95,19 @@ def copy_layer(target: Path) -> Path:
         else:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, dest)
+    write(target / WORDS, "")
     return target
 
 
-def gen(*args: str, layer: Path | None = None, extra: list[list] | None = None) -> tuple[int, str]:
+def gen(*args: str, layer: Path | None = None, extra: list[list] | None = None, self_test: bool = True) -> tuple[int, str]:
     run_env = env()
+    run_env.pop("CLONE_TEST_NO_SELF_TEST", None)
+    if not self_test:
+        run_env["CLONE_TEST_NO_SELF_TEST"] = "1"
     run_env.pop("CLONE_TEST_EXTRA", None)
     if extra:
         run_env["CLONE_TEST_EXTRA"] = json.dumps(extra)
-    done = subprocess.run([sys.executable, "-c", WRAPPER, str(layer or LAYER), *args], capture_output=True, timeout=600, env=run_env)
+    done = subprocess.run([sys.executable, "-c", WRAPPER, str(layer or LAYER), *args], capture_output=True, timeout=1800, env=run_env)
     return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
 
 
@@ -411,6 +420,92 @@ def step24_cases(tmp: Path, out: Path) -> None:
     write(team, original)
 
 
+def codex_cases(tmp: Path, out: Path) -> None:
+    """The Codex part: .codex/hooks.json with its own placeholder (the root with "/"), the hooks and the two tools it needs."""
+    payload = out / "setup/litany"
+    manifest = json.loads((payload / "MANIFEST.json").read_bytes())
+    files = {item["path"]: item for item in manifest["files"]}
+    wanted = {"codex/hooks.json": ".codex/hooks.json", "codex/hooks/codex_guard.py": ".codex/hooks/codex_guard.py",
+              "codex/hooks/codex_session_start.py": ".codex/hooks/codex_session_start.py",
+              "codex/hooks/test_codex_guard.py": ".codex/hooks/test_codex_guard.py", "tools/rules_text.py": "tools/litany/rules_text.py",
+              "tools/agents_check.py": "tools/litany/agents_check.py"}
+    got = {path: files[path]["target"] for path in wanted if path in files}
+    expect("codex: the 4 files of .codex and the 2 tools are in the build with their targets", got == wanted, f"{got}")
+    expect("codex: the probe of a real Codex stays with the layer owner", not [path for path in files if "codex_probe" in path])
+
+    text = (payload / "codex/hooks.json").read_bytes().decode("utf-8")
+    expect("codex: hooks.json has {{PROJECT_ROOT_SLASH}} in both commands, no owner's root, flag true, named in MANIFEST",
+           text.count("{{PROJECT_ROOT_SLASH}}/.codex/hooks") == 2 and "l2offline" not in text.lower()
+           and files["codex/hooks.json"]["placeholder"] is True and manifest.get("placeholder_slash") == "{{PROJECT_ROOT_SLASH}}", text)
+    commands = [hook["command"] for groups in json.loads(text.replace("{{PROJECT_ROOT_SLASH}}", "E:/My Games (2)/Проект"))["hooks"].values()
+                for group in groups for hook in group["hooks"]]
+    expect("codex: hooks.json with a root with a space filled in is JSON, the commands name it whole", len(commands) == 2
+           and all("E:/My Games (2)/Проект/.codex/hooks" in command for command in commands), f"{commands}")
+
+    hooks = LAYER / ".codex/hooks.json"
+    original = hooks.read_bytes()
+    write(hooks, original.replace(b"D:/L2Offline", b"C:/Other"))
+    refuse_case("refuse: hooks.json without the project root - nothing to fill, file named", tmp,
+                (".codex/hooks.json: no project root to replace",))
+    write(hooks, original.replace(b'"timeout": 20,', b'"timeout": 20'))
+    refuse_case("refuse: hooks.json that is not JSON - file named", tmp, ("codex/hooks.json: is not JSON once the root is filled in",))
+    write(hooks, original)
+    agent = sorted((LAYER / ".claude/agents").glob("*.md"))[0]
+    kept = swap(agent, agent.read_bytes() + b"\n{{PROJECT_ROOT_SLASH}}\n")
+    refuse_case("refuse: {{PROJECT_ROOT_SLASH}} outside a .json - file named", tmp,
+                (f"claude/agents/{agent.name}: placeholder {{{{PROJECT_ROOT_SLASH}}}} in a non-.json file",))
+    write(agent, kept)
+
+    # A guard of Codex that does not work after the install must not leave the owner's tree as an installable build.
+    start = LAYER / ".codex/hooks/codex_guard.py"
+    kept = swap(start, b"import sys\nsys.exit(0)\n")
+    bad = Path(tempfile.mkdtemp(prefix="codex_bad_", dir=tmp))
+    code, output = gen("build", "--out", str(bad))
+    left = json.loads((bad / "setup/litany/MANIFEST.json").read_bytes()).get("format")
+    expect("build: a Codex guard that lets everything through - code 1, MANIFEST not installable (format 0)", code == 1 and left == 0
+           and "CODEX GUARD TEST FAILED" in output, f"exit {code}, format {left}: {output.strip()[-300:]}")
+    write(start, kept)
+
+
+def personal_cases(tmp: Path, out: Path) -> None:
+    """Personal data in the payload: the words of the list, a key, no list; build and check, each spoiled in a copy."""
+    team, words = LAYER / "docs/litany/TEAM.md", LAYER / WORDS
+    text = team.read_bytes()
+    written, record = snapshot(out), (LAYER / ".claude/litany-clone.json").read_bytes()
+    for name, line, want in (("a word of the personal list", "said by Vasilek", "a word of the personal list, its line 2"),
+                             ("a key", "AK" + "IA" + "ABCD1234" * 2, "an Amazon key"),
+                             ("a password", "Pass" + "word = S3" + "cret-x", "a password"),
+                             ("an address", "to jane" + "@" + "mailbox.org", "an e-mail address")):
+        write(words, "# made up\nvasilek\n")
+        write(team, line.encode() + b"\r\n" + text)
+        refuse_case(f"build: {name} in a source - refused, the file, the line, the kind", tmp, (f"docs/TEAM.md:1 - {want}",))
+    for name in ("refused quiet", "spoiled build"):
+        (tmp / name).mkdir()
+    code, output = gen("build", "--out", str(tmp / "refused quiet"))
+    expect("build: what was found is not printed", code == 1 and "mailbox" not in output and "jane" not in output, output.strip()[-300:])
+    write(team, text)
+    words.unlink()
+    refuse_case("build: no personal list - refused, what to create", tmp, ("there is no personal list", "Create it", "an empty file"))
+    code, output = gen("check", "--out", str(out))
+    expect("check: no personal list - failed", code == 1 and "there is no personal list" in output and "check FAILED" in output, output.strip()[-400:])
+    write(words, "# made up\nПроект\n")
+    code, output = gen("check", "--out", str(out))
+    expect("check: a word added to the list after the build - failed, a file and a line named", code == 1
+           and "a word of the personal list, its line 2" in output and "check FAILED" in output, output.strip()[-400:])
+    script = LAYER / "tools/litany/clone_build.py"
+    original = edit_text(script, "    personal = privacy_problems(texts)\n", "    personal = []\n")
+    code, output = gen("check", "--out", str(out))
+    expect("check (proof): without the look at personal data the same build passes", code == 0 and "check OK" in output, output.strip()[-400:])
+    write(script, original)
+    edit_text(script, "    problems = privacy_problems([(", "    problems = [] and privacy_problems([(")
+    code, output = gen("build", "--out", str(tmp / "spoiled build"), self_test=False)
+    expect("build (proof): without the look at personal data it is built", code == 0 and "build OK" in output, output.strip()[-400:])
+    write(script, original)
+    write(LAYER / ".claude/litany-clone.json", record)
+    write(words, "")
+    expect("personal data: the good build is untouched", snapshot(out) == written)
+
+
 def clean_build_case(tmp: Path) -> None:
     """The real tree as it is (an unedited copy): the build passes the step-24 checks, flags fit the extensions."""
     layer = copy_layer(tmp / "layer_clean")
@@ -420,7 +515,7 @@ def clean_build_case(tmp: Path) -> None:
     manifest_path = out / "setup/litany/MANIFEST.json"
     files = json.loads(manifest_path.read_bytes()).get("files", []) if code == 0 and manifest_path.is_file() else []
     suffixes = sorted({Path(item["path"]).suffix for item in files})
-    flagged = sorted(item["path"] for item in files if item["placeholder"] and not item["path"].endswith(".md"))
+    flagged = sorted(item["path"] for item in files if item["placeholder"] and not item["path"].endswith(".md") and item["path"] != "codex/hooks.json")
     expect(f"build: the real tree (unedited copy) builds - {len(files)} files, extensions {suffixes}", code == 0 and files
            and set(suffixes) <= {".md", ".py", ".json"} and not flagged and "build OK" in output,
            f"exit {code}, placeholder outside .md {flagged}: {output.strip()[-400:]}")
@@ -480,7 +575,9 @@ def generator_cases(tmp: Path) -> None:
            f"exit {code}: {output.strip()[-300:]}")
     write(prestart, original)
 
+    personal_cases(tmp, out)
     step24_cases(tmp, out)
+    codex_cases(tmp, out)
 
     code, output = gen("proposals", "--out", str(out))
     expect("proposals: none - code 0, 'no proposals'", code == 0 and "no proposals" in output, f"exit {code}: {output.strip()}")

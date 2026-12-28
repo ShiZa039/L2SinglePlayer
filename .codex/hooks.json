@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cmd /d /s /c \"python D:/L2Offline/.codex/hooks/codex_guard.py || (echo the litany guard failed or did not start - the call is blocked 1>&2 & exit /b 2)\"",
+            "command": "cmd /d /s /c \"cd /d D:/L2Offline/.codex/hooks && python codex_guard.py || (echo the litany guard failed or did not start - the call is blocked 1>&2 & exit /b 2)\"",
             "timeout": 15
           }
         ]

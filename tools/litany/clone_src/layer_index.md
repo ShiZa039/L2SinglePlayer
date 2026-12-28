@@ -15,12 +15,16 @@
 | `.claude/rules/litany.md` | правила слоя, грузятся каждую сессию |
 | `.claude/hooks/` | охранник, хук старта сессии, самотест |
 | `.claude/skills/close-session/` | скилл `/close-session` |
+| `.codex/hooks.json`, `.codex/hooks/` | те же сторож и старт для Codex (ChatGPT); вход Codex — `AGENTS.md` в корне проекта |
+| `tools/litany/rules_text.py` | обязательные разделы `CLAUDE.md` и список изменений для хука старта Codex, сверка правил с `dev` |
 | `.claude/litany-install.json` | что поставил шаг 24 (по нему работает откат `setup\24_litany_undo.bat`) |
 
 Проверка слоя:
 
 ```powershell
 python .claude/hooks/test_guard.py
+python .codex/hooks/test_codex_guard.py
+python tools/litany/agents_check.py
 python tools/litany/module_map.py --check
 python tools/litany/team_check.py
 ```

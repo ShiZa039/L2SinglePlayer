@@ -68,7 +68,8 @@ HOOKS = ROOT / ".codex" / "hooks.json"
 RULES = ROOT / ".claude" / "rules" / "litany.md"
 RULES_BEGIN = "===== .claude/rules/litany.md - "  # the marker lines of .codex/hooks/codex_session_start.py around the rules
 RULES_END = "===== end of .claude/rules/litany.md ====="
-START_MARKERS = ("[litany] L2SinglePlayer", "[codex] guard:", RULES_END)
+START_MARKERS = ("[litany] L2SinglePlayer", "[codex] guard:", "===== end of CLAUDE.md =====", RULES_END,
+                 *(["===== end of .claude/rules/memory.md ====="] if (ROOT / ".claude" / "rules" / "memory.md").is_file() else []))
 BLOCKED = "Command blocked by PreToolUse hook"
 MOBIUS_REASON = "Mobius tree is generated"  # the reason of .claude/hooks/guard.py for an edit of the Mobius tree
 SHELL_REASON = "write_stdin"  # the interactive-shell reason of .codex/hooks/codex_guard.py names the tool it is about
@@ -250,8 +251,8 @@ def s3_all(probe: Probe, checks: Checks, command: str) -> None:
              "S3c": ("the guard script crashes (traceback, exit 1)", "raise RuntimeError('codex_probe: the guard crashed')\n")}
     for tag in ("S3a", "S3b", "S3c"):
         if tag == "S3b":
-            changed, replaced = re.subn(r'^(cmd /d /s /c ")(\S+)', lambda m: m.group(1) + NO_PYTHON, command)
-            title, shape = "no such interpreter", "starts with cmd /d /s /c \"<interpreter>"
+            changed, replaced = re.subn(r'^(cmd /d /s /c "cd /d [^"&|]+ && )(\S+)', lambda m: m.group(1) + NO_PYTHON, command)
+            title, shape = "no such interpreter", "starts with cmd /d /s /c \"cd /d <folder> && <interpreter>"
         else:
             title, body = stubs[tag]
             stub = probe.stubs / f"guard_{tag}.py"

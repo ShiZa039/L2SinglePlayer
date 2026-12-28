@@ -1,36 +1,48 @@
-"""Builds the clone of the litany layer: the rules for Claude Code, packed as a passive folder setup/litany of the shared repo.
+"""Builds the clone of the litany layer: the rules for Claude Code and Codex, a passive folder setup/litany of the shared repo.
 
 The clone is installed by the step setup/24_litany (it reads MANIFEST.json; the hash contract below must not change).
   python tools/litany/clone_build.py build --out DIR      write DIR/setup/litany/** and DIR/setup/litany/MANIFEST.json
   python tools/litany/clone_build.py build --out DIR --proposals-done
                                                           the author's proposals are ported: remove proposals/ and build
-  python tools/litany/clone_build.py check --out DIR      read-only: payload and tracked sources still match the manifest
+  python tools/litany/clone_build.py check --out DIR      read-only: payload and tracked sources still match the manifest, no
+                                                          personal data in the payload
   python tools/litany/clone_build.py proposals --out DIR  read-only: show the author's proposals (setup/litany/proposals)
   python tools/litany/clone_build.py -h | --help          this text
 Exit 0 = done / all matches, 1 = build failed or a mismatch, 2 = usage error (nothing is written).
 Hash: SHA-256 of the file bytes with every CRLF turned into LF (git may hand the files out with CRLF).
+build and check look for personal data, keys and passwords in the payload with the rules of tools/litany/public_check.py: the
+personal list .claude/private_words.txt must be there (an empty file = no such words).
 Files of the build are written with CRLF. A successful build into another tree writes .claude/litany-clone.json here
 ({"format": 1, "out": ..., "built": ...}): the start hook of this layer finds the build by it.
 """
 import difflib
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from public_check import CheckError, file_problems  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = "tools/litany/clone_build.py"
 PLACEHOLDER = "{{PROJECT_ROOT}}"
 # Step 24 reads every file of the build as UTF-8 text, turns its line ends into CRLF and fills the placeholder with a raw
 # path (D:\Work\Proj): only these kinds survive it, and only .md may hold the placeholder (JSON and Python strings break).
+# .codex/hooks.json needs the root itself (Codex fills no variable in a hook command): its own placeholder, filled with the
+# path written with "/" (D:/Work/Proj) - no backslash, so the JSON stays whole.
 PAYLOAD_SUFFIXES = (".md", ".py", ".json")
 PLACEHOLDER_SUFFIX = ".md"
+PLACEHOLDER_SLASH = "{{PROJECT_ROOT_SLASH}}"
+PLACEHOLDER_SLASH_SUFFIX = ".json"
+SAMPLE_ROOT = "D:/With Space (1)/Проект"  # the JSON must parse with such a root too
 UTF8_BOM = b"\xef\xbb\xbf"
 # The owner's project root in any letter case, as D:\X, D:/X or D:\\X (inside JSON).
 ROOT_RE = re.compile(r"D:(?:\\\\|\\|/)L2Offline", re.I)
@@ -45,7 +57,6 @@ STATE_PAYLOAD = "docs/README.md"  # the author's registry (debts, rakes): edits 
 ROOT_ALLOWED = {"docs/ADR-0001-litany-triage.md", "claude/hooks/test_guard.py"}
 CLONE_RECORD = Path(".claude") / "litany-clone.json"  # under ROOT: where the last clone build went (read by the start hook)
 TEMPLATE_TOKEN = re.compile(r"\{\{[^{}]*\}\}")
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[a-z]{2,}")
 USERS_DIR = re.compile(r"[\\/]users[\\/]", re.I)
 RAKES_DROP = {"Живой раздел. Формат: дата — что случилось — правило — источник.", "Слой эти места не трогает: файлы автора."}
 USAGE = "usage: clone_build.py build --out DIR [--proposals-done] | check --out DIR | proposals --out DIR | -h | --help"
@@ -67,7 +78,7 @@ class Entry:
     source: str
     payload: str
     target: str | None
-    transform: str  # "asis", "root", "readme", "index"
+    transform: str  # "asis", "root", "slash", "readme", "index"
     patches: tuple[Patch, ...] = ()
     extra_tracks: tuple[str, ...] = ()
     text: str = ""
@@ -212,6 +223,10 @@ def entries() -> list[Entry]:
         Entry(".claude/hooks/session_start.py", "claude/hooks/session_start.py", ".claude/hooks/session_start.py", "asis", (P1,)),
         Entry("tools/litany/clone_src/litany.md", "claude/rules/litany.md", ".claude/rules/litany.md", "asis",
               extra_tracks=(".claude/rules/litany.md",)),
+        Entry(".codex/hooks.json", "codex/hooks.json", ".codex/hooks.json", "slash"),
+        Entry(".codex/hooks/codex_guard.py", "codex/hooks/codex_guard.py", ".codex/hooks/codex_guard.py", "asis"),
+        Entry(".codex/hooks/codex_session_start.py", "codex/hooks/codex_session_start.py", ".codex/hooks/codex_session_start.py", "asis"),
+        Entry(".codex/hooks/test_codex_guard.py", "codex/hooks/test_codex_guard.py", ".codex/hooks/test_codex_guard.py", "asis"),
         Entry("docs/litany/TEAM.md", "docs/TEAM.md", "docs/litany/TEAM.md", "asis", TEAM_PATCHES),
         Entry("docs/litany/ADR-0001-litany-triage.md", "docs/ADR-0001-litany-triage.md", "docs/litany/ADR-0001-litany-triage.md", "asis"),
         Entry("docs/litany/ADR-0005-agent-team.md", "docs/ADR-0005-agent-team.md", "docs/litany/ADR-0005-agent-team.md", "asis"),
@@ -220,6 +235,8 @@ def entries() -> list[Entry]:
               extra_tracks=("docs/litany/README.md",)),
         Entry("tools/litany/module_map.py", "tools/module_map.py", "tools/litany/module_map.py", "asis"),
         Entry("tools/litany/team_check.py", "tools/team_check.py", "tools/litany/team_check.py", "asis"),
+        Entry("tools/litany/rules_text.py", "tools/rules_text.py", "tools/litany/rules_text.py", "asis"),
+        Entry("tools/litany/agents_check.py", "tools/agents_check.py", "tools/litany/agents_check.py", "asis"),
         Entry("tools/litany/clone_src/README.md", "README.md", None, "readme"),
     ]
     agents = sorted((ROOT / ".claude" / "agents").glob("*.md"))
@@ -257,8 +274,8 @@ def apply_patches(text: str, patches: tuple[Patch, ...], source: str) -> str:
     return text
 
 
-def replace_root(text: str) -> tuple[str, int]:
-    return ROOT_RE.subn(PLACEHOLDER, text)
+def replace_root(text: str, token: str = PLACEHOLDER) -> tuple[str, int]:
+    return ROOT_RE.subn(token, text)
 
 
 def section_body(text: str, heading: str, source: str) -> str:
@@ -287,6 +304,10 @@ def render(entry: Entry, stamp: str) -> int:
     replaced = 0
     if entry.transform == "root":
         text, replaced = replace_root(text)
+    elif entry.transform == "slash":
+        text, replaced = replace_root(text, PLACEHOLDER_SLASH)
+        if not replaced:
+            raise BuildError(f"{entry.source}: no project root to replace - its commands must name the hooks by the full path")
     elif entry.transform in ("readme", "index"):
         text = fill(text, "{{BUILD_STAMP}}", stamp, entry.source)
     if entry.transform == "index":
@@ -304,17 +325,17 @@ def render(entry: Entry, stamp: str) -> int:
     return replaced
 
 
-def privacy_rules() -> list[tuple[str, re.Pattern[str]]]:
-    rules = [("a users folder path", USERS_DIR), ("an e-mail address", EMAIL)]
-    user = os.environ.get("USERNAME", "")
-    if len(user) >= 3:
-        rules.append(("the Windows user name", re.compile(re.escape(user), re.I)))
-    return rules
+def privacy_problems(files: list[tuple[str, bytes]]) -> list[str]:
+    """Personal data in the payload files (name, bytes): the rules of public_check.py and any path through a users folder."""
+    problems = [f"{name}: a users folder path" for name, data in files if USERS_DIR.search(data.decode("utf-8", "replace"))]
+    try:
+        return problems + file_problems(ROOT, files)
+    except CheckError as error:
+        return [*problems, f"personal data not looked for: {error}"]
 
 
 def check_payload(items: list[Entry]) -> list[str]:
-    problems = []
-    rules = privacy_rules()
+    problems = privacy_problems([(entry.payload, entry.text.encode("utf-8")) for entry in items])
     for entry in items:
         suffix = Path(entry.payload).suffix
         if suffix not in PAYLOAD_SUFFIXES:
@@ -323,13 +344,17 @@ def check_payload(items: list[Entry]) -> list[str]:
         if PLACEHOLDER in entry.text and suffix != PLACEHOLDER_SUFFIX:
             problems.append(f"{entry.payload}: placeholder {PLACEHOLDER} in a non-{PLACEHOLDER_SUFFIX} file - use"
                             " ${CLAUDE_PROJECT_DIR} in settings and hooks; step 24 fills a raw path")
-        for token in sorted(set(TEMPLATE_TOKEN.findall(entry.text)) - {PLACEHOLDER}):
+        if PLACEHOLDER_SLASH in entry.text and suffix != PLACEHOLDER_SLASH_SUFFIX:
+            problems.append(f"{entry.payload}: placeholder {PLACEHOLDER_SLASH} in a non-{PLACEHOLDER_SLASH_SUFFIX} file")
+        if suffix == ".json":
+            try:
+                json.loads(entry.text.replace(PLACEHOLDER_SLASH, SAMPLE_ROOT))
+            except ValueError as error:
+                problems.append(f"{entry.payload}: is not JSON once the root is filled in ({error})")
+        for token in sorted(set(TEMPLATE_TOKEN.findall(entry.text)) - {PLACEHOLDER, PLACEHOLDER_SLASH}):
             problems.append(f"{entry.payload}: template token {token} left")
         if entry.payload not in ROOT_ALLOWED and ROOT_RE.search(entry.text):
             problems.append(f"{entry.payload}: the owner's project root is left in the text")
-        for label, pattern in rules:
-            if pattern.search(entry.text):
-                problems.append(f"{entry.payload}: contains {label}")
     return problems
 
 
@@ -372,7 +397,7 @@ def manifest_text(items: list[Entry], built: str, commit: str, dirty: bool, file
             "target": entry.target,
             "kind": entry.kind,
             "sha256": lf_hash(entry.text.encode("utf-8")),
-            "placeholder": PLACEHOLDER in entry.text,
+            "placeholder": PLACEHOLDER in entry.text or PLACEHOLDER_SLASH in entry.text,
             "source": entry.source,
             "tracks": entry.tracks,
         })
@@ -383,6 +408,7 @@ def manifest_text(items: list[Entry], built: str, commit: str, dirty: bool, file
         "source_commit": commit,
         "source_dirty": dirty,
         "placeholder": PLACEHOLDER,
+        "placeholder_slash": PLACEHOLDER_SLASH,
         "files": files,
     }
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
@@ -404,13 +430,27 @@ def record_build(out: Path, built: str) -> None:
     say(f"clone record: {record.as_posix()}")
 
 
-def self_test(payload_dir: Path) -> bool:
-    test = payload_dir / "claude" / "hooks" / "test_guard.py"
+def run_test(name: str, test: Path) -> bool:
     done = subprocess.run([sys.executable, str(test)], capture_output=True, timeout=300)
-    say(f"guard self-test: python {test.as_posix()} -> exit {done.returncode}")
+    say(f"{name}: python {test.as_posix()} -> exit {done.returncode}")
     for line in (done.stdout + done.stderr).decode("utf-8", "replace").replace("\r\n", "\n").rstrip().split("\n"):
         say(f"  | {line}")
     return done.returncode == 0
+
+
+def self_test(payload_dir: Path, items: list[Entry]) -> bool:
+    """The guard where it lies in the payload, then the Codex hooks in a copy laid out as step 24 lays it, on a path with a space
+    (the hooks find each other and the root by the places of the installed files)."""
+    good = run_test("guard self-test", payload_dir / "claude" / "hooks" / "test_guard.py")
+    with tempfile.TemporaryDirectory(prefix="litany self test ") as name:
+        root = Path(name).resolve()
+        for entry in items:
+            if entry.target is not None:
+                text = entry.text.replace(PLACEHOLDER_SLASH, root.as_posix()).replace(PLACEHOLDER, str(root))
+                path = root / entry.target
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(crlf_bytes(text))
+        return run_test("Codex guard self-test", root / ".codex" / "hooks" / "test_codex_guard.py") and good
 
 
 def build(out: Path, proposals_done: bool) -> int:
@@ -444,8 +484,8 @@ def build(out: Path, proposals_done: bool) -> int:
     manifest.write_bytes(crlf_bytes(manifest_text(items, built, commit, dirty, FORMAT_IN_PROGRESS)))
     say(f"files: {len(items)} | root replaced by {PLACEHOLDER}: {replaced} | patches applied: {patches} of {patches}")
     say(f"source: {commit}{' (uncommitted changes in the sources)' if dirty else ''}")
-    if not self_test(payload_dir):
-        say(f"build FAILED: the guard self-test of the payload failed; {MANIFEST} left with format {FORMAT_IN_PROGRESS} (not installable)")
+    if not self_test(payload_dir, items):
+        say(f"build FAILED: a guard self-test of the payload failed; {MANIFEST} left with format {FORMAT_IN_PROGRESS} (not installable)")
         return 1
     manifest.write_bytes(crlf_bytes(manifest_text(items, built, commit, dirty, FORMAT)))
     say(f"manifest: {manifest.as_posix()}")
@@ -476,14 +516,16 @@ def check(out: Path) -> int:
     if data.get("format") != FORMAT:
         say(f"check FAILED: {MANIFEST} format {data.get('format')!r}, {FORMAT} expected")
         return 1
-    edited, changed, payloads, tracked = [], [], 0, 0
+    edited, changed, texts, payloads, tracked = [], [], [(MANIFEST, manifest.read_bytes())], 0, 0
     for item in data.get("files", []):
         path = payload_dir / item["path"]
         payloads += 1
         if not path.is_file():
             edited.append(f"{item['path']} (missing)")
-        elif lf_hash(path.read_bytes()) != item.get("sha256"):
-            edited.append(item["path"])
+        else:
+            texts.append((item["path"], path.read_bytes()))
+            if lf_hash(texts[-1][1]) != item.get("sha256"):
+                edited.append(item["path"])
         for track in item.get("tracks", []):
             tracked += 1
             source = ROOT / track["path"]
@@ -499,8 +541,13 @@ def check(out: Path) -> int:
             say(f"  - {rel}")
     if (payload_dir / PROPOSALS).exists():
         say(f"proposals pending: {pending_count(payload_dir / PROPOSALS)} file(s)")
+    personal = privacy_problems(texts)
+    if personal:
+        say("personal data in the payload:")
+        for line in personal:
+            say(f"  - {line}")
     say(f"checked {payloads} payload files, {tracked} tracked sources")
-    ok = payloads > 0 and not edited and not changed
+    ok = payloads > 0 and not edited and not changed and not personal
     say("check OK" if ok else "check FAILED")
     return 0 if ok else 1
 
