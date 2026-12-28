@@ -155,10 +155,14 @@ public final class AiRoutes
 
 	/**
 	 * N1: road edges that pass a trap (a pit / geodata hole a bot could not get out of, AiLearned.traps). They cost
-	 * {@value #TRAP_FACTOR} times their length plus {@value #TRAP_EXTRA}: used only when there is no other road at all.
+	 * {@value #TRAP_EXTRA} more, and the stretch next to the trap {@value #TRAP_FACTOR} times its length: used only when no other road is near.
 	 * 31.10: the Gludio lizardmen road runs over a pit at -18808,120152 - Ulion and Alex fell in and stood there 7 and 12 hours.
+	 * ADR-0146 (owner quiz 28.12: "only the stretch at the trap"; quest lab 27.12, Q218 - "no way" to and from Thalia): the whole edge
+	 * used to cost {@value #TRAP_FACTOR} times its length - a trap of radius {@value #TRAP_RADIUS} made an edge of 30 000 cost 630 000, over
+	 * the limit of any journey, so the only road of a place was "no road" (874 edges of 137 023 on the owner's world).
+	 * Edge -> the length of its stretch next to the traps.
 	 */
-	private static final Set<Edge> TRAPPED = ConcurrentHashMap.newKeySet();
+	private static final Map<Edge, Integer> TRAPPED = new ConcurrentHashMap<>();
 	static final int TRAP_RADIUS = 450;
 	private static final int TRAP_DZ = 400;
 	private static final double TRAP_FACTOR = 20;
@@ -621,7 +625,38 @@ public final class AiRoutes
 	/** @return {@code true} if the edge passes a known trap (N1) */
 	static boolean isTrapped(Edge e)
 	{
-		return TRAPPED.contains(e);
+		return TRAPPED.containsKey(e);
+	}
+
+	/** Pure (ADR-0146): the walking cost of an edge of length {@code len} with {@code near} of it next to a trap. */
+	static double trapCost(int len, int near)
+	{
+		return len + (Math.min(len, Math.max(0, near)) * (TRAP_FACTOR - 1)) + TRAP_EXTRA;
+	}
+
+	/** Pure (ADR-0146): the length of the hops of {@code pts} with an end within {@value #TRAP_RADIUS} of the trap (x, y, z); 0 - the edge passes it by. */
+	static int trapStretch(int[][] pts, int x, int y, int z)
+	{
+		double near = 0;
+		boolean any = false;
+		for (int i = 0; i < pts.length; i++)
+		{
+			final int[] p = pts[i];
+			if ((p.length < 3) || (Math.hypot(p[0] - x, p[1] - y) > TRAP_RADIUS) || (Math.abs(p[2] - z) > TRAP_DZ))
+			{
+				continue;
+			}
+			any = true;
+			if (i > 0)
+			{
+				near += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
+			}
+			if ((i + 1) < pts.length)
+			{
+				near += Math.hypot(pts[i + 1][0] - p[0], pts[i + 1][1] - p[1]);
+			}
+		}
+		return any ? (int) Math.max(1, Math.round(near)) : 0;
 	}
 
 	/** The [level, length, ...] stretches next to aggressive monsters of an edge (Core 07.11b), or {@code null}. */
@@ -639,16 +674,10 @@ public final class AiRoutes
 		{
 			for (Edge e : list)
 			{
-				for (int[] p : e.pts())
+				final int near = trapStretch(e.pts(), x, y, z);
+				if ((near > 0) && (TRAPPED.merge(e, near, Integer::sum) == near))
 				{
-					if ((p.length >= 3) && (Math.hypot(p[0] - x, p[1] - y) <= TRAP_RADIUS) && (Math.abs(p[2] - z) <= TRAP_DZ))
-					{
-						if (TRAPPED.add(e))
-						{
-							marked++;
-						}
-						break;
-					}
+					marked++; // Newly marked (a second trap on the edge only adds its stretch).
 				}
 			}
 		}
@@ -746,7 +775,8 @@ public final class AiRoutes
 	/** @param last the last edge to a goal among the strong monsters: a stretch next to them is dear, not closed */
 	private static double edgeCost(Edge e, int band, boolean last)
 	{
-		double c = TRAPPED.isEmpty() || !TRAPPED.contains(e) ? e.len() : (e.len() * TRAP_FACTOR) + TRAP_EXTRA;
+		final Integer trap = TRAPPED.isEmpty() ? null : TRAPPED.get(e);
+		double c = trap == null ? e.len() : trapCost(e.len(), trap);
 		final int[][] danger = _danger;
 		final int[] d = (band < 0) || (e.id() >= danger.length) ? null : danger[e.id()];
 		if (d != null)
@@ -1530,6 +1560,20 @@ public final class AiRoutes
 				});
 			}
 		}
+		// ADR-0146 (quest lab 27.12, Q218: Thalia stands 9 386 from the nearest road node - a goal road leads to her and nothing led away,
+		// "no way" from her on a world without the owner's road edits): a start at the goal of a goal road leaves along it, back to its anchor.
+		for (AiGoalRoads.Exit e : shut == null ? AiGoalRoads.starts(x, y, z) : shut.exits(x, y, z))
+		{
+			if (e.len() < dist[e.node()])
+			{
+				dist[e.node()] = e.len();
+				pq.add(new double[]
+				{
+					e.len(),
+					e.node()
+				});
+			}
+		}
 		if (pq.isEmpty() && (closedFloor(x, y, z) == 0))
 		{
 			relaxedEntries(nodes, x, y, shut == null ? null : shut.beyond(nodes, x, y, z), dist, pq);
@@ -2123,6 +2167,21 @@ public final class AiRoutes
 				});
 			}
 		}
+		// ADR-0146: a start at the goal of a goal road - the road itself, walked back to its anchor node (its points go first, below).
+		final Map<Integer, AiGoalRoads.Exit> leave = new HashMap<>();
+		for (AiGoalRoads.Exit e : shut == null ? AiGoalRoads.starts(x, y, z) : shut.exits(x, y, z))
+		{
+			if (!skip.contains(e.node()) && !banned.contains(e.node()) && (e.len() < dist[e.node()]))
+			{
+				dist[e.node()] = e.len();
+				leave.put(e.node(), e);
+				pq.add(new double[]
+				{
+					e.len(),
+					e.node()
+				});
+			}
+		}
 		if (pq.isEmpty())
 		{
 			final Set<Integer> notIn = new java.util.HashSet<>(skip);
@@ -2180,12 +2239,24 @@ public final class AiRoutes
 			edges.add(0, via[cur]);
 			cur = via[cur].from();
 		}
+		final AiGoalRoads.Exit back = leave.get(cur);
 		if (edges.isEmpty() && (road == null))
 		{
-			return null; // Entry = exit: the goal is near one node, walking straight is as good.
+			if (back == null)
+			{
+				return null; // Entry = exit: the goal is near one node, walking straight is as good.
+			}
 		}
 		final List<int[]> pts = new ArrayList<>();
 		final Node entry = nodes[cur];
+		if (back != null)
+		{
+			final List<int[]> way = AiGoalRoads.walkPoints(back.road()); // Anchor -> goal: walked from its end, the anchor itself is the entry below.
+			for (int i = way.size() - 1; i > 0; i--)
+			{
+				pts.add(way.get(i));
+			}
+		}
 		pts.add(new int[]
 		{
 			entry.x(),
