@@ -13,6 +13,7 @@ macro_rules! word_keys {
 word_keys! {
     MESSAGES:
     UNREADABLE = "unreadable",
+    INSTALLING = "installing",
     CORE_OK = "core.ok",
     CORE_PARTS = "core.parts",
     CORE_UNFIT = "core.unfit",
@@ -24,9 +25,11 @@ word_keys! {
     DATABASE_LOCAL_BAD_MARK = "database.localBadMark",
     DATABASE_LOCAL_PARTS = "database.localParts",
     DATABASE_LOCAL_MOVED = "database.localMoved",
+    DATABASE_LOCAL_NO_DATA = "database.localNoData",
     GEODATA_OK = "geodata.ok",
     GEODATA_FEW = "geodata.few",
     GEODATA_NONE = "geodata.none",
+    GEODATA_CUT = "geodata.cut",
     BOTS_OK = "bots.ok",
     BOTS_NOT_BUILT = "bots.notBuilt",
     BOTS_BUILD_FAILED = "bots.buildFailed",
@@ -38,6 +41,7 @@ word_keys! {
     BOTS_RECORD_FORMAT = "bots.recordFormat",
     BOTS_RECORD_LINE = "bots.recordLine",
     LLM_OK = "llm.ok",
+    LLM_OFF = "llm.off",
     LLM_PARTS = "llm.parts",
     LLM_MODEL_PARTIAL = "llm.modelPartial",
     LLM_BIG_YES = "llm.bigYes",
@@ -48,6 +52,8 @@ word_keys! {
     VOICE_UNFINISHED = "voice.unfinished",
     VOICE_NONE = "voice.none",
     CLIENT_OK = "client.ok",
+    CLIENT_OWN = "client.own",
+    CLIENT_LOST = "client.lost",
     CLIENT_NONE = "client.none",
     CLIENT_NO_HOSTS = "client.noHosts",
 }
@@ -58,8 +64,10 @@ word_keys! {
     REMARK_CORE_UNFIT = "coreUnfit",
     REMARK_CORE_PARTS = "coreParts",
     REMARK_GEODATA_NONE = "geodataNone",
+    REMARK_GEODATA_CUT = "geodataCut",
     REMARK_GEODATA_UNREADABLE = "geodataUnreadable",
     REMARK_BOTS_STALE = "botsStale",
     REMARK_BOTS_NO_KB = "botsNoKb",
     REMARK_LLM = "llm",
+    REMARK_LLM_WIZARD = "llmWizard",
 }

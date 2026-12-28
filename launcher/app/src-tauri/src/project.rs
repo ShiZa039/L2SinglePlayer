@@ -5,37 +5,40 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::author_settings::{self, ApiMemo, AuthorSettings, Outcome, Rejected, ScreenState, SettingAnswer, World};
+use crate::author_settings::ApiMemo;
+use crate::client_entry::EntryQuestion;
+use crate::client_plan::{self, ClientView, Meanwhile};
 use crate::hidden_step::{self, FailureKind, Step, StepFailure};
 use crate::launch;
 use crate::llm_slots::{self, LlmSlots, LogMemo};
+use crate::llm_switch::{self, LlmSwitch, Lock};
 use crate::local_db;
-use crate::local_http::Request;
 use crate::memory::{self, Limit, MemoryQuestion, Parts, WorldMemory};
 use crate::outside::Outside;
 use crate::pages::{self, Page, Pages, PagesState};
 use crate::project_git;
+use crate::repair_plan::{self, DatabaseWindow, RepairClosed, Work};
 use crate::report::{self, Report, ReportState};
 use crate::root::{find_root, ProjectRoot};
 use crate::running::{self, Activity, Answers, ModelService, Observed, Running, CHAT_MODEL_PORT, MEMORY_MODEL_PORT};
 use crate::server_memory::{self, Change, ErrorMemo, ServerMemory, VARIANTS};
 use crate::server_rates::{self, ServerRates};
 use crate::setup_job::{self, Known, Setup, SetupJob};
-use crate::setup_plan::{self, Channel, Servers, Wish, GEODATA_SOURCE};
+use crate::setup_plan::{self, Channel, Closed, JobKind, Order, Servers, StageId, Wish};
+use crate::geodata_source::GEODATA_SOURCE;
 use crate::sleep_view::SleepView;
 use crate::sleeper::{Place, Sleeper};
 use crate::state::build_record::HashMemo;
-use crate::state::{memory_model_bytes, Component, Log, Places};
-use crate::step_lock::step_runs;
+use crate::state::{self, memory_model_bytes, Component, Log, Places};
 use crate::update_check::{self, UpdateAnswer};
 use crate::verdict::{judge, Action, Facts, Verdict};
+use crate::video_card::{self, Choice};
 use crate::wake::Wake;
-use crate::world_action::{self, ActionAnswer, WorldAction};
 use crate::world_part::Kind;
 
 #[derive(Debug, Serialize)]
@@ -64,6 +67,8 @@ pub struct ProjectState {
     pub report: Option<Report>,
     /// The slots of the bot AI model; None without a project folder or without the model.
     pub llm_slots: Option<LlmSlots>,
+    /// Whether the bot AI models start with the world; None without a project folder.
+    pub llm: Option<LlmSwitch>,
     /// Only in the answer of wake_world: nothing was started, the player is asked first.
     pub memory_question: Option<MemoryQuestion>,
     /// Only in the answer of a command that ran a step of the setup: the step did not go well.
@@ -71,6 +76,8 @@ pub struct ProjectState {
     pub step_failure: Option<StepFailure>,
     /// The installation and the update; None without a project folder.
     pub setup: Option<Setup>,
+    /// The game and the way into it; None without a project folder.
+    pub client: Option<ClientView>,
 }
 
 /// The logs of the steps.
@@ -81,7 +88,7 @@ const NEGLECTED: Duration = Duration::from_millis(1500);
 
 /// What the checks remember between them.
 #[derive(Default)]
-struct Memo {
+pub(crate) struct Memo {
     hashes: HashMemo,
     errors: ErrorMemo,
     model_log: LogMemo,
@@ -94,27 +101,33 @@ pub struct Inspector {
     version: String,
     given_root: Option<PathBuf>,
     start: PathBuf,
-    outside: Arc<dyn Outside>,
+    pub(crate) outside: Arc<dyn Outside>,
+    /// The build of the bot AI model for this computer: the video cards are asked about once in the life of the launcher.
+    video: OnceLock<Choice>,
     /// Held for a whole check, start or change of the server memory.
-    memo: Mutex<Memo>,
+    pub(crate) memo: Mutex<Memo>,
     /// Held only while the servers are looked at: the window asks too, and it cannot wait for a check or for a start.
     wake: Mutex<Wake>,
     /// Held while a report is made: minutes, so it is apart from the rest.
     report: Mutex<()>,
     /// Held while the settings of the bots are read or written: never inside a check, so a start never waits for the web server.
-    api: Mutex<ApiMemo>,
+    pub(crate) api: Mutex<ApiMemo>,
     /// Held while an action of the world is under way: a test of the cloud takes up to two minutes, so it is apart from `api`.
-    action: Mutex<()>,
+    pub(crate) action: Mutex<()>,
     /// Puts the world to sleep and restarts it. It has locks of its own, and the thread of the window only asks whether it is busy.
     sleeper: Arc<Sleeper>,
     /// The installation and the update: on a thread and with a lock of their own.
-    setup: Arc<SetupJob>,
+    pub(crate) setup: Arc<SetupJob>,
+    /// Whether the player lets the game in: on a thread and with a lock of its own.
+    pub(crate) entry: Arc<EntryQuestion>,
+    /// Held while the player looks for the folder of his game.
+    pub(crate) picking: Mutex<()>,
     /// Held while GitHub is asked for a new version; when the last answer came, and what it was.
     update: Mutex<Option<(Instant, UpdateAnswer)>>,
 }
 
 /// What both locks keep stays usable after a panic: it is changed in one go.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -126,6 +139,7 @@ impl Inspector {
             given_root,
             start,
             outside: Arc::new(outside),
+            video: OnceLock::new(),
             memo: Mutex::default(),
             wake: Mutex::default(),
             report: Mutex::default(),
@@ -133,21 +147,31 @@ impl Inspector {
             action: Mutex::default(),
             sleeper: Arc::default(),
             setup: Arc::default(),
+            entry: Arc::default(),
+            picking: Mutex::default(),
             update: Mutex::default(),
         }
     }
 
-    /// While a step replaces the files of the folder, the mark it is known by may be missing for a moment.
-    fn root(&self) -> ProjectRoot {
-        match self.setup.root() {
-            Some(path) => ProjectRoot::Found { path },
-            None => find_root(self.given_root.as_deref(), &self.start),
+    /// While a step replaces the files of the folder, the mark it is known by may be missing for a moment. The folder is asked at once for
+    /// the work of another launcher: whatever comes next depends on it.
+    pub(crate) fn root(&self) -> ProjectRoot {
+        if let Some(path) = self.setup.root() {
+            return ProjectRoot::Found { path };
         }
+        let root = find_root(self.given_root.as_deref(), &self.start);
+        if let ProjectRoot::Found { path } = &root {
+            self.setup.take_over(path, &self.outside, &self.sleeper);
+        }
+        root
     }
 
-    /// A step changes the server. The locks of the steps are not even touched while one of ours runs: it takes its lock with one try.
     fn updating(&self, root: &Path) -> bool {
-        self.setup.busy() || step_runs(root)
+        self.setup.changes_server(root)
+    }
+
+    fn choice(&self) -> &Choice {
+        self.video.get_or_init(|| video_card::choose(self.outside.video_cards().as_deref()))
     }
 
     pub fn inspect(&self) -> ProjectState {
@@ -192,7 +216,8 @@ impl Inspector {
     /// itself: Windows may ask the player something first, and the window may be closed meanwhile.
     fn take_the_start(&self, root: &Path) -> Option<Wake> {
         let mut wake = lock(&self.wake);
-        let free = !self.sleeper.busy() && self.server_rests(root) && !local_db::busy(root);
+        let is_whole = repair_plan::pending(root).is_none();
+        let free = is_whole && !self.sleeper.busy() && self.server_rests(root) && !local_db::busy(root);
         free.then(|| std::mem::replace(&mut *wake, Wake::Asked(Instant::now())))
     }
 
@@ -235,11 +260,15 @@ impl Inspector {
 
     /// Runs a step that writes a log and checks again: the answer is what the files say after it, not what was asked for.
     fn after_step(&self, memo: &mut Memo, path: &Path, step: &Step, log: &str, finished: &str) -> ProjectState {
+        let step_failure = self.run_step(path, step, log, finished);
+        ProjectState { step_failure, ..self.check(memo) }
+    }
+
+    /// Waits for the end of the step; None - it went well.
+    pub(crate) fn run_step(&self, path: &Path, step: &Step, log: &str, finished: &str) -> Option<StepFailure> {
         let log = path.join(log);
         let before = hidden_step::written(&log);
-        let end = self.outside.run_step(path, step);
-        let failure = hidden_step::failure(end, &log, before, finished);
-        ProjectState { step_failure: failure, ..self.check(memo) }
+        hidden_step::failure(self.outside.run_step(path, step), &log, before, finished)
     }
 
     /// `values` - the numbers for the file by their keys: server_rates::Change::of lets only plain numbers into the step.
@@ -281,6 +310,22 @@ impl Inspector {
         Ok(self.after_step(&mut memo, path, &change.step(), llm_slots::LOG, llm_slots::FINISHED))
     }
 
+    /// Runs step 34 if the fresh check allows it: whether the bot AI models start with the world from its next start on. The world may
+    /// live, and a model at work goes on.
+    pub fn use_llm(&self, on: bool) -> ProjectState {
+        let change = llm_switch::Change::of(on);
+        let mut memo = lock(&self.memo);
+        let mut state = self.check(&mut memo);
+        let ProjectRoot::Found { path } = &state.root else {
+            return state;
+        };
+        if !state.llm.as_ref().is_some_and(|switch| switch.locked.is_none()) {
+            state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
+            return state;
+        }
+        self.after_step(&mut memo, path, &change.step(), llm_switch::LOG, change.finished())
+    }
+
     /// Stops the database of this folder if the fresh check says that it stayed at work without the world.
     pub fn stop_database(&self) -> Result<ProjectState, String> {
         let mut memo = lock(&self.memo);
@@ -308,9 +353,20 @@ impl Inspector {
         Ok(state)
     }
 
-    /// Sets up what is missing. `sleep` - the player agrees to put the world to sleep first. Does not wait for the end of it.
-    pub fn install_server(&self, sleep: bool) -> ProjectState {
-        self.set_up(Wish::Install, sleep)
+    /// Sets up what the server lacks. `sleep` - the player agrees to put the world to sleep first; `llm` - and the bot AI model after it,
+    /// `client` - and the game after all. Does not wait for the end of it.
+    pub fn install_server(&self, sleep: bool, llm: bool, client: bool) -> ProjectState {
+        self.set_up(Wish::Install { llm, client }, sleep)
+    }
+
+    /// Sets up the bot AI model, and the game after it when both are asked for: the world may live meanwhile.
+    pub fn install_llm(&self, client: bool) -> ProjectState {
+        self.set_up(Wish::Llm { client }, false)
+    }
+
+    /// Downloads the game alone, in the same way.
+    pub fn install_client(&self) -> ProjectState {
+        self.set_up(Wish::Client, false)
     }
 
     /// `channel` - only for a folder from a ZIP, which has none of its own.
@@ -320,33 +376,66 @@ impl Inspector {
     }
 
     fn set_up(&self, wish: Wish, sleep: bool) -> ProjectState {
+        self.set_to_work(wish.kind(), |root, setup| {
+            let Setup { closed, needs_sleep, install, folder, .. } = setup;
+            setup_plan::order(wish, sleep, *closed, *needs_sleep, local_db::mark(root).is_some(), install, folder)
+        })
+    }
+
+    /// One of the works of "Repair", by the rules of the installation; the world has to sleep already.
+    pub fn repair_server(&self, work: Work) -> ProjectState {
+        self.set_to_work(work.kind(), |_, setup| repair_plan::order(work, setup.closed, setup.needs_sleep, &setup.repair))
+    }
+
+    /// Opens the window of a step for a database that is a service of Windows: it asks for a password, and the launcher never does.
+    pub fn open_database_window(&self, window: DatabaseWindow) -> Result<ProjectState, String> {
+        let mut state = self.check(&mut lock(&self.memo));
+        let (ProjectRoot::Found { path }, Some(setup)) = (&state.root, &state.setup) else {
+            return Ok(state);
+        };
+        if setup.closed.is_none() && !setup.needs_sleep && setup.repair.access.closed == Some(RepairClosed::System) {
+            self.outside.open(path.join(window.file()).as_os_str()).map_err(|error| error.to_string())?;
+            // From now on a step works here, and not for this launcher.
+            self.setup.met_a_stranger();
+        } else {
+            state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
+        }
+        Ok(state)
+    }
+
+    fn set_to_work(&self, kind: JobKind, order: impl FnOnce(&Path, &Setup) -> Result<Order, FailureKind>) -> ProjectState {
         let mut memo = lock(&self.memo);
         let state = self.check(&mut memo);
         let (ProjectRoot::Found { path }, Some(setup)) = (&state.root, &state.setup) else {
             return state;
         };
         // The second press of the same button: the work of the first one is what it has asked for.
-        if setup.job.as_ref().is_some_and(|job| job.kind == wish.kind()) {
+        if setup.job.as_ref().is_some_and(|job| job.kind == kind) {
             return state;
         }
-        let step_failure = self.begin_job(path, setup, wish, sleep).err();
+        let step_failure = order(path, setup).map_err(StepFailure::plain).and_then(|order| self.begin_job(path, order)).err();
+        if step_failure.as_ref().is_some_and(|failure| failure.kind == FailureKind::Busy) {
+            self.setup.met_a_stranger();
+        }
         ProjectState { step_failure, ..self.check(&mut memo) }
     }
 
-    fn begin_job(&self, root: &Path, setup: &Setup, wish: Wish, sleep: bool) -> Result<(), StepFailure> {
-        let plain = StepFailure::plain;
-        let Setup { closed, needs_sleep, install, folder, .. } = setup;
-        let own_database = local_db::mark(root).is_some();
-        let order = setup_plan::order(wish, sleep, *closed, *needs_sleep, own_database, install, folder).map_err(plain)?;
-        // Asked only here and before every step: with every check it would be too much.
+    fn begin_job(&self, root: &Path, order: Order) -> Result<(), StepFailure> {
+        // With every check it would be too much (strangers.rs).
         setup_job::no_other_step(root, &*self.outside)?;
-        // The same last look as before a start.
+        // The same last look as before a start. The bot AI model and the game do not care for the servers.
         let (seen, wake) = self.look_at_servers();
-        if !order.asleep && (wake.under_way() || setup_plan::servers(&seen) != Servers::Down) {
-            return Err(plain(FailureKind::Closed));
+        if !order.kind.is_aside() && !order.asleep && (wake.under_way() || setup_plan::servers(&seen) != Servers::Down) {
+            return Err(StepFailure::plain(FailureKind::Closed));
         }
-        let begun = self.setup.begin(root, order, self.outside.clone(), self.sleeper.clone());
-        begun.map_err(|error| StepFailure { kind: FailureKind::NotStarted, details: Some(error.to_string()) })
+        let with_client = order.stages().contains(&StageId::Client);
+        self.setup.begin(root, order, self.outside.clone(), self.sleeper.clone())?;
+        // Now, while the player is here: the download ends long after he has gone.
+        if with_client {
+            self.setup.folder.forget();
+            self.ask_for_entry(root);
+        }
+        Ok(())
     }
 
     /// Asks GitHub whether there is a new version. Seconds, so no check waits for it. A second question at the same time is not sent:
@@ -431,57 +520,6 @@ impl Inspector {
         report::failure(end, before, report::last_report(&path))
     }
 
-    /// The settings of the bots now: a fresh look at the servers and at the pages, no full check.
-    pub fn author_settings(&self) -> AuthorSettings {
-        let mut memo = lock(&self.api);
-        let Some((root, pages, pid)) = self.api_world() else {
-            return AuthorSettings::plain(ScreenState::NoRoot);
-        };
-        let world = World { root: &root, pages: &pages, pid };
-        author_settings::look(&world, &|request| self.outside.module_api(request), &mut memo)
-    }
-
-    /// Writes one key on a live world of this folder; the answer has the fresh list. Err - nothing was sent: the key is not one
-    /// of the list, or the value is not one line.
-    pub fn set_author_setting(&self, key: &str, value: &str) -> Result<SettingAnswer, String> {
-        let mut memo = lock(&self.api);
-        let Some((root, pages, pid)) = self.api_world() else {
-            return Ok(SettingAnswer { outcome: Outcome::Closed, settings: AuthorSettings::plain(ScreenState::NoRoot) });
-        };
-        let world = World { root: &root, pages: &pages, pid };
-        // The code of the reason: the page has its words.
-        author_settings::write(&world, key, value, &|request| self.outside.module_api(request), &mut memo)
-            .map_err(|rejected| rejected.code().to_string())
-    }
-
-    /// One action of the world, only on the server of this folder. Err - nothing was sent: the action is not one of the list, or
-    /// another one is under way (it is not waited for).
-    pub fn world_action(&self, action: serde_json::Value) -> Result<ActionAnswer, String> {
-        let code = |rejected: Rejected| rejected.code().to_string();
-        let action = WorldAction::of(action).map_err(code)?;
-        if action.is_of_the_sleep() {
-            return Err(code(Rejected::NotAnAction));
-        }
-        let _alone = match self.action.try_lock() {
-            Ok(alone) => alone,
-            Err(TryLockError::Poisoned(left)) => left.into_inner(),
-            Err(TryLockError::WouldBlock) => return Err(code(Rejected::Busy)),
-        };
-        let ask = |request: &Request| self.outside.module_api(request);
-        // The lock of the settings only for the look at the server: they are read and written while the action goes on.
-        let port = {
-            let mut memo = lock(&self.api);
-            let Some((root, pages, pid)) = self.api_world() else {
-                return Ok(ActionAnswer::plain(Outcome::Closed));
-            };
-            author_settings::live_port(&World { root: &root, pages: &pages, pid }, &ask, &mut memo)
-        };
-        Ok(match port {
-            Ok(port) => world_action::run(&action, port, &ask),
-            Err(closed) => ActionAnswer::plain(closed.outcome),
-        })
-    }
-
     /// A deed of the sleeper between two checks: the page sees what the world came to at once.
     fn with_sleeper(&self, deed: impl FnOnce(&Sleeper, Place)) -> ProjectState {
         let mut memo = lock(&self.memo);
@@ -502,10 +540,11 @@ impl Inspector {
         self.begin_sleep(Kind::Restart, false)
     }
 
-    /// Not while the server is set up or updated: that work puts the world to sleep itself.
+    /// Not while the server is set up or updated, by this launcher or by the wizard: the one waits for the world to sleep itself, and a
+    /// restart beside the other would start a server in the middle of being replaced. The bot AI model is downloaded on meanwhile.
     fn begin_sleep(&self, goal: Kind, close: bool) -> ProjectState {
         self.with_sleeper(|sleeper, place| {
-            if !self.setup.busy() {
+            if !self.updating(place.root) {
                 sleeper.begin(place, goal, close);
             }
         })
@@ -535,28 +574,10 @@ impl Inspector {
         self.sleeper.takes_the_close()
     }
 
-    /// The folder, the pages as a check judges them, and the game server on its port.
-    fn api_world(&self) -> Option<(PathBuf, Pages, Option<u32>)> {
-        let ProjectRoot::Found { path } = self.root() else {
-            return None;
-        };
-        let (seen, wake) = self.look_at_servers();
-        let game = running::game(&seen);
-        // As in a check: a server that stops is not one that starts.
-        let activity = match (game.activity, wake) {
-            (Activity::Starting, Wake::Stopping(_)) => Activity::Stopping,
-            (activity, _) => activity,
-        };
-        let listener = |port| seen.listener(port, &game.pids);
-        let pages = pages::judge(pages::read_port(&path), activity, wake.under_way(), listener);
-        let pid = game.pids.first().copied();
-        Some((path, pages, pid))
-    }
-
-    /// Whether a server works or is on its way up, or is set up right now. Only the servers are looked at: quick enough for the thread of
-    /// the window.
+    /// Whether the window asks before it closes: a server works or is on its way up, or something is being set up, the bot AI model in the
+    /// background too. Only the servers are looked at: quick enough for the thread of the window.
     pub fn world_lives(&self) -> bool {
-        if self.sleeper.busy() || self.setup.busy() {
+        if self.sleeper.busy() || self.setup.goes() {
             return true;
         }
         let (seen, wake) = self.look_at_servers();
@@ -566,7 +587,7 @@ impl Inspector {
     }
 
     /// One lock for the look and for what is remembered after it: an older look must not overwrite a newer one.
-    fn look_at_servers(&self) -> (Observed, Wake) {
+    pub(crate) fn look_at_servers(&self) -> (Observed, Wake) {
         let mut wake = lock(&self.wake);
         let seen = self.outside.observe();
         *wake = wake.seen(&running::game(&seen), Instant::now());
@@ -585,44 +606,31 @@ impl Inspector {
     /// What is in the folder; `writes` - a step may be writing there right now.
     fn know(&self, memo: &mut Memo, places: &Places, writes: bool) -> Known {
         if !writes {
-            let known = Known::look(places, &mut memo.hashes, Log::AtRest);
+            let known = Known::look(places, &mut memo.hashes, self.choice(), Log::AtRest);
             memo.known = Some(known.clone());
             return known;
         }
         let before = memo.known.as_ref().filter(|known| known.root == places.root).cloned();
         // The launcher was opened in the middle of a step: the logs stay closed, and what is found without them is not remembered.
-        before.unwrap_or_else(|| Known::look(places, &mut memo.hashes, Log::BeingWritten))
+        before.unwrap_or_else(|| Known::look(places, &mut memo.hashes, self.choice(), Log::BeingWritten))
     }
 
-    /// `busy` - a step works in the folder.
-    fn setup_view(&self, known: &Known, seen: &Observed, up: bool, can_sleep: bool, busy: bool) -> Setup {
-        let (job, last) = self.setup.view();
-        let servers = if up { Servers::Up } else { setup_plan::servers(seen) };
-        let busy = busy || job.is_some();
-        Setup {
-            job,
-            last,
-            closed: setup_plan::closed(servers, can_sleep, busy),
-            needs_sleep: !busy && can_sleep && servers == Servers::Up,
-            install: known.install.clone(),
-            folder: known.folder.clone(),
-            unfinished: known.unfinished,
-        }
-    }
-
-    fn check(&self, memo: &mut Memo) -> ProjectState {
+    pub(crate) fn check(&self, memo: &mut Memo) -> ProjectState {
         let root = self.root();
         let path = match &root {
             ProjectRoot::Found { path } => Some(path.as_path()),
             ProjectRoot::NotFound { .. } => None,
         };
         // Before anything is read: whose logs may be opened depends on it.
+        if let Some(path) = path {
+            self.setup.look_for_strangers(path, &*self.outside);
+        }
         let written = path.is_some_and(|path| self.updating(path));
         // Step 02 keeps this lock too, but only in a folder with a database of its own. Step 32 alone writes none of what is read here.
         let database_step = path.is_some_and(local_db::busy);
         let places = path.map(|path| self.outside.places(path));
         let known = places.as_ref().map(|places| self.know(memo, places, written || database_step));
-        let components = known.as_ref().map(|known| known.components.clone()).unwrap_or_default();
+        let mut components = known.as_ref().map(|known| known.components.clone()).unwrap_or_default();
         let installed = known.as_ref().map(|known| known.models).unwrap_or_default();
         let missing_files = path.map(launch::missing_files).unwrap_or_default();
         let project_version = known.as_ref().and_then(|known| known.version.clone());
@@ -634,14 +642,16 @@ impl Inspector {
         let setup = known.as_ref().map(|known| {
             let up = wake.under_way() || sleep.as_ref().is_some_and(|sleep| sleep.busy);
             let can_sleep = sleep.as_ref().is_some_and(|sleep| sleep.can_sleep);
-            self.setup_view(known, &seen, up, can_sleep, updating || local_db::lock_is_held(&known.root))
+            let servers = if up { Servers::Up } else { setup_plan::servers(&seen) };
+            self.setup.look(known, servers, can_sleep, updating || local_db::lock_is_held(&known.root), self.choice())
         });
-        let job = setup.as_ref().and_then(|setup| setup.job.as_ref()).map(|job| job.kind);
-        let sleep = sleep.map(|sleep| SleepView {
-            can_sleep: sleep.can_sleep && job.is_none(),
-            can_restart: sleep.can_restart && job.is_none(),
-            ..sleep
-        });
+        let loads_the_game = setup.as_ref().is_some_and(Setup::loads_the_game);
+        state::correct(&mut components, loads_the_game, setup.as_ref().is_some_and(Setup::lacks_tables));
+        // Only a step that changes the server closes the world, whoever has begun it: the bot AI model and the game are set up beside it.
+        let job = setup.as_ref().and_then(Setup::server_job);
+        let free = job.is_none() && !updating;
+        let sleep =
+            sleep.map(|sleep| SleepView { can_sleep: sleep.can_sleep && free, can_restart: sleep.can_restart && free, ..sleep });
         let mut running = running::decide(&seen, installed, self.ask_models(&seen));
         if matches!(wake, Wake::Stopping(_)) && running.game_server.activity == Activity::Starting {
             running.game_server.activity = Activity::Stopping;
@@ -660,6 +670,7 @@ impl Inspector {
             job,
             can_install: setup.as_ref().is_some_and(Setup::can_install),
             updating,
+            half_world: known.as_ref().is_some_and(|known| known.repair.pending.is_some()),
             database_busy: database.as_ref().is_some_and(|look| look.busy),
             database_lost: database.as_ref().is_some_and(|look| look.lost),
             missing_files,
@@ -668,9 +679,9 @@ impl Inspector {
         let total = computer.map(|computer| computer.total);
         let world = Parts {
             limit: path.map_or(Limit::Unknown, server_memory::read_limit),
-            // Only a model that start_llm.bat will start takes its memory.
+            // Only a model that will start with the world takes its memory.
             memory_model: places.as_ref().and_then(memory_model_bytes).filter(|_| installed.memory_starts),
-            chat_model: installed.chat,
+            chat_model: installed.chat_starts,
             game: true,
         };
         let memory = computer.filter(|_| verdict.action == Some(Action::Wake)).and_then(|computer| {
@@ -702,6 +713,16 @@ impl Inspector {
         let llm_slots = path
             .filter(|_| installed.chat)
             .map(|root| llm_slots::look(root, llm_slots::model_pid(&seen), &mut memo.model_log, updating));
+        // The model in the background closes the switch too: it sets up what the switch is about.
+        let sets_up = |setup: &Setup| setup.server_job().is_some() || setup.goes_to(StageId::is_llm);
+        let at_work = updating || setup.as_ref().is_some_and(sets_up);
+        let elsewhere = setup.as_ref().is_some_and(|setup| setup.closed == Some(Closed::LlmElsewhere));
+        let busy = if at_work { Some(Lock::Updating) } else { elsewhere.then_some(Lock::LlmElsewhere) };
+        let llm = path.map(|root| llm_switch::look(root, installed.chat, busy));
+        let client = places.as_ref().map(|Places { root, hosts }| {
+            let now = Meanwhile { updating: updating || job.is_some(), loading: loads_the_game };
+            client_plan::look(root, &seen, now, self.entry.view(hosts), self.outside.free_space(root), &self.setup.folder)
+        });
         ProjectState {
             version: self.version.clone(),
             project_version,
@@ -717,15 +738,22 @@ impl Inspector {
             pages,
             report,
             llm_slots,
+            llm,
             memory_question: None,
             step_failure: None,
             setup,
+            client,
         }
     }
 
     #[cfg(test)]
     pub fn sleeper(&self) -> &Sleeper {
         &self.sleeper
+    }
+
+    #[cfg(test)]
+    pub fn setup(&self) -> &SetupJob {
+        &self.setup
     }
 
     /// As if the database had been left alone that much earlier.

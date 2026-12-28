@@ -76,7 +76,8 @@ fn shape_of_the_answer() {
     assert_eq!((&json["verdict"]["world"], &json["verdict"]["action"]), (&json!("running"), &json!(null)));
     assert_eq!((&json["verdict"]["tone"], &json["verdict"]["wakeFailed"]), (&json!("ok"), &json!(false)));
     assert_eq!(json["verdict"]["missingFiles"], json!(START_FILES));
-    assert_eq!(json["verdict"]["partsTotal"], 4);
+    assert_eq!(json["verdict"]["clientReady"], json!(false));
+    assert_eq!(json["verdict"]["partsTotal"], 3);
     // This project has no voice.
     assert_eq!(json["components"].as_array().unwrap().len(), 6);
     let core = &json["components"][0];
@@ -98,6 +99,7 @@ fn shape_of_the_answer() {
         "locked": "noStep",
     });
     assert_eq!(json["serverMemory"], memory);
+    assert_eq!(json["llm"], json!({"installed": false, "on": true, "locked": "noStep"}));
     assert_eq!(json["pages"], json!({"state": "unknown", "port": null, "occupiedBy": null}));
     assert_eq!(json["report"], json!({"state": "noStep", "logs": false}));
     let sleep = json!({
@@ -106,11 +108,24 @@ fn shape_of_the_answer() {
         "question": null, "outcome": null, "refusal": null,
     });
     assert_eq!(json["sleep"], sleep);
+    let offer = |stages: Value, seconds: u32| json!({"stages": stages, "seconds": seconds, "closed": "notInstalled"});
+    let repair = json!({
+        "access": offer(json!(["schema"]), 155),
+        "reset": offer(json!(["aside", "newDatabase", "schema", "seal"]), 210),
+        "return": null,
+        "rebuild": offer(json!(["core", "bots"]), 289),
+        "rebuildFresh": offer(json!(["coreFresh", "bots"]), 289),
+        "buildFailed": false, "copy": null, "copyFolder": null, "nowHalf": false, "rebuildLosesCopy": false, "freshLosesCopy": false, "pending": null,
+    });
     let setup = json!({
-        "job": null, "last": null, "folder": {"kind": "zip"}, "unfinished": false, "needsSleep": false, "closed": "world",
-        "install": {"stages": ["core", "database", "schema", "bots"], "seconds": 514, "geodata": "none", "closed": "path"},
+        "job": null, "last": null, "repair": repair, "folder": {"kind": "zip"}, "unfinished": false, "needsSleep": false, "closed": "world",
+        "install": {"stages": ["core", "database", "schema", "bots"], "seconds": 514, "needed": 2_100_000_000u64, "geodata": "none", "closed": "path",
+            "llm": null, "client": null},
     });
     assert_eq!(json["setup"], setup);
+    // This project is older than step 37.
+    let client = json!({"place": "none", "entry": {"kind": "closed"}, "locked": "noStep", "free": 107_374_182_400u64, "fixes": [], "work": null, "failure": null});
+    assert_eq!(json["client"], client);
     for name in ["memory", "memoryQuestion", "stepFailure"] {
         assert_eq!(json.get(name), Some(&Value::Null), "{name}");
     }
@@ -119,6 +134,8 @@ fn shape_of_the_answer() {
     let json = serde_json::to_value(&missing).unwrap();
     assert_eq!((&json["serverMemory"], &json["pages"], &json["report"]), (&Value::Null, &Value::Null, &Value::Null));
     assert_eq!((&json["sleep"], json.get("setup")), (&Value::Null, Some(&Value::Null)));
+    assert_eq!(json.get("client"), Some(&Value::Null));
+    assert_eq!(json.get("llm"), Some(&Value::Null));
     assert_eq!(json["root"]["state"], "notFound");
     assert_eq!((&json["verdict"]["world"], &json["components"]), (&json!("noRoot"), &json!([])));
 }

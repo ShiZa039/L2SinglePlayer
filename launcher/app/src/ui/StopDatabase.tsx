@@ -1,6 +1,7 @@
 import { useWords, type WordKey } from "../i18n";
 import { stopOf } from "../localDatabase";
 import type { Check } from "../project";
+import { serverJob } from "../setup";
 import { Icon } from "./icons";
 
 /** The database of the game folder stayed at work without the world: why it is said, the button and what came of it. `word` - what
@@ -10,7 +11,7 @@ export function StopDatabase({ check, word }: { check: Check; word: WordKey }) {
 	const { data, busy, databaseFailure, perform } = check;
 	const stop = data && stopOf(data.running.database.local, busy, databaseFailure?.kind ?? null);
 	// The steps of the setup work with the database themselves.
-	if (!stop || data?.setup?.job) {
+	if (!stop || serverJob(data?.setup)) {
 		return null;
 	}
 	const { stuck, button, failure } = stop;

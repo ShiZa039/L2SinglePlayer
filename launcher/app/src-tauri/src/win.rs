@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use windows::core::PWSTR;
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, HANDLE, MAX_PATH,
-    NO_ERROR, NTSTATUS, STATUS_PROCESS_IS_TERMINATING, STILL_ACTIVE, UNICODE_STRING,
+    CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, FILETIME, HANDLE,
+    MAX_PATH, NO_ERROR, NTSTATUS, STATUS_PROCESS_IS_TERMINATING, STILL_ACTIVE, UNICODE_STRING,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
@@ -24,7 +24,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::RemoteDesktop::{WTSEnumerateProcessesW, WTSFreeMemory, WTS_PROCESS_INFOW};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetExitCodeProcess, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 use crate::text::open_shared;
@@ -146,6 +146,14 @@ pub fn image_of(process: HANDLE) -> Option<PathBuf> {
     // SAFETY: the buffer is writable for `length` units, the handle is open.
     unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length) }.ok()?;
     Some(PathBuf::from(String::from_utf16_lossy(&buffer[..length as usize])))
+}
+
+/// When an open process was created, as Windows counts it: 100 ns since 1601.
+pub fn created(process: HANDLE) -> windows::core::Result<u64> {
+    let [mut created, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: the four results are writable, the handle is open.
+    unsafe { GetProcessTimes(process, &mut created, &mut ended, &mut kernel, &mut user) }?;
+    Ok(u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
 }
 
 /// None - the process has ended or is closed to us.

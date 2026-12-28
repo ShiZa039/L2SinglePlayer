@@ -12,10 +12,11 @@ export interface Button {
 		| "home.opening"
 		| "home.install"
 		| "home.installCourse"
-		| "home.updateCourse";
+		| "home.updateCourse"
+		| "home.repairCourse";
 	/** wait - something is on its way; lock - the reason stands under the button; none - it can be pressed. */
 	mark: "wait" | "lock" | "none";
-	/** What a press does; null - nothing. "install" only opens the page "Setup". */
+	/** What a press does; null - nothing. "install" only opens the page of the work: "Setup", or "Diagnostics" for a repair. */
 	action: Action | null;
 }
 
@@ -29,15 +30,25 @@ export function changesRates(busy: Busy | null): boolean {
 	return busy === "setRates" || busy === "undoRates";
 }
 
-/** An installation or an update is being begun. */
-export function startsJob(busy: Busy | null): boolean {
-	return busy === "install" || busy === "update";
+/** The files of the game are being changed in the folder of the player, or he shows that folder. */
+export function changesClient(busy: Busy | null): boolean {
+	return busy === "useOwnClient" || busy === "forgetClient";
 }
 
-/** `job` - the installation or the update that goes on. */
+/** An installation, an update or a repair of the server is being begun. The bot AI model and the game do not touch the world. */
+export function startsJob(busy: Busy | null): boolean {
+	return busy === "install" || busy === "update" || busy === "repair" || busy === "databaseWindow";
+}
+
+/** The word for each work of the server: these three pages say it in their own words. */
+export function ofJob<T>({ kind }: Pick<Job, "kind">, install: T, update: T, repair: T): T {
+	return kind === "install" ? install : kind === "update" ? update : repair;
+}
+
+/** `job` - the work on the server that goes on (setup.ts serverJob). */
 export function buttonOf(verdict: Pick<Verdict, "world" | "action"> | undefined, busy: Busy | null, job: Pick<Job, "kind"> | null = null): Button {
 	if (job) {
-		return { word: job.kind === "install" ? "home.installCourse" : "home.updateCourse", mark: "wait", action: "install" };
+		return { word: ofJob(job, "home.installCourse", "home.updateCourse", "home.repairCourse"), mark: "wait", action: "install" };
 	}
 	if (busy === "wake" || verdict?.world === "starting") {
 		return { word: "home.waking", mark: "wait", action: null };
@@ -52,7 +63,7 @@ export function buttonOf(verdict: Pick<Verdict, "world" | "action"> | undefined,
 		return { word: "home.opening", mark: "wait", action: null };
 	}
 	// The world would come up on a database that goes down. The way to the page "Setup" is open whatever goes on.
-	if (verdict?.action && (verdict.action === "install" || (!changesMemory(busy) && !changesRates(busy) && !startsJob(busy) && busy !== "stopDatabase"))) {
+	if (verdict?.action && (verdict.action === "install" || (!changesMemory(busy) && !changesRates(busy) && !changesClient(busy) && !startsJob(busy) && busy !== "stopDatabase"))) {
 		return { word: `home.${verdict.action}`, mark: "none", action: verdict.action };
 	}
 	return { word: verdict?.world === "running" ? "home.play" : "home.wake", mark: "lock", action: null };

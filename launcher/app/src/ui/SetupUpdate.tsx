@@ -14,7 +14,9 @@ import {
 	saveTried,
 	storedAnswer,
 	toStore,
+	updateClosed,
 	updatedBy,
+	updateWord,
 	wasTried,
 	ZIP_CHANNELS,
 	type Channel,
@@ -158,21 +160,20 @@ interface VersionProps {
 	setup: Setup;
 	updates: Updates;
 	picked: Channel | null;
+	/** Its button is the main one of the page. */
+	main: boolean;
 	onPick: (channel: Channel) => void;
 	onUpdate: () => void;
 }
 
-export function VersionCard({ check: { busy }, state, setup, updates, picked, onPick, onUpdate }: VersionProps) {
+export function VersionCard({ check: { busy }, state, setup, updates, picked, main, onPick, onUpdate }: VersionProps) {
 	const { t } = useWords();
 	const id = useId();
-	const { folder, unfinished, closed } = setup;
+	const { folder, unfinished } = setup;
+	const closed = updateClosed(setup);
 	const by = updatedBy(folder);
 	const open = mayUpdate(setup, busy, updates.news, picked);
 	const begins = busy === "update";
-	// The main button of the page is one: "Install", "Repeat", or this one.
-	const { last } = setup;
-	const repeats = last !== null && last.result.kind !== "done";
-	const wanted = !repeats && setup.install.stages.length === 0 && (by === "pick" || unfinished || updates.news.kind === "newer");
 	const version = t("setup.version.now", { version: state.projectVersion ?? t("diag.unknown") });
 	return (
 		<section className="panel card">
@@ -198,13 +199,13 @@ export function VersionCard({ check: { busy }, state, setup, updates, picked, on
 					<div className="actions">
 						<button
 							type="button"
-							className={`${wanted ? "primary" : "secondary"} action`}
+							className={`${main ? "primary" : "secondary"} action`}
 							aria-disabled={!open}
 							aria-describedby={closed ? `${id}-note` : undefined}
 							onClick={() => open && onUpdate()}
 						>
 							{(begins || closed) && <Icon name={begins ? "checking" : "lock"} size={20} />}
-							<span>{t(begins ? "setup.begins" : "setup.update")}</span>
+							<span>{t(begins ? "setup.begins" : updateWord(setup))}</span>
 						</button>
 						{by === "channel" && (
 							<button type="button" className="secondary action" aria-disabled={updates.checking} onClick={updates.check}>
@@ -213,7 +214,7 @@ export function VersionCard({ check: { busy }, state, setup, updates, picked, on
 						)}
 						{closed && (
 							<p id={`${id}-note`} className="action-note">
-								{t(`setup.closed.${closed}`)}
+								{t(closed)}
 							</p>
 						)}
 					</div>

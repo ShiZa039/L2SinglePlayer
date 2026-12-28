@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::setup_plan::JobKind::{Install, Update};
-use crate::setup_plan::StageId::{self, Asleep, Bots, Core, Database, Download, Replace, Schema};
-use crate::setup_plan::{phases, Growing, JobKind, PhaseId, GIT_BYTES};
+use crate::setup_plan::StageId::{self, Asleep, Bots, Core, Database, Download, LlmCpu, LlmCuda, LlmVulkan, Replace, Schema};
+use crate::setup_phases::GIT_BYTES;
+use crate::setup_plan::{phases, Growing, JobKind, PhaseId};
 use crate::setup_progress::{Job, Progress, StageState};
 
 struct Bench {
@@ -222,6 +223,78 @@ fn downloads() {
     assert!((job.percent - 12.0 / 167.0 * 100.0).abs() < 0.1, "{}", job.percent);
 }
 
+/// The model by the builds of its engine: every phase by its heading, a download by its bytes.
+#[test]
+fn the_model() {
+    for (stage, seconds) in [(LlmCuda, 467), (LlmVulkan, 380), (LlmCpu, 378)] {
+        let mut bench = Bench::new(JobKind::Llm, &[stage]);
+        bench.begin(&[stage]);
+        let mut gone = 0;
+        for phase in phases(stage) {
+            bench.says(&format!("\r\n{} and more\r\n", phase.marks[0]));
+            assert_eq!(bench.phase(), phase.id);
+            match phase.load {
+                Some(load) => {
+                    let total = load.total.unwrap();
+                    bench.progress.weigh(Some(total / 2));
+                    let job = bench.view();
+                    let expected = (gone as f64 + phase.seconds as f64 / 2.0) / seconds as f64 * 100.0;
+                    assert!((job.percent - expected).abs() < 0.1, "{:?}: {} for {expected}", phase.id, job.percent);
+                    assert_eq!((job.now.bytes, job.now.total), (Some(total / 2), Some(total)));
+                }
+                None => bench.passes(phase.seconds),
+            }
+            gone += phase.seconds;
+        }
+        assert_eq!(gone, seconds);
+        bench.ends();
+        assert_eq!(serde_json::to_value(stage).unwrap(), json!("llm"));
+    }
+    // What is in place is not downloaded: the headings follow one another at once.
+    let mut bench = Bench::new(JobKind::Llm, &[LlmCuda]);
+    bench.begin(&[LlmCuda]);
+    bench.says("== 1. Video card ==\r\n== 2. Engine ==\r\nkept\r\n== 3. Model ==\r\nhere\r\n== 4. Test ==\r\n");
+    assert_eq!(bench.phase(), PhaseId::LlmTest);
+    let names = phases(LlmCuda).iter().map(|phase| phase.id).collect::<Vec<_>>();
+    let words = json!(["llmCard", "llmEngine", "llmLibraries", "llmModel", "llmTest"]);
+    assert_eq!(serde_json::to_value(names).unwrap(), words);
+}
+
+/// Once, and never back: the page may have woken the world since.
+#[test]
+fn the_background() {
+    let mut bench = Bench::new(Install, &[Bots, LlmCuda]);
+    bench.begin(&[Bots]);
+    let job = bench.view();
+    assert!(!job.background && job.aside_percent.is_none());
+    bench.ends();
+    bench.progress.go_to_background();
+    bench.begin(&[LlmCuda]);
+    let job = bench.view();
+    assert!(job.background && bench.progress.in_background());
+    // The bots are a fifth of the bar, and nothing of the model is here yet.
+    assert!(job.percent > 20.0 && job.aside_percent.unwrap() < 0.1, "{} {:?}", job.percent, job.aside_percent);
+    let all: u64 = phases(LlmCuda).iter().map(|phase| phase.seconds).sum();
+    let test = phases(LlmCuda).last().unwrap().seconds;
+    bench.says("== 4. Test ==\n");
+    let shown = bench.view().aside_percent.unwrap();
+    assert!((shown - (all - test) as f64 / all as f64 * 100.0).abs() < 0.1, "{shown}");
+    bench.progress.fail(bench.now);
+    assert!(bench.view().background);
+}
+
+/// On its own the model is the whole work.
+#[test]
+fn the_percent_of_the_model() {
+    let mut bench = Bench::new(JobKind::Llm, &[LlmCpu]);
+    assert!(bench.view().background, "before the thread of the work does anything");
+    bench.begin(&[LlmCpu]);
+    bench.says("== 3. Model ==\n");
+    bench.passes(30);
+    let job = bench.view();
+    assert!(job.percent > 0.0 && (job.aside_percent.unwrap() - job.percent).abs() < 0.001, "{job:?}");
+}
+
 #[test]
 fn slow() {
     let mut bench = Bench::new(Install, &[Core, StageId::Geodata]);
@@ -295,7 +368,7 @@ fn shape() {
     let mut bench = Bench::new(Install, &[Database, Schema]);
     bench.begin(&[Database]);
     let expected = json!({
-        "kind": "install", "percent": 0.0, "seconds": 0,
+        "kind": "install", "background": false, "percent": 0.0, "asidePercent": null, "seconds": 0,
         "stages": [{"id": "database", "state": "running", "seconds": 0}, {"id": "schema", "state": "waiting", "seconds": null}],
         "now": {"phase": "dbDownload", "bytes": null, "total": 106_623_921, "slow": false},
     });

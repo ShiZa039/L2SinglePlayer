@@ -2,12 +2,17 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsCore } from "./authorSettings";
-import { changesRates, startsJob } from "./button";
+import { changesClient, changesRates, startsJob } from "./button";
+import type { ClientView } from "./client";
 import { failureAfter } from "./localDatabase";
 import type { RateValues } from "./rates";
 import { Answers, mayLook, pauseAfter, Rechecker } from "./schedule";
+import type { LlmSwitch, RepairWork, Setup, StepFailure, UpdateAnswer } from "./setupState";
 
-export type Condition = "ok" | "attention" | "missing";
+export type * from "./setupState";
+
+/** installing - a step of the setup writes its log now: how it ends is not known yet. */
+export type Condition = "ok" | "attention" | "missing" | "installing";
 export type ComponentId = "core" | "database" | "geodata" | "bots" | "llm" | "voice" | "client";
 export type WizardStep = "build" | "db" | "geo" | "bots" | "llm" | "voice" | "client";
 export type Activity = "running" | "starting" | "stopping" | "stopped" | "occupied" | "silent" | "unknown";
@@ -17,7 +22,9 @@ export interface Message {
 	args: Record<string, unknown>;
 }
 
-export type Fix = { kind: "wizard"; step: WizardStep } | { kind: "file"; file: string };
+/** localAi - "Intelligence", the tab of the models on this computer; repair - the block "Repair" of the page itself; client - the launcher
+ * gets the game (client.ts); setup - "Install" on the page "Setup". */
+export type Fix = { kind: "wizard"; step: WizardStep } | { kind: "file"; file: string } | { kind: "localAi" | "repair" | "client" | "setup" };
 
 export interface Component {
 	id: ComponentId;
@@ -38,7 +45,7 @@ export interface PortService {
 
 export interface ModelService extends PortService {
 	installed: boolean;
-	/** start_llm.bat will not start it and it is not seen at work: the chat model does its work. Decided by the core. */
+	/** start_llm.bat will not start it and it is not seen at work: the player switched it off, or the 8B one is not asked for. Decided by the core. */
 	switchedOff: boolean;
 }
 
@@ -77,6 +84,10 @@ export type World =
 	| "gameStopped"
 	/** The launcher sets up the server. */
 	| "installing"
+	/** The launcher does a work of "Repair". */
+	| "repairing"
+	/** Such a work has moved the world and has not come to its end: there is no whole world in the folder. */
+	| "halfWorld"
 	/** The launcher updates the project, or a step of the setup works in a window of its own. */
 	| "updating"
 	| "databaseBusy"
@@ -100,7 +111,10 @@ export interface Verdict {
 	action: Action | null;
 	/** The launcher started the world, and it did not come up. */
 	wakeFailed: boolean;
+	/** Everything the world needs to start is installed. */
 	ready: boolean;
+	/** The game itself is ready; only "Play" asks for it. */
+	clientReady: boolean;
 	blocking: ComponentId[];
 	remarks: string[];
 	partsReady: number;
@@ -223,122 +237,6 @@ export interface Sleep {
 	refusal: SleepRefusal | null;
 }
 
-/** A step of the setup did not go well (src-tauri\src\hidden_step.rs). */
-export interface StepFailure {
-	/**
-	 * noStep - the project folder has no file of the step, `details` is its path; wizardDatabase - the database of this folder was set up
-	 * by the wizard, and only the wizard can finish it.
-	 */
-	kind: "notStarted" | "timedOut" | "failed" | "busy" | "closed" | "noStep" | "wizardDatabase";
-	details: string | null;
-}
-
-/** The stages of a work, in the words of the page. */
-export type StageId = "look" | "asleep" | "download" | "replace" | "core" | "database" | "schema" | "bots" | "geodata";
-/** What a stage does now. */
-export type PhaseId =
-	| "look"
-	| "asleep"
-	| "checks"
-	| "git"
-	| "java"
-	| "ant"
-	| "mobius"
-	| "build"
-	| "dbDownload"
-	| "dbUnpack"
-	| "dbMake"
-	| "unpackServer"
-	| "dbRoot"
-	| "dbImport"
-	| "sources"
-	| "hooks"
-	| "compile"
-	| "deploy"
-	| "rules"
-	| "geodata"
-	| "fetch"
-	| "snapshot"
-	| "check";
-export type JobKind = "install" | "update";
-
-export interface StageView {
-	id: StageId;
-	state: "waiting" | "running" | "done" | "skipped" | "failed";
-	seconds: number | null;
-}
-
-export interface Job {
-	kind: JobKind;
-	/** 0-100, by the usual time of the stages; it never goes back. */
-	percent: number;
-	stages: StageView[];
-	/** bytes, total - of a download; total null - the size is not known. slow - much longer than usual. */
-	now: { phase: PhaseId; bytes: number | null; total: number | null; slow: boolean };
-	/** Seconds since its start. */
-	seconds: number;
-}
-
-export interface JobEnd {
-	kind: JobKind;
-	result:
-		/** changed - an update brought another version; an installation is always true. */
-		| { kind: "done"; changed: boolean }
-		| { kind: "failed"; stage: StageId; failure: StepFailure }
-		/** The world did not fall asleep with everything saved for sure: the work was not begun. */
-		| { kind: "notAsleep"; why: "unknown" | "forced" | "left" | "cancelled" | "refused" }
-		/** The new version does not fit this folder, or it could not be found out: nothing was changed, and the world was not touched. */
-		| { kind: "notFit"; why: "noLocalDb" | "unknown" };
-	stages: StageView[];
-	seconds: number;
-}
-
-export interface InstallPlan {
-	/** What is missing, in the order of the work; empty - everything is in place. */
-	stages: StageId[];
-	/** About how long they take. */
-	seconds: number;
-	/** What lies in geodata_src while there is no geodata on the server; null - there is. Only "zip" is a stage of the launcher. */
-	geodata: "zip" | "l2d" | "packed" | "none" | null;
-	/** A stage of the plan cannot be done in this folder: its path does not suit the build, or a step of it is not there. The update can. */
-	closed: "path" | "noStep" | null;
-}
-
-/** Where the project folder came from. */
-export type Folder =
-	/** channel - main, stage or dev: the launcher updates only these. */
-	| { kind: "git"; branch: string; sha: string; channel: boolean }
-	| { kind: "zip" }
-	/** A copy of a developer, or its .git cannot be read. */
-	| { kind: "own" };
-
-/** Setting up and updating (the page "Setup"). */
-export interface Setup {
-	/** Goes on now. */
-	job: Job | null;
-	/** How the last work of this run of the launcher ended. */
-	last: JobEnd | null;
-	install: InstallPlan;
-	folder: Folder;
-	/** The last update broke off: the next one puts the files back first. */
-	unfinished: boolean;
-	/** The world works and can be put to sleep from here: the player is asked before the work. */
-	needsSleep: boolean;
-	/** Why neither work can be begun. */
-	closed: "world" | "unknown" | "busy" | null;
-}
-
-/** What GitHub says of the channel of the folder. */
-export interface UpdateAnswer {
-	kind: "latest" | "newer" | "noGit" | "noAnswer" | "noBranch" | "closed";
-	branch: string | null;
-	sha: string | null;
-	tip: string | null;
-	/** Changes in the new version; null - not known before the download. */
-	count: number | null;
-	details: string | null;
-}
-
 export interface ProjectState {
 	version: string;
 	projectVersion: string | null;
@@ -363,9 +261,13 @@ export interface ProjectState {
 	/** null without a project folder or without the bot AI model. */
 	llmSlots: LlmSlots | null;
 	/** null without a project folder. */
+	llm: LlmSwitch | null;
+	/** null without a project folder. */
 	sleep: Sleep | null;
 	/** null without a project folder. */
 	setup: Setup | null;
+	/** The game itself; null without a project folder. */
+	client: ClientView | null;
 	/** These two come only in the answer of a command, and the next check has none. */
 	memoryQuestion: MemoryQuestion | null;
 	stepFailure: StepFailure | null;
@@ -395,10 +297,27 @@ export type Order =
 	| { kind: "answerStuck"; force: boolean }
 	/** The world goes on falling asleep, the launcher stays. */
 	| { kind: "keepOpen" }
-	/** Both only begin the work, its course is in ProjectState.setup. sleep - the player agreed that the world falls asleep first. */
-	| { kind: "install"; sleep: boolean }
+	/** These four only begin the work, its course is in ProjectState.setup. sleep - the player agreed that the world falls asleep first;
+	 * llm - with the bot AI model after the server; client - with the game, the last. */
+	| { kind: "install"; sleep: boolean; llm: boolean; client: boolean }
+	/** Only the bot AI model: the world is not touched. client - and the game after it. */
+	| { kind: "installLlm"; client: boolean }
+	/** Only the game: the world is not touched either. */
+	| { kind: "installClient" }
 	/** channel - only for a folder from an archive. */
 	| { kind: "update"; sleep: boolean; channel: "main" | "stage" | null }
+	/** A work of "Repair"; the world sleeps already. */
+	| { kind: "repair"; work: RepairWork }
+	/** A step of the wizard in a window of its own, for a database that is a service of Windows; password - it is lost. */
+	| { kind: "databaseWindow"; window: "access" | "password" }
+	/** The core asks for the folder in a window of Windows: the page tells it no path. */
+	| { kind: "useOwnClient" }
+	/** The files of the player go back into his game, and it is not started from here any more. */
+	| { kind: "forgetClient" }
+	/** Windows asks the player for the rights; the answer comes in ProjectState.client. */
+	| { kind: "allowEntry" }
+	/** Whether the bot AI model starts with the world. */
+	| { kind: "useLlm"; on: boolean }
 	| { kind: "setupLog" }
 	| { kind: "geodataFolder" }
 	| { kind: "page"; page: "map" | "ai" | "settings" | "crystals" }
@@ -407,6 +326,9 @@ export type Busy = Order["kind"];
 
 /** noCore - the page is open outside the launcher. */
 export type Failure = { kind: "noCore" } | { kind: "failed"; details: string };
+
+/** Why a work was not begun, and which one. */
+export type SetupFailure = StepFailure & { of: Busy };
 
 export interface Check {
 	/** The last good answer; null before the first one and after a failure. */
@@ -427,12 +349,16 @@ export interface Check {
 	stepFailure: StepFailure | null;
 	/** The last change of the slots of the bot AI model did not go well. */
 	slotsFailure: StepFailure | null;
+	/** The last press of the switch of the bot AI model did not go well. */
+	llmFailure: StepFailure | null;
+	/** The folder of the player was not taken, or his files were not put back. */
+	clientFailure: StepFailure | null;
 	/** The last change of the rates did not go well. */
 	ratesFailure: StepFailure | null;
 	/** The last stop of the database of the folder did not go well. */
 	databaseFailure: StepFailure | null;
-	/** The last installation or update was not begun. How one that was begun ended is in ProjectState.setup. */
-	setupFailure: StepFailure | null;
+	/** The last installation, update or repair was not begun. How one that was begun ended is in ProjectState.setup. */
+	setupFailure: SetupFailure | null;
 }
 
 /** The commands of the core that answer with the state. */
@@ -452,7 +378,15 @@ export type Command =
 	| "answer_stuck"
 	| "keep_launcher_open"
 	| "install_server"
+	| "install_llm"
+	| "install_client"
+	| "use_own_client"
+	| "forget_client"
+	| "allow_entry"
+	| "use_llm"
 	| "update_project"
+	| "repair_server"
+	| "open_database_window"
 	| "open_setup_log"
 	| "open_geodata_folder"
 	| "open_page"
@@ -495,7 +429,15 @@ const COMMANDS: Record<Busy, Command> = {
 	answerStuck: "answer_stuck",
 	keepOpen: "keep_launcher_open",
 	install: "install_server",
+	installLlm: "install_llm",
+	installClient: "install_client",
+	useOwnClient: "use_own_client",
+	forgetClient: "forget_client",
+	allowEntry: "allow_entry",
+	useLlm: "use_llm",
 	update: "update_project",
+	repair: "repair_server",
+	databaseWindow: "open_database_window",
 	setupLog: "open_setup_log",
 	geodataFolder: "open_geodata_folder",
 	page: "open_page",
@@ -525,9 +467,11 @@ export function useProject({ state: load }: Core): Check {
 	const [question, setQuestion] = useState<MemoryQuestion | null>(null);
 	const [stepFailure, setStepFailure] = useState<StepFailure | null>(null);
 	const [slotsFailure, setSlotsFailure] = useState<StepFailure | null>(null);
+	const [llmFailure, setLlmFailure] = useState<StepFailure | null>(null);
+	const [clientFailure, setClientFailure] = useState<StepFailure | null>(null);
 	const [ratesFailure, setRatesFailure] = useState<StepFailure | null>(null);
 	const [databaseFailure, setDatabaseFailure] = useState<StepFailure | null>(null);
-	const [setupFailure, setSetupFailure] = useState<StepFailure | null>(null);
+	const [setupFailure, setSetupFailure] = useState<SetupFailure | null>(null);
 	const rechecker = useRef<Rechecker | null>(null);
 	const answers = useRef(new Answers<Answer>());
 	/** The last known state: a check that failed does not change what loads. */
@@ -604,6 +548,10 @@ export function useProject({ state: load }: Core): Check {
 				setStepFailure(null);
 			} else if (kind === "setSlots") {
 				setSlotsFailure(null);
+			} else if (kind === "useLlm" || kind === "installLlm") {
+				setLlmFailure(null);
+			} else if (changesClient(kind) || kind === "installClient" || kind === "allowEntry") {
+				setClientFailure(null);
 			} else if (changesRates(kind)) {
 				setRatesFailure(null);
 			} else if (kind === "stopDatabase") {
@@ -614,15 +562,19 @@ export function useProject({ state: load }: Core): Check {
 				const data = await answers.current.ofCommand(() => load(COMMANDS[kind], args));
 				show({ data, failure: null });
 				setQuestion(data.memoryQuestion);
-				// Of this press only: opening a page says nothing of the memory, and the slots, the rates and the database have their own places.
+				// Of this press only: opening a page says nothing of the memory, and the slots, the switch, the rates and the database have their own places.
 				if (kind === "setSlots") {
 					setSlotsFailure(data.stepFailure);
+				} else if (kind === "useLlm") {
+					setLlmFailure(data.stepFailure);
+				} else if (changesClient(kind)) {
+					setClientFailure(data.stepFailure);
 				} else if (changesRates(kind)) {
 					setRatesFailure(data.stepFailure);
 				} else if (kind === "stopDatabase") {
 					setDatabaseFailure(failureAfter(data.stepFailure, data));
-				} else if (startsJob(kind)) {
-					setSetupFailure(data.stepFailure);
+				} else if (startsJob(kind) || kind === "installLlm" || kind === "installClient") {
+					setSetupFailure(data.stepFailure && { ...data.stepFailure, of: kind });
 				} else {
 					setStepFailure((last) => data.stepFailure ?? last);
 				}
@@ -646,5 +598,5 @@ export function useProject({ state: load }: Core): Check {
 
 	const closeQuestion = useCallback(() => setQuestion(null), []);
 
-	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, ratesFailure, databaseFailure, setupFailure };
+	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, llmFailure, clientFailure, ratesFailure, databaseFailure, setupFailure };
 }

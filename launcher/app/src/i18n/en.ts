@@ -1,6 +1,9 @@
 import type { WordKey } from "./index";
+import { clientEn } from "./clientEn";
+import { llmEn } from "./llmEn";
 import { mindEn } from "./mindEn";
 import { ratesEn } from "./ratesEn";
+import { repairEn } from "./repairEn";
 import { settingsEn } from "./settingsEn";
 import { setupEn } from "./setupEn";
 import { sleepEn } from "./sleepEn";
@@ -12,6 +15,9 @@ export const en: Record<WordKey, string> = {
 	...mindEn,
 	...sleepEn,
 	...setupEn,
+	...llmEn,
+	...clientEn,
+	...repairEn,
 	"app.name": "L2 Single Player",
 	"app.later": "later",
 	"app.langLabel": "Language",
@@ -42,6 +48,7 @@ export const en: Record<WordKey, string> = {
 	"home.blocked": "Not ready yet: {list}.",
 	"home.openWizard": "Open the setup wizard: {file}",
 	"home.ready": "The windows of the server and of the language models will open. The world takes a few minutes to load.",
+	"home.noClient": "The game (client) is not ready: the world will wake, but there is nothing to enter it with yet. The setup wizard installs it: {file}",
 	"home.startError": "Could not start: {details}",
 	"home.wakeFailed": "The world did not wake: the game server closed or never started. The reason is in its windows.",
 	"home.remarks": "Worth repairing: {list}.",
@@ -77,6 +84,7 @@ export const en: Record<WordKey, string> = {
 	"world.stopping": "Falling asleep…",
 	"world.restarting": "Restarting…",
 	"world.updating": "Updating",
+	"world.step": "A setup step is working",
 	"world.occupied": "Port is taken",
 	"world.unknown": "Unknown",
 	"world.blocked": "Not fully installed",
@@ -102,6 +110,12 @@ export const en: Record<WordKey, string> = {
 
 	"close.title": "The world is still running",
 	"close.lives": "The launcher will close, the world will stay: the server and the language models run in their own windows.",
+	"close.llm.title": "The bot AI model is still being installed",
+	"close.llm": "The bot AI model is being downloaded: without the launcher the download will finish by itself.",
+	"close.client.title": "The game client is still being installed",
+	"close.client": "The game client is being downloaded: without the launcher the download will finish by itself.",
+	"close.both.title": "The download is still going on",
+	"close.both": "The bot AI model will be downloaded without the launcher too, but the game client after it will not. To get it as well, open the launcher again: if the download does not go on by itself, press “Continue”.",
 	"close.howToStop": "To stop the world, choose Actions\u00a0→\u00a0Shutdown in the window of the game server, confirm, and type the seconds, for example 10. When that window closes by itself, the world is saved, and the other windows can be closed with the cross.",
 	"close.sleep": "You can put the world to sleep first: it is saved, the other windows close by themselves, and then the launcher closes too.",
 	"close.databaseLost.lives": "The world runs without its database, and your progress is not saved. The launcher will close, the windows of the servers will stay - you can close them with the cross.",
@@ -119,6 +133,8 @@ export const en: Record<WordKey, string> = {
 	"close.restarting.lives": "The launcher will close, the world will be saved and load again: the server and the language models run in their own windows.",
 	"close.login.title": "The login server is still running",
 	"close.login.lives": "The launcher will close, the login server will stay in its window. That window can be closed with the cross.",
+	"close.over.title": "Close the launcher?",
+	"close.over": "What was still going on has ended: the launcher can be closed.",
 	"close.stay": "Stay",
 	"close.close": "Close the launcher",
 
@@ -274,6 +290,7 @@ export const en: Record<WordKey, string> = {
 	"footer.ready": "Everything needed to start is installed",
 	"footer.remarks": "Everything needed to start is installed, with remarks",
 	"footer.notReady": "{done} of {total} parts needed to start are installed",
+	"footer.noClient": "Everything the world needs is installed, the game (client) is not ready",
 	"footer.error": "The check failed",
 	"footer.noRoot": "Game folder not found",
 
@@ -292,6 +309,8 @@ export const en: Record<WordKey, string> = {
 	"diag.optional": "optional",
 	"diag.fixWizard": "Setup wizard {file}, step \"{step}\"",
 	"diag.fixFile": "Run {file}",
+	"diag.fixLocalAi": "“Intelligence → Models on this PC”, the button “Install the model”",
+	"diag.fixSetup": "“Setup”, the button “Install”",
 	"diag.errorTitle": "The check failed",
 	"diag.errorText": "Press Check again. If it does not help, close the launcher and open it once more.",
 	"diag.errorDetails": "Technical details",
@@ -332,6 +351,7 @@ export const en: Record<WordKey, string> = {
 	"service.chatModel": "Bot AI model",
 	"service.memoryModel": "Language model for memory",
 	"service.memoryOff": "The bot AI model does its work.",
+	"service.llmOff": "You switched it off: “Intelligence → Models on this PC”.",
 	"service.database": "Database server",
 	"service.port": "port {port}",
 	"service.ports": "{processes}, ports: {ports}",
@@ -375,12 +395,15 @@ export const en: Record<WordKey, string> = {
 	"remark.coreUnfit": "game server - another version of the core",
 	"remark.coreParts": "game server - files for the build are missing",
 	"remark.geodataNone": "terrain map - without it the bots do not see walls",
+	"remark.geodataCut": "terrain map - not put in place to the end",
 	"remark.geodataUnreadable": "terrain map - could not be read",
 	"remark.botsStale": "bots - build them again, or the game may have an old version",
 	"remark.botsNoKb": "bots - the server has no knowledge base of theirs",
-	"remark.llm": "language model - without it the bots stay silent",
+	"remark.llm": "bot AI model - install it on the page “Intelligence → Models on this PC”",
+	"remark.llmWizard": "bot AI model - install it with the setup wizard, step “Language model”",
 
 	"msg.unreadable": "Could not read {file}: the file is busy or access is denied. Close the programs that may hold it and check again.",
+	"msg.installing": "A setup step is working on this part now. Whether it is ready will be seen when the step ends.",
 	"msg.core.ok": "The server is built.",
 	"msg.core.parts": "Missing: {parts}.",
 	"msg.core.unfit": "The server core is not the version the bots are made for. Build the server again.",
@@ -392,9 +415,11 @@ export const en: Record<WordKey, string> = {
 	"msg.database.localBadMark": "It is not clear whether the database in the game folder is ready: the file database\\local_db.json is damaged.",
 	"msg.database.localParts": "The database in the game folder lacks its program or its settings.",
 	"msg.database.localMoved": "The game folder was moved or copied: some paths still lead to the old place.",
+	"msg.database.localNoData": "The launcher remembers that the database was made, but its files are not in the game folder.",
 	"msg.geodata.ok": "Map files: {count}.",
 	"msg.geodata.few": "Map files: {count}. Usually there are {usual} - the set may be incomplete.",
 	"msg.geodata.none": "There are no map files: without them the bots do not know where walls and cliffs are.",
+	"msg.geodata.cut": "The terrain map was not put in place to the end: {count} files are there.",
 	"msg.bots.ok": "The bots are built, and the project files have not changed since.",
 	"msg.bots.notBuilt": "The bots are not built yet.",
 	"msg.bots.buildFailed": "The last build of the bots ended with an error.",
@@ -406,7 +431,8 @@ export const en: Record<WordKey, string> = {
 	"msg.bots.recordFormat": "The bots are built, but the build record has an unknown form. Build them again.",
 	"msg.bots.recordLine": "The bots are built, but the build record is damaged (line {line}). Build them again.",
 	"msg.llm.ok": "The bot AI model is in place.",
-	"msg.llm.parts": "Missing: {parts}. Without it the bots stay silent.",
+	"msg.llm.off": "The bot AI model is in place but switched off: the bots answer with short ready phrases.",
+	"msg.llm.parts": "Missing: {parts}. Without it the bots answer with short ready phrases.",
 	"msg.llm.modelPartial": "The model is not fully downloaded: {file}.",
 	"msg.llm.bigYes": "The big model (Qwen3-8B) is there too.",
 	"msg.llm.bigOff": "The big model (Qwen3-8B) is downloaded but switched off: the bot AI model writes the memories and the chronicle.",
@@ -416,6 +442,8 @@ export const en: Record<WordKey, string> = {
 	"msg.voice.unfinished": "The download stopped - it goes on from the same place.",
 	"msg.voice.none": "The voice is not installed. You can play without it.",
 	"msg.client.ok": "The game is in place and set to your server.",
-	"msg.client.none": "There is no game in the folder client: the file client\\system\\l2.exe is needed.",
-	"msg.client.noHosts": "The game is in place, but it is not set to your server yet.",
+	"msg.client.own": "The game starts from your folder {path}.",
+	"msg.client.lost": "The game client is in your folder {path}, but the folder is not there now. Connect the disk it is on, or put it back.",
+	"msg.client.none": "There is no game client, and without it you cannot enter the world.",
+	"msg.client.noHosts": "The game is in place, but the way into your server is not allowed yet.",
 };

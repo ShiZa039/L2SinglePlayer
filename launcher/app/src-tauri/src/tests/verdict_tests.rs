@@ -41,6 +41,7 @@ fn facts<'a>(components: &'a [Component], running: &'a Running, wake: Wake) -> F
         job: None,
         can_install: false,
         updating: false,
+        half_world: false,
         database_busy: false,
         database_lost: false,
         missing_files: Vec::new(),
@@ -65,7 +66,8 @@ fn ready_to_start() {
     let temp = installed();
     let seen = idle(&temp);
     assert_eq!((seen.world, seen.tone, seen.ready, seen.action), (World::Ready, Tone::Quiet, true, WAKE));
-    assert_eq!((seen.parts_ready, seen.parts_total), (4, 4));
+    assert!(seen.client_ready);
+    assert_eq!((seen.parts_ready, seen.parts_total), (3, 3));
     // The voice is missing here, and it is no remark.
     assert!(seen.remarks.is_empty() && seen.blocking.is_empty());
 }
@@ -234,7 +236,7 @@ fn database_does_not_run() {
     let seen = verdict(&temp, Stopped, Stopped, Unknown);
     assert_eq!((seen.world, seen.tone, seen.action), (World::DatabaseUnknown, Tone::Attention, None));
     // Not installed yet: first the installation.
-    fs::remove_file(temp.path().join(r"client\system\l2.exe")).unwrap();
+    fs::remove_file(temp.path().join(r"setup\logs\09_build_bots.log")).unwrap();
     assert_eq!(verdict(&temp, Stopped, Stopped, Stopped).world, World::Blocked);
 }
 
@@ -245,7 +247,7 @@ fn stale_build_and_no_model_are_remarks() {
     let seen = idle(&temp);
     assert_eq!((seen.world, seen.tone, seen.ready, seen.action), (World::Playable, Tone::Quiet, true, WAKE));
     assert_eq!(seen.remarks, ["botsStale"]);
-    assert_eq!((seen.parts_ready, seen.parts_total), (4, 4));
+    assert_eq!((seen.parts_ready, seen.parts_total), (3, 3));
     fs::remove_file(temp.path().join(r"llm\bin\llama-server.exe")).unwrap();
     fs::remove_dir_all(temp.path().join(r"server\game\data\geodata")).unwrap();
     let seen = idle(&temp);
@@ -255,17 +257,22 @@ fn stale_build_and_no_model_are_remarks() {
     assert_eq!((seen.world, seen.tone, seen.action, seen.remarks.len()), (World::Running, Tone::Ok, PLAY, 3));
 }
 
+/// The world wakes without the game itself: only "Play" is closed, whatever is wrong with it.
 #[test]
 fn no_client() {
-    let temp = installed();
-    fs::remove_file(temp.path().join(r"client\system\l2.exe")).unwrap();
-    let seen = idle(&temp);
-    assert_eq!((seen.world, seen.ready, seen.action), (World::Blocked, false, None));
-    assert_eq!(seen.blocking, ["client"]);
-    assert_eq!((seen.parts_ready, seen.parts_total), (3, 4));
-    // The world works, and there is nothing to enter it with.
-    let seen = verdict(&temp, Up, Up, Up);
-    assert_eq!((seen.world, seen.action), (World::Running, None));
+    let no_game = installed();
+    fs::remove_file(no_game.path().join(r"client\system\l2.exe")).unwrap();
+    let no_hosts = installed();
+    no_hosts.file("hosts", "127.0.0.1 localhost\r\n");
+    for temp in [no_game, no_hosts] {
+        let seen = idle(&temp);
+        assert_eq!((seen.world, seen.tone, seen.ready, seen.action), (World::Ready, Tone::Quiet, true, WAKE));
+        assert!(!seen.client_ready && seen.blocking.is_empty() && seen.remarks.is_empty());
+        assert_eq!((seen.parts_ready, seen.parts_total), (3, 3));
+        // The world works, and there is nothing to enter it with.
+        let seen = verdict(&temp, Up, Up, Up);
+        assert_eq!((seen.world, seen.tone, seen.action, seen.client_ready), (World::Running, Tone::Ok, None, false));
+    }
 }
 
 #[test]
@@ -285,8 +292,9 @@ fn runs_though_not_installed() {
     let temp = TempDir::new();
     let seen = verdict(&temp, Up, Up, Up);
     assert_eq!((seen.world, seen.tone, seen.ready, seen.action), (World::Running, Tone::Ok, false, None));
-    assert_eq!(seen.blocking, ["core", "database", "bots", "client"]);
-    assert_eq!((seen.parts_ready, seen.parts_total), (0, 4));
+    assert_eq!(seen.blocking, ["core", "database", "bots"]);
+    assert!(!seen.client_ready);
+    assert_eq!((seen.parts_ready, seen.parts_total), (0, 3));
 }
 
 #[test]
@@ -295,6 +303,8 @@ fn no_project_folder() {
     let wake = Wake::Asked(Instant::now());
     let seen = judge(Facts { root_found: false, updating: true, ..facts(&[], &running, wake) });
     assert_eq!((seen.world, seen.tone, seen.ready, seen.action), (World::NoRoot, Tone::Error, false, None));
+    // Nobody has looked at the game.
+    assert!(!seen.client_ready);
 }
 
 /// The launcher itself sets up or updates the server: whatever the servers and the parts do meanwhile, no button is open.
@@ -332,11 +342,11 @@ fn the_button_install() {
     assert_eq!(serde_json::to_value(seen.action).unwrap(), "install");
     // Something stands in its way.
     assert_eq!(judge(facts(&all(&TempDir::new()), &running, Wake::Idle)).action, None);
-    // Only the game itself is missing: that is for the wizard.
+    // Only the game itself is missing: that is for the wizard, and the world can be woken meanwhile.
     let temp = installed();
     fs::remove_file(temp.path().join(r"client\system\l2.exe")).unwrap();
     let seen = can(&all(&temp));
-    assert_eq!((seen.world, seen.action), (World::Blocked, None));
+    assert_eq!((seen.world, seen.action), (World::Ready, WAKE));
     // An old build closes nothing: the world can be woken.
     let temp = installed();
     temp.file(r"src\new.java", "");

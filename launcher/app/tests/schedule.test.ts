@@ -169,16 +169,26 @@ test("what counts as loading", () => {
 	assert.equal(pauseAfter({ ...state("running"), sleep: { stage: "countdown", busy: false } }), SLEEP_POLL_MS);
 	assert.equal(pauseAfter({ ...state("running"), sleep: { stage: "idle", busy: false } }), POLL_MS);
 	assert.equal(pauseAfter({ ...state("ready"), sleep: null }), POLL_MS);
+	// Windows asks the player: his answer is waited for.
+	const entry = (kind: string) => pauseAfter({ ...state("ready"), client: { entry: { kind } } });
+	assert.deepEqual([entry("asking"), entry("slow"), entry("open"), entry("refused")], [LOADING_POLL_MS, LOADING_POLL_MS, POLL_MS, POLL_MS]);
+	// So is the end of the step in his folder.
+	const folder = (work: string | null) => pauseAfter({ ...state("ready"), client: { entry: { kind: "open" }, work } });
+	assert.deepEqual([folder("taking"), folder("returning"), folder(null)], [LOADING_POLL_MS, LOADING_POLL_MS, POLL_MS]);
 	// Every second while the server is set up or updated; nobody sees the percent of a hidden window.
-	const works = { ...state("installing"), setup: { job: { kind: "install" as const } } };
+	const works = { ...state("installing"), setup: { job: { background: false } } };
 	assert.equal(JOB_POLL_MS, 1000);
 	assert.equal(pauseAfter(works), JOB_POLL_MS);
 	assert.equal(pauseAfter(works, false), LOADING_POLL_MS);
 	assert.equal(pauseAfter({ ...state("updating"), setup: { job: null } }), POLL_MS);
+	// The bot AI model comes beside the game: seldom, and the countdown of the world still shows its seconds.
+	const beside = { ...state("running"), setup: { job: { background: true } } };
+	assert.deepEqual([pauseAfter(beside), pauseAfter(beside, false)], [LOADING_POLL_MS, LOADING_POLL_MS]);
+	assert.equal(pauseAfter({ ...beside, sleep: { stage: "countdown", busy: true } }), SLEEP_POLL_MS);
 });
 
 test("the end of the setup is seen behind the back of the player too", () => {
-	const works = { verdict: { world: "installing" as const }, setup: { job: { kind: "install" as const } } };
+	const works = { verdict: { world: "installing" as const }, setup: { job: { background: false } } };
 	assert.equal(mayLook(false, works), true);
 	assert.equal(mayLook(false, { ...works, setup: { job: null } }), false);
 	assert.equal(mayLook(false, { ...works, setup: null }), false);

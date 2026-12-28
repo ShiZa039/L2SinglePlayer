@@ -7,13 +7,11 @@ use serde::Serialize;
 use crate::running::{Activity, PortService, Running};
 use crate::setup_plan::JobKind;
 use crate::sleep_view::Power;
-use crate::state::Component;
+use crate::state::{Component, Condition};
 use crate::wake::Wake;
 
-/// The component of the game itself: without it there is nothing to play with.
+/// The component of the game itself: the world lives without it, but there is nothing to play with.
 const CLIENT: &str = "client";
-/// Those the launcher sets up itself.
-const SERVER_PARTS: [&str; 3] = ["core", "database", "bots"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,8 +40,13 @@ pub enum World {
     Updating,
     /// The database of the game folder is being started, stopped or set up (local_db.rs).
     DatabaseBusy,
-    /// A part without which the game does not start is not ready.
+    /// A part of the server without which the world does not start is not ready.
     Blocked,
+    /// The launcher repairs something of the server (repair_plan.rs).
+    Repairing,
+    /// A new world was begun and is not finished, or the old one is on its way back: the database is of no whole world.
+    #[serde(rename = "halfWorld")]
+    Half,
     NoStartFile,
     /// Another program holds the port of the database of the game folder: it will not start.
     DatabaseOccupied,
@@ -83,8 +86,10 @@ pub struct Verdict {
     pub action: Option<Action>,
     /// The launcher started the world, and the game server closed or never came.
     pub wake_failed: bool,
-    /// Nothing that is installed (or not) closes the launch.
+    /// Nothing that is installed (or not) closes the start of the world.
     pub ready: bool,
+    /// The game itself is ready; only "Play" asks for it.
+    pub client_ready: bool,
     /// Ids of the components that close the launch.
     pub blocking: Vec<&'static str>,
     /// Keys of state::keys::REMARKS.
@@ -105,11 +110,14 @@ pub struct Facts<'a> {
     pub wake: Wake,
     /// The world is being put to sleep or restarted (sleep_view.rs).
     pub power: Option<Power>,
-    /// The launcher itself sets up or updates the server.
+    /// The launcher itself sets up or updates the server. Not told of the bot AI model and of the game: the world does not care for
+    /// them.
     pub job: Option<JobKind>,
     /// The launcher can set up what is missing.
     pub can_install: bool,
     pub updating: bool,
+    /// The mark of step 35 lies in the folder.
+    pub half_world: bool,
     /// Both are false for a folder without a database of its own.
     pub database_busy: bool,
     pub database_lost: bool,
@@ -125,8 +133,9 @@ fn world(facts: &Facts, blocked: bool, remarks: bool) -> World {
     } else if let Some(job) = facts.job {
         // It puts the world to sleep itself, so that is a part of it.
         match job {
-            JobKind::Install => World::Installing,
+            JobKind::Install | JobKind::Llm | JobKind::Client => World::Installing,
             JobKind::Update => World::Updating,
+            JobKind::Access | JobKind::Reset | JobKind::Return | JobKind::Rebuild => World::Repairing,
         }
     } else if let Some(power) = facts.power {
         // Before all else: the servers come and go one by one meanwhile, and none of that is a trouble.
@@ -156,6 +165,8 @@ fn world(facts: &Facts, blocked: bool, remarks: bool) -> World {
         World::Updating
     } else if facts.database_busy {
         World::DatabaseBusy
+    } else if facts.half_world {
+        World::Half
     } else if blocked {
         World::Blocked
     } else if !facts.missing_files.is_empty() {
@@ -179,12 +190,14 @@ pub fn judge(facts: Facts) -> Verdict {
     let blocking: Vec<&'static str> = components.iter().filter(|c| c.blocks_launch).map(|c| c.id).collect();
     let remarks: Vec<&'static str> = components.iter().filter(|c| !c.blocks_launch).filter_map(|c| c.remark).collect();
     let parts_total = components.iter().filter(|c| c.launch_part).count();
+    let client_ready = components.iter().any(|c| c.id == CLIENT && c.state == Condition::Ok);
     let world = world(&facts, !blocking.is_empty(), !remarks.is_empty());
     let tone = match world {
         World::NoRoot | World::DatabaseLost => Tone::Error,
         World::Running => Tone::Ok,
         World::Updating if facts.job.is_some() => Tone::Quiet,
         World::Installing
+        | World::Repairing
         | World::Ready
         | World::Playable
         | World::Starting
@@ -195,8 +208,8 @@ pub fn judge(facts: Facts) -> Verdict {
     };
     let action = match world {
         World::Ready | World::Playable => Some(Action::Wake),
-        World::Running if !blocking.contains(&CLIENT) => Some(Action::Play),
-        World::Blocked if facts.can_install && SERVER_PARTS.iter().any(|part| blocking.contains(part)) => Some(Action::Install),
+        World::Running if client_ready => Some(Action::Play),
+        World::Blocked if facts.can_install => Some(Action::Install),
         _ => None,
     };
     let servers = [&facts.running.game_server, &facts.running.login_server];
@@ -207,6 +220,7 @@ pub fn judge(facts: Facts) -> Verdict {
         action,
         wake_failed: facts.wake == Wake::Failed,
         ready: facts.root_found && blocking.is_empty(),
+        client_ready,
         parts_ready: parts_total - blocking.len(),
         parts_total,
         blocking,

@@ -2,11 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import type { JobEnd, JobKind, PhaseId, ProjectState, Setup, StageId, StageView, StepFailure, UpdateAnswer, Verdict } from "../src/project.ts";
-import {
-	CHECK_PAUSE_MS,
+import type { Job, JobEnd, JobKind, LlmOffer, LlmSwitch, PhaseId, ProjectState, Setup, StageId, StageView, StepFailure, UpdateAnswer, Verdict } from "../src/project.ts";
+import type { News, Stored } from "../src/setup.ts";
+
+// The words import each other without the extension, as Vite does.
+registerHooks({
+	resolve: (specifier, context, next) => next(/^\.{1,2}\/\w+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
+});
+const {
 	channelWord,
+	CHECK_PAUSE_MS,
 	clock,
+	closedFor,
 	closingJob,
 	consentOf,
 	dueCheck,
@@ -17,81 +24,100 @@ import {
 	isRebuild,
 	jobTitle,
 	loadedOf,
+	mainButton,
 	mayInstall,
+	mayInstallLlm,
 	mayRepeat,
 	mayUpdate,
 	megabytes,
 	newsOf,
+	notReady,
+	offersRepeat,
 	offersUpdate,
 	orderOf,
 	partsOf,
 	readStored,
 	readTried,
+	repeatClosed,
+	repeatOf,
+	repeatWord,
 	serverBeyondPlan,
+	serverJob,
 	toStore,
 	updatedBy,
+	updateWord,
 	wasTried,
 	wholeMinutes,
 	wholePercent,
-	type News,
-	type Stored,
-} from "../src/setup.ts";
-
-// The words import each other without the extension, as Vite does.
-registerHooks({
-	resolve: (specifier, context, next) => next(/^\.{1,2}\/\w+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
-});
+	worldWord,
+} = await import("../src/setup.ts");
 const { isWordKey, translate } = await import("../src/i18n/index.ts");
+const { llmRu } = await import("../src/i18n/llmRu.ts");
+const { llmEn } = await import("../src/i18n/llmEn.ts");
+const { clientRu } = await import("../src/i18n/clientRu.ts");
+const { clientEn } = await import("../src/i18n/clientEn.ts");
 const { setupRu } = await import("../src/i18n/setupRu.ts");
 const { setupEn } = await import("../src/i18n/setupEn.ts");
 
 const SHA = "a".repeat(40);
 const TIP = "b".repeat(40);
 const ON_MAIN: Setup["folder"] = { kind: "git", branch: "main", sha: SHA, channel: true };
+const DONE = { stages: [], seconds: 0, closed: null };
 const READY: Setup = {
 	job: null,
 	last: null,
-	install: { stages: [], seconds: 0, geodata: null, closed: null },
+	install: { stages: [], seconds: 0, geodata: null, closed: null, needed: 0, llm: null, client: null },
+	repair: { access: DONE, reset: DONE, return: null, rebuild: DONE, rebuildFresh: DONE, buildFailed: false, copy: null, copyFolder: null, nowHalf: false, pending: null },
 	folder: ON_MAIN,
 	unfinished: false,
 	needsSleep: false,
 	closed: null,
 };
-const JOB: NonNullable<Setup["job"]> = { kind: "update", percent: 1, stages: [], now: { phase: "fetch", bytes: null, total: null, slow: false }, seconds: 1 };
+const JOB: Job = { kind: "update", background: false, percent: 1, asidePercent: null, stages: [], now: { phase: "fetch", bytes: null, total: null, slow: false }, seconds: 1 };
 const STORED: Stored = { at: 1_000_000, branch: "main", sha: SHA, tip: TIP, kind: "newer", count: 14 };
 const UNKNOWN: News = { kind: "unknown" };
 const NEWER: News = { kind: "newer", count: 14, at: 1 };
 const LATEST: News = { kind: "latest", count: null, at: 1 };
 
 function withStages(...stages: StageId[]): Setup {
-	return { ...READY, install: { stages, seconds: 100, geodata: null, closed: null } };
+	return { ...READY, install: { ...READY.install, stages, seconds: 100 } };
+}
+
+const OFFER: LlmOffer = { card: null, memory: null, build: "cpu", weak: "noCard", bytes: 2_521_689_955, needed: 3_045_977_955, seconds: 378 };
+
+function offers(setup: Setup): Setup {
+	return { ...setup, install: { ...setup.install, llm: OFFER } };
 }
 
 /** The plan is there, and this folder cannot have it. */
-function shut(why: "path" | "noStep"): Setup {
+function shut(why: NonNullable<Setup["install"]["closed"]>): Setup {
 	const plan = withStages("core", "database", "schema", "bots");
 	return { ...plan, install: { ...plan.install, closed: why } };
 }
 
-function state(setup: Setup | null, verdict: Partial<Verdict> = {}): Pick<ProjectState, "verdict" | "setup"> {
+function state(setup: Setup | null, verdict: Partial<Verdict> = {}, on = true): Pick<ProjectState, "verdict" | "setup" | "llm"> {
 	const calm: Verdict = {
 		world: "ready",
 		tone: "quiet",
 		action: null,
 		wakeFailed: false,
 		ready: true,
+		clientReady: true,
 		blocking: [],
 		remarks: [],
-		partsReady: 4,
-		partsTotal: 4,
+		partsReady: 3,
+		partsTotal: 3,
 		occupied: null,
 		missingFiles: [],
 	};
-	return { setup, verdict: { ...calm, ...verdict } };
+	const llm: LlmSwitch = { installed: setup?.install.llm === null, on, locked: null };
+	return { setup, llm, verdict: { ...calm, ...verdict } };
 }
 
 const views = (...ids: StageId[]): StageView[] => ids.map((id) => ({ id, state: "done", seconds: 1 }));
-const ended = (kind: JobKind, result: JobEnd["result"], ...ids: StageId[]): JobEnd => ({ kind, result, stages: views(...ids), seconds: 9 });
+const ended = (kind: JobKind, result: JobEnd["result"], ...ids: StageId[]): JobEnd => ({ kind, result, also: null, stages: views(...ids), seconds: 9 });
+/** The ticks of the bot AI model and of the game. */
+const takes = (llm: boolean, client = false) => ({ llm, client });
 const words = (lines: { word: string }[]) => lines.map(({ word }) => word);
 
 test("the time, the megabytes, the minutes and the percent", () => {
@@ -119,19 +145,29 @@ test("only the bots are built anew: other words, whether the world falls asleep 
 	assert.equal(isRebuild(["schema", "bots"]), false);
 	assert.equal(isRebuild([]), false);
 	assert.equal(isRebuild(["asleep"]), false);
-	assert.equal(jobTitle("install", views("asleep", "bots")), "setup.job.rebuild");
-	assert.equal(jobTitle("install", views("core", "bots")), "setup.job.install");
+	const title = (kind: JobKind, ...ids: StageId[]) => jobTitle({ kind, stages: views(...ids), background: false, asidePercent: null });
+	assert.equal(title("install", "asleep", "bots"), "setup.job.rebuild");
+	assert.equal(title("install", "core", "bots"), "setup.job.install");
 	// The bots are one of the stages of an update: it is an update.
-	assert.equal(jobTitle("update", views("bots")), "setup.job.update");
+	assert.equal(title("update", "bots"), "setup.job.update");
+	// The model beside the bots changes nothing in that; alone, it is a work of its own.
+	assert.equal(isRebuild(["bots", "llm"]), true);
+	assert.equal(isRebuild(["llm"]), false);
+	assert.equal(title("install", "bots", "llm"), "setup.job.rebuild");
+	assert.equal(jobTitle({ kind: "install", stages: views("bots", "llm"), background: true, asidePercent: 100 }), "setup.job.llm");
 });
 
-test("an installation that is done says what is left to the wizard", () => {
+test("an installation that is done says what is left", () => {
 	const done = { kind: "done", changed: true } as const;
-	const end = endOf(ended("install", done, "core", "bots"), state(READY, { blocking: ["client"], remarks: ["llm"] }));
+	const end = endOf(ended("install", done, "core", "bots"), state(READY, { clientReady: false, remarks: ["llm"] }));
 	assert.equal(end.title, "setup.done.install");
 	assert.equal(end.tone, "ok");
 	assert.equal(end.retry, false);
 	assert.deepEqual(words(end.lines), ["setup.left.client", "setup.left.llm"]);
+	assert.deepEqual(words(endOf(ended("install", done, "core"), state(READY, { remarks: ["llm"] })).lines), ["setup.left.llm"]);
+	// A project whose step is only for the wizard; and a model that comes by somebody else's step.
+	assert.deepEqual(words(endOf(ended("install", done, "core"), state(READY, { remarks: ["llmWizard"] })).lines), ["setup.left.llmWizard"]);
+	assert.deepEqual(endOf(ended("install", done, "core"), state({ ...READY, closed: "llmElsewhere" }, { remarks: ["llm"] })).lines, []);
 	assert.deepEqual(endOf(ended("install", done, "core"), state(READY)).lines, []);
 	// The wizard has not finished the database: "the server is installed" would not be true.
 	const half = endOf(ended("install", done, "core"), state(READY, { blocking: ["database", "bots"] }));
@@ -205,7 +241,7 @@ test("the new version does not fit the folder: nothing to repeat; it is not know
 });
 
 test("what closes the installation leaves the update open", () => {
-	for (const why of ["path", "noStep"] as const) {
+	for (const why of ["path", "noStep", "unfinished"] as const) {
 		const setup = shut(why);
 		assert.equal(mayInstall(setup, null), false);
 		assert.equal(mayRepeat("install", setup, null, null), false);
@@ -216,7 +252,7 @@ test("what closes the installation leaves the update open", () => {
 		// It would not pass by itself: to stop the world for it would be in vain.
 		assert.equal(installClosed({ ...setup, closed: "world" }), `setup.installClosed.${why}`);
 		assert.equal(endOf(ended("install", { kind: "notAsleep", why: "left" }), state(setup)).retry, false);
-		assert.deepEqual(helpOf(state(setup, { blocking: ["core", "database", "bots", "client"] })), {
+		assert.deepEqual(helpOf(state(setup, { blocking: ["core", "database", "bots"], clientReady: false })), {
 			installs: [],
 			closed: `setup.installClosed.${why}`,
 			wizard: ["client"],
@@ -224,6 +260,54 @@ test("what closes the installation leaves the update open", () => {
 	}
 	assert.equal(installClosed(READY), null);
 	assert.equal(installClosed({ ...READY, closed: "busy" }), "setup.closed.busy");
+});
+
+test("one main button, and that of an update that broke off before all others", () => {
+	const main = (setup: Partial<Setup>, news: News = UNKNOWN) => mainButton({ ...READY, ...setup }, news);
+	const bots = withStages("bots").install;
+	const broken = { ...bots, closed: "unfinished" } as const;
+	assert.deepEqual([main({}), main({}, LATEST), main({}, NEWER), main({ folder: { kind: "zip" } })], [null, null, "version", "version"]);
+	assert.equal(main({ install: bots }, NEWER), "server");
+	assert.equal(main({ install: bots, last: ended("install", { kind: "broken", stage: "bots" }) }, NEWER), "end");
+	assert.equal(main({ last: ended("update", { kind: "done", changed: false }) }, NEWER), "version");
+	// It would end in the same way again.
+	assert.equal(main({ last: ended("update", { kind: "notFit", why: "noLocalDb" }) }, NEWER), null);
+
+	// With its words, without them (the world was woken, the launcher was opened anew), and whatever GitHub says.
+	const lasts: (JobEnd | null)[] = [null, ended("install", { kind: "broken", stage: "bots" }), ended("llm", { kind: "broken", stage: "llm" }), ended("install", { kind: "done", changed: true })];
+	for (const news of [UNKNOWN, LATEST, NEWER]) {
+		for (const last of lasts) {
+			const setup: Setup = { ...READY, unfinished: true, install: { ...broken, llm: OFFER }, last };
+			assert.equal(mainButton(setup, news), "version");
+			assert.equal(updateWord(setup), "setup.continue");
+			assert.equal(mayUpdate(setup, null, news, null), true);
+			assert.equal(mayInstall(setup, null), false);
+			assert.equal(installClosed(setup), "setup.installClosed.unfinished");
+			assert.equal(mayInstallLlm(setup, null), true);
+			assert.ok(last?.kind !== "install" || !offersRepeat(last, setup));
+		}
+		for (const result of [{ kind: "broken", stage: "replace" }, { kind: "failed", stage: "replace", failure: { kind: "failed", details: null } }] as const) {
+			const last = ended("update", result);
+			const setup: Setup = { ...READY, unfinished: true, install: broken, last };
+			assert.deepEqual([mainButton(setup, news), repeatWord(last, setup)], ["end", "setup.continue"]);
+			assert.equal(repeatWord(last, READY), result.kind === "broken" ? "setup.continue" : "setup.repeat");
+		}
+	}
+	assert.equal(updateWord(READY), "setup.update");
+	// The launcher does not update this folder: there is no such button.
+	assert.equal(main({ unfinished: true, folder: { kind: "own" }, install: broken }), "server");
+});
+
+test("the page asks nobody else which button is the main one", () => {
+	const text = (file: string) => readFileSync(new URL(`../src/ui/${file}`, import.meta.url), "utf8");
+	const page = text("Setup.tsx");
+	for (const card of ["end", "server", "version"]) {
+		assert.ok(page.includes(`main={main === "${card}"}`), card);
+	}
+	const looks = `className={\`\${main ? "primary" : "secondary"} action\`}`;
+	assert.equal(page.split(looks).length - 1, 1);
+	assert.equal(text("Course.tsx").split(looks).length - 1, 1);
+	assert.equal(text("SetupUpdate.tsx").split(looks).length - 1, 1);
 });
 
 test("the world did not fall asleep: every reason has words, and the work can be asked for again", () => {
@@ -241,21 +325,53 @@ test("Home: what the launcher does itself and what is left to the wizard", () =>
 	const all = withStages("core", "database", "schema", "bots", "geodata");
 	assert.deepEqual(partsOf(all.install.stages), ["core", "database", "bots", "geodata"]);
 	assert.deepEqual(partsOf(["schema"]), ["database"]);
-	const blocking: Verdict["blocking"] = ["core", "database", "bots", "client"];
-	assert.deepEqual(helpOf(state(all, { action: "install", blocking })), { installs: ["core", "database", "bots", "geodata"], closed: null, wizard: ["client"] });
-	// It would, but not now.
-	assert.deepEqual(helpOf(state({ ...all, closed: "busy" }, { blocking })), { installs: [], closed: "setup.closed.busy", wizard: ["client"] });
-	// The launcher cannot help: the words about the wizard, as before.
-	assert.deepEqual(helpOf(state({ ...READY, closed: "busy" }, { blocking: ["client"] })), { installs: [], closed: null, wizard: ["client"] });
-	assert.deepEqual(helpOf(state(null, { blocking })), { installs: [], closed: null, wizard: blocking });
-	// A database the plan does not name is not "in place".
-	assert.deepEqual(serverBeyondPlan(state(withStages("bots"), { blocking: ["database", "bots", "client"] })), ["database"]);
-	assert.deepEqual(serverBeyondPlan(state(READY)), []);
+	const blocking: Verdict["blocking"] = ["core", "database", "bots"];
+	const installs = ["core", "database", "bots", "geodata"];
+	for (const clientReady of [false, true]) {
+		const client = clientReady ? [] : ["client"];
+		assert.deepEqual(helpOf(state(all, { action: "install", blocking, clientReady })), { installs, closed: null, wizard: client });
+		// It would, but not now.
+		assert.deepEqual(helpOf(state({ ...all, closed: "busy" }, { blocking, clientReady })), { installs: [], closed: "setup.closed.busy", wizard: client });
+		assert.deepEqual(helpOf(state({ ...withStages("bots"), closed: "busy" }, { blocking: ["bots"], clientReady })), { installs: [], closed: "setup.closed.busy", wizard: client });
+		// The launcher cannot help: the words about the wizard, as before.
+		assert.deepEqual(helpOf(state({ ...READY, closed: "busy" }, { blocking: ["database"], clientReady })), { installs: [], closed: null, wizard: ["database", ...client] });
+		assert.deepEqual(helpOf(state(null, { blocking, clientReady })), { installs: [], closed: null, wizard: [...blocking, ...client] });
+		// A database the plan does not name is not "in place". The game is no part of the server.
+		assert.deepEqual(serverBeyondPlan(state(withStages("bots"), { blocking: ["database", "bots"], clientReady })), ["database"]);
+		assert.deepEqual(serverBeyondPlan(state(READY, { clientReady })), []);
+	}
+});
+
+test("what is not ready for playing: the game itself is named the last, and only when it is not ready", () => {
+	assert.deepEqual(notReady({ blocking: ["core", "bots"], clientReady: false }), ["core", "bots", "client"]);
+	assert.deepEqual(notReady({ blocking: ["core", "bots"], clientReady: true }), ["core", "bots"]);
+	assert.deepEqual(notReady({ blocking: [], clientReady: false }), ["client"]);
+	assert.deepEqual(notReady({ blocking: [], clientReady: true }), []);
+	// The list of the core stays as it is.
+	const blocking: Verdict["blocking"] = ["bots"];
+	notReady({ blocking, clientReady: false });
+	assert.deepEqual(blocking, ["bots"]);
+});
+
+test("a world that sleeps or works without the game says so on Home and in the footer", () => {
+	// By the text of the pages: they have a DOM and React, which are not here.
+	const page = (name: string) => readFileSync(new URL(`../src/ui/${name}.tsx`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+	const home = page("Home");
+	assert.match(home, /\{action === "wake" && <p>\{t\("home\.ready"\)\}<\/p>\}\n\s*\{action === "wake" && <GameLacks data=\{data\} \/>\}/);
+	assert.match(home, /action === "play" \? <p>\{t\("home\.running"\)\}<\/p> : <GameLacks data=\{data\} \/>/);
+	assert.match(home, /t\("home\.blocked", \{ list: names\(notReady\(data\.verdict\)\) \}\)/);
+	assert.match(home, /const otherRepairs = repairs\.length > 0 \|\| blocking\.length > 0;/);
+	// After the parts of the server and before the remarks.
+	assert.match(page("Footer"), /if \(!ready\) \{[^}]*\}[^}]*\}[^}]*\}\n\tif \(!clientReady\) \{\n\t\treturn \{ word: "footer\.noClient", icon: "attention", tone: "attention" \};\n\t\}\n\treturn remarks/);
+	for (const language of ["ru", "en"] as const) {
+		assert.match(translate(language, "home.noClient", { file: "setup\\00_wizard.bat" }), /setup\\00_wizard\.bat$/);
+	}
 });
 
 test("the geodata: only what the launcher cannot put in place itself needs words", () => {
-	const hint = (geodata: Setup["install"]["geodata"]) => geodataHint({ stages: [], seconds: 0, geodata, closed: null });
-	assert.deepEqual([null, "zip", "none", "packed", "l2d"].map((one) => hint(one as Setup["install"]["geodata"])), [
+	const hint = (geodata: Setup["install"]["geodata"]) => geodataHint({ ...READY.install, geodata });
+	assert.deepEqual([null, "zip", "download", "none", "packed", "l2d"].map((one) => hint(one as Setup["install"]["geodata"])), [
+		null,
 		null,
 		null,
 		"setup.geodata.none",
@@ -364,9 +480,14 @@ test("Install and Repeat", () => {
 });
 
 test("what goes to the core: the channel only for an archive, the consent as it was given", () => {
-	assert.deepEqual(orderOf("install", READY, "stage", true), { kind: "install", sleep: true });
-	assert.deepEqual(orderOf("update", READY, "stage", false), { kind: "update", sleep: false, channel: null });
-	assert.deepEqual(orderOf("update", { ...READY, folder: { kind: "zip" } }, "stage", false), { kind: "update", sleep: false, channel: "stage" });
+	const full = offers(withStages("bots"));
+	assert.deepEqual(orderOf("install", full, "stage", true, takes(true)), { kind: "install", sleep: true, llm: true, client: false });
+	assert.deepEqual(orderOf("install", full, "stage", false, takes(false)), { kind: "install", sleep: false, llm: false, client: false });
+	// There is nothing to add.
+	assert.deepEqual(orderOf("install", READY, "stage", true, takes(true)), { kind: "install", sleep: true, llm: false, client: false });
+	assert.deepEqual(orderOf("llm", full, "stage", true, takes(true)), { kind: "installLlm", client: false });
+	assert.deepEqual(orderOf("update", READY, "stage", false, takes(true)), { kind: "update", sleep: false, channel: null });
+	assert.deepEqual(orderOf("update", { ...READY, folder: { kind: "zip" } }, "stage", false, takes(true)), { kind: "update", sleep: false, channel: "stage" });
 });
 
 test("the question about the sleep names what comes after it", () => {
@@ -383,6 +504,137 @@ test("the question about the sleep names what comes after it", () => {
 	}
 });
 
+test("the model beside the game: nothing of the server is said to be at work", () => {
+	const beside: Setup = { ...offers(READY), closed: "busy", job: { ...JOB, kind: "install", background: true, asidePercent: 7 } };
+	assert.equal(serverJob(beside), null);
+	assert.equal(serverJob({ ...READY, job: JOB }), JOB);
+	assert.deepEqual([serverJob(READY), serverJob(null), serverJob(undefined)], [null, null, null]);
+	// Another work waits for it all the same.
+	assert.equal(mayInstall({ ...beside, install: withStages("bots").install }, null), false);
+	assert.equal(offersUpdate(beside, NEWER), false);
+	// Every page asks by it: a job looked at past it would close the game for the time of the download.
+	for (const page of ["Home", "Footer", "CloseQuestion", "StopDatabase"]) {
+		const text = readFileSync(new URL(`../src/ui/${page}.tsx`, import.meta.url), "utf8");
+		assert.match(text, /serverJob\(/, page);
+		assert.doesNotMatch(text, /setup\??\.job/, page);
+	}
+});
+
+test("the model alone does not ask for the sleep of the world, only for its turn", () => {
+	const plan = offers(READY);
+	assert.equal(mayInstallLlm(plan, null), true);
+	assert.equal(mayInstallLlm(READY, null), false);
+	assert.equal(mayInstallLlm(plan, "wake"), false);
+	assert.equal(mayInstallLlm({ ...plan, job: JOB }, null), false);
+	for (const closed of ["world", "unknown"] as const) {
+		assert.equal(mayInstallLlm({ ...plan, closed }, null), true, closed);
+		assert.deepEqual([closedFor("llm", { ...plan, closed }), closedFor("install", { ...plan, closed })], [null, `setup.closed.${closed}`]);
+	}
+	for (const closed of ["busy", "llmElsewhere"] as const) {
+		assert.equal(mayInstallLlm({ ...plan, closed }, null), false);
+		assert.equal(closedFor("llm", { ...plan, closed }), `setup.closed.${closed}`);
+	}
+	assert.equal(closedFor("install", plan), null);
+});
+
+test("step 08 of somebody else closes the installation and the update too", () => {
+	const elsewhere: Setup = { ...offers(withStages("bots")), closed: "llmElsewhere" };
+	assert.equal(mayInstall(elsewhere, null), false);
+	assert.equal(mayUpdate({ ...elsewhere, unfinished: true }, null, NEWER, null), false);
+	assert.equal(offersUpdate({ ...READY, closed: "llmElsewhere" }, NEWER), false);
+	assert.equal(installClosed(elsewhere), "setup.closed.llmElsewhere");
+});
+
+test("the server came out and the model did not: it is said so, and only the model is repeated", () => {
+	const failure: StepFailure = { kind: "failed", details: "SETUP 08 FAILED: own words" };
+	const last = ended("install", { kind: "failed", stage: "llm", failure }, "core", "llm");
+	const end = endOf(last, state(offers(READY), { action: "wake" }));
+	assert.deepEqual([end.title, end.tone, end.details, end.retry], ["setup.unfinished.llm", "attention", failure.details, true]);
+	assert.deepEqual(words(end.lines), ["setup.failed.llmServer", "llm.can.play", "setup.failed.llmWithout", "setup.failed.llmGoesOn"]);
+	assert.equal(repeatOf(last, offers(READY)), "llm");
+	assert.equal(mayRepeat(repeatOf(last, offers(READY)), offers(READY), null, null), true);
+	const unready = endOf(last, state(offers(READY), { clientReady: false, action: "wake" }));
+	assert.deepEqual(words(unready.lines), ["setup.failed.llmServer", "llm.can.wake", "setup.failed.llmWithout", "setup.failed.llmGoesOn", "setup.left.client"]);
+	// The server was spoiled meanwhile: nothing is said of it.
+	assert.deepEqual(words(endOf(last, state(offers(withStages("bots")), { ready: false, action: "install" })).lines), ["setup.failed.llmWithout", "setup.failed.llmGoesOn"]);
+	// The files of the model are here, only its test did not go well.
+	const tried = state(offers(READY), { action: "wake" });
+	assert.deepEqual(words(endOf(last, { ...tried, llm: { installed: true, on: true, locked: null } }).lines).slice(2), ["setup.failed.llmHere", "setup.failed.llmGoesOn"]);
+	// Alone it promises nothing of a server that may not be here.
+	const alone = ended("llm", { kind: "failed", stage: "llm", failure: { kind: "busy", details: null } }, "llm");
+	assert.deepEqual(words(endOf(alone, state(offers(READY))).lines), ["setup.failed.busy", "setup.failed.llmWithout", "setup.failed.llmGoesOn"]);
+	assert.equal(repeatOf(alone, offers(READY)), "llm");
+	// It has come meanwhile, by the wizard.
+	assert.equal(endOf(alone, state(READY)).retry, false);
+	// A failure of the server is repeated whole.
+	const server = ended("install", { kind: "failed", stage: "bots", failure }, "bots", "llm");
+	assert.deepEqual([repeatOf(server, offers(withStages("bots"))), endOf(server, state(offers(withStages("bots")))).title], ["install", "setup.unfinished.install"]);
+});
+
+test("the work that broke off while the launcher was closed: what is left can be gone on with", () => {
+	const broken = (kind: JobKind, stage: StageId, ...ids: StageId[]) => ended(kind, { kind: "broken", stage }, ...ids);
+	const install = broken("install", "schema", "core");
+	const left = withStages("schema", "bots");
+	assert.deepEqual(endOf(install, state(left)), {
+		title: "setup.interrupted.install",
+		tone: "attention",
+		lines: [{ word: "setup.interrupted.goesOn", tone: "attention" }],
+		stage: null,
+		details: null,
+		retry: true,
+	});
+	assert.deepEqual([repeatOf(install, left), mayRepeat("install", left, null, null), repeatClosed(install, left, null)], ["install", true, null]);
+	// The model that was wanted then is ordered again: the tick is kept.
+	assert.deepEqual(orderOf(repeatOf(install, left), offers(left), null, false, takes(true)), { kind: "install", sleep: false, llm: true, client: false });
+	// A plan that cannot be done here is explained by the card "Server".
+	assert.equal(endOf(install, state(shut("path"))).retry, false);
+	const busy: Setup = { ...left, closed: "busy" };
+	assert.deepEqual([mayRepeat("install", busy, null, null), repeatClosed(install, busy, null)], [false, "setup.closed.busy"]);
+
+	// The server is in place: only the model is gone on with.
+	const llm = broken("install", "llm", "core", "llm");
+	const end = endOf(llm, state(offers(READY), { action: "wake" }));
+	assert.deepEqual([end.title, end.tone, end.details, end.retry], ["setup.interrupted.llm", "attention", null, true]);
+	assert.deepEqual(words(end.lines), ["setup.failed.llmServer", "llm.can.play", "setup.interrupted.goesOn", "setup.failed.llmWithout", "setup.interrupted.llmGoesOn"]);
+	assert.deepEqual([repeatOf(llm, offers(READY)), mayRepeat("llm", offers(READY), null, null)], ["llm", true]);
+	const alone = endOf(broken("llm", "llm", "llm"), state(offers(READY)));
+	assert.deepEqual([alone.title, words(alone.lines)], ["setup.interrupted.llm", ["setup.interrupted.goesOn", "setup.failed.llmWithout", "setup.interrupted.llmGoesOn"]]);
+
+	// An update goes from its beginning: nothing is said of what is not done again.
+	const update = broken("update", "replace", "download");
+	const again = endOf(update, state(READY));
+	assert.deepEqual([again.title, words(again.lines), again.retry], ["setup.interrupted.update", ["setup.interrupted.again"], true]);
+	assert.deepEqual(words(endOf(update, state({ ...READY, unfinished: true })).lines), ["setup.interrupted.again", "setup.interrupted.filesFirst"]);
+	assert.equal(mayRepeat("update", READY, null, null), true);
+	// The channel of an archive was known to the launcher that is closed: it is asked for, and it is said so.
+	const zip: Setup = { ...READY, folder: { kind: "zip" } };
+	assert.deepEqual([mayRepeat("update", zip, null, null), repeatClosed(update, zip, null)], [false, "setup.repeat.pick"]);
+	assert.deepEqual([mayRepeat("update", zip, null, "stage"), repeatClosed(update, zip, "stage")], [true, null]);
+	assert.equal(repeatClosed(update, { ...zip, closed: "busy" }, null), "setup.closed.busy");
+	assert.equal(repeatClosed(install, { ...zip, install: left.install }, null), null);
+	const page = readFileSync(new URL("../src/ui/Course.tsx", import.meta.url), "utf8");
+	assert.match(page, /t\(repeatWord\(last, setup\)\)/);
+});
+
+test("a step of somebody else is not called an update: it may be an installation", () => {
+	const updating = { world: "updating" } as const;
+	assert.equal(worldWord(state({ ...READY, closed: "busy" }, updating)), "world.step");
+	assert.equal(worldWord(state({ ...READY, closed: "busy", job: JOB }, updating)), "world.updating");
+	assert.equal(worldWord(state(READY, { world: "blocked" })), "world.blocked");
+});
+
+test("the model is in its place: it works from the next start of the world, or it is switched off", () => {
+	const done = { kind: "done", changed: true } as const;
+	const alone = endOf(ended("llm", { kind: "done", changed: false }, "llm"), state(READY));
+	assert.deepEqual([alone.title, alone.tone, words(alone.lines)], ["setup.done.llm", "ok", ["setup.done.llmNext"]]);
+	assert.deepEqual(words(endOf(ended("llm", done, "llm"), state(READY, {}, false)).lines), ["setup.left.llmOff"]);
+	const both = endOf(ended("install", done, "core", "llm"), state(READY));
+	assert.deepEqual([both.title, words(both.lines)], ["setup.done.install", ["setup.done.llmNext"]]);
+	assert.deepEqual(words(endOf(ended("install", done, "core", "llm"), state(READY, {}, false)).lines), ["setup.left.llmOff"]);
+	// Without its stage nothing is said of a model that was here before.
+	assert.deepEqual(endOf(ended("install", done, "core"), state(READY, {}, false)).lines, []);
+});
+
 test("the news on Home: a new version for a folder the launcher updates, and not in the middle of the work", () => {
 	assert.equal(offersUpdate(READY, NEWER), true);
 	assert.equal(offersUpdate(READY, LATEST), false);
@@ -392,8 +644,16 @@ test("the news on Home: a new version for a folder the launcher updates, and not
 });
 
 test("before the window closes: what happens to the work without the launcher", () => {
-	const at = (kind: JobKind, phase: PhaseId) => closingJob({ kind, now: { phase, bytes: null, total: null, slow: false } });
+	const running = (...before: StageId[]): StageView[] => [...views(...before), { id: "bots", state: "running", seconds: 1 }];
+	const waiting: StageView = { id: "geodata", state: "waiting", seconds: null };
+	const at = (kind: JobKind, phase: PhaseId, stages = [...running("core"), waiting]) => closingJob({ kind, now: { phase, bytes: null, total: null, slow: false }, stages });
 	assert.deepEqual(at("install", "build"), { title: "close.install.title", text: ["close.install.goes"] });
+	// Nothing is left to begin after the last stage: nobody has to come back for it.
+	assert.deepEqual(at("install", "compile", running("core")).text, ["close.install.last"]);
+	assert.deepEqual(at("update", "compile", running("replace")).text, ["close.update.goes"]);
+	for (const language of ["ru", "en"] as const) {
+		assert.ok(translate(language, "close.install.goes").includes(translate(language, "setup.continue")), language);
+	}
 	assert.deepEqual(at("update", "asleep"), { title: "close.update.title", text: ["close.update.asleep", "close.stopping.followed"] });
 	assert.deepEqual(at("update", "compile"), { title: "close.update.title", text: ["close.update.goes"] });
 	assert.deepEqual(at("install", "asleep").text[0], "close.install.asleep");
@@ -401,12 +661,12 @@ test("before the window closes: what happens to the work without the launcher", 
 	assert.deepEqual(at("update", "look"), { title: "close.update.title", text: ["close.update.look"] });
 	// To put the world to sleep and to close is not offered in the middle of the work.
 	const question = readFileSync(new URL("../src/ui/CloseQuestion.tsx", import.meta.url), "utf8");
-	assert.match(question, /more=\{!state\?\.setup\?\.job && offersSleep/);
+	assert.match(question, /more=\{!serverJob\(state\?\.setup\) && offersSleep/);
 });
 
 test("every stage, state and phase of the core has words", () => {
 	// By hand: a word that is made of a name is seen neither by tsc nor by the test of the unused words.
-	const stages: Record<StageId, true> = { look: true, asleep: true, download: true, replace: true, core: true, database: true, schema: true, bots: true, geodata: true };
+	const stages: Record<StageId, true> = { look: true, asleep: true, download: true, replace: true, core: true, database: true, schema: true, bots: true, geodata: true, geodataGet: true, llm: true, client: true };
 	const states: Record<StageView["state"], true> = { waiting: true, running: true, done: true, skipped: true, failed: true };
 	const phases: Record<PhaseId, true> = {
 		look: true,
@@ -432,22 +692,50 @@ test("every stage, state and phase of the core has words", () => {
 		fetch: true,
 		snapshot: true,
 		check: true,
+		llmCard: true,
+		llmEngine: true,
+		llmLibraries: true,
+		llmModel: true,
+		llmTest: true,
+		geoDownload: true,
+		geoUnpack: true,
+		geoInstall: true,
+		clientDownload: true,
+		clientUnpack: true,
+		clientPlace: true,
+		clientFiles: true,
 	};
 	const names = (start: string) => Object.keys(setupRu).filter((key) => key.startsWith(start)).map((key) => key.slice(start.length)).sort();
 	assert.deepEqual(names("setup.stage."), Object.keys(stages).sort());
 	assert.deepEqual(names("setup.state."), Object.keys(states).sort());
 	assert.deepEqual(names("setup.phase."), Object.keys(phases).sort());
-	assert.deepEqual(names("setup.closed."), ["busy", "unknown", "world"]);
-	assert.deepEqual(names("setup.installClosed."), ["noStep", "path"]);
+	assert.deepEqual(names("setup.closed."), ["busy", "clientElsewhere", "llmElsewhere", "ownFolder", "unknown", "world"]);
+	assert.deepEqual(names("setup.installClosed."), ["noStep", "path", "unfinished"]);
 	assert.deepEqual(names("setup.notFit."), ["noLocalDb", "unknown"]);
 	assert.deepEqual(Object.keys(setupEn).sort(), Object.keys(setupRu).sort());
 });
 
-test("the words are for a beginner", () => {
-	for (const [key, text] of Object.entries(setupRu)) {
-		assert.doesNotMatch(text, /репозитор|коммит|ветк/i, key);
+test("the model is got on Intelligence, not in the wizard", () => {
+	for (const language of ["ru", "en"] as const) {
+		const tab = translate(language, "mind.tab.local");
+		for (const key of ["setup.left.llm", "setup.left.llmOff", "setup.failed.llmHere", "remark.llm", "diag.fixLocalAi", "service.llmOff", "llm.later"] as const) {
+			assert.ok(translate(language, key).includes(`→ ${tab}`), `${language} ${key}`);
+		}
+		for (const key of ["setup.left.llm", "remark.llm", "diag.fixLocalAi"] as const) {
+			assert.doesNotMatch(translate(language, key), /мастер|wizard|\{file\}/i, key);
+		}
+		// But for a project whose step the launcher does not know: there the wizard is named, with its step.
+		for (const key of ["setup.left.llmWizard", "remark.llmWizard", "llm.absent"] as const) {
+			assert.ok(translate(language, key).includes(translate(language, "step.llm")) && /мастер|wizard/.test(translate(language, key)), `${language} ${key}`);
+		}
 	}
-	for (const [key, text] of Object.entries(setupEn)) {
-		assert.doesNotMatch(text, /repositor|commit|branch/i, key);
+});
+
+test("the words are for a beginner", () => {
+	for (const [key, text] of Object.entries({ ...setupRu, ...llmRu, ...clientRu })) {
+		assert.doesNotMatch(text, /репозитор|коммит|ветк|cuda|vulkan|llama/i, key);
+	}
+	for (const [key, text] of Object.entries({ ...setupEn, ...llmEn, ...clientEn })) {
+		assert.doesNotMatch(text, /repositor|commit|branch|cuda|vulkan|llama/i, key);
 	}
 });

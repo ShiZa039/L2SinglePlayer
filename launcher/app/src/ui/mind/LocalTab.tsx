@@ -1,21 +1,32 @@
-// The models on this computer: works without a living world too. The slots are a file of the project (LlmSlotsCard), the keys of
+// The models on this computer: works without a living world too. The switch of the bot AI model (LlmCard) and its slots (LlmSlotsCard) are
+// files of the project, the keys of
 // life.ini are only read while the world sleeps (SettingRows says so itself).
 import { rowsOfTab } from "../../authorSettings";
 import { useWords } from "../../i18n";
 import type { Check } from "../../project";
 import type { WorldScreen } from "../../worldState";
+import { LlmCard } from "../LlmCard";
 import { LlmSlotsCard } from "../LlmSlotsCard";
 import { SettingRows, SettingsState } from "../settings/SettingRows";
 import { Card, NoPart } from "./pieces";
 
-export function LocalTab({ check, world }: { check: Check; world: WorldScreen }) {
+interface Props {
+	check: Check;
+	world: WorldScreen;
+	/** The page "Setup". */
+	onSetup: () => void;
+}
+
+export function LocalTab({ check, world, onSetup }: Props) {
 	const { t } = useWords();
-	const slots = check.data?.llmSlots;
+	const { data } = check;
+	const slots = data?.llmSlots;
 	const { settings, parts } = world;
 	const rows = rowsOfTab(settings.view?.settings.rows ?? [], "ai");
 	const local = parts?.local;
 	return (
 		<>
+			{data?.llm && <LlmCard check={check} data={data} llm={data.llm} onSetup={onSetup} />}
 			{slots && <LlmSlotsCard check={check} slots={slots} />}
 			<Card title={t("mind.local.title")}>
 				{!parts ? (

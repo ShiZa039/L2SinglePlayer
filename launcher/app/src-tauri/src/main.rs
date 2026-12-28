@@ -1,14 +1,18 @@
 // L2 Single Player launcher: the window, what is installed and what runs, the start of the world and of the game.
-// The only files it writes itself are the screens of the steps of the installation and of the update, in setup\logs: 01_setup.log and
-// launcher_step.log (setup_job.rs). Its connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the
+// The only files it writes itself are in setup\logs: the screens of the steps of the installation and of the update, 01_setup.log and
+// launcher_step.log (setup_job.rs), and the record of that work for the next launcher, launcher_job.json (setup_record.rs). Its connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the
 // game server of this folder for the settings of the bots, the state of the world and the actions on it (local_http.rs, module_api.rs,
 // world_action.rs). Two questions leave this computer, both by git to the main repository on GitHub (update_check.rs): the last commit of
 // the branch of this folder, when the page asks for it, and the names of the files of that branch, before an update of a folder with a
 // database of its own. The second one keeps a repository in setup\tmp\launcher_look for its few seconds.
 // It starts the start file of the server and the game, opens folders and addresses (launch.rs), and runs steps of the setup without a
 // window (hidden_step.rs): the memory of the game server, the rates, the slots of the bot AI model, the stop of the database of the
-// game folder, the report on the bots; for the installation - 01, 32, 02, 09 and 06, for the update - 23 (setup_plan.rs). These steps
-// download what they need themselves.
+// game folder, the report on the bots, the switch of the bot AI models - 34; for the installation - 01, 32, 02, 09, 06 or 36, 08 and
+// 37, for the update - 23 (setup_plan.rs); for the repairs - 35, 32, 02, 01 and 09 (repair_plan.rs); for the folder of the game the player
+// has already - 37 (client_plan.rs). These steps download what they need themselves.
+// One step runs with the rights of the administrator, and Windows asks the player for them: 03, the line in the file hosts that lets the
+// game into the server of this computer (client_entry.rs).
+// For a database that is a service of Windows it opens the windows of steps 02 and 02a: they ask for its password, the launcher never.
 // It ends processes, and only of this folder of the game (folder_processes.rs, sleep.rs): when the player puts the world to sleep and
 // the game server has ended by itself - the login server, the language models and the windows of their start files; the game server
 // itself - only when it did not end and the player answered so. The database and its watchman are never among them.
@@ -17,13 +21,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod author_settings;
+mod client_entry;
+mod client_plan;
+mod client_windows;
 mod closing;
 mod fit;
 mod folder_processes;
+mod geodata_source;
 mod health;
 mod hidden_step;
+mod job_end;
+mod job_lock;
 mod launch;
 mod llm_slots;
+mod llm_switch;
 mod local_db;
 mod local_http;
 mod memory;
@@ -31,23 +42,32 @@ mod module_api;
 mod outside;
 mod pages;
 mod project;
+mod project_client;
 mod project_git;
+mod project_settings;
+mod repair_plan;
 mod report;
 mod root;
 mod running;
 mod server_memory;
 mod server_rates;
 mod setup_job;
+mod setup_phases;
 mod setup_plan;
 mod setup_progress;
+mod setup_record;
 mod sleep;
 mod sleep_view;
 mod sleeper;
 mod state;
 mod step_lock;
+mod step_words;
+mod strangers;
+mod takeover;
 mod text;
 mod update_check;
 mod verdict;
+mod video_card;
 mod wake;
 mod win;
 mod win_memory;
@@ -70,6 +90,7 @@ use crate::hidden_step::StepFailure;
 use crate::outside::Windows;
 use crate::pages::Page;
 use crate::project::{Inspector, ProjectState};
+use crate::repair_plan::{DatabaseWindow, Work};
 use crate::update_check::UpdateAnswer;
 use crate::world_action::ActionAnswer;
 
@@ -202,11 +223,53 @@ async fn keep_launcher_open(inspector: State<'_, Arc<Inspector>>) -> Result<Proj
     aside(inspector, Inspector::keep_launcher_open).await
 }
 
-/// Sets up what is missing. The answer comes at once: the work goes on by itself and is seen in `setup.job` of every check. `sleep` -
-/// the player agrees to put the world to sleep first. Not begun - `stepFailure` says why.
+/// Whether the bot AI models start with the world, from its next start on.
 #[tauri::command]
-async fn install_server(inspector: State<'_, Arc<Inspector>>, sleep: bool) -> Result<ProjectState, String> {
-    aside(inspector, move |inspector| inspector.install_server(sleep)).await
+async fn use_llm(inspector: State<'_, Arc<Inspector>>, on: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.use_llm(on)).await
+}
+
+/// Sets up what is missing. The answer comes at once: the work goes on by itself and is seen in `setup.job` of every check. `sleep` -
+/// the player agrees to put the world to sleep first; `llm` - and the bot AI model after it; `client` - and the game last. Not begun -
+/// `stepFailure` says why.
+#[tauri::command]
+async fn install_server(
+    inspector: State<'_, Arc<Inspector>>,
+    sleep: bool,
+    llm: bool,
+    client: bool,
+) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.install_server(sleep, llm, client)).await
+}
+
+/// The bot AI model alone, or with the game after it, in the same way.
+#[tauri::command]
+async fn install_llm(inspector: State<'_, Arc<Inspector>>, client: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.install_llm(client)).await
+}
+
+/// The game alone, in the same way.
+#[tauri::command]
+async fn install_client(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::install_client).await
+}
+
+/// Asks the player for the folder of the game he has and makes the project use it. Nothing of the page is told where it is.
+#[tauri::command]
+async fn use_own_client(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::use_own_client).await?
+}
+
+/// The files of the game of the player become his own again, and the project does not use it any more.
+#[tauri::command]
+async fn forget_client(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::forget_client).await
+}
+
+/// Windows asks the player for the rights to let the game in. The answer comes at once, and what he has said is seen in `client.entry`.
+#[tauri::command]
+async fn allow_entry(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::allow_entry).await
 }
 
 /// The same for the update. `channel` - "main" or "stage", only for a folder from a ZIP. Err "notAChannel" - any other word.
@@ -217,6 +280,18 @@ async fn update_project(
     channel: Option<String>,
 ) -> Result<ProjectState, String> {
     aside(inspector, move |inspector| inspector.update_project(sleep, channel.as_deref())).await?
+}
+
+/// "Repair": one work of the closed list, in the same way as the installation. The world has to sleep already.
+#[tauri::command]
+async fn repair_server(inspector: State<'_, Arc<Inspector>>, work: Work) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.repair_server(work)).await
+}
+
+/// One of the two windows for a database that is a service of Windows.
+#[tauri::command]
+async fn open_database_window(inspector: State<'_, Arc<Inspector>>, window: DatabaseWindow) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.open_database_window(window)).await?
 }
 
 #[tauri::command]
@@ -295,6 +370,7 @@ fn main() {
             set_server_rates,
             undo_server_rates,
             set_llm_slots,
+            use_llm,
             stop_database,
             open_page,
             open_logs,
@@ -308,7 +384,14 @@ fn main() {
             answer_stuck,
             keep_launcher_open,
             install_server,
+            install_llm,
+            install_client,
+            use_own_client,
+            forget_client,
+            allow_entry,
             update_project,
+            repair_server,
+            open_database_window,
             check_update,
             open_setup_log,
             open_geodata_folder,

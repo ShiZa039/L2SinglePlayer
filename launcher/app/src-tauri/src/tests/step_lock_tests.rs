@@ -1,14 +1,18 @@
-// The locks of steps 23 and 09 on real files, held the way the steps hold them.
+// The locks of the steps on real files, held the way the steps hold them.
 
 use std::fs::{self, File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 
 use super::TempDir;
-use crate::step_lock::step_runs;
+use crate::setup_plan::Stranger;
+use crate::step_lock::{aside_step_runs, step_runs};
 
 pub const UPDATE: &str = r"setup\logs\23_update.lock";
 pub const BUILD: &str = r"setup\logs\09_build_bots.lock";
+pub const LLM: &str = r"setup\logs\08_llm.lock";
+pub const GEODATA: &str = r"setup\logs\36_geodata_get.lock";
+pub const CLIENT: &str = r"setup\logs\37_client_get.lock";
 const FILE_SHARE_READ: u32 = 1;
 
 /// Enter-L2StepLock of the steps: open for writing, the others may only read.
@@ -36,11 +40,33 @@ fn held_and_left_behind() {
     }
 }
 
+/// The model comes beside the game: its lock is not one of those that close it.
+#[test]
+fn the_step_of_the_model() {
+    let temp = TempDir::new();
+    let runs = || (step_runs(temp.path()), aside_step_runs(temp.path()));
+    assert_eq!(runs(), (false, None));
+    let lock = temp.file(LLM, "");
+    assert_eq!(runs(), (false, None), "it was left behind");
+    let step = hold(&lock);
+    assert_eq!(runs(), (false, Some(Stranger::Llm)));
+    // Of the two the game closes more.
+    let game = hold(&temp.file(CLIENT, ""));
+    assert_eq!(runs(), (false, Some(Stranger::Client)));
+    drop(step);
+    assert_eq!(runs(), (false, Some(Stranger::Client)));
+    drop(game);
+    for lock in [UPDATE, GEODATA] {
+        let _other = hold(&temp.file(lock, ""));
+        assert_eq!(runs(), (true, None), "{lock}");
+    }
+}
+
 #[test]
 fn no_lock_is_made() {
     let temp = TempDir::new();
     let logs = temp.folder(r"setup\logs");
-    assert!(!step_runs(temp.path()));
+    assert!(!step_runs(temp.path()) && aside_step_runs(temp.path()).is_none());
     assert_eq!(fs::read_dir(logs).unwrap().count(), 0);
 }
 

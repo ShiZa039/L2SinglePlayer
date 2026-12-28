@@ -20,6 +20,7 @@ const PROGRAM: &str = r"tools\mariadb\bin\mariadbd.exe";
 const FOLDER: &str = "database";
 pub const CONFIG: &str = r"database\my.ini";
 const MARK: &str = r"database\local_db.json";
+const DATA: &str = r"database\data\mysql";
 /// Held by everything that works with the database: its start, its stop, step 32 and its undo.
 const LOCK: &str = r"setup\logs\32_local_db.lock";
 /// The Java of the servers of this folder lies here.
@@ -72,6 +73,25 @@ pub fn mark(root: &Path) -> Option<Mark> {
         "ready" if first => Mark::Ready,
         _ => Mark::Bad,
     })
+}
+
+/// Nothing that is in the folder of the data is looked at but this one: MariaDB makes it with every new database.
+pub fn has_data(root: &Path) -> bool {
+    root.join(DATA).is_dir()
+}
+
+/// Set up, and its files are not there: step 32 leaves such a folder alone.
+pub fn data_is_gone(root: &Path) -> bool {
+    mark(root) == Some(Mark::Ready) && !has_data(root)
+}
+
+/// The version of MariaDB that step 32 has written into the mark; None - it says none.
+pub fn version(root: &Path) -> Option<String> {
+    let FileText::Text(text) = read_text(&root.join(MARK)) else {
+        return None;
+    };
+    let mark: Value = serde_json::from_str(&text).ok()?;
+    mark.get("version")?.as_str().map(str::to_string)
 }
 
 /// What database\my.ini says.

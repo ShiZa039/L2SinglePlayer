@@ -1,6 +1,9 @@
+import { ofJob } from "../button";
 import { useWords, type WordArgs, type WordKey } from "../i18n";
 import type { Check } from "../project";
+import { serverJob, worldWord } from "../setup";
 import { Icon, type IconName } from "./icons";
+import { AsideLoads } from "./LlmCard";
 
 interface Line {
 	word: WordKey;
@@ -17,19 +20,22 @@ function line({ data, checking }: Check): Line {
 	if (!data) {
 		return { word: "footer.error", icon: "missing", tone: "error" };
 	}
-	const { world, ready, remarks, partsReady, partsTotal } = data.verdict;
+	const { world, ready, clientReady, remarks, partsReady, partsTotal } = data.verdict;
 	if (world === "noRoot") {
 		return { word: "footer.noRoot", icon: "missing", tone: "error" };
 	}
-	const job = data.setup?.job;
+	const job = serverJob(data.setup);
 	if (job) {
-		return { word: job.kind === "install" ? "footer.installing" : "footer.updating", icon: "checking", tone: "quiet" };
+		return { word: ofJob(job, "footer.installing", "footer.updating", "footer.repairing"), icon: "checking", tone: "quiet" };
 	}
-	if (world === "noStartFile" || world === "updating") {
-		return { word: `world.${world}`, icon: "attention", tone: "attention" };
+	if (world === "noStartFile" || world === "updating" || world === "halfWorld") {
+		return { word: worldWord(data), icon: "attention", tone: "attention" };
 	}
 	if (!ready) {
 		return { word: "footer.notReady", args: { done: partsReady, total: partsTotal }, icon: "attention", tone: "attention" };
+	}
+	if (!clientReady) {
+		return { word: "footer.noClient", icon: "attention", tone: "attention" };
 	}
 	return remarks.length > 0
 		? { word: "footer.remarks", icon: "attention", tone: "attention" }
@@ -45,6 +51,7 @@ export function Footer({ check }: { check: Check }) {
 				<Icon name={icon} size={20} />
 				<span>{t(word, args)}</span>
 			</span>
+			<AsideLoads data={check.data} />
 			{check.data && <span className="version">v{check.data.version}</span>}
 		</footer>
 	);

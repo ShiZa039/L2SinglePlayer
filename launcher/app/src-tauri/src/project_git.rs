@@ -37,7 +37,7 @@ impl Folder {
     }
 }
 
-fn is_sha(text: &str) -> bool {
+pub fn is_sha(text: &str) -> bool {
     (40..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -48,6 +48,24 @@ fn packed(text: &str, branch: &str) -> Option<String> {
         (name.strip_prefix(BRANCHES) == Some(branch) && is_sha(sha)).then(|| sha.to_string())
     };
     text.lines().find_map(of_branch)
+}
+
+/// The commit of a working copy that stands on no branch as well: that of the core, L2J_Mobius. None - it cannot be read.
+pub fn head(root: &Path) -> Option<String> {
+    let git = root.join(GIT);
+    let line = |file: &Path| match read_text(file) {
+        FileText::Text(text) => Some(text.trim().to_string()),
+        FileText::Absent | FileText::Unreadable => None,
+    };
+    let head = line(&git.join("HEAD"))?;
+    let sha = match head.strip_prefix("ref:").map(|name| name.trim().strip_prefix(BRANCHES)) {
+        None => head,
+        Some(branch) => {
+            let branch = branch.filter(|name| !name.contains([':', '\\']) && !name.split('/').any(|part| part == ".."))?;
+            line(&git.join(BRANCHES).join(branch)).or_else(|| packed(&line(&git.join("packed-refs"))?, branch))?
+        }
+    };
+    is_sha(&sha).then(|| sha.to_ascii_lowercase())
 }
 
 pub fn look(root: &Path) -> Folder {

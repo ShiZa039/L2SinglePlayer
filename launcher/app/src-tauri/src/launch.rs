@@ -12,11 +12,12 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTME
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+use crate::client_plan::GAME;
+
 /// Opens the windows of the language models, the login server and the game server.
 const START_FILE: &str = "start_server.bat";
 /// Written by step 02 of the setup wizard; the first one calls the other two.
 pub const START_FILES: [&str; 3] = [START_FILE, r"run\login.bat", r"run\game.bat"];
-const GAME: &str = r"client\system\l2.exe";
 /// ShellExecuteW returns more than this when it succeeds.
 const SHELL_ERRORS: isize = 32;
 
@@ -26,10 +27,10 @@ pub fn missing_files(root: &Path) -> Vec<&'static str> {
 }
 
 /// COM for the thread of the call, as ShellExecuteW asks for it.
-struct Com(bool);
+pub struct Com(bool);
 
 impl Com {
-    fn start() -> Self {
+    pub fn start() -> Self {
         // SAFETY: an ordinary call; undone on drop in the same thread, and only when it succeeded.
         Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok())
     }

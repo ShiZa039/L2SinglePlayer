@@ -120,6 +120,108 @@
 	gap: 0 24px;
 }
 
+/* "Repair" on the page "Diagnostics": a row for each work. */
+.repair {
+	display: grid;
+	gap: 6px;
+}
+
+.repair .repair-row {
+	display: grid;
+	gap: 4px;
+	padding: 8px 0;
+}
+
+.repair-actions {
+	flex-wrap: wrap;
+	padding-top: 2px;
+}
+
+.repair .repair-row p.tone-attention {
+	color: var(--gold);
+}
+
+/* A second way beside a button. */
+.quiet-link {
+	padding: 4px 2px;
+	border: 0;
+	background: none;
+	color: var(--text);
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+.quiet-link[aria-disabled="true"] {
+	color: var(--muted);
+	cursor: default;
+}
+
+/* The copy that is about to be replaced: not one of the quiet lines. */
+.repair-warning {
+	padding-left: 12px;
+	border-left: 3px solid currentcolor;
+	font-weight: 600;
+}
+
+/* Up to four buttons: a narrow window has no room for them in a row. */
+.setup-end-actions {
+	flex-wrap: wrap;
+}
+
+/* The ticks of the bot AI model and of the game: what is to be known of them stands under their names. */
+.llm-tick {
+	display: grid;
+	gap: 4px;
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+}
+
+.llm-tick .check {
+	flex-wrap: wrap;
+	font-weight: 600;
+}
+
+.llm-tick .check .tone-quiet {
+	font-weight: 400;
+}
+
+.llm-about {
+	display: grid;
+	gap: 4px;
+	padding-left: 21px;
+	overflow-wrap: anywhere;
+}
+
+/* The folder with a game of one's own, and the way into the server: the button and its words, one under the other. */
+.client-own,
+.client-entry {
+	display: grid;
+	gap: 6px;
+	justify-items: start;
+	overflow-wrap: anywhere;
+}
+
+.llm-tick .client-own {
+	padding-left: 21px;
+}
+
+.home .client-own,
+.home .client-entry,
+.home-game {
+	display: grid;
+	gap: 6px;
+	justify-items: center;
+	margin-top: 8px;
+	text-wrap: balance;
+	text-shadow: 0 1px 6px #000;
+}
+
+.home-game {
+	width: 100%;
+}
+
 .setup-geodata {
 	display: grid;
 	gap: 8px;
@@ -152,4 +254,15 @@
 	gap: 8px 16px;
 	margin-top: 12px;
 	text-shadow: 0 1px 6px #000;
+}
+
+/* The download of the bot AI model beside the game. */
+.llm-loads {
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+
+.home .llm-loads {
+	display: block;
+	margin-top: 8px;
 }

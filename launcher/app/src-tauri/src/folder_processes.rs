@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 
-use crate::running::{names_file, told, GAME_JAR, LOGIN_JAR, MODEL};
+use crate::running::{names_file, told, CHAT_MODEL_PORT, GAME_JAR, LOGIN_JAR, MEMORY_MODEL_PORT, MODEL};
 use crate::win::{self, lies_in, OwnedHandle};
 use crate::world_part::plain_path;
 
@@ -111,6 +111,14 @@ fn is_window_of(line: &str, root: &Path) -> bool {
     })
 }
 
+/// The model step 08 of the setup tries out: on a free port, not on one of the two the world talks to. It is not of the world, and it
+/// ends with its step. A model that names no port is one of the world.
+fn is_on_trial(line: &str) -> bool {
+    let mut words = line.split_whitespace().skip_while(|word| *word != "--port").skip(1);
+    let port = words.next().and_then(|word| word.parse::<u16>().ok());
+    port.is_some_and(|port| port != CHAT_MODEL_PORT && port != MEMORY_MODEL_PORT)
+}
+
 fn is_named(process: &Process, name: &str) -> bool {
     process.name.eq_ignore_ascii_case(name)
 }
@@ -154,8 +162,9 @@ pub fn sort(root: &Path, list: &[Process]) -> Own {
             }
         } else if MODEL.iter().any(|name| is(name)) {
             match &process.program {
-                Some(program) if plain_path(&program.to_string_lossy()) == path_of(root, MODEL_PROGRAM) => &mut models,
-                Some(_) => continue,
+                Some(program) if plain_path(&program.to_string_lossy()) != path_of(root, MODEL_PROGRAM) => continue,
+                Some(_) if process.line.as_deref().is_some_and(is_on_trial) => continue,
+                Some(_) => &mut models,
                 None => &mut own.unread,
             }
         } else {

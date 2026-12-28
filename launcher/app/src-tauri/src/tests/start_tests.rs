@@ -11,10 +11,13 @@ use std::time::Duration;
 
 use super::state_tests::{installed, BIG_MODEL_FILE, BIG_SWITCH, NEW_START_LLM, START_LLM};
 use super::step_lock_tests::{hold, BUILD, UPDATE};
+use super::video_card_tests::{card, NVIDIA};
 use super::TempDir;
+use windows::Win32::Foundation::ERROR_CANCELLED;
+
 use crate::folder_processes::Process;
 use crate::health::Health;
-use crate::hidden_step::{End, Going, Step};
+use crate::hidden_step::{End, Going, Identity, Sought, Step};
 use crate::launch::{missing_files, START_FILES};
 use crate::local_http::{Answer, HttpError, Request};
 use crate::memory::{Program, GB};
@@ -25,6 +28,7 @@ use crate::setup_plan::Run;
 use crate::state::Places;
 use crate::update_check::GitEnd;
 use crate::verdict::{Action, World};
+use crate::video_card::Card;
 use crate::win_memory::Memory;
 
 const GAME_LINE: &str = r#""C:\L2\tools\jdk-27+35\bin\java.exe" -Xmx8g -jar ..\libs\GameServer.jar"#;
@@ -46,8 +50,13 @@ type MoreStub = Box<dyn Fn(&mut Observed) + Send + Sync>;
 
 /// What a step of the installation does here: the folder, the step and the file of its screen.
 type GoStub = Box<dyn Fn(&Path, &Run, &Path) -> io::Result<Box<dyn Going>> + Send + Sync>;
+/// A step another launcher has started; None - it works no more.
+type FindStub = Box<dyn Fn(Identity) -> Sought + Send + Sync>;
 /// What git says to its arguments; true - it is asked about the project folder.
 type GitStub = Box<dyn Fn(bool, &[&str]) -> GitEnd + Send + Sync>;
+
+/// The folder the player shows when he is asked for one; the call lasts as long as the window is open.
+type PickStub = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 
 /// The port of the pages in the settings of the bots.
 pub const MAP_PORT: u16 = 8787;
@@ -102,7 +111,25 @@ pub struct FakeWindows {
     pub runs: Mutex<Vec<Run>>,
     /// The command lines of the powershell.exe; None - Windows does not tell.
     pub powershells: Mutex<Option<Vec<String>>>,
+    /// How many times they were asked for.
+    pub powershells_asked: AtomicUsize,
+    find: Mutex<Arc<FindStub>>,
     git: Mutex<Arc<GitStub>>,
+    /// None - Windows does not tell.
+    pub cards: Mutex<Option<Vec<Card>>>,
+    cards_asked: AtomicUsize,
+    /// The steps with the rights of the administrator: nobody gives them unless a test says so.
+    administrator: Mutex<Arc<StepStub>>,
+    pub raised: Mutex<Vec<Step>>,
+    /// They take longer than their usual time.
+    pub late: AtomicBool,
+    pick: Mutex<Arc<PickStub>>,
+    pub free: Mutex<Option<u64>>,
+}
+
+/// What Windows says when the player answers "no" to its question about the rights.
+pub fn no_rights() -> io::Error {
+    io::Error::from_raw_os_error(ERROR_CANCELLED.0 as i32)
 }
 
 impl FakeWindows {
@@ -128,12 +155,33 @@ impl FakeWindows {
             go: Mutex::new(Arc::new(Box::new(|_, _, _| panic!("no test asked to start a step")))),
             runs: Mutex::default(),
             powershells: Mutex::new(Some(Vec::new())),
+            powershells_asked: AtomicUsize::new(0),
+            find: Mutex::new(Arc::new(Box::new(|_| Sought::Gone))),
             git: Mutex::new(Arc::new(Box::new(|_, _| panic!("no test asked git")))),
+            cards: Mutex::new(Some(vec![card("GeForce", NVIDIA, 8 * GB)])),
+            cards_asked: AtomicUsize::new(0),
+            administrator: Mutex::new(Arc::new(Box::new(|_, _| Err(no_rights())))),
+            raised: Mutex::default(),
+            late: AtomicBool::new(false),
+            pick: Mutex::new(Arc::new(Box::new(|| panic!("no test asked for a folder")))),
+            free: Mutex::new(Some(100 * GB)),
         })
+    }
+
+    pub fn administrator_does(&self, what: impl Fn(&Path, &Step) -> io::Result<End> + Send + Sync + 'static) {
+        *self.administrator.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn picks(&self, what: impl Fn() -> Option<PathBuf> + Send + Sync + 'static) {
+        *self.pick.lock().unwrap() = Arc::new(Box::new(what));
     }
 
     pub fn goes(&self, what: impl Fn(&Path, &Run, &Path) -> io::Result<Box<dyn Going>> + Send + Sync + 'static) {
         *self.go.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn finds(&self, what: impl Fn(Identity) -> Sought + Send + Sync + 'static) {
+        *self.find.lock().unwrap() = Arc::new(Box::new(what));
     }
 
     pub fn git_says(&self, what: impl Fn(bool, &[&str]) -> GitEnd + Send + Sync + 'static) {
@@ -172,6 +220,10 @@ impl FakeWindows {
     /// (the world, the game)
     pub fn starts(&self) -> (usize, usize) {
         (self.wakes.load(Ordering::SeqCst), self.plays.load(Ordering::SeqCst))
+    }
+
+    pub fn times_cards_asked(&self) -> usize {
+        self.cards_asked.load(Ordering::SeqCst)
     }
 
     fn start(&self, counter: &AtomicUsize, root: &Path) -> io::Result<()> {
@@ -252,6 +304,11 @@ impl Outside for Arc<FakeWindows> {
         *self.computer.lock().unwrap()
     }
 
+    fn video_cards(&self) -> Option<Vec<Card>> {
+        self.cards_asked.fetch_add(1, Ordering::SeqCst);
+        self.cards.lock().unwrap().clone()
+    }
+
     fn programs(&self) -> Vec<Program> {
         self.looks.fetch_add(1, Ordering::SeqCst);
         self.programs.lock().unwrap().clone()
@@ -263,13 +320,37 @@ impl Outside for Arc<FakeWindows> {
         stub(root, step)
     }
 
+    fn run_as_administrator(&self, root: &Path, step: &Step, late: &dyn Fn()) -> io::Result<End> {
+        self.raised.lock().unwrap().push(step.clone());
+        if self.late.load(Ordering::SeqCst) {
+            late();
+        }
+        let stub = self.administrator.lock().unwrap().clone();
+        stub(root, step)
+    }
+
+    fn pick_folder(&self) -> io::Result<Option<PathBuf>> {
+        let stub = self.pick.lock().unwrap().clone();
+        Ok(stub())
+    }
+
+    fn free_space(&self, _folder: &Path) -> Option<u64> {
+        *self.free.lock().unwrap()
+    }
+
     fn start_step(&self, root: &Path, run: &Run, screen: &Path) -> io::Result<Box<dyn Going>> {
         self.runs.lock().unwrap().push(run.clone());
         let stub = self.go.lock().unwrap().clone();
         stub(root, run, screen)
     }
 
+    fn find_step(&self, identity: Identity) -> Sought {
+        let stub = self.find.lock().unwrap().clone();
+        stub(identity)
+    }
+
     fn powershells(&self) -> io::Result<Vec<String>> {
+        self.powershells_asked.fetch_add(1, Ordering::SeqCst);
         self.powershells.lock().unwrap().clone().ok_or_else(|| io::Error::from_raw_os_error(5))
     }
 
@@ -305,10 +386,11 @@ impl Outside for Arc<FakeWindows> {
 
 /// The steps the launcher runs for the installation and for the update. One that is there stays: the build record knows what is in it.
 pub fn steps(temp: &TempDir) {
-    for step in ["01_setup", "32_local_db", "02_database", "09_build_bots", "06_geodata", "23_update"] {
+    for step in ["01_setup", "32_local_db", "02_database", "09_build_bots", "06_geodata", "23_update", "08_llm", "35_world_reset"] {
         let file = format!(r"setup\{step}.ps1");
         if !temp.path().join(&file).exists() {
-            temp.file(&file, "");
+            // The launcher offers the model only where step 08 takes the build.
+            temp.file(&file, if step == "08_llm" { "param([string]$Build = 'auto')\r\n" } else { "" });
         }
     }
 }
@@ -385,18 +467,18 @@ fn the_world_did_not_wake() {
 #[test]
 fn nothing_starts_when_the_fresh_check_forbids_it() {
     let windows = FakeWindows::new(Scene::Nothing);
-    for (file, world) in [
-        (r"client\system\l2.exe", World::Blocked),
-        (START_FILES[1], World::NoStartFile),
-        (r"setup\01_setup.ps1", World::NoRoot),
+    for (file, world, action) in [
+        (r"setup\logs\09_build_bots.log", World::Blocked, Some(Action::Install)),
+        (START_FILES[1], World::NoStartFile, None),
+        (r"setup\01_setup.ps1", World::NoRoot, None),
     ] {
         let temp = project();
         let inspector = inspector(&temp, &windows);
         assert_eq!(inspector.inspect().verdict.action, Some(Action::Wake));
         // Gone after the page was drawn.
         fs::remove_file(temp.path().join(file)).unwrap();
-        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (world, None));
-        assert_eq!(brief(&inspector.play().unwrap()), (world, None));
+        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (world, action));
+        assert_eq!(brief(&inspector.play().unwrap()), (world, action));
     }
     // The other button than the one that is open.
     let temp = project();
@@ -405,6 +487,29 @@ fn nothing_starts_when_the_fresh_check_forbids_it() {
     windows.now(Scene::Works);
     inspector.wake_world(false).unwrap();
     assert_eq!(windows.starts(), (0, 0));
+}
+
+/// Without the game or without its line in hosts the world wakes all the same; only "Play" waits for them.
+#[test]
+fn the_world_wakes_without_the_game() {
+    for file in [r"client\system\l2.exe", "hosts"] {
+        let temp = project();
+        let path = temp.path().join(file);
+        let before = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        let windows = FakeWindows::new(Scene::Nothing);
+        let inspector = inspector(&temp, &windows);
+        assert_eq!(brief(&inspector.inspect()), (World::Ready, Some(Action::Wake)), "{file}");
+        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None), "{file}");
+        assert_eq!(windows.starts(), (1, 0), "{file}");
+        windows.now(Scene::Works);
+        assert_eq!(brief(&inspector.play().unwrap()), (World::Running, None), "{file}");
+        assert_eq!(windows.starts(), (1, 0), "{file}");
+        // The wizard has set it up while the world works.
+        fs::write(&path, before).unwrap();
+        assert_eq!(brief(&inspector.play().unwrap()), (World::Running, Some(Action::Play)), "{file}");
+        assert_eq!(windows.starts(), (1, 1), "{file}");
+    }
 }
 
 #[test]

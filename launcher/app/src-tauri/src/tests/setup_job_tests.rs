@@ -17,7 +17,7 @@ use super::sleeper_tests::{working, Test, CANCEL, MODEL, STOP, STRANGERS};
 use super::start_tests::{brief, inspector, project, steps, FakeWindows, Scene};
 use super::step_lock_tests::{hold, BUILD, UPDATE};
 use super::TempDir;
-use crate::hidden_step::{FailureKind, Going, StepFailure};
+use crate::hidden_step::{FailureKind, Going, Identity, StepFailure};
 use crate::project::{Inspector, ProjectState};
 use crate::project_git::Folder;
 use crate::setup_job::{Awake, JobEnd, JobResult, Setup};
@@ -34,6 +34,9 @@ const LOG_02: &str = r"setup\logs\02_database.log";
 const LOG_09: &str = r"setup\logs\09_build_bots.log";
 const ENOUGH: Duration = Duration::from_secs(30);
 
+/// The process of every step here.
+pub const PROCESS: Identity = Identity { pid: 4242, created: 134_000_000_000_000_001 };
+
 /// A step that ends when the gate is open.
 pub struct Stub {
     pub gate: Arc<AtomicBool>,
@@ -43,6 +46,10 @@ pub struct Stub {
 impl Going for Stub {
     fn code(&mut self) -> io::Result<Option<i32>> {
         Ok(self.gate.load(Ordering::SeqCst).then_some(self.code))
+    }
+
+    fn identity(&self) -> Option<Identity> {
+        Some(PROCESS)
     }
 }
 
@@ -74,7 +81,27 @@ pub fn makes(root: &Path, run: &Run) {
         "32" => what_step_32_leaves(root).iter().for_each(|(file, text)| write(root, file, text)),
         "02" => fs::create_dir_all(root.join(r"server\game\config")).unwrap(),
         "09" => fs::create_dir_all(root.join(r"server\game\data\aibots\kb")).unwrap(),
+        "35" => moves_the_world(root, &run.args[0]),
+        "36" => write(root, r"server\game\data\geodata\22_18.l2j", ""),
+        "37" => write(root, crate::client_plan::GAME, ""),
         _ => {}
+    }
+}
+
+/// Step 35 of one world: the data folder goes, and its mark says how far the work is.
+fn moves_the_world(root: &Path, key: &str) {
+    let data = root.join(r"database\data");
+    let mark = |op: &str| write(root, r"setup\logs\35_world_reset_pending.txt", &format!("format=1\r\nop={op}\r\ncopy=backup\\reset_20261228_101500\r\nstate=database\r\n"));
+    match key {
+        "-Reset" => {
+            fs::remove_dir_all(data).unwrap();
+            mark("reset");
+        }
+        "-Return" => {
+            fs::create_dir_all(data.join("mysql")).unwrap();
+            mark("return");
+        }
+        _ => fs::remove_file(root.join(r"setup\logs\35_world_reset_pending.txt")).unwrap(),
     }
 }
 
@@ -134,7 +161,7 @@ fn a_whole_installation() {
         makes(root, run);
         Ok(Box::new(Stub { gate: keeps.clone(), code: 0 }))
     });
-    let state = inspector.install_server(false);
+    let state = inspector.install_server(false, false, false);
     assert_eq!((brief(&state), state.step_failure), ((World::Installing, None), None));
     let view = state.setup.unwrap();
     assert_eq!((view.job.unwrap().kind, view.closed, view.last), (JobKind::Install, Some(Closed::Busy), None));
@@ -163,7 +190,7 @@ fn the_page_sees_the_step() {
         Ok(Box::new(Stub { gate: keeps.clone(), code: 1 }))
     });
     temp.file(r"tools\jdk27.zip", vec![0; 5000]);
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     let started = Instant::now();
     let now = loop {
         let now = setup(&inspector).job.unwrap().now;
@@ -198,7 +225,7 @@ fn a_failure_in_the_middle() {
         }
         Ok(Box::new(Stub { gate: open_gate(), code: i32::from(fails) }))
     });
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     let end = to_the_end(&inspector);
     assert_eq!(end.result, failed(Schema, FailureKind::Failed, Some("SETUP 02 FAILED: the port 3316 is taken")));
     assert_eq!(states(&end), [(Core, Done), (Database, Done), (Schema, Failed), (Bots, Waiting)]);
@@ -209,6 +236,7 @@ fn a_failure_in_the_middle() {
             "kind": "failed", "stage": "schema",
             "failure": {"kind": "failed", "details": "SETUP 02 FAILED: the port 3316 is taken"},
         },
+        "also": null,
         "stages": serde_json::to_value(&end.stages).unwrap(),
         "seconds": end.seconds,
     });
@@ -251,7 +279,7 @@ fn an_end_that_is_not_one() {
         let windows = FakeWindows::new(Scene::Nothing);
         windows.goes(move |root, _, screen| Ok(Box::new(Stub { gate: open_gate(), code: step(root, screen) })));
         let inspector = inspector(&temp, &windows);
-        inspector.install_server(false);
+        inspector.install_server(false, false, false);
         assert_eq!(to_the_end(&inspector).result, failed(Bots, kind, Some(details)));
     }
     // Windows did not start it.
@@ -260,7 +288,7 @@ fn an_end_that_is_not_one() {
     let windows = FakeWindows::new(Scene::Nothing);
     windows.goes(|_, _, _| Err(io::Error::from_raw_os_error(2)));
     let inspector = inspector(&temp, &windows);
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     let JobResult::Failed { failure, .. } = to_the_end(&inspector).result else { panic!() };
     assert!(failure.kind == FailureKind::NotStarted && failure.details.unwrap().contains("os error 2"));
 }
@@ -273,7 +301,7 @@ fn no_schema_without_a_database_of_the_folder() {
         finishes(root, run, screen);
         Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
     });
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     let end = to_the_end(&inspector);
     assert_eq!(end.result, failed(Schema, FailureKind::Closed, None));
     assert_eq!(numbers(&windows), ["01", "32"]);
@@ -294,7 +322,7 @@ fn a_server_comes_up_meanwhile() {
         Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
     });
     let inspector = inspector(&temp, &windows);
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     let end = to_the_end(&inspector);
     assert_eq!((end.result, numbers(&windows)), (failed(Bots, FailureKind::Closed, None), vec!["02"]));
 }
@@ -332,7 +360,7 @@ fn the_logs_of_a_running_step_are_not_opened() {
     });
     let inspector = inspector(&temp, &windows);
     let before = inspector.inspect();
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     let held = [LOG_02, LOG_09].map(|log| closed_to_all(&temp, log));
     // The file of the version is replaced by the update.
     temp.file("VERSION", "new\n");
@@ -371,7 +399,11 @@ fn the_logs_of_a_step_of_the_wizard() {
         let opened_now = opened_now();
         let state = opened_now.inspect();
         let of = |id: &str| state.components.iter().find(|component| component.id == id).unwrap().state;
-        assert_eq!((of("database"), of("bots")), (Condition::Attention, Condition::Attention), "{lock}");
+        assert_eq!((of("database"), of("bots")), (Condition::Installing, Condition::Installing), "{lock}");
+        // Nothing is wrong: no file is called busy, and nobody is sent to the wizard for it.
+        let told = state.components.iter().flat_map(|component| &component.messages);
+        assert!(told.into_iter().all(|message| message.key != "unreadable"), "{lock}");
+        assert!(state.verdict.remarks.is_empty(), "{lock}: {:?}", state.verdict.remarks);
         drop((step, logs));
         temp.file(LOG_02, "SETUP 02 FINISHED");
         temp.file(LOG_09, "SETUP 09 FINISHED");
@@ -388,7 +420,7 @@ fn refused(state: &ProjectState) -> Option<FailureKind> {
 #[test]
 fn what_stands_in_the_way() {
     let (temp, windows, inspector) = new_folder();
-    let press = || refused(&inspector.install_server(true));
+    let press = || refused(&inspector.install_server(true, false, false));
     for lock in [UPDATE, BUILD, LOCK] {
         let step = hold(&temp.file(lock, ""));
         assert_eq!(press(), Some(FailureKind::Busy), "{lock}");
@@ -398,9 +430,11 @@ fn what_stands_in_the_way() {
     // A step of the wizard without a lock.
     let line = format!("powershell -NoProfile -File \"{}\"", temp.path().join(r"setup\01_setup.ps1").display());
     *windows.powershells.lock().unwrap() = Some(vec![line]);
-    assert_eq!((press(), setup(&inspector).closed), (Some(FailureKind::Busy), None));
+    assert_eq!((press(), setup(&inspector).closed), (Some(FailureKind::Busy), Some(Closed::Busy)));
+    *windows.powershells.lock().unwrap() = Some(vec![]);
+    assert_eq!(setup(&inspector).closed, None);
     *windows.powershells.lock().unwrap() = None;
-    let state = inspector.install_server(false);
+    let state = inspector.install_server(false, false, false);
     assert_eq!(refused(&state), Some(FailureKind::Closed));
     assert!(state.step_failure.unwrap().details.unwrap().contains("os error 5"));
     *windows.powershells.lock().unwrap() = Some(vec![]);
@@ -423,7 +457,7 @@ fn what_stands_in_the_way() {
     let temp = TempDir::new();
     temp.file(r"setup\01_setup.ps1", "");
     let inspector = super::start_tests::inspector(&temp, &windows);
-    let state = inspector.install_server(true);
+    let state = inspector.install_server(true, false, false);
     assert_eq!((refused(&state), brief(&state)), (Some(FailureKind::Closed), (World::Blocked, None)));
     let setup = state.setup.unwrap();
     assert_eq!((setup.closed, setup.install.closed), (None, Some(InstallClosed::Path)));
@@ -432,14 +466,14 @@ fn what_stands_in_the_way() {
     steps(&temp);
     fs::remove_file(temp.path().join(r"setup\32_local_db.ps1")).unwrap();
     let inspector = super::start_tests::inspector(&temp, &windows);
-    let state = inspector.install_server(true);
+    let state = inspector.install_server(true, false, false);
     assert_eq!((refused(&state), brief(&state)), (Some(FailureKind::Closed), (World::Blocked, None)));
     let setup = state.setup.unwrap();
     assert_eq!((setup.closed, setup.install.closed), (None, Some(InstallClosed::NoStep)));
     // Nothing to set up.
     let temp = project();
     let inspector = super::start_tests::inspector(&temp, &windows);
-    assert_eq!(refused(&inspector.install_server(true)), Some(FailureKind::Closed));
+    assert_eq!(refused(&inspector.install_server(true, false, false)), Some(FailureKind::Closed));
     assert!(numbers(&windows).is_empty());
 }
 
@@ -459,7 +493,7 @@ fn two_presses_are_one_work() {
     let presses: Vec<_> = (0..2)
         .map(|_| {
             let inspector = inspector.clone();
-            std::thread::spawn(move || inspector.install_server(false))
+            std::thread::spawn(move || inspector.install_server(false, false, false))
         })
         .collect();
     for press in presses {
@@ -557,6 +591,38 @@ fn what_an_update_has_changed() {
         let sha = if changes { NEW } else { OLD }.to_string();
         assert_eq!((view.folder, view.unfinished), (Folder::Git { branch: "dev".into(), sha, channel: true }, !changes));
     }
+}
+
+/// Step 09 would build the server of the files of two versions. The update goes on, and so does the bot AI model.
+#[test]
+fn no_server_of_two_versions() {
+    let (temp, windows, inspector) = super::llm_job_tests::without_the_model();
+    on_branch(&temp, "dev", OLD);
+    temp.file(r"src\new.java", "");
+    temp.file(r"setup\logs\23_update_pending.txt", "");
+    windows.goes(|root, run, screen| {
+        finishes(root, run, screen);
+        Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
+    });
+    let state = inspector.inspect();
+    // The world that is there wakes as before.
+    assert_eq!(brief(&state).1, Some(Action::Wake));
+    let view = state.setup.unwrap();
+    assert_eq!((view.install.stages.as_slice(), view.install.closed), (&[Bots][..], Some(InstallClosed::Unfinished)));
+    assert!(!view.can_install() && view.closed.is_none());
+    for llm in [false, true] {
+        assert_eq!(refused(&inspector.install_server(false, llm, false)), Some(FailureKind::Closed));
+    }
+    // Also after the words about the update are over.
+    inspector.setup().forget();
+    assert_eq!(refused(&inspector.install_server(false, false, false)), Some(FailureKind::Closed));
+    assert!(numbers(&windows).is_empty());
+
+    assert_eq!(inspector.install_llm(false).step_failure, None);
+    to_the_end(&inspector);
+    assert_eq!(inspector.update_project(false, None).unwrap().step_failure, None);
+    to_the_end(&inspector);
+    assert_eq!(numbers(&windows), ["08", "23"]);
 }
 
 /// A world of this folder that works, on the branch dev; no other folder of the game works beside it. Its database is that of the
@@ -693,7 +759,7 @@ fn a_work_that_breaks() {
     let windows = FakeWindows::new(Scene::Nothing);
     windows.goes(|_, _, _| panic!("the test breaks it"));
     let inspector = inspector(&temp, &windows);
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     assert_eq!(to_the_end(&inspector).result, failed(Bots, FailureKind::Failed, None));
 }
 

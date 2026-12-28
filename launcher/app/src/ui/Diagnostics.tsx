@@ -1,12 +1,17 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { offersEntry } from "../client";
 import { isWordKey, useWords, type WordKey } from "../i18n";
 import { databaseWord } from "../localDatabase";
 import type { Activity, Check, Component, DatabaseService, Fix, LocalDatabase, Message, PortService, ProjectState } from "../project";
+import { isRepair } from "../repair";
 import type { BotReport } from "../report";
+import { serverJob } from "../setup";
+import { EntryBlock, Fixes } from "./ClientCard";
 import { FilePath } from "./FilePath";
 import { LAUNCHER_COMMAND, WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
 import { PageHead } from "./PageHead";
+import { Repair } from "./Repair";
 import { StopDatabase } from "./StopDatabase";
 
 const ACTIVITY_LOOKS: Record<Activity, { icon: IconName; tone: string }> = {
@@ -40,6 +45,9 @@ function componentLook({ state, blocksLaunch, optional }: Component): { icon: Ic
 	if (state === "ok") {
 		return { icon: "ok", tone: "ok" };
 	}
+	if (state === "installing") {
+		return { icon: "checking", tone: "quiet" };
+	}
 	if (state === "missing" && optional) {
 		return { icon: "quiet", tone: "quiet" };
 	}
@@ -48,18 +56,30 @@ function componentLook({ state, blocksLaunch, optional }: Component): { icon: Ic
 
 function FixLine({ fix }: { fix: Fix }) {
 	const { t } = useWords();
-	return (
-		<p className="fix">
-			{fix.kind === "wizard"
-				? t("diag.fixWizard", { file: WIZARD_FILE, step: t(`step.${fix.step}`) })
-				: t("diag.fixFile", { file: fix.file })}
-		</p>
-	);
+	const words = () => {
+		switch (fix.kind) {
+			case "wizard":
+				return t("diag.fixWizard", { file: WIZARD_FILE, step: t(`step.${fix.step}`) });
+			case "file":
+				return t("diag.fixFile", { file: fix.file });
+			case "localAi":
+				return t("diag.fixLocalAi");
+			case "repair":
+				return t("diag.fixRepair");
+			case "client":
+				return t("client.diag.card");
+			case "setup":
+				return t("diag.fixSetup");
+		}
+	};
+	return <p className="fix">{words()}</p>;
 }
 
-function ComponentRow({ component }: { component: Component }) {
+function ComponentRow({ check, data, component }: { check: Check; data: ProjectState; component: Component }) {
 	const { t } = useWords();
 	const { id, optional, state, messages, fix } = component;
+	// Its button is the way to put it right.
+	const entry = id === "client" && state !== "installing" && offersEntry(data) !== null;
 	return (
 		<li className="component">
 			<div className="component-head">
@@ -70,7 +90,9 @@ function ComponentRow({ component }: { component: Component }) {
 			{messages.map((message) => (
 				<MessageLine key={message.key} message={message} />
 			))}
-			{state !== "ok" && <FixLine fix={fix} />}
+			{id === "client" && data.client && <Fixes client={data.client} />}
+			{entry && <EntryBlock check={check} />}
+			{state !== "ok" && state !== "installing" && !entry && <FixLine fix={fix} />}
 		</li>
 	);
 }
@@ -151,8 +173,8 @@ function RunningPanel({ check, data }: { check: Check; data: ProjectState }) {
 					if (id === "database" && local) {
 						return <LocalDatabaseRow key={id} check={check} data={data} local={local} />;
 					}
-					// The core calls the model switched off: it looks stopped and says so.
-					const off = id === "memoryModel" && running.memoryModel.switchedOff;
+					// The core calls the model switched off: it looks stopped and says so. The switch of the player is for both of them.
+					const off = (id === "chatModel" || id === "memoryModel") && running[id].switchedOff;
 					const note = id === "database" ? databaseNote(running[id]) : portNote(running[id]);
 					return (
 						<ServiceRow
@@ -160,7 +182,7 @@ function RunningPanel({ check, data }: { check: Check; data: ProjectState }) {
 							name={t(`service.${id}`)}
 							activity={off ? "stopped" : running[id].activity}
 							word={off ? "model.off" : undefined}
-							note={off ? t("service.memoryOff") : note}
+							note={off ? t(data.llm?.on === false ? "service.llmOff" : "service.memoryOff") : note}
 						/>
 					);
 				})}
@@ -201,7 +223,8 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 	);
 }
 
-function MainPanel({ check: { data, failure } }: { check: Check }) {
+function MainPanel({ check }: { check: Check }) {
+	const { data, failure } = check;
 	const { t } = useWords();
 	if (failure) {
 		return (
@@ -238,7 +261,7 @@ function MainPanel({ check: { data, failure } }: { check: Check }) {
 			<h2>{t("diag.components")}</h2>
 			<ul>
 				{data.components.map((component) => (
-					<ComponentRow key={component.id} component={component} />
+					<ComponentRow key={component.id} check={check} data={data} component={component} />
 				))}
 			</ul>
 		</section>
@@ -266,7 +289,7 @@ interface NotedButtonProps {
 	onPress: () => void;
 }
 
-function ReportButtons({ check, report }: Props) {
+function ReportButtons({ check, report }: Omit<Props, "onWake">) {
 	const { t } = useWords();
 	const { state, logs } = check.data?.report ?? { state: "unknown" as const, logs: false };
 	const note = report.running ? "report.wait" : `report.${state}` as const;
@@ -291,7 +314,7 @@ function ReportButtons({ check, report }: Props) {
 }
 
 /** Why there is no report or no folder; nothing while all is well. */
-function HeadFailure({ check: { refused }, report: { failure } }: Props) {
+function HeadFailure({ check: { refused }, report: { failure } }: Omit<Props, "onWake">) {
 	const { t } = useWords();
 	const words: string[] = [];
 	if (failure && failure.kind !== "closed") {
@@ -315,13 +338,29 @@ function HeadFailure({ check: { refused }, report: { failure } }: Props) {
 interface Props {
 	check: Check;
 	report: BotReport;
+	/** The way of the button on Home, and Home itself. */
+	onWake: () => void;
 }
 
-export function Diagnostics({ check, report }: Props) {
+export function Diagnostics({ check, report, onWake }: Props) {
 	const { t } = useWords();
 	const { data, checking, again } = check;
+	const panels = useRef<HTMLDivElement>(null);
+	const job = serverJob(data?.setup);
+	const repairs = job !== null && isRepair(job.kind);
+	const ended = data?.setup?.last;
+	const isEnd = !repairs && ended != null && isRepair(ended.kind);
+	const setup = data?.setup;
+	// The course of a repair and its end stand above the list, and the button that began it may be far below.
+	useEffect(() => {
+		if (repairs || isEnd) {
+			panels.current?.scrollTo({ top: 0 });
+		}
+	}, [repairs, isEnd]);
+	const repair = data && setup && <Repair check={check} state={data} setup={setup} onWake={onWake} />;
 	return (
-		<section className="section diagnostics">
+		// As high as the window, and what does not fit scrolls inside: it asks for no height of the window (App.tsx).
+		<section className="section section-fill diagnostics">
 			<PageHead title={t("diag.title")} subtitle={t("diag.subtitle")}>
 				<div className="head-buttons">
 					<ReportButtons check={check} report={report} />
@@ -332,8 +371,12 @@ export function Diagnostics({ check, report }: Props) {
 				</div>
 			</PageHead>
 			<HeadFailure check={check} report={report} />
-			<div className="diagnostics-panels" aria-busy={checking}>
-				<MainPanel check={check} />
+			<div ref={panels} className="diagnostics-panels tab-panel-scroll" aria-busy={checking}>
+				<div className="side-panels main-panels">
+					{(repairs || isEnd) && repair}
+					<MainPanel check={check} />
+					{!repairs && !isEnd && repair}
+				</div>
 				{data && (
 					<div className="side-panels">
 						<RunningPanel check={check} data={data} />

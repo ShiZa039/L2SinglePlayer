@@ -17,7 +17,7 @@ import { NoPart } from "./mind/pieces";
 import { PageHead } from "./PageHead";
 import { Unready } from "./Unready";
 
-function initialTab(): MindTab {
+export function initialTab(): MindTab {
 	const asked = import.meta.env.DEV && new URLSearchParams(location.search).get("tab");
 	return MIND_TABS.find((tab) => tab === asked) ?? "bots";
 }
@@ -84,10 +84,20 @@ function Waiting({ acts, world }: { acts: Acts; world: WorldScreen }) {
 	) : null;
 }
 
-export function Mind({ check, world, shown }: { check: Check; world: WorldScreen; shown: boolean }) {
+interface Props {
+	check: Check;
+	world: WorldScreen;
+	shown: boolean;
+	/** Kept by App: other pages lead to the tab of the models. */
+	tab: MindTab;
+	onTab: (tab: MindTab) => void;
+	/** The page "Setup". */
+	onSetup: () => void;
+}
+
+export function Mind({ check, world, shown, tab, onTab, onSetup }: Props) {
 	const { t } = useWords();
 	const id = useId();
-	const [tab, setTab] = useState<MindTab>(initialTab);
 	// What is typed into the settings of the cloud outlives a walk to another tab. The key is never here: KeyCard.
 	const [drafts, setAllDrafts] = useState<Drafts>({});
 	const setDrafts = useCallback((change: (all: Drafts) => Drafts) => setAllDrafts(change), []);
@@ -102,7 +112,7 @@ export function Mind({ check, world, shown }: { check: Check; world: WorldScreen
 		}
 		event.preventDefault();
 		const next = MIND_TABS[(MIND_TABS.indexOf(tab) + step + MIND_TABS.length) % MIND_TABS.length]!;
-		setTab(next);
+		onTab(next);
 		document.getElementById(`${id}-tab-${next}`)?.focus();
 	};
 
@@ -128,7 +138,7 @@ export function Mind({ check, world, shown }: { check: Check; world: WorldScreen
 			case "companions":
 				return <CompanionsTab acts={acts} />;
 			case "local":
-				return <LocalTab check={check} world={world} />;
+				return <LocalTab check={check} world={world} onSetup={onSetup} />;
 		}
 	};
 
@@ -153,7 +163,7 @@ export function Mind({ check, world, shown }: { check: Check; world: WorldScreen
 								aria-selected={one === tab}
 								aria-controls={`${id}-panel-${one}`}
 								tabIndex={one === tab ? 0 : -1}
-								onClick={() => setTab(one)}
+								onClick={() => onTab(one)}
 								onKeyDown={move}
 							>
 								{t(`mind.tab.${one}`)}

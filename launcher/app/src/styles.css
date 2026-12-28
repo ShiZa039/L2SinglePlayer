@@ -422,6 +422,16 @@ button {
 	text-shadow: 0 1px 6px #000;
 }
 
+/* The words after buttons do not stick to them. */
+.home :is(.sleep-buttons, .client-entry, .home-game) ~ .reason {
+	margin-top: 12px;
+}
+
+/* A page with the ways to get the game is high enough: an empty place under its words would push the news of an update out of the window. */
+.home :is(.client-entry, .home-game) ~ .reason {
+	min-height: 0;
+}
+
 /* A question over the window: before it closes, and before the world wakes without enough memory */
 .question {
 	width: 560px;
@@ -760,6 +770,8 @@ input {
 .side-panels {
 	display: grid;
 	gap: 12px;
+	align-content: start;
+	min-width: 0;
 }
 
 .panel {
@@ -1179,7 +1191,7 @@ input {
 
 /* The same number is the smallest width of the window: TWO_COLUMNS in src-tauri\src\fit.rs. */
 @media (min-width: 1160px) {
-	.diagnostics-panels:has(.side-panels) {
+	.diagnostics-panels:has(.side-panels + .side-panels) {
 		grid-template-columns: minmax(0, 1fr) 380px;
 	}
 }

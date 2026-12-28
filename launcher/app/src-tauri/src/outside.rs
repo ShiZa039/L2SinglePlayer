@@ -3,11 +3,12 @@
 
 use std::ffi::OsStr;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use crate::client_windows;
 use crate::folder_processes::{self, Process};
 use crate::health::{self, Health};
-use crate::hidden_step::{self, End, Going, Step};
+use crate::hidden_step::{self, End, Going, Identity, Sought, Step};
 use crate::launch;
 use crate::local_http::{self, Answer, HttpError, Request};
 use crate::memory::Program;
@@ -15,6 +16,7 @@ use crate::running::{self, Observed};
 use crate::setup_plan::Run;
 use crate::state::Places;
 use crate::update_check::{self, GitEnd};
+use crate::video_card::{self, Card};
 use crate::win;
 use crate::win_memory::{self, Memory};
 
@@ -26,14 +28,25 @@ pub trait Outside: Send + Sync {
     fn health(&self, port: u16) -> Health;
     /// None - Windows did not tell.
     fn memory(&self) -> Option<Memory>;
+    /// None - Windows did not tell.
+    fn video_cards(&self) -> Option<Vec<Card>>;
     /// Empty when Windows did not tell.
     fn programs(&self) -> Vec<Program>;
     fn wake(&self, root: &Path) -> io::Result<()>;
     fn play(&self, root: &Path) -> io::Result<()>;
     /// Waits for the end of the step.
     fn run_step(&self, root: &Path, step: &Step) -> io::Result<End>;
+    /// The same with the rights of the administrator: Windows asks the player for them, and his "no" is an error (is_refusal of
+    /// client_windows.rs). Nobody can stop such a step: `late` is called when its limit is over, and it is waited for to its end.
+    fn run_as_administrator(&self, root: &Path, step: &Step, late: &dyn Fn()) -> io::Result<End>;
+    /// Asks the player for a folder and waits for his answer; None - he has shown none.
+    fn pick_folder(&self) -> io::Result<Option<PathBuf>>;
+    /// On the disk of this folder; None - Windows did not tell.
+    fn free_space(&self, folder: &Path) -> Option<u64>;
     /// Starts a step of the installation or of the update with its screen written to this file, and does not wait for it.
     fn start_step(&self, root: &Path, run: &Run, screen: &Path) -> io::Result<Box<dyn Going>>;
+    /// What became of a step another launcher has started.
+    fn find_step(&self, identity: Identity) -> Sought;
     /// The command lines of the powershell.exe at work; those closed to us are left out: a step runs under the same user.
     fn powershells(&self) -> io::Result<Vec<String>>;
     /// `inside` - about the project folder; else the folder is only where a Git may be.
@@ -68,6 +81,10 @@ impl Outside for Windows {
         win_memory::memory().ok()
     }
 
+    fn video_cards(&self) -> Option<Vec<Card>> {
+        video_card::list().ok()
+    }
+
     fn programs(&self) -> Vec<Program> {
         win_memory::programs().unwrap_or_default()
     }
@@ -84,8 +101,24 @@ impl Outside for Windows {
         hidden_step::run(root, step)
     }
 
+    fn run_as_administrator(&self, root: &Path, step: &Step, late: &dyn Fn()) -> io::Result<End> {
+        client_windows::run_as_administrator(root, step, late)
+    }
+
+    fn pick_folder(&self) -> io::Result<Option<PathBuf>> {
+        client_windows::pick_folder()
+    }
+
+    fn free_space(&self, folder: &Path) -> Option<u64> {
+        client_windows::free_space(folder).ok()
+    }
+
     fn start_step(&self, root: &Path, run: &Run, screen: &Path) -> io::Result<Box<dyn Going>> {
         Ok(Box::new(hidden_step::start(root, run.step.file, &run.args, screen)?))
+    }
+
+    fn find_step(&self, identity: Identity) -> Sought {
+        hidden_step::find(identity)
     }
 
     fn powershells(&self) -> io::Result<Vec<String>> {

@@ -119,6 +119,26 @@ fn the_servers_and_the_models() {
     assert_eq!(list[0].title(), "java.exe (11)");
 }
 
+/// Step 08 tries the model out on a free port, with the same program.
+#[test]
+fn the_model_on_trial() {
+    let of_the_world = |line: Option<&str>| {
+        let model = process(1, "llama-server.exe", Some(r"D:\Игра L2\llm\bin\llama-server.exe"), line);
+        let (game, rest, unread) = sorted(&[model]);
+        assert!(game.is_empty() && unread.is_empty());
+        rest == [1]
+    };
+    let line = |port: &str| format!(r#""D:\Игра L2\llm\bin\llama-server.exe" -m "D:\Игра L2\llm\x.gguf" --host 127.0.0.1 {port} -c 8192"#);
+    // No port, or none that can be read: as the model of the world.
+    for port in ["--port 8080", "--port 8081", "", "--port x", "--ports 51234"] {
+        assert!(of_the_world(Some(&line(port))), "{port}");
+    }
+    assert!(of_the_world(Some("--port")) && of_the_world(None));
+    for port in ["--port 51234", "--port  8082"] {
+        assert!(!of_the_world(Some(&line(port))), "{port}");
+    }
+}
+
 const GAME_LINE: &str = r#""java.exe" -server -Xmx8g -jar ..\libs\GameServer.jar"#;
 const LOGIN_LINE: &str = r#""java.exe" -server -Xmx256m -jar ..\libs\LoginServer.jar"#;
 

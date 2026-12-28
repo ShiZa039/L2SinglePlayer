@@ -2,8 +2,10 @@
 // ended. The computer itself keeps the invariant of the order: it refuses to be told to end anything else while a game server of the
 // folder is there.
 
+use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -11,10 +13,12 @@ use super::folder_processes_tests::{process, window};
 use super::start_tests::{inspector, project, FakeWindows, Scene, MAP_PORT};
 use super::TempDir;
 use crate::folder_processes::Process;
+use crate::hidden_step::End;
 use crate::local_http::{Answer, HttpError, Request};
 use crate::pages::LIFE_INI;
 use crate::project::{Inspector, ProjectState};
 use crate::running::{Java, Observed};
+use crate::setup_plan::STEP_CLIENT;
 use crate::sleep::{Outcome, Saved, Why, FORCE_LIMIT, REST_LIMIT, STOP_LIMIT};
 use crate::sleep_view::{Closed, Refusal, RestartClosed, SleepView, ViewStage};
 use crate::verdict::{Action, World};
@@ -156,7 +160,7 @@ pub fn working() -> Test {
 }
 
 pub const STOP: &str = "/api/ai/world/stop";
-const RESTART: &str = "/api/ai/world/restart";
+pub const RESTART: &str = "/api/ai/world/restart";
 pub const CANCEL: &str = "/api/ai/world/cancel";
 
 impl Test {
@@ -270,6 +274,26 @@ fn the_world_is_put_to_sleep() {
     // It can be woken again, and then the words are over.
     assert_eq!(brief(&test.inspector.inspect()), (World::Ready, Some(Action::Wake)));
     assert_eq!(test.inspector.wake_world(true).unwrap().sleep.unwrap().outcome, None);
+}
+
+/// Step 08 is at the test of the model: the world falls asleep, and the step goes on with its own one.
+#[test]
+fn the_model_on_trial_is_left_alone() {
+    const ON_TRIAL: u32 = MODEL + 1;
+    let test = working();
+    {
+        let mut computer = test.computer.lock().unwrap();
+        let line = |port: u16| Some(format!("llama-server.exe -m x --host 127.0.0.1 --port {port} -c 8192"));
+        let of_the_world = computer.list.iter_mut().find(|process| process.pid == MODEL).unwrap();
+        of_the_world.line = line(8080);
+        let on_trial = Process { pid: ON_TRIAL, line: line(51234), ..of_the_world.clone() };
+        computer.list.push(on_trial);
+    }
+    test.answers(STOP, true, test.world("saving", Some("stop"), Some("console"), 0));
+    test.inspector.sleep_world(false);
+    test.game_ends(true);
+    assert_eq!((test.to_the_end().outcome, test.ended()), (asleep(Saved::Yes), the_rest()));
+    assert!(test.computer.lock().unwrap().list.iter().any(|process| process.pid == ON_TRIAL));
 }
 
 #[test]
@@ -494,6 +518,36 @@ fn a_new_server_keeps_its_neighbours() {
     }
     assert_eq!(test.view().outcome, Some(Outcome::WokeAgain));
     assert!(test.ended().is_empty());
+}
+
+/// Step 37 in the folder of the player takes minutes, and the world is put to sleep and kept awake meanwhile.
+#[test]
+fn the_folder_of_the_game_does_not_hold_the_sleep() {
+    let test = working();
+    test.computer.lock().unwrap().list.retain(|process| process.name != "l2.exe");
+    fs::remove_dir_all(test.temp.path().join("client")).unwrap();
+    test.temp.file(STEP_CLIENT.file, "");
+    test.windows.picks(|| Some(r"D:\Game".into()));
+    let gate = Arc::new(AtomicBool::new(false));
+    let keeps = gate.clone();
+    test.windows.step_does(move |_, _| {
+        let begun = Instant::now();
+        while !keeps.load(Ordering::SeqCst) && begun.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        Ok(End::Code(1))
+    });
+    let works = |state: &ProjectState| state.client.as_ref().unwrap().work.is_some();
+    let state = test.inspector.use_own_client().unwrap();
+    assert!(works(&state) && state.sleep.unwrap().can_sleep);
+    test.answers(STOP, true, test.world("countdown", Some("stop"), Some("console"), 30));
+    let state = test.inspector.sleep_world(false);
+    assert!(works(&state) && state.sleep.unwrap().can_cancel);
+    test.answers(CANCEL, true, test.world("up", None, None, 0));
+    let state = test.inspector.cancel_world_stop();
+    assert!(works(&state), "nobody has waited for the step");
+    assert_eq!(state.sleep.unwrap().outcome, Some(Outcome::Cancelled));
+    gate.store(true, Ordering::SeqCst);
 }
 
 #[test]

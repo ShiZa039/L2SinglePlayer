@@ -67,7 +67,7 @@ fn everything_runs() {
         )
     };
     let answers = Answers { chat: Some(Health::Ready), memory: Some(Health::Ready) };
-    let run = decide(&seen, Models { chat: true, memory: true, memory_starts: true }, answers);
+    let run = decide(&seen, Models { chat: true, chat_starts: true, memory: true, memory_starts: true }, answers);
     assert_eq!(run.game_server.activity, Activity::Running);
     assert_eq!(run.login_server.activity, Activity::Running);
     for model in [&run.chat_model, &run.memory_model] {
@@ -217,14 +217,14 @@ fn a_model_is_what_it_answers() {
         (Some(Health::Silent), Activity::Silent),
         (None, Activity::Silent),
     ] {
-        let installed = Models { chat: true, memory: false, memory_starts: false };
+        let installed = Models { chat: true, chat_starts: true, memory: false, memory_starts: false };
         let run = decide(&seen, installed, Answers { chat: health, memory: None });
         assert_eq!((run.chat_model.service.activity, run.chat_model.installed), (activity, true));
         assert_eq!((run.memory_model.service.activity, run.memory_model.installed), (Activity::Occupied, false));
     }
 }
 
-/// The 8B model that start_llm.bat will not start is "switched off" while it is not seen at work; the chat model never is.
+/// A model that start_llm.bat will not start is "switched off" while it is not seen at work.
 #[test]
 fn a_model_that_will_not_start_is_switched_off() {
     let both = [(8080, 1), (8081, 2)];
@@ -246,13 +246,14 @@ fn a_model_that_will_not_start_is_switched_off() {
     ];
     for (seen, health, activity, off) in cases {
         for (installed, starts) in [(false, false), (true, false), (true, true)] {
-            let files = Models { chat: installed, memory: installed, memory_starts: starts };
+            let files = Models { chat: installed, chat_starts: starts, memory: installed, memory_starts: starts };
             let run = decide(seen, files, Answers { chat: health, memory: health });
             let (memory, chat) = (&run.memory_model, &run.chat_model);
             let case = format!("{activity:?}, installed {installed}, starts {starts}");
             assert_eq!((memory.service.activity, memory.installed), (activity, installed), "{case}");
             assert_eq!(memory.switched_off, off && !starts, "{case}");
-            assert_eq!((chat.service.activity, chat.switched_off), (activity, false), "{case}");
+            // A chat model that is not installed is "not installed", and only one that is there can be off.
+            assert_eq!((chat.service.activity, chat.switched_off), (activity, off && installed && !starts), "{case}");
         }
     }
     let json = serde_json::to_value(run(&empty).memory_model).unwrap();

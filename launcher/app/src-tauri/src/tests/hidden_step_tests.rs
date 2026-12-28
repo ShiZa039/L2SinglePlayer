@@ -1,10 +1,11 @@
 // A step without a window: small scripts of the test, run by the real Windows PowerShell.
 
+use std::collections::HashMap;
 use std::fs;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::TempDir;
-use crate::hidden_step::{run, start, End, FailureKind, Going, Step, StepFailure};
+use crate::hidden_step::{find, find_among, run, start, written, End, FailureKind, Going, Identity, Sought, Step, StepFailure};
 use crate::outside::Windows;
 use crate::setup_job::no_other_step;
 use crate::win;
@@ -118,6 +119,80 @@ fn a_step_that_has_ended_is_not_seen() {
         waits();
     }
     assert_eq!(no_other_step(temp.path(), &Windows), Ok(()));
+}
+
+fn is_gone(identity: Identity) -> bool {
+    matches!(find(identity), Sought::Gone)
+}
+
+fn still_works(identity: Identity) -> Box<dyn Going> {
+    match find(identity) {
+        Sought::Works(going) => going,
+        Sought::Closed | Sought::Gone => panic!("{identity:?} is not found"),
+    }
+}
+
+/// A launcher that is closed, and another one that finds its step by the process.
+#[test]
+fn a_step_found_by_another_launcher() {
+    let temp = TempDir::named("l2sp & (x) мир ");
+    temp.file(
+        r"setup\01_setup.ps1",
+        "Write-Host '===== JDK 27 ====='\n\
+         [IO.File]::WriteAllText(\"$PSScriptRoot\\went.txt\", '')\n\
+         for ($i = 0; $i -lt 1000 -and -not (Test-Path -LiteralPath \"$PSScriptRoot\\gate.txt\"); $i++) { Start-Sleep -Milliseconds 20 }\n\
+         exit 7\n",
+    );
+    let screen = temp.path().join("screen.log");
+    let started = Instant::now();
+    let waits = |pause| {
+        assert!(started.elapsed() < ENOUGH);
+        std::thread::sleep(Duration::from_millis(pause));
+    };
+    let going = start(temp.path(), r"setup\01_setup.ps1", &[], &screen).unwrap();
+    let identity = going.identity().unwrap();
+    assert_eq!(identity.pid, going.id());
+    // The handles of the first launcher are closed, as after its end. The step goes on.
+    drop(going);
+    while !temp.path().join(r"setup\went.txt").exists() {
+        waits(5);
+    }
+    let mut found = still_works(identity);
+    assert_eq!((found.code().unwrap(), found.identity()), (None, Some(identity)));
+    // The screen is open for writing all the time, and the time of its last word is known all the same.
+    waits(1500);
+    let silent = SystemTime::now().duration_since(written(&screen).unwrap()).unwrap();
+    assert!((Duration::from_millis(1400)..ENOUGH).contains(&silent), "{silent:?}");
+
+    // The same pid, another process.
+    assert!(is_gone(Identity { created: identity.created + 1, ..identity }));
+    assert!(is_gone(Identity { pid: std::process::id(), ..identity }));
+    // Nobody has these: an odd one, and the one that stands for no process.
+    assert!(is_gone(Identity { pid: u32::MAX, ..identity }) && is_gone(Identity { pid: 0, ..identity }));
+
+    temp.file(r"setup\gate.txt", "");
+    let code = loop {
+        if let Some(code) = found.code().unwrap() {
+            break code;
+        }
+        waits(5);
+    };
+    assert_eq!((code, found.code().unwrap()), (7, Some(7)), "the code of cmd is that of the step");
+    // It has ended, though its pid is still held by the handle.
+    assert!(is_gone(identity));
+}
+
+/// A step of the administrator is a step all the same; a service that has got the pid of an old one is not.
+#[test]
+fn a_process_that_is_closed_to_us() {
+    // The process "System" is there on every computer, and nobody may wait for it; here it goes under other names.
+    let system = Identity { pid: 4, created: 1 };
+    let sought = |pid: u32, name: &str| find_among(system, || Some(HashMap::from([(pid, name.to_string())])));
+    let is_closed = |sought| matches!(sought, Sought::Closed);
+    assert!(is_closed(sought(4, "cmd.exe")) && is_closed(sought(4, "CMD.EXE")));
+    assert!(is_closed(find_among(system, || None)), "Windows does not tell");
+    assert!(!is_closed(sought(4, "svchost.exe")) && !is_closed(sought(8, "cmd.exe")));
+    assert!(is_gone(system));
 }
 
 #[test]

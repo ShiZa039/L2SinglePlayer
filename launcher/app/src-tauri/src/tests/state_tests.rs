@@ -1,5 +1,6 @@
 use std::fs::{self, File};
 use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
 use std::process::Command;
 
 use serde_json::{json, Value};
@@ -8,12 +9,12 @@ use super::record_tests::{built_project, touch};
 use super::TempDir;
 use crate::state::build_record::HashMemo;
 use crate::state::Condition::{Attention, Missing, Ok as Good};
-use crate::state::{check_all, models, Component, Condition, Fix, Log, Places};
+use crate::state::{check_all, geodata_of, models, Component, Condition, Fix, Log, Places};
 
 const GOOD_HOSTS: &str = "127.0.0.1 localhost\r\n127.0.0.1 l2authd.lineage2.com\r\n";
 const LOG_02: &str = r"setup\logs\02_database.log";
 const LOG_09: &str = r"setup\logs\09_build_bots.log";
-const MODEL: &str = r"llm\models\Qwen3-4B-Q4_K_M.gguf";
+pub const MODEL: &str = r"llm\models\Qwen3-4B-Q4_K_M.gguf";
 const VOICE_SETUP: &str = r"setup\25_voice.bat";
 const VOICE: [&str; 7] = [
     r"voice\whisper\Release\whisper-server.exe",
@@ -38,6 +39,20 @@ pub const OLD_START_LLM: &str = "@echo off\r\nset HAS8=0\r\nif exist \"%~dp0mode
 pub fn all(temp: &TempDir) -> Vec<Component> {
     let places = Places { root: temp.path().to_path_buf(), hosts: temp.path().join("hosts") };
     check_all(&places, &mut HashMemo::default(), Log::AtRest)
+}
+
+/// A step that unpacks the server or the geodata: what cannot be read is being made. Without one it is a trouble.
+#[test]
+fn the_geodata_while_a_step_works() {
+    for (log, state, key) in [(Log::BeingWritten, Condition::Installing, "installing"), (Log::AtRest, Condition::Attention, "unreadable")] {
+        let geodata = geodata_of(Err(std::io::ErrorKind::PermissionDenied.into()), false, log);
+        assert_eq!((geodata.state, geodata.messages[0].key), (state, key));
+    }
+    // Its maps come one by one: they are being put, not cut.
+    for (log, state, key) in [(Log::BeingWritten, Condition::Installing, "installing"), (Log::AtRest, Condition::Missing, "geodata.cut")] {
+        let geodata = geodata_of(Ok(57), true, log);
+        assert_eq!((geodata.state, geodata.messages[0].key), (state, key));
+    }
 }
 
 fn one(temp: &TempDir, id: &str) -> Component {
@@ -65,10 +80,16 @@ fn args(temp: &TempDir, id: &str, key: &str) -> Value {
 }
 
 /// A sparse file: `length` bytes that take no place on the disk.
-fn sized_file(temp: &TempDir, relative: &str, length: u64) {
-    let path = temp.file(relative, "");
+pub fn sparse(root: &Path, relative: &str, length: u64) {
+    let path = root.join(relative);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "").unwrap();
     assert!(Command::new("fsutil").args(["sparse", "setflag"]).arg(&path).output().unwrap().status.success());
     File::options().write(true).open(&path).unwrap().set_len(length).unwrap();
+}
+
+fn sized_file(temp: &TempDir, relative: &str, length: u64) {
+    sparse(temp.path(), relative, length);
 }
 
 /// Everything but the voice.
@@ -87,6 +108,7 @@ pub fn installed() -> TempDir {
     built_project(&temp);
     temp.file(r"llm\bin\llama-server.exe", "");
     sized_file(&temp, MODEL, 2_000_000_001);
+    temp.file(r"setup\08_llm.ps1", "param([string]$Build = 'auto')\r\n");
     temp.file(VOICE_SETUP, "");
     temp.file(r"client\system\l2.exe", "");
     temp.file("hosts", GOOD_HOSTS);
@@ -106,9 +128,9 @@ fn complete_project() {
             ("database", Good, true, false, wizard("db")),
             ("geodata", Good, false, false, wizard("geo")),
             ("bots", Good, true, false, wizard("bots")),
-            ("llm", Good, false, false, wizard("llm")),
+            ("llm", Good, false, false, Fix::LocalAi),
             ("voice", Missing, false, true, Fix::File { file: VOICE_SETUP }),
-            ("client", Good, true, false, wizard("client")),
+            ("client", Good, false, false, wizard("client")),
         ]
     );
     assert!(components.iter().all(|c| !c.blocks_launch && c.remark.is_none()));
@@ -121,7 +143,7 @@ fn empty_project() {
     let components = all(&temp);
     assert!(components.iter().all(|c| c.state == Missing));
     let blocking: Vec<&str> = components.iter().filter(|c| c.blocks_launch).map(|c| c.id).collect();
-    assert_eq!(blocking, ["core", "database", "bots", "client"]);
+    assert_eq!(blocking, ["core", "database", "bots"]);
     assert_eq!(args(&temp, "core", "core.parts"), json!({"parts": ["jdk", "ant", "mobius"]}));
     assert_eq!(args(&temp, "llm", "llm.parts"), json!({"parts": ["engine", "chatModel"]}));
 }
@@ -256,7 +278,7 @@ fn llm_states() {
     let temp = TempDir::new();
     temp.file(r"llm\bin\llama-server.exe", "");
     assert_eq!(brief(&temp, "llm"), (Missing, vec!["llm.parts", "llm.bigNo"]));
-    assert_eq!(launch(&temp, "llm"), (false, Some("llm")));
+    assert_eq!(launch(&temp, "llm"), (false, Some("llmWizard")), "there is no step 08 here");
     temp.file(MODEL, "a download that stopped");
     assert_eq!(brief(&temp, "llm"), (Missing, vec!["llm.modelPartial", "llm.bigNo"]));
     sized_file(&temp, MODEL, 2_000_000_000);
@@ -298,23 +320,24 @@ fn voice_by_the_version_of_the_project() {
     assert_eq!(one(&temp, "voice").fix, Fix::Wizard { step: "voice" });
 }
 
+/// Whatever is wrong with the game itself, the start of the world stays open.
 #[test]
 fn client_states() {
     let temp = TempDir::new();
     let hosts = temp.file("hosts", GOOD_HOSTS);
     assert_eq!(brief(&temp, "client"), (Missing, vec!["client.none"]));
-    assert!(blocks(&temp, "client"));
+    assert_eq!(launch(&temp, "client"), OPEN);
     temp.file(r"client\system\l2.exe", "");
     assert_eq!(brief(&temp, "client"), (Good, vec!["client.ok"]));
     assert_eq!(launch(&temp, "client"), OPEN);
     {
         let _exclusive = File::options().read(true).share_mode(0).open(&hosts).unwrap();
         assert_eq!(brief(&temp, "client"), (Attention, vec!["unreadable"]));
-        assert!(blocks(&temp, "client"));
+        assert_eq!(launch(&temp, "client"), OPEN);
     }
     temp.file("hosts", "#127.0.0.1 l2authd.lineage2.com");
     assert_eq!(brief(&temp, "client"), (Attention, vec!["client.noHosts"]));
-    assert!(blocks(&temp, "client"));
+    assert_eq!(launch(&temp, "client"), OPEN);
     fs::remove_file(&hosts).unwrap();
     assert_eq!(brief(&temp, "client"), (Attention, vec!["client.noHosts"]));
 }

@@ -5,13 +5,15 @@ import { heightToAsk } from "./fit";
 import { initialLang, LangContext, saveLang, type Lang } from "./i18n";
 import { asksAboutMemory, saveAsksAboutMemory } from "./memory";
 import { LAUNCHER, useProject, type Action, type Check, type Core } from "./project";
+import { isRepair } from "./repair";
 import { useReport } from "./report";
+import { serverJob } from "./setup";
 import { CloseQuestion } from "./ui/CloseQuestion";
 import { Diagnostics } from "./ui/Diagnostics";
 import { Footer } from "./ui/Footer";
 import { Home } from "./ui/Home";
 import { MemoryQuestionDialog } from "./ui/MemoryQuestionDialog";
-import { Mind } from "./ui/Mind";
+import { initialTab, Mind } from "./ui/Mind";
 import { PageGuard } from "./ui/PageGuard";
 import { Settings } from "./ui/Settings";
 import { Setup } from "./ui/Setup";
@@ -108,6 +110,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const check = useProject(core);
 	const report = useReport(core);
 	const updates = useUpdates(core, check.data);
+	const [mindTab, setMindTab] = useState(initialTab);
 	const [onAuthorTab, setOnAuthorTab] = useState(false);
 	// One for all screens that show the live world: a screen adds itself to `shown` and takes what it needs.
 	const world = useWorldState(core, {
@@ -135,16 +138,23 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 
 	const start = (action: Action) => {
 		if (action === "install") {
-			setScreen("setup");
+			const job = serverJob(check.data?.setup);
+			setScreen(job && isRepair(job.kind) ? "diagnostics" : "setup");
 		} else {
 			check.perform(action === "wake" ? { kind: "wake", anyway: !asks } : { kind: "play" });
 		}
 	};
 
-	/** The page "Setup" wakes the world as Home does, and the course of it is seen there. */
-	const wakeFromSetup = () => {
+	/** The pages of the works wake the world as Home does, and the course of it is seen there. */
+	const wakeFromHome = () => {
 		setScreen("home");
 		start("wake");
+	};
+
+	/** The bot AI model has its card there. */
+	const showLocalAi = () => {
+		setMindTab("local");
+		setScreen("mind");
 	};
 
 	const wakeAnyway = (never: boolean) => {
@@ -158,10 +168,10 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const pages: Record<Screen, ReactNode> = {
 		home: <Home check={check} news={updates.news} onStart={start} />,
 		world: <WebPage check={check} />,
-		mind: <Mind check={check} world={world} shown={screen === "mind"} />,
+		mind: <Mind check={check} world={world} shown={screen === "mind"} tab={mindTab} onTab={setMindTab} onSetup={() => setScreen("setup")} />,
 		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} updates={updates} onAuthor={setOnAuthorTab} world={world} />,
-		setup: <Setup check={check} updates={updates} onWake={wakeFromSetup} />,
-		diagnostics: <Diagnostics check={check} report={report} />,
+		setup: <Setup check={check} updates={updates} onWake={wakeFromHome} onLocalAi={showLocalAi} />,
+		diagnostics: <Diagnostics check={check} report={report} onWake={wakeFromHome} />,
 	};
 
 	const { data, busy, perform } = check;

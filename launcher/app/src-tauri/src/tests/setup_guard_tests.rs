@@ -44,6 +44,11 @@ fn world_with_a_database(files: GitEnd) -> (Test, Arc<AtomicBool>) {
     (test, gate)
 }
 
+/// The look at the new version goes on until the gate is open.
+pub fn world_that_is_looked_at() -> (Test, Arc<AtomicBool>) {
+    world_with_a_database(said(BOTH))
+}
+
 fn said(out: &str) -> GitEnd {
     GitEnd::Code { code: 0, out: out.into(), err: String::new() }
 }
@@ -138,7 +143,7 @@ fn a_step_that_is_gone() {
             fs::remove_file(root.join(r"setup\02_database.ps1")).unwrap();
         }
     });
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     let end = to_the_end(&inspector);
     assert_eq!(end.result, failed(Schema, FailureKind::NoStep, Some(r"setup\02_database.ps1")));
     assert_eq!(serde_json::to_value(&end.result).unwrap()["failure"]["kind"], "noStep");
@@ -172,7 +177,7 @@ fn a_step_of_somebody_else_meanwhile() {
                     *of.upgrade().unwrap().powershells.lock().unwrap() = list.clone();
                 }
             });
-            inspector.install_server(false);
+            inspector.install_server(false, false, false);
             let end = to_the_end(&inspector);
             let JobResult::Failed { stage: at, failure } = &end.result else { panic!("{:?}", end.result) };
             assert_eq!((*at, failure.kind, numbers(&windows)), (stage, kind, went.clone()));
@@ -203,7 +208,7 @@ fn the_server_is_set_aside() {
     let (temp, windows, inspector) = an_old_core(true);
     temp.file(r"geodata_src\geodata.zip", "");
     assert_eq!(setup(&inspector).install.stages, [Core, Bots, StageId::Geodata]);
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     // It sees that the bar does not go back.
     let end = to_the_end(&inspector);
     assert_eq!(end.result, JobResult::Done { changed: true });
@@ -216,7 +221,7 @@ fn the_server_is_set_aside() {
 fn the_server_of_the_wizard_is_set_aside() {
     let (temp, windows, inspector) = an_old_core(false);
     assert_eq!(setup(&inspector).install.stages, [Core, Bots]);
-    inspector.install_server(false);
+    inspector.install_server(false, false, false);
     let end = to_the_end(&inspector);
     assert_eq!(end.result, failed(Bots, FailureKind::WizardDatabase, None));
     assert_eq!(serde_json::to_value(&end.result).unwrap()["failure"]["kind"], "wizardDatabase");

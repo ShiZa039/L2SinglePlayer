@@ -174,7 +174,7 @@ fn anyway_opens_no_other_lock() {
     assert_eq!(windows.starts(), (0, 0));
     // A part that is not installed, with the servers surely down.
     let (temp, windows) = scene(0);
-    std::fs::remove_file(temp.path().join(r"client\system\l2.exe")).unwrap();
+    std::fs::remove_file(temp.path().join(r"setup\logs\09_build_bots.log")).unwrap();
     assert_eq!(inspector(&temp, &windows).wake_world(true).unwrap().verdict.world, World::Blocked);
     assert_eq!(windows.starts(), (0, 0));
 }

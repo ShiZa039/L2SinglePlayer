@@ -105,7 +105,7 @@ pub struct Observed {
     pub java: HashMap<u32, Java>,
     /// The command lines of mariadbd.exe by pid, by the same rule; None - closed to us.
     pub databases: HashMap<u32, Option<String>>,
-    /// The full paths of the programs of both; without those that are closed to us.
+    /// The full paths of the programs of both, and of the game; without those that are closed to us.
     pub programs: HashMap<u32, PathBuf>,
 }
 
@@ -135,6 +135,14 @@ impl Observed {
     /// The game is open: it has its memory already.
     pub fn game_is_open(&self) -> bool {
         self.processes().any(|(_, name)| is_one_of(name, GAME_CLIENT))
+    }
+
+    /// A game started from one of these folders is open. One whose path is closed to us may be it: the game asks for the rights of the
+    /// administrator when the player starts it himself.
+    pub fn game_is_open_in(&self, folders: &[PathBuf]) -> bool {
+        let is_of = |program: &PathBuf| folders.iter().any(|folder| win::lies_in(program, folder));
+        let is_open = |(pid, name): (u32, &String)| is_one_of(name, GAME_CLIENT) && self.programs.get(&pid).is_none_or(is_of);
+        self.processes.is_none() || self.processes().any(is_open)
     }
 }
 
@@ -279,7 +287,8 @@ pub fn decide(seen: &Observed, installed: Models, answers: Answers) -> Running {
     Running {
         game_server,
         login_server,
-        chat_model: model(seen, CHAT_MODEL_PORT, installed.chat, true, answers.chat),
+        // Not installed is not switched off.
+        chat_model: model(seen, CHAT_MODEL_PORT, installed.chat, installed.chat_starts || !installed.chat, answers.chat),
         memory_model: model(seen, MEMORY_MODEL_PORT, installed.memory, installed.memory_starts, answers.memory),
         database: database_service(seen),
     }
@@ -307,7 +316,7 @@ pub fn observe() -> Observed {
     let listeners_v6 = win::listeners_v6().ok();
     let mut seen = Observed { listeners_v4, listeners_v6, processes: win::process_names().ok(), ..Observed::default() };
     let pids = |names: &[&str]| seen.processes().filter(|(_, name)| is_one_of(name, names)).map(|(pid, _)| pid).collect::<Vec<_>>();
-    let (java, databases) = (pids(JAVA), pids(MARIADB));
+    let (java, databases, games) = (pids(JAVA), pids(MARIADB), pids(GAME_CLIENT));
     seen.java = java
         .iter()
         .filter_map(|&pid| Some((pid, java_of(win::command_line(pid), || win::session_of(pid))?)))
@@ -316,6 +325,6 @@ pub fn observe() -> Observed {
         .iter()
         .filter_map(|&pid| Some((pid, told(win::command_line(pid), || win::session_of(pid))?)))
         .collect();
-    seen.programs = java.into_iter().chain(databases).filter_map(|pid| Some((pid, win::program_path(pid)?))).collect();
+    seen.programs = java.into_iter().chain(databases).chain(games).filter_map(|pid| Some((pid, win::program_path(pid)?))).collect();
     seen
 }

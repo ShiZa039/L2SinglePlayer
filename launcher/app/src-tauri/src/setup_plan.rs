@@ -1,169 +1,51 @@
-// What the launcher sets up and updates: the stages, the steps of setup\ that make them, what each of them says on the screen, and which
-// stages this folder lacks. Only data and rules, nothing is run here: that is setup_job.rs. The steps are not changed for the launcher,
-// so their words are repeated here; the test the_words_of_the_steps compares them with the files of setup\.
+// What the launcher sets up and updates: the steps of setup\ that make the stages (setup_phases.rs), which stages this folder lacks, and
+// what a press of a button comes to. Only data and rules, nothing is run here: that is setup_job.rs.
 
-use std::fs;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+use crate::client_plan::{self, ClientOffer};
+use crate::geodata_source::{self, geodata_source, is_cut, Geodata, GEODATA_SOURCE};
 use crate::hidden_step::FailureKind;
 use crate::local_db;
 use crate::project_git::Folder;
+use crate::repair_plan;
 use crate::running::{self, Activity, Java, Observed};
+use crate::setup_phases::{disk_bytes, download_bytes, SPARE_BYTES};
+pub use crate::setup_phases::{phases, usual_seconds, Growing, PhaseId, StageId};
 use crate::state::{is_for_the_wizard, local_database_is_broken, schema, Component, Condition, Log, Schema};
+use crate::text::{read_text, FileText};
+use crate::video_card::{Build, Choice, Weak};
 use crate::world_part::plain_path;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum StageId {
-    /// Whether the new version fits this folder, before anything is touched.
-    Look,
-    Asleep,
-    Download,
-    Replace,
-    Core,
-    Database,
-    Schema,
-    Bots,
-    Geodata,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PhaseId {
-    Look,
-    Asleep,
-    Checks,
-    Git,
-    Java,
-    Ant,
-    Mobius,
-    Build,
-    DbDownload,
-    DbUnpack,
-    DbMake,
-    UnpackServer,
-    DbRoot,
-    DbImport,
-    Sources,
-    Hooks,
-    Compile,
-    Deploy,
-    Rules,
-    Geodata,
-    Fetch,
-    Snapshot,
-    Check,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum JobKind {
     Install,
     Update,
+    /// The bot AI model alone; the game may come after it, when both are left of an installation.
+    Llm,
+    /// The game alone.
+    Client,
+    /// The four of "Repair" (repair_plan.rs): new passwords of the database; a new world; the world of the copy; the server and the bots
+    /// built anew.
+    Access,
+    Reset,
+    Return,
+    Rebuild,
 }
 
-/// The file that grows while it is downloaded, from the project folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Growing {
-    File(&'static str),
-    /// The `*.part` of a folder.
-    Parts(&'static str),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Load {
-    pub file: Growing,
-    /// None - the size is not known before the end.
-    pub total: Option<u64>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct Phase {
-    pub id: PhaseId,
-    /// It begins when a line of the screen begins with one of these. The first phase of a step begins with the step.
-    pub marks: &'static [&'static str],
-    /// Usual seconds, on the computer of the owner.
-    pub seconds: u64,
-    pub load: Option<Load>,
-}
-
-impl Phase {
-    /// Only when there is no Git on the computer.
-    pub fn optional(&self) -> bool {
-        self.id == PhaseId::Git
+impl JobKind {
+    /// The mark of step 35 is its own: it is what goes on by it.
+    pub fn moves_the_world(self) -> bool {
+        matches!(self, Self::Reset | Self::Return)
     }
-}
 
-const fn phase(id: PhaseId, marks: &'static [&'static str], seconds: u64) -> Phase {
-    Phase { id, marks, seconds, load: None }
-}
-
-const fn download(id: PhaseId, marks: &'static [&'static str], seconds: u64, file: Growing, total: Option<u64>) -> Phase {
-    Phase { id, marks, seconds, load: Some(Load { file, total }) }
-}
-
-/// -ArchiveBytes of steps 28 and 32.
-pub const GIT_BYTES: u64 = 52_686_313;
-pub const MARIADB_BYTES: u64 = 106_623_921;
-const GIT_FILES: Growing = Growing::Parts(r"backup\git");
-
-const LOOK: &[Phase] = &[phase(PhaseId::Look, &[], 3)];
-const ASLEEP: &[Phase] = &[phase(PhaseId::Asleep, &[], 45)];
-const CORE: &[Phase] = &[
-    phase(PhaseId::Checks, &[], 2),
-    download(PhaseId::Git, &["  Git not found - running step 28"], 20, GIT_FILES, Some(GIT_BYTES)),
-    download(PhaseId::Java, &["===== JDK 27"], 25, Growing::File(r"tools\jdk27.zip"), None),
-    download(PhaseId::Ant, &["===== Apache Ant"], 15, Growing::File(r"tools\ant.zip"), None),
-    phase(PhaseId::Mobius, &["===== L2J Mobius core"], 30),
-    phase(PhaseId::Build, &["===== ant build"], 95),
-];
-const DATABASE: &[Phase] = &[
-    download(PhaseId::DbDownload, &[], 35, Growing::Parts(r"backup\mariadb"), Some(MARIADB_BYTES)),
-    phase(PhaseId::DbUnpack, &["Archive: "], 5),
-    phase(PhaseId::DbMake, &["Port: "], 30),
-];
-const SCHEMA: &[Phase] = &[
-    phase(PhaseId::UnpackServer, &[], 115),
-    phase(PhaseId::DbRoot, &["== 3. MariaDB root login =="], 15),
-    phase(PhaseId::DbImport, &["== 7. Import SQL schema =="], 25),
-];
-const BOTS: &[Phase] = &[
-    // The words are those of the update, which runs step 09 itself.
-    phase(PhaseId::Sources, &["== Step 09: rebuild"], 4),
-    phase(PhaseId::Hooks, &["== 3. Hooks =="], 3),
-    phase(PhaseId::Compile, &["== 5. Ant build =="], 100),
-    phase(PhaseId::Deploy, &["== 6. Deploy jars =="], 10),
-    phase(PhaseId::Rules, &["== 8. Server rules"], 5),
-];
-const GEODATA: &[Phase] = &[phase(PhaseId::Geodata, &[], 15)];
-const DOWNLOAD: &[Phase] = &[
-    download(PhaseId::Git, &["Git not found - running step 28"], 20, GIT_FILES, Some(GIT_BYTES)),
-    phase(PhaseId::Fetch, &["Downloading branch "], 25),
-];
-const REPLACE: &[Phase] = &[
-    phase(PhaseId::Snapshot, &["== Snapshot and switch", "== Leftovers"], 10),
-    phase(PhaseId::Check, &["== Check =="], 5),
-];
-
-pub fn phases(stage: StageId) -> &'static [Phase] {
-    match stage {
-        StageId::Look => LOOK,
-        StageId::Asleep => ASLEEP,
-        StageId::Download => DOWNLOAD,
-        StageId::Replace => REPLACE,
-        StageId::Core => CORE,
-        StageId::Database => DATABASE,
-        StageId::Schema => SCHEMA,
-        StageId::Bots => BOTS,
-        StageId::Geodata => GEODATA,
+    /// No server is touched from its beginning on.
+    pub fn is_aside(self) -> bool {
+        matches!(self, Self::Llm | Self::Client)
     }
-}
-
-/// The usual time of the stages; the download of Git is not in it.
-pub fn usual_seconds(stages: &[StageId]) -> u64 {
-    stages.iter().flat_map(|stage| phases(*stage)).filter(|phase| !phase.optional()).map(|phase| phase.seconds).sum()
 }
 
 /// The screen of a step: step 01 has no other log, so it goes under its name, as its .bat does.
@@ -188,20 +70,31 @@ const fn step(number: &'static str, file: &'static str, log: &'static str, needs
 const CORE_LOG: &str = r"setup\logs\01_setup.log";
 const STEP_CORE: StepFile = StepFile { screen: CORE_LOG, ..step("01", r"setup\01_setup.ps1", CORE_LOG, false) };
 const STEP_DATABASE: StepFile = step("32", r"setup\32_local_db.ps1", r"setup\logs\32_local_db.log", false);
-const STEP_SCHEMA: StepFile = step("02", r"setup\02_database.ps1", r"setup\logs\02_database.log", false);
-const STEP_BOTS: StepFile = step("09", r"setup\09_build_bots.ps1", r"setup\logs\09_build_bots.log", true);
+pub const STEP_SCHEMA: StepFile = step("02", r"setup\02_database.ps1", r"setup\logs\02_database.log", false);
+pub const STEP_BOTS: StepFile = step("09", r"setup\09_build_bots.ps1", r"setup\logs\09_build_bots.log", true);
 const STEP_GEODATA: StepFile = step("06", r"setup\06_geodata.ps1", r"setup\logs\06_geodata.log", false);
+pub const STEP_GEODATA_GET: StepFile = step("36", r"setup\36_geodata_get.ps1", r"setup\logs\36_geodata_get.log", false);
 const STEP_UPDATE: StepFile = step("23", r"setup\23_update.ps1", r"setup\logs\23_update.log", true);
+const STEP_LLM: StepFile = step("08", r"setup\08_llm.ps1", r"setup\logs\08_llm.log", false);
+pub const STEP_CLIENT: StepFile = step("37", r"setup\37_client_get.ps1", r"setup\logs\37_client_get.log", false);
+/// Refuses while a server works, and without it steps 32 and 02 know no other world than the one that is there.
+pub const STEP_WORLD: StepFile = step("35", r"setup\35_world_reset.ps1", r"setup\logs\35_world_reset.log", true);
+/// A step 08 without this word is older than the launcher: it is told nothing of the build and downloads whatever is the newest.
+pub const LLM_STEP_WORD: &str = "[string]$Build";
 
-/// Whoever runs one of these changes the folder; step 28 is run by 01 and 23.
-const FILES: [&str; 7] = [
+/// Whoever runs one of these changes the server; step 28 is run by 01 and 23, 02a - by the player who has lost the password of the
+/// database.
+const FILES: [&str; 10] = [
     STEP_CORE.file,
     STEP_SCHEMA.file,
     STEP_GEODATA.file,
+    STEP_GEODATA_GET.file,
     STEP_BOTS.file,
     STEP_UPDATE.file,
     r"setup\28_git.ps1",
     STEP_DATABASE.file,
+    STEP_WORLD.file,
+    r"setup\02a_reset_root.ps1",
 ];
 
 /// One run of a step.
@@ -241,21 +134,47 @@ pub fn runs_of(stages: &[StageId]) -> Vec<Run> {
 }
 
 fn run_of(stage: StageId) -> Option<Run> {
+    let build = |word: &str| vec!["-Build".to_string(), word.to_string()];
+    let key = |word: &str| vec![word.to_string()];
+    let args = match stage {
+        StageId::Aside => key("-Reset"),
+        StageId::NewDatabase => key("-NewWorld"),
+        StageId::Swap => key("-Return"),
+        StageId::Seal => key("-Seal"),
+        StageId::CoreFresh => key("-Fresh"),
+        StageId::LlmCuda => build("cuda"),
+        StageId::LlmVulkan => build("vulkan"),
+        StageId::LlmCpu => build("cpu"),
+        _ => Vec::new(),
+    };
     let step = match stage {
-        StageId::Core => &STEP_CORE,
-        StageId::Database => &STEP_DATABASE,
+        StageId::Core | StageId::CoreFresh => &STEP_CORE,
+        StageId::Database | StageId::NewDatabase => &STEP_DATABASE,
+        StageId::Aside | StageId::Swap | StageId::Seal => &STEP_WORLD,
         StageId::Schema => &STEP_SCHEMA,
         StageId::Bots => &STEP_BOTS,
         StageId::Geodata => &STEP_GEODATA,
+        StageId::GeodataGet => &STEP_GEODATA_GET,
+        StageId::LlmCuda | StageId::LlmVulkan | StageId::LlmCpu => &STEP_LLM,
+        StageId::Client => &STEP_CLIENT,
         // Of the update: one step makes them all.
         StageId::Look | StageId::Asleep | StageId::Download | StageId::Replace => return None,
     };
-    Some(Run { step, args: Vec::new(), stages: vec![stage] })
+    Some(Run { step, args, stages: vec![stage] })
 }
 
 fn update_to(branch: &str) -> Run {
-    let args = vec!["-Branch".to_string(), branch.to_string()];
-    Run { step: &STEP_UPDATE, args, stages: vec![StageId::Download, StageId::Replace, StageId::Bots] }
+    Run { args: vec!["-Branch".to_string(), branch.to_string()], ..update_under_way() }
+}
+
+/// The update that runs already: its branch was told to it at the start.
+pub fn update_under_way() -> Run {
+    Run { step: &STEP_UPDATE, args: Vec::new(), stages: vec![StageId::Download, StageId::Replace, StageId::Bots] }
+}
+
+/// Whether only the bot AI model and the game are left: nothing of the server is touched from here on.
+pub fn only_aside<'a>(runs: impl IntoIterator<Item = &'a Run>) -> bool {
+    runs.into_iter().flat_map(|run| &run.stages).all(|stage| stage.is_aside())
 }
 
 /// The channel of a folder from a ZIP, as the player has picked it. Only the two an archive is given out from.
@@ -285,7 +204,12 @@ impl Channel {
 /// What the player has pressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
-    Install,
+    /// What the server lacks; `llm` - and the bot AI model after it, `client` - and the game after all.
+    Install { llm: bool, client: bool },
+    /// The bot AI model; `client` - and the game after it: both were left of an installation.
+    Llm { client: bool },
+    /// The game alone.
+    Client,
     /// The channel counts only for a folder from a ZIP: any other has its own.
     Update(Option<Channel>),
 }
@@ -293,26 +217,15 @@ pub enum Wish {
 impl Wish {
     pub fn kind(self) -> JobKind {
         match self {
-            Wish::Install => JobKind::Install,
+            Wish::Install { .. } => JobKind::Install,
+            Wish::Llm { .. } => JobKind::Llm,
+            Wish::Client => JobKind::Client,
             Wish::Update(_) => JobKind::Update,
         }
     }
 }
 
-/// What lies in geodata_src when the geodata is not installed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Geodata {
-    /// An archive .zip or the files .l2j: step 06 installs them.
-    Zip,
-    /// Only .l2d: the wizard converts them.
-    L2d,
-    /// Only .7z or .rar: to be unpacked by hand.
-    Packed,
-    None,
-}
-
-/// Why what is missing cannot be made here. An update is not hindered by it.
+/// Why what is missing cannot be made here. The bot AI model and the game are hindered by none of these, an update only by `HalfWorld`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InstallClosed {
@@ -320,16 +233,68 @@ pub enum InstallClosed {
     Path,
     /// The project is older than the launcher: it has no file of a step.
     NoStep,
+    /// The last update broke off with a part of the files replaced: a server made of them would be a mixture of two versions.
+    Unfinished,
+    /// A new world was begun, or the old one is on its way back: the database is of no world yet (repair_plan.rs).
+    HalfWorld,
+    /// The database of the folder is set up and its files are gone: step 32 refuses, a new world is made by "Repair".
+    NoData,
+}
+
+/// Step 23 keeps it from the first replaced file to the last.
+const UNFINISHED: &str = r"setup\logs\23_update_pending.txt";
+
+/// The files of the project are those of two versions: only the next update puts them right.
+pub fn is_unfinished(root: &Path) -> bool {
+    root.join(UNFINISHED).is_file()
+}
+
+/// The bot AI model as the page offers it: what will be downloaded for this computer, and what to expect of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LlmOffer {
+    /// The name of the video card; None - there is none, or Windows did not tell.
+    pub card: Option<String>,
+    /// Bytes of its own memory.
+    pub memory: Option<u64>,
+    pub build: Build,
+    /// Why the model will work on the processor; None - it will work on the card.
+    pub weak: Option<Weak>,
+    /// Of the whole download.
+    pub bytes: u64,
+    /// What has to be free before it.
+    pub needed: u64,
+    pub seconds: u64,
+}
+
+impl LlmOffer {
+    pub fn of(choice: &Choice) -> Self {
+        let stage = StageId::of_build(choice.build);
+        Self {
+            card: choice.card.as_ref().map(|card| card.name.clone()),
+            memory: choice.card.as_ref().map(|card| card.memory),
+            build: choice.build,
+            weak: choice.weak,
+            bytes: download_bytes(stage),
+            needed: disk_bytes(stage) + SPARE_BYTES,
+            seconds: usual_seconds(&[stage]),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InstallPlan {
-    /// What is missing, in the order it is made. Empty - everything the launcher makes is in place.
+    /// What the server lacks, in the order it is made. Empty - everything of it the launcher makes is in place.
     pub stages: Vec<StageId>,
     pub seconds: u64,
+    /// What these stages take of the disk.
+    pub needed: u64,
     /// None - the geodata is installed.
     pub geodata: Option<Geodata>,
     pub closed: Option<InstallClosed>,
+    /// None - it is installed, or this version of the project has no step for it.
+    pub llm: Option<LlmOffer>,
+    /// The same of the game; None also while a link leads to the folder of the player, whether there is a game or not.
+    pub client: Option<ClientOffer>,
 }
 
 /// The two stages of the database. One of the system is not touched, whether its step 02 has finished or not.
@@ -350,101 +315,105 @@ fn waits_for_the_wizard(root: &Path, log: Log) -> bool {
 }
 
 fn install_closed(root: &Path, stages: &[StageId]) -> Option<InstallClosed> {
-    let is_here = |run: &Run| root.join(run.step.file).is_file();
-    if stages.contains(&StageId::Core) && !path_fits(root) {
+    if is_unfinished(root) {
+        // The first one: the steps that would end the work on the world are those of two versions too.
+        Some(InstallClosed::Unfinished)
+    } else if repair_plan::pending(root).is_some() {
+        Some(InstallClosed::HalfWorld)
+    } else if stages.contains(&StageId::Database) && local_db::data_is_gone(root) {
+        Some(InstallClosed::NoData)
+    } else if stages.contains(&StageId::Core) && !path_fits(root) {
         Some(InstallClosed::Path)
-    } else if !runs_of(stages).iter().all(is_here) {
+    } else if !has_steps(root, stages) {
         Some(InstallClosed::NoStep)
     } else {
         None
     }
 }
 
-/// `components` - of the same look.
-pub fn install_plan(root: &Path, components: &[Component], log: Log) -> InstallPlan {
-    let lacks = |id: &str| components.iter().any(|one| one.id == id && one.state != Condition::Ok);
-    let core = lacks("core");
-    let geodata = lacks("geodata").then(|| geodata_source(&root.join(GEODATA_SOURCE)));
+/// This version of the project has the files of the steps that make these stages.
+pub fn has_steps(root: &Path, stages: &[StageId]) -> bool {
+    runs_of(stages).iter().all(|run| root.join(run.step.file).is_file())
+}
+
+pub fn lacks(components: &[Component], id: &str) -> bool {
+    components.iter().any(|one| one.id == id && one.state != Condition::Ok)
+}
+
+/// What the server lacks, and what lies in geodata_src when the geodata is not installed.
+fn server_stages(root: &Path, components: &[Component], log: Log) -> (Vec<StageId>, Option<Geodata>) {
+    let core = lacks(components, "core");
+    let geodata = lacks(components, "geodata").then(|| match is_cut(root) {
+        // Whatever the player has brought meanwhile: only step 36 takes its mark away.
+        true => Geodata::Download,
+        false => geodata_source(&root.join(GEODATA_SOURCE), geodata_source::downloads(root)),
+    });
     let mut stages = Vec::new();
     stages.extend(core.then_some(StageId::Core));
     stages.extend(database_stages(root, log));
     if !waits_for_the_wizard(root, log) {
-        stages.extend((core || lacks("bots")).then_some(StageId::Bots));
+        stages.extend((core || lacks(components, "bots")).then_some(StageId::Bots));
         stages.extend((geodata == Some(Geodata::Zip)).then_some(StageId::Geodata));
+        stages.extend((geodata == Some(Geodata::Download)).then_some(StageId::GeodataGet));
     }
-    InstallPlan { seconds: usual_seconds(&stages), closed: install_closed(root, &stages), stages, geodata }
+    (stages, geodata)
+}
+
+/// Whether the launcher can set the bot AI model up here: the step is there and takes the build.
+pub fn installs_the_model(root: &Path) -> bool {
+    matches!(read_text(&root.join(STEP_LLM.file)), FileText::Text(text) if text.contains(LLM_STEP_WORD))
+}
+
+fn needed(stages: &[StageId]) -> u64 {
+    stages.iter().map(|stage| disk_bytes(*stage)).sum()
+}
+
+/// `components` - of the same look; `choice` - by the video cards of this computer.
+pub fn install_plan(root: &Path, components: &[Component], choice: &Choice, log: Log) -> InstallPlan {
+    let (stages, geodata) = server_stages(root, components, log);
+    let llm = (lacks(components, "llm") && installs_the_model(root)).then(|| LlmOffer::of(choice));
+    InstallPlan {
+        seconds: usual_seconds(&stages),
+        needed: needed(&stages),
+        closed: install_closed(root, &stages),
+        stages,
+        geodata,
+        llm,
+        client: client_plan::offer(root),
+    }
+}
+
+/// The stages of the server in the order they are made.
+const SERVER: [StageId; 6] =
+    [StageId::Core, StageId::Database, StageId::Schema, StageId::Bots, StageId::Geodata, StageId::GeodataGet];
+
+impl InstallPlan {
+    /// And these stages of a work that broke off, though the folder looks whole without them: the log of a step may say "FINISHED" of the
+    /// time before that work.
+    pub fn with_left(self, root: &Path, left: &[StageId]) -> Self {
+        if left.iter().all(|stage| self.stages.contains(stage)) {
+            return self;
+        }
+        let stages: Vec<StageId> = SERVER.into_iter().filter(|stage| left.contains(stage) || self.stages.contains(stage)).collect();
+        Self { seconds: usual_seconds(&stages), needed: needed(&stages), closed: install_closed(root, &stages), stages, ..self }
+    }
 }
 
 /// What is left to make when the core is made: step 01 may have set the server aside, and all that was in it is missing now. What was
-/// `planned` stays: the bots are built anew on a new core whatever their last build was.
+/// `planned` stays: the bots are built anew on a new core whatever their last build was, and the bot AI model and the game were asked for
+/// by the player.
 pub fn rest_after_core(root: &Path, components: &[Component], log: Log, planned: &[StageId]) -> Result<Vec<StageId>, FailureKind> {
     if waits_for_the_wizard(root, log) {
         return Err(FailureKind::WizardDatabase);
     }
-    let missing = install_plan(root, components, log).stages;
-    let mut stages = vec![StageId::Database, StageId::Schema, StageId::Bots, StageId::Geodata];
-    stages.retain(|stage| planned.contains(stage) || missing.contains(stage));
+    let (missing, _) = server_stages(root, components, log);
+    let of_geodata = |stage: &StageId| matches!(stage, StageId::Geodata | StageId::GeodataGet);
+    // The player may have brought the archive meanwhile, or taken it away: one way to the geodata is enough, the one of now.
+    let is_known = missing.iter().any(of_geodata);
+    let mut stages = SERVER[1..].to_vec();
+    stages.retain(|stage| missing.contains(stage) || (planned.contains(stage) && !(is_known && of_geodata(stage))));
+    stages.extend(planned.iter().filter(|stage| stage.is_aside()));
     Ok(stages)
-}
-
-pub const GEODATA_SOURCE: &str = "geodata_src";
-
-/// By the rules of step 06: a .zip is unpacked beside itself into a folder of its name, once; files count in every folder below.
-fn geodata_source(folder: &Path) -> Geodata {
-    let mut found = Found::default();
-    found.look(folder, true);
-    match found {
-        Found { ready: true, .. } | Found { new_zip: true, .. } => Geodata::Zip,
-        Found { l2d: true, .. } => Geodata::L2d,
-        Found { packed: true, .. } => Geodata::Packed,
-        // Unpacked, and nothing one knows is in it: the step will say what it has found.
-        Found { old_zip: true, .. } => Geodata::Zip,
-        _ => Geodata::None,
-    }
-}
-
-#[derive(Default)]
-struct Found {
-    /// 22_18.l2j
-    ready: bool,
-    l2d: bool,
-    packed: bool,
-    new_zip: bool,
-    old_zip: bool,
-}
-
-impl Found {
-    fn look(&mut self, folder: &Path, top: bool) {
-        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-            if self.ready || self.new_zip {
-                return;
-            }
-            // A link is no folder here: it may lead anywhere.
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let path = entry.path();
-            if kind.is_dir() {
-                self.look(&path, false);
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            let (name, extension) = name.rsplit_once('.').unwrap_or((&name, ""));
-            match extension {
-                "l2j" => self.ready |= is_region(name),
-                "l2d" => self.l2d |= is_region(name),
-                "7z" | "rar" => self.packed = true,
-                "zip" if top && path.with_extension("").is_dir() => self.old_zip = true,
-                "zip" if top => self.new_zip = true,
-                _ => {}
-            }
-        }
-    }
-}
-
-/// "22_18"
-fn is_region(name: &str) -> bool {
-    matches!(name.as_bytes(), [a, b, b'_', c, d] if [a, b, c, d].into_iter().all(u8::is_ascii_digit))
 }
 
 /// The server can be built in this folder: the rule of step 01 (a space, a letter that is not English, Program Files).
@@ -485,12 +454,29 @@ pub enum Closed {
     Unknown,
     /// A step works in this folder.
     Busy,
+    /// Step 08 works, and not for this launcher: the wizard has begun it, or a launcher that left no record. The world is open.
+    LlmElsewhere,
+    /// The same of step 37.
+    ClientElsewhere,
+    /// Step 37 works in the folder of the player for this launcher (project_client.rs). The world is open too.
+    OwnFolder,
 }
 
-/// `can_sleep` - the world of this folder can be put to sleep from here; `busy` - a step works.
-pub fn closed(servers: Servers, can_sleep: bool, busy: bool) -> Option<Closed> {
-    if busy {
-        return Some(Closed::Busy);
+impl Closed {
+    /// A step works, whosever it is: there is nothing to do but to wait for its end.
+    pub fn by_a_step(self) -> bool {
+        matches!(self, Self::Busy | Self::LlmElsewhere | Self::ClientElsewhere | Self::OwnFolder)
+    }
+}
+
+/// `can_sleep` - the world of this folder can be put to sleep from here; `busy` - a step works; `aside` - only one that touches no server
+/// does, and not for this launcher.
+pub fn closed(servers: Servers, can_sleep: bool, busy: bool, aside: Option<Stranger>) -> Option<Closed> {
+    match (busy, aside) {
+        (true, _) | (false, Some(Stranger::Server)) => return Some(Closed::Busy),
+        (false, Some(Stranger::Client)) => return Some(Closed::ClientElsewhere),
+        (false, Some(Stranger::Llm)) => return Some(Closed::LlmElsewhere),
+        (false, None) => {}
     }
     match servers {
         Servers::Unknown => Some(Closed::Unknown),
@@ -501,6 +487,7 @@ pub fn closed(servers: Servers, can_sleep: bool, busy: bool) -> Option<Closed> {
 
 /// A press of the button against what the fresh check says. `sleep` - the player has agreed to put the world to sleep; `own_database` -
 /// the folder has a database of its own (or a part of one), and a version without step 32 would leave it with a world that does not wake.
+/// The bot AI model and the game touch no server: only another step stands in their way.
 pub fn order(
     wish: Wish,
     sleep: bool,
@@ -511,15 +498,31 @@ pub fn order(
     folder: &Folder,
 ) -> Result<Order, FailureKind> {
     match closed {
-        Some(Closed::Busy) => return Err(FailureKind::Busy),
-        Some(Closed::World | Closed::Unknown) => return Err(FailureKind::Closed),
+        Some(closed) if closed.by_a_step() => return Err(FailureKind::Busy),
+        _ if wish.kind().is_aside() => {}
+        Some(_) => return Err(FailureKind::Closed),
         None if needs_sleep && !sleep => return Err(FailureKind::Closed),
         None => {}
     }
     let (kind, asleep) = (wish.kind(), needs_sleep);
+    let llm = plan.llm.as_ref().map(|offer| StageId::of_build(offer.build));
+    let client = plan.client.as_ref().map(|_| StageId::Client);
     match wish {
-        Wish::Install if plan.closed.is_some() || plan.stages.is_empty() => Err(FailureKind::Closed),
-        Wish::Install => Ok(Order { kind, look: None, asleep, runs: runs_of(&plan.stages) }),
+        Wish::Install { .. } if plan.closed.is_some() || plan.stages.is_empty() => Err(FailureKind::Closed),
+        Wish::Install { llm: with_llm, client: with_client } => {
+            // The last ones: the server is ready by then, and the world is open beside them.
+            let after = llm.filter(|_| with_llm).into_iter().chain(client.filter(|_| with_client));
+            let stages: Vec<StageId> = plan.stages.iter().copied().chain(after).collect();
+            Ok(Order { kind, look: None, asleep, runs: runs_of(&stages) })
+        }
+        Wish::Llm { client: with_client } => {
+            let stage = llm.ok_or(FailureKind::Closed)?;
+            let stages: Vec<StageId> = [stage].into_iter().chain(client.filter(|_| with_client)).collect();
+            Ok(Order { kind, look: None, asleep: false, runs: runs_of(&stages) })
+        }
+        Wish::Client => Ok(Order { kind, look: None, asleep: false, runs: runs_of(&[client.ok_or(FailureKind::Closed)?]) }),
+        // Of two versions and in the middle of another world at once: the files come first, or neither could ever go on.
+        Wish::Update(_) if plan.closed == Some(InstallClosed::HalfWorld) => Err(FailureKind::Closed),
         Wish::Update(picked) => {
             let branch = match folder {
                 Folder::Git { branch, channel: true, .. } => branch.as_str(),
@@ -532,9 +535,29 @@ pub fn order(
     }
 }
 
-/// Whether one of these command lines runs a step of this folder: from a window of the wizard, or left by a launcher that was closed.
-/// Steps 01 and 06 have no locks, so there is no other way to know.
-pub fn a_step_runs(lines: &[String], root: &Path) -> bool {
-    let files = FILES.map(|file| plain_path(&root.join(file).to_string_lossy()));
-    lines.iter().map(|line| plain_path(line)).any(|line| files.iter().any(|file| line.contains(file)))
+/// A step of this folder that works, and not for this launcher. Of two at once the greater one matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stranger {
+    /// Step 08 alone: the game goes on beside it.
+    Llm,
+    /// Step 37: the world goes on beside it.
+    Client,
+    /// It changes the server.
+    Server,
+}
+
+/// Which step of this folder these command lines run: from a window of the wizard, or left by a launcher that was closed. Steps 01 and
+/// 06 have no locks, and neither has a step 08 older than the launcher, so there is no other way to know.
+pub fn a_step_runs(lines: &[String], root: &Path) -> Option<Stranger> {
+    let runs = |file: &str| runs_file(lines, root, file);
+    if FILES.into_iter().any(runs) {
+        return Some(Stranger::Server);
+    }
+    runs(STEP_CLIENT.file).then_some(Stranger::Client).or_else(|| runs(STEP_LLM.file).then_some(Stranger::Llm))
+}
+
+/// One of these command lines runs this very step of this folder.
+pub fn runs_file(lines: &[String], root: &Path, file: &str) -> bool {
+    let file = plain_path(&root.join(file).to_string_lossy());
+    lines.iter().any(|line| plain_path(line).contains(&file))
 }

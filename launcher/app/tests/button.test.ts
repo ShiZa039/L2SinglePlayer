@@ -43,6 +43,15 @@ test("the world waits for the change of the server memory", () => {
 	}
 	// The database of the folder goes down: the world would come up on it.
 	assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, "stopDatabase"), { word: "home.wake", mark: "lock", action: null });
+	// The files of the game are changed, or its folder is being shown.
+	for (const busy of ["useOwnClient", "forgetClient"] as const) {
+		assert.deepEqual(buttonOf({ world: "ready", action: "wake" }, busy), { word: "home.wake", mark: "lock", action: null });
+		assert.deepEqual(buttonOf({ world: "running", action: "play" }, busy), { word: "home.play", mark: "lock", action: null });
+	}
+	// The download of the game and the question of Windows do not touch the world.
+	for (const busy of ["installClient", "allowEntry"] as const) {
+		assert.equal(buttonOf({ world: "ready", action: "wake" }, busy).action, "wake");
+	}
 	// The browser or a folder opens: nothing to wait for.
 	assert.equal(buttonOf({ world: "ready", action: "wake" }, "page").action, "wake");
 });

@@ -13,11 +13,13 @@ import type {
 	Fix,
 	LocalDatabase,
 	LlmSlots,
+	LlmSwitch,
 	Message,
 	ModelService,
 	Pages,
 	PortService,
 	ProjectState,
+	RepairWork,
 	ServerMemory,
 	ServerRates,
 	Sleep,
@@ -27,7 +29,8 @@ import type {
 	WizardStep,
 } from "./project";
 import type { AuthorSettings, Bounds, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Tab, Unit } from "./authorSettings";
-import { demoGitHub, demoWork, SETUP_DEMOS, SETUP_READY } from "./demoSetup";
+import { CLIENT_DEMOS, CLOSED_GAME, clientPart, demoClient, GAME_HERE, gameOf, NO_GAME } from "./demoClient";
+import { demoGitHub, demoRepair, demoWork, NO_REPAIRS, SETUP_DEMOS, SETUP_NO_MODEL, SETUP_READY } from "./demoSetup";
 import { demoWorld } from "./demoWorld";
 import type { RateValues } from "./rates";
 
@@ -53,14 +56,23 @@ const GOOD: Component[] = [
 	component("database", wizard("db"), [message("database.ok")], { launchPart: true }),
 	component("geodata", wizard("geo"), [message("geodata.ok", { count: 139 })]),
 	component("bots", wizard("bots"), [message("bots.ok")], { launchPart: true }),
-	component("llm", wizard("llm"), [message("llm.ok"), message("llm.bigNo")]),
+	component("llm", { kind: "localAi" }, [message("llm.ok"), message("llm.bigNo")]),
 	component("voice", { kind: "file", file: "setup\\25_voice.bat" }, [message("voice.none")], { state: "missing", optional: true }),
-	component("client", wizard("client"), [message("client.ok")], { launchPart: true }),
+	component("client", { kind: "client" }, [message("client.ok")]),
 ];
 
 function withChanges(changes: Partial<Record<ComponentId, Partial<Component>>>): Component[] {
 	return GOOD.map((good) => ({ ...good, ...changes[good.id] }));
 }
+
+const NO_LLM: Partial<Component> = {
+	state: "missing",
+	remark: "llm",
+	messages: [message("llm.parts", { parts: ["engine", "chatModel"] }), message("llm.bigNo")],
+};
+
+/** An older version of the project: only the wizard knows its step. */
+const NO_LLM_STEP: Partial<Component> = { ...NO_LLM, remark: "llmWizard", fix: wizard("llm") };
 
 const STALE = withChanges({
 	bots: {
@@ -73,11 +85,7 @@ const STALE = withChanges({
 			}),
 		],
 	},
-	llm: {
-		state: "missing",
-		remark: "llm",
-		messages: [message("llm.parts", { parts: ["engine", "chatModel"] }), message("llm.bigNo")],
-	},
+	llm: NO_LLM,
 	voice: { state: "attention", fix: wizard("voice"), messages: [message("voice.partial", { missing: 2, total: 7 })] },
 });
 
@@ -96,16 +104,12 @@ const BLOCKED = withChanges({
 		remark: "botsNoKb",
 		messages: [message("bots.notBuilt"), message("bots.noKb")],
 	},
-	llm: {
-		state: "missing",
-		remark: "llm",
-		messages: [message("llm.parts", { parts: ["engine", "chatModel"] }), message("llm.bigNo")],
-	},
-	client: { state: "missing", blocksLaunch: true, messages: [message("client.none")] },
+	llm: NO_LLM,
+	client: clientPart(NO_GAME, { kind: "client" }),
 });
 
 const NO_CLIENT = withChanges({
-	client: { state: "attention", blocksLaunch: true, messages: [message("client.noHosts")] },
+	client: clientPart(CLOSED_GAME, { kind: "client" }),
 });
 
 const OCCUPIED: PortService = { activity: "occupied", port: 7777, occupiedBy: "AnotherProgram.exe" };
@@ -181,6 +185,7 @@ function ratesWith(values: RateValues, changes: Partial<ServerRates> = {}): Serv
 	return { ...PROJECT_RATES, ...changes, values: { ...PROJECT_RATES.values, ...values } };
 }
 
+const LLM_ON: LlmSwitch = { installed: true, on: true, locked: null };
 const TWO_SLOTS = llmSlots({ kind: "slots", slots: 2 });
 const ONE_SLOT = llmSlots({ kind: "slots", slots: 1 });
 
@@ -228,6 +233,11 @@ const SLOTS_FAILURE: StepFailure = {
 	details: "SETUP 30 FAILED: Not found: C:\\L2SinglePlayer\\llm - the language models are not installed here (the wizard step 'Language model'). Nothing was changed.",
 };
 
+const LLM_SWITCH_FAILURE: StepFailure = {
+	kind: "failed",
+	details: "SETUP 34 FAILED: Access to the path 'C:\\L2SinglePlayer\\llm\\off.txt' is denied. Nothing was changed.",
+};
+
 interface Changes {
 	verdict?: Partial<Verdict>;
 	running?: Partial<ProjectState["running"]>;
@@ -239,9 +249,11 @@ interface Changes {
 	pages?: Pages | null;
 	report?: ProjectState["report"];
 	llmSlots?: LlmSlots | null;
+	llm?: LlmSwitch | null;
 	serverRates?: ServerRates | null;
 	sleep?: Sleep | null;
 	setup?: ProjectState["setup"];
+	client?: ProjectState["client"];
 }
 
 /** Nothing goes on and there are no buttons: the world does not work. */
@@ -265,7 +277,7 @@ const NO_SLEEP: Sleep = {
 const AWAKE: Sleep = { ...NO_SLEEP, canSleep: true, canRestart: true };
 
 /** What the core says of the pages and of the settings while the servers do this. */
-const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates" | "sleep" | "setup">>>> = {
+const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates" | "llm" | "sleep" | "setup">>>> = {
 	running: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" }, sleep: AWAKE },
 	loginStopped: {
 		pages: pages("open"),
@@ -285,7 +297,7 @@ const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "s
 		pages: pages("neverStarted"),
 		serverMemory: { ...BIG_PC, limit: { kind: "unknown" }, canUndo: false, locked: "noSetting" },
 	},
-	noRoot: { pages: null, serverMemory: null, serverRates: null, sleep: null, setup: null },
+	noRoot: { pages: null, serverMemory: null, serverRates: null, llm: null, sleep: null, setup: null },
 };
 
 function answer({ verdict, running, ...rest }: Changes): Loader {
@@ -298,12 +310,13 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 			world: "ready",
 			tone: "attention",
 			ready: true,
+			clientReady: true,
 			action: null,
 			wakeFailed: false,
 			blocking: [],
 			remarks: [],
-			partsReady: 4,
-			partsTotal: 4,
+			partsReady: 3,
+			partsTotal: 3,
 			occupied: null,
 			missingFiles: [],
 			...verdict,
@@ -314,9 +327,11 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 		pages: pages("asleep"),
 		report: { state: "ready", logs: true },
 		llmSlots: TWO_SLOTS,
+		llm: LLM_ON,
 		serverRates: PROJECT_RATES,
 		sleep: NO_SLEEP,
 		setup: SETUP_READY,
+		client: verdict?.clientReady === false ? CLOSED_GAME : GAME_HERE,
 		memoryQuestion: null,
 		stepFailure: null,
 		...(verdict?.world && BY_WORLD[verdict.world]),
@@ -387,11 +402,28 @@ function endsByForce(): Loader {
 	};
 }
 
-/** The page "Setup" (demoSetup.ts): the steps close the settings that start steps of their own. */
-const SETUPS = Object.entries(SETUP_DEMOS).map(([name, { setup, verdict, parts }]): [string, Loader] => {
-	const locked = setup.job ? { llmSlots: { ...TWO_SLOTS, locked: "updating" }, serverRates: ratesWith({}, { locked: "updating" }) } as const : {};
-	const bare = { components: BLOCKED, llmSlots: null, running: { chatModel: model("stopped", 8080, false), memoryModel: model("stopped", 8081, false, true) } };
-	return [name, answer({ setup, verdict, ...locked, ...(parts === "none" ? bare : parts === "works" && { running: ALL }) })];
+/** The pages "Setup" and the game (demoSetup.ts, demoClient.ts): the steps close the settings that start steps of their own. */
+const SETUPS = Object.entries({ ...SETUP_DEMOS, ...CLIENT_DEMOS }).map(([name, demo]): [string, Loader] => {
+	const { setup, verdict, parts, llm: changes } = demo;
+	const client = gameOf(demo);
+	const part = clientPart(client, client.locked === "noStep" ? wizard("client") : { kind: "client" });
+	const llm: LlmSwitch = { ...LLM_ON, installed: setup.install.llm === null, locked: setup.job ? "updating" : setup.closed === "llmElsewhere" ? "llmElsewhere" : null, ...changes };
+	const here = llm.installed ? {} : { llmSlots: null };
+	const holds = setup.job !== null && !setup.job.background;
+	const locked = holds ? { llmSlots: { ...TWO_SLOTS, locked: "updating" }, serverRates: ratesWith({}, { locked: "updating" }) } as const : {};
+	const bare = { components: BLOCKED.map((one) => (one.id === "client" ? { ...one, ...part } : one)), llmSlots: null, running: { chatModel: model("stopped", 8080, false), memoryModel: model("stopped", 8081, false, true) } };
+	const models = { chatModel: model("stopped", 8080, llm.installed, llm.installed && !llm.on), memoryModel: model("stopped", 8081, false, true) };
+	const partly = {
+		components: withChanges({
+			client: part,
+			...(verdict.remarks?.includes("geodataNone") && { geodata: { state: "missing", messages: [message("geodata.none")], fix: setup.install.geodata === "download" ? { kind: "setup" } : wizard("geo") } }),
+			...(verdict.remarks?.includes("geodataCut") && { geodata: { state: "missing", messages: [message("geodata.cut", { count: 57 })], fix: { kind: "setup" } } }),
+			...(!llm.installed && { llm: verdict.remarks?.includes("llmWizard") ? NO_LLM_STEP : llm.on ? NO_LLM : { ...NO_LLM, remark: null } }),
+			...(llm.installed && !llm.on && { llm: { messages: [message("llm.off")] } }),
+		}),
+		running: parts === "works" ? { ...ALL, ...(!llm.installed && models) } : verdict.world === "running" ? { ...ALL, ...models } : models,
+	};
+	return [name, answer({ setup: parts === "none" ? { ...setup, repair: NO_REPAIRS } : setup, verdict, llm, client, ...here, ...locked, ...(parts === "none" ? bare : partly) })];
 });
 
 const DEMOS: Record<string, Loader | undefined> = {
@@ -498,13 +530,16 @@ const DEMOS: Record<string, Loader | undefined> = {
 		verdict: { ...READY, world: "playable", remarks: ["botsStale", "llm"] },
 		running: { chatModel: model("stopped", 8080, false), memoryModel: model("stopped", 8081, false) },
 		llmSlots: null,
+		llm: { ...LLM_ON, installed: false },
+		setup: SETUP_NO_MODEL,
 	}),
 	blocked: answer({
 		components: BLOCKED,
 		verdict: {
 			world: "blocked",
 			ready: false,
-			blocking: ["core", "database", "bots", "client"],
+			clientReady: false,
+			blocking: ["core", "database", "bots"],
 			remarks: ["geodataNone", "llm"],
 			partsReady: 0,
 		},
@@ -515,6 +550,8 @@ const DEMOS: Record<string, Loader | undefined> = {
 		},
 		report: { state: "noLogs", logs: false },
 		llmSlots: null,
+		llm: { ...LLM_ON, installed: false },
+		setup: SETUP_NO_MODEL,
 	}),
 	databaseStopped: answer({
 		verdict: { world: "databaseStopped" },
@@ -541,7 +578,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 	/** The world works, its database does not. */
 	localLost: answer({ verdict: { world: "databaseLost", tone: "error" }, components: LOCAL_GOOD, running: { ...ALL, ...local("stopped") } }),
 	localCreating: answer({
-		verdict: { world: "blocked", ready: false, blocking: ["database"], partsReady: 3 },
+		verdict: { world: "blocked", ready: false, blocking: ["database"], partsReady: 2 },
 		components: withChanges({ database: { state: "missing", blocksLaunch: true, messages: [message("database.localCreating")] } }),
 		running: local("stopped", { ready: false }),
 	}),
@@ -560,18 +597,21 @@ const DEMOS: Record<string, Loader | undefined> = {
 		},
 	}),
 	runningClean: answer({ verdict: { world: "running", tone: "ok", action: "play" }, running: ALL }),
+	/** The world can be woken, "Play" cannot be pressed after it. */
+	noClient: answer({ components: NO_CLIENT, verdict: { ...READY, clientReady: false } }),
 	runningNoClient: answer({
 		components: NO_CLIENT,
-		verdict: { world: "running", tone: "ok", ready: false, blocking: ["client"], partsReady: 3 },
+		verdict: { world: "running", tone: "ok", clientReady: false },
 		running: ALL,
 	}),
 	stopping: answer({
 		verdict: { world: "stopping", tone: "quiet" },
 		running: { ...ALL, gameServer: service("stopping", 7777) },
 	}),
-	/** A step works in a window of its own or was left by a launcher that is closed; "updating" is the work of this one. */
+	/** A step of the wizard or of a launcher that left no word of it; "updating" is the work of this one. */
 	updatingElsewhere: answer({
 		verdict: { world: "updating" },
+		setup: { ...SETUP_READY, closed: "busy" },
 		llmSlots: { ...TWO_SLOTS, locked: "updating" },
 		serverRates: ratesWith({}, { locked: "updating" }),
 	}),
@@ -623,7 +663,7 @@ const DEMOS: Record<string, Loader | undefined> = {
 		projectVersion: null,
 		report: null,
 		llmSlots: null,
-		verdict: { world: "noRoot", tone: "error", ready: false, partsReady: 0, partsTotal: 0 },
+		verdict: { world: "noRoot", tone: "error", ready: false, clientReady: false, partsReady: 0, partsTotal: 0 },
 	}),
 	error: () => Promise.reject(new Error("task 12 panicked with message \"demo\"")),
 	checking: () => new Promise(() => {}),
@@ -822,6 +862,8 @@ export interface Demo {
 	closeQuestion: boolean;
 }
 
+const WORKS: Partial<Record<Command, "install" | "llm" | "client" | "update">> = { install_server: "install", install_llm: "llm", install_client: "client", update_project: "update" };
+
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** The buttons work here too: the world wakes and stays so, the memory of the server, the slots and the rates change, the world falls asleep and restarts, the report "takes" five
@@ -896,9 +938,32 @@ export function demoFromAddress(): Demo | undefined {
 			current = next;
 			return next(command);
 		}
-		if (command === "install_server" || command === "update_project") {
+		if (command === "use_llm" && now.llm) {
+			await pause(1500);
+			if (name === "llmStepError") {
+				return { ...now, stepFailure: LLM_SWITCH_FAILURE };
+			}
+			const on = args?.on === true;
+			const { chatModel } = now.running;
+			const changed = { ...now, llm: { ...now.llm, on }, running: { ...now.running, chatModel: { ...chatModel, switchedOff: !on && chatModel.activity === "stopped" } } };
+			current = async () => changed;
+			return changed;
+		}
+		const game = await demoClient(command, name, now);
+		if (game) {
+			current = game.next;
+			return { ...(await current(command)), stepFailure: game.failure };
+		}
+		const kind = WORKS[command];
+		if (kind) {
 			await pause(300);
-			const work = demoWork(command === "install_server" ? "install" : "update", args?.sleep === true, now);
+			const work = demoWork(kind, args?.sleep === true, { llm: args?.llm === true, client: args?.client === true }, now);
+			current = async () => work();
+			return work();
+		}
+		if (command === "repair_server") {
+			await pause(300);
+			const work = demoRepair(args?.work as RepairWork, now);
 			current = async () => work();
 			return work();
 		}

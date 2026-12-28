@@ -1,11 +1,12 @@
 // How far the installation or the update has come: the lines of the screen of a step, the clock and the size of a download -> one bar.
-// Pure: the reading is in setup_job.rs. The bar is an estimate by the usual times of setup_plan.rs, and the page says so.
+// Pure: the reading is in setup_job.rs. The bar is an estimate by the usual times of setup_phases.rs, and the page says so.
 
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::setup_plan::{phases, Growing, JobKind, Phase, PhaseId, StageId};
+use crate::setup_phases::Phase;
+use crate::setup_plan::{phases, Growing, JobKind, PhaseId, StageId};
 
 /// Of a phase that has not ended, however long it goes on.
 const PART_LIMIT: f64 = 0.95;
@@ -15,7 +16,7 @@ const PERCENT_LIMIT: f64 = 99.0;
 const SLOW_TIMES: u64 = 4;
 const SLOW_FROM: Duration = Duration::from_secs(300);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StageState {
     Waiting,
@@ -44,9 +45,14 @@ pub struct Now {
 
 /// What the page is told about the work that goes on.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Job {
     pub kind: JobKind,
+    /// The server is not touched any more: only the bot AI model or the game is being set up, and the world is open beside it.
+    pub background: bool,
     pub percent: f64,
+    /// Of the stage in the background that goes on, alone: `percent` counts all the others too.
+    pub aside_percent: Option<f64>,
     pub stages: Vec<StageView>,
     pub now: Now,
     /// Since the beginning of the work.
@@ -60,15 +66,27 @@ struct Track {
     counted: bool,
 }
 
-struct Stage {
-    id: StageId,
-    begun: Option<Instant>,
-    ended: Option<Instant>,
-    state: StageState,
+impl Track {
+    fn weight(&self) -> f64 {
+        if self.counted {
+            self.phase.seconds as f64
+        } else {
+            0.0
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stage {
+    pub id: StageId,
+    pub state: StageState,
+    pub begun: Option<Instant>,
+    pub ended: Option<Instant>,
 }
 
 pub struct Progress {
     kind: JobKind,
+    background: bool,
     begun: Instant,
     /// All the phases of the work, one after another.
     tracks: Vec<Track>,
@@ -85,12 +103,16 @@ pub struct Progress {
     line: Vec<u8>,
     /// The bar never goes back.
     shown: f64,
+    /// Nor does the one of a stage in the background: which stage it is, and how far it has come.
+    aside: (usize, f64),
 }
 
 impl Progress {
     pub fn new(kind: JobKind, stages: &[StageId], now: Instant) -> Self {
         let mut progress = Self {
             kind,
+            // From the first look on: a world that works must not be closed for a moment.
+            background: stages.iter().all(|id| id.is_aside()),
             begun: now,
             tracks: Vec::new(),
             stages: Vec::new(),
@@ -101,9 +123,25 @@ impl Progress {
             silent: false,
             line: Vec::new(),
             shown: 0.0,
+            aside: (0, 0.0),
         };
         progress.add(stages);
         progress
+    }
+
+    /// The work of a launcher that was closed, between two of its steps: the next one begins with the first stage that is not over.
+    pub fn restore(kind: JobKind, begun: Instant, stages: Vec<Stage>) -> Self {
+        let ids: Vec<StageId> = stages.iter().map(|stage| stage.id).collect();
+        let mut progress = Self::new(kind, &ids, begun);
+        let over = |track: &Track| !matches!(stages[track.stage].state, StageState::Waiting | StageState::Running);
+        progress.at = progress.tracks.iter().position(|track| !over(track)).unwrap_or(progress.tracks.len());
+        progress.stages = stages;
+        progress
+    }
+
+    /// When it began and how far its stages are: what `restore` needs.
+    pub fn course(&self) -> (Instant, &[Stage]) {
+        (self.begun, &self.stages)
     }
 
     fn add(&mut self, stages: &[StageId]) {
@@ -112,6 +150,19 @@ impl Progress {
             self.tracks.extend(phases(*id).iter().map(|phase| Track { stage, phase, counted: !phase.optional() }));
             self.stages.push(Stage { id: *id, begun: None, ended: None, state: StageState::Waiting });
         }
+    }
+
+    /// Nothing of the server is left to do. There is no way back: a world may have been woken since.
+    pub fn go_to_background(&mut self) {
+        self.background = true;
+    }
+
+    pub fn kind(&self) -> JobKind {
+        self.kind
+    }
+
+    pub fn in_background(&self) -> bool {
+        self.background
     }
 
     /// A step has ended, and what is left turned out to be this. With more of it than before the bar waits.
@@ -211,6 +262,14 @@ impl Progress {
         }
     }
 
+    /// The step broke off, and nobody knows what of the stage is done: it will be made once more.
+    pub fn break_off(&mut self) {
+        self.until = None;
+        if let Some(stage) = self.stage() {
+            self.stages[stage] = Stage { state: StageState::Waiting, begun: None, ended: None, ..self.stages[stage] };
+        }
+    }
+
     fn stage(&self) -> Option<usize> {
         self.tracks.get(self.at).map(|track| track.stage)
     }
@@ -240,26 +299,44 @@ impl Progress {
         part.min(PART_LIMIT)
     }
 
+    /// Of the stage that goes on, or was the last one.
+    fn aside_percent(&mut self, now: Instant) -> f64 {
+        let at = self.at.min(self.tracks.len() - 1);
+        let stage = self.tracks[at].stage;
+        let of_stage = |range: std::ops::Range<usize>| -> f64 {
+            self.tracks[range].iter().filter(|track| track.stage == stage).map(Track::weight).sum()
+        };
+        let part = if self.until.is_some() { self.tracks[at].weight() * self.part(self.tracks[at].phase, now) } else { 0.0 };
+        let percent = (of_stage(0..self.at) + part) / of_stage(0..self.tracks.len()) * 100.0;
+        let before = if self.aside.0 == stage { self.aside.1 } else { 0.0 };
+        self.aside = (stage, percent.min(PERCENT_LIMIT).max(before));
+        self.aside.1
+    }
+
     pub fn view(&mut self, now: Instant) -> Job {
-        let weight = |track: &Track| if track.counted { track.phase.seconds as f64 } else { 0.0 };
-        let all: f64 = self.tracks.iter().map(weight).sum();
-        let over: f64 = self.tracks[..self.at].iter().map(weight).sum();
+        let all: f64 = self.tracks.iter().map(Track::weight).sum();
+        let over: f64 = self.tracks[..self.at].iter().map(Track::weight).sum();
         let goes_on = self.tracks.get(self.at).filter(|_| self.until.is_some());
-        let part = goes_on.map_or(0.0, |track| weight(track) * self.part(track.phase, now));
+        let part = goes_on.map_or(0.0, |track| track.weight() * self.part(track.phase, now));
+        let goes_on = goes_on.is_some();
         // Git that turns up makes the work longer: the bar waits then.
         self.shown = ((over + part) / all * 100.0).min(PERCENT_LIMIT).max(self.shown);
+        let aside_percent = if self.background { Some(self.aside_percent(now)) } else { None };
         // Between two steps the last word stays.
         let phase = self.tracks[self.at.min(self.tracks.len() - 1)].phase;
         let usual = Duration::from_secs(phase.seconds * SLOW_TIMES).max(SLOW_FROM);
         Job {
             kind: self.kind,
+            background: self.background,
             percent: self.shown,
+            aside_percent,
             stages: self.stages(now),
             now: Now {
                 phase: phase.id,
                 bytes: self.bytes,
-                total: phase.load.and_then(|load| load.total),
-                slow: goes_on.is_some() && now.saturating_duration_since(self.since) > usual,
+                // More than the whole has come: it is another archive than the one that was measured.
+                total: phase.load.and_then(|load| load.total).filter(|total| self.bytes.is_none_or(|bytes| bytes <= *total)),
+                slow: goes_on && now.saturating_duration_since(self.since) > usual,
             },
             seconds: self.seconds(now),
         }

@@ -28,6 +28,8 @@ use crate::verdict::{Action, World};
 const PROGRAM: &str = r"tools\mariadb\bin\mariadbd.exe";
 const CONFIG: &str = r"database\my.ini";
 pub const MARK: &str = r"database\local_db.json";
+/// One of the files MariaDB makes with a new database.
+pub const DATA: &str = r"database\data\mysql\db.frm";
 pub const LOCK: &str = r"setup\logs\32_local_db.lock";
 const LOG: &str = r"setup\logs\32_local_db_run.log";
 const STARTED: &str = r"setup\logs\32_local_db_keep.start";
@@ -60,8 +62,8 @@ fn own_folder() -> TempDir {
 }
 
 /// (the file, what is in it)
-pub fn what_step_32_leaves(root: &Path) -> [(&'static str, String); 3] {
-    [(PROGRAM, String::new()), (CONFIG, settings(root, "3316")), (MARK, READY.to_string())]
+pub fn what_step_32_leaves(root: &Path) -> [(&'static str, String); 4] {
+    [(PROGRAM, String::new()), (CONFIG, settings(root, "3316")), (DATA, String::new()), (MARK, READY.to_string())]
 }
 
 pub fn make_database(temp: &TempDir) {
