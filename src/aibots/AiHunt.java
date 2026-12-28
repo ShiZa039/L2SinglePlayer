@@ -3071,6 +3071,16 @@ final class AiHunt
 		return !dungeon && !failed && (dist > SPOT_CENTER);
 	}
 
+	/**
+	 * ADR-0146 (quest lab 27.12, Q211: a bot stood 600 above Gorr, 80 from his spot by the map, and called the place empty): the way left to
+	 * the middle of a spot - by the map, and a spot on another level ({@link AiMove#LEVEL_GAP}) is never "the middle" however near.
+	 */
+	static double toMiddle(int[] spot, int x, int y, int z)
+	{
+		final double flat = Math.hypot(spot[0] - x, spot[1] - y);
+		return (spot.length >= 3) && AiMove.otherLevel(true, spot[2] - z) ? Math.max(flat, SPOT_CENTER + Math.abs(spot[2] - z)) : flat;
+	}
+
 	/** @return {@code true} while the bot walks to the middle of its spot by the geodata path (nothing else this tick) */
 	private boolean walkToSpot(Player player, AiData.Zone zone)
 	{
@@ -3079,12 +3089,12 @@ final class AiHunt
 		{
 			return false;
 		}
-		if ((zone != _toSpotZone) || !walksOn(zone == _dungeonZone, _failedSpots.contains(spotIndex(zone, spot)), Math.hypot(spot[0] - player.getX(), spot[1] - player.getY())))
+		if ((zone != _toSpotZone) || !walksOn(zone == _dungeonZone, _failedSpots.contains(spotIndex(zone, spot)), toMiddle(spot, player.getX(), player.getY(), player.getZ())))
 		{
 			_toSpot = null;
 			return false;
 		}
-		final AiMove.Result r = _bot.getMove().go(spot[0], spot[1], spot[2], SPOT_CENTER - 50, "идёт к середине места охоты");
+		final AiMove.Result r = _bot.getMove().goLevel(spot[0], spot[1], spot[2], SPOT_CENTER - 50, "идёт к середине места охоты");
 		if (r == AiMove.Result.MOVING)
 		{
 			_lastPrey = System.currentTimeMillis();
@@ -4992,7 +5002,8 @@ final class AiHunt
 			final int[] around = (zone == null) || (Rnd.get(3) > 0) ? here : zone.spots()[Rnd.get(zone.spots().length)];
 			final int x = around == null ? player.getX() + Rnd.get(-1500, 1500) : around[0] + Rnd.get(-700, 700);
 			final int y = around == null ? player.getY() + Rnd.get(-1500, 1500) : around[1] + Rnd.get(-700, 700);
-			final int z = GeoEngine.getInstance().getHeight(x, y, player.getZ());
+			// ADR-0146: a point around a spot lies on the level of the spot - from a ledge above it nothing is "reachable", the bot walks down.
+			final int z = GeoEngine.getInstance().getHeight(x, y, (around == null) || (around.length < 3) ? player.getZ() : around[2]);
 			if ((Math.hypot(x - player.getX(), y - player.getY()) > 300) && _bot.getMove().canReach(x, y, z))
 			{
 				_bot.getMove().reset();
@@ -5000,7 +5011,7 @@ final class AiHunt
 				return;
 			}
 		}
-		if ((here != null) && walksOn(zone == _dungeonZone, _failedSpots.contains(spotIndex(zone, here)), Math.hypot(here[0] - player.getX(), here[1] - player.getY())))
+		if ((here != null) && walksOn(zone == _dungeonZone, _failedSpots.contains(spotIndex(zone, here)), toMiddle(here, player.getX(), player.getY(), player.getZ())))
 		{
 			_toSpot = here;
 			_toSpotZone = zone;

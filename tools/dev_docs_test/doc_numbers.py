@@ -22,7 +22,7 @@ ROLE_KEY = "l2sp.role"
 
 # The last ADR number taken before the ranges came into force; 0001..ADR_LEGACY_LAST stay as they are. When the rule is merged
 # into dev, compare it with the last number there: an ADR that got into dev meanwhile by the old numbering is an old one too.
-ADR_LEGACY_LAST = 144
+ADR_LEGACY_LAST = 147
 # (value of ROLE_KEY, who, first ADR, last ADR, leading number of the sections). 0000, 1000, 2000, 3000 and 4000+ are not used.
 ROLES = (
     ("author", "автор", 1001, 1999, 18),
@@ -253,7 +253,7 @@ def run(root: Path, log=print) -> int:
 
 # ---------------------------------------------------------------- selftest
 
-FIXTURE_ADRS = ("ADR-0001-old.md", "ADR-0144-last-old.md", "ADR-1001-author.md", "ADR-2001-copy-owner.md", "ADR-3001-participant.md")
+FIXTURE_ADRS = ("ADR-0001-old.md", f"ADR-{ADR_LEGACY_LAST:04d}-last-old.md", "ADR-1001-author.md", "ADR-2001-copy-owner.md", "ADR-3001-participant.md")
 FIXTURE_SECTIONS = ("01-first.md", "18-life.md", "18z-late.md", "18zb-later.md", "19-launcher.md")
 
 
@@ -300,20 +300,20 @@ def selftest(ck, tmp: Path, main=None) -> None:
         and next_section(["18z-a.md", "18ab-b.md"], 18) == "18ac"
         and next_section(["18zz-a.md"], 18) == "18zza" and next_section(["18zz-a.md"], 20) == "20")
     ck("numbers: gaps are not filled", next_adr(["ADR-1001-a.md", "ADR-1007-b.md", "ADR-2005-c.md"], 1001, 1999) == 1008)
-    ck("numbers: an empty range gives its first number", next_adr(["ADR-0144-a.md", "ADR-1000-b.md"], 1001, 1999) == 1001)
+    ck("numbers: an empty range gives its first number", next_adr([f"ADR-{ADR_LEGACY_LAST:04d}-a.md", "ADR-1000-b.md"], 1001, 1999) == 1001)
     ck("numbers: a used up range gives none", next_adr(["ADR-1999-a.md"], 1001, 1999) is None and next_adr(["ADR-1998-a.md"], 1001, 1999) == 1999)
     ck("numbers: allowed", [n for n in (0, 1, ADR_LEGACY_LAST, ADR_LEGACY_LAST + 1, 1000, 1001, 1999, 2000, 2001, 2999, 3000, 3001, 3999, 4000, 4001)
         if adr_allowed(n)] == [1, ADR_LEGACY_LAST, 1001, 1999, 2001, 2999, 3001, 3999])
 
     # check
     fails, total, out = checked(tree("green"))
-    ck("numbers: check ok on 0001, 0144, 1001, 2001, 3001", not fails and total == 4 * len(FIXTURE_ADRS) + len(FIXTURE_SECTIONS)
+    ck(f"numbers: check ok on 0001, {ADR_LEGACY_LAST:04d}, 1001, 2001, 3001", not fails and total == 4 * len(FIXTURE_ADRS) + len(FIXTURE_SECTIONS)
         and out == ["check: номера — ADR проверено 5, разделов 5"])
     root = tree("twice")
     write(root, "docs/adr/ADR-1001-other.md")
     fails, _, _ = checked(root)
     ck("numbers: a repeated number names both files", len(fails) == 1 and "ADR-1001-author.md" in fails[0] and "ADR-1001-other.md" in fails[0])
-    for number in ("0145", "0000", "1000", "2000", "3000", "4001"):
+    for number in (f"{ADR_LEGACY_LAST + 1:04d}", "0000", "1000", "2000", "3000", "4001"):
         root = tree("range" + number)
         write(root, f"docs/adr/ADR-{number}-x.md")
         fails, _, _ = checked(root)

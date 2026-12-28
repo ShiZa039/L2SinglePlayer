@@ -191,6 +191,12 @@ final class AiMove
 	private long _crowdAt;
 	/** User quiz 25.12: the caller walks up to an NPC to act on him ({@link #goAct}, {@link #goNpc}) - no step aside at him. */
 	private boolean _acts;
+	/**
+	 * ADR-0146 (quest lab 27.12, Q211: the bot stood on the cliff 600 above Gorr - at his spot by the map, "arrived" by the floor gap of 800):
+	 * the caller wants the level of the goal itself ({@link #goLevel}) - the walk is not over more than {@value #LEVEL_GAP} above or below it.
+	 */
+	private boolean _level;
+	static final int LEVEL_GAP = 300;
 	private int[] _retreat; // R4-fix U2: walking back along the own trail before another try.
 	private long _retreatUntil;
 	// R4-fix3: the walk is continued between the 3 s ticks (pump), and a bot bouncing in one place is noticed.
@@ -338,6 +344,7 @@ final class AiMove
 		_crowdTo = null;
 		_crowdAt = 0;
 		_acts = false;
+		_level = false;
 		dropGeo();
 	}
 
@@ -451,7 +458,21 @@ final class AiMove
 	 */
 	synchronized Result go(int x, int y, int z, int arrive, String why)
 	{
+		_level = false;
 		return walk(x, y, z, arrive, why, false);
+	}
+
+	/** ADR-0146: like {@link #go}, but the bot has arrived only on the level of the goal (a ledge above a monster's place is not its place). */
+	synchronized Result goLevel(int x, int y, int z, int arrive, String why)
+	{
+		_level = true;
+		return walk(x, y, z, arrive, why, false);
+	}
+
+	/** Pure (ADR-0146): the goal of a walk to a level lies on another one. */
+	static boolean otherLevel(boolean level, int dz)
+	{
+		return level && (Math.abs(dz) > LEVEL_GAP);
 	}
 
 	/**
@@ -674,7 +695,11 @@ final class AiMove
 				return state;
 			}
 		}
-		if (atGoal(dist, arrive, z - player.getZ()))
+		if (otherLevel(_level, z - player.getZ()))
+		{
+			// ADR-0146: near by the map, on another level - the geodata path below leads down / up to the goal.
+		}
+		else if (atGoal(dist, arrive, z - player.getZ()))
 		{
 			if (dbg() && ((now - _goalSince) > 3000))
 			{
