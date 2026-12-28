@@ -18,4 +18,7 @@
 ## Что скачивают скрипты установки
 Только из официальных источников: L2J Mobius (gitlab.com/MobiusDevelopment), Eclipse Temurin (api.adoptium.net),
 Apache Ant (archive.apache.org), llama.cpp (github.com/ggml-org), модели Qwen (huggingface.co/Qwen).
+Исключение — карты проходимости (геодата) и клиент игры: их нет в официальных источниках, они лежат в папке автора проекта на Google Диске
+(drive.usercontent.google.com). Номер файла, размер и контрольная сумма записаны в шагах `setup\36_geodata_get.ps1` и `setup\37_client_get.ps1`;
+файл с другой суммой не ставится. Свой клиент игры скачивать не нужно — можно указать его папку.
 Если в PR появляется новый адрес загрузки — это повод для особо тщательной проверки.
