@@ -227,6 +227,7 @@ final class AiMap
 				case "/api/bots" -> bots();
 				case "/api/rank" -> AiMapRank.json(); // The page "Rating": all the characters and the clans.
 				case "/api/rank/history" -> AiMapRank.historyJson(); // The totals of every day.
+				case "/api/rank/items" -> AiMapRank.itemsJson(q.get("who"), q.get("clan")); // ADR-0110: the things of one character or one clan.
 				case "/api/siege" -> AiSiegeWar.json("1".equals(q.get("all"))); // Core 26.11: castles, gates, flags, squads.
 				case "/api/siege/posts" -> AiSiegePosts.json(); // Core 27.11c: the siege posts set by hand.
 				case "/api/siege/layers" -> AiSiegePosts.layers(Integer.parseInt(q.getOrDefault("castle", "0")), Integer.parseInt(q.getOrDefault("x", "0")), Integer.parseInt(q.getOrDefault("y", "0")));
@@ -250,7 +251,13 @@ final class AiMap
 				case "/api/keepitems" -> post ? AiBag.saveKeep(body) : AiBag.keepJson(); // Core 03.12: the dear items (never to a merchant).
 				default ->
 				{
-					final String api = AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.
+					final String raid = AiRaidLabApi.handle(path, post, q, body); // ADR-0144: the raid lab (bosses, squads, fight plans).
+					if (raid != null)
+					{
+						yield raid;
+					}
+					final String lab = AiDungeonLabApi.handle(path, post, q, body); // ADR-0143: the dungeon lab (its page and Claude's control).
+					final String api = lab != null ? lab : AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.
 					yield api != null ? api : path.startsWith(AiConsole.PREFIX) ? AiConsole.handle(path, post, q, body) : null; // ADR-0037: the "AI and companions" page.
 				}
 			};

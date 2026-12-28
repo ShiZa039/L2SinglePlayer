@@ -299,8 +299,8 @@ fn author_settings_guard() {
     let failures = guard(&Sources::real());
     println!("author_settings guard: {} keys", TABLE.len());
     assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(author_settings(&Sources::real()).len(), 61);
-    assert_eq!(TABLE.len(), 61);
+    assert_eq!(author_settings(&Sources::real()).len(), 65);
+    assert_eq!(TABLE.len(), 65);
 }
 
 /// Each corruption: the guard fails and names it.
@@ -429,7 +429,7 @@ fn the_guard_reads_the_whole_table_of_the_author() {
     assert_eq!(settings.iter().find(|(key, _)| key == "MobDropInfo").map(|(_, kind)| kind.as_str()), Some("bool"));
     assert_eq!(tabs.len(), settings.len());
     let count = |tab: &str| tabs.values().filter(|one| *one == tab).count();
-    assert_eq!([count("server"), count("bots"), count("ai")], [17, 32, 12]);
+    assert_eq!([count("server"), count("bots"), count("ai")], [20, 33, 12]);
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the paths and the parts

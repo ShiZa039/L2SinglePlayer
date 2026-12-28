@@ -16,13 +16,18 @@
 #            (10.12, owner's quiz: the disputed traps and dead ends of Core 07.12 - one picture of the roads with the two files above),
 #            hotspots.json (14.12, owner's quiz: the spots where bots get stuck, ADR-0059),
 #            goal_roads_found.json (16.12, owner's quiz: the roads to the goals the server found and the bots walked, ADR-0062),
-#            agent_guides.json (21.12, the agent's choice: how to pass a quest, how to beat a boss - what the cloud agent has found out, ADR-0095);
+#            agent_guides.json (21.12, the agent's choice: how to pass a quest, how to beat a boss - what the cloud agent has found out, ADR-0095),
+#            dungeon_rooms.json (25.12, the agent's choice by the rule of hotspots.json: the rooms of the catacombs the owner showed and
+#            described in the dungeon lab, ADR-0143 - his knowledge of the places),
+#            raid_lab.json (27.12, the agent's choice by the same rule: the fight plans and the rules of raid fights the owner
+#            dictated and confirmed in the raid lab, ADR-0144 - his knowledge; it names no character of the database);
 #   ledger - only with -Ledger: active.txt, retired.txt, companion.json (11.12, owner's quiz: who serves whom - it names characters
 #            of the database, like active.txt), debts.json, clans.json, market.json, gear_gift.json, mana_gift.json,
 #            siege_smiths.json, craftlab.json, questlab.json (14.12, owner's quiz: the quest lab names its test characters of the database,
 #            like craftlab.json), dynamic.json (16.12, owner's quiz: the running plan of //aibot dynamic, ADR-0066 - an old plan over
 #            the database of today would make bots a second time), crystal_orders.json (23.12, ADR-0101: what a crystallizer bot
-#            owes a live player - it names characters of the database, like debts.json);
+#            owes a live player - it names characters of the database, like debts.json), dungeon_lab.json (25.12, the agent's
+#            choice by the rule of questlab.json: the dungeon lab names its test characters of the database, ADR-0143);
 #   never  - the settings (life.ini, debug.ini, agent.ini, synonyms.txt, door_packet.txt, crest_format.json, keep_items.json - 04.12:
 #            the dear items of the map tab, Core 03.12; cloud_usage.json - 11.12, owner's quiz: the spending of the cloud model,
 #            an old count would hide real money from its limits; traders.json - 16.12, owner's quiz: the goods and prices of the
@@ -30,7 +35,8 @@
 #            edited by hand) and the derived data (kb\,
 #            map\, map_cache\, web_cache.txt, archive\, route_disputed.json.bad - 10.12: a broken file the server set aside, copied as
 #            evidence, never put back; rank_history.jsonl - 24.12, ADR-0105: the totals of every day for the page "Rating", copied,
-#            never put back - an old copy would drop the days recorded since; reports\ - 14.12, owner's quiz: the reports of the offline harnesses for the map editor (the
+#            never put back - an old copy would drop the days recorded since; party_stats.jsonl (and .1) - 25.12, ADR-0114: what the
+#            parties of the bots make an hour, the same; reports\ - 14.12, owner's quiz: the reports of the offline harnesses for the map editor (the
 #            page takes one of up to 32 MB) - not copied, like kb\ and map\: a harness makes them again).
 # A file the copy has not stays as it is; nothing is deleted. The database is never touched.
 # backup\world_<time>\world.txt (key=value): format=1, op=world, time, from (the copy, relative to the project folder), ledger=yes|no,
@@ -44,10 +50,10 @@ function Get-L2WorldParts {
   param()
   return @{
     Soul = @('chronicle.json', 'legacy.json', 'quest_log.json'); SoulDir = 'memory'
-    Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json', 'hotspots.json', 'goal_roads_found.json', 'agent_guides.json')
-    Ledger = @('active.txt', 'retired.txt', 'companion.json', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'craftlab.json', 'questlab.json', 'dynamic.json', 'raid_lessons.json', 'cloud_bots.json', 'crystal_orders.json')
+    Roads = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json', 'dungeon_rooms.json', 'raid_lab.json', 'hotspots.json', 'goal_roads_found.json', 'agent_guides.json')
+    Ledger = @('active.txt', 'retired.txt', 'companion.json', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json', 'siege_smiths.json', 'dungeon_lab.json', 'craftlab.json', 'questlab.json', 'dynamic.json', 'raid_lessons.json', 'cloud_bots.json', 'crystal_orders.json')
     Settings = @('life.ini', 'debug.ini', 'agent.ini', 'synonyms.txt', 'door_packet.txt', 'crest_format.json', 'keep_items.json', 'cloud_usage.json', 'traders.json', 'crystals.json')
-    Derived = @('kb', 'map', 'map_cache', 'web_cache.txt', 'archive', 'route_disputed.json.bad', 'rank_history.jsonl', 'reports')
+    Derived = @('kb', 'map', 'map_cache', 'web_cache.txt', 'archive', 'route_disputed.json.bad', 'rank_history.jsonl', 'party_stats.jsonl', 'party_stats.jsonl.1', 'reports')
     NotCopied = @('kb', 'map', 'map_cache', 'agent.ini', 'reports')
   }
 }

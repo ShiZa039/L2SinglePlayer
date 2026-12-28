@@ -190,6 +190,14 @@ export const authorEn = {
 			title: "The Seven Signs registration is always open",
 			hint: "Off - by the calendar of the core, as on the official server. On - the server opens the registration again by itself after every change of the period: the sides and the seals are reset at every such change by the calendar of the core, there are no weeks of the Seal Validation and no Mammons.",
 		},
+		SignsDungeons: {
+			title: "The bots' outings to the catacombs and necropolises",
+			hint: "Off - the bots do not go there, neither alone nor in a group, and gather no parties at the guide; those already inside walk out. The town business of the Seven Signs and the manor work as usual. Takes effect at once.",
+		},
+		Festival: {
+			title: "The bots' outings to the Festival of Darkness",
+			hint: "Off - the bots gather no teams for the Festival, the gathered ones break up; a Festival already begun is played to its end. Takes effect at once.",
+		},
 		SpoilDwarvesOnly: {
 			title: "Spoil and Sweeper for dwarves only",
 			hint: "For bots and live players. Off - for all classes.",
@@ -206,6 +214,10 @@ export const authorEn = {
 			title: "Human-like walking",
 			hint: "Every bot has its own shift from the road, pauses in towns, rare stops in the field. Off - as before, without pauses.",
 		},
+		FastHunt: {
+			title: "Fast hunt",
+			hint: "After a kill the bot runs to the loot and to the next monster at once, without stops; a lone mage first hits the nearest monster and picks up from three corpses at a time; in a party the healer or the recharger picks up the loot, the herbs go to the one who needs them. Off - as before, with pauses.",
+		},
 		PartyPairs: {
 			title: "A party of bots hunts in pairs",
 			hint: "From four fighters on a party splits into pairs (a melee one with a ranged one), each pair has a monster of its own near the leader; a hard one is finished together. The healer and the buffer stay with the leader. In the catacombs, on a raid, with a live player in the party and when the party is pressed hard, all hit one target. Off - the whole party hits one monster, as before.",
@@ -221,6 +233,10 @@ export const authorEn = {
 		MobChaseRange: {
 			title: "How far a monster chases, game units",
 			hint: "Farther than this from its spawn a monster drops its target, goes back to its place and restores its HP and MP. The same for bots and players. 10000 by default; 0 - as in NPC.ini of the core (no limit there); otherwise from 1000 to 50000. Raid bosses are not concerned. Works at once.",
+		},
+		DebugLabs: {
+			title: "Debug tools: the dungeon and raid laboratories",
+			hint: "The pages Catacombs and Raids: test bots, test bosses, orders to the bots. Off - the pages only show: nothing is created, moved or started, the groups stand, chat lines with - and = are plain chat. Takes effect at once.",
 		},
 		MobDropInfo: {
 			title: "Drop and spoil by Shift+click",

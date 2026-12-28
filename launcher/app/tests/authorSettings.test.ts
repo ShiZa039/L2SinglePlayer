@@ -299,10 +299,10 @@ test("the tabs: the three of the author in their order, \"Other\" only with a ke
 	assert.deepEqual(authorTabs([rowOf("New", "server")]), TABS, "a new key of a known tab needs no other tab");
 	assert.deepEqual(authorTabs([rowOf("New", "other")]), [...TABS, "other"]);
 	const table = coreTable();
-	assert.equal(table.length, 61, "the whole table of the core is read");
-	assert.equal(new Set(table.map(({ key }) => key)).size, 61);
+	assert.equal(table.length, 65, "the whole table of the core is read");
+	assert.equal(new Set(table.map(({ key }) => key)).size, 65);
 	const counts = Object.fromEntries(TABS.map((tab) => [tab, table.filter((row) => row.tab === tab).length]));
-	assert.deepEqual(counts, { server: 17, bots: 32, ai: 12 });
+	assert.deepEqual(counts, { server: 20, bots: 33, ai: 12 });
 	// The demo shows the same keys on the same tabs.
 	const demo = readFileSync(new URL("../src/demo.ts", import.meta.url), "utf8");
 	const rows = [...demo.matchAll(/^\t\["(\w+)", "\w+", "(\w+)", "/gm)].map(([, key, tab]) => ({ key: key!, tab: tab! }));

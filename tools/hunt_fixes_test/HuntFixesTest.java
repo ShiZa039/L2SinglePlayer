@@ -376,7 +376,7 @@ public final class HuntFixesTest
 		check(!AiCombat.peaceBars(false, true), "the bot in a peace zone - a monster is still fought");
 		check(!AiCombat.peaceBars(true, false), "in the field - the fight goes on");
 		final String rival = src(root, "AiRival.java");
-		check(method(rival, "private void onSteal(Player killer, Attackable mob)").contains("if (!dividesPlace(me.getLevel(), killer.getLevel()))"), "AiRival.onSteal: no count of taken monsters with a newcomer");
+		check(method(rival, "private void onSteal(Player killer, Attackable mob)").contains("if (!dividesPlace(me.getLevel(), killer.getLevel())"), "AiRival.onSteal: no count of taken monsters with a newcomer");
 		check(method(rival, "private void onWarned(Player warner, Player taker)").contains("if (!quarrel(me, warner))"), "AiRival.onWarned: no answer from / into a peace zone");
 		check(method(rival, "private void refused(Player taker)").contains("!quarrel(me, taker)"), "AiRival.refused: no threat from / into a peace zone");
 		check(method(rival, "void attack(Player me, Player target, String why)").contains("if (!quarrel(me, target))"), "AiRival.attack: no fight from / into a peace zone");
@@ -519,7 +519,7 @@ public final class HuntFixesTest
 		final String pump = method(src(root, "AiBot.java"), "private void pump()");
 		final int sweep = pump.indexOf("if (_hunt.sweeping())");
 		final int deal = pump.indexOf("if (_buffs.pump(p))");
-		final int spread = pump.indexOf("if (AiTacticsPos.huntSpread(this, p))");
+		final int spread = pump.indexOf("AiTacticsPos.huntSpread(this, p))") /* ADR-0131: after "!_hunt.inQueue() &&" */;
 		check((sweep > 0) && (deal > sweep) && (spread > deal) && (spread < pump.indexOf("_move.pump(p);", spread)), "AiBot.pump: the spread after the sweep and a buff deal, before the walk");
 		final String body = method(src(root, "AiTacticsPos.java"), "static boolean huntSpread(AiBot bot, Player me)");
 		check(body.contains("!me.isAutoPlaying() || me.isInParty()") && body.contains("me.isCastingNow() || me.isSitting()") && body.contains("AiSiege.busy(bot)"), "huntSpread: only a hunting bot outside a party, not casting, not sitting, not in a siege");
