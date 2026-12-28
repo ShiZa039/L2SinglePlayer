@@ -1,6 +1,6 @@
 /*
  * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
- * ADR-0134 (owner quiz 26.12): the paths POST /api/ai/world/stop, /restart and /cancel - the world put to sleep, restarted, the countdown
+ * ADR-2003 (owner quiz 26.12): the paths POST /api/ai/world/stop, /restart and /cancel - the world put to sleep, restarted, the countdown
  * cancelled from the launcher - and the part "world" of the state. Logic only: no Mobius core API; the shutdown of the core is behind
  * AiConsoleWorldBody (the body). Called only from AiConsole (the POST check is there).
  */

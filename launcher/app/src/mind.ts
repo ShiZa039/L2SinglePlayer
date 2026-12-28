@@ -1,4 +1,4 @@
-// The rules of the screen "Intelligence" (ADR-0118): the author's page ai.html laid out on five tabs. What a tab needs, the search
+// The rules of the screen "Intelligence" (ADR-2001): the author's page ai.html laid out on five tabs. What a tab needs, the search
 // in the list of the bots, who spends the tokens, the settings of the cloud, how a number and a moment are shown. No DOM and no
 // words of the player here: tests\mind.test.ts; the words are in i18n\mindRu.ts and mindEn.ts.
 import type { ScreenState, View } from "./authorSettings";

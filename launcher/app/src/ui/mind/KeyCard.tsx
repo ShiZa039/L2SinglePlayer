@@ -1,4 +1,4 @@
-// The key of the cloud (ADR-0118, 5). It lives only in the field, which the page does not follow (no value, no state, no draft): the
+// The key of the cloud (ADR-2001, 5). It lives only in the field, which the page does not follow (no value, no state, no draft): the
 // press takes it out, clears the field at once and hands it to the core. Never put it into a state, a note or a log.
 import { useEffect, useId, useRef, useState } from "react";
 import { useWords } from "../../i18n";

@@ -1,4 +1,4 @@
-// The settings of the bots (life.ini) on a screen of the launcher (ADR-0100, ADR-0118): the table of the keys the launcher knows, and
+// The settings of the bots (life.ini) on a screen of the launcher (ADR-0100, ADR-2001): the table of the keys the launcher knows, and
 // how it is put together with what the server says. The server is the truth of the kind, the tab, the choices, the value, the comment
 // and the order: a key the author moved simply stands on its new tab, a key the launcher does not know is shown by its name and
 // comment, and a key the server does not have is not shown on a live world (the exe and the module may be of different versions after

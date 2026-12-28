@@ -67,7 +67,7 @@ final class AiConsole
 	static final String CRYSTALS_LIST_PATH = "/api/ai/crystals/list";
 	/** ADR-0103: the page crystals.html - {@code {"enabled": true / false, "list": [item ids]}} written to data\aibots\crystals.json. */
 	static final String CRYSTALS_SAVE_PATH = "/api/ai/crystals/save";
-	/** ADR-0134 (owner quiz 26.12): the launcher puts the world to sleep, restarts it, cancels its own countdown (AiConsoleWorld; the body is not read). */
+	/** ADR-2003 (owner quiz 26.12): the launcher puts the world to sleep, restarts it, cancels its own countdown (AiConsoleWorld; the body is not read). */
 	static final String WORLD_STOP_PATH = "/api/ai/world/stop";
 	static final String WORLD_RESTART_PATH = "/api/ai/world/restart";
 	static final String WORLD_CANCEL_PATH = "/api/ai/world/cancel";
@@ -287,7 +287,7 @@ final class AiConsole
 		m.put("traders", section("traders", AiTraders::state)); // T2: the goods of the Luxury Shop (settings.html, the tab "Traders")
 		m.put("signs", section("signs", AiConsoleSigns::state)); // ADR-0086: the Seven Signs week (settings.html, the tab "server")
 		m.put("crystals", section("crystals", AiCrystal::state)); // ADR-0101: the owner's crystallization list (settings.html, crystals.html, the tab "bots")
-		m.put("world", section("world", AiConsoleWorld::state)); // ADR-0134: the countdown of the core, the live players (the launcher)
+		m.put("world", section("world", AiConsoleWorld::state)); // ADR-2003: the countdown of the core, the live players (the launcher)
 		return json(m);
 	}
 

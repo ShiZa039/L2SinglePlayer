@@ -1,4 +1,4 @@
-// The rates of the world (server\game\config\Rates.ini): what the file says now, and the step that changes it (ADR-0119). The file
+// The rates of the world (server\game\config\Rates.ini): what the file says now, and the step that changes it (ADR-2002). The file
 // is written only by step 33 of the setup (setup\33_server_rates.ps1), the server reads it only at its start. The numbers here are
 // those of the file; the total rates, the parity of the drop with the experience and the presets are counted by the page
 // (src\rates.ts). The rules of a number repeat the step: if they change, look here.

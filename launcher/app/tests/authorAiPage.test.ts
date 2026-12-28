@@ -1,4 +1,4 @@
-// The author's page ai.html / ai.js against the screen "Intelligence" (ADR-0118, 8): its titles, buttons, fields, tables, columns,
+// The author's page ai.html / ai.js against the screen "Intelligence" (ADR-2001, 8): its titles, buttons, fields, tables, columns,
 // settings, choices, acts and paths, and every text of it. The launcher repeats that page by hand, so a new or a gone piece must stop the build and say what it is.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";

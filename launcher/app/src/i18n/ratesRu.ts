@@ -1,4 +1,4 @@
-// The Russian words of the tab "Rates" of the settings (ADR-0119); spread into ru.ts.
+// The Russian words of the tab "Rates" of the settings (ADR-2002); spread into ru.ts.
 export const ratesRu = {
 	"rates.about": "Во сколько раз быстрее обычного растут персонажи и сколько достаётся с мобов. Рейты общие для вас и для ботов. Меньше ×1 рейт не бывает.",
 	"rates.when.works": "Мир сейчас работает: сохранённое начнёт действовать со следующего запуска мира.",

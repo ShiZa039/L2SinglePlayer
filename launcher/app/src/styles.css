@@ -894,7 +894,7 @@ input {
 	visibility: hidden;
 }
 
-/* A screen of tabs that may be longer than the window (ADR-0118): it takes the whole page, its head and its tabs stay in place and
+/* A screen of tabs that may be longer than the window (ADR-2001): it takes the whole page, its head and its tabs stay in place and
    what does not fit scrolls inside the panel. Its height is the window's own, so the window is not fitted to it (App.tsx). */
 .section-fill {
 	height: 100%;

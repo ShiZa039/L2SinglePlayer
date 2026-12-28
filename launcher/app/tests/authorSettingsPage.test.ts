@@ -1,4 +1,4 @@
-// The guard of the author's page src\aibots\web\settings.html (ADR-0118): its tabs, headings, columns, buttons, fields, links and
+// The guard of the author's page src\aibots\web\settings.html (ADR-2001): its tabs, headings, columns, buttons, fields, links and
 // paths, and every text of it, against what the screen "Settings" repeats. Something new, gone or said in other words fails here and
 // says what to do. The lists below are the page as the launcher knows it, in the order of the page.
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// The keys of life.ini on the page (ADR-0100, ADR-0118), for the screens "Settings" and "Intelligence": SettingsState - the line of the
+// The keys of life.ini on the page (ADR-0100, ADR-2001), for the screens "Settings" and "Intelligence": SettingsState - the line of the
 // state of the server; SettingRows - one line per key: its name with the "?" and the key itself under it, the control, what the last
 // write came to - in columns of one width on every line. A switch and a list go to the server at once, a number and a text with "Save"
 // or Enter. On a world that does not live the values are only read.

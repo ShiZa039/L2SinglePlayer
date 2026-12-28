@@ -1,4 +1,4 @@
-// The settings of the bots on the screen of the launcher (ADR-0100, ADR-0118): the table merged with the answer of the server, life.ini
+// The settings of the bots on the screen of the launcher (ADR-0100, ADR-2001): the table merged with the answer of the server, life.ini
 // read as the server reads it, and the protocol of a write on the stand-in Windows of start_tests.rs. The table itself is checked
 // against the module in author_pages_tests.rs, the actions of the world - in module_api_tests.rs.
 

@@ -1,4 +1,4 @@
-// The guard of what the launcher repeats of the author's pages settings.html and ai.html (ADR-0118), against the text of the module:
+// The guard of what the launcher repeats of the author's pages settings.html and ai.html (ADR-2001), against the text of the module:
 // the table of author_settings.rs (AiConsole.SETTINGS / TABS, the lines of AiLife.readConfig; its words - tests\settingWords.test.ts), every path
 // of AiConsole.PATHS, the parts of the state, the bodies of the actions, and what the launcher counts on in AiConsole and AiMap.
 // Whatever the author adds is a failure that says where to put it: the screen would show a new key as a strange one, but a merge of

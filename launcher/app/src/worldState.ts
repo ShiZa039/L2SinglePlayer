@@ -1,4 +1,4 @@
-// The live world on the screens "Settings" and "Intelligence" (ADR-0118): the parts of the state of the server, the actions of its
+// The live world on the screens "Settings" and "Intelligence" (ADR-2001): the parts of the state of the server, the actions of its
 // pages, and the one look that brings the settings and the parts together. The core gives the parts as the server says them
 // (src-tauri\src\module_api.rs) and makes the paths and the bodies of the actions itself (src-tauri\src\world_action.rs).
 // A server older or newer than the launcher may lack a part or a field: what a screen can do without is optional here, so a screen

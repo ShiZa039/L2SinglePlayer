@@ -1,6 +1,6 @@
 /*
  * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
- * ADR-0134 (owner quiz 26.12): the shutdown countdown of the core for AiConsoleWorld (the only caller). A body file: the core API is
+ * ADR-2003 (owner quiz 26.12): the shutdown countdown of the core for AiConsoleWorld (the only caller). A body file: the core API is
  * allowed here; the only place of the module that starts or cancels a shutdown of the core. When it may be called is decided by
  * AiConsoleWorld under its lock, not here.
  */

@@ -1,4 +1,4 @@
-// The tab "Rates" (ADR-0119): the numbers of server\game\config\Rates.ini. All that is typed is saved together, by one step of the
+// The tab "Rates" (ADR-2002): the numbers of server\game\config\Rates.ini. All that is typed is saved together, by one step of the
 // setup (33), whether the world lives or not: the server reads them only at its start.
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { changesRates } from "../../button";

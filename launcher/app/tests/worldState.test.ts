@@ -1,4 +1,4 @@
-// The live world on the screens "Settings" and "Intelligence" (ADR-0118): one action at a time, what the page may ask, and the
+// The live world on the screens "Settings" and "Intelligence" (ADR-2001): one action at a time, what the page may ask, and the
 // readers of the parts. The core has the other half: src-tauri\src\world_action.rs and its tests.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -1,4 +1,4 @@
-// The rules of the author's page settings.html (src\aibots\web\settings.js) that the screen "Settings" repeats (ADR-0118): its tabs,
+// The rules of the author's page settings.html (src\aibots\web\settings.js) that the screen "Settings" repeats (ADR-2001): its tabs,
 // the words of a key, the lines of the Seven Signs, of the goods and of the crystallization, what an action came to. No React and no
 // DOM: tests\authorPages.test.ts holds the Russian lines against the author's own functions, tests\authorSettingsPage.test.ts guards
 // what his page has.

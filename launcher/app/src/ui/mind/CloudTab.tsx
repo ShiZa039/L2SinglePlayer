@@ -1,5 +1,5 @@
 // The cloud model: whether it can work and for whom, its settings, the key, the test of the connection, what it spent. The test and
-// the list of the models go to the cloud only by a press (ADR-0118, 7).
+// the list of the models go to the cloud only by a press (ADR-2001, 7).
 import { useEffect, useId, useState } from "react";
 import { useWords, type Translate } from "../../i18n";
 import { countText, spendersOf, usdText, type Spenders } from "../../mind";

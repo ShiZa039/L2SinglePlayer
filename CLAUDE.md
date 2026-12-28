@@ -680,7 +680,7 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    воскрешения, `AiSocial.giveFromDead`) — другого пути «мёртвый даёт» не писать; запас свитков — `AiRevive.RES_CARRY` (20),
    докупка только в `AiBrain.planTrip`, поход из-за них не начинается. Проверка без игры: `tools\frail_test\run.ps1`,
    `tools\edge_test\run.ps1`.
-   Остановка мира со страницы (26.12, ADR-0134, ARCHITECTURE 18zzzze). `AiConsoleWorld.java` (ручки `POST /api/ai/world/stop /
+   Остановка мира со страницы (26.12, ADR-2003, ARCHITECTURE 19a). `AiConsoleWorld.java` (ручки `POST /api/ai/world/stop /
    restart / cancel`, часть `world` состояния — для лаунчера) — логика, ядро не вызывает; `AiConsoleWorldBody.java` — тело, ядро
    разрешено: единственное место модуля, которое зовёт `Shutdown#startShutdown / abort`. **Новый путь к остановке или
    перезапуску сервера идёт только через `AiConsoleWorld`**: пока жив хоть один поток отсчёта ядра, ядро не зовётся (второй
@@ -1382,7 +1382,7 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
   `settings.*`, оверлея `NpcViewMod` и его страниц (вместе с `python tools\html_layout_test\check_layout.py`). Порядок путей в
   `AiConsole.PATHS` сверяет по тексту и `agent_test`. Выбор моба и походка в мире, пары и удар по одиночке, уровни над
   именем и окно дропа, вар против живого игрока, хранитель после перезапуска, снятие Spoil у живого игрока — только в игре.
-- Проверка остановки мира со страницы без игры (26.12, ADR-0134): `powershell -NoProfile -ExecutionPolicy Bypass -File
+- Проверка остановки мира со страницы без игры (26.12, ADR-2003): `powershell -NoProfile -ExecutionPolicy Bypass -File
   tools\console_test\run.ps1` — тем же запуском, что страница настроек: автомат трёх ручек на поддельном источнике (свой и
   чужой отсчёт, два живых потока, отмена, ожидание, выход JVM, оборванное сохранение, занятый замок, слепой режим,
   исключения), часть `world`, «только POST», врезки по тексту (`Shutdown` зовёт только `AiConsoleWorldBody`, в модуле нет

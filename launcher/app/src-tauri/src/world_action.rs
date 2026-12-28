@@ -1,4 +1,4 @@
-// What the launcher does on the server of the world besides the settings of life.ini (ADR-0118): the buttons of the author's pages
+// What the launcher does on the server of the world besides the settings of life.ini (ADR-2001): the buttons of the author's pages
 // settings.html and ai.html. A closed list: the page names an action and its data, the path and the body are made here, and nothing
 // is sent when the data is not what the server takes. The forms of the bodies are the ones of AiConsole.java, AiConsoleTraders.java
 // and AiModels.java; tests\author_pages_tests.rs checks them and the list of the paths against the module.

@@ -70,7 +70,7 @@ function LauncherTab({ check, asks, onAsks, updates }: Pick<Props, "check" | "as
 }
 
 /**
- * "Launcher" and "Rates" (ADR-0119) first, then the tabs of the author's page settings.html in his order (ADR-0118). The head and the tabs stay in place, a
+ * "Launcher" and "Rates" (ADR-2002) first, then the tabs of the author's page settings.html in his order (ADR-2001). The head and the tabs stay in place, a
  * tab longer than the window scrolls inside (styles.css ".section-fill"). All panels are always here: what is typed in them stays.
  */
 export function Settings({ check, asks, onAsks, updates, onAuthor, world }: Props) {

@@ -1,4 +1,4 @@
-// One tab of the author's page settings.html (ADR-0118): his explanation, the keys of life.ini in the order of the server, then his
+// One tab of the author's page settings.html (ADR-2001): his explanation, the keys of life.ini in the order of the server, then his
 // blocks. What is not in the live world's answer is said so, as on his page; on a world that does not live the keys are only read.
 import type { ReactNode } from "react";
 import type { PageTab } from "../authorPages";

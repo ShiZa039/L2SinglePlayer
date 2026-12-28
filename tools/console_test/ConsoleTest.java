@@ -37,7 +37,7 @@ import org.l2jmobius.gameserver.config.NpcConfig;
  * <li>ADR-0108 (owner quiz 24.12): POST /api/ai/signs/next (the button "next period"), refused while SignsAlwaysOpen is on without a call
  * of the body; "keeper" of the part "signs"; the pure rules of the keeper (AiSigns.keeperActs / keeperLogs / coreChangeDue).
  * Round 3: PartyPairs, ShowMobLevel, ShowMobAggro, MobDropInfo - written, read, put over the core's values by AiMobInfo.</li>
- * <li>ADR-0134 (owner quiz 26.12): POST /api/ai/world/stop, /restart, /cancel and the part "world" of the state on a model of the core's
+ * <li>ADR-2003 (owner quiz 26.12): POST /api/ai/world/stop, /restart, /cancel and the part "world" of the state on a model of the core's
  * countdown thread (FakeWorld): the core is never asked to start while a countdown thread lives; the body reads the fields of the real
  * class Shutdown. Nothing is ever stopped here: the real start, cancel and player list are not called. The review of 26.12: a saving that
  * broke off (phase "broken"), two countdown threads at once, a start and a cancel the core did not do, one action at a time without a
@@ -72,7 +72,7 @@ public class ConsoleTest
 	{
 		final Path src = Path.of(args.length > 0 ? args[0] : "src/aibots");
 		AiConsoleSigns.SOURCE = SIGNS; // ADR-0086: the Seven Signs of the core read the database - the harness has its own week.
-		AiConsoleWorld.SOURCE = WORLD; // ADR-0134: nothing real is counted down here.
+		AiConsoleWorld.SOURCE = WORLD; // ADR-2003: nothing real is counted down here.
 		AiPowers.journalFile = Path.of("log", "aibots", "powers.log");
 		Files.createDirectories(Path.of("data", "aibots"));
 		// T2: the KB copy of the run folder (AiTraders.add asks the item base), then traders.json made in the run folder.
@@ -174,7 +174,7 @@ public class ConsoleTest
 		check(js.contains("'/api/ai/state'"), "ai.js: reads /api/ai/state");
 		for (String path : AiConsole.PATHS)
 		{
-			if (!path.equals(AiConsole.TRADERS_PATH) && !path.equals(AiConsole.SIGNS_OPEN_PATH) && !path.equals(AiConsole.SIGNS_NEXT_PATH) && !path.equals(AiConsole.CRYSTALS_RELOAD_PATH) && !path.equals(AiConsole.CRYSTALS_LIST_PATH) && !path.equals(AiConsole.CRYSTALS_SAVE_PATH) && !WORLD_PATHS.contains(path)) // ADR-0101: the reload button is settings.js's; ADR-0103: the list and the save are crystals.js's; ADR-0134: the world is stopped by the launcher
+			if (!path.equals(AiConsole.TRADERS_PATH) && !path.equals(AiConsole.SIGNS_OPEN_PATH) && !path.equals(AiConsole.SIGNS_NEXT_PATH) && !path.equals(AiConsole.CRYSTALS_RELOAD_PATH) && !path.equals(AiConsole.CRYSTALS_LIST_PATH) && !path.equals(AiConsole.CRYSTALS_SAVE_PATH) && !WORLD_PATHS.contains(path)) // ADR-0101: the reload button is settings.js's; ADR-0103: the list and the save are crystals.js's; ADR-2003: the world is stopped by the launcher
 			{
 				check(js.contains("'" + path + "'"), "ai.js: knows " + path);
 			}
@@ -631,7 +631,7 @@ public class ConsoleTest
 		bodies.put(AiConsole.BOTS, obj());
 		bodies.put(AiConsole.AGENT_PATH, obj("act", "approve", "kind", "quest", "id", 212.0));
 		bodies.put(AiConsole.BOTS_SET, obj("name", "Nobody", "cloud", true));
-		WORLD_PATHS.forEach(path -> bodies.put(path, obj())); // ADR-0134: the countdown of the core.
+		WORLD_PATHS.forEach(path -> bodies.put(path, obj())); // ADR-2003: the countdown of the core.
 		final int callsBefore = WORLD.begins + WORLD.aborts + WORLD.waits;
 		final int opensBefore = SIGNS.opens;
 		final int nextsBefore = SIGNS.nexts;
@@ -851,7 +851,7 @@ public class ConsoleTest
 		check(life.contains("AiSigns.keepOpen();") && life.contains("if (!_signsAlwaysOpen)"), "AiLife: the keeper runs only while the key is on");
 	}
 
-	// ---------------------------------------------------------------- ADR-0134: the world stopped, restarted, the countdown cancelled
+	// ---------------------------------------------------------------- ADR-2003: the world stopped, restarted, the countdown cancelled
 
 	static final Set<String> WORLD_PATHS = Set.of("/api/ai/world/stop", "/api/ai/world/restart", "/api/ai/world/cancel");
 	static final String HOME = "D:\\Мир \"L2\"\\server\\game";

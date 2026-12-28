@@ -1,4 +1,4 @@
-// The settings of the bots (life.ini) on the screen "Settings" (ADR-0100, package 2; ADR-0118): what the core says of them
+// The settings of the bots (life.ini) on the screen "Settings" (ADR-0100, package 2; ADR-2001): what the core says of them
 // (src-tauri\src\author_settings.rs), when the page asks again, and the pure rules of a row. The core makes the rows ready: their
 // kind, bounds and unit; the tab, the comment and the order are the ones of the server. The words are in the dictionaries
 // ("setting.<Key>.*"), the author's own Russian ones in i18n\author.ru.json.

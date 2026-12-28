@@ -1,4 +1,4 @@
-// The screen "Intelligence" (ADR-0118): the author's page ai.html on five tabs. Four show the living world and say in one line what is
+// The screen "Intelligence" (ADR-2001): the author's page ai.html on five tabs. Four show the living world and say in one line what is
 // missing when there is none; "Models on this PC" works always. All panels lie one over another and scroll inside.
 import { useCallback, useId, useState, type KeyboardEvent } from "react";
 import { clockOf } from "../authorSettings";

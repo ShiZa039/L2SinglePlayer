@@ -1,4 +1,4 @@
-// What the blocks of the author's page have in common (ADR-0118): a text with code in it, an action with the line of its result, the
+// What the blocks of the author's page have in common (ADR-2001): a text with code in it, an action with the line of its result, the
 // part of the state an answer already brought, and a button that opens a page of the server in the browser.
 import { useId, useRef, useState } from "react";
 import { pieces, resultLine, type ActionWords, type Line } from "../../authorPages";

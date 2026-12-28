@@ -1,5 +1,5 @@
 // What the launcher asks of the web server of the game server (src\aibots\AiMap.java, the paths /api/ai/* of AiConsole.java,
-// ADR-0100, ADR-0118): GET /api/ai/state, POST /api/ai/settings {key, value}, and the actions of world_action.rs. The server wants the
+// ADR-0100, ADR-2001): GET /api/ai/state, POST /api/ai/settings {key, value}, and the actions of world_action.rs. The server wants the
 // Host 127.0.0.1:<port> (else 403) and the header X-AiMap on every POST (else 403); every answer of the console is HTTP 200 with
 // JSON, a refusal is {"ok": false, "error": "..."}. The body of the state is parsed whole into a serde_json::Value (it must be a JSON
 // object). Its part "settings" becomes rows; the parts of the closed list PARTS go to the page as they are, but the cloud says of its

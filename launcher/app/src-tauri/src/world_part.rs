@@ -1,4 +1,4 @@
-// The part "world" of the state of the game server (src\aibots\AiConsoleWorld.java, ADR-0134): whether the world can be put to sleep and
+// The part "world" of the state of the game server (src\aibots\AiConsoleWorld.java, ADR-2003): whether the world can be put to sleep and
 // restarted from here, what goes on with it, and which folder it is of. It comes with GET /api/ai/state and with every answer of the
 // three paths; the launcher decides by it and not by "ok". Here is only the reading: nothing is asked and nothing is sent.
 // Two folders of the game on one computer may have the same port of the pages, so a world is ours only by its "home".

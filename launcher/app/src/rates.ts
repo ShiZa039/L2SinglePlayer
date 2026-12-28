@@ -1,4 +1,4 @@
-// The rates of the world on the tab "Rates" of the settings (ADR-0119): what the file says, what is typed over it, and what goes
+// The rates of the world on the tab "Rates" of the settings (ADR-2002): what the file says, what is typed over it, and what goes
 // into step 33 of the setup. The rates of a party and of a pet lie in the file as multipliers on top of RateXp and RateSp; the page
 // shows and takes the total ones. What may be written is decided by the core (src-tauri\src\server_rates.rs) and by the step once
 // more. No DOM and no React here: tests\rates.test.ts runs it.
