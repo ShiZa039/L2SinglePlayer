@@ -151,7 +151,7 @@ final class AiConsole
 		m.put("BanterMinMinutes", Kind.NUMBER);
 		m.put("BanterMaxMinutes", Kind.NUMBER);
 		m.put("GoalRoads", Kind.BOOL); // E10: the goal roads on / off (AiGoalRoads.on).
-		m.put("GmShop", Kind.BOOL); // 14.12: the GM shop merchant in the world for everybody (false - removed)
+		m.put("ClassManager", Kind.BOOL); m.put("GmShop", Kind.BOOL); // 14.12: the GM shop merchant in the world for everybody (false - removed)
 		// ADR-0086 (owner quiz 19.12): how fast the karma goes - times the core's own a monster kill, percent a death.
 		m.put("KarmaWashRate", Kind.NUMBER);
 		m.put("KarmaDeathLossPercent", Kind.NUMBER);
@@ -172,7 +172,7 @@ final class AiConsole
 	static
 	{
 		final Map<String, String> t = new LinkedHashMap<>();
-		List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SignsDungeons", "Festival", "SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "MobChaseRange", "DebugLabs").forEach(key -> t.put(key, TAB_SERVER));
+		List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ClassManager", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SignsDungeons", "Festival", "SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "MobChaseRange", "DebugLabs").forEach(key -> t.put(key, TAB_SERVER));
 		List.of("PkPerHour", "PkPlayers", "DuelPerHour", "PvpPerHour", "BotProfessionFee1", "BotProfessionFee2", "BotProfessionFee3", "BotCraftFeePercent", "SupplyHoursMin", "SupplyHoursBase", "SupplyHoursMax", "SupplySharePercent", "ClanChatMinutes", "AmbientTalkMinutes", "StrategyMinutes", "ChronicleWeight", "ChronicleMinutes", "GoalRoads", "HumanTargets", "HuntSearchRange", "HumanWalk", "FastHunt", "PartyPairs").forEach(key -> t.put(key, TAB_BOTS));
 		AiLife.MIX_GROUPS.forEach(group -> t.put(AiLife.MIX_KEY + group, TAB_BOTS)); // ADR-0108: the shares of the classes of the new bots.
 		List.of("LlmTimeoutSeconds", "LifeTimeoutSeconds", "OnlyWhenIdle", "ChatLaneJobs", "ChatJobsPerMinute", "ChatJobQuietSeconds", "ParallelJobs", "TranslitToCyrillic", "ChatTranslitToLatin", "CompanionSwearing", "BanterMinMinutes", "BanterMaxMinutes").forEach(key -> t.put(key, TAB_AI));

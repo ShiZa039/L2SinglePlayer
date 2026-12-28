@@ -3170,6 +3170,8 @@ final class AiHunt
 	private volatile int _labY;
 	private volatile int _labZ;
 	private volatile int _labLeash;
+	/** ADR-1001: the outline of the lab's room (x0, y0, x1, y1, ...), {@code null} - the room is the leash around its point. */
+	private volatile int[] _labShape;
 
 	/**
 	 * ADR-0143 (owner quiz 25.12): the dungeon lab gives its bot a room - a point and a leash. The bot hunts there with its usual fight
@@ -3181,6 +3183,7 @@ final class AiHunt
 	{
 		_labStrict = strict;
 		_labLeash = leash;
+		_labShape = null; // The lab names the outline after the room, every time (labShape).
 		if (_labRoom && (_labX == x) && (_labY == y) && (_labZ == z) && (_manualZone != null))
 		{
 			return;
@@ -3202,6 +3205,15 @@ final class AiHunt
 		{
 			dbg("ZONE", "DUNGEON LAB: the room " + name + " at " + x + "," + y + "," + z + ", leash " + leash + (strict ? ", the party's monsters outside it are not taken" : ""));
 		}
+	}
+
+	/**
+	 * ADR-1001 (owner 28.12: "the whole room must be covered by the zone ... the bot must see the whole room"): the room given by
+	 * {@link #labRoom} has an outline - a monster is the room's when it stands inside it (or a step over its border).
+	 */
+	void labShape(int[] outline)
+	{
+		_labShape = outline;
 	}
 
 	/** ADR-0143: a bot of the dungeon lab does not run away and reads no scroll when about to die (the owner's switch; on - while it stands). */
@@ -3265,12 +3277,23 @@ final class AiHunt
 		final long dx = m.getX() - _labX;
 		final long dy = m.getY() - _labY;
 		final long leash = _labLeash;
-		if (((dx * dx) + (dy * dy)) <= (leash * leash))
+		final int[] shape = _labShape;
+		if (shape != null ? AiDungeonPlan.near(shape, m.getX(), m.getY(), AiDungeonPlan.EDGE) : ((dx * dx) + (dy * dy)) <= (leash * leash))
 		{
 			return true;
 		}
 		final Creature victim = AiBot.victimOf(m);
 		return (victim == me) || (!_labStrict && (victim instanceof Player v) && me.isInParty() && (v.getParty() == me.getParty()));
+	}
+
+	/**
+	 * ADR-1001 (owner 28.12: "they do not see a part of the room or its monsters ... the bot must see the whole room"): on a
+	 * dungeon outing a monster inside a room of the dungeon's plan is the zone's even when it stands farther from every spot
+	 * than a spot reaches - the room is taken by its outline.
+	 */
+	private boolean dungeonRoom(AiData.Zone zone, Monster m)
+	{
+		return (zone == _dungeonZone) && (_dungeonUntil > 0) && AiDungeonPlan.room(m.getX(), m.getY(), m.getZ());
 	}
 
 	/** Core 19.11b: the end of a dungeon outing (the zones by level again). */
@@ -5681,7 +5704,7 @@ final class AiHunt
 			{
 				aggressive.add(m);
 			}
-			return !m.isAlikeDead() && !m.isRaid() && (!_labRoom || labOk(player, m)) && !_pairSkip.contains(m.getObjectId()) && (_labRoom || (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel))) && (_labRoom || (m.getLevel() >= minLevel) || fat.test(m) || AiBot.onMe(m, player) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId())) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && !AiQuestMates.handsOff(player, m) && !killedMe(player, m) && (_labRoom || !walledOff(_walledOff, m.getX(), m.getY(), m.getZ(), searched) || AiBot.onMe(m, player)) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400)) && (!human || !_pickIgnore.containsKey(m.getObjectId()) || AiBot.onMe(m, player)) && (freeOrMine(m, player) || (human && (pickAccess(m, player) != AiHuntPick.Access.NO)));
+			return !m.isAlikeDead() && !m.isRaid() && (!_labRoom || labOk(player, m)) && !_pairSkip.contains(m.getObjectId()) && (_labRoom || (m.getLevel() <= (questMobs.contains(m.getId()) ? maxLevel + QUEST_LEVEL_ABOVE : maxLevel))) && (_labRoom || (m.getLevel() >= minLevel) || fat.test(m) || AiBot.onMe(m, player) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId())) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && !AiQuestMates.handsOff(player, m) && !killedMe(player, m) && (_labRoom || !walledOff(_walledOff, m.getX(), m.getY(), m.getZ(), searched) || AiBot.onMe(m, player)) && ((zone == null) || zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400) || dungeonRoom(zone, m)) && (!human || !_pickIgnore.containsKey(m.getObjectId()) || AiBot.onMe(m, player)) && (freeOrMine(m, player) || (human && (pickAccess(m, player) != AiHuntPick.Access.NO)));
 		}));
 		if (_labRoom && found.isEmpty() && dbg())
 		{

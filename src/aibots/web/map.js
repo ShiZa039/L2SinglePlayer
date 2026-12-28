@@ -2377,6 +2377,7 @@
 			return;
 		}
 		createMap(S.meta);
+		if (window.AiMapDungeons) window.AiMapDungeons.attach(window.AiMapPage); // ADR-1001: the inside of the Seven Signs dungeons (map_dungeons.js)
 		if (T.attach) T.attach(window.AiMapPage); // ADR-0059: map_tools.js gets the map (and goes to ?goto=x,y,z of the address)
 		try {
 			await loadAll();

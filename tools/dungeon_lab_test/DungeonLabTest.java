@@ -37,6 +37,52 @@ public class DungeonLabTest
 		return Files.readString(root.resolve("src").resolve("aibots").resolve(file), StandardCharsets.UTF_8).replace("\r\n", "\n");
 	}
 
+	/** ADR-1001: the plan of the dungeons - the datapack's spawn territories read as rooms. */
+	private static void plan(Path root) throws Exception
+	{
+		final String xml = "<list>\n<spawn zone=\"b_room\">\n<territory minZ=\"-5121\" maxZ=\"-4971\">\n<node x=\"0\" y=\"0\" />\n<node x=\"1000\" y=\"0\" />\n<node x=\"1000\" y=\"400\" />\n<node x=\"0\" y=\"400\" />\n</territory>\n<npc id=\"21208\" count=\"2\" respawnDelay=\"139\" /> <!-- Hallowed Watchman -->\n<npc id=\"21209\" count=\"3\" respawnDelay=\"139\" />\n</spawn>\n<spawn zone=\"a_room\">\n<territory minZ=\"-100\" maxZ=\"100\">\n<node x=\"5000\" y=\"5000\" />\n<node x=\"5600\" y=\"5000\" />\n<node x=\"5300\" y=\"5600\" />\n</territory>\n<npc id=\"1\" count=\"1\" />\n</spawn>\n<spawn zone=\"no_npc\"><territory minZ=\"0\" maxZ=\"1\"><node x=\"1\" y=\"1\" /><node x=\"2\" y=\"1\" /><node x=\"2\" y=\"2\" /></territory></spawn>\n</list>";
+		final List<AiDungeonPlan.Area> areas = AiDungeonPlan.parse(xml);
+		check((areas.size() == 2) && "a_room".equals(areas.get(0).name()) && "b_room".equals(areas.get(1).name()), "a spawn territory with monsters is a room, in the order of the names; one without monsters is none");
+		final AiDungeonPlan.Area b = areas.get(1);
+		check((b.x() == 500) && (b.y() == 200) && (b.z() == -5046) && (b.minZ() == -5121) && (b.maxZ() == -4971) && (b.monsters() == 5) && (b.npcs()[1][0] == 21209), "its middle, heights and monsters");
+		check(b.reach() == 539, "its reach - the farthest corner from the middle");
+		final int[] o = b.outline();
+		check((o.length == 8) && AiDungeonPlan.inside(o, 950, 380) && !AiDungeonPlan.inside(o, 1001, 200) && !AiDungeonPlan.inside(o, 500, -1), "a point is inside the outline or not - a corner of a long room is inside, a step out is not");
+		check(AiDungeonPlan.near(o, 1100, 200, 150) && AiDungeonPlan.near(o, 500, -150, 150) && !AiDungeonPlan.near(o, 1151, 200, 150) && !AiDungeonPlan.near(o, 1120, 520, 150), "a monster a step over the border is still the room's, farther - not");
+		check(!AiDungeonPlan.inside(null, 0, 0) && !AiDungeonPlan.near(new int[4], 0, 0, 150), "no outline holds nothing");
+		final Path dir = root.resolve("server/game/data/spawns/Catacombs");
+		if (Files.isDirectory(dir))
+		{
+			final java.util.Map<String, List<AiDungeonPlan.Area>> plan = AiDungeonPlan.read(dir);
+			int rooms = 0;
+			for (List<AiDungeonPlan.Area> l : plan.values())
+			{
+				rooms += l.size();
+			}
+			check((plan.size() == 14) && (rooms == 429), "the server's files give the 14 dungeons and 429 rooms: " + plan.size() + " / " + rooms);
+			check(plan.containsKey("Necropolis of Sacrifice") && (plan.get("Necropolis of Sacrifice").size() == 38), "Necropolis of Sacrifice has 38 rooms");
+		}
+		else
+		{
+			System.out.println("  skip  the server's spawn files are not here: " + dir);
+		}
+		check(AiDungeonPlan.read(root.resolve("no_such_folder")).isEmpty(), "no files - an empty plan, no error");
+		// Owner 28.12: "everybody of the level may go there, but not all of them at once".
+		check((AiDungeonPlan.seats(38) == 76) && !AiDungeonPlan.full(75, 38) && AiDungeonPlan.full(76, 38) && AiDungeonPlan.full(90, 38), "a dungeon takes two bots per room - then it is full");
+		check(!AiDungeonPlan.full(0, 0) && !AiDungeonPlan.full(500, 0), "a dungeon without a plan is never full");
+		has(root, "AiSignsParty.java", "(d != null) && AiSignsRules.hasSeat(d))");
+		has(root, "AiSignsRules.java", "return !AiDungeonPlan.full(inside(d), AiDungeonPlan.areas(d.name()).size());");
+		has(root, "AiHunt.java", "zone.near(m.getX(), m.getY(), AiRoutes.IN_SPOT + 400) || dungeonRoom(zone, m))");
+		has(root, "AiHunt.java", "return (zone == _dungeonZone) && (_dungeonUntil > 0) && AiDungeonPlan.room(m.getX(), m.getY(), m.getZ());");
+		has(root, "AiMap.java", "case \"/api/dungeons\" -> AiMapDungeons.json();");
+		// Owner 28.12: "let the points they make be shown ... the one I fixed they must not change".
+		has(root, "AiDungeonLabDrive.java", "AiDungeonLabState.setFound(to.id(), w.camp);");
+		has(root, "AiDungeonLabDrive.java", "final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(r.id());");
+		has(root, "AiMapDungeons.java", "final int[] camp = fixed != null ? fixed : AiDungeonLabState.found(r.id());");
+		has(root, "AiMap.java", "final byte[] png = AiMapDungeons.plan(q.get(\"name\"));");
+		hasNot(root, "AiMapDungeons.java", "putRoom(");
+	}
+
 	private static void has(Path root, String file, String text) throws Exception
 	{
 		check(src(root, file).contains(text), file + " lacks: " + text);
@@ -92,6 +138,7 @@ public class DungeonLabTest
 		timeline();
 		bridge();
 		paths();
+		tactics();
 		wiring(root);
 		System.out.println(_bad == 0 ? "DUNGEON LAB TEST ALL OK (" + _ok + ")" : "DUNGEON LAB TEST FAILED (" + _bad + " of " + (_ok + _bad) + ")");
 		System.exit(_bad == 0 ? 0 : 1);
@@ -223,6 +270,119 @@ public class DungeonLabTest
 		AiDungeonLabState.setGroup(1, null, null, null, List.of(id), null, null);
 		check(AiDungeonLabState.dropRoom(id) && (AiDungeonLabState.room(id) == null) && AiDungeonLabState.group(1).rooms.isEmpty(), "a deleted room leaves the groups");
 		check(!AiDungeonLabState.dropRoom(id), "nothing to delete twice");
+	}
+
+	// ---------------------------------------------------------------- ADR-1001: the rules of AUTO, the pull points, the report
+
+	private static void tactics() throws Exception
+	{
+		fresh();
+		// Owner 26.12, confirmed 27.12: up to three pull to a corridor, more clear the room where they stand.
+		check(AiDungeonLabTactic.corridor(1) && AiDungeonLabTactic.corridor(3) && !AiDungeonLabTactic.corridor(4) && !AiDungeonLabTactic.corridor(9), "up to three pull to a point, four and more do not");
+		// Instruction 4: 1 / 2 / 3 / 4 monsters with 1 / 2-3 / 4-5 / 6+ members.
+		check((AiDungeonLabTactic.packSize(1) == 1) && (AiDungeonLabTactic.packSize(2) == 2) && (AiDungeonLabTactic.packSize(3) == 2) && (AiDungeonLabTactic.packSize(4) == 3) && (AiDungeonLabTactic.packSize(5) == 3) && (AiDungeonLabTactic.packSize(6) == 4) && (AiDungeonLabTactic.packSize(9) == 4), "the size of a pull by the members");
+		check(AiDungeonLabTactic.roomLevel("Gigant Slave Lv 21 x3, Hallowed Seer Lv 22 aggr x1, Hallowed Watchman Lv 20 x1, Lith Scout Lv 21 x1") == 21, "the level of a room by the counts");
+		check(AiDungeonLabTactic.roomLevel("Monster Lv 28, Other Lv 30") == 29, "a room without counts - one of each");
+		check((AiDungeonLabTactic.roomLevel("") == 0) && (AiDungeonLabTactic.roomLevel(null) == 0) && (AiDungeonLabTactic.roomLevel("from the spawn map: Gigant Slave") == 0), "no level written - 0");
+		// Quiz 28.12: from 3 below to 2 above the group's level; a group of more than three - to 4 above.
+		check(AiDungeonLabTactic.fits(24, 21, 3) && !AiDungeonLabTactic.fits(24, 20, 3) && AiDungeonLabTactic.fits(24, 26, 3) && !AiDungeonLabTactic.fits(24, 27, 3), "a small group: -3 .. +2");
+		check(AiDungeonLabTactic.fits(24, 28, 4) && !AiDungeonLabTactic.fits(24, 29, 4) && AiDungeonLabTactic.fits(24, 21, 6) && !AiDungeonLabTactic.fits(24, 20, 6), "a big group: -3 .. +4");
+		check(AiDungeonLabTactic.fits(24, 0, 1) && AiDungeonLabTactic.fits(60, 0, 9), "a room of an unknown level fits");
+		final int[] levels =
+		{
+			21,
+			21,
+			25,
+			0,
+			29,
+			25
+		};
+		check(AiDungeonLabTactic.nextFit(levels, 0, 22, 3) == 0, "the first room of the level");
+		check(AiDungeonLabTactic.nextFit(levels, 0, 26, 3) == 2, "a grown group passes the weak rooms by");
+		check(AiDungeonLabTactic.nextFit(levels, 3, 26, 3) == 3, "an unknown room is not passed by");
+		check(AiDungeonLabTactic.nextFit(levels, 4, 26, 3) == 5, "a room too strong is passed by, the next one fits");
+		check(AiDungeonLabTactic.nextFit(levels, 4, 26, 4) == 4, "a big group takes the stronger room");
+		check((AiDungeonLabTactic.nextFit(levels, 6, 26, 3) == -1) && (AiDungeonLabTactic.nextFit(levels, -5, 22, 3) == 0), "past the end - none; forward only from the start");
+		check(AiDungeonLabTactic.end(levels, 6, 26, 3) == AiDungeonLabTactic.End.PATH, "the list is walked to its end");
+		check(AiDungeonLabTactic.end(new int[]
+		{
+			21,
+			22
+		}, 0, 30, 3) == AiDungeonLabTactic.End.OUTGREW, "every room is too weak - the group outgrew the dungeon");
+		check(AiDungeonLabTactic.end(new int[]
+		{
+			21,
+			40
+		}, 1, 22, 3) == AiDungeonLabTactic.End.STRONG, "the rooms left are too strong");
+		check(AiDungeonLabTactic.end(new int[0], 0, 22, 3) == AiDungeonLabTactic.End.NO_ROOMS, "no rooms at all");
+		// Quiz 28.12: mana by the last pull and a quarter on top; fighters for half of the group - only the healer, below 30 %.
+		check((AiDungeonLabTactic.manaNeed(-1, 40) == 40) && (AiDungeonLabTactic.manaNeed(20, 40) == 25) && (AiDungeonLabTactic.manaNeed(0, 40) == 0) && (AiDungeonLabTactic.manaNeed(90, 40) == AiDungeonLabTactic.MP_NEED_MAX), "the mana a caster needs for the next pull");
+		check(!AiDungeonLabTactic.waitsMana(2, 3, false, false, 0, 40), "a fighter is never waited for with its mana");
+		check(AiDungeonLabTactic.waitsMana(2, 4, true, true, 29, 80) && !AiDungeonLabTactic.waitsMana(2, 4, true, true, 30, 80), "fighters for half: the healer below 30 %");
+		check(!AiDungeonLabTactic.waitsMana(2, 4, true, false, 5, 80), "fighters for half: a mage's mana is not waited for");
+		check(AiDungeonLabTactic.waitsMana(1, 3, true, false, 50, 60) && !AiDungeonLabTactic.waitsMana(1, 3, true, false, 60, 60) && AiDungeonLabTactic.waitsMana(0, 1, true, true, 39, 40), "casters are the most: everybody by its own need");
+		// Instruction 4: the melee fighter pulls; no fighter, or alone - it pulls itself.
+		check(AiDungeonLabTactic.puller(List.of("HEALER", "WARRIOR", "TANK"), 0) == 2, "a tank pulls first");
+		check(AiDungeonLabTactic.puller(List.of("NUKER", "DAGGER", "WARRIOR"), 0) == 2, "then a warrior");
+		check(AiDungeonLabTactic.puller(List.of("NUKER", "DAGGER", "HEALER"), 0) == 1, "then a dagger");
+		check((AiDungeonLabTactic.puller(List.of("NUKER", "HEALER"), 1) == 1) && (AiDungeonLabTactic.puller(List.of("NUKER", "HEALER"), -1) == 0) && (AiDungeonLabTactic.puller(List.of("ARCHER"), 5) == 0), "no melee fighter - the leader, else the first");
+		check(AiDungeonLabTactic.puller(List.of(), 0) == -1, "nobody alive - nobody pulls");
+		// Owner 26.12, 27.12: "to the start" as a fan - nobody inside another.
+		final Set<String> places = new java.util.HashSet<>();
+		double nearest = Double.MAX_VALUE;
+		for (int i = 0; i < AiDungeonLabState.GROUP_SIZE; i++)
+		{
+			final int[] a = AiDungeonLabTactic.fan(i);
+			places.add(a[0] + ":" + a[1]);
+			for (int k = 0; k < i; k++)
+			{
+				final int[] b = AiDungeonLabTactic.fan(k);
+				nearest = Math.min(nearest, Math.hypot(a[0] - b[0], a[1] - b[1]));
+			}
+		}
+		check((AiDungeonLabTactic.fan(0)[0] == 0) && (AiDungeonLabTactic.fan(0)[1] == 0) && (places.size() == AiDungeonLabState.GROUP_SIZE) && (nearest >= 80), "the fan of a full group: the first on the point, everybody else apart (the nearest two " + (int) nearest + ")");
+		check(Math.hypot(AiDungeonLabTactic.fan(9)[0], AiDungeonLabTactic.fan(9)[1]) > (AiDungeonLabTactic.FAN_STEP * 1.5), "the second ring is farther out");
+		// The record: the behaviour, the owner's pull point of a room, the report of a walk - written, read back, deleted with the room.
+		final StringBuilder why = new StringBuilder();
+		AiDungeonLabState.add(2, "GLADIATOR", 24, -1, 0, 1, Map.of(), why);
+		final String r1 = AiDungeonLabState.putRoom("", "Necropolis", "A", 1000, 2000, -5000, 600, "", "Slave Lv 21 x3");
+		final String r2 = AiDungeonLabState.putRoom("", "Necropolis", "B", 4000, 2000, -5000, 600, "", "");
+		check(AiDungeonLabState.setGroup(1, "Necropolis", null, AiDungeonLabState.Mode.AUTO, List.of(r1, r2), null, null) == null, "AUTO is a behaviour of a group, without a puller");
+		check((AiDungeonLabState.camp(r1) == null) && (AiDungeonLabState.setCamp(r1, new int[]
+		{
+			1500,
+			2900,
+			-5010
+		}) == null) && (AiDungeonLabState.camp(r1)[1] == 2900), "the owner's pull point of a room");
+		check((AiDungeonLabState.setCamp("nowhere", new int[3]) != null) && (AiDungeonLabState.setCamp(r2, new int[3]) != null) && (AiDungeonLabState.camp(r2) == null), "no room, or a point of zeros - refused");
+		// Owner 28.12: the point a group found itself is kept apart from the owner's fixed one and is shown on the map.
+		AiDungeonLabState.setFound(r2, new int[]
+		{
+			4300,
+			2100,
+			-5001
+		});
+		AiDungeonLabState.setFound("nowhere", new int[3]);
+		check((AiDungeonLabState.found(r2)[0] == 4300) && (AiDungeonLabState.camp(r2) == null) && (AiDungeonLabState.found(r1) == null) && (AiDungeonLabState.found("nowhere") == null), "the point a group found is not the owner's; a room nobody pulled at has none");
+		check(AiDungeonLabState.roomsJson().contains("\"found\":[4300,2100,-5001]"), "the found point is in the rooms' file");
+		AiDungeonLabState.report(1, "2026-12-28 16:00 AUTO is over: the last room of its level is cleared.");
+		check(AiDungeonLabState.group(1).report.startsWith("2026-12-28") && json(AiDungeonLabState.groupJson(AiDungeonLabState.group(1))) && String.valueOf(obj(AiDungeonLabState.groupJson(AiDungeonLabState.group(1))).get("report")).contains("AUTO is over"), "the report of a walk is in the group's JSON");
+		check(json(AiDungeonLabState.roomsJson()) && AiDungeonLabState.roomsJson().contains("\"camp\":[1500,2900,-5010]") && (AiDungeonLabState.roomsJson().split("\"camp\"").length == 2), "the pull point is in the rooms' file, only at its room");
+		AiDungeonLabState.load();
+		check((AiDungeonLabState.camp(r1) != null) && (AiDungeonLabState.camp(r1)[2] == -5010) && (AiDungeonLabState.camp(r2) == null), "the pull point is read back");
+		check((AiDungeonLabState.found(r2) != null) && (AiDungeonLabState.found(r2)[1] == 2100), "the found point is read back");
+		check(AiDungeonLabState.group(1).report.contains("AUTO is over") && (AiDungeonLabState.group(1).mode == AiDungeonLabState.Mode.HOLD), "the report is read back; after a restart the group holds");
+		String out = AiDungeonLabApi.handle(AiDungeonLabApi.ROOM, true, Map.of(), body("{\"id\":\"" + r2 + "\",\"camp\":[4100,2950,-5000]}"));
+		check(Boolean.TRUE.equals(obj(out).get("ok")) && (AiDungeonLabState.camp(r2)[0] == 4100) && (AiDungeonLabState.room(r2).x() == 4000), "a pull point over the path leaves the room as it is: " + out);
+		out = AiDungeonLabApi.handle(AiDungeonLabApi.ROOM, true, Map.of(), body("{\"id\":\"" + r2 + "\",\"camp\":\"none\"}"));
+		check(Boolean.TRUE.equals(obj(out).get("ok")) && (AiDungeonLabState.camp(r2) == null), "\"none\" takes the pull point away: " + out);
+		out = AiDungeonLabApi.handle(AiDungeonLabApi.ROOM, true, Map.of(), body("{\"id\":\"" + r2 + "\",\"camp\":\"somewhere\"}"));
+		check(Boolean.FALSE.equals(obj(out).get("ok")) && (AiDungeonLabState.camp(r2) == null), "an unknown word for the pull point changes nothing: " + out);
+		out = AiDungeonLabApi.handle(AiDungeonLabApi.ROOM, true, Map.of(), body("{\"id\":\"nowhere\",\"camp\":[1,2,3]}"));
+		check(Boolean.FALSE.equals(obj(out).get("ok")), "a pull point of an unknown room is refused: " + out);
+		out = AiDungeonLabApi.handle(AiDungeonLabApi.GROUP, true, Map.of(), body("{\"id\":1,\"mode\":\"auto\"}"));
+		check(Boolean.TRUE.equals(obj(out).get("ok")) && (AiDungeonLabState.group(1).mode == AiDungeonLabState.Mode.AUTO), "AUTO over the path: " + out);
+		check(AiDungeonLabState.dropRoom(r1) && (AiDungeonLabState.camp(r1) == null) && !AiDungeonLabState.roomsJson().contains("\"camp\""), "a deleted room takes its pull point with it");
 	}
 
 	// ---------------------------------------------------------------- files
@@ -462,6 +622,17 @@ public class DungeonLabTest
 		check(bot.indexOf("AiAgent.tick(this, p)") < bot.indexOf("AiDungeonLab.tick(this, p)"), "the lab's hold stands right after the agent's");
 		check(bot.indexOf("AiDungeonLab.tick(this, p)") < bot.indexOf("AiCompanion.serving(this))\n\t\t\t{\n\t\t\t\t// Companion (09.12, owner quiz): on service the business"), "the lab's hold stands before the business of the world's bots");
 		check(bot.indexOf("AiDungeonLab.onDeath(this, killer)") < bot.indexOf("AiRevive.awaitRes(this, _player)"), "a dead lab bot does not go the way of the world's bots");
+		// ADR-1001: AUTO is led by the driver, a start begins the walk anew, the rules are asked from the pure file.
+		has(root, "AiDungeonLabDrive.java", "case AUTO -> auto(bot, me, live, g);");
+		has(root, "AiDungeonLabDrive.java", "autoTick(g, bots, now);");
+		has(root, "AiDungeonLab.java", "AiDungeonLabDrive.opens(group);");
+		has(root, "AiDungeonLabDrive.java", "final int hpNeed = auto ? AiDungeonLabTactic.PULLER_HP : g.param(\"waitHp\");");
+		has(root, "AiDungeonLabDrive.java", "AiDungeonLabTactic.waitsMana(fighters, bots.size(), AiGroup.isMystic(p), AiGroup.isHealer(p), m, need)");
+		has(root, "AiDungeonLabDrive.java", "AiDungeonLabState.report(g.id, text);");
+		final String tactic = src(root, "AiDungeonLabTactic.java");
+		check(!tactic.contains("import org.l2jmobius") && !tactic.contains("World.") && !tactic.contains("Player"), "the rules of AUTO are a logic file: the JDK only");
+		has(root, "AiDungeonLab.java", "final int[] d = AiDungeonLabTactic.fan(n);");
+		check(src(root, "web/dlab.js").contains("AUTO: '"), "the page names the behaviour AUTO");
 		// The hunt: the room's leash in both pickers, no run when told, no coach.
 		has(root, "AiHunt.java", "(!_labRoom || labOk(player, m))");
 		has(root, "AiHunt.java", "return _labRoom && (picked instanceof Monster m) && !labOk(me, m) ? null : picked;");
@@ -495,6 +666,26 @@ public class DungeonLabTest
 		has(root, "AiDungeonLabOwner.java", "pl.isGM() && !AiBotManager.getInstance().isBot(pl)");
 		hasNot(root, "AiDungeonLabOwner.java", "addItem(");
 		has(root, "AiDungeonLab.java", "AiDungeonLabOwner.keep();");
+		// ADR-1001 (owner 28.12): a room without its monsters takes them from the core's spawns, never over what the owner saw.
+		has(root, "AiDungeonLabOwner.java", "SpawnTable.getInstance().getSpawnTable().values()");
+		has(root, "AiDungeonLabOwner.java", "if (r.mobs().isBlank())\n\t\t\t{\n\t\t\t\tempty.add(r);");
+		has(root, "AiDungeonLabOwner.java", "t.getName() + \" Lv \" + t.getLevel() + (t.isAggressive() ? \" aggr\" : \"\")");
+		has(root, "AiDungeonLab.java", "AiDungeonLabOwner.fillMobs(); // ADR-1001");
+		// ADR-1001 (owner 28.12: "every catacomb and every necropolis in one go"): rooms from the spawn territories.
+		has(root, "AiDungeonLabOwner.java", "AiDungeonPlan.inside(outline, r.x(), r.y());");
+		has(root, "AiDungeonLabOwner.java", "for (AiDungeonPlan.Area area : AiDungeonPlan.areas(d.name()))");
+		// ADR-1001 (owner 28.12: "the bot must see the whole room"): the room by its outline.
+		has(root, "AiDungeonLabDrive.java", "bot.getHunt().labShape(shape(use));");
+		has(root, "AiHunt.java", "shape != null ? AiDungeonPlan.near(shape, m.getX(), m.getY(), AiDungeonPlan.EDGE) : ((dx * dx) + (dy * dy)) <= (leash * leash)");
+		has(root, "AiHunt.java", "_labShape = null; // The lab names the outline after the room, every time (labShape).");
+		plan(root);
+		has(root, "AiDungeonLabApi.java", "AiDungeonLabOwner.roomsFromSpawns(str(body, \"dungeon\"));");
+		has(root, "web/dlab.js", "post('/api/dlab/room', { spawns: true }, 'roomErr')");
+		check(AiDungeonLabState.MAX_ROOMS >= 500, "the 429 spawn territories of the 14 dungeons and the owner's rooms fit");
+		check("Sacrifice 03".equals(AiDungeonLabTactic.roomName("Necropolis of Sacrifice", 3)) && "Pilgrim's 12".equals(AiDungeonLabTactic.roomName("The Pilgrim's Necropolis", 12)) && "Heretic 01".equals(AiDungeonLabTactic.roomName("Catacomb of the Heretic", 1)) && "Dark Omens 29".equals(AiDungeonLabTactic.roomName("Catacomb of Dark Omens", 29)) && "Room 01".equals(AiDungeonLabTactic.roomName("", 1)), "a room of a territory is named by its dungeon and number");
+		check((AiDungeonLabTactic.roomRadius(0) == 300) && (AiDungeonLabTactic.roomRadius(497) == 597) && (AiDungeonLabTactic.roomRadius(9000) == 1500), "its radius: the reach and 100 more, 300..1500");
+		has(root, "AiDungeonLabApi.java", "AiDungeonLabOwner.fillMobs(); // ADR-1001");
+		check(AiDungeonLabTactic.roomLevel("Hallowed Seer Lv 22 aggr x2, Lith Scout Lv 21 x2") > 0, "the words written from the spawns give a level");
 		has(root, "AiBotManager.java", "return bot.getHunt().labAutoPlay(player, picked);");
 		has(root, "AiHunt.java", "return _labRoom && (picked instanceof Monster m) && !labOk(me, m) ? null : picked;");
 		hasNot(root, "AiDungeonLab.java", "addAdena(");

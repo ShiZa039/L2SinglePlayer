@@ -254,6 +254,12 @@ public class LiveServer extends Script
 		sb.append("2nd profession: level 40, <font color=\"LEVEL\">").append(String.format("%,d", AiBrain.professionFee(1, false))).append("</font> adena.<br1>");
 		sb.append("3rd profession: level 76, <font color=\"LEVEL\">").append(String.format("%,d", AiBrain.professionFee(2, false))).append("</font> adena.<br><br>");
 
+		if (!AiBrain.classManagerOpen())
+		{
+			// ADR-1001 (owner 28.12): life.ini ClassManager = false - nothing is sold.
+			sb.append("<font color=\"FF6666\">The Class Manager sells no professions now.</font><br1>Earn your profession by the class quests.");
+			return page("Class Manager", sb.toString());
+		}
 		if (player.isSubClassActive())
 		{
 			sb.append("Switch to your main class to change profession here.");
@@ -301,7 +307,7 @@ public class LiveServer extends Script
 		final int tier = current.level();
 		final int fee = AiBrain.professionFee(tier, false);
 		// Only the direct next profession of the own branch (the 3rd at 76 too since 07.11b), validated on the server side.
-		if ((target == null) || (fee < 0) || !current.getNextClasses().contains(target) || (player.getLevel() < AiBrain.professionLevel(tier)))
+		if ((target == null) || (fee < 0) || !AiBrain.classManagerOpen() || !current.getNextClasses().contains(target) || (player.getLevel() < AiBrain.professionLevel(tier)))
 		{
 			return classPage(player, null);
 		}

@@ -1017,7 +1017,7 @@ final class AiReflex
 			return;
 		}
 		final int fee = AiBrain.professionFee(tier);
-		if ((fee < 0) || (player.getLevel() < AiBrain.professionLevel(tier)) || (player.getAdena() < fee) || _bot.getQuest().prefersQuest())
+		if ((fee < 0) || !AiBrain.classManagerOpen() || (player.getLevel() < AiBrain.professionLevel(tier)) || (player.getAdena() < fee) || _bot.getQuest().prefersQuest())
 		{
 			return;
 		}
@@ -1157,7 +1157,7 @@ final class AiReflex
 			final int tier = current.level();
 			final int level = player.getLevel();
 			final int fee = AiBrain.professionFee(tier);
-			final boolean due = (fee >= 0) && (level >= AiBrain.professionLevel(tier)) && !player.isSubClassActive();
+			final boolean due = (fee >= 0) && AiBrain.classManagerOpen() && (level >= AiBrain.professionLevel(tier)) && !player.isSubClassActive();
 			final Set<Integer> skillsBefore = new HashSet<>();
 			if (dbg())
 			{

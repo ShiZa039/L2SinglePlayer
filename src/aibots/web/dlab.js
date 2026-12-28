@@ -9,10 +9,10 @@
 const DlabPage = (function () {
 	const KINDS = ['INTENT', 'FACT', 'MARK', 'OWNER', 'CLAUDE', 'CMD', 'SYS', 'RAID'];
 	const KIND_TITLES = { INTENT: 'решил бот', FACT: 'факт', MARK: 'метка', OWNER: 'вы', CLAUDE: 'Claude', CMD: 'команды', SYS: 'лаборатория', RAID: 'рейд' };
-	const MODE_TITLES = { HOLD: 'стоять', ROOM: 'фармить одну комнату', SWEEP: 'зачистил — в следующую', TRAIN: 'паровоз', MANUAL: 'только команды руками' };
+	const MODE_TITLES = { HOLD: 'стоять', ROOM: 'фармить одну комнату', SWEEP: 'зачистил — в следующую', TRAIN: 'паровоз', MANUAL: 'только команды руками', AUTO: 'сама по составу и уровню' };
 	const PARAM_TITLES = {
 		radius: 'поводок комнаты (0 — её радиус)', emptySec: 'комната пуста, с', trainSize: 'паровоз: монстров', trainSec: 'паровоз: не дольше, с',
-		pullerHp: 'паровоз: назад при HP <, %', waitHp: 'ждать HP группы, %', waitMp: 'ждать MP группы, %', flee: 'убегать при смерти рядом (1 / 0)'
+		pullerHp: 'паровоз: назад при HP <, %', waitHp: 'паровоз: ждать HP тягача, %', waitMp: 'ждать MP мага без замера, %', flee: 'убегать при смерти рядом (1 / 0)'
 	};
 	const TIER_TITLES = { 1: '1-я профессия', 2: '2-я профессия', 3: '3-я профессия' };
 	const LOG_KEEP = 4000;
@@ -180,7 +180,8 @@ const DlabPage = (function () {
 			if (!body) continue;
 			body.replaceChildren(...state.bots.filter((b) => b.group === g.id).map(botRow));
 			const st = $('st' + g.id);
-			st.textContent = g.started ? 'идёт: ' + (MODE_TITLES[g.mode] || g.mode) + (g.phase ? ' — ' + g.phase : '') + (g.mode === 'SWEEP' && g.rooms.length ? ' — комната ' + g.rooms[g.roomAt] : '') : 'стоит';
+			st.textContent = g.started ? 'идёт: ' + (MODE_TITLES[g.mode] || g.mode) + (g.phase ? ' — ' + g.phase : '') + ((g.mode === 'SWEEP' || g.mode === 'AUTO') && g.rooms.length ? ' — комната ' + g.rooms[g.roomAt] : '') : g.report ? 'стоит — прогон записан' : 'стоит';
+			st.title = g.report || '';
 			st.className = g.started ? 'started' : 'off';
 		}
 	}
@@ -191,7 +192,8 @@ const DlabPage = (function () {
 		const mode = el('select', {}, meta.modes.map((m) => option(m, MODE_TITLES[m] || m, m === g.mode)));
 		const puller = el('select', {}, [option('', '— нет —', !g.puller)].concat(members.map((b) => option(b.name, b.name, b.name === g.puller))));
 		const rooms = el('input', { type: 'text', size: 44, value: g.rooms.join(', '), placeholder: 'id комнат через запятую, по порядку' });
-		const addRoom = el('select', { on: { change: () => { if (addRoom.value) { rooms.value = (rooms.value.trim() ? rooms.value.trim() + ', ' : '') + addRoom.value; addRoom.value = ''; } } } }, [option('', '+ комната', true)].concat(state.rooms.map((r) => option(r.id, r.id + ' — ' + r.name, false))));
+		const addRoom = el('select', { on: { change: () => { if (addRoom.value) { rooms.value = (rooms.value.trim() ? rooms.value.trim() + ', ' : '') + addRoom.value; addRoom.value = ''; } } } }, [option('', '+ комната', true)].concat(roomsOf(g.dungeon).map((r) => option(r.id, r.id + ' — ' + r.name, false))));
+		const allRooms = el('button', { type: 'button', class: 'small', text: 'все комнаты подземелья', title: 'Все записанные комнаты выбранного подземелья, по порядку', on: { click: () => { rooms.value = roomsOf(dungeon.value).map((r) => r.id).join(', '); } } });
 		const params = {};
 		const paramRow = el('div', { class: 'row' });
 		for (const key of Object.keys(meta.params)) {
@@ -226,7 +228,7 @@ const DlabPage = (function () {
 				el('button', { type: 'button', class: 'small', text: 'меня к старту', disabled: !(g.start[0] || g.start[1]), on: { click: () => post('/api/dlab/bring', { gm: gmName(), x: g.start[0], y: g.start[1], z: g.start[2] }, 'gErr') } })
 			]),
 			el('div', { class: 'row' }, [el('label', { text: 'Поведение ' }, [mode]), el('label', { text: 'Кто тянет паровоз ' }, [puller])]),
-			el('div', { class: 'row' }, [el('label', { text: 'Комнаты ' }, [rooms]), addRoom]),
+			el('div', { class: 'row' }, [el('label', { text: 'Комнаты ' }, [rooms]), addRoom, allRooms]),
 			paramRow,
 			el('div', { class: 'row' }, [el('button', { type: 'button', text: 'Сохранить настройки группы', on: { click: save } }), el('span', { class: 'hint', text: 'Первая комната — место группы; для «зачистил — в следующую» и «паровоза» нужны хотя бы две.' })])
 		]);
@@ -250,20 +252,32 @@ const DlabPage = (function () {
 		who.value = [...who.options].some((o) => o.value === keepWho) ? keepWho : '';
 	}
 
+	/** The rooms of one dungeon ('' - all of them), in the order they were written. */
+	function roomsOf(dungeon) {
+		return dungeon ? state.rooms.filter((r) => r.dungeon === dungeon) : state.rooms;
+	}
+
 	function drawRooms() {
 		const box = $('rooms');
 		if (box.contains(document.activeElement)) return;
+		const filter = $('roomFilter');
+		const names = [...new Set(state.rooms.map((r) => r.dungeon))];
+		const keepFilter = filter.value;
+		if (document.activeElement !== filter) {
+			filter.replaceChildren(...names.map((n) => option(n, (n || 'без подземелья') + ' (' + roomsOf(n).length + ')', false)));
+			if (names.includes(keepFilter)) filter.value = keepFilter;
+		}
 		if (!state.rooms.length) {
 			box.replaceChildren(el('p', { class: 'hint', text: 'Комнат пока нет. Включите режим показа, встаньте в комнате и запишите её.' }));
 			return;
 		}
-		const rows = state.rooms.map((r) => {
+		const rows = state.rooms.filter((r) => r.dungeon === filter.value).map((r) => {
 			const note = el('textarea', { value: r.note });
 			const radius = el('input', { type: 'number', value: r.radius, min: 150, max: 3000, step: 50 });
 			return el('tr', {}, [
 				el('td', {}, [el('b', { text: r.id }), el('div', { text: r.name }), el('div', { class: 'hint', text: r.dungeon })]),
 				el('td', {}, [radius, el('div', { class: 'hint', text: r.x + ', ' + r.y + ', ' + r.z })]),
-				el('td', {}, [note, el('div', { class: 'hint', text: r.mobs ? 'Монстры: ' + r.mobs : 'монстров рядом не было' })]),
+				el('td', {}, [note, el('div', { class: 'hint', text: r.mobs ? 'Монстры: ' + r.mobs : 'состав не записан' })]),
 				el('td', {}, [
 					el('button', { type: 'button', class: 'small', text: 'сохранить', on: { click: () => post('/api/dlab/room', { id: r.id, note: note.value, radius: Number(radius.value) }, 'roomErr') } }),
 					el('button', { type: 'button', class: 'small', text: 'меня туда', on: { click: () => post('/api/dlab/bring', { gm: gmName(), x: r.x, y: r.y, z: r.z }, 'roomErr') } }),
@@ -337,6 +351,11 @@ const DlabPage = (function () {
 	function wire() {
 		$('showOn').addEventListener('click', () => post('/api/dlab/showcase', { on: true, gm: gmName() }, 'roomErr'));
 		$('showOff').addEventListener('click', () => post('/api/dlab/showcase', { on: false, gm: gmName() }, 'roomErr'));
+		$('roomsSpawn').addEventListener('click', async () => {
+			const done = await post('/api/dlab/room', { spawns: true }, 'roomErr');
+			if (done) $('roomErr').textContent = 'Новых комнат: ' + done.made;
+		});
+		$('roomFilter').addEventListener('change', drawRooms);
 		$('roomHere').addEventListener('click', async () => {
 			const done = await post('/api/dlab/room', { here: true, gm: gmName(), name: $('roomName').value, radius: Number($('roomRadius').value), note: $('roomNote').value }, 'roomErr');
 			if (done) { $('roomName').value = ''; $('roomNote').value = ''; }

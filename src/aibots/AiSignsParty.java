@@ -140,7 +140,7 @@ final class AiSignsParty
 		{
 			final AiData.Zone z = AiData.getZone(zid);
 			final AiSignsRules.Dungeon d = AiSignsRules.bySpawnFile(AiData.dungeonOf(zid));
-			if ((z != null) && (d != null))
+			if ((z != null) && (d != null) && AiSignsRules.hasSeat(d)) // ADR-1001: a full dungeon is not offered - the bot hunts above.
 			{
 				list.add(new Pick(d, z));
 			}

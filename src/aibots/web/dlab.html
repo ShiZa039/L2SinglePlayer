@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="ai.css">
+<link rel="stylesheet" href="nav.css">
 <style>
 /* ADR-0143: the page of the dungeon lab - bots and groups by buttons, rooms, the live timeline. */
 main.dlab { display: grid; grid-template-columns: minmax(520px, 1fr) minmax(520px, 1fr); gap: 14px; padding: 12px 16px 24px; align-items: start; }
@@ -50,8 +51,18 @@ button.small { padding: 1px 7px; font-size: 12px; }
 </style>
 </head>
 <body>
+<nav class="topnav" aria-label="Разделы сервера">
+	<a class="brand" href="index.html">L2 Single Player</a>
+	<a href="index.html" class="item">Карта</a>
+	<a href="rank.html" class="item">Рейтинг</a>
+	<a href="quests.html" class="item">Квесты</a>
+	<a href="dlab.html" class="item on" aria-current="page">Катакомбы</a>
+	<a href="rlab.html" class="item">Рейды</a>
+	<a href="ai.html" class="item">ИИ и спутники</a>
+	<a href="settings.html" class="item">Настройки сервера</a>
+	<a href="crystals.html" class="item">Кристаллизация</a>
+</nav>
 <header class="top">
-	<a class="back" href="index.html">← Карта</a>
 	<h1>Лаборатория подземелий</h1>
 	<span id="conn" role="status" aria-live="polite">загрузка…</span>
 </header>
@@ -66,6 +77,14 @@ button.small { padding: 1px 7px; font-size: 12px; }
 			<button type="button" id="showOn">Включить режим показа</button>
 			<button type="button" id="showOff">Выключить</button>
 			<span class="hint">В режиме показа монстры вас не видят, все группы стоят. Ходите по подземелью и записывайте комнаты.</span>
+		</div>
+		<h3>Комнаты всех подземелий из данных игры</h3>
+		<div class="row">
+			<button type="button" id="roomsSpawn">Занести комнаты всех 14 подземелий</button>
+			<span class="hint">Берёт территории спавна ядра: точка, радиус, монстры с уровнем. Уже записанные комнаты не трогает.</span>
+		</div>
+		<div class="row">
+			<label>Показывать комнаты <select id="roomFilter"></select></label>
 		</div>
 		<h3>Записать комнату там, где я стою</h3>
 		<div class="row">

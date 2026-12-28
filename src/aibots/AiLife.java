@@ -70,6 +70,9 @@ final class AiLife
 		"# Core 07.11b (user 07.11): Class Manager fees for the 1st (Lv 20), 2nd (Lv 40) and 3rd (Lv 76) profession. ProfessionFee* - players", //
 		"# at NPC 50101, BotProfessionFee* - the bots. Changes work after //aibot reload (no rebuild).", //
 		"# Core 07.12b (user quiz 07.12): the 2nd and the 3rd profession half the price for everybody (players and bots).", //
+		"# ADR-1001 (owner 28.12): the Class Manager sells professions (true / false, default true) - to the live players and to the", //
+		"# bots alike; false - nobody buys a profession, it is earned by the class quests only. Works at once, no restart.", //
+		"ClassManager = true", //
 		"ProfessionFee1 = 50000", //
 		"ProfessionFee2 = 250000", //
 		"ProfessionFee3 = 500000000", //
@@ -305,6 +308,9 @@ final class AiLife
 	/** G1a (owner 14.12): life.ini GmShop - the GM shop is open (AiGmShop.open); only "false" closes it. */
 	static final boolean GM_SHOP_DEFAULT = true;
 	private static volatile boolean _gmShop = GM_SHOP_DEFAULT;
+	/** ADR-1001 (owner 28.12): life.ini ClassManager - professions are sold for adena (AiBrain.classManagerOpen); only "false" closes it. */
+	static final boolean CLASS_MANAGER_DEFAULT = true;
+	private static volatile boolean _classManager = CLASS_MANAGER_DEFAULT;
 
 	/** ADR-0086 (owner quiz 19.12): life.ini KarmaWashRate (times the core's own, 1..1000) and KarmaDeathLossPercent (percent, 25..100). */
 	private static volatile int _karmaWashRate = AiKarma.WASH_RATE_DEFAULT;
@@ -477,6 +483,12 @@ final class AiLife
 		return _karmaDeathLoss;
 	}
 
+	/** @return life.ini ClassManager (true / false, default true): the only consumer is AiBrain.classManagerOpen */
+	static boolean classManager()
+	{
+		return _classManager;
+	}
+
 	/** @return life.ini GmShop (true / false, default true): the only consumer is AiGmShop.open */
 	static boolean gmShop()
 	{
@@ -624,6 +636,7 @@ final class AiLife
 			// written once after the file (a closed GM shop must not open for a moment on every save of the settings page).
 			boolean goalRoads = GOAL_ROADS_DEFAULT; // E10: a missing key - the goal roads on.
 			boolean gmShop = GM_SHOP_DEFAULT; // G1a: a missing key - the GM shop open.
+			boolean classManager = CLASS_MANAGER_DEFAULT; // ADR-1001: a missing key - professions are sold.
 			boolean parallelJobs = PARALLEL_JOBS_DEFAULT; // Owner quiz 14.12 evening: a missing key - the second slot used.
 			// ADR-0108: the same rule - read by the bots' threads, written once after the file.
 			boolean signsAlwaysOpen = SIGNS_ALWAYS_OPEN_DEFAULT;
@@ -696,6 +709,7 @@ final class AiLife
 					case "bantermaxminutes" -> _banterMax = Math.max(0, Math.min(240, (int) num(value, BANTER_MAX_DEFAULT)));
 					case "goalroads" -> goalRoads = !value.equalsIgnoreCase("false");
 					case "gmshop" -> gmShop = !value.equalsIgnoreCase("false");
+					case "classmanager" -> classManager = !value.equalsIgnoreCase("false");
 					case "karmawashrate" -> _karmaWashRate = Math.max(1, Math.min(1000, (int) num(value, AiKarma.WASH_RATE_DEFAULT)));
 					case "karmadeathlosspercent" -> _karmaDeathLoss = Math.max(AiKarma.CORE_DEATH_LOSS, Math.min(100, (int) num(value, AiKarma.DEATH_LOSS_DEFAULT)));
 					case "signsalwaysopen" -> signsAlwaysOpen = value.equalsIgnoreCase("true");
@@ -728,6 +742,7 @@ final class AiLife
 			}
 			_goalRoads = goalRoads;
 			_gmShop = gmShop;
+			_classManager = classManager;
 			_parallelJobs = parallelJobs;
 			_signsAlwaysOpen = signsAlwaysOpen;
 			_signsDungeons = signsDungeons;

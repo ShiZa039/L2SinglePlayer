@@ -21,6 +21,42 @@ const SettingsPage = (function () {
 
 	// Russian words for the keys that have them (the rest show the key and the comment of life.ini - its unit is there).
 	const LABELS = {
+		ClassManager: {
+			title: 'Класс-менеджер продаёт профессии',
+			hint: 'Включено: профессию можно купить за адену — и игроку, и боту (боты сначала пробуют классовый квест). Выключено: никто ничего не покупает, профессия берётся только классовыми квестами; цены ниже не действуют.'
+		},
+		ProfessionFee1: {
+			title: 'Стоимость первой профессии, адена',
+			hint: 'Сколько игрок платит класс-менеджеру за первую профессию (с 20 уровня). Цена для ботов задаётся отдельно, на вкладке «Настройки ботов».'
+		},
+		ProfessionFee2: {
+			title: 'Стоимость второй профессии, адена',
+			hint: 'Сколько игрок платит класс-менеджеру за вторую профессию (с 40 уровня).'
+		},
+		ProfessionFee3: {
+			title: 'Стоимость третьей профессии, адена',
+			hint: 'Сколько игрок платит класс-менеджеру за третью профессию (с 76 уровня).'
+		},
+		SiegeHour: {
+			title: 'Час начала осады',
+			hint: 'Осада идёт каждый день, замки по очереди. Начинается в этот час по часам сервера и длится два часа. От 0 до 23.'
+		},
+		CursedAura: {
+			title: 'Аура проклятого меча',
+			hint: 'Свечение вокруг владельца Зарича или Акаманаха (с 10 убийств). Выключено — ауры нет: у части клиентов игра падает, когда её рисует. Сила меча, его умение и счёт убийств от этого не зависят.'
+		},
+		ClanCrests: {
+			title: 'Значки кланов ботов',
+			hint: 'Клан, которым руководит бот, с основания получает нарисованный значок. Выключите, если клиент показывает значки битыми. На кланы игроков не влияет.'
+		},
+		ClanAnnounce: {
+			title: 'Объявления о кланах для всех',
+			hint: 'Сообщения всему серверу: создан новый клан, объявлена война, взят замок, сменился лидер PvP. Выключено — объявлений нет.'
+		},
+		PanelWidth: {
+			title: 'Ширина панели ГМа (Alt+B), пикселей',
+			hint: '950 — под большое окно доски, которое ставит шаг 13; 620 — под родное окно клиента. Это ширина содержимого, а не самого окна: размер окна задаёт клиент. Кнопка «Узко / Широко» в самой панели действует сильнее до перезапуска сервера.'
+		},
 		GmShop: {
 			title: 'ГМ-шоп включён',
 			hint: 'Выключено: торговец ГМ-шопа убран из мира для всех — ботов и игроков; боты добывают и крафтят вещи сами.'
@@ -110,6 +146,38 @@ const SettingsPage = (function () {
 			title: 'Доля новых ботов: ' + words[0],
 			hint: words[1] + '. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic.'
 		};
+	}
+
+	/**
+	 * Owner 28.12 ("make this tab of blocks where I see everything ... everything in Russian"): the blocks of the tab "server", in
+	 * the order of the page - the title and the keys of each, in their order. A key of the tab that no block names goes to the
+	 * last block, so a new setting of the server is never lost from the page.
+	 */
+	const SERVER_BLOCKS = [
+		{ title: 'Класс-менеджер', keys: ['ClassManager', 'ProfessionFee1', 'ProfessionFee2', 'ProfessionFee3'] },
+		{ title: 'ГМ-шоп', keys: ['GmShop'] },
+		{ title: 'Осады', keys: ['SiegeHour'] },
+		{ title: 'Катакомбы и рейды', keys: ['SignsAlwaysOpen', 'SignsDungeons', 'Festival'] },
+		{ title: 'Дроп, спойл, квесты', keys: ['SpoilDwarvesOnly'] },
+		{ title: 'Интерфейс в игре', keys: ['MobDropInfo', 'ShowMobLevel', 'ShowMobAggro'] },
+		{ title: 'Монстры', keys: ['MobChaseRange'] },
+		{ title: 'Карма и проклятое оружие', keys: ['KarmaWashRate', 'KarmaDeathLossPercent', 'CursedAura'] },
+		{ title: 'Второстепенное', keys: ['ClanCrests', 'ClanAnnounce', 'DebugLabs', 'PanelWidth'] }
+	];
+
+	/** The settings of a tab put into blocks: [{ title, items }], empty blocks left out; unnamed keys join the last block, before its own. */
+	function blocksOf(list, blocks) {
+		const byKey = new Map(list.map((s) => [s.key, s]));
+		const named = new Set();
+		for (const b of blocks) for (const k of b.keys) named.add(k);
+		const rest = list.filter((s) => !named.has(s.key));
+		const out = [];
+		blocks.forEach((b, i) => {
+			let items = b.keys.filter((k) => byKey.has(k)).map((k) => byKey.get(k));
+			if (i === blocks.length - 1) items = rest.concat(items);
+			if (items.length) out.push({ title: b.title, items });
+		});
+		return out;
 	}
 
 	/** The settings of one tab, in the order of the answer; a row without a key is skipped. */
@@ -277,7 +345,7 @@ const SettingsPage = (function () {
 		return line;
 	}
 
-	const api = { PANES, SETTINGS_PATH, STATE_PATH, TRADERS_PATH, SIGNS_OPEN_PATH, SIGNS_NEXT_PATH, CRYSTALS_RELOAD_PATH, SIGNS_PERIODS, spanOf, signsLine, signsButton, signsNextButton, signsNextAsk, crystalsLine, LABELS, MIX_GROUPS, forTab, forList, boolOf, labelOf, paneOf, shapeOf, bodyOf, money, headOf, rateOf, goodCells, priceHint, traderBody, tradersShape };
+	const api = { SERVER_BLOCKS, blocksOf, PANES, SETTINGS_PATH, STATE_PATH, TRADERS_PATH, SIGNS_OPEN_PATH, SIGNS_NEXT_PATH, CRYSTALS_RELOAD_PATH, SIGNS_PERIODS, spanOf, signsLine, signsButton, signsNextButton, signsNextAsk, crystalsLine, LABELS, MIX_GROUPS, forTab, forList, boolOf, labelOf, paneOf, shapeOf, bodyOf, money, headOf, rateOf, goodCells, priceHint, traderBody, tradersShape };
 
 	// ------------------------------------------------------------ the page (browser only)
 
@@ -466,7 +534,20 @@ const SettingsPage = (function () {
 			const shape = shapeOf(list);
 			if (shape !== shapes[tab]) {
 				shapes[tab] = shape;
-				const rows = list.map((s, i) => rowFor(s, tab + 'Opt' + i));
+				let rows;
+				if (tab === 'server') {
+					// The tab "server" is drawn by blocks (SERVER_BLOCKS): a title, then the rows of the block.
+					rows = [];
+					let n = 0;
+					for (const block of blocksOf(list, SERVER_BLOCKS)) {
+						const part = make('section', 'block');
+						part.appendChild(make('h3', 'blocktitle', block.title));
+						for (const item of block.items) part.appendChild(rowFor(item, tab + 'Opt' + n++));
+						rows.push(part);
+					}
+				} else {
+					rows = list.map((s, i) => rowFor(s, tab + 'Opt' + i));
+				}
 				if (!rows.length) rows.push(make('div', 'empty', 'Сервер не отдал ни одного параметра этой вкладки.'));
 				box.replaceChildren(...rows);
 			}
