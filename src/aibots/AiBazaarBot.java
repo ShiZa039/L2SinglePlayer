@@ -276,6 +276,12 @@ final class AiBazaarBot
 		return p.isDead() || p.isInCombat() || _bot.isUnderAttack() || _bot.getCombat().isFighting() || _bot.getBuffs().isDealing() || p.isTeleporting() || p.isCastingNow();
 	}
 
+	/** ADR-0146: a stage of the bot's quest began to wait for the Market - the next look is soon, not in {@value #GAP_MIN} minutes. */
+	void lookSoon()
+	{
+		_next = Math.min(_next, System.currentTimeMillis() + 5_000);
+	}
+
 	void tick(Player p)
 	{
 		final long now = System.currentTimeMillis();
@@ -450,6 +456,7 @@ final class AiBazaarBot
 	private void buy(Player p, AiBrain.Wish wish)
 	{
 		final Map<Integer, Integer> need = needs(wish, p);
+		_bot.getQuest().marketNeeds().forEach((id, n) -> need.merge(id, n, Math::max)); // ADR-0146: what a stage of its quest waits for.
 		final int recipe = AiFarm.goalRecipeD(wish);
 		if ((recipe > 0) && hasRecipe(p, recipe))
 		{
@@ -1202,7 +1209,9 @@ final class AiBazaarBot
 		long budget = budget(p);
 		final List<AiBazaar.Line> lines = new ArrayList<>();
 		final Map<AiBazaar.Line, Long> uncapped = new java.util.IdentityHashMap<>(); // Owner report 11.12: the prices before the GM shop cap (debug).
-		for (Map.Entry<Integer, Integer> e : AiMarket.wanted(wish).entrySet())
+		final Map<Integer, Integer> wanted = new LinkedHashMap<>(_bot.getQuest().marketNeeds()); // ADR-0146: the quest's item first.
+		AiMarket.wanted(wish).forEach(wanted::putIfAbsent);
+		for (Map.Entry<Integer, Integer> e : wanted.entrySet())
 		{
 			if ((orders >= MAX_ORDERS) || ordered.contains(e.getKey()) || (value(e.getKey()) <= 0))
 			{
