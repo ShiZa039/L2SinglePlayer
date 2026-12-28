@@ -241,6 +241,7 @@ final class AiClanDuty
 		if (dist <= arrive)
 		{
 			WALKS.remove(k);
+			bot.getMove().settle(me, arrive); // Owner 28.12: it stops here - the order given before led every member on to the one point.
 			return 1;
 		}
 		final long now = System.currentTimeMillis();

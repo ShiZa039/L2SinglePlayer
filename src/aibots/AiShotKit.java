@@ -400,7 +400,7 @@ final class AiShotKit
 	/** @return a leaf of a craft goal is bought at the counter: the GM shop closed, no merchant of supplies.json sells it, the Luxury Shop does */
 	static boolean counterSells(AiData.Supply sup)
 	{
-		return (sup != null) && !AiGmShop.open() && AiGmShop.sellers(sup.sellers()).isEmpty() && (AiTraders.counterPrice(sup.itemId()) > 0);
+		return (sup != null) && !AiGmShop.open() && AiGmShop.sellers(sup.itemId(), sup.sellers()).isEmpty() && (AiTraders.counterPrice(sup.itemId()) > 0);
 	}
 
 	/** @return does this NPC sell the leaf to a bot: the Luxury Shop for a counter leaf, else the sellers of supplies.json (as before T1) */

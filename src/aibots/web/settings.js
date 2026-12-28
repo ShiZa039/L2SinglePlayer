@@ -21,6 +21,18 @@ const SettingsPage = (function () {
 
 	// Russian words for the keys that have them (the rest show the key and the comment of life.ini - its unit is there).
 	const LABELS = {
+		NpcBuffer: {
+			title: 'Бафер включён',
+			hint: 'Включено: в каждом городе рядом с местом торговца ГМ-шопа стоит NPC-бафер — для игроков и ботов. Что он бафает, за сколько и что доступно ботам — на странице «Бафер». Выключено: бафера в мире нет. Действует сразу.'
+		},
+		Buffs2Hours: {
+			title: 'Бафы по 2 часа',
+			hint: 'Включено: все бафы, танцы, песни, малярия и флу держатся 2 часа. Выключено: как на официальном сервере — бафы 20 минут, танцы и песни 2 минуты; боты за танцами и песнями к баферу не бегают. Действует сразу (скиллы перечитываются, это несколько секунд).'
+		},
+		EpicsLevel80: {
+			title: 'Малые эпики 80-го уровня, без проклятия',
+			hint: 'Королева муравьёв, Ядро, Орфен, Закен и вся их охрана. Включено: все они 80-го уровня, и проклятие рейда на них не срабатывает ни у кого. Выключено: у каждого свой уровень (40 / 50 / 50 / 60, у охраны свой), и персонажа на 9 уровней старше босса или его охранника проклятие превращает в камень. Действует сразу, и на боссах, которые уже стоят в мире.'
+		},
 		ClassManager: {
 			title: 'Класс-менеджер продаёт профессии',
 			hint: 'Включено: профессию можно купить за адену — и игроку, и боту (боты сначала пробуют классовый квест). Выключено: никто ничего не покупает, профессия берётся только классовыми квестами; цены ниже не действуют.'
@@ -156,8 +168,9 @@ const SettingsPage = (function () {
 	const SERVER_BLOCKS = [
 		{ title: 'Класс-менеджер', keys: ['ClassManager', 'ProfessionFee1', 'ProfessionFee2', 'ProfessionFee3'] },
 		{ title: 'ГМ-шоп', keys: ['GmShop'] },
+		{ title: 'Бафер', keys: ['NpcBuffer', 'Buffs2Hours'] },
 		{ title: 'Осады', keys: ['SiegeHour'] },
-		{ title: 'Катакомбы и рейды', keys: ['SignsAlwaysOpen', 'SignsDungeons', 'Festival'] },
+		{ title: 'Катакомбы и рейды', keys: ['SignsAlwaysOpen', 'SignsDungeons', 'Festival', 'EpicsLevel80'] },
 		{ title: 'Дроп, спойл, квесты', keys: ['SpoilDwarvesOnly'] },
 		{ title: 'Интерфейс в игре', keys: ['MobDropInfo', 'ShowMobLevel', 'ShowMobAggro'] },
 		{ title: 'Монстры', keys: ['MobChaseRange'] },

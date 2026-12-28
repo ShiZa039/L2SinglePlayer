@@ -255,6 +255,10 @@ final class AiMap
 				case "/api/disputed/delete" -> AiDisputed.delete(body);
 				case "/api/traps/delete" -> AiDisputed.deleteTraps(body); // Core 07.12: a real trap deleted (the road graph is built again).
 				case "/api/gm/teleport" -> teleportGm(body);
+				case "/api/gmshop" -> post ? AiGmStockBody.save(body) : AiGmStockBody.stateJson(); // ADR-1002: the owner's stock of the GM shop.
+				case "/api/buffer" -> post ? AiBufferBody.save(body) : AiBufferBody.stateJson(); // ADR-1004: the owner's stock of the NPC buffer.
+				case "/api/buffer/catalog" -> AiBufferBody.catalogJson(); // ADR-1004: every buff the page can switch.
+				case "/api/gmshop/catalog" -> AiGmStockBody.catalogJson(); // ADR-1002: every item the page can put into the shop.
 				case "/api/keepitems" -> post ? AiBag.saveKeep(body) : AiBag.keepJson(); // Core 03.12: the dear items (never to a merchant).
 				default ->
 				{

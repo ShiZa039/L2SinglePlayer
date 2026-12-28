@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
 import org.l2jmobius.commons.time.SchedulingPattern;
 import org.l2jmobius.gameserver.aibots.AiBazaarBoard;
 import org.l2jmobius.gameserver.aibots.AiBrain;
+import org.l2jmobius.gameserver.aibots.AiBufferBody;
 import org.l2jmobius.gameserver.aibots.AiData;
 import org.l2jmobius.gameserver.aibots.AiGmShop;
 import org.l2jmobius.gameserver.config.PlayerConfig;
@@ -95,6 +96,10 @@ public class LiveServer extends Script
 		addStartNpc(CLASS_MANAGER, EVENT_MANAGER, MARKET);
 		addTalkId(CLASS_MANAGER, EVENT_MANAGER, MARKET);
 		addFirstTalkId(CLASS_MANAGER, EVENT_MANAGER, MARKET);
+		// ADR-1004: the NPC buffer - the module puts it beside the GM shop (life.ini NpcBuffer) and makes its window.
+		addStartNpc(AiBufferBody.NPC_ID);
+		addTalkId(AiBufferBody.NPC_ID);
+		addFirstTalkId(AiBufferBody.NPC_ID);
 		spawnServiceNpcs();
 	}
 
@@ -206,6 +211,10 @@ public class LiveServer extends Script
 			AiBazaarBoard.open(player); // Core 15.11e: the Market opens on the board (the same pages as Alt+B).
 			return null;
 		}
+		if (npc.getId() == AiBufferBody.NPC_ID)
+		{
+			return AiBufferBody.talk(player, npc, "main");
+		}
 		return npc.getId() == CLASS_MANAGER ? classPage(player, null) : eventPage(player, null);
 	}
 
@@ -215,6 +224,10 @@ public class LiveServer extends Script
 		if ((npc == null) || (player == null))
 		{
 			return null;
+		}
+		if (npc.getId() == AiBufferBody.NPC_ID)
+		{
+			return AiBufferBody.talk(player, npc, event.startsWith("buffer") ? event.substring(6).trim() : "main");
 		}
 		if (npc.getId() == CLASS_MANAGER)
 		{

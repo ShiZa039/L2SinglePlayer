@@ -48,6 +48,11 @@ final class AiRaidGather
 	static final int ABSENT_PER_SQUAD = 2;
 	/** At the rally: this close to its point (game units, 2D - as the gathering always counted). */
 	static final int AT_RALLY = 700;
+	/** Owner 28.12: every member waits on a place of its own round the rally point - this far from it (well inside {@value #AT_RALLY}). */
+	static final int SPOT_MIN = 60;
+	static final int SPOT_MAX = 300;
+	/** The own place is looked for from this near the rally; farther - the road leads to the point itself. */
+	static final int SPOT_FROM = 1500;
 	/** A member farther than this from the rally is "far away" (game units). */
 	static final int FAR = 3000;
 	/** A live player is invited when this close to the squad's head (game units). */
@@ -171,6 +176,21 @@ final class AiRaidGather
 			return "на сбор пришли " + here + " из " + full + " (идём от " + need(full, squads) + ")";
 		}
 		return "на сборе нет " + (!tank ? "танка" : "целителя") + " (пришли " + here + " из " + full + ")";
+	}
+
+	/** Owner 28.12: the number of a member's own place at the rally - its turn in the raid's list; not in the list - by its name. */
+	static int placeOf(java.util.Collection<String> names, String name)
+	{
+		int i = 0;
+		for (String n : names)
+		{
+			if (n.equalsIgnoreCase(name))
+			{
+				return i;
+			}
+			i++;
+		}
+		return i + Math.floorMod(name.toLowerCase(Locale.ROOT).hashCode(), 16);
 	}
 
 	/** The purchases before the road are still allowed: the first {@value #PREP_MS} ms of the gathering. */

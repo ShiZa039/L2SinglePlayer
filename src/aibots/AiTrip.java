@@ -2463,7 +2463,7 @@ final class AiTrip
 					continue;
 				}
 				final AiData.Supply sup = AiData.getSupply(ing[0]);
-				if ((sup == null) || (AiGmShop.sellers(sup.sellers()).isEmpty() && !AiShotKit.counterSells(sup))) // G1a: what only a closed GM shop sells - S: unless the Luxury Shop does.
+				if ((sup == null) || (AiGmShop.sellers(sup.itemId(), sup.sellers()).isEmpty() && !AiShotKit.counterSells(sup))) // G1a: what only a closed GM shop sells - S: unless the Luxury Shop does.
 				{
 					if (dbg())
 					{

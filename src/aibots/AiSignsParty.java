@@ -621,6 +621,7 @@ final class AiSignsParty
 	/** AiSignsDungeon.endOuting (the outing really ended): the leader's end ends the outings of the members inside ({@link #endsOf}). */
 	static void ended(AiBot bot, AiSignsDungeon.OutingEnd end)
 	{
+		AiCrewMemory.ended(bot.getName(), end.key, System.currentTimeMillis()); // ADR-1003: a crew member's end - a sample of its make-up.
 		if (SEATS.isEmpty())
 		{
 			return;

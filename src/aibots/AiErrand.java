@@ -373,7 +373,7 @@ final class AiErrand
 			return failed("не понял, что купить");
 		}
 		final String name = item != null ? item.name() : AiBrain.itemName(_itemId);
-		final Set<Integer> sellers = gm ? Set.of(AiBrain.GM_SHOP_NPC) : new HashSet<>(AiGmShop.sellers(AiKb.sellersOf(_itemId)));
+		final Set<Integer> sellers = gm ? Set.of(AiBrain.GM_SHOP_NPC) : new HashSet<>(AiGmShop.sellers(_itemId, AiKb.sellersOf(_itemId)));
 		if (!gm && (counter > 0))
 		{
 			sellers.add(AiTraders.LUXURY_NPC);

@@ -2130,8 +2130,11 @@ final class AiBuffs
 
 	boolean isDealing()
 	{
-		return (_deal != null) || (_playerDeal != null);
+		return (_deal != null) || (_playerDeal != null) || (_npcVisit != null);
 	}
+
+	/** ADR-1004: the bot's visit to the NPC buffer of the server (AiBufferBody), or {@code null}. */
+	private volatile AiBufferBody.Visit _npcVisit;
 
 	// ---------------------------------------------------------------- bot-bot deal
 
@@ -2280,6 +2283,14 @@ final class AiBuffs
 		if (party.hasBuffer && _bot.getGroup().isManaged())
 		{
 			return; // The party buffer buffs us (AiCombat.partyBuff).
+		}
+		if (_npcVisit == null)
+		{
+			_npcVisit = AiBufferBody.visitFor(_bot, p); // ADR-1004 (owner 28.12): the NPC buffer of the town first - as far as its money and greed go, a seller for the rest.
+		}
+		if (_npcVisit != null)
+		{
+			return;
 		}
 		final List<Buff> wanted = wanted(p);
 		int value = 0;
@@ -2443,6 +2454,15 @@ final class AiBuffs
 	/** Drives the deal (buyer side) and the player deal casting. */
 	boolean pump(Player p)
 	{
+		final AiBufferBody.Visit visit = _npcVisit;
+		if (visit != null)
+		{
+			if ((_deal == null) && AiBufferBody.visitTick(_bot, p, visit))
+			{
+				return true; // ADR-1004: on the way to the NPC buffer.
+			}
+			_npcVisit = null;
+		}
 		final Deal d = _deal;
 		if ((d != null) && (d.buyer == _bot))
 		{
@@ -4866,7 +4886,7 @@ final class AiBuffs
 					}
 					if (d > TRADE_DISTANCE)
 					{
-						final AiMove.Result r = _bot.go(p.getX(), p.getY(), p.getZ(), TRADE_DISTANCE - 30, "подходит к " + player + " (сделка)");
+						final AiMove.Result r = _bot.getMove().goBeside(p, TRADE_DISTANCE - 10, "подходит к " + player + " (сделка)"); // Owner 28.12: its own place beside him, not into him.
 						if (r == AiMove.Result.BLOCKED)
 						{
 							finish(false, "не смог подойти к " + player);
@@ -5227,7 +5247,7 @@ final class AiBuffs
 					}
 					if (me.calculateDistance3D(p) > TRADE_DISTANCE)
 					{
-						_bot.go(p.getX(), p.getY(), p.getZ(), TRADE_DISTANCE - 30, "подходит заплатить " + player);
+						_bot.getMove().goBeside(p, TRADE_DISTANCE - 10, "подходит заплатить " + player);
 						if ((now - stateAt) > 600_000)
 						{
 							finish(false, "не смог подойти заплатить " + player);
@@ -5341,7 +5361,7 @@ final class AiBuffs
 					}
 					if (d > TRADE_DISTANCE)
 					{
-						final AiMove.Result r = _bot.go(p.getX(), p.getY(), p.getZ(), TRADE_DISTANCE - 30, "подходит вернуть деньги " + player);
+						final AiMove.Result r = _bot.getMove().goBeside(p, TRADE_DISTANCE - 10, "подходит вернуть деньги " + player);
 						if (r == AiMove.Result.BLOCKED)
 						{
 							refundRoad = new AiErrand(_bot, AiErrand.Kind.GO_TO, 0, 0, player); // A wall between them: the road planner.

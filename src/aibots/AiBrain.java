@@ -777,12 +777,16 @@ public final class AiBrain
 	/** Core 05.12: what one piece costs in the GM shop (bots and players) - the reference price, the Mana Potion {@value #MANA_PRICE}; -1 - not sold there (G1a: or the shop is closed). */
 	public static int gmBotPrice(int itemId)
 	{
-		return isGmShopItem(itemId) ? AiSupply.price(itemId) : -1;
+		return !isGmShopItem(itemId) ? -1 : AiGmStock.custom() ? (int) Math.min(Integer.MAX_VALUE, AiGmShop.botPrice(itemId)) : AiSupply.price(itemId);
 	}
 
 	/** Core 05.12: a consumable the GM shop sells (to everybody, for adena); G1a (owner 14.12): none while life.ini GmShop is false. */
 	public static boolean isGmShopItem(int itemId)
 	{
+		if (AiGmStock.custom())
+		{
+			return AiGmShop.botPrice(itemId) >= 0; // ADR-1002: the owner's stock (page "GM shop") is the truth once it is saved.
+		}
 		return AiGmShop.open() && GM_CONSUMABLES.contains(itemId);
 	}
 
@@ -1867,7 +1871,7 @@ public final class AiBrain
 	 */
 	private static boolean buyable(AiData.Supply s)
 	{
-		return (s != null) && (!AiGmShop.sellers(s.sellers()).isEmpty() || (!AiGmShop.open() && (AiTraders.counterPrice(s.itemId()) > 0)));
+		return (s != null) && (!AiGmShop.sellers(s.itemId(), s.sellers()).isEmpty() || (!AiGmShop.open() && (AiTraders.counterPrice(s.itemId()) > 0)));
 	}
 
 	/** Core 06.11: {@code add} = top up an item already on the list (potions bought in two rounds: a few first, the rest after the shots). */

@@ -37,16 +37,31 @@ public final class AiGmShop
 		return AiLife.gmShop();
 	}
 
-	/** @return does the GM shop sell this gear now (the KB flag of gear.json and the shop open) */
+	/**
+	 * @return does the GM shop sell this gear to a bot now: the shop open and - ADR-1002 - the owner's stock sells it to the bots
+	 *         (page "GM shop"); while he has saved no stock - the KB flag of gear.json
+	 */
 	static boolean sellsGear(AiData.Gear g)
 	{
-		return (g != null) && g.gmShop() && open();
+		return (g != null) && open() && (AiGmStock.custom() ? botPrice(g.id()) >= 0 : g.gmShop());
+	}
+
+	/** ADR-1002: adena a piece the owner's stock sells the item for to a bot; -1 - not sold to the bots, the shop closed, no stock saved. */
+	static long botPrice(int itemId)
+	{
+		return open() ? AiGmStock.botPrice(AiGmStock.stock(), itemId) : -1;
 	}
 
 	/** @return the sellers of a supply (kb\supplies.json) a bot can buy from now: the GM shop left out while it is closed */
 	static List<Integer> sellers(Collection<Integer> sellers)
 	{
 		return sellers(sellers, open());
+	}
+
+	/** ADR-1002: {@link #sellers(Collection)} of one item - the GM shop is left out too when the owner's stock does not sell it to the bots. */
+	static List<Integer> sellers(int itemId, Collection<Integer> sellers)
+	{
+		return sellers(sellers, open() && (!AiGmStock.custom() || (botPrice(itemId) >= 0)));
 	}
 
 	/** {@link #sellers(Collection)} for a given state of the shop (pure). */
@@ -151,12 +166,22 @@ public final class AiGmShop
 		{
 			AiGmShopBody.syncSoon();
 		}
+		if (AiGmStock.custom())
+		{
+			AiGmStockBody.startSoon(); // ADR-1002: once - the owner's stock over the datapack's GM shop files.
+		}
 	}
 
 	/** //aibot reload: brings the world to the setting now, in the GM's thread (idempotent). */
 	static void sync()
 	{
 		AiGmShopBody.sync();
+	}
+
+	/** ADR-1002 (AiGmStockBody.apply): the multisell lists of the shop were written again - every open GM shop window is closed. */
+	static int listsChanged()
+	{
+		return AiGmShopBody.dropWindows();
 	}
 
 	/** AiGmShopBody.sync: the world is in this state now. */

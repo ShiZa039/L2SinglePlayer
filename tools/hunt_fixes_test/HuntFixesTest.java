@@ -81,6 +81,7 @@ public final class HuntFixesTest
 			quarrels(root);
 			heap(root);
 			consent(root);
+			lastHeal(root);
 		}
 		catch (Throwable t)
 		{
@@ -620,5 +621,38 @@ public final class HuntFixesTest
 		check(manager.contains("AiClanRecruit.onWord(_bots.get(target.getName().toLowerCase()), sender, text)"), "AiBotManager.heard: a whisper goes to onWord");
 		check(manager.contains("if (!party && AiClanRecruit.onWord(null, sender, text))"), "AiBotManager.heard: a line said aloud goes to onWord");
 		check(src(root, "AiClanTrial.java").contains("AiClanCore.invite(me, player, true)"), "AiClanTrial: 'take me into the clan' after a passed trial joins at once too");
+	}
+
+	// ---------------------------------------------------------------- the last heal of a mage (owner 28.12, ADR-1003)
+
+	private static AiLastHeal.Mate mate(int hp, boolean healer, int mp, int dist)
+	{
+		return new AiLastHeal.Mate(hp, false, healer, mp, dist);
+	}
+
+	private static void lastHeal(Path root) throws Exception
+	{
+		final AiLastHeal.Mate me = mate(80, false, 40, 0);
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(9, false, 0, 300)), 800) == 1, "last heal: no healer in the party - the mage saves the fighter at 9 %");
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(40, false, 0, 300)), 800) == -1, "last heal: a fighter at 40 % is not dying - the mage goes on with its own");
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(9, false, 0, 300), mate(100, true, 60, 400)), 800) == -1, "last heal: a healer with mana is near - its work");
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(9, false, 0, 300), mate(100, true, 5, 400)), 800) == 1, "last heal: the healer is out of mana - the mage heals");
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(9, false, 0, 300), mate(100, true, 60, 3000)), 800) == 1, "last heal: the healer is far away - the mage heals");
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(9, false, 0, 300), new AiLastHeal.Mate(0, true, true, 60, 100)), 800) == 1, "last heal: the healer is dead - the mage heals");
+		check(AiLastHeal.pick(false, true, true, List.of(me, mate(9, false, 0, 300)), 800) == -1, "last heal: not in a fight with players (owner 28.12)");
+		check(AiLastHeal.pick(false, false, false, List.of(me, mate(9, false, 0, 300)), 800) == -1, "last heal: no heal ready or no mana for it - nothing");
+		check(AiLastHeal.pick(true, true, false, List.of(me, mate(9, false, 0, 300)), 800) == -1, "last heal: a healer has its own reflex");
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(9, false, 0, 1500)), 800) == -1, "last heal: the dying one is out of the heal's reach");
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(12, false, 0, 300), mate(6, false, 0, 500)), 800) == 2, "last heal: of two dying ones - the lower");
+		check(AiLastHeal.pick(false, true, false, List.of(mate(8, false, 40, 0)), 800) == 0, "last heal: the mage alone at 8 % heals itself");
+		check(AiLastHeal.pick(false, true, false, List.of(me, new AiLastHeal.Mate(0, true, false, 0, 100)), 800) == -1, "last heal: a dead one is not healed");
+		check(AiLastHeal.low(AiLastHeal.HP_PCT, false) && !AiLastHeal.low(AiLastHeal.HP_PCT + 1, false) && !AiLastHeal.low(0, true) && (AiLastHeal.HP_PCT >= 10) && (AiLastHeal.HP_PCT <= 20), "last heal: about 10 % (owner 28.12), a margin for the cast");
+		final String rule = new String(Files.readAllBytes(root.resolve("src/aibots/AiLastHeal.java")), StandardCharsets.UTF_8);
+		check(!rule.contains("import org.l2jmobius"), "AiLastHeal is a logic file: no import of the core");
+		final String combat = new String(Files.readAllBytes(root.resolve("src/aibots/AiCombat.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
+		check(combat.indexOf("if (lastHeal(me))") < combat.indexOf("if (me.isCastingNow())\n\t\t\t{\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (_bot.getHunt().isFleeing())") && (combat.indexOf("if (lastHeal(me))") > 0), "the last heal is looked at before the wait for the end of a cast");
+		check(combat.contains("if ((_enemy != null) || isFleeing() || AiGroup.isHealer(me) || AiSiege.busy(_bot))\n\t\t{\n\t\t\treturn false;"), "no last heal in a fight with players, on a run, in a siege, by a healer");
+		check(combat.contains("if ((now != null) && now.hasEffectType(EffectType.HEAL))\n\t\t\t{\n\t\t\t\treturn true;") && combat.contains("me.abortCast();"), "a heal being cast goes on; another cast is stopped for the heal");
+		check(combat.contains("return false; // The usual tick: nobody is dying, nothing more is looked at."), "nobody dying - the tick costs one look at the party's HP");
 	}
 }

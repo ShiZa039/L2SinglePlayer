@@ -334,6 +334,20 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    вызывающем потоке) — только оффлайн-инструмент и поток дозаписи; живая ходьба зовёт `AiPath.request`. Выключатель —
    `life.ini` `GoalRoads` (потребитель — `AiGoalRoads.on()`); `false` — поведение как до ADR-0062. **Разбор смерти моделью** —
    один ждущий на бота (`AiCoach.waitStep`, повтор 15 с, до 10 мин); вторую модель ради разборов не возвращать.
+   Ассортимент ГМ-шопа (28.12, ADR-1002, ARCHITECTURE 18zzv «Дополнение 28.12»): `AiGmStock.java` (логика, только JDK —
+   категории, место предмета `slotOf`, файл `data\aibots\gmshop.json`, правило «продаётся боту» `botPrice`, списки и окна
+   торговца текстом) и `AiGmStockBody.java` (тело — каталог, пути `/api/gmshop*`, файлы датапака, перечитывание мультиселлов).
+   Снаружи боты спрашивают только `AiGmShop.sellsGear / botPrice / sellers(itemId, …)`. Малые эпики — `AiEpicLevels.java`
+   (тело, `life.ini EpicsLevel80`). Харнесс `tools\gm_stock_test`.
+   NPC-бафер (28.12, ADR-1004): `AiBufferStock.java` (логика, только JDK — каталог бафов по категориям, файл
+   `data\aibots\buffer.json`, цены, валюта, «даётся боту» `forBot`, текст окна NPC) и `AiBufferBody.java` (тело — свой NPC
+   50104 у мест ГМ-шопа, окно и плата `talk`, пути `/api/buffer*`, визит бота, `Buffs2Hours`). Звать тело могут только
+   `AiBuffs`, `AiLife`, `AiMap` и скрипт `LiveServer`. Иконки бафов — `kb\tools\gen_skill_icons.py`.
+   Харнесс `tools\buffer_test`. Свои места у NPC и память составов пачек (28.12, ADR-1003): `AiMove.ownSpot`,
+   `AiCrewMemory.java` (логика, `data\aibots\crew_mix.txt`), `AiSignsCrew.readiness`; остановка на приходе
+   `AiMove.settle`, подход к сделке `AiMove.goBeside`, место у сбора рейда `AiRaidGather.placeOf`, последний хил мага
+   `AiLastHeal.java` (логика) + `AiCombat.lastHeal`; харнессы `tools\walk_test`, `tools\signs_crew_test`,
+   `tools\hunt_fixes_test`.
    Крафт D / C и выключатель ГМ-шопа (14.12, ADR-0063, ARCHITECTURE 18zzv). Тело, ядро разрешено: `AiGmShopBody.java` (убрать /
    вернуть NPC 50100, закрыть открытые списки ГМ-шопа у игроков). Логика, ядро не вызывают: `AiGmShop.java` (public-фасад для
    скрипта `LiveServer`: `open()`, что шоп продаёт, места NPC), `AiCraftGrade.java` (грейд цели крафта), `AiGearDeal.java`
