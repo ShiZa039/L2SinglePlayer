@@ -1420,7 +1420,10 @@ final class AiBuffs
 				list.add(b);
 			}
 		}
-		return list;
+		// The review of 28.12: a profession wants 22-26 buffs and a character holds 20 with the songs and dances - the buff over
+		// the limit pushed the oldest out and the bot bought that one again, in a circle. It wants only what still fits.
+		final int room = AiBufferStock.room(list.size(), p.getStat().getMaxBuffCount(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount());
+		return room < list.size() ? new ArrayList<>(list.subList(0, room)) : list;
 	}
 
 	/** What the seller can cast on the buyer now (old callers: no consent buffs, no songs / dances). */
@@ -2245,7 +2248,7 @@ final class AiBuffs
 		final long now = System.currentTimeMillis();
 		_nextShop = now + SHOP_GAP_MS + Rnd.get(0, 30_000);
 		shop(p, now, true);
-		return _deal != null;
+		return (_deal != null) || (_npcVisit != null); // ADR-1004: a walk to the NPC buffer is shopping too - the outing waits for it.
 	}
 
 	/**

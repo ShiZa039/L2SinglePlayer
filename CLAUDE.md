@@ -341,7 +341,8 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    (тело, `life.ini EpicsLevel80`). Харнесс `tools\gm_stock_test`.
    NPC-бафер (28.12, ADR-1004): `AiBufferStock.java` (логика, только JDK — каталог бафов по категориям, файл
    `data\aibots\buffer.json`, цены, валюта, «даётся боту» `forBot`, текст окна NPC) и `AiBufferBody.java` (тело — свой NPC
-   50104 у мест ГМ-шопа, окно и плата `talk`, пути `/api/buffer*`, визит бота, `Buffs2Hours`). Звать тело могут только
+   50104 у мест ГМ-шопа, окно и плата `talk`, пути `/api/buffer*`, визит бота, `Buffs2Hours`); схемы игроков —
+   `AiBufferSchemes.java` (логика, `data\aibots\buffer_schemes.json`, не таблица ядра). Звать тело могут только
    `AiBuffs`, `AiLife`, `AiMap` и скрипт `LiveServer`. Иконки бафов — `kb\tools\gen_skill_icons.py`.
    Харнесс `tools\buffer_test`. Свои места у NPC и память составов пачек (28.12, ADR-1003): `AiMove.ownSpot`,
    `AiCrewMemory.java` (логика, `data\aibots\crew_mix.txt`), `AiSignsCrew.readiness`; остановка на приходе

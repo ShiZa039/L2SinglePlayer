@@ -40,8 +40,9 @@ import org.l2jmobius.gameserver.mechanics.skill.Skill;
  * Its window is made here ({@link #talk}, called by the script LiveServer): the price of the page is taken for every buff - a single one
  * and a full set - in the currency of the page (owner 28.12: "the price must work everywhere"). A bot in a town with the buffer walks to
  * it and takes, for the same price, the buffs of its profession that are "for the bots" ({@link #visitFor}, {@link #visitTick}).
- * A player keeps schemes of its own ({@link #schemes}): they live in the core's table of schemes (SchemeBufferTable, its public
- * methods; the core writes it to the database), the window and the payment are ours.
+ * A player keeps schemes of its own ({@link #schemes}): they live in the module's file (AiBufferSchemes - the review of 28.12:
+ * the core's table drops from a scheme the buffs its own list does not have and is written only at the shutdown); the schemes a
+ * player had in the core's table are brought over once. The window and the payment are ours.
  * life.ini {@code Buffs2Hours} - {@link #durations}.
  */
 public final class AiBufferBody
@@ -67,6 +68,26 @@ public final class AiBufferBody
 	static final class Visit
 	{
 		final long started = System.currentTimeMillis();
+	}
+
+	/** What a bot paid the buffer in adena: the name - {the hour, the adena paid in it, no new visit before this time}. */
+	private static final Map<String, long[]> PAID = new java.util.concurrent.ConcurrentHashMap<>();
+
+	private static long[] paid(Player p, long now)
+	{
+		final long hour = now / 3_600_000L;
+		final long[] l = PAID.computeIfAbsent(p.getName(), k -> new long[]
+		{
+			hour,
+			0,
+			0
+		});
+		if (l[0] != hour)
+		{
+			l[0] = hour;
+			l[1] = 0;
+		}
+		return l;
 	}
 
 	private static final List<Npc> OURS = new ArrayList<>();
@@ -319,11 +340,27 @@ public final class AiBufferBody
 
 	private static final java.util.Set<String> SCHEME_WORDS = java.util.Set.of("schemes", "new", "edit", "add", "del", "drop", "use");
 
-	/** The schemes of the player as the core's table keeps them: name - skill ids. */
+	/** The schemes of the player (AiBufferSchemes): name - skill ids. The first time - what it had in the core's table comes over. */
 	private static Map<String, List<Integer>> schemesOf(Player player)
 	{
-		final Map<String, List<Integer>> m = SchemeBufferTable.getInstance().getPlayerSchemes(player.getObjectId());
-		return m == null ? Map.of() : m;
+		final int me = player.getObjectId();
+		if (!AiBufferSchemes.knows(me))
+		{
+			final Map<String, List<Integer>> old = SchemeBufferTable.getInstance().getPlayerSchemes(me);
+			if (old != null)
+			{
+				for (Map.Entry<String, List<Integer>> e : old.entrySet())
+				{
+					final String name = AiBufferStock.schemeName(e.getKey());
+					if ((name != null) && (AiBufferSchemes.schemes(me).size() < AiBufferStock.SCHEMES_MAX))
+					{
+						AiBufferSchemes.set(me, name, e.getValue());
+					}
+				}
+			}
+			AiBufferSchemes.touch(me);
+		}
+		return AiBufferSchemes.schemes(me);
 	}
 
 	/**
@@ -333,7 +370,6 @@ public final class AiBufferBody
 	 */
 	private static String schemes(Player player, Npc npc, AiBufferStock.Stock stock, String cur, String[] cmd)
 	{
-		final SchemeBufferTable table = SchemeBufferTable.getInstance();
 		final int me = player.getObjectId();
 		final String name = cmd.length >= 2 ? AiBufferStock.schemeName(cmd[1]) : null;
 		final boolean known = (name != null) && schemesOf(player).containsKey(name);
@@ -350,13 +386,13 @@ public final class AiBufferBody
 				{
 					note = "You have a scheme " + name + " already.";
 				}
-				else if (schemesOf(player).size() >= Math.min(AiBufferStock.SCHEMES_MAX, org.l2jmobius.gameserver.config.custom.SchemeBufferConfig.BUFFER_MAX_SCHEMES))
+				else if (schemesOf(player).size() >= AiBufferStock.SCHEMES_MAX)
 				{
 					note = "No more schemes: delete one first.";
 				}
 				else
 				{
-					table.setScheme(me, name, List.of());
+					AiBufferSchemes.set(me, name, List.of());
 					return scheme(stock, name, List.of(), AiBufferStock.CATEGORIES.get(0), cur, null);
 				}
 			}
@@ -373,13 +409,13 @@ public final class AiBufferBody
 							final int id = Integer.parseInt(cmd[2]);
 							if (cmd[0].equals("del"))
 							{
-								table.removeSkillFromScheme(me, name, id);
+								AiBufferSchemes.remove(me, name, id);
 							}
-							else if (AiBufferStock.fits(stock, table.getScheme(me, name), id))
+							else if (AiBufferStock.fits(stock, AiBufferSchemes.scheme(me, name), id))
 							{
-								table.addSkillToScheme(me, name, id);
+								AiBufferSchemes.add(me, name, id);
 							}
-							else if (table.getScheme(me, name).size() >= AiBufferStock.SLOTS)
+							else if (AiBufferSchemes.scheme(me, name).size() >= AiBufferStock.SLOTS)
 							{
 								note = "The scheme is full: " + AiBufferStock.SLOTS + " buffs.";
 							}
@@ -389,14 +425,14 @@ public final class AiBufferBody
 							// A made-up bypass: nothing changes.
 						}
 					}
-					return scheme(stock, name, table.getScheme(me, name), c, cur, note);
+					return scheme(stock, name, AiBufferSchemes.scheme(me, name), c, cur, note);
 				}
 			}
 			case "drop" ->
 			{
 				if (known)
 				{
-					table.deleteScheme(me, name);
+					AiBufferSchemes.delete(me, name);
 					note = "Scheme " + name + " is deleted.";
 				}
 			}
@@ -404,7 +440,7 @@ public final class AiBufferBody
 			{
 				if (known)
 				{
-					final List<AiBufferStock.Sold> set = AiBufferStock.schemeSet(stock, table.getScheme(me, name));
+					final List<AiBufferStock.Sold> set = AiBufferStock.schemeSet(stock, AiBufferSchemes.scheme(me, name));
 					final long price = AiBufferStock.total(set);
 					if (set.isEmpty())
 					{
@@ -633,8 +669,13 @@ public final class AiBufferBody
 		final AiBufferStock.Stock stock = AiBufferStock.stock();
 		final AiBuffs.Profile pr = AiBuffs.profileOf(p);
 		final boolean longBuffs = AiLife.buffs2Hours();
+		final int room = AiBufferStock.room(Integer.MAX_VALUE, p.getStat().getMaxBuffCount(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount());
 		for (AiBuffs.Slot slot : pr.wants())
 		{
+			if (out.size() >= room)
+			{
+				break; // The review of 28.12: no buff over the free places - it would push the oldest one out.
+			}
 			final AiBuffs.Buff b = slot.buff();
 			// Owner 28.12: with the official times a bot does not run for the dances and songs of two minutes.
 			if ((b == null) || (b.songOrDance() && !longBuffs) || (b.consent() && !AiBuffs.botConsents(p)) || !AiBuffs.allowed(pr, slot, p) || AiBuffs.hasSlot(p, slot))
@@ -664,8 +705,9 @@ public final class AiBufferBody
 		{
 			return has(p, currency);
 		}
-		final int roll = Math.floorMod((p.getObjectId() * 31) + (int) (System.currentTimeMillis() / 3_600_000L), 100);
-		return AiBufferStock.botAllowance(p.getAdena(), AiBuffs.budget(p), AiBuffs.greedOf(bot), roll);
+		final long now = System.currentTimeMillis();
+		final int roll = Math.floorMod((p.getObjectId() * 31) + (int) (now / 3_600_000L), 100);
+		return AiBufferStock.left(AiBufferStock.botAllowance(p.getAdena(), AiBuffs.budget(p), AiBuffs.greedOf(bot), roll), paid(p, now)[1]); // One limit for the hour, not a new one at every visit.
 	}
 
 	private static Npc near(Player p)
@@ -676,7 +718,7 @@ public final class AiBufferBody
 	/** AiBuffs.shop: the buffer is on, stands in this town and has something for the bot it can pay - a visit begins. */
 	static Visit visitFor(AiBot bot, Player p)
 	{
-		if (!open() || (p == null) || !p.isInsideZone(ZoneId.PEACE) || p.isInCombat() || (near(p) == null))
+		if (!open() || (p == null) || !p.isInsideZone(ZoneId.PEACE) || p.isInCombat() || (System.currentTimeMillis() < paid(p, System.currentTimeMillis())[2]) || (near(p) == null))
 		{
 			return null;
 		}
@@ -697,10 +739,11 @@ public final class AiBufferBody
 	 */
 	static boolean visitTick(AiBot bot, Player p, Visit visit)
 	{
-		if ((visit == null) || (p == null) || p.isDead() || !open() || ((System.currentTimeMillis() - visit.started) > VISIT_MS))
+		if ((visit == null) || (p == null) || p.isDead() || !open())
 		{
 			return false;
 		}
+		final long now = System.currentTimeMillis();
 		final Npc npc = near(p);
 		if (npc == null)
 		{
@@ -708,6 +751,16 @@ public final class AiBufferBody
 		}
 		if (p.calculateDistance3D(npc) > TALK)
 		{
+			if ((now - visit.started) > VISIT_MS)
+			{
+				// The review of 28.12: the buffer was not reached - no new try at once, again and again; the sellers meanwhile.
+				paid(p, now)[2] = now + AiBufferStock.UNREACHED_MS;
+				if (AiDebugLog.on(bot.getName()))
+				{
+					AiDebugLog.log(bot.getName(), "BUFFS", "NPC BUFFER not reached in " + (VISIT_MS / 1000) + " s - no new visit for " + (AiBufferStock.UNREACHED_MS / 60_000) + " min");
+				}
+				return false;
+			}
 			bot.getMove().goNpc(npc, TALK - 30, "идёт к баферу за бафами");
 			return true;
 		}
@@ -724,6 +777,14 @@ public final class AiBufferBody
 			taken += cast(npc, p, stock, List.of(s));
 			purse -= s.price();
 			paid += s.price();
+		}
+		if ((paid > 0) && (stock.currency() == AiBufferStock.ADENA))
+		{
+			paid(p, now)[1] += paid;
+		}
+		if (AiDebugLog.on(bot.getName()))
+		{
+			AiDebugLog.log(bot.getName(), "BUFFS", "NPC BUFFER took " + taken + " buff(s) for " + paid + " (" + currencyName(stock.currency()) + "), " + purse + " left of this hour's limit");
 		}
 		if (taken > 0)
 		{

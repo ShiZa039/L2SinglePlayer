@@ -1,7 +1,7 @@
 // ADR-1004 (owner quiz 28.12): the page "Buffer" - what the NPC buffer of the server gives. Categories on the left (each with its
 // switch and "for the bots"), the buffs of the chosen category as tiles: on / off, "for the bots", the price in the buffer's currency, the level.
-// Above them - the level the buffer casts (1, 2, the highest) and the price of a full set of 24 buffs for each of the three: a buff
-// with no price of its own costs the set's price by 24.
+// Above them - the level the buffer casts (1, 2, the highest) and the price of a full set of 20 buffs for each of the three: a buff
+// with no price of its own costs the set's price by 20 (the buff places of a character).
 // GET /api/buffer - the switches and the lines, GET /api/buffer/catalog - every buff, POST /api/buffer - only what was changed
 // (header X-AiMap); the server gives the new list to the NPC at once.
 'use strict';
@@ -13,7 +13,7 @@ const BufferPage = (function () {
 
 	/** The price of one buff of a full set: the set by the slots, to a hundred. */
 	function unit(set, slots) {
-		return Math.round(set / (slots || 24) / 100) * 100;
+		return Math.round(set / (slots || 20) / 100) * 100;
 	}
 
 	/** The currencies of the quick buttons; any other item - by its id. */
@@ -266,7 +266,7 @@ const BufferPage = (function () {
 		let query = '';
 		let tier = 0;
 		let sets = setsOf(null);
-		let slots = 24;
+		let slots = 20;
 		let cur = 57;
 		let curName = 'Adena';
 		let base = {};
@@ -296,7 +296,7 @@ const BufferPage = (function () {
 			lines = linesOf(st.lines);
 			tier = st.tier === 1 || st.tier === 2 ? st.tier : 0;
 			sets = setsOf(st.sets);
-			slots = Number.isInteger(st.slots) && st.slots > 0 ? st.slots : 24;
+			slots = Number.isInteger(st.slots) && st.slots > 0 ? st.slots : 20;
 			cur = Number.isInteger(st.cur) && st.cur > 0 ? st.cur : 57;
 			curName = typeof st.curName === 'string' && st.curName ? st.curName : 'предмет ' + cur;
 			$('closedNote').hidden = st.open === true;

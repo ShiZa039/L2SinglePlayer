@@ -647,12 +647,20 @@ public final class HuntFixesTest
 		check(AiLastHeal.pick(false, true, false, List.of(mate(8, false, 40, 0)), 800) == 0, "last heal: the mage alone at 8 % heals itself");
 		check(AiLastHeal.pick(false, true, false, List.of(me, new AiLastHeal.Mate(0, true, false, 0, 100)), 800) == -1, "last heal: a dead one is not healed");
 		check(AiLastHeal.low(AiLastHeal.HP_PCT, false) && !AiLastHeal.low(AiLastHeal.HP_PCT + 1, false) && !AiLastHeal.low(0, true) && (AiLastHeal.HP_PCT >= 10) && (AiLastHeal.HP_PCT <= 20), "last heal: about 10 % (owner 28.12), a margin for the cast");
+		// The review of 28.12: a wall, a refused cast, the clan mates.
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(9, false, 0, AiLastHeal.UNSEEN)), 800) == -1, "last heal: the dying one behind a wall is not tried");
+		check(AiLastHeal.pick(false, true, false, List.of(me, mate(9, false, 0, 300), mate(100, true, 60, AiLastHeal.UNSEEN)), 800) == 1, "last heal: a healer behind a wall is as good as none");
+		check((AiLastHeal.fails(1, false, false, 1000) == 1) && !AiLastHeal.backsOff(1) && AiLastHeal.backsOff(AiLastHeal.TRIES), "last heal: " + AiLastHeal.TRIES + " tries in a row that started nothing - it gives up");
+		check(AiLastHeal.fails(1, true, false, 1000) == 0, "last heal: a heal being cast clears the count of failed tries");
+		check(AiLastHeal.fails(1, false, true, 1000) == 0, "last heal: the HP of the dying one went up - the heal works, the count is cleared");
+		check(AiLastHeal.fails(1, false, false, AiLastHeal.TRY_GAP_MS + 1) == 0, "last heal: an old try is forgotten");
+		check((AiLastHeal.BACK_OFF_MS >= 5_000) && (AiLastHeal.BACK_OFF_MS <= 30_000), "last heal: the pause after the refused tries is seconds, not minutes");
 		final String rule = new String(Files.readAllBytes(root.resolve("src/aibots/AiLastHeal.java")), StandardCharsets.UTF_8);
 		check(!rule.contains("import org.l2jmobius"), "AiLastHeal is a logic file: no import of the core");
 		final String combat = new String(Files.readAllBytes(root.resolve("src/aibots/AiCombat.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
 		check(combat.indexOf("if (lastHeal(me))") < combat.indexOf("if (me.isCastingNow())\n\t\t\t{\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (_bot.getHunt().isFleeing())") && (combat.indexOf("if (lastHeal(me))") > 0), "the last heal is looked at before the wait for the end of a cast");
-		check(combat.contains("if ((_enemy != null) || isFleeing() || AiGroup.isHealer(me) || AiSiege.busy(_bot))\n\t\t{\n\t\t\treturn false;"), "no last heal in a fight with players, on a run, in a siege, by a healer");
-		check(combat.contains("if ((now != null) && now.hasEffectType(EffectType.HEAL))\n\t\t\t{\n\t\t\t\treturn true;") && combat.contains("me.abortCast();"), "a heal being cast goes on; another cast is stopped for the heal");
+		check(combat.contains("if ((_enemy != null) || isFleeing() || AiGroup.isHealer(me) || AiSiege.busy(_bot) || (now < _lastHealMute))\n\t\t{\n\t\t\treturn false;"), "no last heal in a fight with players, on a run, in a siege, by a healer");
+		check(combat.contains("if (healRuns)\n\t\t{\n\t\t\treturn true;") && combat.contains("me.abortCast();") && combat.contains("if (AiLastHeal.backsOff(_lastHealFails))") && combat.contains("canSeeTarget(me, m) ? (int) me.calculateDistance3D(m) : AiLastHeal.UNSEEN") && combat.contains("(c.getClanId() == me.getClanId()) && AiLastHeal.low("), "a heal being cast goes on; another cast is stopped for the heal");
 		check(combat.contains("return false; // The usual tick: nobody is dying, nothing more is looked at."), "nobody dying - the tick costs one look at the party's HP");
 	}
 }

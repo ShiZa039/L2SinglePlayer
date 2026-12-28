@@ -96,12 +96,13 @@ eq(B.saveBody(pending, pc), { cats: { hero: { on: true, bots: false } }, buffs: 
 const sets = B.setsOf(null);
 eq(sets, { 1: 100000, 2: 240000, max: 350000 }, 'the default prices of a full set');
 eq(B.setsOf({ 1: 50000, 2: 'x', max: -1 }), { 1: 50000, 2: 240000, max: 350000 }, 'a bad set price falls back to the default');
-eq([B.unit(100000, 24), B.unit(240000, 24), B.unit(350000, 24)], [4200, 10000, 14600], 'one buff: the set by 24, to a hundred');
+eq([B.unit(100000, 20), B.unit(240000, 20), B.unit(350000, 20)], [5000, 12000, 17500], 'one buff: the set by 20 (the buff places of a character), to a hundred');
+eq(B.unit(350000), 17500, 'no slots from the server - 20');
 eq([B.tierOf(1), B.tierOf(2), B.tierOf(3), B.tierOf(0)], [1, 2, 0, 0], 'a level is paid as 1, 2 or the highest');
-eq(B.priceFor({ price: -1, level: 0 }, 0, sets, 24), 14600, 'the highest tier: 14 600 a buff');
-eq(B.priceFor({ price: -1, level: 0 }, 1, sets, 24), 4200, 'tier 1: 4 200');
-eq(B.priceFor({ price: -1, level: 2 }, 0, sets, 24), 10000, 'its own level 2 is paid as level 2');
-eq(B.priceFor({ price: 0, level: 0 }, 0, sets, 24), 0, 'its own price 0 is free');
+eq(B.priceFor({ price: -1, level: 0 }, 0, sets, 20), 17500, 'the highest tier: 17 500 a buff');
+eq(B.priceFor({ price: -1, level: 0 }, 1, sets, 20), 5000, 'tier 1: 5 000');
+eq(B.priceFor({ price: -1, level: 2 }, 0, sets, 20), 12000, 'its own level 2 is paid as level 2');
+eq(B.priceFor({ price: 0, level: 0 }, 0, sets, 20), 0, 'its own price 0 is free');
 eq([B.levelFor({ level: 0 }, 0, 3), B.levelFor({ level: 0 }, 2, 3), B.levelFor({ level: 0 }, 2, 1), B.levelFor({ level: 5 }, 1, 3)], [3, 2, 1, 3], 'the level cast: the tier or its own, never over the top');
 const savedBase = { tier: 0, sets };
 let base = B.editBase({}, savedBase, { tier: 2 });

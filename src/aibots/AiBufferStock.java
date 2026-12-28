@@ -38,8 +38,12 @@ final class AiBufferStock
 	static final int FORMAT = 1;
 	static final long PRICE_MAX = 2_000_000_000L;
 	static final int LEVEL_MAX = 200;
-	/** Owner 28.12: "a full buff is 24 slots" - the price of one buff is the price of the full set by this. */
-	static final int SLOTS = 24;
+	/**
+	 * The buff places of a character: the core's MaxBuffAmount, songs and dances count too (the review of 28.12; the owner's "24" of
+	 * 28.12 did not fit - the buffs over 20 pushed the first ones out). A full set and a scheme hold this many; the price of one
+	 * buff is the price of the full set by this.
+	 */
+	static final int SLOTS = 20;
 	/** The tier "the highest level". */
 	static final int TIER_MAX = 0;
 	/** Owner 28.12: a full set costs 100 000 at level 1, 240 000 at level 2, 350 000 at the highest - until the page says otherwise. */
@@ -145,8 +149,18 @@ final class AiBufferStock
 		new Category("hero", "Геройские", "Hero", false, List.of(395, 396, 1374)));
 
 	/** The full sets of the NPC window - a mage's and a fighter's (the sets of the core's Scheme Buffer): what of them the stock sells. */
-	static final List<Integer> AUTO_MAGE = List.of(1259, 1035, 1078, 1204, 1085, 1040, 1036, 1059, 1062, 1045, 1048, 1303, 1355, 273, 276, 365, 264, 267, 268, 304, 349, 363);
-	static final List<Integer> AUTO_FIGHTER = List.of(1352, 1035, 1204, 1036, 1040, 1045, 1062, 1068, 1077, 1086, 1242, 1356, 271, 275, 274, 264, 267, 268, 269, 304, 364, 349);
+	/*
+	 * The review of 28.12 ("the buffer sells more buffs than fit: the core's limit is 20 with the songs and the dances, an extra
+	 * buff pushes the oldest out - a player pays for 22 and the first two are gone at once"): the lists go from the most needed
+	 * to the least, a set is its first SLOTS buffs the stock sells ({@link #fullSet}) - the tail waits for a buff ahead of it to
+	 * be switched off on the page. A mage: Acumen, Empower, Wild Magic, Concentration, Shield, Magic Barrier, Bless the Body,
+	 * Bless the Soul, Wind Walk, Berserker Spirit, Prophecy of Water, 3 dances, 6 songs; the tail - Mental Shield, Resist Shock.
+	 * A fighter: Might, Shield, Haste, Focus, Death Whisper, Guidance, Vampiric Rage, Berserker Spirit, Bless the Body, Wind Walk,
+	 * Magic Barrier, Prophecy of Fire, 3 dances, 5 songs; the tail - Song of Champion, Song of Renewal, Mental Shield,
+	 * Elemental Protection.
+	 */
+	static final List<Integer> AUTO_MAGE = List.of(1085, 1059, 1303, 1078, 1040, 1036, 1045, 1048, 1204, 1062, 1355, 273, 276, 365, 264, 267, 268, 304, 349, 363, 1035, 1259);
+	static final List<Integer> AUTO_FIGHTER = List.of(1068, 1040, 1086, 1077, 1242, 1240, 1268, 1062, 1045, 1204, 1036, 1356, 271, 275, 274, 264, 267, 268, 269, 304, 364, 349, 1035, 1352);
 
 	private static final Map<Integer, Category> CATEGORY_OF = new LinkedHashMap<>();
 	static
@@ -474,9 +488,9 @@ final class AiBufferStock
 		final List<Sold> out = new ArrayList<>();
 		for (int id : mage ? AUTO_MAGE : AUTO_FIGHTER)
 		{
-			if (byId.containsKey(id))
+			if (byId.containsKey(id) && (out.size() < SLOTS))
 			{
-				out.add(byId.get(id));
+				out.add(byId.get(id)); // Never more than fits on a character: the buff over the limit would push the first one out.
 			}
 		}
 		return out;
@@ -513,7 +527,7 @@ final class AiBufferStock
 
 	private static String wrap(String body)
 	{
-		return "<html><title>Buffer</title><body>" + body + "</body></html>";
+		return "<html><title>Buffer</title><body><center>" + body + "</center></body></html>"; // The review of 28.12: not all against the left edge.
 	}
 
 	private static String note(String note)
@@ -614,6 +628,31 @@ final class AiBufferStock
 			return roll < GREEDY_POOR_PERCENT ? budget / 2 : 0;
 		}
 		return (long) (budget * (1.0 - Math.max(0, Math.min(1, greed))));
+	}
+
+	/** A bot that did not get to the buffer in one visit does not try again for this long (ms) - it goes to the sellers meanwhile. */
+	static final long UNREACHED_MS = 10 * 60_000L;
+
+	/**
+	 * The review of 28.12 (the limit of 20): how many of the buffs a bot lacks it may still take - no more than its free buff
+	 * places, or the new buff pushes its oldest one out and the bot buys that one again, in a circle.
+	 * @param wanted how many buffs it lacks
+	 * @param max the buff places of the character (the core's MaxBuffAmount, songs and dances count too)
+	 * @param worn the buffs, songs and dances on it now
+	 */
+	static int room(int wanted, int max, int worn)
+	{
+		return Math.max(0, Math.min(wanted, max - worn));
+	}
+
+	/**
+	 * The review of 28.12 ("a greedy or poor bot does not save: the limit is counted anew every minute and a half and it buys more at
+	 * the same buffer"): the allowance is one for the whole hour of the roll - what is left of it after what the bot already paid
+	 * the buffer in this hour.
+	 */
+	static long left(long allowance, long spentThisHour)
+	{
+		return Math.max(0, allowance - Math.max(0, spentThisHour));
 	}
 
 	/** The name of a scheme as the player typed it: letters and digits, up to {@value #SCHEME_NAME_MAX}; anything else - {@code null}. */

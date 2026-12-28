@@ -634,11 +634,20 @@ public final class AiGmStock
 		return "NONE".equals(grade) ? "No grade" : grade + " grade";
 	}
 
+	/** Every multisell list the page writes carries these words: a list with them and no stock file is a leftover of the editor. */
+	static final String MADE_MARK = "made by the page \"GM shop\"";
+
+	/** The review of 28.12: is this multisell list one the page wrote (not a list of the datapack)? */
+	static boolean madeByPage(String listXml)
+	{
+		return (listXml != null) && listXml.contains(MADE_MARK);
+	}
+
 	/** The multisell file of a list (the core's data\multisell\custom\&lt;id&gt;.xml). */
 	static String multisellXml(Sheet sheet, int npcId)
 	{
 		final StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n");
-		sb.append("<!-- L2_Bot_Build GM shop: ").append(xml(sheet.title())).append(" (made by the page \"GM shop\" from data\\aibots\\gmshop.json, do not edit by hand) -->\r\n");
+		sb.append("<!-- L2_Bot_Build GM shop: ").append(xml(sheet.title())).append(" (").append(MADE_MARK).append(" from data\\aibots\\gmshop.json, do not edit by hand) -->\r\n");
 		sb.append("<list xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"../../xsd/multisell.xsd\">\r\n\t<npcs>\r\n\t\t<npc>").append(npcId).append("</npc>\r\n\t</npcs>\r\n");
 		for (Line l : sheet.lines())
 		{
@@ -746,6 +755,10 @@ public final class AiGmStock
 		{
 			sb.append("<font color=808080>").append(xml(note)).append("</font><br>\r\n");
 		}
+		if (buttons.isEmpty())
+		{
+			return sb.append("</center></body></html>\r\n").toString(); // CLAUDE.md 4b: no table without rows.
+		}
 		sb.append("<table width=270>\r\n");
 		for (int i = 0; i < buttons.size(); i += 2)
 		{
@@ -757,6 +770,10 @@ public final class AiGmStock
 				{
 					final Button b = buttons.get(j);
 					sb.append("<button value=\"").append(xml(b.word())).append("\" action=\"bypass -h npc_%objectId%_").append(b.action()).append("\" width=96 height=23 back=\"L2UI_ch3.bigbutton_over\" fore=\"L2UI_ch3.bigbutton\">");
+				}
+				else
+				{
+					sb.append("&nbsp;"); // The review of 28.12: an odd number of buttons - an empty cell crashes the client (CLAUDE.md 4b).
 				}
 				sb.append("</td>");
 			}

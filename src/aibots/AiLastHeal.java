@@ -23,7 +23,16 @@ final class AiLastHeal
 	/** A healer farther than this does not reach the dying one in time: as good as none. */
 	static final int HEALER_RANGE = 1200;
 
-	/** A party member as the rule sees it: {@code dist} - from the mage. */
+	/** A try older than this is forgotten (ms): the count below is of tries in a row. */
+	static final long TRY_GAP_MS = 4_000;
+	/** This many tries in a row that started no heal and raised no HP (the game refused the cast) - the mage gives up for a while. */
+	static final int TRIES = 2;
+	/** How long it goes on with its own after that (ms): it never stops its own attack over and over for a heal that does not go. */
+	static final long BACK_OFF_MS = 10_000;
+	/** A mate the mage does not see (a wall between them) stands this far: out of every reach. */
+	static final int UNSEEN = Integer.MAX_VALUE;
+
+	/** A party member or a clan mate near as the rule sees it: {@code dist} - from the mage ({@link #UNSEEN} - behind a wall). */
 	record Mate(int hpPct, boolean dead, boolean healer, int mpPct, int dist)
 	{
 	}
@@ -39,11 +48,30 @@ final class AiLastHeal
 	}
 
 	/**
+	 * The review of 28.12 ("the game refused the cast or the target is behind a wall - it stops its own attack again and again"): the
+	 * failed tries in a row before the next one. A heal that is being cast, or the HP of the dying one going up, clears the count.
+	 * @param fails the count so far
+	 * @param healRuns the mage casts a heal now
+	 * @param hpRose the dying one has more HP than at the last try
+	 * @param sinceTry ms since the last try
+	 */
+	static int fails(int fails, boolean healRuns, boolean hpRose, long sinceTry)
+	{
+		return healRuns || hpRose || (sinceTry > TRY_GAP_MS) ? 0 : fails;
+	}
+
+	/** Enough failed tries in a row: no new try for {@link #BACK_OFF_MS}. */
+	static boolean backsOff(int fails)
+	{
+		return fails >= TRIES;
+	}
+
+	/**
 	 * Whom the mage saves now.
 	 * @param healerClass the mage itself is a healer: its own reflex heals
 	 * @param hasHeal it has a heal ready and the mana for it
 	 * @param pvp it fights players (or runs from them)
-	 * @param party the party with the mage itself (dist 0), or the mage alone
+	 * @param party the party with the mage itself (dist 0), or the mage alone; clan mates near after them (the review of 28.12)
 	 * @param reach how far its heal goes
 	 * @return the index in {@code party} of the lowest dying member within the reach, or -1
 	 */

@@ -358,8 +358,13 @@ public final class GmStockTest
 		check(pages.stream().anyMatch(p -> p.html().contains("value=\"Soulshots\"") && p.html().contains("value=\"Arrows\"")), "windows: a category without grades opens its parts");
 		check(pages.stream().filter(p -> p.page() != 0).allMatch(p -> p.html().contains("_Chat 0\"")), "windows: every inner window has the way back");
 		check(pages.stream().allMatch(p -> p.html().matches("(?s)[\\x00-\\x7f]*")), "windows: plain Latin only (the client of any language shows it)");
+		// The review of 28.12 (CLAUDE.md 4b): an empty cell crashes the client - an odd number of buttons leaves none.
+		check(pages.stream().noneMatch(p -> p.html().contains("<td width=135 align=center></td>")) && pages.stream().allMatch(p -> !java.util.regex.Pattern.compile("<td[^>]*>\\s*</td>").matcher(p.html()).find()), "windows: no empty cell in any window (an odd number of buttons - &nbsp; in the last cell)");
 		final List<AiGmStock.Page> empty = AiGmStock.pages(List.of());
 		check((empty.size() == 1) && empty.get(0).html().contains("sells nothing"), "windows: an empty stock - one window that says so");
+		check(!empty.get(0).html().contains("<table width=270>\r\n</table>"), "windows: an empty stock - no table without rows (CLAUDE.md 4b)");
+		final List<AiGmStock.Page> odd = AiGmStock.pages(sheets.subList(0, 1));
+		check(odd.get(0).html().contains("<td width=135 align=center>&nbsp;</td>") && !odd.get(0).html().contains("<td width=135 align=center></td>"), "windows: one button in a row - the second cell is filled, not empty");
 	}
 
 	// ---------------------------------------------------------------- the source
@@ -378,6 +383,11 @@ public final class GmStockTest
 		check(body.contains("\"<npc>\" + AiGmShop.NPC_ID + \"</npc>\""), "source: only a list of the GM shop's NPC is ever deleted or overwritten");
 		check(shop.contains("AiGmStock.custom() ? botPrice(g.id()) >= 0 : g.gmShop()"), "source: the gear of the GM shop for a bot - by the stock once it is saved");
 		check(shop.contains("AiGmStockBody.startSoon()"), "source: the stock is brought into the game at the server start");
+		// The review of 28.12: back to the shipped shop - the lists the page wrote do not stay behind.
+		check(stock.contains("append(MADE_MARK)") && AiGmStock.madeByPage("<!-- L2_Bot_Build GM shop: Bows (" + AiGmStock.MADE_MARK + " from data, do not edit by hand) -->") && !AiGmStock.madeByPage("<?xml version=\"1.0\"?>\r\n<list>\r\n\t<npcs>\r\n\t\t<npc>" + AiGmShop.NPC_ID + "</npc>\r\n\t</npcs>\r\n</list>") && !AiGmStock.madeByPage(null), "a list the page wrote carries its mark; a list of the datapack does not");
+		check(body.replace("\r\n", "\n").contains("else\n\t\t\t\t{\n\t\t\t\t\tshipped();") && body.replace("\r\n", "\n").contains("if (AiGmStock.madeByPage(Files.readString(p, StandardCharsets.UTF_8)))\n\t\t\t{\n\t\t\t\tFiles.delete(p);"), "source: no stock file at the start - the lists left by the page are deleted, the datapack's stay");
+		final int back = body.indexOf("static synchronized int shipped()");
+		check((back > 0) && (body.indexOf("AiMultisell.dropGmPrices();", back) > back) && (body.indexOf("MultisellData.getInstance().load();", back) > back) && (body.indexOf("AiGmShop.listsChanged();", back) > back), "source: after that the multisells are read again and the bots' GM shop prices counted anew (no bow for 1 adena left as the Market's cap)");
 		check(map.contains("case \"/api/gmshop\" -> post ? AiGmStockBody.save(body) : AiGmStockBody.stateJson()") && map.contains("case \"/api/gmshop/catalog\" -> AiGmStockBody.catalogJson()"), "source: the paths of the page");
 		check(multisell.contains("AiGmStock.custom()") && multisell.contains("static Map<Integer, Long> gmListPrices()"), "source: the Market's cap asks the stock; the first stock reads the live lists");
 		for (String file : List.of("AiBrain.java", "AiCraftChain.java", "AiErrand.java", "AiShotKit.java", "AiTrip.java"))

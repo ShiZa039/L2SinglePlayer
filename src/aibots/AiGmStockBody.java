@@ -267,12 +267,53 @@ final class AiGmStockBody
 				{
 					apply(stock);
 				}
+				else
+				{
+					shipped();
+				}
 			}
 			catch (Exception e)
 			{
 				LOGGER.log(Level.WARNING, "AiGmStock: the owner's GM shop stock was not brought into the game at the start", e);
 			}
 		});
+	}
+
+	/**
+	 * The review of 28.12 ("back to the shipped shop does not bring everything back: the lists of the editor stay on the server and
+	 * the bots go on counting prices by them"): no stock file - the owner went back to the shipped shop (the file deleted, setup
+	 * step 10 put the datapack's lists back). The lists the page had written that the datapack does not have are still there: they
+	 * are deleted, the multisells are read again and the bots' prices of the GM shop are counted anew.
+	 * @return how many leftover lists were deleted
+	 */
+	static synchronized int shipped() throws IOException
+	{
+		if (!Files.isDirectory(MULTISELL_DIR))
+		{
+			return 0;
+		}
+		final List<Path> stale = new ArrayList<>();
+		try (Stream<Path> files = Files.list(MULTISELL_DIR))
+		{
+			files.filter(p -> LIST_FILE.matcher(p.getFileName().toString()).matches()).forEach(stale::add);
+		}
+		int deleted = 0;
+		for (Path p : stale)
+		{
+			if (AiGmStock.madeByPage(Files.readString(p, StandardCharsets.UTF_8)))
+			{
+				Files.delete(p);
+				deleted++;
+			}
+		}
+		if (deleted > 0)
+		{
+			MultisellData.getInstance().load();
+			AiMultisell.dropGmPrices();
+			AiGmShop.listsChanged();
+			LOGGER.info("AiGmStock: no " + AiGmStock.FILE + " - the shipped GM shop; " + deleted + " list(s) left by the page are deleted, the bots' GM shop prices are counted anew.");
+		}
+		return deleted;
 	}
 
 	/**

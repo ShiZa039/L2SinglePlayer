@@ -49,7 +49,7 @@ public final class BufferTest
 		file();
 		window();
 		schemes();
-		thrift();
+		thrift(root);
 		place();
 		wiring(root);
 		System.out.println(_failed == 0 ? "BUFFER TEST ALL OK (" + _checks + ")" : "BUFFER TEST FAILED (" + _failed + " of " + _checks + ")");
@@ -126,7 +126,7 @@ public final class BufferTest
 		final AiBufferStock.Stock def = AiBufferStock.defaults();
 		final List<AiBufferStock.Sold> sold = AiBufferStock.sold(def);
 		check(sold.size() == (AiBufferStock.skills().size() - 3), "default: everything but the three hero buffs is given (" + sold.size() + ")");
-		check(sold.stream().allMatch(s -> s.bots() && (s.price() == 14_600) && (s.level() == 0)), "default: for the bots too, the highest level, a buff for 14 600 - a full set of 24 for 350 000 (owner 28.12)");
+		check(sold.stream().allMatch(s -> s.bots() && (s.price() == 17_500) && (s.level() == 0)), "default: for the bots too, the highest level, a buff for 17 500 - a full set of 20 for 350 000");
 		tiers();
 		check(AiBufferStock.forBot(def, 1068) != null && AiBufferStock.forBot(def, 395) == null && AiBufferStock.forBot(def, 1) == null, "default: Might for a bot, Heroic Miracle and a stranger not");
 		final List<Long> refused = new ArrayList<>();
@@ -151,28 +151,35 @@ public final class BufferTest
 	private static void tiers()
 	{
 		final AiBufferStock.Stock def = AiBufferStock.defaults();
-		check((def.tier() == AiBufferStock.TIER_MAX) && (def.set(1) == 100_000) && (def.set(2) == 240_000) && (def.set(AiBufferStock.TIER_MAX) == 350_000) && (AiBufferStock.SLOTS == 24), "default: the highest level; a full set of 24 - 100 000 / 240 000 / 350 000");
-		check((AiBufferStock.unit(100_000) == 4_200) && (AiBufferStock.unit(240_000) == 10_000) && (AiBufferStock.unit(350_000) == 14_600) && (AiBufferStock.unit(0) == 0), "one buff: the set by 24, to a hundred - 4 200 / 10 000 / 14 600");
+		check((def.tier() == AiBufferStock.TIER_MAX) && (def.set(1) == 100_000) && (def.set(2) == 240_000) && (def.set(AiBufferStock.TIER_MAX) == 350_000) && (AiBufferStock.SLOTS == 20), "default: the highest level; a full set of 20 (the buff places of a character) - 100 000 / 240 000 / 350 000");
+		check((AiBufferStock.unit(100_000) == 5_000) && (AiBufferStock.unit(240_000) == 12_000) && (AiBufferStock.unit(350_000) == 17_500) && (AiBufferStock.unit(0) == 0), "one buff: the set by 20, to a hundred - 5 000 / 12 000 / 17 500");
 		check((AiBufferStock.tierOf(1) == 1) && (AiBufferStock.tierOf(2) == 2) && (AiBufferStock.tierOf(3) == 0) && (AiBufferStock.tierOf(13) == 0), "a level is paid as 1, 2 or the highest");
 		final AiBufferStock.Line plain = def.line(1068);
 		check((AiBufferStock.levelOf(def, plain, 3) == 3) && (AiBufferStock.levelOf(def, plain, 1) == 1), "the highest tier - the highest level of the skill");
 		final List<Long> refused = new ArrayList<>();
 		AiBufferStock.Stock s = AiBufferStock.saved(def, null, null, 1.0, null, refused);
-		check((s.tier() == 1) && (AiBufferStock.levelOf(s, s.line(1068), 3) == 1) && (AiBufferStock.priceOf(s, s.line(1068)) == 4_200), "tier 1: level 1 for 4 200");
+		check((s.tier() == 1) && (AiBufferStock.levelOf(s, s.line(1068), 3) == 1) && (AiBufferStock.priceOf(s, s.line(1068)) == 5_000), "tier 1: level 1 for 5 000");
 		s = AiBufferStock.saved(def, null, null, 2.0, null, refused);
-		check((AiBufferStock.levelOf(s, s.line(1068), 3) == 2) && (AiBufferStock.levelOf(s, s.line(271), 1) == 1) && (AiBufferStock.priceOf(s, s.line(271)) == 10_000), "tier 2: level 2 for 10 000; a skill of one level - its level 1, the price of the tier");
+		check((AiBufferStock.levelOf(s, s.line(1068), 3) == 2) && (AiBufferStock.levelOf(s, s.line(271), 1) == 1) && (AiBufferStock.priceOf(s, s.line(271)) == 12_000), "tier 2: level 2 for 12 000; a skill of one level - its level 1, the price of the tier");
 		s = AiBufferStock.saved(s, null, List.of(Map.of("id", 1068.0, "level", 1.0), Map.of("id", 1086.0, "price", 777.0), Map.of("id", 1204.0, "level", 3.0)), null, Map.of("2", 480_000.0, "max", 700_000.0, "1", -5.0), refused);
 		check((s.set(2) == 480_000) && (s.set(AiBufferStock.TIER_MAX) == 700_000) && (s.set(1) == 100_000) && (s.tier() == 2), "the set prices saved; a bad one stays as it was; the tier untouched");
-		check((AiBufferStock.priceOf(s, s.line(1068)) == 4_200) && (AiBufferStock.levelOf(s, s.line(1068), 3) == 1), "a buff with its own level 1 costs as level 1 whatever the tier");
+		check((AiBufferStock.priceOf(s, s.line(1068)) == 5_000) && (AiBufferStock.levelOf(s, s.line(1068), 3) == 1), "a buff with its own level 1 costs as level 1 whatever the tier");
 		check(AiBufferStock.priceOf(s, s.line(1086)) == 777, "a buff with its own price keeps it");
 		check((AiBufferStock.priceOf(s, s.line(1204)) == AiBufferStock.unit(700_000)) && (AiBufferStock.levelOf(s, s.line(1204), 2) == 2), "its own level 3 is paid as the highest and never over the skill's top");
-		check(AiBufferStock.priceOf(s, s.line(1040)) == 20_000, "the others follow the tier: 480 000 by 24");
+		check(AiBufferStock.priceOf(s, s.line(1040)) == 24_000, "the others follow the tier: 480 000 by 20");
 		s = AiBufferStock.saved(s, null, List.of(Map.of("id", 1086.0, "price", -1.0)), 7.0, "junk", refused);
-		check((AiBufferStock.priceOf(s, s.line(1086)) == 20_000) && (s.tier() == 2) && (s.set(2) == 480_000), "price -1 - by the level again; a wild tier and junk prices change nothing");
+		check((AiBufferStock.priceOf(s, s.line(1086)) == 24_000) && (s.tier() == 2) && (s.set(2) == 480_000), "price -1 - by the level again; a wild tier and junk prices change nothing");
 		check(refused.isEmpty(), "tiers: nothing refused");
 		final AiBufferStock.Stock back = AiBufferStock.parse(AiBufferStock.json(s));
 		check((back.tier() == 2) && back.sets().equals(s.sets()) && AiBufferStock.json(back).equals(AiBufferStock.json(s)), "the tier and the set prices are written and read back");
-		check(AiBufferStock.forBot(s, 1040).price() == 20_000, "a bot pays the same price");
+		check(AiBufferStock.forBot(s, 1040).price() == 24_000, "a bot pays the same price");
+		// The review of 28.12: the core holds 20 buffs with the songs and dances - a set never sells more.
+		final AiBufferStock.Stock all = AiBufferStock.defaults();
+		check((AiBufferStock.fullSet(all, false).size() == AiBufferStock.SLOTS) && (AiBufferStock.fullSet(all, true).size() == AiBufferStock.SLOTS) && (AiBufferStock.AUTO_FIGHTER.size() > AiBufferStock.SLOTS), "a full set is 20 buffs - what fits on a character; the tail of the list waits");
+		check(AiBufferStock.fullSet(all, false).stream().map(AiBufferStock.Sold::id).toList().containsAll(List.of(1068, 1086, 1040, 1077, 1242, 1268, 271, 275, 264, 269)) && AiBufferStock.fullSet(all, false).stream().noneMatch(x -> (x.id() == 1352) || (x.id() == 1035)), "a fighter's set: Might, Haste, Shield, Focus, Death Whisper, Vampiric Rage, the dances and the songs are in; Elemental Protection and Mental Shield are the tail");
+		check(AiBufferStock.fullSet(all, true).stream().map(AiBufferStock.Sold::id).toList().containsAll(List.of(1085, 1059, 1303, 1078, 1040, 273, 276, 363)) && AiBufferStock.fullSet(all, true).stream().noneMatch(x -> (x.id() == 1259) || (x.id() == 1035)), "a mage's set: Acumen, Empower, Wild Magic, Concentration, Shield, the dances and the songs are in; Resist Shock and Mental Shield are the tail");
+		check(AiBufferStock.total(AiBufferStock.fullSet(all, false)) == 350_000, "the full set costs exactly the price of the page: 20 buffs for 350 000");
+		check((AiBufferStock.room(6, 20, 12) == 6) && (AiBufferStock.room(6, 20, 17) == 3) && (AiBufferStock.room(6, 20, 20) == 0) && (AiBufferStock.room(6, 20, 23) == 0) && (AiBufferStock.room(0, 20, 5) == 0), "a bot takes no buff over its free places: it would push the oldest one out");
 	}
 
 	private static void file() throws Exception
@@ -262,7 +269,7 @@ public final class BufferTest
 		{
 			full.add(5000 + i);
 		}
-		check(!AiBufferStock.fits(s, full, 1204) && (AiBufferStock.SLOTS == 24) && (AiBufferStock.SCHEMES_MAX == 4), "a scheme holds 24 buffs (the owner's full buff), a player - 4 schemes");
+		check(!AiBufferStock.fits(s, full, 1204) && (AiBufferStock.SLOTS == 20) && (AiBufferStock.SCHEMES_MAX == 4), "a scheme holds 20 buffs (what fits on a character), a player - 4 schemes");
 
 		final Map<String, List<Integer>> mine = new java.util.LinkedHashMap<>();
 		mine.put("Farm", List.of(1068, 1204));
@@ -284,7 +291,7 @@ public final class BufferTest
 			names.put(id, "Skill " + id);
 		}
 		final String w = AiBufferStock.schemeWindow(s, "Farm", List.of(1068, 1204), AiBufferStock.category("buffs"), names, levels, "Adena", "The scheme is full");
-		check(w.contains("Scheme <font color=\"LEVEL\">Farm</font>: 2 of 24 buffs, " + AiBufferStock.money(AiBufferStock.total(set)) + " Adena") && w.contains("The scheme is full"), "a scheme's window: its size, its price, the note");
+		check(w.contains("Scheme <font color=\"LEVEL\">Farm</font>: 2 of 20 buffs, " + AiBufferStock.money(AiBufferStock.total(set)) + " Adena") && w.contains("The scheme is full"), "a scheme's window: its size, its price, the note");
 		check(w.contains(AiBufferStock.BYPASS + "del Farm 1068 buffs\">[x] Skill 1068 Lv 2</a> - 700<br1>") && w.contains(AiBufferStock.BYPASS + "add Farm 1040 buffs\">"), "a buff of the scheme is marked and a click takes it out; another one - a click puts it in");
 		check(w.contains("<font color=\"LEVEL\">Buffs</font>") && w.contains(AiBufferStock.BYPASS + "edit Farm dances\">Dances</a>") && !w.contains("edit Farm songs") && !w.contains("edit Farm hero"), "the categories the buffer gives are the tabs of the scheme");
 		check(w.contains(AiBufferStock.BYPASS + "use Farm\">Buff me</a>") && w.contains(AiBufferStock.BYPASS + "schemes\">Back</a>"), "a scheme's window: buff me, back to the list");
@@ -298,7 +305,53 @@ public final class BufferTest
 	}
 
 	/** Owner 28.12: the bots choose between the buffer and the players' shops by their money and greed. */
-	private static void thrift()
+	/** The review of 28.12: the file of schemes keeps every id and survives a restart. */
+	private static void store(Path root) throws Exception
+	{
+		final Path file = Files.createTempFile("buffer_schemes", ".json");
+		try
+		{
+			Files.delete(file);
+			AiBufferSchemes.use(file);
+			check(!AiBufferSchemes.knows(7) && AiBufferSchemes.schemes(7).isEmpty() && AiBufferSchemes.scheme(7, "pvp").isEmpty(), "schemes file: nobody known at first");
+			AiBufferSchemes.set(7, "pvp", List.of());
+			// The nine the core's list does not have: hot springs (4551-4554), Noblesse 1323, Victories of Pa'agrio 1414, hero 395, 396, 1374.
+			final int[] lost = {4551, 4552, 4553, 4554, 1323, 1414, 395, 396, 1374};
+			for (int id : lost)
+			{
+				check(AiBufferSchemes.add(7, "pvp", id), "schemes file: buff " + id + " goes into a scheme");
+			}
+			check(!AiBufferSchemes.add(7, "pvp", 1323) && !AiBufferSchemes.add(7, "none", 1323) && !AiBufferSchemes.add(8, "pvp", 1323), "schemes file: no buff twice, none into a scheme that is not there");
+			AiBufferSchemes.set(7, "farm", List.of(1204, 1040));
+			AiBufferSchemes.touch(9);
+			check(Files.exists(file), "schemes file: written at every change, not at the shutdown");
+			AiBufferSchemes.use(file); // The restart: read from the file again.
+			check(AiBufferSchemes.scheme(7, "pvp").size() == lost.length, "schemes file: after a restart the scheme has all " + lost.length + " buffs the core's table threw out");
+			for (int id : lost)
+			{
+				check(AiBufferSchemes.scheme(7, "pvp").contains(id), "schemes file: buff " + id + " is still in the scheme after a restart");
+			}
+			check(AiBufferSchemes.scheme(7, "farm").equals(List.of(1204, 1040)) && (AiBufferSchemes.schemes(7).size() == 2), "schemes file: the order of the buffs and both schemes are kept");
+			check(AiBufferSchemes.knows(9) && AiBufferSchemes.schemes(9).isEmpty() && !AiBufferSchemes.knows(10), "schemes file: a player with no scheme is known (nothing is brought over from the core again)");
+			check(AiBufferSchemes.remove(7, "farm", 1204) && !AiBufferSchemes.remove(7, "farm", 1204) && AiBufferSchemes.scheme(7, "farm").equals(List.of(1040)), "schemes file: a buff out of a scheme");
+			check(AiBufferSchemes.delete(7, "farm") && !AiBufferSchemes.delete(7, "farm") && (AiBufferSchemes.schemes(7).size() == 1), "schemes file: a scheme deleted");
+			AiBufferSchemes.use(file);
+			check((AiBufferSchemes.schemes(7).size() == 1) && AiBufferSchemes.scheme(7, "farm").isEmpty(), "schemes file: the deletion is in the file too");
+			Files.writeString(file, "not a json at all", StandardCharsets.UTF_8);
+			AiBufferSchemes.use(file);
+			check(AiBufferSchemes.schemes(7).isEmpty(), "schemes file: a broken file - the schemes start empty, nothing is thrown");
+		}
+		finally
+		{
+			Files.deleteIfExists(file);
+			AiBufferSchemes.use(AiBufferSchemes.FILE);
+		}
+		final String src = new String(Files.readAllBytes(root.resolve("src/aibots/AiBufferSchemes.java")), StandardCharsets.UTF_8);
+		check(!src.contains("import org.l2jmobius"), "AiBufferSchemes is a logic file: no import of the core");
+		check(src.contains("Path.of(\"data\", \"aibots\", \"buffer_schemes.json\")"), "the schemes are in data\\aibots\\buffer_schemes.json");
+	}
+
+	private static void thrift(Path root) throws Exception
 	{
 		check(AiBufferStock.botAllowance(3_000_000, 800_000, 0.9, 99) == 800_000, "a rich bot (2 000 000+) buys at the buffer whatever its greed");
 		check(AiBufferStock.botAllowance(AiBufferStock.RICH_ADENA, 500_000, 1.0, 99) == 500_000, "exactly 2 000 000 is rich");
@@ -315,6 +368,12 @@ public final class BufferTest
 		}
 		check(greedyBuys == AiBufferStock.GREEDY_WELL_OFF_PERCENT, "a greedy well-off bot: " + greedyBuys + " hours of a hundred at the buffer");
 		check((AiBufferStock.WELL_OFF_ADENA == 1_000_000) && (AiBufferStock.RICH_ADENA == 2_000_000), "the owner's marks: a million and two");
+		// The review of 28.12: one limit for the hour; a buffer not reached is not tried again at once.
+		check((AiBufferStock.left(80_000, 0) == 80_000) && (AiBufferStock.left(80_000, 50_000) == 30_000) && (AiBufferStock.left(80_000, 80_000) == 0) && (AiBufferStock.left(80_000, 200_000) == 0), "the limit of the hour: what was paid the buffer in this hour comes off it, never below zero");
+		check((AiBufferStock.UNREACHED_MS >= 5 * 60_000L) && (AiBufferStock.UNREACHED_MS > AiBufferBody.VISIT_MS * 3), "a buffer not reached: minutes before a new try");
+		final String thriftBody = new String(Files.readAllBytes(root.resolve("src/aibots/AiBufferBody.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
+		check(thriftBody.contains("AiBufferStock.left(AiBufferStock.botAllowance(") && thriftBody.contains("paid(p, now)[1] += paid;"), "a bot's purse at the buffer is the hour's limit less what it paid there in this hour");
+		check(thriftBody.contains("paid(p, now)[2] = now + AiBufferStock.UNREACHED_MS;") && thriftBody.contains("(System.currentTimeMillis() < paid(p, System.currentTimeMillis())[2])"), "a visit that did not reach the buffer closes it for the bot for a while");
 	}
 
 	private static void place()
@@ -343,14 +402,16 @@ public final class BufferTest
 		check(body.contains("AiGmShop.places()") && body.contains("AiBufferStock.beside(place, side, STEP)") && body.contains("spawn.stopRespawn();"), "the body puts the NPC beside every GM shop place, with no respawn");
 		check(body.contains("OURS.add(npc);") && body.contains("for (Npc npc : OURS)"), "only the NPCs the module put are taken away (a GM's own buffer stays)");
 		check(!body.contains("SchemeBufferSkills") && !body.contains("setAccessible") && !body.contains("getDeclaredMethod") && (AiBufferBody.NPC_ID == 50104), "the buffer is the project's own NPC: the core's list of buffs and its private parts are not touched");
-		check(body.contains("SchemeBufferTable.getInstance().getPlayerSchemes(player.getObjectId())") && body.contains("table.setScheme(me, name, List.of());") && body.contains("table.addSkillToScheme(me, name, id);") && body.contains("table.removeSkillFromScheme(me, name, id);") && body.contains("table.deleteScheme(me, name);"), "a player's schemes live in the core's table of schemes, through its public methods (the core writes it to the database)");
-		check(body.contains("else if (!pay(player, npc, price, stock.currency()))\n\t\t\t\t\t{\n\t\t\t\t\t\tnote = \"Not enough \"") && body.contains("else if (AiBufferStock.fits(stock, table.getScheme(me, name), id))"), "a scheme is paid before the cast; only a buff that fits goes into it");
+		check(body.contains("AiBufferSchemes.set(me, name, List.of());") && body.contains("AiBufferSchemes.add(me, name, id);") && body.contains("AiBufferSchemes.remove(me, name, id);") && body.contains("AiBufferSchemes.delete(me, name);") && !body.contains("table.addSkillToScheme") && !body.contains("table.setScheme"), "a player's schemes live in the module's file (the review of 28.12: the core's table drops the buffs its list does not have)");
+		check(body.contains("if (!AiBufferSchemes.knows(me))") && body.contains("SchemeBufferTable.getInstance().getPlayerSchemes(me)") && body.contains("AiBufferSchemes.touch(me);"), "the schemes a player had in the core's table are brought over once");
+		store(root);
+		check(body.contains("else if (!pay(player, npc, price, stock.currency()))\n\t\t\t\t\t{\n\t\t\t\t\t\tnote = \"Not enough \"") && body.contains("else if (AiBufferStock.fits(stock, AiBufferSchemes.scheme(me, name), id))"), "a scheme is paid before the cast; only a buff that fits goes into it");
 		check(body.contains("if ((cmd.length >= 1) && SCHEME_WORDS.contains(cmd[0]))") && body.contains("Set.of(\"schemes\", \"new\", \"edit\", \"add\", \"del\", \"drop\", \"use\")"), "the window's scheme clicks go to the schemes");
 		check(body.contains("AiBufferStock.levelOf(stock, line, SkillData.getInstance().getMaxLevel(line.id()))") && body.contains("m.get(\"tier\"), m.get(\"sets\"), m.get(\"cur\"), refused"), "the body casts the level of the stock and takes the tier, the set prices and the currency from the page");
 		check(body.contains("if (set.isEmpty() || !pay(player, npc, price, stock.currency()))") && body.contains("if (!pay(player, npc, sold.price(), stock.currency()))"), "a player pays before the cast - for a full set and for a single buff (owner 28.12: the price works everywhere)");
 		check(body.contains("(has(p, currency) < amount)") && body.contains("p.reduceAdena(ItemProcessType.FEE, (int) amount, npc, true)") && body.contains("p.destroyItemByItemId(ItemProcessType.FEE, currency, (int) amount, npc, true)"), "the payment: adena, or the item of the page; too little - nothing is taken");
 		check(body.contains("ItemData.getInstance().getTemplate(n.intValue()) == null"), "a currency the server has no item for is refused, nothing is saved");
-		check(body.contains("!pay(p, npc, s.price(), stock.currency())") && body.contains("AiBufferStock.forBot(stock, id)") && body.contains("AiBuffs.budget(p)") && body.contains("return AiBufferStock.botAllowance(p.getAdena(), AiBuffs.budget(p), AiBuffs.greedOf(bot), roll);") && body.contains("if (currency != AiBufferStock.ADENA)\n\t\t{\n\t\t\treturn has(p, currency);"), "a bot pays the same price in the same currency - from its buff budget in adena - and takes only what is for the bots");
+		check(body.contains("!pay(p, npc, s.price(), stock.currency())") && body.contains("AiBufferStock.forBot(stock, id)") && body.contains("AiBuffs.budget(p)") && body.contains("AiBufferStock.botAllowance(p.getAdena(), AiBuffs.budget(p), AiBuffs.greedOf(bot), roll)") && body.contains("if (currency != AiBufferStock.ADENA)\n\t\t{\n\t\t\treturn has(p, currency);"), "a bot pays the same price in the same currency - from its buff budget in adena - and takes only what is for the bots");
 		check(body.contains("player.calculateDistance3D(npc) > (TALK * 2)") && body.contains("npc.getId() != NPC_ID"), "a click from afar or on another NPC gives no buff");
 		final String script = Files.readString(root.resolve("src").resolve("datapack").resolve("scripts").resolve("custom").resolve("LiveServer").resolve("LiveServer.java"), StandardCharsets.UTF_8).replace("\r\n", "\n");
 		check(script.contains("addFirstTalkId(AiBufferBody.NPC_ID);") && script.contains("addTalkId(AiBufferBody.NPC_ID);") && script.contains("return AiBufferBody.talk(player, npc, \"main\");") && script.contains("return AiBufferBody.talk(player, npc, event.startsWith(\"buffer\") ? event.substring(6).trim() : \"main\");"), "the script LiveServer hands the buffer's window and clicks to the module");
