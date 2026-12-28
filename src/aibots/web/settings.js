@@ -1,7 +1,9 @@
 // 14.12 (owner): the page "server settings" - the tabs "server", "traders", "bots" and "phantoms"; the tab "AI" is ai.html (the same tab
 // strip of plain links). Reads GET /api/ai/state every 5 s (the part "settings": every life.ini key with its tab; the part "traders": the
 // goods of the Luxury Shop); every change is a POST with the header X-AiMap - /api/ai/settings for a life.ini key, /api/ai/traders for a
-// good (T2), /api/ai/signs/open for the button "open the Seven Signs registration" (ADR-0086; the part "signs" of the state).
+// good (T2), /api/ai/signs/open for the button "open the Seven Signs registration" (ADR-0086; the part "signs" of the state),
+// /api/ai/signs/next for the button "next period" (ADR-0108; off while SignsAlwaysOpen is on - "keeper" of the part "signs"),
+// /api/ai/crystals/reload for the button "read crystals.json again" (ADR-0101; the part "crystals" of the state).
 // A switch is saved at once by its click, a number / text by its button or Enter.
 // Server values go into the page as text only (textContent / value), never as markup. The pure part runs under Node
 // (tools\map_page_test\settings_check.js); the page part starts only in a browser.
@@ -13,6 +15,8 @@ const SettingsPage = (function () {
 	const STATE_PATH = '/api/ai/state';
 	const TRADERS_PATH = '/api/ai/traders';
 	const SIGNS_OPEN_PATH = '/api/ai/signs/open';
+	const SIGNS_NEXT_PATH = '/api/ai/signs/next';
+	const CRYSTALS_RELOAD_PATH = '/api/ai/crystals/reload';
 	const DASH = '—';
 
 	// Russian words for the keys that have them (the rest show the key and the comment of life.ini - its unit is there).
@@ -28,13 +32,97 @@ const SettingsPage = (function () {
 		KarmaDeathLossPercent: {
 			title: 'Сколько кармы снимает смерть, %',
 			hint: '25 — как в ядре; 75 — первое ПК сходит за две смерти. От 25 до 100. Для ботов и игроков.'
+		},
+		SignsAlwaysOpen: {
+			title: 'Запись Семи Печатей открыта всегда',
+			hint: 'Выключено — по календарю ядра, как на официальном сервере. Включено — сервер сам снова открывает запись после каждой смены периода: стороны и печати обнуляются при каждой такой смене по календарю ядра, недель «Проверки печатей» и Маммонов нет.'
+		},
+		SignsDungeons: {
+			title: 'Походы ботов в катакомбы и некрополи',
+			hint: 'Выключено — боты не ходят туда ни в одиночку, ни группой и не собирают пачки у гида; кто уже внутри — выйдет сам. Городские дела Семи Печатей и манор работают как обычно. Действует сразу.'
+		},
+		Festival: {
+			title: 'Походы ботов на Фестиваль Тьмы',
+			hint: 'Выключено — боты не собирают команды на Фестиваль, собранные расходятся; уже начатый Фестиваль доигрывают. Действует сразу.'
+		},
+		SpoilDwarvesOnly: {
+			title: 'Spoil и Sweeper только у гномов',
+			hint: 'Для ботов и живых игроков. Выключено — у всех классов.'
+		},
+		HumanTargets: {
+			title: 'Выбор моба как у человека',
+			hint: 'Бот берёт свободного моба, не всегда ближайшего. Выключено — ближайший, как раньше.'
+		},
+		HuntSearchRange: {
+			title: 'Радиус поиска моба, игровых единиц',
+			hint: 'От 1400 до 6000, по умолчанию 4500; 1400 — как у ядра.'
+		},
+		HumanWalk: {
+			title: 'Человечная ходьба',
+			hint: 'У каждого бота личный сдвиг от дороги, паузы в городах, редкие остановки в поле. Выключено — как раньше, без пауз.'
+		},
+		FastHunt: {
+			title: 'Быстрая охота',
+			hint: 'После убийства бот сразу бежит к добыче и к следующему мобу, без остановок; маг-одиночка сначала бьёт ближнего моба и собирает с трёх трупов разом; в пати добычу собирает лекарь или заливка, гербы берёт тот, кому они нужны. Выключено — как раньше, с паузами.'
+		},
+		PartyPairs: {
+			title: 'Пати ботов охотится парами',
+			hint: 'От четырёх бойцов пати делится на пары (ближник с дальником), у каждой пары свой моб рядом с лидером; тяжёлого добивают вместе. Лекарь и баффер остаются с лидером. В катакомбах, на рейде, с живым игроком в пати и когда пати прижали — все бьют одну цель. Выключено — вся пати бьёт одного моба, как раньше.'
+		},
+		ShowMobLevel: {
+			title: 'Уровень над именем монстра',
+			hint: 'Над монстрами и рейд-боссами видно «Lv 25». Действует сразу, для всех игроков.'
+		},
+		ShowMobAggro: {
+			title: 'Значки [A] и [G] над именем монстра',
+			hint: '[A] — нападает первым, [G] — зовёт своих на помощь. Видно и у рейд-боссов. Действует сразу, для всех игроков.'
+		},
+		MobChaseRange: {
+			title: 'Как далеко монстр преследует, игровых единиц',
+			hint: 'Дальше этого расстояния от своего спавна монстр бросает цель, возвращается на место и восстанавливает HP и MP. Одинаково для ботов и игроков. По умолчанию 10000; 0 — как в NPC.ini ядра (там ограничения нет); иначе от 1000 до 50000. Рейд-боссов не касается. Действует сразу.'
+		},
+		DebugLabs: {
+			title: 'Инструменты отладки: лаборатории подземелий и рейдов',
+			hint: 'Страницы «Катакомбы» и «Рейды»: тестовые боты, тестовые боссы, команды ботам. Выключено — страницы только показывают: ничего не создаётся, не двигается и не запускается, группы стоят, строки чата с «-» и «=» — обычный чат. Действует сразу.'
+		},
+		MobDropInfo: {
+			title: 'Дроп и спойл по Shift+клику',
+			hint: 'Shift+клик по монстру открывает окно с его параметрами, кнопки Show Drop и Show Spoil — списки с шансами (на английском). У ГМа Shift+клик открывает окно ГМа — в нём кнопки Drop и Spoil (работают всегда). Выключено — Shift+клик у обычного игрока только выбирает цель.'
 		}
 	};
+
+	// ADR-0108: the weights of the classes of the new bots (life.ini Mix<group>), [the Russian word of the group, its 2nd professions].
+	const MIX_PREFIX = 'Mix';
+	const MIX_GROUPS = {
+		Spoilers: ['спойлеры', 'Bounty Hunter'],
+		Crafters: ['крафтеры', 'Warsmith'],
+		Nukers: ['маги', 'Sorcerer, Necromancer, Spellsinger, Spellhowler'],
+		Archers: ['лучники', 'Hawkeye, Silver Ranger, Phantom Ranger'],
+		Fighters: ['бойцы', 'Gladiator, Warlord, Destroyer, Tyrant'],
+		Buffers: ['бафферы', 'Prophet, Warcryer, Overlord, Bladedancer, Swordsinger'],
+		Healers: ['лекари', 'Bishop, Elven Elder, Shillien Elder'],
+		Daggers: ['кинжальщики', 'Treasure Hunter, Plains Walker, Abyss Walker'],
+		Tanks: ['танки', 'Paladin, Dark Avenger, Temple Knight, Shillien Knight'],
+		Summoners: ['суммонеры', 'Warlock, Elemental Summoner, Phantom Summoner']
+	};
+	for (const [group, words] of Object.entries(MIX_GROUPS)) {
+		LABELS[MIX_PREFIX + group] = {
+			title: 'Доля новых ботов: ' + words[0],
+			hint: words[1] + '. Вес: доля группы = вес / сумма весов; действует на //aibot roster и //aibot dynamic.'
+		};
+	}
 
 	/** The settings of one tab, in the order of the answer; a row without a key is skipped. */
 	function forTab(list, tab) {
 		if (!Array.isArray(list)) return [];
 		return list.filter((s) => s && typeof s.key === 'string' && s.key !== '' && s.tab === tab);
+	}
+
+	/** The settings of one list of the page: "mix" - the class shares of the tab "bots" in their own block, "bots" - the rest of that tab. */
+	function forList(list, name) {
+		const mix = (s) => s.key.startsWith(MIX_PREFIX);
+		if (name === 'mix') return forTab(list, 'bots').filter(mix);
+		return name === 'bots' ? forTab(list, 'bots').filter((s) => !mix(s)) : forTab(list, name);
 	}
 
 	/** life.ini may say True / FALSE: only the word true (any case) is on. */
@@ -159,15 +247,47 @@ const SettingsPage = (function () {
 		return { label: 'Открыть запись', disabled: false };
 	}
 
-	const api = { PANES, SETTINGS_PATH, STATE_PATH, TRADERS_PATH, SIGNS_OPEN_PATH, SIGNS_PERIODS, spanOf, signsLine, signsButton, LABELS, forTab, boolOf, labelOf, paneOf, shapeOf, bodyOf, money, headOf, rateOf, goodCells, priceHint, traderBody, tradersShape };
+	/** ADR-0108, the button "next period": off without the state and while life.ini SignsAlwaysOpen keeps the registration open (note - why). */
+	function signsNextButton(s) {
+		if (!s || typeof s !== 'object') return { disabled: true, note: '' };
+		if (s.keeper === true) return { disabled: true, note: '«Следующий период» недоступен: включено «Запись Семи Печатей открыта всегда» — сервер сам держит запись открытой. Сначала выключите этот параметр.' };
+		return { disabled: false, note: '' };
+	}
+
+	/** The question before the next period: the period that comes, what it resets. */
+	function signsNextAsk(s) {
+		const p = s && typeof s === 'object' ? Number(s.period) : NaN;
+		let line = 'Перевести Семь Печатей в следующий период сейчас?';
+		if (Number.isInteger(p) && p >= 0 && p < SIGNS_PERIODS.length) {
+			line += ' Будет: ' + SIGNS_PERIODS[(p + 1) % SIGNS_PERIODS.length] + '.';
+			if (p === SIGNS_PERIODS.length - 1) line += ' Стороны, печати и счёт прошлой недели обнулятся.';
+		}
+		return line;
+	}
+
+	// ------------------------------------------------------------ the crystallization (ADR-0101, ADR-0103): pure part
+
+	/** The owner's list of data\aibots\crystals.json (ADR-0103) in one Russian line; no part "crystals" in the state - "not known". */
+	function crystalsLine(c) {
+		if (!c || typeof c !== 'object') return 'Настройки кристаллизации неизвестны: сервер их не отдал.';
+		const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : DASH);
+		let line = (c.enabled === true ? 'Включена' : 'Выключена') + '. Вещей в списке владельца: ' + num(c.listed) + '. Заказов игроков в работе: ' + num(c.orders) + '.';
+		if (c.read) line += ' Файл прочитан ' + String(c.read) + '.';
+		if (c.error) line += ' Ошибка файла: ' + String(c.error) + '.';
+		return line;
+	}
+
+	const api = { PANES, SETTINGS_PATH, STATE_PATH, TRADERS_PATH, SIGNS_OPEN_PATH, SIGNS_NEXT_PATH, CRYSTALS_RELOAD_PATH, SIGNS_PERIODS, spanOf, signsLine, signsButton, signsNextButton, signsNextAsk, crystalsLine, LABELS, MIX_GROUPS, forTab, forList, boolOf, labelOf, paneOf, shapeOf, bodyOf, money, headOf, rateOf, goodCells, priceHint, traderBody, tradersShape };
 
 	// ------------------------------------------------------------ the page (browser only)
 
 	function startPage() {
 		const REFRESH_MS = 5000;
 		const $ = (id) => document.getElementById(id);
-		const shapes = { server: '', bots: '', traders: null };
+		const shapes = { server: '', bots: '', mix: '', traders: null };
 		let timer = 0;
+		let signsState = null;
+		let signsBusy = false;
 
 		function text(el, value) {
 			const s = value === null || value === undefined ? '' : String(value);
@@ -336,12 +456,13 @@ const SettingsPage = (function () {
 		function renderTab(tab, all) {
 			const box = $(tab + 'List');
 			const err = $(tab + 'Err');
+			if (!box) return;
 			if (!Array.isArray(all)) {
 				text(err, 'Сервер не отдал параметры.');
 				return;
 			}
 			text(err, '');
-			const list = forTab(all, tab);
+			const list = forList(all, tab);
 			const shape = shapeOf(list);
 			if (shape !== shapes[tab]) {
 				shapes[tab] = shape;
@@ -542,40 +663,84 @@ const SettingsPage = (function () {
 			}
 		}
 
-		// ---------------------------------------------------- the Seven Signs (ADR-0086)
+		// ---------------------------------------------------- the Seven Signs (ADR-0086, ADR-0108)
 
 		function renderSigns(s) {
-			const btn = $('signsOpenBtn');
+			signsState = s;
+			const open = $('signsOpenBtn');
+			const next = $('signsNextBtn');
 			text($('signsLine'), signsLine(s));
-			if (!btn || btn.dataset.busy === '1') return;
-			const b = signsButton(s);
-			text(btn, b.label);
-			btn.disabled = b.disabled;
+			if (open) {
+				const b = signsButton(s);
+				text(open, b.label);
+				open.disabled = signsBusy || b.disabled;
+			}
+			if (next) {
+				const n = signsNextButton(s);
+				next.disabled = signsBusy || n.disabled;
+				text($('signsNextNote'), n.note);
+			}
+		}
+
+		/** One press: the question, the POST (both buttons wait), the new week or the server's refusal. */
+		async function signsPress(question, send, done) {
+			if (!window.confirm(question)) return;
+			const res = $('signsRes');
+			signsBusy = true;
+			renderSigns(signsState);
+			result(res, null, 'переключаю…');
+			try {
+				const j = await send();
+				if (!j.ok) throw new Error(j.error || 'не переключено');
+				result(res, true, done);
+				signsState = j.signs;
+			} catch (e) {
+				result(res, false, 'ошибка: ' + errText(e));
+			} finally {
+				signsBusy = false;
+				renderSigns(signsState);
+				refresh();
+			}
 		}
 
 		function startSigns() {
-			const btn = $('signsOpenBtn');
-			const res = $('signsRes');
+			const open = $('signsOpenBtn');
+			const next = $('signsNextBtn');
+			if (open) {
+				open.addEventListener('click', () => signsPress('Перевести Семь Печатей в период состязания сейчас? Идущий период закроется: стороны, печати и счёт прошлой недели обнулятся.', () => post(SIGNS_OPEN_PATH, {}), 'запись открыта'));
+			}
+			if (next) {
+				next.addEventListener('click', () => signsPress(signsNextAsk(signsState), () => post(SIGNS_NEXT_PATH, {}), 'период сменён'));
+			}
+		}
+
+		// ---------------------------------------------------- the crystallization (ADR-0101)
+
+		function renderCrystals(c) {
+			const btn = $('crystalsReloadBtn');
+			text($('crystalsLine'), crystalsLine(c));
+			if (btn && btn.dataset.busy !== '1') btn.disabled = !c || typeof c !== 'object';
+		}
+
+		function startCrystals() {
+			const btn = $('crystalsReloadBtn');
+			const res = $('crystalsRes');
 			if (!btn) return;
 			btn.addEventListener('click', async () => {
-				if (!window.confirm('Перевести Семь Печатей в период состязания сейчас? Идущий период закроется: стороны, печати и счёт прошлой недели обнулятся.')) return;
 				btn.disabled = true;
 				btn.dataset.busy = '1';
-				result(res, null, 'переключаю…');
+				result(res, null, 'читаю файл…');
 				try {
-					const j = await post(SIGNS_OPEN_PATH, {});
-					if (!j.ok) throw new Error(j.error || 'не переключено');
-					result(res, true, 'запись открыта');
+					const j = await post(CRYSTALS_RELOAD_PATH, {});
+					if (!j.ok) throw new Error(j.error || 'не прочитано');
+					result(res, !j.error, j.error ? 'прочитан с ошибкой: ' + j.error : 'перечитано');
 					delete btn.dataset.busy;
-					renderSigns(j.signs);
-					refresh();
+					renderCrystals(j.crystals);
 				} catch (e) {
 					result(res, false, 'ошибка: ' + errText(e));
 				} finally {
-					if (btn.dataset.busy === '1') {
-						delete btn.dataset.busy;
-						btn.disabled = false;
-					}
+					if (btn.dataset.busy === '1') delete btn.dataset.busy;
+					btn.disabled = false;
 				}
 			});
 		}
@@ -589,8 +754,10 @@ const SettingsPage = (function () {
 				const s = await r.json();
 				renderTab('server', s.settings);
 				renderTab('bots', s.settings);
+				renderTab('mix', s.settings);
 				renderTraders(s.traders);
 				renderSigns(s.signs);
+				renderCrystals(s.crystals);
 				conn.className = '';
 				text(conn, 'обновлено ' + new Date().toLocaleTimeString('ru-RU'));
 			} catch (e) {
@@ -606,6 +773,7 @@ const SettingsPage = (function () {
 		showPane(paneOf(location.hash));
 		startAdd();
 		startSigns();
+		startCrystals();
 		refresh();
 	}
 

@@ -19,6 +19,8 @@ import org.l2jmobius.gameserver.geoengine.GeoEngine;
  * skipped; the skipped part is never longer than {@code CUT_MAX_SKIPPED};</li>
  * <li>lanes ({@code AiMove.laneSlot / laneShift / lanes}): the slots -2..+2 give five different lines across the way, the end point is kept,
  * a lane point behind a wall is dropped (the road point itself);</li>
+ * <li>ADR-0108 (owner quiz 24.12): the own line ({@code AiMove.styleShift}) on open ground and at a wall, the corner cut by a habit (the
+ * numbers of the gait itself - tools\walk_style_test);</li>
  * <li>the fan behind a party leader ({@code AiMove.FAN / fanOffset / fanCourse / fanPoint / fanRepoint / fanWalk}): behind him, 200+ apart,
  * within the ASSIST leash, the hysteresis; a slot behind a wall - a spot walked to straight from him;</li>
  * <li>the step aside ({@code AiMove.sideStep}): another player on the spot - a spot 100-200 away, walked to straight, 80+ from everyone;
@@ -222,6 +224,14 @@ public class WalkTest
 		check(!AiMove.stepsAsideAt(0) && !AiMove.stepsAsideAt(50) && !AiMove.stepsAsideAt(99), "arrive 0 / 50 / 99 (an item, a siege post) - no step aside");
 		check(!AiMove.stepsAsideAt(AiMove.FAN_ARRIVE), "a fan spot (arrive " + AiMove.FAN_ARRIVE + ") - no step aside");
 		check(AiMove.stepsAsideAt(100) && AiMove.stepsAsideAt(150) && AiMove.stepsAsideAt(250), "arrive 100 / 150 / 250 - a step aside may come");
+		// User quiz 25.12: up to an NPC to act on him (a teleport, an entrance, a buff) - straight into the crowd and gone, no step aside.
+		check(AiMove.mayStepAside(false, false, 170), "a walk to a place, arrive 170 - a step aside may come");
+		check(!AiMove.mayStepAside(false, true, 170), "a walk whose caller acts on the NPC there (goAct), arrive 170 - no step aside");
+		check(!AiMove.mayStepAside(true, false, 170), "a walk to an NPC (goNpc) - no step aside");
+		check(!AiMove.mayStepAside(false, false, AiMove.FAN_ARRIVE), "an exact goal - no step aside");
+		check(AiJourney.closer(AiMove.Result.ARRIVED, AiJourney.INTERACT + 1) && AiJourney.closer(AiMove.Result.ARRIVED, 420), "arrived, but farther than " + AiJourney.INTERACT + " from the teleporter - right up to him, not MOVING on the spot");
+		check(!AiJourney.closer(AiMove.Result.ARRIVED, AiJourney.INTERACT) && !AiJourney.closer(AiMove.Result.MOVING, 420) && !AiJourney.closer(AiMove.Result.BLOCKED, 420), "near him, still walking or blocked - the walk's own answer");
+		check((AiJourney.INTERACT_CLOSE + 50) < AiJourney.INTERACT, "the closer walk ends well within the talk distance (" + AiJourney.INTERACT_CLOSE + " < " + AiJourney.INTERACT + ")");
 		// The step aside is MOVING until it ends.
 		check(AiMove.crowdStepState(true, 120, 500) == AiMove.Result.MOVING, "the step goes on (moving, 0.5 s) - MOVING, not ARRIVED");
 		check(AiMove.crowdStepState(true, 10, 500) == AiMove.Result.MOVING, "moving near the step's spot - still MOVING");
@@ -291,6 +301,37 @@ public class WalkTest
 		return s == null ? null : s.replaceAll("\\s+", " ");
 	}
 
+	static void spoiled(String what, List<String> broken)
+	{
+		check(!broken.isEmpty(), "spoiled (" + what + ") - caught: " + broken);
+	}
+
+	/** User quiz 25.12: what is broken in the walk up to a teleporter / an entrance guide (empty - nothing). */
+	static List<String> actWalks(String moveSrc, String journeySrc)
+	{
+		final List<String> out = new ArrayList<>();
+		if (!has(body(moveSrc, "synchronized Result goAct("), "return walk(x, y, z, arrive, why, true);") || !has(body(moveSrc, "private Result walk("), "_acts = acts;"))
+		{
+			out.add("AiMove.goAct");
+		}
+		final String reset = body(moveSrc, "synchronized void reset()");
+		if (!has(reset, "_crowdGoal = null;") || !has(reset, "_crowdTo = null;") || !has(reset, "_acts = false;"))
+		{
+			out.add("AiMove.reset forgets the step aside");
+		}
+		final String up = body(journeySrc, "private static AiMove.Result walkUp(");
+		if (!has(up, ".goAct(x, y, z, INTERACT - 30, why)") || !has(up, ".goAct(x, y, z, INTERACT_CLOSE, why)") || !has(up, "return closer(r, ") || has(up, ".go("))
+		{
+			out.add("AiJourney.walkUp");
+		}
+		final int legs = journeySrc == null ? 0 : journeySrc.split("walkUp\\(bot, me, gx, gy, gz, ", -1).length - 1;
+		if (legs != 2)
+		{
+			out.add("AiJourney: the teleport and the entrance legs walk by walkUp (" + legs + " of 2)");
+		}
+		return out;
+	}
+
 	static void sourceSentinels(Path root)
 	{
 		final Path move = root.resolve("src").resolve("aibots").resolve("AiMove.java");
@@ -313,7 +354,20 @@ public class WalkTest
 		check(has(moveSrc, "if (!_routeTried && !_learnedFailed && (dist > 600) && !AiGoalRoads.has(x, y, z))"), "AiMove.go: the learned route is looked up only while it has not failed for this goal (E10, ADR-0062: and never for a goal with a verified road)");
 		// AiMove: the step aside.
 		final String crowd = body(moveSrc, "private boolean crowdStep(Player player, int x, int y, int arrive)");
-		check(has(crowd, "stepsAsideAt(arrive)"), "AiMove.crowdStep: no step aside at an exact goal");
+		check(has(crowd, "if (!mayStepAside(_npc != null, _acts, arrive) ||"), "AiMove.crowdStep: no step aside at an exact goal, at an NPC, on a walk to act on one (user quiz 25.12)");
+		final Path journey = root.resolve("src").resolve("aibots").resolve("AiJourney.java");
+		final String journeySrc = text(journey);
+		check(journeySrc != null, "source read: " + journey);
+		final List<String> broken = actWalks(moveSrc, journeySrc);
+		check(broken.isEmpty(), "a walk to an NPC to act on him makes no step aside" + (broken.isEmpty() ? "" : " - BROKEN: " + broken));
+		if ((moveSrc != null) && (journeySrc != null))
+		{
+			spoiled("the walk to a teleporter is an ordinary one again", actWalks(moveSrc, journeySrc.replace(".goAct(x, y, z, INTERACT - 30, why)", ".go(x, y, z, INTERACT - 30, why)")));
+			spoiled("the teleport leg walks past walkUp", actWalks(moveSrc, journeySrc.replaceFirst("walkUp\\(bot, me, gx", "bot.getMove().go(bot, me, gx")));
+			spoiled("no closer walk after ARRIVED out of reach", actWalks(moveSrc, journeySrc.replace("return closer(r, ", "return false && closer(r, ")));
+			spoiled("goAct is go", actWalks(moveSrc.replace("return walk(x, y, z, arrive, why, true);", "return walk(x, y, z, arrive, why, false);"), journeySrc));
+			spoiled("reset keeps the step aside", actWalks(moveSrc.replace("\t\t_crowdGoal = null; // User quiz 25.12", "\t\t// User quiz 25.12"), journeySrc));
+		}
 		check(has(moveSrc, "if (crowdStep(player, x, y, arrive))\n\t\t\t{\n\t\t\t\treturn Result.MOVING;"), "AiMove.go: a step ordered - MOVING, not ARRIVED");
 		check(has(moveSrc, "crowdStepState(player.isMoving()"), "AiMove.go: the step aside is judged next tick (crowdStepState)");
 
@@ -325,7 +379,7 @@ public class WalkTest
 		check(has(pick, "assistRange()") && !has(pick, "3000"), "AiHunt.assistPick: the range from assistRange(), no bare 3000");
 		// ADR-0089 (owner report and quiz 20.12: a bot struck whoever the live leader merely selected): the core's own rule below is no
 		// longer repeated - a monster of a live leader only with the assist mode on, a player never by the autoplay (AiAssist.strike decides).
-		check(has(pick, "return AiAssist.monster(me, leader);") && !has(pick, "isPlayable()"), "AiHunt.assistPick: the leader's target only through AiAssist.monster (no playable handed to the autoplay)");
+		check(has(pick, "final Creature led = AiAssist.monster(me, leader);") && has(pick, "return tooStrong(me, led) ? null : led;") && !has(pick, "isPlayable()"), "AiHunt.assistPick: the leader's target only through AiAssist.monster (no playable handed to the autoplay)");
 		check(has(pick, "(leader == null) || (leader == me) || leader.isDead()"), "AiHunt.assistPick: no leader / itself / a dead leader - the core's choice");
 		final String follow = body(huntSrc, "boolean followLeader(Player me, Player leader)");
 		check(has(follow, "> AiGroup.NEAR_LEADER") && has(follow, "return catchUp(leader);"), "AiHunt.followLeader: farther than NEAR_LEADER - catches up (no dead zone up to the assist range)");
@@ -444,6 +498,18 @@ public class WalkTest
 		check(apart, "five lane slots - five lines " + AiMove.LANE_STEP + "+ apart on one road");
 		check(AiMove.laneShift(road.get(0), road.get(0), road.get(1), road.get(2), 0, 0) == road.get(1), "lane slot 0 - the road line itself");
 		check(AiMove.laneShift(road.get(0), road.get(0), road.get(1), null, 2, 0) == road.get(1), "no next point (the end) - never moved");
+
+		// ADR-0108 (owner quiz 24.12): the own line - any shift across and along, both sides, by the same geodata rule.
+		for (int[] s : new int[][] { { 320, 0 }, { -320, 0 }, { 210, 70 }, { -145, -60 } })
+		{
+			ownShift(road.get(1), road.get(1), road.get(2), road.get(3), s[0], s[1], "open ground");
+		}
+		check(AiMove.styleShift(road.get(1), road.get(1), road.get(2), null, 300, 0, 0) == road.get(2), "own line: no next point (the end) - never moved");
+		check(AiMove.styleShift(road.get(1), road.get(1), road.get(2), road.get(3), 0, 0, 0) == road.get(2), "own line: no shift - the road point itself");
+		// ADR-0108: the habit of the corner cut.
+		check(AiMove.cutAhead(bot[0], bot[1], bot[2], zig, AiMove.CUT_LOOKAHEAD, AiMove.CUT_MAX_SKIPPED, 0) == AiMove.cutAhead(bot[0], bot[1], bot[2], zig, 0), "a corner cut with the fixed numbers is the old one");
+		check(AiMove.cutAhead(bot[0], bot[1], bot[2], zig, 2, 1200, 0) == (walk(bot, zig.get(2)) ? 2 : walk(bot, zig.get(1)) ? 1 : 0), "a timid bot looks two points ahead - skips at most two");
+		check(AiMove.cutAhead(bot[0], bot[1], bot[2], zig, 3, 500, 0) == 0, "the skipped part would be 506 of 500 allowed - no cut");
 
 		// The fan on open ground: exactly the places, arrive 50.
 		boolean exact = true;
@@ -588,8 +654,41 @@ public class WalkTest
 		return null;
 	}
 
+	/**
+	 * ADR-0108: {@code AiMove.styleShift} against the rule told again here: the full shift walked to and from straight; the way to it closed
+	 * (or a ledge) - half of it by the same rule; the way on from it closed - the road point itself.
+	 */
+	static int[] ownShift(int[] prev, int[] roadPrev, int[] p, int[] next, int across, int along, String where)
+	{
+		final double dx = next[0] - roadPrev[0];
+		final double dy = next[1] - roadPrev[1];
+		final double len = Math.hypot(dx, dy);
+		int[] want = p;
+		String part = "the road point itself";
+		for (int half = 1; half <= 2; half++)
+		{
+			final int[] q = pt(p[0] + (int) Math.round(((-dy * across) + (dx * along)) / len / half), p[1] + (int) Math.round(((dx * across) + (dy * along)) / len / half), p[2]);
+			if ((Math.abs(q[2] - p[2]) <= AiMove.LANE_DZ) && walk(prev, q))
+			{
+				if (walk(q, next))
+				{
+					want = q;
+					part = half == 1 ? "the full shift" : "half of the shift";
+				}
+				break;
+			}
+		}
+		final int[] got = AiMove.styleShift(prev, roadPrev, p, next, across, along, 0);
+		check((got[0] == want[0]) && (got[1] == want[1]) && (got[2] == want[2]) && ((want != p) || (got == p)), "own line, " + where + ", " + across + " across " + along + " along: " + part);
+		return got;
+	}
+
 	static void laneAtWall(int[][] w)
 	{
+		// ADR-0108: the own line at the same wall - never behind it, walked to and from straight.
+		final int[] own = ownShift(w[0], w[0], w[1], w[2], 2 * AiMove.LANE_STEP, 0, "the wall side");
+		check((own == w[1]) || (walk(w[0], own) && walk(own, w[2]) && (Math.hypot(own[0] - w[1][0], own[1] - w[1][1]) < (2 * AiMove.LANE_STEP))), "own line at a wall - nearer to the road or on it, walked straight");
+		ownShift(w[0], w[0], w[1], w[2], -2 * AiMove.LANE_STEP, 0, "the open side");
 		final int[] prev = w[0];
 		final int[] p = w[1];
 		final int[] next = w[2];

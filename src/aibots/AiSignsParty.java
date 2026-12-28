@@ -6,6 +6,7 @@
  * member (one rule with the solo outing - choose / dungeonFit). The leader puts an order in memory; every member walks to the guide on its
  * own tick and presses the same button (AiSignsDungeon.guideJob - the guide's window and AiSignsDungeon.enter); the leader enters last.
  * The leader's end (time, empty, outgrown, closed) ends the outing of every member; a member's own end (panic, death, a trip) only its own.
+ * ADR-0101 (owner 23.12): the bots also gather such a party themselves - AiSignsCrew (the party by AiGroup, then {@link #order} here).
  * Logic file (CLAUDE.md 2.3): no core calls - Player / Party getters, the methods of AiSignsDungeon, AiSigns, AiBot, AiGroup.
  */
 package org.l2jmobius.gameserver.aibots;
@@ -222,7 +223,7 @@ final class AiSignsParty
 	/** The leader's end - it ends the outing of every member; any other end is the bot's own. */
 	static boolean endsAll(AiSignsDungeon.OutingEnd end)
 	{
-		return (end == AiSignsDungeon.OutingEnd.TIME) || (end == AiSignsDungeon.OutingEnd.EMPTY) || (end == AiSignsDungeon.OutingEnd.OUTGREW) || (end == AiSignsDungeon.OutingEnd.CLOSED);
+		return (end == AiSignsDungeon.OutingEnd.TIME) || (end == AiSignsDungeon.OutingEnd.EMPTY) || (end == AiSignsDungeon.OutingEnd.OUTGREW) || (end == AiSignsDungeon.OutingEnd.CLOSED) || (end == AiSignsDungeon.OutingEnd.OFF);
 	}
 
 	/** The guide of the dungeon's kind is near the player (AiSigns' town range): a guide job from there finds it. */
@@ -427,7 +428,7 @@ final class AiSignsParty
 		final Order o = orderOf(bot.getName());
 		if (o == null)
 		{
-			return false;
+			return AiSignsCrew.tick(bot, me); // ADR-0101: a crew gathering at the guide (its leader places this order when it is complete and buffed).
 		}
 		final String k = key(bot.getName());
 		final Seat s = o.seats.get(k);
@@ -467,10 +468,11 @@ final class AiSignsParty
 		}
 		final long now = System.currentTimeMillis();
 		final boolean partyLeft = !me.isInParty() || (me.getParty().getLeader() == null) || !key(me.getParty().getLeader().getName()).equals(o.leader);
-		final String late = overdue(o, k, now);
-		if (me.isDead() || partyLeft || (late != null) || AiCompanion.serving(bot))
+		final boolean off = !AiSignsDungeon.on(); // Owner 25.12: switched off on the way to the guide - the party stays together, no order.
+		final String late = off ? null : overdue(o, k, now);
+		if (off || me.isDead() || partyLeft || (late != null) || AiCompanion.serving(bot))
 		{
-			final String why = me.isDead() ? "dead" : partyLeft ? "not in the party any more" : late != null ? late : "serves a player";
+			final String why = off ? AiSignsDungeon.OutingEnd.OFF.key : me.isDead() ? "dead" : partyLeft ? "not in the party any more" : late != null ? late : "serves a player";
 			if (leader)
 			{
 				cancel(o, why);
