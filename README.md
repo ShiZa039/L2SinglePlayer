@@ -320,7 +320,7 @@ git clone -b <ветка> https://github.com/ViacheslavNechyporenko/L2SinglePlay
 | `21_server_memory.bat` | Память Game-сервера: `-Gb N`, по умолчанию 12; сервер должен быть выключен (`_undo` — откат) |
 | `22_client_fire_dll.bat` | Лечит вылет клиента в Forgotten Temple (см. «Частые проблемы»); `-Check` — только проверить (`_undo` — откат) |
 | `26_client_ru.bat` | Русский чат: клиент принимает и показывает кириллицу; кнопка есть в мастере, шаг «Клиент». Нужен `l2font-r.utx` (см. «Клиент»); `-Check` — только проверить (`_undo` — откат) |
-| `24_litany.bat` | Для разработки с Claude Code в VS Code: ставит слой правил агента (охранник опасных команд, роли, закрытие сессии); памятка — `setup\litany\README.md`, гайд по шагам — `docs\layer_guide.pdf`; Python 3.10+ при необходимости ставит сам шагом 27 (`_undo` — откат) |
+| `24_litany.bat` | Для разработки с Claude Code в VS Code или Codex (ChatGPT): ставит слой правил агента (охранник опасных команд, роли, закрытие сессии); памятка — `setup\litany\README.md`, гайд по шагам — `docs\layer_guide.pdf`; Python 3.10+ при необходимости ставит сам шагом 27 (`_undo` — откат) |
 | `04_kb_export.bat`, `07_external_toolkit.bat` | Для разработки, игрокам не нужны |
 
 ---

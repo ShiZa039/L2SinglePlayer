@@ -82,7 +82,7 @@
 | `21_server_memory.bat` | память Game-сервера (`-Gb N`) | `_undo` |
 | `22_client_fire_dll.bat` | лечит вылет клиента в Forgotten Temple | `_undo` |
 | `23_update.bat` | **обновление из git** со снимком и возвратом, копия мира ботов | `23_update_undo` |
-| `24_litany.bat` | для разработки с Claude Code: слой правил агента | `_undo` |
+| `24_litany.bat` | для разработки с Claude Code или Codex (ChatGPT): слой правил агента | `_undo` |
 | `25_voice.bat` | голосовой помощник: движки распознавания и озвучки | `_undo` |
 | `26_client_ru.bat` | русский чат в клиенте | `_undo` |
 | `27_python.bat` | ставит Python, если его нет | `_undo` |
