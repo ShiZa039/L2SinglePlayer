@@ -457,7 +457,7 @@ public class ShotKitTest
 		r.put("AiBrain.tripNeed / tripUrgent: a kit not paid starts no trip", body(brain, "public static String tripNeed(Snapshot s, AiSupply.Rates rates)").contains("AiShotKit.tripRates(s, rates)") && body(brain, "public static boolean tripUrgent(Snapshot s, AiSupply.Rates rates)").contains("AiShotKit.tripRates(s, rates)") ? "" : "not so");
 
 		final String leaf = body(src.getOrDefault("AiCraftChain.java", ""), "private static int leafPrice(");
-		r.put("AiCraftChain.leafPrice: the open sellers first, closed - the counter's price", leaf.contains("AiGmShop.sellers(sup.sellers())") && leaf.contains("!AiGmShop.open() ? AiTraders.counterPrice(itemId) : shop;") ? "" : "not so");
+		r.put("AiCraftChain.leafPrice: the open sellers first, closed - the counter's price", leaf.contains("AiGmShop.sellers(itemId, sup.sellers())") && leaf.contains("!AiGmShop.open() ? AiTraders.counterPrice(itemId) : shop;") ? "" : "not so");
 		return r;
 	}
 
