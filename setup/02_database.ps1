@@ -258,10 +258,11 @@ try {
 
   # ---------- 1. Unpack server ----------
   Log "`n== 1. Unpack server =="
-  if (-not (Test-Path $Build)) { throw "Build zip not found: $Build (run 01_setup.bat first)" }
+  # 28.12 (ADR-2011): the build zip is asked for only when it is unpacked - a new world on a finished server goes without L2J_Mobius\build.
   if (Test-Path (Join-Path $Server 'game')) {
     Log "server\ already exists - not overwriting (configs are kept)."
   } else {
+    if (-not (Test-Path $Build)) { throw "Build zip not found: $Build (run 01_setup.bat first)" }
     Expand-Archive -Path $Build -DestinationPath $Server -Force -ErrorAction Stop
     Log "Unpacked to $Server"
   }

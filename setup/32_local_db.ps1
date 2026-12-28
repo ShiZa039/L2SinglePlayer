@@ -54,10 +54,15 @@
 #  Game server of this folder runs (or may run). The folder is renamed aside to backup\mariadb\removed_<time> first, then deleted, then
 #  the record; then what this step left in backup\mariadb (its archive, *.part, *.unpack, broken_* and removed_* folders - each
 #  named in the log). database\ is never touched (a mark ready without the program - the next run puts only the program back).
+#  -NewWorld (28.12, ADR-2011): a new data folder although the mark says ready - only between -Reset and -Seal of step 35: its mark
+#  setup\logs\35_world_reset_pending.txt says op=reset, state=database, and database\data\mysql is not there (step 35 has renamed the
+#  data folder away; a data folder with anything in it is never deleted at the mark ready). The same port, my.ini stays when it is in
+#  order. A run that was stopped (the mark creating) - the same key again, although step 02 finished here before; the new data folder made
+#  already by an earlier run with the key - as without the key.
 # For the harness (tools\setup_test\LocalDbStepTest.ps1): -ArchiveUrl / -ArchiveSha256 / -ArchiveBytes, -ArchiveDir, -StateFile,
 # -LogFile, -LockFile, -PortFirst / -PortLast, -StartTimeoutSec, -Assume32Bit (the refusal of 32-bit Windows).
 # Log: setup\logs\32_local_db.log.
-param([switch]$Undo,
+param([switch]$Undo, [switch]$NewWorld,
   [string]$ArchiveUrl = 'https://archive.mariadb.org/mariadb-12.3.4/winx64-packages/mariadb-12.3.4-winx64.zip',
   [string]$ArchiveSha256 = '178020ae8ff7d0caf77b5a3ad7e33e574e13001352d31b02503f97224e4b1f77',
   [long]$ArchiveBytes = 106623921, [string]$ArchiveDir = '', [string]$StateFile = '', [string]$LogFile = '', [string]$LockFile = '',
@@ -186,10 +191,13 @@ function Get-L2LocalDbUtcText {
   return (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
 }
 
-# The mark of the local database (database\local_db.json), written by this step only.
+# The mark of the local database (database\local_db.json); step 35 writes it too, for a world it brings back. The version in it is the one
+# of the program that stands in tools\mariadb now (28.12, ADR-2011: a program made by an earlier step may stay), not the pinned one.
 function Write-L2LocalDbMark {
   param([string]$MarkState)
-  Save-L2LocalDbJson $DbPaths.Mark ([ordered]@{ format = 1; state = $MarkState; version = $PinnedVersion; time = (Get-L2LocalDbUtcText) })
+  $standsVersion = Get-L2LocalDbVersion $DbPaths.Program
+  if (-not $standsVersion) { $standsVersion = $PinnedVersion }
+  Save-L2LocalDbJson $DbPaths.Mark ([ordered]@{ format = 1; state = $MarkState; version = $standsVersion; time = (Get-L2LocalDbUtcText) })
   Log "Mark: $(Get-L2LocalDbShown $DbPaths.Mark) - $MarkState"
 }
 
@@ -232,16 +240,6 @@ function Test-L2LocalDbOurs {
   if ([string]$RecordRead.Data.target_dir -ine $ProgramRel) { return $false }
   if (-not $WithPrint) { return $true }
   return ((Get-L2LocalDbFilePrint $DbPaths.Daemon) -ceq [string]$RecordRead.Data.daemon_print)
-}
-
-# What bin\mariadbd.exe of a folder says to --version: the version ("12.3.4") or '' (no file, no answer, another text).
-function Get-L2LocalDbVersion {
-  param([string]$ProgramDir)
-  $daemonFile = Join-Path $ProgramDir 'bin\mariadbd.exe'
-  if (-not [IO.File]::Exists($daemonFile)) { return '' }
-  $said = Invoke-L2LocalDbTool $daemonFile @('--version') '' '' 20
-  if (($said.Code -eq 0) -and ($said.Out -match 'Ver (\d+\.\d+\.\d+)-MariaDB')) { return $Matches[1] }
-  return ''
 }
 
 function Get-L2LocalDbMismatchText {
@@ -571,6 +569,16 @@ function Remove-L2LocalDbLeftovers {
   if (@([IO.Directory]::GetFileSystemEntries($ArchiveDir)).Count -eq 0) { [IO.Directory]::Delete($ArchiveDir) }
 }
 
+# Why -NewWorld is not allowed now ('' - it is): the mark of step 35 must say op=reset, state=database.
+function Get-L2LocalDbNewWorldRefusal {
+  param()
+  $resetMark = Join-Path $PSScriptRoot 'logs\35_world_reset_pending.txt'
+  if (-not [IO.File]::Exists($resetMark)) { return "the old world was not set aside by step 35 (no setup\logs\35_world_reset_pending.txt)" }
+  $resetText = [IO.File]::ReadAllText($resetMark)
+  if (($resetText -notmatch '(?m)^op=reset\r?$') -or ($resetText -notmatch '(?m)^state=database\r?$')) { return "step 35 has not finished setting the old world aside (setup\logs\35_world_reset_pending.txt) - run setup\35_world_reset.bat" }
+  return ''
+}
+
 function Invoke-L2LocalDbInstall {
   param()
   $shownDb = Get-L2LocalDbShown $DbPaths.DbDir
@@ -585,6 +593,16 @@ function Invoke-L2LocalDbInstall {
   if ($busyText) { throw "$busyText - run this step again then. Nothing was changed." }
   $mark = Get-L2LocalDbState $DbPaths.Root
   $systemWhy = Get-L2LocalDbSystemSign
+  # $freshWorld - the data folder is made anew at the mark of a finished database (-NewWorld).
+  $freshWorld = $false
+  if ($NewWorld) {
+    $newWhy = Get-L2LocalDbNewWorldRefusal
+    if ($newWhy) { throw "-NewWorld is refused: $newWhy. Nothing was changed." }
+    if (-not $mark) { throw "-NewWorld is refused: there is no mark database\local_db.json - this folder had no local database. Nothing was changed." }
+    if (($mark.State -eq 'ready') -and [IO.Directory]::Exists((Join-Path $DbPaths.DataDir 'mysql'))) { Log 'The new data folder is made already by an earlier run.' }
+    elseif (($mark.State -eq 'ready') -and [IO.Directory]::Exists($DbPaths.DataDir) -and (@([IO.Directory]::GetFileSystemEntries($DbPaths.DataDir)).Count -gt 0)) { throw "-NewWorld is refused: $(Get-L2LocalDbShown $DbPaths.DataDir) is there and not empty - nothing was deleted. Move that folder away, then run this step again." }
+    else { $freshWorld = $true; $systemWhy = '' }
+  }
   if ((-not $mark) -or ($mark.State -eq 'creating')) {
     if ($systemWhy) { throw "this folder already uses the database of the system ($systemWhy) - a local database is chosen only for a new folder; moving the world to a local database comes later. Nothing was changed." }
   }
@@ -601,6 +619,8 @@ function Invoke-L2LocalDbInstall {
     }
   } elseif (-not $mark.State) {
     throw "the mark $($DbPaths.Mark) cannot be used: $($mark.Why). Nothing was changed - tell the developers."
+  } elseif ($freshWorld) {
+    Log '-NewWorld: step 35 has set the old world aside - a new data folder is made'
   } elseif (($mark.State -eq 'ready') -and (-not [IO.Directory]::Exists((Join-Path $DbPaths.DataDir 'mysql')))) {
     # 25.12: a mark ready without the data - a copy of the game folder that was not made to the end. The other way (a new world) goes
     # only for a folder without a sign of step 02: without the mark this step would refuse it as one on the database of the system.
@@ -609,7 +629,7 @@ function Invoke-L2LocalDbInstall {
     $newWorldText = if ($systemWhy) { '' } else { " Or, for a new world, move the whole folder $shownDb away and run this step again." }
     throw "the mark says that the local database is ready, but $(Get-L2LocalDbShown $DbPaths.DataDir) $dataWhy - the game folder was not copied to the end. Copy the whole folder $shownDb from the old game folder (its database must be stopped there - setup\32_local_db_stop.bat), then run this step again.$newWorldText Nothing was changed."
   }
-  if ((-not $mark) -or ($mark.State -ne 'ready')) {
+  if ($freshWorld -or (-not $mark) -or ($mark.State -ne 'ready')) {
     try { $own = @(Find-L2LocalDbProcess $DbPaths.Root) }
     catch { throw "$($_.Exception.Message) - nothing was changed. Run this step again." }
     if ($own.Count -gt 0) { throw "a database of this folder runs (mariadbd PID $(($own | ForEach-Object { $_.ProcessId }) -join ', ')) - left by a run that was stopped; stop it with setup\32_local_db_stop.bat, then run this step again. Nothing was changed." }
@@ -624,7 +644,7 @@ function Invoke-L2LocalDbInstall {
 
   # 3. Made already; my.ini written anew when the folder was copied or moved, or when the file, its datadir or its port is gone
   # (25.12, owner's quiz); then the Java of another folder in run\*.bat.
-  if ($mark -and ($mark.State -eq 'ready')) {
+  if ($mark -and ($mark.State -eq 'ready') -and (-not $freshWorld)) {
     $leftToDo = @()
     $urlPort = Get-L2LocalDbUrlPort
     $portChosen = $false
@@ -672,7 +692,14 @@ function Invoke-L2LocalDbInstall {
   }
 
   # 4. The port.
-  $portNumber = Select-L2LocalDbPort
+  $keepIni = $false
+  if ($freshWorld) {
+    # -NewWorld: the port of my.ini, else the one the game server is set to, else a free one.
+    $portNumber = $mark.Port
+    $keepIni = ($portNumber -gt 0) -and (-not (Get-L2LocalDbIniForeign $DbPaths.Root))
+    if ($portNumber -le 0) { $portNumber = Get-L2LocalDbUrlPort }
+    if (($mark.Port -le 0) -and (($portNumber -lt $PortFirst) -or ($portNumber -gt $PortLast))) { $portNumber = Select-L2LocalDbPort }
+  } else { $portNumber = Select-L2LocalDbPort }
   Log "Port: $portNumber"
 
   # 5. The mark creating, the folders, the config; a data folder left by a run that was stopped is removed.
@@ -684,7 +711,7 @@ function Invoke-L2LocalDbInstall {
     Log "Removed $(Get-L2LocalDbShown $DbPaths.DataDir) left by a run that was stopped"
   }
   [void][IO.Directory]::CreateDirectory($DbPaths.LogsDir)
-  Write-L2LocalDbIni $portNumber
+  if (-not $keepIni) { Write-L2LocalDbIni $portNumber }
 
   # 6. The data folder.
   $installWatch = [Diagnostics.Stopwatch]::StartNew()
@@ -762,6 +789,7 @@ try {
   $ArchiveFile = Join-Path $ArchiveDir $ArchiveName
   $Staging = Join-Path $ArchiveDir ($TopName + '.unpack')
   Log "Game folder: $Root"
+  if ($Undo -and $NewWorld) { throw '-NewWorld is not for the undo - run one of them. Nothing was changed.' }
   if ($Undo) {
     $done = Invoke-L2LocalDbUndo
     Log "`nSETUP 32 UNDO FINISHED: $done"

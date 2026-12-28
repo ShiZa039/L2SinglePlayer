@@ -8,6 +8,9 @@
 #          advice to run setup\32_local_db.bat, exit 1; the stamp setup\logs\32_local_db_keep.start is written (the time, atomically),
 #          the database is started (or a running one of this folder taken) and waited for, the lock is freed; then, when no keeper holds its lock, a hidden "-Keep" of this script is started,
 #          and exit 0. A failure - the stamp is put back as it was before (25.12), the reason, exit 1.
+#          28.12 (ADR-2011): the mark of unfinished work of step 35 (setup\logs\35_world_reset_pending.txt) - FAILED, exit 1: the world is
+#          half in its place, half in backup\. Looked at first (the advice 'run step 32' is wrong then) and again under the lock. The steps
+#          of that work never call -Start: 32 / 02 start the database by the library, which does not ask this. -Stop, -Keep - as before.
 #  -Keep   holds setup\logs\32_local_db_keep.lock while it lives (a second -Keep ends at once). Waits for a Login / Game server of this
 #          folder (the rule of the library: java of <root>\tools\ with GameServer.jar / LoginServer.jar; a java whose path cannot be read
 #          counts too - not one of the session 0, the services of Windows; 25.12, owner's quiz) at most -AppearSeconds (600; none came - it
@@ -154,6 +157,18 @@ function Test-L2LocalDbFreshStart {
   return (($null -ne $servers) -and ($servers.Count -eq 0))
 }
 
+# Why the world must not start now ('' - it may): step 35 has left the mark of its unfinished work.
+function Get-L2LocalDbHalfWorld {
+  param()
+  $halfMark = Join-Path $PSScriptRoot 'logs\35_world_reset_pending.txt'
+  if (-not [IO.File]::Exists($halfMark)) { return '' }
+  $halfText = try { [IO.File]::ReadAllText($halfMark) } catch { '' }
+  $halfWork = 'a new world is not made to the end'
+  $halfAdvice = 'setup\35_world_reset.bat makes it to the end, setup\35_world_reset_undo.bat puts the earlier world back'
+  if ($halfText -match '(?m)^op=return\r?$') { $halfWork = 'the return of the earlier world is not finished'; $halfAdvice = 'setup\35_world_reset_undo.bat finishes it' }
+  return "$halfWork (setup\logs\35_world_reset_pending.txt), the world is not whole now - finish it: in the launcher, Diagnostics, the button Continue; or by hand - $halfAdvice; then start the server again. The database was not started."
+}
+
 function Invoke-L2LocalDbKeep {
   param()
   $keepLockFile = Join-Path $PSScriptRoot 'logs\32_local_db_keep.lock'
@@ -231,6 +246,8 @@ try {
   if (-not $LockFile) { $LockFile = Get-L2LocalDbLockPath $Root }
   $mark = Get-L2LocalDbState $Root
   if ($Start) {
+    $halfWorld = if ($mark) { Get-L2LocalDbHalfWorld } else { '' }
+    if ($halfWorld) { throw $halfWorld }
     # No mark - this folder has no local database, nothing to do. A mark that is not ready - a refusal: start_server.bat stops on exit 1
     # (24.12, the review of P1b: before it, the servers started without their database).
     if (-not $mark) { exit 0 }
@@ -241,6 +258,9 @@ try {
     if (-not $runLockTry.Lock) { throw "$($runLockTry.Why), then start the server again. The database was not started." }
     try {
       $stampSaved = $null
+      # Again under the lock: step 35 may have begun while this run waited for it.
+      $halfWorld = Get-L2LocalDbHalfWorld
+      if ($halfWorld) { throw $halfWorld }
       # 25.12 (owner's quiz): a copied or moved folder whose run\*.bat start the Java of the old one - its server is not seen as the
       # server of this folder and the database would be stopped under the living world (only here - steps 02 / 05 start no server).
       $foreignJava = @(Get-L2LocalDbRunForeign $Root)

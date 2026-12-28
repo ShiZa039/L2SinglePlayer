@@ -639,6 +639,23 @@ function Edit-Spoil($source, $old, $new) {
   if ($at -lt 0) { return $null }
   return $source.Substring(0, $at) + $new + $source.Substring($at + $old.Length)
 }
+# 28.12 (ADR-2011): step 02 asks for the build zip only where it unpacks it; run on temporary folders: a server without the zip goes on,
+# no server and no zip - the same stop as before.
+function Test-Db02ZipGate($ast02) {
+  $zipThrows = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.ThrowStatementAst]) -and $node.Extent.Text.Contains('Build zip not found') }, $true))
+  $unpackIf = @($ast02.FindAll({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq "Test-Path (Join-Path `$Server 'game')") }, $true))
+  if (($zipThrows.Count -ne 1) -or ($unpackIf.Count -ne 1) -or (-not $unpackIf[0].ElseClause)) { return $false }
+  $elseExtent = $unpackIf[0].ElseClause.Extent
+  if (($zipThrows[0].Extent.StartOffset -lt $elseExtent.StartOffset) -or ($zipThrows[0].Extent.EndOffset -gt $elseExtent.EndOffset)) { return $false }
+  $gateDir = Join-Path ([IO.Path]::GetTempPath()) ("l2zipgate_" + [guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory((Join-Path $gateDir 'with\game'))
+  $gateBlock = [scriptblock]::Create("param(`$Server, `$Build)`nfunction Log { }`n" + $unpackIf[0].Extent.Text)
+  $gateSaid = @()
+  try {
+    foreach ($serverName in 'with', 'without') { try { & $gateBlock (Join-Path $gateDir $serverName) (Join-Path $gateDir 'none.zip'); $gateSaid += 'on' } catch { $gateSaid += "$($_.Exception.Message)" } }
+  } finally { [IO.Directory]::Delete($gateDir, $true) }
+  return (($gateSaid[0] -eq 'on') -and ($gateSaid[1] -like 'Build zip not found: *'))
+}
 # A spoiled copy is caught: it applied, still parses, and the check says no.
 function Test-Caught($spoiled, $checkName) {
   if (-not $spoiled) { return $false }
@@ -1532,6 +1549,9 @@ public static class L2FakeDbClient {
   Check "step 02: step headers of the log are 1..8 in order (got $($heads -join ','))" (($heads -join ',') -eq '1,2,3,4,5,6,7,8')
   Check 'step 02: the end lines SETUP 02 FINISHED / SETUP 02 FAILED: (the wizard reads FINISHED)' ($text02.Contains('Log "`nSETUP 02 FINISHED"') -and $text02.Contains('SETUP 02 FAILED: '))
   Check 'step 02: the old guess "else { 0 }" of the table count is gone' ((-not $text02.Contains('$hadTables')) -and (-not $text02.Contains('else { 0 }')))
+  Check '28.12: the build zip is asked for only in the branch that unpacks it (no server\game)' (Test-Db02ZipGate $tree02)
+  $zipLine = [regex]::Match($text02, '(?m)^    if \(-not \(Test-Path \$Build\)\) \{ throw [^\r\n]*\r?\n').Value
+  Check '28.12 caught: the build zip asked for always' ($zipLine -and (Test-Caught (Edit-Spoil (Edit-Spoil $text02 $zipLine '') "  if (Test-Path (Join-Path `$Server 'game')) {" "$zipLine  if (Test-Path (Join-Path `$Server 'game')) {") 'Test-Db02ZipGate'))
   Check 'K4: the server check is in the try, before the first Read-Host' (Test-Db02ServerFirst $tree02)
   Check 'K4 caught: the refusal turned into a log line' (Test-Caught (Edit-Spoil $text02 'throw "Server is running' 'Log "Server is running') 'Test-Db02ServerFirst')
   Check 'K4 caught: a Read-Host before the server check' (Test-Caught ([regex]::new('(?m)^try \{').Replace($text02, "try {`r`n  `$early = Read-Host 'x'", 1)) 'Test-Db02ServerFirst')

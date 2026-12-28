@@ -3,10 +3,17 @@
 # downloads MinGit (the portable Git, about 50 MB) into tools\git of the project, as JDK and Ant (14.12, owner's quiz) - nothing is
 # installed outside the project folder any more. No admin rights needed. Does not touch global git config, MySQL or any passwords.
 # 13.12: the core is the pinned commit of setup\01_core_pin.ps1; -CoreUrl / -CoreCommit only for the harness (empty - the pinned ones).
+# -Fresh (28.12, ADR-2011): the sources of the core taken anew when the ones on the disk are broken. L2J_Mobius is renamed to
+#  L2J_Mobius.old, then sections 3 and 4 as always. Done - the old folder is renamed to L2J_Mobius.gone and deleted. A failure (no internet,
+#  a failed build) - what was downloaded goes away the same way and the old folder comes back. A run that was stopped (L2J_Mobius.old is
+#  there): the next -Fresh throws away the unfinished L2J_Mobius, keeps the old one aside and starts anew; a run without the key that
+#  has built the core deletes L2J_Mobius.old too (its L2J_Mobius is whole now). A failure before section 3 moves nothing. A core other
+#  than the pinned one (kept by a plain run) becomes the pinned one - a NOTE line names both. server\ is not touched. While
+#  step 09 has left its mark "the core does not fit" the switch of 01_core_pin.ps1 does the work - without the renames.
 # For the harness (tools\setup_test\GitStepTest.ps1): -GitRegistryRoots / -GitKnownDirs / -GitMachinePath / -GitUserPath - the places
 # where Git is looked for (see 28_git_find.ps1); without them the real ones.
 param([string]$CoreUrl = '', [string]$CoreCommit = '', [string[]]$GitRegistryRoots = $null, [string[]]$GitKnownDirs = $null, $GitMachinePath = $null,
-  $GitUserPath = $null)
+  $GitUserPath = $null, [switch]$Fresh)
 # 'Continue': in Windows PowerShell 5.1 stderr of native tools (git, java) would otherwise abort the script.
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -20,6 +27,36 @@ New-Item -ItemType Directory -Force -Path $Tools | Out-Null
 function Step($t) { "`n===== $t ===== $(Get-Date -Format 'HH:mm:ss')" }
 # Native tools run through cmd so their stderr never becomes a PowerShell error record.
 function Run($cmdline) { cmd /c "$cmdline 2>&1"; $script:rc = $LASTEXITCODE }
+
+# -Fresh: a core folder deleted under the name L2J_Mobius.gone - never a half-deleted L2J_Mobius or L2J_Mobius.old. rd: no 260 letters
+# limit with \\?\, read-only files of git too, a link is not entered. $true - nothing of that name is left.
+function Remove-L2CoreFolder {
+  param([string]$FolderPath)
+  $gonePath = "$Repo.gone"
+  foreach ($gonePass in 1, 2) {
+    if ([IO.Directory]::Exists($gonePath)) { cmd /c "rd /s /q `"\\?\$gonePath`" >nul 2>&1" }
+    if ([IO.Directory]::Exists($gonePath)) { return $false }
+    if (($gonePass -eq 1) -and [IO.Directory]::Exists($FolderPath)) { Move-L2CoreFolder $FolderPath $gonePath }
+  }
+  return $true
+}
+# A folder renamed; a program that has just ended or a virus scanner may hold a file for a moment - tried again for 10 s.
+function Move-L2CoreFolder {
+  param([string]$FromPath, [string]$ToPath)
+  $moveUntil = (Get-Date).AddSeconds(10)
+  while ($true) {
+    try { [IO.Directory]::Move($FromPath, $ToPath); return }
+    catch {
+      if ((Get-Date) -ge $moveUntil) { throw "$FromPath could not be renamed to $(Split-Path -Leaf $ToPath) ($($_.Exception.GetBaseException().Message.Trim())) - close the programs that hold files in it (an editor, a folder window, a build) and run this step again" }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+}
+$OldRepo = "$Repo.old"
+# Written into the old folder when the new core is built: it only waits to be deleted and never comes back.
+$OldDone = Join-Path $OldRepo '.l2_replaced'
+# This run works with L2J_Mobius.old (set by -Fresh in section 3): on a failure from there on the old sources come back.
+$freshOn = $false
 
 # ---------- 0. What would stop the install later - said now, before anything is downloaded ----------
 # 30.11 (a user's log): no git on the PC - JDK and Ant were downloaded, then "'git' is not recognized" and a bare
@@ -109,6 +146,25 @@ if (-not (Test-Path -LiteralPath $pinScript -PathType Leaf)) { throw "setup\01_c
 . $pinScript
 if (-not $CoreUrl) { $CoreUrl = $L2CoreUrl }
 if (-not $CoreCommit) { $CoreCommit = $L2CoreCommit }
+if ($Fresh) {
+  if ((Test-Path -LiteralPath (Get-L2CoreUnfitPath -LogsDir (Join-Path $PSScriptRoot 'logs'))) -and (-not [IO.Directory]::Exists($OldRepo))) {
+    "  -Fresh: the mark setup\logs\09_core_unfit.txt is there - the core is switched below, L2J_Mobius is not set aside"
+  } else {
+    if ([IO.File]::Exists($OldDone) -and (-not (Remove-L2CoreFolder $OldRepo))) { throw "$Repo.gone (the sources before the last -Fresh) could not be deleted - close the programs that hold files in it, or delete that folder by hand, then run this step again. Nothing was changed." }
+    $headWas = Get-L2CoreHead -RepoDir $(if ([IO.Directory]::Exists($OldRepo)) { $OldRepo } else { $Repo })
+    if ($headWas -and ($headWas -ne $CoreCommit.ToLowerInvariant())) { "  NOTE: -Fresh: the server core was $headWas, it becomes the pinned $($CoreCommit.ToLowerInvariant())" }
+    if ([IO.Directory]::Exists($OldRepo)) {
+      $freshOn = $true
+      "  -Fresh: a run that was stopped is finished - the unfinished L2J_Mobius goes away, the old one is in L2J_Mobius.old"
+      if (-not (Remove-L2CoreFolder $Repo)) { throw "$Repo.gone could not be deleted - close the programs that hold files in it, or delete that folder by hand, then run this step again. The old sources are in L2J_Mobius.old." }
+    } elseif ([IO.Directory]::Exists($Repo)) {
+      if (-not (Remove-L2CoreFolder '')) { throw "$Repo.gone (left by an earlier run) could not be deleted - close the programs that hold files in it, or delete that folder by hand, then run this step again. Nothing was changed." }
+      Move-L2CoreFolder $Repo $OldRepo
+      $freshOn = $true
+      "  -Fresh: L2J_Mobius is set aside as L2J_Mobius.old until the new one is built"
+    }
+  }
+}
 Sync-L2Core -Root $Root -CoreUrl $CoreUrl -CoreCommit $CoreCommit
 Push-Location $Repo
 "Top-level folders in repository:"
@@ -140,9 +196,29 @@ if (-not (Test-Path -LiteralPath $zipPath)) { throw "Ant build gave no $zipPath"
 # Review 02.12: step 01 does not delete an old zip first (step 09 does) - the zip must be written by this build.
 if ((Get-Item -LiteralPath $zipPath).LastWriteTime -lt $buildStart) { throw "Ant build did not write $zipPath - the one there is from an earlier build" }
 
+if ([IO.Directory]::Exists($OldRepo)) {
+  # The core in its place is built from here on: a failure to delete the old one is only a warning. Without -Fresh too (28.12): what a
+  # stopped -Fresh left aside must not replace this whole core at the next -Fresh.
+  $freshOn = $false
+  $oldGone = $false
+  try { [IO.File]::WriteAllText($OldDone, "replaced`r`n"); $oldGone = Remove-L2CoreFolder $OldRepo } catch { "  $($_.Exception.Message)" }
+  if ($oldGone) { "  the old sources (L2J_Mobius.old, set aside by -Fresh) are deleted" } else { "  WARNING: the old sources (L2J_Mobius.old or L2J_Mobius.gone) could not be deleted - delete them by hand; the new ones are in place" }
+}
+
 "`nSETUP 01 FINISHED"
 } catch {
-  "`nSETUP 01 FAILED: $($_.Exception.Message)"
-  $_.ScriptStackTrace
+  $stepError = $_
+  # -Fresh: the old sources come back; what was downloaded goes away.
+  if ($freshOn -and [IO.Directory]::Exists($OldRepo) -and (-not [IO.File]::Exists($OldDone))) {
+    Set-Location -LiteralPath $Root
+    try {
+      $newGone = Remove-L2CoreFolder $Repo
+      if ([IO.Directory]::Exists($Repo)) { throw "$Repo.gone could not be deleted" }
+      Move-L2CoreFolder $OldRepo $Repo
+      "  -Fresh: the old L2J_Mobius is back in its place$(if (-not $newGone) { '; WARNING: L2J_Mobius.gone could not be deleted - delete it by hand' })"
+    } catch { "  WARNING: the old L2J_Mobius could not be put back ($($_.Exception.Message)) - it is in L2J_Mobius.old; run this step with -Fresh again" }
+  }
+  "`nSETUP 01 FAILED: $($stepError.Exception.Message)"
+  $stepError.ScriptStackTrace
   exit 1
 }

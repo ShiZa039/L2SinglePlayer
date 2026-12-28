@@ -7,7 +7,8 @@
 #                                     password. The only truth about the port; its paths must lead into <root>\database\ (a copied or
 #                                     moved folder - the database is not started until step 32 writes the paths anew).
 #   database\data\                  - the data folder; database\logs\mariadb.err - the error log of the database
-#   database\local_db.json          - the mark: format 1, state creating | ready, version, time (written by step 32 only)
+#   database\local_db.json          - the mark: format 1, state creating | ready, version, time. Written by step 32; -Return of step 35 only
+#                                     turns creating into ready, when step 32 was stopped in the middle of a new world (28.12, ADR-2011)
 #  The database runs as a plain process of the user (no Windows service, no administrator rights), in a hidden window.
 #  "Own" process: mariadbd.exe of <root>\tools\mariadb\bin AND --defaults-file of <root>\database\my.ini on its command line - a
 #  mariadbd of another folder is never stopped here. An own process with --skip-networking / --skip-grant-tables is the rest of a run
@@ -314,6 +315,16 @@ function Invoke-L2LocalDbTool {
     foreach ($hidden in @(@($Secret) + @($Mask) | Where-Object { $_ })) { $toolOut = $toolOut.Replace($hidden, '***') }
     return @{ Code = $toolProc.ExitCode; Out = $toolOut }
   } finally { $toolProc.Dispose() }
+}
+
+# What bin\mariadbd.exe of a folder says to --version: the version ("12.3.4") or '' (no file, no answer, another text).
+function Get-L2LocalDbVersion {
+  param([string]$ProgramDir)
+  $daemonFile = Join-Path $ProgramDir 'bin\mariadbd.exe'
+  if (-not [IO.File]::Exists($daemonFile)) { return '' }
+  $said = Invoke-L2LocalDbTool $daemonFile @('--version') '' '' 20
+  if (($said.Code -eq 0) -and ($said.Out -match 'Ver (\d+\.\d+\.\d+)-MariaDB')) { return $Matches[1] }
+  return ''
 }
 
 # The last lines of database\logs\mariadb.err, for a message ('' - none).

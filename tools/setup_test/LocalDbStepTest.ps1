@@ -1105,6 +1105,50 @@ try {
   Check "keeper -Stop while step 05 holds the lock: exit 1, FAILED (local database, -Stop) naming 'step 05 PID 4343', the database runs (code $($r.Code))" (($r.Code -eq 1) -and $r.Log.Contains('SETUP 32 FAILED (local database, -Stop): step 05 PID 4343 works with the local database of this folder') -and ((Get-OwnCount $c1) -eq 1))
   $r = Invoke-Run $c1 @('-Stop')
   Check "keeper -Stop when the lock is free: exit 0, stopped, the lock free again (code $($r.Code))" (($r.Code -eq 0) -and ((Get-OwnCount $c1) -eq 0) -and (-not (Test-L2LocalDbLock $c1.Lock).Held))
+  # 28.12 (ADR-2011): the mark of unfinished work of step 35 - -Start refuses, everything else goes on as before.
+  $crw = New-Case 'half_world'
+  [void](Invoke-Step32 $crw)
+  $halfMark = Join-Path $crw.Setup 'logs\35_world_reset_pending.txt'
+  $halfStamp = Join-Path $crw.Setup 'logs\32_local_db_keep.start'
+  $readyText = Read-Text $crw.Mark
+  foreach ($half in @(@('reset', 'out', 'ready'), @('reset', 'database', 'creating'), @('return', 'in', 'ready'), @('', '', 'ready'))) {
+    $halfTitle = if ($half[0]) { "op=$($half[0]), state=$($half[1]), local_db.json $($half[2])" } else { 'a mark that cannot be read' }
+    Write-Text $halfMark $(if ($half[0]) { "format=1`r`nop=$($half[0])`r`ncopy=backup\reset_20261228_101500`r`nstate=$($half[1])`r`n" } else { 'broken' })
+    Write-Text $crw.Mark $readyText.Replace('"ready"', "`"$($half[2])`"")
+    [IO.File]::Delete($crw.RunLog)
+    $r = Invoke-Run $crw @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
+    $halfByHand = if ($half[0] -eq 'return') { $r.Log.Contains('by hand - setup\35_world_reset_undo.bat finishes it') -and (-not $r.Log.Contains('setup\35_world_reset.bat')) } else { $r.Log.Contains('setup\35_world_reset.bat makes it to the end, setup\35_world_reset_undo.bat puts the earlier world back') }
+    Check "keeper -Start, step 35 has not finished ($halfTitle): exit 1, FAILED, the launcher and the right .bat named, no database, no keeper, no stamp, the lock free (code $($r.Code))" (($r.Code -eq 1) -and $r.Log.Contains('SETUP 32 FAILED (local database, -Start): ') -and $r.Log.Contains('Diagnostics, the button Continue') -and $halfByHand -and (-not $r.Log.Contains('32_local_db.bat')) -and $r.Log.Contains('The database was not started.') -and ((Get-OwnCount $crw) -eq 0) -and (@(Get-Keepers $crw).Count -eq 0) -and (-not [IO.File]::Exists($halfStamp)) -and (-not (Test-L2LocalDbLock $crw.Lock).Held))
+  }
+  Write-Text $crw.Mark $readyText
+  [void](Start-L2LocalDb $crw.Proj 30)
+  $halfRuns = Get-OwnCount $crw
+  $r = Invoke-Run $crw @('-Stop')
+  Check "at the same mark the library (steps 02 / 05 / 32) starts the database, -Stop stops it (code $($r.Code))" (($halfRuns -eq 1) -and ($r.Code -eq 0) -and ((Get-OwnCount $crw) -eq 0))
+  $halfLock = { param([string]$RunText)
+    # How many own databases run after -Start with this text of the keeper script (then stopped).
+    [IO.File]::WriteAllText($crw.Run, $RunText, $Utf8)
+    [IO.File]::Delete($halfMark)
+    [void](Invoke-Run $crw @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2'))
+    $halfCount = Get-OwnCount $crw
+    [void](Stop-L2LocalDb $crw.Proj)
+    return $halfCount
+  }
+  # The mark written by the run itself right after it took the lock - as step 35 does while -Start waits.
+  $lateText = Get-Mutant $RunSrc 'the mark appears while -Start waits for the lock' @('      # Again under the lock: step 35 may have begun while this run waited for it.', "      [IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'logs\35_world_reset_pending.txt'), 'op=reset')")
+  Check 'the mark that appears while -Start waits for the lock: the database is not started' ((& $halfLock $lateText) -eq 0)
+  $lateMut = $lateText.Replace("      `$halfWorld = Get-L2LocalDbHalfWorld`r`n      if (`$halfWorld) { throw `$halfWorld }`r`n", '')
+  Check "mutant 'the mark not looked at under the lock' caught" (($lateMut -ne $lateText) -and ((& $halfLock $lateMut) -eq 1))
+  Write-Text $halfMark "format=1`r`nop=reset`r`ncopy=backup\reset_20261228_101500`r`nstate=database`r`n"
+  [IO.File]::WriteAllText($crw.Run, (Get-Mutant $RunSrc '-Start does not look at the mark of step 35' @("  if (-not [IO.File]::Exists(`$halfMark)) { return '' }", "  return ''")), $Utf8)
+  $r = Invoke-Run $crw @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
+  Check "mutant '-Start does not look at the mark of step 35' caught: code $($r.Code), own databases $(Get-OwnCount $crw)" (($r.Code -eq 0) -and ((Get-OwnCount $crw) -eq 1))
+  [void](Stop-L2LocalDb $crw.Proj)
+  [IO.File]::Delete($halfMark)
+  [IO.File]::WriteAllText($crw.Run, (Read-Crlf $RunSrc), $Utf8)
+  $r = Invoke-Run $crw @('-Start', '-AppearSeconds', '3', '-GoneSeconds', '2')
+  Check "keeper -Start, the mark of step 35 gone: as before - exit 0, the database runs (code $($r.Code))" (($r.Code -eq 0) -and ((Get-OwnCount $crw) -eq 1))
+  [void](Stop-L2LocalDb $crw.Proj)
   $cml = New-Case 'mut_run_lock' 'p' @{ '32_local_db_run.ps1' = (Get-Mutant $RunSrc '-Start without the lock' @('    if (-not $runLockTry.Lock) { throw "$($runLockTry.Why), then start the server again. The database was not started." }', '')) }
   [void](Invoke-Step32 $cml)
   $heldLock = Enter-L2LocalDbLock $cml.Lock 'step 02 PID 4242'
@@ -1794,6 +1838,20 @@ try {
   $cvm = New-Case 'mut_version' 'p' @{ '32_local_db.ps1' = $mutVersion }
   $v2 = & $versionRun $cvm
   Check "mutant 'any version adopted' caught: code $($v2.Run.Code)" ($v2.Run.Code -eq 0)
+
+  # 28.12 (ADR-2011): a program of an earlier step stays (its record and its print fit) - local_db.json names it, not the pinned one.
+  $standsRun = {
+    param($Case)
+    $madeRun = Invoke-Step32 $Case
+    [IO.Directory]::Delete($Case.DbDir, $true)
+    Write-Text (Join-Path $Case.Program 'bin\mariadbd.exe.ver') '12.3.3'
+    $stayRun = Invoke-Step32 $Case
+    return @{ First = $madeRun; Second = $stayRun; Version = "$((Read-Mark $Case).version)" }
+  }
+  $s1 = & $standsRun (New-Case 'stands_version')
+  Check "an older program made by this step stays: FINISHED, local_db.json has its version $($s1.Version), not the pinned 12.3.4 (end '$($s1.Second.End)')" (($s1.First.Code -eq 0) -and ($s1.Second.Code -eq 0) -and ($s1.Version -eq '12.3.3'))
+  $s2 = & $standsRun (New-Case 'mut_stands' 'p' @{ '32_local_db.ps1' = (Get-Mutant $StepSrc 'the pinned version in the mark' @('$standsVersion = Get-L2LocalDbVersion $DbPaths.Program', '$standsVersion = ''''')) })
+  Check "mutant 'the pinned version in the mark' caught: $($s2.Version)" (($s2.Second.Code -eq 0) -and ($s2.Version -eq '12.3.4'))
 
   "== Leftovers of runs that were stopped"
   $cl2 = New-Case 'left_unpack'

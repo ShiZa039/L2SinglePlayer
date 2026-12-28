@@ -1185,6 +1185,25 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   $lock09 = Enter-L2StepLock (Join-Path $rw 'setup\logs\09_build_bots.lock') ''
   try { $log = Invoke-Step23 $rw @('-RestoreWorld', 'backup\update_20000101_000000') } finally { $lock09.Dispose() }
   Check 'RestoreWorld with the 09 lock held: FAILED: Step 09 (build) is running, the data as it was' (((Get-LastLine $log) -match '^SETUP 23 FAILED: Step 09 \(build\) is running') -and ((Get-WorldHash $rw) -eq $worldHash) -and ((Get-WorldBackups $rw).Count -eq 0))
+  # 28.12 (ADR-2011): an unfinished step 35 - every mode is refused before any change, the log of the last run is kept.
+  $halfMark = Join-Path $rw 'setup\logs\35_world_reset_pending.txt'
+  [IO.File]::WriteAllText($halfMark, "format=1`r`nop=reset`r`ncopy=backup\reset_20261228_101010`r`nstate=out`r`n", $Utf8)
+  $halfHash = Get-TreeHash $rw
+  $halfRuns = [ordered]@{ '-RestoreWorld' = @('-RestoreWorld', 'backup\update_20000101_000000'); '-Branch' = @('-Branch', 'main'); '-Branch -WorldCopy' = @('-Branch', 'main', '-WorldCopy', 'backup\update_20000101_000000'); '-Undo' = @('-Undo') }
+  foreach ($halfMode in $halfRuns.Keys) {
+    [IO.File]::WriteAllText((Join-Path $rw 'setup\logs\23_update.log'), "23_update of an earlier run`r`n", $Utf8)
+    $log = Invoke-Step23 $rw $halfRuns[$halfMode] -KeepLog
+    Check "$halfMode with an unfinished step 35: FAILED: Finish the change of the world first, the log kept, nothing changed" (((Get-LastLine $log) -match '^SETUP 23 (UNDO )?FAILED: Finish the change of the world first .*Nothing was changed\.$') -and ($log -match 'of an earlier run') -and ((Get-TreeHash $rw) -eq $halfHash) -and ((Get-Head $rw) -eq $v2) -and ((Get-WorldBackups $rw).Count -eq 0))
+  }
+  $rw35 = New-Project 'rw35' $v2
+  Add-TestWorld $rw35 'backup\update_20000101_000000'
+  New-Item -ItemType Directory -Force -Path (Join-Path $rw35 'setup\logs') | Out-Null
+  [IO.File]::Copy($halfMark, (Join-Path $rw35 'setup\logs\35_world_reset_pending.txt'))
+  $worldHash35 = Get-WorldHash $rw35
+  $spoiledStep = New-SpoiledStepText $rw35 '} elseif (Test-Path -LiteralPath $HalfWorldFile) {' '} elseif ($false) {'
+  $log = Invoke-Step23 $rw35 @('-RestoreWorld', 'backup\update_20000101_000000') -StepFile "$spoiledStep"
+  Check 'spoil caught (the mark of step 35 not looked at): the data changed' ($spoiledStep -and ((Get-WorldHash $rw35) -ne $worldHash35))
+  [IO.File]::Delete($halfMark)
   $log = Invoke-Step23 $rw @('-RestoreWorld', 'backup\nope')
   Check 'RestoreWorld of a missing copy: FAILED: No copy of the bots'' data at backup\nope ... Nothing was changed' (((Get-LastLine $log) -match '^SETUP 23 FAILED: No copy of the bots'' data at backup\\nope .*Nothing was changed\.$') -and ((Get-WorldHash $rw) -eq $worldHash) -and ((Get-WorldBackups $rw).Count -eq 0))
   $log = Invoke-Step23 $rw @('-RestoreWorld', 'backup\update_20000101_000000', '-Branch', 'main')

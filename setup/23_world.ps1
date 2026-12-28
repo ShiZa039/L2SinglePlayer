@@ -69,11 +69,14 @@ function Read-L2WorldKeys {
   return $map
 }
 
-# A key=value file written whole: a temporary file next to it, then a replace - a killed run leaves the old file or the new one.
+# A key=value file written whole: a temporary file next to it, then a replace - a killed run leaves the old file or the new one. 28.12:
+# the temporary file is on the disk itself (Flush) before the replace - a power cut does not leave the name on an empty file.
 function Write-L2WorldKeys {
   param($FilePath, $Lines)
   $temporary = "$FilePath.tmp"
-  [IO.File]::WriteAllLines($temporary, [string[]]@($Lines), (New-Object Text.UTF8Encoding($false)))
+  $keyBytes = (New-Object Text.UTF8Encoding($false)).GetBytes((@($Lines | ForEach-Object { "$_`r`n" }) -join ''))
+  $keyStream = New-Object IO.FileStream($temporary, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+  try { $keyStream.Write($keyBytes, 0, $keyBytes.Length); $keyStream.Flush($true) } finally { $keyStream.Dispose() }
   if ([IO.File]::Exists($FilePath)) { [IO.File]::Replace($temporary, $FilePath, [NullString]::Value) }
   else { [IO.File]::Move($temporary, $FilePath) }
 }

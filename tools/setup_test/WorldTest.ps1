@@ -334,6 +334,17 @@ try {
     Check "spoil caught ($($case[0])): the real function passes the check, the spoiled one does not" ($realOk -and ($spoiled -eq $false))
   }
 
+  "== Write-L2WorldKeys: on the disk before the replace (28.12)"
+  $keyPath = Join-Path $Work 'keys_test.txt'
+  Write-L2WorldKeys $keyPath @('a=1', 'b=two words')
+  $keyFirst = [IO.File]::ReadAllText($keyPath)
+  Write-L2WorldKeys $keyPath @('a=2')
+  Check 'the text is as before: a line each with CRLF, no BOM; a second write replaces it; no .tmp left' (($keyFirst -ceq "a=1`r`nb=two words`r`n") -and ([IO.File]::ReadAllBytes($keyPath)[0] -eq 97) -and ([IO.File]::ReadAllText($keyPath) -ceq "a=2`r`n") -and (-not [IO.File]::Exists("$keyPath.tmp")))
+  $flushFirst = { param([string]$ScriptText) $flushAt = $ScriptText.IndexOf('$keyStream.Flush($true)'); ($flushAt -gt 0) -and ($flushAt -lt $ScriptText.IndexOf('$keyStream.Dispose()')) -and ($flushAt -lt $ScriptText.IndexOf('[IO.File]::Replace($temporary')) -and ($flushAt -lt $ScriptText.IndexOf('[IO.File]::Move($temporary')) }
+  $worldText = [IO.File]::ReadAllText($WorldScript)
+  Check 'Flush($true) of the temporary file before Replace and Move' (& $flushFirst $worldText)
+  Check 'spoil caught: Flush() without the disk' (-not (& $flushFirst $worldText.Replace('$keyStream.Flush($true)', '$keyStream.Flush()')))
+
   "== Restore-L2World: a return stopped in the middle, earlier returns of other copies"
   $r2 = New-WorldProject 'r2'
   $w2 = Join-Path $r2 'server\game\data\aibots'
@@ -446,14 +457,14 @@ try {
 
   "== names of variables of the files dot-sourced together (Get-NameClashes of UpdateWizardTest.ps1)"
   Set-Item function:Get-NameClashes (Get-Body (Join-Path $Root 'tools\setup_test\UpdateWizardTest.ps1') 'Get-NameClashes')
-  foreach ($group in @(@('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '23_world.ps1', '23_update_overlay.ps1'),@('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1'))) {
+  foreach ($group in @(@('23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '23_world.ps1', '23_update_overlay.ps1'),@('00_wizard.ps1', '00_wizard_steps.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '23_world.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1'), @('35_world_reset.ps1', '32_local_db_lib.ps1', '23_world.ps1'))) {
     $clashes = @(Get-NameClashes @($group | ForEach-Object { Join-Path $Setup $_ }))
     Check "$($group -join ' + '): no name with two spellings$(if ($clashes) { ': ' + ($clashes -join '; ') })" ($clashes.Count -eq 0)
   }
   $spoiledWorld = Join-Path $Work '23_world.ps1'
   [IO.File]::WriteAllText($spoiledWorld, ([IO.File]::ReadAllText($WorldScript)).Replace('$fromRel = Get-L2WorldRel $RootDir $CopyDir', '$FromRel = Get-L2WorldRel $RootDir $CopyDir'), $Utf8)
   Check 'spoil caught ($FromRel beside $fromRel in one function)' (@(Get-NameClashes @($spoiledWorld)).Count -gt 0)
-  $others = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '23_update_overlay.ps1')
+  $others = @('00_wizard.ps1', '00_wizard_steps.ps1', '00_wizard_world.ps1', '00_wizard_voice.ps1', '19_find_mariadb.ps1', '09_build_record.ps1', '22_client_fire_pe.ps1', '26_client_ru_state.ps1', '27_python_find.ps1', '28_git_find.ps1', '23_update.ps1', '23_update_tree.ps1', '23_update_restore.ps1', '23_update_overlay.ps1', '35_world_reset.ps1', '32_local_db_lib.ps1')
   $taken = @($others | ForEach-Object { (Get-Tree (Join-Path $Setup $_)).FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name } })
   $twice = @($WorldFunctions | Where-Object { $taken -contains $_ })
   Check "no function of 23_world.ps1 has the name of a function of the step or of the wizard$(if ($twice) { ': ' + ($twice -join ', ') })" ($twice.Count -eq 0)
