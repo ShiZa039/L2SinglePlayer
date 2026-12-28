@@ -1018,7 +1018,7 @@ def selftest() -> int:
         ck("(o) two sections in one file caught", code == 1 and any("два раздела в одном файле" in line for line in out))
 
         # (r) numbers of ADRs and sections are a part of check
-        for mark, name, text, expect in (("r1", "docs/adr/ADR-0145-z.md", "# ADR-0145\n", "номер 0145"),
+        for mark, name, text, expect in (("r1", "docs/adr/ADR-0148-z.md", "# ADR-0148\n", "номер 0148"),
                 ("r2", "docs/adr/ADR-0002-z.md", "# ADR-0002\n", "ADR-0002-y.md и ADR-0002-z.md"),
                 ("r3", (SECTIONS / "21-novyj.md").as_posix(), "## 21. Новый\n\ntext\n", "раздел 21 ")):
             root = case(mark)
