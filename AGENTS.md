@@ -1,6 +1,6 @@
 # AGENTS.md — вход Codex в проект L2SinglePlayer
 
-<!-- agents-sync: CLAUDE.md=4b5c8bde6e4f22d2 .claude/rules/litany.md=71754127aabac9c9 -->
+<!-- agents-sync: CLAUDE.md=4b5c8bde6e4f22d2 .claude/rules/litany.md=576d646e1063ac66 -->
 
 Этот файл читает Codex. В нём выжимка обязательных правил из двух источников:
 - `CLAUDE.md` — правила автора проекта;
@@ -116,7 +116,7 @@ Codex здесь подменяет основную сессию Claude и ра
   (`tools\jdk-27*\bin\java.exe`), не `java` из PATH; с `-Dstdout.encoding=UTF-8` из PowerShell — через `cmd /c`. Файл с именем `con`,
   `nul`, `aux`, `prn` (с любым расширением) — устройство Windows: `con.txt` вешает Python.
 - **Документация** — `CLAUDE.md`, `docs/ARCHITECTURE.md` + `docs/architecture/` (раздел — файл), `docs/STATUS.md` + `docs/status/`,
-  `docs/dev/`, ADR и `docs/CHANGELOG.md`; новых .md не плоди. Оглавление, `docs/dev/module-index.md`, `docs/status/open.md` и блок
+  `docs/dev/`, ADR; `docs/changes/<дата>-<ветка>.md` и `docs/CHANGELOG.md` — журнал для человека, читай только по его слову; новых .md не плоди. Оглавление, `docs/dev/module-index.md`, `docs/status/open.md` и блок
   «Архив» собирает `tools/dev_docs_test/dev_docs.py` (раздел, дописанный в `ARCHITECTURE.md` по-старому, выносит `split`) — руками не
   правь. В архиве `docs/status/` руками — только отметки с датой и словом решившего: `[ ]` → `[x]` сделано, `[-]` снято, `[>]`
   возвращено в работу (новая задача — в `STATUS.md`); `[~]` → `[x]` — после проверки в игре. Красный `dev_docs.py check` в PR не вливается.
@@ -173,8 +173,9 @@ Codex здесь подменяет основную сессию Claude и ра
   `python tools/dev_docs_test/dev_docs.py status` (старше 14 дней — в архив `docs/status/`) и `dev_docs.py check`.
 - **Архитектура** — если изменились файлы модуля, данные, крючки или контракт LLM: правь файл раздела, затем `dev_docs.py split`,
   `status`, `check` (`DEV DOCS CHECK ALL OK`).
-- **ADR и журнал.** По каждой работе — ADR `docs/adr/ADR-NNNN-*.md` с разделом «Компромисс» и запись в `docs/CHANGELOG.md`; оба идут
-  в PR. Номер — следующий свободный по `docs/adr` и `docs/litany` вместе.
+- **ADR и журнал.** По каждой работе — ADR `docs/adr/ADR-NNNN-*.md` с разделом «Компромисс»; на PR в `dev` —
+  файл для человека `docs/changes/<дата>-<ветка>.md` и строка-ссылка в `docs/CHANGELOG.md` (ADR-2007). Номер ADR — 2001–2999, раздел —
+  19…: `dev_docs.py next` (ADR-2006).
 - **Слой:** перепиши `docs/litany/HANDOFF.md` для следующей сессии; новая грабля — в «Грабли проекта» `docs/litany/README.md`;
   отложенное — в реестр долгов там же, в момент откладывания.
 - **Чеки слоя:** `python .claude/hooks/test_guard.py`, `python .codex/hooks/test_codex_guard.py`, `python tools/litany/agents_check.py`,

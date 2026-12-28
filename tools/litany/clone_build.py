@@ -100,13 +100,14 @@ SKILL_PATCHES = (
         "Журнал нужен второму участнику проекта и тебе самому через месяц: что и почему менялось и чем проверено.",
     ),
     Patch("S3", "что проверить автору.", "что проверить второму участнику."),
-    # Owner quiz 11.12: checking ADR / step numbers against a fresh dev before a PR is this copy's chore, not the author's.
+    # Owner quiz 11.12: checking step numbers against a fresh dev before a PR is this copy's chore, not the author's; the ADR range
+    # here is this copy's own (quiz 28.12, ADR-2006), the ranges of all three are in CLAUDE.md section 9.
     Patch(
         "S4",
-        "- Номера ADR и шагов `setup\\NN_*`, заведённые в ветке, которая ещё не влита в `dev`, сверь со свежим `origin/dev`\n"
-        "  (`git fetch origin`, затем `git ls-tree --name-only origin/dev docs/adr/ setup/`): номер занят автором — сдвинь свой на\n"
-        "  следующий свободный во всех ссылках, отдельным коммитом до слияния `dev`. У автора номера не резервируем (решение\n"
-        "  владельца 11.12).\n",
+        "- Новый ADR и новый раздел архитектуры — из диапазона владельца копии: ADR 2001–2999, разделы 19… (решение владельца\n"
+        "  28.12, ADR-2006); свой следующий — `git fetch origin`, затем `python tools/dev_docs_test/dev_docs.py next`. Номера шагов\n"
+        "  `setup\\NN_*` не поделены: перед PR сверь их со свежим `origin/dev` (`git ls-tree --name-only origin/dev setup/`), занятый\n"
+        "  автором — сдвинь свой во всех ссылках, отдельным коммитом до слияния `dev`.\n",
         "",
     ),
     # Owner quiz 11.12 (incoming 18): this copy rebuilds the clone at session close; the author's close sends his rule edits back.
