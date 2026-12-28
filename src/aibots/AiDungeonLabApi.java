@@ -516,6 +516,16 @@ final class AiDungeonLabApi
 	private static String room(Object body)
 	{
 		final Map<?, ?> m = (Map<?, ?>) body;
+		if (m.containsKey("camp"))
+		{
+			return camp(body, m.get("camp"));
+		}
+		if (Boolean.TRUE.equals(m.get("spawns")))
+		{
+			// ADR-1001 (owner 28.12): {"spawns": true} - the rooms of every dungeon from the core's spawn territories, {"dungeon": name} - of one.
+			final String made = AiDungeonLabOwner.roomsFromSpawns(str(body, "dungeon"));
+			return made.startsWith("!") ? error(made.substring(1)) : "{\"ok\":true,\"made\":" + made + "}";
+		}
 		final String id;
 		if (Boolean.TRUE.equals(m.get("here")) && str(body, "id").isEmpty())
 		{
@@ -538,8 +548,45 @@ final class AiDungeonLabApi
 				z = at[2];
 			}
 			id = AiDungeonLabState.putRoom(str(body, "id"), str(body, "dungeon"), str(body, "name"), x, y, z, num(body, "radius", 0), m.containsKey("note") ? cut(str(body, "note")) : null, null);
+			if (!id.startsWith("!"))
+			{
+				AiDungeonLabOwner.fillMobs(); // ADR-1001: a room given by its point takes its monsters from the core's spawns.
+			}
 		}
 		return id.startsWith("!") ? error(id.substring(1)) : "{\"ok\":true,\"id\":" + AiLlm.jsonString(id) + "}";
+	}
+
+	/**
+	 * ADR-1001 (quiz 28.12: "the owner's mark of a room comes before the point the group finds"): the pull point of a room -
+	 * {"id": room, "camp": "here", "gm": name} where the GM stands, {"camp": [x, y, z]} a point, {"camp": "none"} takes it away.
+	 */
+	private static String camp(Object body, Object camp)
+	{
+		final String id = str(body, "id");
+		int[] at = null;
+		if ("here".equals(camp))
+		{
+			at = AiDungeonLabOwner.placeOf(str(body, "gm"));
+			if (at == null)
+			{
+				return error("no GM in the game");
+			}
+		}
+		else if ((camp instanceof List<?> l) && (l.size() >= 3) && (l.get(0) instanceof Number x) && (l.get(1) instanceof Number y) && (l.get(2) instanceof Number z))
+		{
+			at = new int[]
+			{
+				x.intValue(),
+				y.intValue(),
+				z.intValue()
+			};
+		}
+		else if (!"none".equals(camp))
+		{
+			return error("camp: \"here\", [x, y, z] or \"none\"");
+		}
+		final String why = AiDungeonLabState.setCamp(id, at);
+		return why != null ? error(why) : "{\"ok\":true,\"id\":" + AiLlm.jsonString(id) + "}";
 	}
 
 	private static String command(Object body)

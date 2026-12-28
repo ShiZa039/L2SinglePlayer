@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="ai.css">
+<link rel="stylesheet" href="nav.css">
 <style>
 /* The page of the raid lab: the squad, the boss, the plan, the rules, the timeline - top to bottom in the order of work. */
 body { min-width: 0; }
@@ -76,9 +77,18 @@ select.list { width: 100%; }
 </style>
 </head>
 <body>
+<nav class="topnav" aria-label="Разделы сервера">
+	<a class="brand" href="index.html">L2 Single Player</a>
+	<a href="index.html" class="item">Карта</a>
+	<a href="rank.html" class="item">Рейтинг</a>
+	<a href="quests.html" class="item">Квесты</a>
+	<a href="dlab.html" class="item">Катакомбы</a>
+	<a href="rlab.html" class="item on" aria-current="page">Рейды</a>
+	<a href="ai.html" class="item">ИИ и спутники</a>
+	<a href="settings.html" class="item">Настройки сервера</a>
+	<a href="crystals.html" class="item">Кристаллизация</a>
+</nav>
 <header class="top">
-	<a class="back" href="index.html">← Карта</a>
-	<a class="back" href="dlab.html">Лаборатория подземелий</a>
 	<h1>Лаборатория рейдов</h1>
 	<nav aria-label="Блоки страницы"><a href="#squad">Пачка</a><a href="#boss">Босс</a><a href="#plan">План боя</a><a href="#rules">Правила</a><a href="#feed">Лента</a></nav>
 	<span id="status"></span>

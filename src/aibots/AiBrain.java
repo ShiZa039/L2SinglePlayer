@@ -75,6 +75,15 @@ public final class AiBrain
 	{
 		return AiLife.professionFee(tier, bot);
 	}
+
+	/**
+	 * ADR-1001 (owner 28.12): the switch of the Class Manager (life.ini ClassManager) - {@code false}: nobody buys a profession, neither
+	 * a live player at NPC 50101 nor a bot; it is earned by the class quests only. The prices stay as they are.
+	 */
+	public static boolean classManagerOpen()
+	{
+		return AiLife.classManager();
+	}
 	
 	/** @return character level needed for the next profession of this tier */
 	public static int professionLevel(int tier)
@@ -89,7 +98,7 @@ public final class AiBrain
 	public static int professionFund(int tier, int level)
 	{
 		final int fee = professionFee(tier);
-		if (fee <= 0)
+		if ((fee <= 0) || !classManagerOpen()) // ADR-1001: nothing to save for while professions are not sold.
 		{
 			return 0;
 		}

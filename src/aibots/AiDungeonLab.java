@@ -32,6 +32,7 @@ import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
+import org.l2jmobius.gameserver.geoengine.GeoEngine;
 
 /**
  * The lab's hands (ARCHITECTURE 18zzzzg). The family: {@link AiDungeonLabState} (the record), {@link AiDungeonLabLog} (the timeline),
@@ -389,16 +390,23 @@ final class AiDungeonLab
 
 	// ---------------------------------------------------------------- place, start, stop, reset
 
-	/** The start point of a group for its n-th member (a small ring around the point), {@code null} - no start is set. */
+	/**
+	 * The start point of a group for its n-th member, {@code null} - no start is set. ADR-1001 (owner 26.12, confirmed 27.12: "to
+	 * the start puts everybody into one point - put them as a fan"): the first stands on the point, the others around it
+	 * ({@link AiDungeonLabTactic#fan}); a place the point has no straight walk to (a wall of a corridor) is the point itself.
+	 */
 	static Location startOf(AiDungeonLabState.Group g, int n)
 	{
 		if ((g == null) || ((g.start[0] == 0) && (g.start[1] == 0)))
 		{
 			return null;
 		}
-		final double a = (n * 2 * Math.PI) / 9;
-		final int r = n == 0 ? 0 : 70;
-		return new Location(g.start[0] + (int) (Math.cos(a) * r), g.start[1] + (int) (Math.sin(a) * r), g.start[2]);
+		final int[] d = AiDungeonLabTactic.fan(n);
+		final int x = g.start[0] + d[0];
+		final int y = g.start[1] + d[1];
+		final GeoEngine geo = GeoEngine.getInstance();
+		final boolean free = (n == 0) || !geo.hasGeo(x, y) || geo.canMoveToTarget(g.start[0], g.start[1], g.start[2], x, y, g.start[2], 0);
+		return free ? new Location(x, y, g.start[2]) : new Location(g.start[0], g.start[1], g.start[2]);
 	}
 
 	/** A dungeon by its name, {@code null} - none. */
@@ -434,7 +442,13 @@ final class AiDungeonLab
 		{
 			return "TRAIN needs a puller";
 		}
+		if ((g.mode == AiDungeonLabState.Mode.AUTO) && g.rooms.isEmpty())
+		{
+			return "AUTO needs the rooms of the group, in the order it walks them";
+		}
 		AiDungeonLabState.progress(group, 0, 0, "", 0);
+		AiDungeonLabOwner.fillMobs(); // ADR-1001: a room without its monsters written takes them from the core's spawns - the level rule reads them.
+		AiDungeonLabDrive.opens(group); // ADR-1001: what the group remembers of its walk (the puller, the pull point, the mana of a pull) begins anew.
 		STARTED.add(group);
 		AiDungeonLabLog.add("SYS", "group " + group, "START: " + g.mode + ", rooms " + g.rooms + (g.mode == AiDungeonLabState.Mode.TRAIN ? ", puller " + g.puller : ""));
 		return null;
