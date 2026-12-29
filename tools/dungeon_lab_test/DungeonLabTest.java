@@ -76,8 +76,8 @@ public class DungeonLabTest
 		has(root, "AiHunt.java", "return (zone == _dungeonZone) && (_dungeonUntil > 0) && AiDungeonPlan.room(m.getX(), m.getY(), m.getZ());");
 		has(root, "AiMap.java", "case \"/api/dungeons\" -> AiMapDungeons.json();");
 		// Owner 28.12: "let the points they make be shown ... the one I fixed they must not change".
-		has(root, "AiDungeonLabDrive.java", "AiDungeonLabState.setFound(to.id(), w.camp);");
-		has(root, "AiDungeonLabDrive.java", "final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(r.id());");
+		has(root, "AiDungeonLabDrive.java", "AiDungeonLabState.setFound(campKey(g, to), w.camp);");
+		has(root, "AiDungeonLabDrive.java", "final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(campKey(g, r));");
 		has(root, "AiMapDungeons.java", "final int[] camp = fixed != null ? fixed : AiDungeonLabState.found(r.id());");
 		has(root, "AiMap.java", "final byte[] png = AiMapDungeons.plan(q.get(\"name\"));");
 		hasNot(root, "AiMapDungeons.java", "putRoom(");

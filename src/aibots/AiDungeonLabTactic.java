@@ -194,6 +194,24 @@ final class AiDungeonLabTactic
 		return -1;
 	}
 
+	/**
+	 * Owner 29.12 ("it came in and left at once"): no room of the group's level is left - the room nearest to it by level from
+	 * {@code from} on, not above the group by more than {@code above} (a room of an unknown level is not taken).
+	 * @return the index, -1 - none
+	 */
+	static int nearestLevel(int[] levels, int from, int groupLevel, int above)
+	{
+		int best = -1;
+		for (int i = Math.max(0, from); i < levels.length; i++)
+		{
+			if ((levels[i] > 0) && (levels[i] <= (groupLevel + above)) && ((best < 0) || (Math.abs(levels[i] - groupLevel) < Math.abs(levels[best] - groupLevel))))
+			{
+				best = i;
+			}
+		}
+		return best;
+	}
+
 	/** Why no room is left from {@code from} on. */
 	static End end(int[] levels, int from, int groupLevel, int members)
 	{

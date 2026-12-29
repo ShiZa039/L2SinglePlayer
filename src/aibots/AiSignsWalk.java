@@ -228,6 +228,14 @@ final class AiSignsWalk
 		}
 		g.dungeon = in.name();
 		final List<AiDungeonPlan.Area> areas = AiDungeonPlan.areas(in.name());
+		// Owner 29.12 ("I do not see their pull points, I cannot move one"): a room of the walk carries the lab's room that stands in
+		// it - the pull point is written to it, shown on the map, and the owner's fixed one is taken. No lab room yet: made from the plan.
+		String[] labIds = labRooms(areas);
+		if (java.util.Arrays.asList(labIds).contains(""))
+		{
+			AiDungeonLabOwner.roomsFromSpawns(in.name());
+			labIds = labRooms(areas);
+		}
 		final int[][] points = new int[areas.size()][];
 		for (int i = 0; i < points.length; i++)
 		{
@@ -251,13 +259,34 @@ final class AiSignsWalk
 			}
 			final String rid = "w" + (at + 1);
 			g.rooms.add(rid);
-			g.liveRooms.add(new AiDungeonLabState.Room(rid, in.name(), AiDungeonLabTactic.roomName(in.name(), at + 1), a.x(), a.y(), a.z(), AiDungeonLabTactic.roomRadius(a.reach()), "", mobs.toString()));
+			g.liveRooms.add(new AiDungeonLabState.Room(rid, in.name(), AiDungeonLabTactic.roomName(in.name(), at + 1), a.x(), a.y(), a.z(), AiDungeonLabTactic.roomRadius(a.reach()), labIds[at], mobs.toString()));
 		}
 		if (AiDebugLog.on(lead.getName()))
 		{
 			AiDebugLog.log(lead.getName(), "SIGNS", "WALK begins in " + in.name() + ": " + g.liveRooms.size() + " room(s) of its plan, the first " + (g.liveRooms.isEmpty() ? "-" : g.liveRooms.get(0).name()));
 		}
 		return g;
+	}
+
+	/** For every room of the plan: the id of the lab's room that stands inside it, "" - none. */
+	private static String[] labRooms(List<AiDungeonPlan.Area> areas)
+	{
+		final List<AiDungeonLabState.Room> lab = AiDungeonLabState.rooms();
+		final String[] out = new String[areas.size()];
+		for (int i = 0; i < out.length; i++)
+		{
+			final AiDungeonPlan.Area a = areas.get(i);
+			out[i] = "";
+			for (AiDungeonLabState.Room r : lab)
+			{
+				if ((r.z() >= (a.minZ() - 400)) && (r.z() <= (a.maxZ() + 400)) && AiDungeonPlan.inside(a.outline(), r.x(), r.y()))
+				{
+					out[i] = r.id();
+					break;
+				}
+			}
+		}
+		return out;
 	}
 
 	private static void sweep(long now)

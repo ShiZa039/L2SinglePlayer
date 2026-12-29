@@ -232,6 +232,22 @@ final class AiDungeonLabDrive
 		return shape != null ? AiDungeonPlan.near(shape, x, y, AiDungeonPlan.EDGE) : Math.hypot(x - r.x(), y - r.y()) <= range;
 	}
 
+	/**
+	 * Owner 29.12 ("it pulled through several rooms into a far corridor"): is the point within {@code gap} of the room's true edge -
+	 * its outline; the circle around its point reached the next rooms. A room without an outline: its circle, as before.
+	 */
+	private static boolean atEdge(AiDungeonLabState.Group g, AiDungeonLabState.Room r, int x, int y, int gap)
+	{
+		final int[] shape = shape(r);
+		return shape != null ? AiDungeonPlan.near(shape, x, y, gap) : Math.hypot(x - r.x(), y - r.y()) <= (leashOf(g, r) + gap);
+	}
+
+	/** The room's name in the record of the pull points: a room of the world carries the lab's room that stands in it (AiSignsWalk). */
+	private static String campKey(AiDungeonLabState.Group g, AiDungeonLabState.Room r)
+	{
+		return (g.liveRooms == null) || r.note().isEmpty() ? r.id() : r.note();
+	}
+
 	private static void note(AiBot bot, AiDungeonLab.Live live, String note)
 	{
 		if (!note.equals(live.note))
@@ -665,6 +681,8 @@ final class AiDungeonLabDrive
 		/** The pull point of the room the group works now {x, y, z}; {@code null} - not found yet, the group walks up to the room. */
 		volatile int[] camp;
 		long campAt;
+		/** Owner 29.12: the last moment somebody of the group fought on the way to the room - that time is not the way's. */
+		long busyAt;
 		final long since = System.currentTimeMillis();
 		int cleared;
 		String lastRoom = "";
@@ -830,13 +848,12 @@ final class AiDungeonLabDrive
 		final int[] camp = w.camp;
 		if (camp == null)
 		{
-			final int stop = leashOf(g, to) + AiDungeonLabTactic.CAMP_GAP;
-			if (Math.hypot(me.getX() - to.x(), me.getY() - to.y()) <= stop)
+			if (atEdge(g, to, me.getX(), me.getY(), AiDungeonLabTactic.CAMP_GAP))
 			{
 				note(bot, live, "stands " + AiDungeonLabTactic.CAMP_GAP + " before the edge of the room " + to.id());
 				return;
 			}
-			final AiMove.Result res = bot.getMove().go(to.x(), to.y(), to.z(), stop, "dungeon lab: to the room " + to.id() + " with the group");
+			final AiMove.Result res = bot.getMove().go(to.x(), to.y(), to.z(), shape(to) != null ? ARRIVE : leashOf(g, to) + AiDungeonLabTactic.CAMP_GAP, "dungeon lab: to the room " + to.id() + " with the group");
 			note(bot, live, res == AiMove.Result.BLOCKED ? "NO WAY to the room " + to.id() + " from here" : "walks to the room " + to.id() + " with the group");
 			return;
 		}
@@ -918,11 +935,14 @@ final class AiDungeonLabDrive
 		}
 		if (w.camp == null)
 		{
-			final int stop = leashOf(g, to) + AiDungeonLabTactic.CAMP_GAP + 60;
+			if (!idle(bots))
+			{
+				w.busyAt = now;
+			}
 			for (AiBot b : bots)
 			{
 				final Player p = b.getPlayer();
-				if (Math.hypot(p.getX() - to.x(), p.getY() - to.y()) <= stop)
+				if (atEdge(g, to, p.getX(), p.getY(), AiDungeonLabTactic.CAMP_GAP + 60))
 				{
 					w.camp = new int[]
 					{
@@ -931,12 +951,13 @@ final class AiDungeonLabDrive
 						p.getZ()
 					};
 					w.campAt = now;
-					AiDungeonLabState.setFound(to.id(), w.camp); // ADR-1001: shown on the map; the owner may move it and fix it there.
+					AiDungeonLabState.setFound(campKey(g, to), w.camp); // ADR-1001: shown on the map; the owner may move it and fix it there.
+					b.getMove().go(w.camp[0], w.camp[1], w.camp[2], 40, "dungeon lab: to the pull point of the room " + to.id()); // It stops here, not a tick later inside the room.
 					say(g, "AUTO: the pull point of the room " + to.id() + " - where " + b.getName() + " came within " + AiDungeonLabTactic.CAMP_GAP + " of its edge", p.getX(), p.getY(), p.getZ());
 					break;
 				}
 			}
-			if ((w.camp == null) && ((now - g.phaseSince) > MOVE_MAX_MS) && idle(bots))
+			if ((w.camp == null) && ((now - Math.max(g.phaseSince, w.busyAt)) > MOVE_MAX_MS) && idle(bots))
 			{
 				say(g, "AUTO: nobody came to the room " + to.id() + " in " + (MOVE_MAX_MS / 1000) + " s", first.getX(), first.getY(), first.getZ());
 				final int[] levels = levels(g);
@@ -967,8 +988,9 @@ final class AiDungeonLabDrive
 	private static void enter(AiDungeonLabState.Group g, Walk w, int at, int level, long now, Player where)
 	{
 		final AiDungeonLabState.Room r = roomOf(g, at);
-		final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(r.id());
+		final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(campKey(g, r));
 		w.camp = mark;
+		w.busyAt = 0;
 		w.campAt = mark == null ? 0 : now;
 		progress(g, at, 0, w.corridor ? "MOVE" : "", now);
 		say(g, "AUTO: to the room " + (r == null ? "?" : r.id()) + levelText(level) + (!w.corridor ? "" : mark != null ? ", the owner's pull point" : ", the pull point - " + AiDungeonLabTactic.CAMP_GAP + " before its edge on the way"), where.getX(), where.getY(), where.getZ());
@@ -1088,9 +1110,13 @@ final class AiDungeonLabDrive
 	private static int next(AiDungeonLabState.Group g, List<AiBot> bots, int[] levels, int from, int level)
 	{
 		final int first = AiDungeonLabTactic.nextFit(levels, from, level, bots.size());
-		if ((g.liveRooms == null) || (first < 0))
+		if (g.liveRooms == null)
 		{
 			return first;
+		}
+		if (first < 0)
+		{
+			return AiDungeonLabTactic.nearestLevel(levels, from, level, AiDungeonLabTactic.LEVEL_ABOVE_BIG); // Owner 29.12: no room of its level - the nearest by level, it does not leave at once.
 		}
 		final int free = free(g, bots, levels, from, level);
 		return free >= 0 ? free : first;
