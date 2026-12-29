@@ -40,7 +40,8 @@ pub fn stay(question: State<'_, Question>) {
     question.stay();
 }
 
-/// The answer "close": past the question. The server and the models live on without the launcher.
+/// The answer "close": past the question. The world lives on without the launcher; when its windows are hidden, the guard ends the
+/// models after the servers (guard.rs).
 #[tauri::command]
 pub fn close_launcher(window: Window) -> tauri::Result<()> {
     window.destroy()

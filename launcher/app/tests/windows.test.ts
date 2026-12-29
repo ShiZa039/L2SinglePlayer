@@ -106,7 +106,7 @@ test("the world wakes with the choice of the player", () => {
 test("the icon has all its words and a line for every state of the world, in both languages", () => {
 	for (const lang of LANGS) {
 		const { states, ...rest } = trayWords(words(lang));
-		assert.deepEqual(Object.keys(rest).sort(), ["close", "gameWindow", "loginWindow", "open", "play", "tooltip", "unknownState"]);
+		assert.deepEqual(Object.keys(rest).sort(), ["close", "gameWindow", "loginWindow", "open", "play", "stopModels", "tooltip", "unknownState"]);
 		assert.deepEqual(Object.keys(states).sort(), worlds().sort());
 		for (const [name, text] of [...Object.entries(rest), ...Object.entries(states)]) {
 			assert.match(text, /^\S[^\n]*\S$/, `${lang} ${name}`);
@@ -117,8 +117,8 @@ test("the icon has all its words and a line for every state of the world, in bot
 	}
 	const ru = trayWords(words("ru"));
 	assert.deepEqual(
-		[ru.open, ru.play, ru.gameWindow, ru.loginWindow, ru.close, ru.tooltip],
-		["Открыть лаунчер", "Играть", "Окно игрового сервера", "Окно сервера входа", "Закрыть лаунчер", "L2 Single Player"],
+		[ru.open, ru.play, ru.gameWindow, ru.loginWindow, ru.stopModels, ru.close, ru.tooltip],
+		["Открыть лаунчер", "Играть", "Окно игрового сервера", "Окно сервера входа", "Остановить нейросети", "Закрыть лаунчер", "L2 Single Player"],
 	);
 	assert.deepEqual([ru.states.running, ru.states.ready, ru.states.playable, ru.states.starting], ["Мир работает", "Мир спит", "Мир спит", "Мир просыпается"]);
 });

@@ -1,11 +1,13 @@
 // Tests on temporary folders. The names of most of them have a space and Cyrillic letters.
 
+mod after_world_tests;
 mod author_pages_tests;
 mod author_settings_tests;
 mod client_job_tests;
 mod client_tests;
 mod fit_tests;
 mod folder_processes_tests;
+mod guard_tests;
 mod health_tests;
 mod hidden_start_tests;
 mod hidden_step_tests;

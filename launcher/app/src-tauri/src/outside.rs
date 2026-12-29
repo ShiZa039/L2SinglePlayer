@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use crate::client_windows;
 use crate::folder_processes::{self, Process};
+use crate::guard;
 use crate::health::{self, Health};
 use crate::hidden_step::{self, End, Going, Identity, Sought, Step};
 use crate::launch;
@@ -65,6 +66,8 @@ pub trait Outside: Send + Sync {
     fn folder_processes(&self) -> io::Result<Vec<Process>>;
     /// Ends this very process; Ok also when it is there no more.
     fn end_process(&self, process: &Process) -> io::Result<()>;
+    /// Starts the guard of the language models of this folder (guard.rs) and does not wait for it.
+    fn leave_guard(&self, root: &Path) -> io::Result<()>;
 }
 
 /// This computer.
@@ -159,5 +162,9 @@ impl Outside for Windows {
 
     fn end_process(&self, process: &Process) -> io::Result<()> {
         folder_processes::end(process)
+    }
+
+    fn leave_guard(&self, root: &Path) -> io::Result<()> {
+        guard::start(root)
     }
 }

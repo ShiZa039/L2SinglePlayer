@@ -23,10 +23,11 @@ export const sleepEn: Record<keyof typeof sleepRu, string> = {
 	"sleep.forcing": "The game server is being ended by force…",
 	"sleep.rest": "The game server has closed. The login server and the language models are closing…",
 
+	"sleep.noticed": "The game server closed without a command of the launcher. In this case the launcher closes the login server and the language models by itself.",
 	"sleep.asleep": "The world is asleep. The server confirmed that everything is saved.",
 	"sleep.asleepUnknown": "The world is asleep, but the server did not confirm that everything was saved: its log has no line about it. The last events may be lost.",
 	"sleep.asleepForced": "The world was ended by force. What was not saved and what the bots learned in this session may be lost.",
-	"sleep.left": "Still open: {list}. Their windows can be closed with the cross.",
+	"sleep.left": "Still open: {list}. The language models (llama-server.exe) are stopped by the button “Stop the language models” on “Home” or by the same line in the menu of the launcher icon by the clock. The windows of the other programs can be closed with the cross.",
 	"sleep.unread": "The launcher could not find out whether these programs are of this game folder, and did not touch them: {list}.",
 	"sleep.end.restarted": "The world has restarted.",
 	"sleep.end.cancelled": "The countdown is cancelled, the world goes on.",

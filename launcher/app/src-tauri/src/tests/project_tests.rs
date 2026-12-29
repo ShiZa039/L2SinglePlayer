@@ -105,7 +105,7 @@ fn shape_of_the_answer() {
     let sleep = json!({
         "stage": "idle", "kind": null, "by": null, "left": null, "busy": false, "closing": false,
         "canSleep": false, "canRestart": false, "canCancel": false, "closed": null, "restartClosed": null,
-        "question": null, "outcome": null, "refusal": null,
+        "question": null, "outcome": null, "refusal": null, "noticed": false,
     });
     assert_eq!(json["sleep"], sleep);
     let offer = |stages: Value, seconds: u32| json!({"stages": stages, "seconds": seconds, "closed": "notInstalled"});
@@ -126,7 +126,7 @@ fn shape_of_the_answer() {
     // This project is older than step 37.
     let client = json!({"place": "none", "entry": {"kind": "closed"}, "locked": "noStep", "free": 107_374_182_400u64, "fixes": [], "work": null, "failure": null});
     assert_eq!(json["client"], client);
-    for name in ["memory", "memoryQuestion", "stepFailure"] {
+    for name in ["memory", "memoryQuestion", "stepFailure", "modelsLeft"] {
         assert_eq!(json.get(name), Some(&Value::Null), "{name}");
     }
 

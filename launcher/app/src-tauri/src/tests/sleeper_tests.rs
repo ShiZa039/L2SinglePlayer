@@ -26,10 +26,10 @@ use crate::world_part::By;
 
 const LOG: &str = r"server\game\log\java0.log";
 const LOOP: &str = ":start\r\nif %ERRORLEVEL%==2 goto start\r\n";
-const GAME: u32 = 100;
-const LOGIN: u32 = 200;
+pub const GAME: u32 = 100;
+pub const LOGIN: u32 = 200;
 /// Of this folder, besides the two servers.
-const WINDOWS: [u32; 4] = [301, 302, 303, 304];
+pub const WINDOWS: [u32; 4] = [301, 302, 303, 304];
 pub const MODEL: u32 = 400;
 /// Of nobody here: the database, its watchman, the game, another folder of the game. So is every number from here on.
 pub const STRANGERS: [u32; 6] = [500, 501, 502, 600, 601, 602];
@@ -38,7 +38,7 @@ pub const STRANGERS: [u32; 6] = [500, 501, 502, 600, 601, 602];
 pub struct Computer {
     pub list: Vec<Process>,
     /// The pages answer from this process.
-    page: Option<u32>,
+    pub page: Option<u32>,
     world: Value,
     /// What a POST changes: (path, ok, error, the world after it).
     posts: Vec<(&'static str, bool, Option<&'static str>, Value)>,
@@ -48,7 +48,7 @@ pub struct Computer {
     pub immortal: Vec<u32>,
     status: u16,
     /// How many times it was asked for its processes.
-    listed: usize,
+    pub listed: usize,
 }
 
 impl Computer {
@@ -62,10 +62,10 @@ fn is_game(process: &Process) -> bool {
     process.line.as_ref().is_some_and(|line| line.contains("GameServer.jar"))
 }
 
-const GAME_LINE: &str = r"java -Xmx8g -jar ..\libs\GameServer.jar";
+pub const GAME_LINE: &str = r"java -Xmx8g -jar ..\libs\GameServer.jar";
 const LOGIN_LINE: &str = r"java -Xmx256m -jar ..\libs\LoginServer.jar";
 
-fn java(pid: u32, parent: u32, folder: &str, line: &str) -> Process {
+pub fn java(pid: u32, parent: u32, folder: &str, line: &str) -> Process {
     process(pid, "java.exe", Some(&format!(r"{folder}\tools\jdk-27+35\bin\java.exe")), Some(line)).child_of(parent)
 }
 
@@ -192,7 +192,7 @@ impl Test {
         self.computer.lock().unwrap().list.retain(|process| process.pid != GAME);
     }
 
-    fn ended(&self) -> Vec<u32> {
+    pub fn ended(&self) -> Vec<u32> {
         self.computer.lock().unwrap().ended.clone()
     }
 
@@ -214,7 +214,7 @@ impl Test {
     }
 
     /// Looks until the end of the sleep; only a few looks are needed for it.
-    fn to_the_end(&self) -> SleepView {
+    pub fn to_the_end(&self) -> SleepView {
         for _ in 0..5 {
             let view = self.view();
             if !view.busy {
@@ -482,8 +482,9 @@ fn one_list_for_a_look() {
     // It is decided and done by the same list.
     assert_eq!((asked(&look), test.ended()), (1, the_rest()));
     test.to_the_end();
-    // The world sleeps, and there is no game server at all.
-    assert_eq!(asked(&look), 0);
+    // The world sleeps, and there is no game server at all: whether the models are left is asked for once, and the loop of the windows,
+    // which does not run here, spares that one too (after_world_tests.rs).
+    assert_eq!(asked(&look), 1);
     let test = working();
     test.computer.lock().unwrap().page = None;
     test.view();

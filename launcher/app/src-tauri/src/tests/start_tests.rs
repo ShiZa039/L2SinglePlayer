@@ -134,6 +134,8 @@ pub struct FakeWindows {
     pause: Mutex<Arc<PauseStub>>,
     /// The parts of a start without windows in their order: the files, the pauses and the steps of the setup.
     pub parts: Mutex<Vec<String>>,
+    /// The folders a guard was left in.
+    pub guards: Mutex<Vec<PathBuf>>,
 }
 
 /// What Windows says when the player answers "no" to its question about the rights.
@@ -177,6 +179,7 @@ impl FakeWindows {
             hide: Mutex::new(Arc::new(Box::new(|_, _| Ok(())))),
             pause: Mutex::new(Arc::new(Box::new(|_| {}))),
             parts: Mutex::default(),
+            guards: Mutex::default(),
         })
     }
 
@@ -418,6 +421,11 @@ impl Outside for Arc<FakeWindows> {
     fn end_process(&self, process: &Process) -> io::Result<()> {
         let stub = self.end.lock().unwrap().clone();
         stub(process)
+    }
+
+    fn leave_guard(&self, root: &Path) -> io::Result<()> {
+        self.guards.lock().unwrap().push(root.to_path_buf());
+        Ok(())
     }
 }
 

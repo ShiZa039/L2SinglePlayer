@@ -11,6 +11,7 @@ const NOTHING: Sleep = {
 	left: null,
 	busy: false,
 	closing: false,
+	noticed: false,
 	canSleep: false,
 	canRestart: false,
 	canCancel: false,
@@ -64,6 +65,19 @@ test("a world that sleeps: what the server confirmed and what stayed open", () =
 	assert.deepEqual(outcomeOf({ ...asleep, saved: "forced", left: [], unread: [] }), [{ word: "sleep.asleepForced", tone: "attention" }]);
 	assert.deepEqual(outcomeOf({ kind: "cancelled" }), [{ word: "sleep.end.cancelled", tone: "quiet" }]);
 	assert.deepEqual(outcomeOf(null), []);
+});
+
+test("the launcher closes the rest by itself: why is said first", () => {
+	const rest: Sleep = { ...FALLS, stage: "rest", by: null, left: null, canCancel: false };
+	assert.deepEqual(home({ ...rest, noticed: true }, "stopping"), ["sleep.noticed", "sleep.rest"]);
+	assert.deepEqual(home(rest, "stopping"), ["sleep.rest"]);
+	const outcome = { kind: "asleep", saved: "unknown", left: ["a.exe (1)"], unread: ["b.exe (2)"] } as const;
+	const asleep: Sleep = { ...NOTHING, outcome: { ...outcome, left: [...outcome.left], unread: [...outcome.unread] } };
+	assert.deepEqual(home({ ...asleep, noticed: true }, "ready"), ["sleep.noticed", "sleep.asleepUnknown", "sleep.left", "sleep.unread"]);
+	assert.deepEqual(home(asleep, "ready"), ["sleep.asleepUnknown", "sleep.left", "sleep.unread"]);
+	// It is said of a world that sleeps or closes, and of nothing else.
+	assert.deepEqual(home({ ...FALLS, noticed: true }, "stopping"), ["sleep.countdown.stop"]);
+	assert.deepEqual(home({ ...AWAKE, noticed: true, outcome: { kind: "wokeAgain" } }), ["sleep.end.wokeAgain"]);
 });
 
 test("why there are no buttons is said only of a world that works", () => {

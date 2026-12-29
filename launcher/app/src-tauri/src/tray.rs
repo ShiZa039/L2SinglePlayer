@@ -29,6 +29,7 @@ const STATE: &str = "state";
 const PLAY: &str = "play";
 const GAME_WINDOW: &str = "game-window";
 const LOGIN_WINDOW: &str = "login-window";
+const STOP_MODELS: &str = "stop-models";
 const CLOSE: &str = "close";
 /// uID of the short-lived icon of the hint; the icon of the launcher itself belongs to Tauri.
 const HINT_ID: u32 = 0x4C32;
@@ -42,6 +43,7 @@ pub struct TrayWords {
     pub play: String,
     pub game_window: String,
     pub login_window: String,
+    pub stop_models: String,
     pub close: String,
     pub tooltip: String,
     /// For a state that is not in `states`, and until the first check.
@@ -57,6 +59,7 @@ impl Default for TrayWords {
             play: "Play".to_string(),
             game_window: "Game server window".to_string(),
             login_window: "Login server window".to_string(),
+            stop_models: "Stop the language models".to_string(),
             close: "Close the launcher".to_string(),
             tooltip: "L2 Single Player".to_string(),
             unknown_state: "The state of the world is not known yet".to_string(),
@@ -95,6 +98,7 @@ pub struct Face {
     pub play: Line,
     pub game: Tick,
     pub login: Tick,
+    pub models: Line,
     pub close: String,
 }
 
@@ -107,8 +111,8 @@ fn state_line<'a>(words: &'a TrayWords, world: Option<&str>) -> &'a str {
     world.and_then(|world| words.states.get(world)).unwrap_or(&words.unknown_state)
 }
 
-/// `world` - by `key_of`; None - nothing has been checked yet.
-pub fn face(words: &TrayWords, world: Option<&str>, can_play: bool, shown: Shown) -> Face {
+/// `world` - by `key_of`; None - nothing has been checked yet. `models_left` - the language models work without a world.
+pub fn face(words: &TrayWords, world: Option<&str>, can_play: bool, models_left: bool, shown: Shown) -> Face {
     let tick = |text: &str, window: Option<bool>| Tick {
         text: text.to_string(),
         enabled: window.is_some(),
@@ -121,6 +125,7 @@ pub fn face(words: &TrayWords, world: Option<&str>, can_play: bool, shown: Shown
         play: Line { text: words.play.clone(), enabled: can_play },
         game: tick(&words.game_window, shown.game),
         login: tick(&words.login_window, shown.login),
+        models: Line { text: words.stop_models.clone(), enabled: models_left },
         close: words.close.clone(),
     }
 }
@@ -134,6 +139,7 @@ struct Items {
     play: MenuItem<Wry>,
     game: CheckMenuItem<Wry>,
     login: CheckMenuItem<Wry>,
+    models: MenuItem<Wry>,
     close: MenuItem<Wry>,
 }
 
@@ -158,10 +164,15 @@ impl Items {
         text(&self.open, old.map(|old| &old.open), &new.open)?;
         text(&self.state, old.map(|old| &old.state), &new.state)?;
         text(&self.close, old.map(|old| &old.close), &new.close)?;
-        if old.map(|old| &old.play) != Some(&new.play) {
-            self.play.set_text(&new.play.text)?;
-            self.play.set_enabled(new.play.enabled)?;
-        }
+        let line = |item: &MenuItem<Wry>, was: Option<&Line>, is: &Line| {
+            if was != Some(is) {
+                item.set_text(&is.text)?;
+                item.set_enabled(is.enabled)?;
+            }
+            tauri::Result::Ok(())
+        };
+        line(&self.play, old.map(|old| &old.play), &new.play)?;
+        line(&self.models, old.map(|old| &old.models), &new.models)?;
         tick(&self.game, old.map(|old| &old.game), &new.game)?;
         tick(&self.login, old.map(|old| &old.login), &new.login)
     }
@@ -173,6 +184,7 @@ struct Known {
     words: TrayWords,
     world: Option<String>,
     can_play: bool,
+    models_left: bool,
     shown: Shown,
 }
 
@@ -211,7 +223,7 @@ impl Tray {
         let mut painted = lock(&self.painted);
         let new = {
             let known = lock(&self.known);
-            face(&known.words, known.world.as_deref(), known.can_play, known.shown)
+            face(&known.words, known.world.as_deref(), known.can_play, known.models_left, known.shown)
         };
         let old = painted.take().filter(|_| !anew);
         if old.as_ref() != Some(&new) && items.paint(old.as_ref(), &new).is_err() {
@@ -230,6 +242,7 @@ impl Tray {
         self.tell(|known| {
             known.world = key_of(state.verdict.world);
             known.can_play = state.verdict.action == Some(Action::Play);
+            known.models_left = state.models_left.is_some();
         });
     }
 
@@ -267,6 +280,13 @@ fn play(app: AppHandle<Wry>) {
     });
 }
 
+fn stop_models(app: AppHandle<Wry>) {
+    std::thread::spawn(move || {
+        let state = app.state::<Arc<Inspector>>().stop_models();
+        app.state::<Tray>().show_state(&state);
+    });
+}
+
 fn toggle(app: AppHandle<Wry>, server: Server) {
     std::thread::spawn(move || {
         if let Some(own) = app.state::<Arc<Inspector>>().own_processes() {
@@ -283,6 +303,7 @@ fn on_menu(app: &AppHandle<Wry>, event: MenuEvent) {
         PLAY => play(app.clone()),
         GAME_WINDOW => toggle(app.clone(), Server::Game),
         LOGIN_WINDOW => toggle(app.clone(), Server::Login),
+        STOP_MODELS => stop_models(app.clone()),
         // As the cross: with a living world the page asks first.
         CLOSE => {
             if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
@@ -295,7 +316,7 @@ fn on_menu(app: &AppHandle<Wry>, event: MenuEvent) {
 
 /// Puts the icon by the clock. Without it the launcher works as well, only its window is minimized and not hidden.
 pub fn build(app: &AppHandle<Wry>) -> tauri::Result<()> {
-    let first = face(&TrayWords::default(), None, false, Shown::default());
+    let first = face(&TrayWords::default(), None, false, false, Shown::default());
     let item = |id: &str, text: &str, enabled: bool| MenuItem::with_id(app, id, text, enabled, None::<&str>);
     let tick = |id: &str, tick: &Tick| CheckMenuItem::with_id(app, id, &tick.text, tick.enabled, tick.ticked, None::<&str>);
     let open = item(OPEN, &first.open, true)?;
@@ -303,8 +324,9 @@ pub fn build(app: &AppHandle<Wry>) -> tauri::Result<()> {
     let play = item(PLAY, &first.play.text, first.play.enabled)?;
     let game = tick(GAME_WINDOW, &first.game)?;
     let login = tick(LOGIN_WINDOW, &first.login)?;
+    let models = item(STOP_MODELS, &first.models.text, first.models.enabled)?;
     let close = item(CLOSE, &first.close, true)?;
-    let menu = Menu::with_items(app, &[&open, &state, &play, &game, &login, &close])?;
+    let menu = Menu::with_items(app, &[&open, &state, &play, &game, &login, &models, &close])?;
     let picture = app.default_window_icon().cloned().ok_or_else(|| tauri::Error::AssetNotFound("the window icon".to_string()))?;
     let icon = TrayIconBuilder::with_id(ICON_ID)
         .icon(picture)
@@ -319,7 +341,7 @@ pub fn build(app: &AppHandle<Wry>) -> tauri::Result<()> {
         .on_menu_event(on_menu)
         .build(app)?;
     // `painted` stays empty: the first word of anybody writes everything.
-    let _ = app.state::<Tray>().items.set(Items { icon, open, state, play, game, login, close });
+    let _ = app.state::<Tray>().items.set(Items { icon, open, state, play, game, login, models, close });
     Ok(())
 }
 

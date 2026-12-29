@@ -40,15 +40,40 @@ test("the other line is said only while the windows are hidden, and only where t
 	assert.equal(translate("ru", "sleep.end.stopGoes", {}, true), ru["sleep.end.stopGoes"]);
 });
 
-test("what the launcher could not close is ended in Task Manager, and nothing more is promised", () => {
-	for (const { hidden } of DICTIONARIES) {
+test("what the launcher could not close: the button for the language models, Task Manager for the rest, and nothing more is promised", () => {
+	for (const { base, hidden } of DICTIONARIES) {
 		for (const key of ["sleep.left", "setup.notAsleep.left"]) {
-			assert.match(hidden[key]!, /Ctrl\+Shift\+Esc.*java\.exe.*llama-server\.exe/, key);
+			for (const text of [base[key]!, hidden[key]!]) {
+				assert.ok(text.includes(base["home.stopModels"]!), key);
+			}
+			assert.match(hidden[key]!, /[«“](Остановить нейросети|Stop the language models)[»”].*Ctrl\+Shift\+Esc.*java\.exe/, key);
+			// Their windows are there: they are closed with the cross.
+			assert.doesNotMatch(base[key]!, /Ctrl\+Shift\+Esc/, key);
 			// The world does not wake beside a login server at work, and a launcher that has failed once may fail again.
 			assert.doesNotMatch(hidden[key]!, /усыпите|оживите|лаунчер закроет|put the world to sleep|wake the world|launcher will close/i, key);
 		}
 	}
 	assert.match(hiddenRu["setup.notAsleep.left"], /Потом нажмите «Повторить»\.$/);
+});
+
+test("without windows the language models close by themselves after both servers, and with them nobody closes them", () => {
+	const both = /нейросети[^.]* закроются сами, когда закроются оба сервера|language models[^.]* close by themselves when both servers have closed/i;
+	for (const { base, hidden } of DICTIONARIES) {
+		for (const key of ["close.lives", "close.databaseLost.lives", "close.starting.lives", "close.restarting.lives", "close.stopping.followed", "close.stuck.windows"]) {
+			assert.match(hidden[key]!, both, key);
+		}
+		for (const [key, text] of Object.entries(base)) {
+			assert.doesNotMatch(text, both, key);
+		}
+	}
+	// The launcher that is open closes the rest without a press.
+	assert.match(hiddenRu["sleep.join"], /лаунчер сам закроет.*не нужно/);
+	assert.match(ru["sleep.join"], /^Нажмите «Усыпить мир»/);
+	// A world started with windows keeps its start files open, and the launcher does not close the rest over them without a press.
+	assert.match(hiddenRu["sleep.join"], /запускали с окнами, нажмите/);
+	assert.match(hiddenEn["sleep.join"], /started with windows, do press it/);
+	assert.match(hiddenRu["home.databaseLost"], /запускали с окнами, закройте ещё и окно файла запуска игрового сервера/);
+	assert.match(hiddenEn["home.databaseLost"], /started with windows, close the window of the start file of the game server too/);
 });
 
 test("a world that is still being written down is left alone, whatever has a window", () => {

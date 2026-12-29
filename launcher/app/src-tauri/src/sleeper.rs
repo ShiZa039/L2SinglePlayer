@@ -7,7 +7,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use crate::folder_processes::{self, Own, Process};
@@ -16,7 +16,7 @@ use crate::module_api::{self, NOT_SERVED, OK};
 use crate::outside::Outside;
 use crate::pages::{self, MapPort};
 use crate::running::{self, Activity, Observed};
-use crate::sleep::{plan, Act, Falling, Look, Outcome, Plan, Saved, Sleep};
+use crate::sleep::{plan, Act, Falling, Look, Outcome, Plan, Saved, Sleep, REST_LIMIT};
 use crate::sleep_view::{self, Power, Reach, Refusal, RestartClosed, SleepView};
 use crate::text::open_shared;
 use crate::world_action::WorldAction;
@@ -40,6 +40,8 @@ struct Memory {
     close: bool,
     refusal: Option<(Refusal, Instant)>,
     looked: Option<Instant>,
+    /// This closing was begun by the end of the game server, not by an order of the launcher.
+    noticed: bool,
 }
 
 #[derive(Default)]
@@ -224,6 +226,11 @@ impl Sleeper {
                 if own.is_some_and(|own| !own.game.is_empty()) {
                     return Sleep::Done(Outcome::WokeAgain, now);
                 }
+                // Nobody has asked for this end, and the world is coming back: it needs its neighbours. After an order to sleep the
+                // consoles of the servers are there as a rule, and they are the first to be ended.
+                if lock(&self.memory).noticed && own.is_some_and(Own::awaits_a_game) {
+                    return Sleep::Idle;
+                }
                 let (sleep, to_end) = sleep.rest(own, now);
                 place.end(&to_end);
                 sleep
@@ -238,7 +245,10 @@ impl Sleeper {
         memory.refusal = memory.refusal.take().filter(|(_, since)| now.saturating_duration_since(*since) <= WORDS_STAY);
         let refusal = memory.refusal.as_ref().map(|(refusal, _)| refusal.clone());
         let restart_closed = page.reach.part().and_then(|_| place.restart_closed(own));
+        // Nothing goes on and nothing is told any more: whatever comes next has a beginning of its own.
+        memory.noticed &= memory.sleep != Sleep::Idle;
         let view = sleep_view::view(&memory.sleep, memory.close, refusal, &page.reach, restart_closed, now);
+        let view = SleepView { noticed: memory.noticed, ..view };
         (view, sleep_view::power(&memory.sleep, &page.reach))
     }
 
@@ -255,6 +265,7 @@ impl Sleeper {
         let now = self.now();
         let mut memory = lock(&self.memory);
         memory.refusal = None;
+        memory.noticed = false;
         memory.close = close && begun.is_ok();
         match begun {
             Ok(falling) => memory.sleep = Sleep::Falling(falling),
@@ -323,6 +334,7 @@ impl Sleeper {
         // A countdown nobody followed: its cancel is told as well.
         if idle && memory.refusal.is_none() {
             memory.sleep = Sleep::Done(Outcome::Cancelled, self.now());
+            memory.noticed = false;
         }
         if !memory.sleep.busy() {
             memory.close = false;
@@ -361,6 +373,24 @@ impl Sleeper {
         let own = (act != Act::Nothing).then(|| place.own()).flatten();
         let sleep = self.act(place, own.as_ref(), sleep, act, now);
         lock(&self.memory).sleep = sleep;
+    }
+
+    /// The game server has ended without the launcher (world_end.rs): the rest is closed by the next looks, as after "put to sleep". The
+    /// window stays open. False - something else goes on this very moment, nothing was begun.
+    pub fn world_ended(&self, place: Place) -> bool {
+        // A look that goes on would write over it, and its deeds may be about the same processes.
+        let _drive = match self.drive.try_lock() {
+            Ok(drive) => drive,
+            Err(TryLockError::Poisoned(left)) => left.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        if self.busy() {
+            return false;
+        }
+        let saved = if shut_down(place.root) { Saved::Yes } else { Saved::Unknown };
+        let sleep = Sleep::Rest { saved, until: self.now() + REST_LIMIT, list: None };
+        *lock(&self.memory) = Memory { sleep, noticed: true, ..Memory::default() };
+        true
     }
 
     /// The window stays open whatever the world comes to.

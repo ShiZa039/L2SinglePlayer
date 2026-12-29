@@ -13,6 +13,7 @@ import { Icon, type IconName } from "./icons";
 import { AsideLoads } from "./LlmCard";
 import { SleepButtons, SleepReason } from "./SleepWorld";
 import { StopDatabase } from "./StopDatabase";
+import { StopModels } from "./StopModels";
 
 const REASON_ID = "start-reason";
 
@@ -282,6 +283,7 @@ export function Home({ check, news, onStart }: Props) {
 					<AsideLoads data={check.data} />
 				</div>
 				<UpdateNews check={check} news={news} onStart={onStart} />
+				<StopModels check={check} />
 				<StopDatabase check={check} word="home.databaseStuck" />
 			</div>
 		</section>

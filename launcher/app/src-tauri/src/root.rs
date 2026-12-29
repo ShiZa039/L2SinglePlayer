@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-const ROOT_ARGUMENT: &str = "--root";
+pub const ROOT_ARGUMENT: &str = "--root";
 /// A folder with this file is a copy of the project.
 const PROJECT_MARK: &str = r"setup\01_setup.ps1";
 /// A copy where the server was built; a working copy of git has none.

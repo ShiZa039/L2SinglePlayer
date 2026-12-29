@@ -17,8 +17,12 @@
 // game into the server of this computer (client_entry.rs).
 // For a database that is a service of Windows it opens the windows of steps 02 and 02a: they ask for its password, the launcher never.
 // It ends processes, and only of this folder of the game (folder_processes.rs, sleep.rs): when the player puts the world to sleep and
-// the game server has ended by itself - the login server, the language models and the windows of their start files; the game server
-// itself - only when it did not end and the player answered so. The database and its watchman are never among them.
+// the game server has ended by itself - the login server, the language models and the windows of their start files; the same when the game
+// server has ended without the launcher and the windows are hidden (world_end.rs); the game server itself - only when it did not end and
+// the player answered so; the language models alone - by a button, when the world sleeps (project_models.rs). The database and its
+// watchman are never among them.
+// When it closes while the world lives with hidden windows, it leaves a guard: this program once more, without a window. It waits for the
+// end of the servers of this folder, ends the language models of the folder and goes (guard.rs).
 // Of the windows of other programs it touches only the main windows and the splash screens of the servers of this folder: it hides them,
 // shows them again and brings them forward (server_windows.rs); no window is closed and nothing is pressed in it. When the launcher
 // closes, the hidden ones go to the taskbar.
@@ -35,6 +39,7 @@ mod closing;
 mod fit;
 mod folder_processes;
 mod geodata_source;
+mod guard;
 mod health;
 mod hidden_start;
 mod hidden_step;
@@ -52,6 +57,7 @@ mod pages;
 mod project;
 mod project_client;
 mod project_git;
+mod project_models;
 mod project_settings;
 mod repair_plan;
 mod report;
@@ -82,6 +88,7 @@ mod wake;
 mod win;
 mod win_memory;
 mod world_action;
+mod world_end;
 mod world_part;
 
 #[cfg(test)]
@@ -279,6 +286,17 @@ async fn keep_launcher_open(inspector: State<'_, Arc<Inspector>>) -> Result<Proj
     aside(inspector, Inspector::keep_launcher_open).await
 }
 
+/// Ends the language models that work though the world sleeps (`modelsLeft`). While the world needs them nothing is ended.
+#[tauri::command]
+async fn stop_models(app: AppHandle<Wry>, inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    let stop = move |inspector: &Inspector| {
+        let state = inspector.stop_models();
+        app.state::<Tray>().show_state(&state);
+        state
+    };
+    aside(inspector, stop).await
+}
+
 /// Whether the bot AI models start with the world, from its next start on.
 #[tauri::command]
 async fn use_llm(inspector: State<'_, Arc<Inspector>>, on: bool) -> Result<ProjectState, String> {
@@ -377,7 +395,8 @@ fn look_after_the_sleep(app: AppHandle<Wry>) {
     });
 }
 
-/// Hides the windows of the servers or gives them back, and tells the menu by the clock how they stand. Lives as long as the launcher.
+/// Hides the windows of the servers or gives them back, and tells the menu by the clock how they stand. The same list of processes shows
+/// the end of a world nobody has put to sleep here. Lives as long as the launcher.
 fn look_after_the_windows(app: AppHandle<Wry>) {
     std::thread::spawn(move || {
         let mut servers: Option<Servers> = None;
@@ -385,8 +404,11 @@ fn look_after_the_windows(app: AppHandle<Wry>) {
         loop {
             std::thread::sleep(WINDOWS_LOOK);
             if asked.is_none_or(|asked| asked.elapsed() >= SERVERS_LOOK) {
-                servers = app.state::<Arc<Inspector>>().own_processes().map(|own| Servers::of(&own));
+                let inspector = app.state::<Arc<Inspector>>();
+                let own = inspector.own_processes();
+                servers = own.as_ref().map(Servers::of);
                 asked = Some(Instant::now());
+                inspector.follow_the_world(own, app.state::<ServerWindows>().hides());
             }
             let shown = match &servers {
                 Some(servers) => app.state::<ServerWindows>().look(servers),
@@ -413,13 +435,17 @@ fn look_after_the_tray(app: AppHandle<Wry>) {
     });
 }
 
-/// The last thing the launcher does, whatever has closed it: the world lives on, whole and with windows it can be stopped by.
+/// The last thing the launcher does, whatever has closed it: the world lives on, whole and with windows it can be stopped by. The models
+/// have none, so the guard stays for them.
 fn leave(app: &AppHandle<Wry>) {
     app.state::<Tray>().take_away();
     let inspector = app.state::<Arc<Inspector>>();
     inspector.finish_the_start(START_ENDS);
     if let Some(own) = inspector.own_processes() {
-        app.state::<ServerWindows>().leave(&Servers::of(&own));
+        let windows = app.state::<ServerWindows>();
+        let hides = windows.hides();
+        windows.leave(&Servers::of(&own));
+        inspector.leave_a_guard(hides, &own);
     }
 }
 
@@ -438,6 +464,13 @@ fn exe_folder() -> PathBuf {
 
 fn main() {
     let given_root = root::root_argument(std::env::args_os().skip(1));
+    // Before anything of the window: a second launcher hands over to the first one, and the guard is not a launcher.
+    if guard::is_asked(std::env::args_os().skip(1)) {
+        if let Some(root) = given_root {
+            guard::run(&root);
+        }
+        return;
+    }
     tauri::Builder::default()
         // Must be the first plugin (plugin README): a second start hands over to the first one and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)))
@@ -494,6 +527,7 @@ fn main() {
             cancel_world_stop,
             answer_stuck,
             keep_launcher_open,
+            stop_models,
             install_server,
             install_llm,
             install_client,

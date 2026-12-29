@@ -30,6 +30,7 @@ import type {
 } from "./project";
 import type { AuthorSettings, Bounds, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Tab, Unit } from "./authorSettings";
 import { CLIENT_DEMOS, CLOSED_GAME, clientPart, demoClient, GAME_HERE, gameOf, NO_GAME } from "./demoClient";
+import { demoModels, MODELS_DEMOS } from "./demoModels";
 import { demoGitHub, demoRepair, demoWork, NO_REPAIRS, SETUP_DEMOS, SETUP_NO_MODEL, SETUP_READY } from "./demoSetup";
 import { demoWorld } from "./demoWorld";
 import type { RateValues } from "./rates";
@@ -246,6 +247,7 @@ interface Changes {
 	projectVersion?: string | null;
 	memory?: ProjectState["memory"];
 	startTrouble?: ProjectState["startTrouble"];
+	modelsLeft?: ProjectState["modelsLeft"];
 	serverMemory?: ServerMemory | null;
 	pages?: Pages | null;
 	report?: ProjectState["report"];
@@ -265,6 +267,7 @@ const NO_SLEEP: Sleep = {
 	left: null,
 	busy: false,
 	closing: false,
+	noticed: false,
 	canSleep: false,
 	canRestart: false,
 	canCancel: false,
@@ -336,6 +339,7 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 		memoryQuestion: null,
 		stepFailure: null,
 		startTrouble: null,
+		modelsLeft: null,
 		...(verdict?.world && BY_WORLD[verdict.world]),
 		running: {
 			gameServer: service("stopped", 7777),
@@ -428,8 +432,14 @@ const SETUPS = Object.entries({ ...SETUP_DEMOS, ...CLIENT_DEMOS }).map(([name, d
 	return [name, answer({ setup: parts === "none" ? { ...setup, repair: NO_REPAIRS } : setup, verdict, llm, client, ...here, ...locked, ...(parts === "none" ? bare : partly) })];
 });
 
+/** The world sleeps, and its language models may be still at work (demoModels.ts). */
+const LEFT = Object.entries(MODELS_DEMOS).map(([name, { modelsLeft, sleep }]): [string, Loader] => [
+	name,
+	answer({ verdict: READY, running: modelsLeft ? MODELS : {}, modelsLeft, sleep: { ...NO_SLEEP, ...sleep } }),
+]);
+
 const DEMOS: Record<string, Loader | undefined> = {
-	...Object.fromEntries(SETUPS),
+	...Object.fromEntries([...SETUPS, ...LEFT]),
 	/** The world is put to sleep from the launcher. The seconds stand here; they go after a press in ?demo=runningClean. */
 	sleepCountdown: sleeping("stopping", { ...FALLS, stage: "countdown", by: "console", left: 9, canCancel: true }),
 	/** The launcher was opened again in the middle of its own countdown. */
@@ -455,7 +465,6 @@ const DEMOS: Record<string, Loader | undefined> = {
 	asleep: slept({ kind: "asleep", saved: "yes", left: [], unread: [] }),
 	asleepUnknown: slept({ kind: "asleep", saved: "unknown", left: [], unread: [] }),
 	asleepForced: slept({ kind: "asleep", saved: "forced", left: [], unread: [] }),
-	asleepLeft: slept({ kind: "asleep", saved: "yes", left: ["llama-server.exe (5120)", "cmd.exe (4242)"], unread: ["java.exe (6604)"] }),
 	restartCountdown: sleeping("restarting", { ...RESTARTS, stage: "countdown", by: "console", left: 9, canCancel: true }),
 	restartSaving: sleeping("restarting", { ...RESTARTS, stage: "saving" }),
 	restartLoading: sleeping("restarting", { ...RESTARTS, stage: "loading" }),
@@ -956,6 +965,11 @@ export function demoFromAddress(): Demo | undefined {
 			const changed = { ...now, llm: { ...now.llm, on }, running: { ...now.running, chatModel: { ...chatModel, switchedOff: !on && chatModel.activity === "stopped" } } };
 			current = async () => changed;
 			return changed;
+		}
+		const stopped = await demoModels(command, name, now);
+		if (stopped) {
+			current = async () => stopped;
+			return stopped;
 		}
 		const game = await demoClient(command, name, now);
 		if (game) {

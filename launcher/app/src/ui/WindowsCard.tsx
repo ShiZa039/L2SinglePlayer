@@ -48,6 +48,7 @@ export function WindowsCard({ toClock, onToClock, servers, onServers }: WindowsC
 			<Switch on={servers} onChange={onServers} name={t("windows.servers")}>
 				<p>{t(servers ? "windows.servers.on" : "windows.servers.off")}</p>
 				<p>{t("windows.servers.when")}</p>
+				{!servers && <p>{t("windows.servers.models")}</p>}
 			</Switch>
 		</section>
 	);

@@ -25,10 +25,29 @@ pub fn window(pid: u32, root: &str, file: &str) -> Process {
     process(pid, "cmd.exe", Some(r"C:\WINDOWS\system32\cmd.exe"), Some(&format!(r#"C:\WINDOWS\system32\cmd.exe  /K "{root}\{file}""#)))
 }
 
+/// The console of a double click on the start file of the whole world.
+pub fn world_file(pid: u32, root: &str) -> Process {
+    let line = format!(r#"C:\WINDOWS\system32\cmd.exe /c ""{root}\start_server.bat" ""#);
+    process(pid, "cmd.exe", Some(r"C:\WINDOWS\system32\cmd.exe"), Some(&line))
+}
+
 /// (the game servers, the rest, the unread)
 fn sorted_for(root: &str, list: &[Process]) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let pids = |list: &[Process]| list.iter().map(|process| process.pid).collect::<Vec<_>>();
-    let Own { game, login, login_runs, rest, unread, all } = sort(Path::new(root), list);
+    let own = sort(Path::new(root), list);
+    let servers = !own.game.is_empty() || own.rest.iter().any(|process| !own.models.contains(process));
+    assert_eq!(own.surely_has_servers(), servers || own.world_file_runs);
+    assert_eq!(own.has_servers(), own.surely_has_servers() || own.unread.iter().any(|process| process.name == "java.exe"));
+    let Own { game, login, login_runs, rest, game_file_runs, world_file_runs: _, models, unread, all } = own;
+    // In the order of `rest`: the consoles of the models come before the models there too.
+    let is_model = |process: &&Process| {
+        process.name == "llama-server.exe" || process.line.as_ref().is_some_and(|line| line.to_lowercase().replace('/', r"\").contains(r"\llm\"))
+    };
+    assert_eq!(models, rest.iter().filter(is_model).cloned().collect::<Vec<_>>());
+    let is_game_file = |process: &Process| {
+        process.name == "cmd.exe" && process.line.as_ref().is_some_and(|line| line.to_lowercase().replace('/', r"\").contains(r"\run\game.bat"))
+    };
+    assert_eq!(game_file_runs, rest.iter().any(is_game_file));
     let is_login = |process: &Process| process.line.as_ref().is_some_and(|line| line.contains("LoginServer.jar"));
     assert_eq!((login_runs, all.as_slice()), (rest.iter().any(is_login), list));
     assert_eq!(login, rest.iter().filter(|process| is_login(process)).cloned().collect::<Vec<_>>());
@@ -143,6 +162,74 @@ fn the_model_on_trial() {
     for port in ["--port 51234", "--port  8082"] {
         assert!(!of_the_world(Some(&line(port))), "{port}");
     }
+}
+
+/// The list of Windows has an order of its own: a model may come before the start file that runs it again.
+#[test]
+fn the_models_and_the_game_file() {
+    let model = process(1, "llama-server.exe", Some(r"D:\Game\llm\bin\llama-server.exe"), Some("llama-server.exe --port 8080"));
+    let on_trial = process(2, "llama-server.exe", Some(r"D:\Game\llm\bin\llama-server.exe"), Some("llama-server.exe --port 51234"));
+    let foreign = process(3, "llama-server.exe", Some(r"D:\GameX\llm\bin\llama-server.exe"), Some("llama-server.exe --port 8080"));
+    let list = [
+        model,
+        on_trial,
+        foreign,
+        window(4, r"D:\Game", r"run\login.bat"),
+        window(5, r"D:\Game", r"llm\run_4b.bat"),
+        window(6, r"D:\GameX", r"run\game.bat"),
+        window(7, r"D:\GameX", r"llm\run_8b.bat"),
+        window(8, r"D:\Game", r"llm\run_8b.bat"),
+    ];
+    let own = sort(Path::new(r"D:\Game"), &list);
+    let pids = |list: &[Process]| list.iter().map(|process| process.pid).collect::<Vec<_>>();
+    assert_eq!((pids(&own.models), own.game_file_runs), (vec![5, 8, 1], false));
+    assert_eq!(pids(&own.rest), [4, 5, 8, 1]);
+    let own = sort(Path::new(r"D:\Game"), &[window(6, r"D:\Game", r"run\game.bat")]);
+    assert!(own.game_file_runs && own.models.is_empty() && own.has_servers());
+}
+
+/// The world is being started by hand: that console is seen, and it is in nothing that is ended or named.
+#[test]
+fn the_start_file_of_the_world() {
+    let root = r"D:\Game";
+    let by = |process: Process| sort(Path::new(root), &[process]);
+    let line = |line: &str| process(1, "cmd.exe", None, Some(line));
+    for console in [
+        world_file(1, root),
+        window(1, root, "start_server.bat"),
+        line(r#""C:\WINDOWS\system32\cmd.exe" /c "d:/GAME/Start_Server.BAT""#),
+    ] {
+        let own = by(console.clone());
+        assert!(own.world_file_runs && own.has_servers() && own.surely_has_servers() && own.awaits_a_game(), "{console:?}");
+        assert_eq!(own, Own { world_file_runs: true, all: vec![console], ..Own::default() });
+    }
+    for console in [
+        world_file(1, r"D:\GameX"),
+        world_file(1, r"D:\Game\_worktrees\X"),
+        window(1, root, "start_server.bat.old"),
+        line(r"cmd.exe /k type D:\Game\start_server.bat"),
+        process(1, "cmd.exe", None, None),
+        Process { name: "java.exe".to_string(), ..world_file(1, root) },
+    ] {
+        let own = by(console.clone());
+        assert!(!own.world_file_runs && !own.has_servers() && !own.awaits_a_game(), "{console:?}");
+    }
+}
+
+/// A console Windows does not let us read says nothing of a server, nor does a login server that was read.
+#[test]
+fn a_java_that_may_be_the_game_server() {
+    let seen = |process: Process| {
+        let own = sort(Path::new(r"D:\Game"), &[process]);
+        (own.unread.len(), own.may_hide_a_game(), own.has_servers())
+    };
+    let by_hand = |line: Option<&str>| Process { line: line.map(str::to_string), ..java(9, 1, r"D:\Game", "") };
+    assert_eq!(seen(by_hand(None)), (1, true, true));
+    assert_eq!(seen(by_hand(Some(GAME_LINE))), (1, true, true));
+    assert_eq!(seen(by_hand(Some(LOGIN_LINE))), (1, false, true));
+    assert_eq!(seen(process(9, "java.exe", None, None)), (1, true, true));
+    assert_eq!(seen(process(9, "cmd.exe", None, None)), (1, false, false));
+    assert_eq!(seen(process(9, "llama-server.exe", None, None)), (1, false, false));
 }
 
 const GAME_LINE: &str = r#""java.exe" -server -Xmx8g -jar ..\libs\GameServer.jar"#;

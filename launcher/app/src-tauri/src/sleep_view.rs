@@ -116,6 +116,8 @@ pub struct SleepView {
     /// How the last one ended.
     pub outcome: Option<Outcome>,
     pub refusal: Option<Refusal>,
+    /// The game server has gone without an order of the launcher, which only closes the rest: said of that closing and of its outcome.
+    pub noticed: bool,
 }
 
 /// What the servers do because of it, for the verdict of the Home page.
@@ -226,5 +228,7 @@ pub fn view(
             _ => None,
         },
         refusal,
+        // Known only to the one who has begun the closing (sleeper.rs).
+        noticed: false,
     }
 }

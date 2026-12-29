@@ -124,6 +124,10 @@ impl Keeper {
         self.shows = Some(shows);
     }
 
+    pub fn hides(&self) -> bool {
+        self.shows == Some(false)
+    }
+
     /// The main window of every server; for the first look at a server it is chosen among its windows, then it stays the same.
     fn find_mains<'a>(&mut self, servers: &Servers, seen: &'a [Seen]) -> Vec<&'a Seen> {
         let mut mains = Vec::new();
@@ -310,6 +314,11 @@ impl ServerWindows {
 
     pub fn set_mode(&self, shows: bool) {
         self.keeper().set_mode(shows);
+    }
+
+    /// The page has said that the player does not want the windows. False also before it has said anything and after `leave`.
+    pub fn hides(&self) -> bool {
+        self.keeper().hides()
     }
 
     /// None - Windows did not tell: nothing is known, and nothing is done.

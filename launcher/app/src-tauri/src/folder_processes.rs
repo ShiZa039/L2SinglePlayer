@@ -1,7 +1,8 @@
 // The processes the start of the world leaves behind: the servers (java.exe), the language models (llama-server.exe) and the windows of
 // their start files (cmd.exe) - which of them are of this folder of the game, and how one of them is ended. When to end them is decided
-// in sleep.rs and done by sleeper.rs. Everything else on the computer - the database and its watchman, the game, the voice, another
-// folder of the game, the player's own console - is never touched: what is not surely of this folder is left alone and named.
+// in sleep.rs and done by sleeper.rs; the models alone are ended by project_models.rs and guard.rs as well. Everything else on the
+// computer - the database and its watchman, the game, the voice, another folder of the game, the player's own console - is never
+// touched: what is not surely of this folder is left alone and named.
 // A server is known by the window it runs in: the start file opens a console, and java.exe is its child, also after a restart. Where
 // the Java lies says nothing: a copied folder may start the Java of the old one, and a folder inside of this one has a Java of its own.
 
@@ -20,7 +21,10 @@ use crate::world_part::plain_path;
 const JAVA: &str = "java.exe";
 const CONSOLE: &str = "cmd.exe";
 const MODEL_PROGRAM: &str = r"llm\bin\llama-server.exe";
-const SERVER_WINDOWS: [&str; 2] = [r"run\game.bat", r"run\login.bat"];
+/// Starts the models and both servers, each in a window of its own, and ends after the last of them.
+const WORLD_FILE: &str = "start_server.bat";
+const GAME_WINDOW: &str = r"run\game.bat";
+const SERVER_WINDOWS: [&str; 2] = [GAME_WINDOW, r"run\login.bat"];
 const MODEL_WINDOWS: &str = "llm";
 /// The Java of the folder lies here.
 const TOOLS: &str = "tools";
@@ -60,8 +64,43 @@ pub struct Own {
     pub rest: Vec<Process>,
     /// They may be of this folder: Windows did not say what they are, or a server was started by hand. They are only named.
     pub unread: Vec<Process>,
+    /// The console of run\game.bat is there: it may be about to start the game server again.
+    pub game_file_runs: bool,
+    /// The console of start_server.bat is there: the world is being started by hand, and its game server comes last. That console is in
+    /// none of the lists here but `all`: it is never ended and never named.
+    pub world_file_runs: bool,
+    /// Surely the language models of this folder, in the order they are ended: the consoles of llm\*.bat first, then the models. All of
+    /// them are in `rest` too.
+    pub models: Vec<Process>,
     /// The whole list: a login server whose window was ended first has no parent any more, and it is still the one of `rest`.
     pub all: Vec<Process>,
+}
+
+impl Own {
+    /// A Java that may be a game server of this folder: Windows did not say what it is, or it was started by hand.
+    pub fn may_hide_a_game(&self) -> bool {
+        self.unread_java().any(|process| process.line.as_ref().is_none_or(|line| names_file(line, GAME_JAR)))
+    }
+
+    /// Though no game server is seen, one may be there or come at any moment.
+    pub fn awaits_a_game(&self) -> bool {
+        self.game_file_runs || self.world_file_runs || self.may_hide_a_game()
+    }
+
+    /// Some server of this folder is there, or its start file.
+    pub fn surely_has_servers(&self) -> bool {
+        // Whatever is in `rest` besides the models is a login server or the console of a server.
+        !self.game.is_empty() || self.world_file_runs || self.rest.len() > self.models.len()
+    }
+
+    /// The same, or a Java that may be one of them.
+    pub fn has_servers(&self) -> bool {
+        self.surely_has_servers() || self.unread_java().next().is_some()
+    }
+
+    fn unread_java(&self) -> impl Iterator<Item = &Process> {
+        self.unread.iter().filter(|process| is_named(process, JAVA))
+    }
 }
 
 /// The start file a console was opened for, as plain_path writes it: what stands right after /K or /C. The forms Windows and the start
@@ -95,8 +134,12 @@ fn path_of(root: &Path, file: &str) -> String {
 }
 
 /// `command` - as starts_file gives it.
+fn starts(command: &str, root: &Path, file: &str) -> bool {
+    command.strip_prefix(&path_of(root, file)).is_some_and(ends_here)
+}
+
 fn starts_server(command: &str, root: &Path) -> bool {
-    SERVER_WINDOWS.iter().any(|file| command.strip_prefix(&path_of(root, file)).is_some_and(ends_here))
+    SERVER_WINDOWS.iter().any(|file| starts(command, root, file))
 }
 
 fn is_window_of(line: &str, root: &Path) -> bool {
@@ -174,6 +217,10 @@ pub fn sort(root: &Path, list: &[Process]) -> Own {
         };
         target.push(process.clone());
     }
+    let command = |window: &Process| window.line.as_deref().and_then(starts_file).unwrap_or_default();
+    own.game_file_runs = windows.iter().any(|window| starts(&command(window), root, GAME_WINDOW));
+    own.world_file_runs = list.iter().any(|one| is_named(one, CONSOLE) && starts(&command(one), root, WORLD_FILE));
+    own.models = windows.iter().filter(|window| !starts_server(&command(window), root)).chain(&models).cloned().collect();
     own.login_runs = !login.is_empty();
     own.rest = [&windows[..], &login, &models].concat();
     own.login = login;

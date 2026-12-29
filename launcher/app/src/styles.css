@@ -621,14 +621,15 @@ input {
 	overflow-wrap: anywhere;
 }
 
-.stop-database {
+.stop-database,
+.stop-models {
 	display: grid;
 	gap: 8px;
 	justify-items: start;
 	margin-top: 8px;
 }
 
-.home .stop-database {
+.home :is(.stop-database, .stop-models) {
 	justify-items: center;
 	margin-top: 16px;
 	text-wrap: balance;

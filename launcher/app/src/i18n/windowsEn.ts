@@ -12,10 +12,12 @@ export const windowsEn: Record<keyof typeof windowsRu, string> = {
 	"windows.servers.on": "The windows of the servers and of the language models open together with the world.",
 	"windows.servers.off": "The world starts without black windows, and the windows of the servers are hidden in the icon of the launcher by the clock.",
 	"windows.servers.when": "The windows of the servers change at once, the black ones from the next start of the world. While the world is running, the window of a server can be opened from the menu of the icon by the clock.",
+	"windows.servers.models": "If the language models are still working when the world is asleep, the line “Stop the language models” in the menu of the icon by the clock or the same button on “Home” stops them.",
 
 	"tray.open": "Open the launcher",
 	"tray.gameWindow": "Window of the game server",
 	"tray.loginWindow": "Window of the login server",
+	"tray.stopModels": "Stop the language models",
 	"tray.close": "Close the launcher",
 	"tray.hint": "L2 Single Player is minimized to the clock. Its icon is by the clock; if you do not see it, press the arrow “^”. A click on the icon brings the window back.",
 

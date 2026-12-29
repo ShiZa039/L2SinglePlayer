@@ -157,7 +157,7 @@ export const setupEn: Record<keyof typeof setupRu, string> = {
 	"setup.notFit.unknown": "GitHub did not answer, and the launcher could not find out whether the new version fits this folder. Nothing was changed. Try again.",
 	"setup.notAsleep.unknown": "The world is asleep, but the server did not confirm that everything was saved. The launcher stopped, so that you can check it. If all is well, press “Repeat”.",
 	"setup.notAsleep.forced": "The world was ended by force: what was not saved may be lost. The launcher stopped, so that you can check it. If all is well, press “Repeat”.",
-	"setup.notAsleep.left": "The world is asleep, but some of its programs are still open. Close their windows with the cross and press “Repeat”.",
+	"setup.notAsleep.left": "The world is asleep, but some of its programs are still open. The language models are stopped by the button “Stop the language models” on “Home” or by the same line in the menu of the launcher icon by the clock; close the windows of the others with the cross. Then press “Repeat”.",
 	"setup.notAsleep.cancelled": "The world did not fall asleep: the countdown was cancelled.",
 	"setup.notAsleep.refused": "The world did not fall asleep: the server refused or did not answer. Try again.",
 

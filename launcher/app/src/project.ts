@@ -226,6 +226,8 @@ export interface Sleep {
 	busy: boolean;
 	/** The launcher closes itself when the world sleeps. */
 	closing: boolean;
+	/** The game server closed without the launcher, and the launcher closes the rest: at the stage "rest" and in the outcome after it. */
+	noticed: boolean;
 	canSleep: boolean;
 	canRestart: boolean;
 	canCancel: boolean;
@@ -273,6 +275,9 @@ export interface ProjectState {
 	stepFailure: StepFailure | null;
 	/** What did not start when the world was woken; file - its name, if it is known. null - no such trouble. */
 	startTrouble: { kind: "database" | "file"; file: string | null } | null;
+	/** The language models of the folder that work while the world sleeps, as "name (PID)"; failed - they were told to stop more than ten
+	 * seconds ago. null - there is nothing to stop now. */
+	modelsLeft: { list: string[]; failed: boolean } | null;
 }
 
 /** What a button asks of the core. One at a time. */
@@ -291,6 +296,8 @@ export type Order =
 	| { kind: "undoRates" }
 	/** Of this folder; the core does it only while the database is stuck. */
 	| { kind: "stopDatabase" }
+	/** Of this folder; the core does it only while the world sleeps. */
+	| { kind: "stopModels" }
 	/** close - and close the launcher when the world sleeps. */
 	| { kind: "sleep"; close: boolean }
 	| { kind: "restart" }
@@ -375,6 +382,7 @@ export type Command =
 	| "set_server_rates"
 	| "undo_server_rates"
 	| "stop_database"
+	| "stop_models"
 	| "sleep_world"
 	| "restart_world"
 	| "cancel_world_stop"
@@ -426,6 +434,7 @@ const COMMANDS: Record<Busy, Command> = {
 	setRates: "set_server_rates",
 	undoRates: "undo_server_rates",
 	stopDatabase: "stop_database",
+	stopModels: "stop_models",
 	sleep: "sleep_world",
 	restart: "restart_world",
 	cancelStop: "cancel_world_stop",

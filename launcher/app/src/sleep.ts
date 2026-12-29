@@ -32,12 +32,15 @@ const STAGES = {
 	rest: { word: "sleep.rest", tone: "quiet" },
 } as const satisfies Record<Exclude<Sleep["stage"], "idle" | "countdown">, Line>;
 
+/** The player has not pressed anything: why the launcher closes the rest. */
+const NOTICED: Line = { word: "sleep.noticed", tone: "quiet" };
+
 /** What goes on now; empty - nothing does. */
-export function courseOf({ stage, kind, by, left, busy, canSleep }: Sleep): Line[] {
+export function courseOf({ stage, kind, by, left, busy, canSleep, noticed }: Sleep): Line[] {
 	if (stage === "idle") {
 		return [];
 	}
-	const lines: Line[] = [];
+	const lines: Line[] = noticed && stage === "rest" ? [NOTICED] : [];
 	if (stage === "countdown") {
 		const of = kind ?? "stop";
 		// A countdown that was asked for and not seen yet has no owner: it is ours.
@@ -61,7 +64,7 @@ const SAVED = {
 } as const satisfies Record<string, Line>;
 
 /** How the last one ended. */
-export function outcomeOf(outcome: SleepOutcome | null): Line[] {
+export function outcomeOf(outcome: SleepOutcome | null, noticed = false): Line[] {
 	if (!outcome) {
 		return [];
 	}
@@ -70,7 +73,7 @@ export function outcomeOf(outcome: SleepOutcome | null): Line[] {
 		const tone = kind === "restarted" ? "ok" : kind === "cancelled" ? "quiet" : "attention";
 		return [{ word: `sleep.end.${kind}`, tone }];
 	}
-	const lines: Line[] = [SAVED[outcome.saved]];
+	const lines: Line[] = noticed ? [NOTICED, SAVED[outcome.saved]] : [SAVED[outcome.saved]];
 	if (outcome.left.length > 0) {
 		lines.push({ word: "sleep.left", args: { list: outcome.left }, tone: "attention" });
 	}
@@ -110,7 +113,7 @@ export function sleepLines({ sleep, verdict }: Pick<ProjectState, "sleep"> & { v
 		return [];
 	}
 	const works = verdict.world === "running" || verdict.world === "loginStopped";
-	return [...refusalOf(sleep.refusal), ...outcomeOf(sleep.outcome), ...courseOf(sleep), ...(works ? closedOf(sleep) : [])];
+	return [...refusalOf(sleep.refusal), ...outcomeOf(sleep.outcome, sleep.noticed), ...courseOf(sleep), ...(works ? closedOf(sleep) : [])];
 }
 
 export interface QuestionWords {

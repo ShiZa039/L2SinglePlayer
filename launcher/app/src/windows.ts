@@ -76,6 +76,7 @@ export interface TrayWords {
 	play: string;
 	gameWindow: string;
 	loginWindow: string;
+	stopModels: string;
 	close: string;
 	tooltip: string;
 	/** For a state that is not in `states`. */
@@ -116,6 +117,7 @@ export function trayWords(t: Translate): TrayWords {
 		play: t("home.play"),
 		gameWindow: t("tray.gameWindow"),
 		loginWindow: t("tray.loginWindow"),
+		stopModels: t("tray.stopModels"),
 		close: t("tray.close"),
 		tooltip: t("app.name"),
 		unknownState: t("tray.state.unknown"),

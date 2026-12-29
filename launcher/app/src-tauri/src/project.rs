@@ -24,6 +24,7 @@ use crate::memory::{self, Limit, MemoryQuestion, Parts, WorldMemory};
 use crate::outside::Outside;
 use crate::pages::{self, Page, Pages, PagesState};
 use crate::project_git;
+use crate::project_models::{AfterWorld, ModelsLeft};
 use crate::repair_plan::{self, DatabaseWindow, RepairClosed, Work};
 use crate::report::{self, Report, ReportState};
 use crate::root::{find_root, ProjectRoot};
@@ -62,6 +63,8 @@ pub struct ProjectState {
     pub memory: Option<WorldMemory>,
     /// How the world is put to sleep or restarted, and whether it can be; None without a project folder.
     pub sleep: Option<SleepView>,
+    /// The language models that work without a world; None - there are none, or the button that stops them is closed now.
+    pub models_left: Option<ModelsLeft>,
     /// The four below are None without a project folder.
     pub server_memory: Option<ServerMemory>,
     pub server_rates: Option<ServerRates>,
@@ -111,9 +114,9 @@ pub struct Inspector {
     /// Held for a whole check, start or change of the server memory.
     pub(crate) memo: Mutex<Memo>,
     /// Held only while the servers are looked at: the window asks too, and it cannot wait for a check or for a start.
-    wake: Arc<Mutex<Wake>>,
+    pub(crate) wake: Arc<Mutex<Wake>>,
     /// The start of the world without windows, on a thread of its own.
-    hidden: Arc<HiddenStart>,
+    pub(crate) hidden: Arc<HiddenStart>,
     /// Held while a report is made: minutes, so it is apart from the rest.
     report: Mutex<()>,
     /// Held while the settings of the bots are read or written: never inside a check, so a start never waits for the web server.
@@ -121,7 +124,9 @@ pub struct Inspector {
     /// Held while an action of the world is under way: a test of the cloud takes up to two minutes, so it is apart from `api`.
     pub(crate) action: Mutex<()>,
     /// Puts the world to sleep and restarts it. It has locks of its own, and the thread of the window only asks whether it is busy.
-    sleeper: Arc<Sleeper>,
+    pub(crate) sleeper: Arc<Sleeper>,
+    /// The end of the world nobody has ordered here, and the models that are left after it (project_models.rs).
+    pub(crate) after_world: Mutex<AfterWorld>,
     /// The installation and the update: on a thread and with a lock of their own.
     pub(crate) setup: Arc<SetupJob>,
     /// Whether the player lets the game in: on a thread and with a lock of its own.
@@ -153,6 +158,7 @@ impl Inspector {
             api: Mutex::default(),
             action: Mutex::default(),
             sleeper: Arc::default(),
+            after_world: Mutex::default(),
             setup: Arc::default(),
             entry: Arc::default(),
             picking: Mutex::default(),
@@ -174,7 +180,7 @@ impl Inspector {
     }
 
     /// The folder alone, without the look for the work of another launcher: for those who ask every second.
-    fn folder(&self) -> Option<PathBuf> {
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
         self.setup.root().or_else(|| match find_root(self.given_root.as_deref(), &self.start) {
             ProjectRoot::Found { path } => Some(path),
             ProjectRoot::NotFound { .. } => None,
@@ -683,6 +689,7 @@ impl Inspector {
         let slept = path.map(|root| self.sleeper.look(Place { root, outside: &*self.outside }, &seen));
         let (sleep, power) = slept.map_or((None, None), |(view, power)| (Some(view), power));
         let updating = written || path.is_some_and(|path| self.updating(path));
+        let models_left = path.and_then(|root| self.models_left(root, &seen, updating));
         let setup = known.as_ref().map(|known| {
             let up = wake.under_way() || sleep.as_ref().is_some_and(|sleep| sleep.busy);
             let can_sleep = sleep.as_ref().is_some_and(|sleep| sleep.can_sleep);
@@ -777,6 +784,7 @@ impl Inspector {
             running,
             memory,
             sleep,
+            models_left,
             server_memory,
             server_rates,
             pages,
