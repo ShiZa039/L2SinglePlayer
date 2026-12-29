@@ -108,12 +108,24 @@
 	let P = null;
 	let data = null;
 	let shown = null;
+	let shownD = null;
+	let dragging = false;
 
 	function clear() {
 		if (shown) {
 			shown.remove();
 			shown = null;
 		}
+		shownD = null;
+	}
+
+	/** Owner 29.12: is this point inside the dungeon shown now (its frame, its floor by z) - the map draws such a bot above the plan. */
+	function inside(x, y, z) {
+		const d = shownD;
+		if (!d) return false;
+		const f = d.frame;
+		if (x < Math.min(f[0], f[2]) || x > Math.max(f[0], f[2]) || y < Math.min(f[1], f[3]) || y > Math.max(f[1], f[3])) return false;
+		return z === undefined || z === null || Math.abs(z - d.rooms[0].z) < 2500;
 	}
 
 	/** Asks the server again and draws the same dungeon (after a pull point was fixed or let go). */
@@ -169,6 +181,11 @@
 				}
 			}));
 		}
+		marker.on('dragstart', () => (dragging = true));
+		marker.on('dragend', () => {
+			dragging = false;
+			marker.openPopup(); // The popup holds the round of the points off until the owner fixes it or closes it.
+		});
 		marker.bindPopup(box);
 		marker.addTo(group);
 		return marker;
@@ -179,6 +196,7 @@
 		const info = document.getElementById('dungeonInfo');
 		if (!d) {
 			info.textContent = '';
+			if (P.redrawBots) P.redrawBots();
 			return;
 		}
 		if (!d.frame || !d.rooms.length) {
@@ -203,6 +221,7 @@
 			const lab = labRoomIn(r, d.lab);
 			const card = document.createElement('div');
 			card.innerHTML = '<b>Комната ' + r.n + '</b> <span style="opacity:.7">' + (lab ? lab.id : r.name) + '</span><br>' + mobLines(r.mobs).map((s) => s.replace(/[<>&]/g, '')).join('<br>') + '<br><span style="opacity:.7">' + r.x + ', ' + r.y + ', ' + r.z + '</span><br><span style="opacity:.7">' + (lab ? campText(lab) : 'в лаборатории этой комнаты нет — занесите комнаты на странице «Катакомбы»') + '</span><br>';
+			card.append(...P.gmButtons([['GM сюда', r.x, r.y, r.z]])); // Owner 29.12: the GM goes into the room from the plan.
 			if (lab && !lab.camp) {
 				card.appendChild(button('Поставить точку отвода', () => {
 					P.map.closePopup();
@@ -218,6 +237,8 @@
 		L.circleMarker(ll(d.x, d.y), { radius: 7, color: '#fbbf24', weight: 2, fillOpacity: 0.9, pane: 'dungeon' }).bindTooltip('Вход (куда ставит проводник)').addTo(group);
 		group.addTo(P.map);
 		shown = group;
+		shownD = d;
+		if (P.redrawBots) P.redrawBots();
 		if (!keepView) P.map.fitBounds(bounds);
 		info.textContent = summary(d) + ', ' + seats(d) + '. ' + (data.period || '') + ' Зелёный контур — охотничья зона комнаты, красный пунктир — в комнате есть агрессивные. Щёлкните по комнате — кто в ней стоит. Точка отвода: синяя — группа нашла сама, жёлтая с замком — закреплена вами; её можно тянуть мышью.';
 	}
@@ -238,8 +259,31 @@
 			o.textContent = title(d);
 			pick.appendChild(o);
 		}
-		pick.addEventListener('change', () => show(data.dungeons.find((d) => d.name === pick.value) || null));
+		// Owner 29.12 ("the points must come in real time"): choosing a dungeon asks the server again, and the one shown is asked
+		// every 10 s - a new or moved pull point is drawn by itself (not while a popup is open or a point is dragged).
+		pick.addEventListener('change', async () => {
+			try {
+				data = await page.api('api/dungeons');
+			} catch (e) {
+				// The list read at the start is shown.
+			}
+			show(data.dungeons.find((d) => d.name === pick.value) || null);
+		});
+		const camps = (d) => JSON.stringify((d && d.lab ? d.lab : []).map((r) => [r.id, r.camp, r.fixed]));
+		setInterval(async () => {
+			if (!shownD || dragging || document.querySelector('.leaflet-popup')) return;
+			try {
+				const fresh = await page.api('api/dungeons');
+				const d = fresh.dungeons.find((x) => x.name === shownD.name);
+				if (d && shownD && !dragging && !document.querySelector('.leaflet-popup') && camps(d) !== camps(shownD)) {
+					data = fresh;
+					show(d, true);
+				}
+			} catch (e) {
+				// The next round asks again.
+			}
+		}, 10000);
 	}
 
-	root.AiMapDungeons = Object.assign({ attach }, pure);
+	root.AiMapDungeons = Object.assign({ attach, inside }, pure);
 })(typeof window !== 'undefined' ? window : globalThis);

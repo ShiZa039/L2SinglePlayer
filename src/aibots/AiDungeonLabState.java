@@ -43,6 +43,24 @@ final class AiDungeonLabState
 	static final int MAX_ROOMS = 600; // ADR-1001: the 14 dungeons hold 429 spawn territories, and the owner's own rooms.
 	/** {@link #putRoom} keeps the file for the end of a batch ({@code AiDungeonLabOwner.roomsFromSpawns}). */
 	private static boolean _batch;
+	/**
+	 * The review of 29.12 (third look; the owner: "in memory, the file is not touched"): the rooms the live walk made of a dungeon's
+	 * plan for itself (AiSignsWalk) - they are not the owner's: not written to the file, gone at a restart. A room the owner
+	 * changes on the page becomes his.
+	 */
+	private static final java.util.Set<String> MEMORY = new java.util.HashSet<>();
+	private static final ThreadLocal<Boolean> MEMORY_ONLY = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+	/** {@link #putRoom} of this thread makes rooms of the memory only (AiDungeonLabOwner.roomsFromSpawns for the live walk). */
+	static void memoryOnly(boolean on)
+	{
+		MEMORY_ONLY.set(on);
+	}
+
+	static synchronized boolean inMemoryOnly(String id)
+	{
+		return MEMORY.contains(id);
+	}
 	static final int GROUP_SIZE = 9;
 
 	/** What a group does. */
@@ -155,6 +173,12 @@ final class AiDungeonLabState
 		long emptySince;
 		String phase = "";
 		long phaseSince;
+		/**
+		 * ADR-1005 (owner 28.12: "transfer how we walked there to the usual bots"): a group of the world's bots inside a Seven Signs
+		 * dungeon (AiSignsWalk) - its rooms in the order it walks them and its members; never saved. {@code null} - a group of the lab.
+		 */
+		List<Room> liveRooms;
+		List<String> liveNames;
 
 		Group(int id)
 		{
@@ -593,6 +617,15 @@ final class AiDungeonLabState
 		}
 		final int r = Math.max(150, Math.min(3000, radius <= 0 ? (old == null ? 700 : old.radius()) : radius));
 		ROOMS.put(key, new Room(key, pick(dungeon, old == null ? "" : old.dungeon()), pick(name, old == null ? key : old.name()), (x == 0) && (y == 0) && (old != null) ? old.x() : x, (x == 0) && (y == 0) && (old != null) ? old.y() : y, (x == 0) && (y == 0) && (old != null) ? old.z() : z, r, note == null ? (old == null ? "" : old.note()) : note, mobs == null ? (old == null ? "" : old.mobs()) : mobs));
+		if (MEMORY_ONLY.get())
+		{
+			if (old == null)
+			{
+				MEMORY.add(key);
+			}
+			return key;
+		}
+		MEMORY.remove(key);
 		if (!_batch)
 		{
 			saveRooms();
@@ -604,7 +637,7 @@ final class AiDungeonLabState
 	static synchronized void batch(boolean on)
 	{
 		_batch = on;
-		if (!on)
+		if (!on && !MEMORY_ONLY.get())
 		{
 			saveRooms();
 		}
@@ -621,6 +654,7 @@ final class AiDungeonLabState
 		{
 			return false;
 		}
+		MEMORY.remove(id);
 		CAMPS.remove(id);
 		FOUND.remove(id);
 		for (Group g : GROUPS.values())
@@ -754,6 +788,10 @@ final class AiDungeonLabState
 		int n = 0;
 		for (Room r : ROOMS.values())
 		{
+			if (MEMORY.contains(r.id()))
+			{
+				continue; // Third look: a room the live walk made for itself - not the owner's, not in the file nor on the page.
+			}
 			sb.append(n++ == 0 ? "" : ",").append("{\"id\":").append(q(r.id())).append(",\"dungeon\":").append(q(r.dungeon())).append(",\"name\":").append(q(r.name())).append(",\"x\":").append(r.x()).append(",\"y\":").append(r.y()).append(",\"z\":").append(r.z()).append(",\"radius\":").append(r.radius()).append(",\"note\":").append(q(r.note())).append(",\"mobs\":").append(q(r.mobs()));
 			final int[] camp = CAMPS.get(r.id());
 			if (camp != null)
@@ -775,9 +813,13 @@ final class AiDungeonLabState
 		write(labFile, labJson());
 	}
 
+	/**
+	 * The review of 29.12: the rooms file is changed by the groups of the world's bots from their ticks (a pull point found, the
+	 * rooms of a dungeon made from its plan) - it is written by AiLateWrite's thread, not by the bot's.
+	 */
 	private static void saveRooms()
 	{
-		write(roomsFile, roomsJson());
+		AiLateWrite.later(roomsFile, AiDungeonLabState::roomsJson);
 	}
 
 	private static int num(Object o, String key, int def)
@@ -791,6 +833,7 @@ final class AiDungeonLabState
 		BOTS.clear();
 		GROUPS.clear();
 		ROOMS.clear();
+		MEMORY.clear();
 		CAMPS.clear();
 		FOUND.clear();
 		INSTRUCTIONS.clear();
@@ -803,7 +846,11 @@ final class AiDungeonLabState
 			{
 				final Object root = AiData.parseJson(Files.readString(roomsFile, StandardCharsets.UTF_8));
 				final List<?> rooms = AiData.getList(root, "rooms");
-				for (Object o : rooms == null ? List.of() : rooms)
+				if (rooms == null)
+				{
+					throw new IllegalStateException("no list \"rooms\" in it");
+				}
+				for (Object o : rooms)
 				{
 					final String id = AiData.getString(o, "id", "");
 					if (!id.isEmpty())
@@ -836,6 +883,7 @@ final class AiDungeonLabState
 		catch (IOException | RuntimeException e)
 		{
 			AiDungeonLabLog.add("SYS", "", "dungeon_rooms.json is not read: " + e);
+			AiLateWrite.aside(roomsFile); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 		}
 		try
 		{

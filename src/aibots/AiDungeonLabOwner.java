@@ -200,6 +200,28 @@ final class AiDungeonLabOwner
 	 */
 	static String roomsFromSpawns(String only)
 	{
+		return roomsFromSpawns(only, false);
+	}
+
+	/**
+	 * @param memory the review of 29.12 (third look; ADR-0143 "the lab does nothing by itself"): the live walk asks for the rooms
+	 *            of its dungeon - they are made in memory only (AiDungeonLabState.memoryOnly), the lab's file and page do not get them
+	 */
+	static String roomsFromSpawns(String only, boolean memory)
+	{
+		AiDungeonLabState.memoryOnly(memory);
+		try
+		{
+			return roomsMade(only);
+		}
+		finally
+		{
+			AiDungeonLabState.memoryOnly(false);
+		}
+	}
+
+	private static String roomsMade(String only)
+	{
 		final List<AiDungeonLabState.Room> before = AiDungeonLabState.rooms();
 		int made = 0;
 		int areas = 0;

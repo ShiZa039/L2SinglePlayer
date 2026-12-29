@@ -28,9 +28,6 @@ final class AiSignsDungeon
 	private static final Logger LOGGER = Logger.getLogger(AiSignsDungeon.class.getName());
 
 	/** User 19.11: "one of their spots" - one roll a town visit, 1 in 3, at most every this long. */
-	private static final long OUTING_GAP_MS = 40 * 60_000L;
-	private static final long OUTING_MIN_MS = 40 * 60_000L;
-	private static final long OUTING_MAX_MS = 80 * 60_000L;
 	/** Farther than this from the dungeon's entrance spot - the bot is out (SoE for supplies, a death, the change of the period). */
 	static final int OUT_OF_DUNGEON = 15_000;
 	/** Core 01.12b (quiz round 3): the buffs before an outing are bought for at most this long (ms). */
@@ -381,15 +378,15 @@ final class AiSignsDungeon
 		final Outing st = outing(bot);
 		if (bot.getHunt().dungeonUntil() > 0)
 		{
-			if (!me.isDead() && !me.isTeleporting() && !bot.isEscaping())
+			if (!me.isDead() && !me.isTeleporting() && !bot.isEscaping() && !AiSignsWalk.asks(bot))
 			{
-				outingTick(bot, me, st);
+				outingTick(bot, me);
 			}
 			if (bot.getHunt().dungeonUntil() == 0)
 			{
 				return false;
 			}
-			bot.huntTick(); // Core 01.12b (user quiz 01.12): the outing's hunt - no quest walk, no rescue ladder (AiQuest) until it ends.
+			AiSignsWalk.hunt(bot, me); // Core 01.12b (quiz 01.12): the outing's hunt - no quest walk, no rescue ladder until it ends. ADR-1005: by the lab's walk.
 			return true;
 		}
 		if ((st.prep == null) || me.isDead() || me.isTeleporting() || bot.isEscaping())
@@ -411,8 +408,8 @@ final class AiSignsDungeon
 		{
 			return null;
 		}
-		o.nextOuting = now + OUTING_GAP_MS;
-		if ((!o.buffsDue || me.isInParty()) && (Rnd.get(3) != 0) && !AiSignsCrew.joins(bot, me, now)) // ADR-0101: an open crew takes it without the roll.
+		o.nextOuting = now + AiSignsTactic.LOOK_MS; // ADR-1005 (owner 28.12): the day's minutes of the bot, not a roll of three once in 40 min.
+		if (!AiSignsTactic.goes(bot.getName(), now) || ((!o.buffsDue || me.isInParty()) && !(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0)) && !AiSignsCrew.joins(bot, me, now))) // ADR-0101: an open crew takes it without the roll; the review of 29.12: but never a bot whose day's minutes are spent.
 		{
 			return null;
 		}
@@ -541,12 +538,12 @@ final class AiSignsDungeon
 	private static String enter(AiBot bot, Player me, AiSignsRules.Dungeon d, AiData.Zone zone)
 	{
 		final String label = d.name() + " (Lv " + d.minLevel() + "-" + d.maxLevel() + ")";
-		final String result = AiAct.choose(bot, label);
+		final String result = !AiSignsTactic.hasLeft(bot.getName(), System.currentTimeMillis()) ? "the day's minutes are spent" : AiAct.choose(bot, label); // The review of 29.12 (second look): asked at the way in too.
 		if (Math.hypot(me.getX() - d.x(), me.getY() - d.y()) > 1500)
 		{
 			return "не попал в " + d.name() + ": " + result;
 		}
-		final long until = System.currentTimeMillis() + OUTING_MIN_MS + Rnd.get(0, (int) (OUTING_MAX_MS - OUTING_MIN_MS));
+		final long until = System.currentTimeMillis() + AiSignsTactic.outingMs(bot.getName(), System.currentTimeMillis(), Rnd.get(0, 1000));
 		// The bot is at the entrance spot inside: the zone keeps its own spots plus this one (no journey planner under the ground).
 		final int[][] spots = new int[zone.spots().length + 1][];
 		spots[0] = new int[]
@@ -582,7 +579,7 @@ final class AiSignsDungeon
 
 	/**
 	 * Core 01.12b (user quiz 01.12: "the outing is closed at once"): the one end of a dungeon outing - at the moment the bot leaves it (death,
-	 * SoE / unstuck, the decision inside, found outside): the zone dropped, the next outing not before {@value #OUTING_GAP_MS} ms, a debug line.
+	 * SoE / unstuck, the decision inside, found outside): the zone dropped, the next outing not before the textbook's pause (AiSignsTactic.gapMs), a debug line.
 	 */
 	static void endOuting(AiBot bot, Player me, OutingEnd end, String detail)
 	{
@@ -590,6 +587,7 @@ final class AiSignsDungeon
 		final AiSignsRules.Dungeon d;
 		final long now = System.currentTimeMillis();
 		final long minutes;
+		final boolean alone = (me == null) || !me.isInParty(); // The review of 29.12: asked before leaveDungeon takes it out of a party made inside.
 		synchronized (st)
 		{
 			// Core 01.12b (invariant review): the core's death listener and the bot's tick may both end it - the second call is quiet.
@@ -601,8 +599,8 @@ final class AiSignsDungeon
 			minutes = st.since > 0 ? (now - st.since) / 60_000 : 0;
 			st.dungeon = null;
 			st.since = 0;
-			st.nextOuting = Math.max(st.nextOuting, now + OUTING_GAP_MS);
-			st.restUntil = now + OUTING_GAP_MS;
+			st.nextOuting = Math.max(st.nextOuting, now + AiSignsTactic.gapMs());
+			st.restUntil = now + AiSignsTactic.gapMs();
 			bot.getHunt().leaveDungeon();
 		}
 		if (me != null)
@@ -616,13 +614,15 @@ final class AiSignsDungeon
 			dbg(bot, "OUTING END " + end.key + (detail == null ? "" : " (" + detail + ")") + ": " + name + ", " + minutes + " min inside");
 		}
 		bot.event("signs", "выхожу из " + (d == null ? "подземелья" : d.name()) + " - " + end.words + ", был там " + minutes + " мин");
+		AiSignsTactic.ended(bot.getName(), end.key, (int) minutes, alone, now); // ADR-1005: the day's minutes; a quick death alone - help next time.
 		AiTutor.dungeon(bot, name, end, minutes, detail); // ADR-0091: a death or a flight - the cloud tutor looks at it, off this thread.
 		AiSignsParty.ended(bot, end); // 14.12: the party leader's end ends its members' outings too; a member's - only its seat.
 	}
 
 	/** Inside a dungeon: out when the time is over / outgrown / closed / empty / switched off - SoE, else /unstuck, in a quiet moment; found outside - over. */
-	private static void outingTick(AiBot bot, Player me, Outing st)
+	static void outingTick(AiBot bot, Player me)
 	{
+		final Outing st = outing(bot);
 		final AiSignsRules.Dungeon d = st.dungeon;
 		if ((d == null) || (Math.hypot(me.getX() - d.x(), me.getY() - d.y()) > OUT_OF_DUNGEON))
 		{

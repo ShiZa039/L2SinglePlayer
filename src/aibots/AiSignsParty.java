@@ -211,7 +211,7 @@ final class AiSignsParty
 		}
 		for (Member m : members)
 		{
-			final String why = m.human() ? "is a live player" : m.lab() ? "is a lab bot" : m.serving() ? "serves a player" : m.karma() != 0 ? "has karma " + m.karma() : !m.near() ? "is not in town with the leader" : !m.free() ? "is busy" : !m.rested() ? "was in a dungeon not long ago" : !m.cata() && !m.necro() ? "may enter no dungeon now" : null;
+			final String why = m.human() ? "is a live player" : m.lab() ? "is a lab bot" : m.serving() ? "serves a player" : m.karma() != 0 ? "has karma " + m.karma() : !m.near() ? "is not in town with the leader" : !m.free() ? "is busy" : !m.rested() ? "was in a dungeon not long ago or has none of its day's minutes left" : !m.cata() && !m.necro() ? "may enter no dungeon now" : null;
 			if (why != null)
 			{
 				return m.name() + " " + why;
@@ -373,7 +373,7 @@ final class AiSignsParty
 		final boolean near = m.isInsideZone(ZoneId.PEACE) && (m.calculateDistance3D(leader) <= AiSigns.TOWN_RANGE);
 		final boolean free = (b != null) && !m.isDead() && (m.getLevel() >= AiSigns.MIN_LEVEL) && !m.isInOlympiadMode() && !m.isOnEvent() && !m.isInCombat() && !AiSignsDungeon.busy(b) && !AiRaid.busy(b) && !AiSiege.busy(b) && !AiClanDuty.busy(b) && !b.getCombat().isFighting();
 		final boolean lab = AiCraftLab.isLab(m.getName()) || AiQuestLab.is(m.getName());
-		return new Member(m.getName(), b == null, lab, (b != null) && AiCompanion.serving(b), m.getKarma(), near, free, (b != null) && AiSignsDungeon.rested(b, now), m.getLevel(), b == null ? m.getLevel() : b.getHunt().workLevel(m), AiSignsRules.canEnter(m, false), AiSignsRules.canEnter(m, true));
+		return new Member(m.getName(), b == null, lab, (b != null) && AiCompanion.serving(b), m.getKarma(), near, free, (b != null) && AiSignsDungeon.rested(b, now) && AiSignsTactic.goes(m.getName(), now), m.getLevel(), b == null ? m.getLevel() : b.getHunt().workLevel(m), AiSignsRules.canEnter(m, false), AiSignsRules.canEnter(m, true));
 	}
 
 	/**
@@ -621,6 +621,7 @@ final class AiSignsParty
 	/** AiSignsDungeon.endOuting (the outing really ended): the leader's end ends the outings of the members inside ({@link #endsOf}). */
 	static void ended(AiBot bot, AiSignsDungeon.OutingEnd end)
 	{
+		AiCrewMemory.ended(bot.getName(), end.key, System.currentTimeMillis()); // ADR-1003: a crew member's end - a sample of its make-up.
 		if (SEATS.isEmpty())
 		{
 			return;

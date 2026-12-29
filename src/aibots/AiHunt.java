@@ -3148,6 +3148,7 @@ final class AiHunt
 		_dungeonWalk = false;
 		_dungeonEmpty = false;
 		_dungeonUntil = until;
+		AiCrewMemory.entered(_bot.getName(), (_bot.getPlayer() != null) && _bot.getPlayer().isInParty(), System.currentTimeMillis()); // Third look: a crew's run is counted from the entrance.
 		_townReplanUntil = 0;
 		_badZones.remove(zone.id());
 		_zone = null;
@@ -3283,7 +3284,7 @@ final class AiHunt
 			return true;
 		}
 		final Creature victim = AiBot.victimOf(m);
-		return (victim == me) || (!_labStrict && (victim instanceof Player v) && me.isInParty() && (v.getParty() == me.getParty()));
+		return (victim == me) || ((victim != null) && (victim == me.getSummon())) || (!_labStrict && (victim instanceof Player v) && me.isInParty() && (v.getParty() == me.getParty()));
 	}
 
 	/**
@@ -3299,6 +3300,12 @@ final class AiHunt
 	/** Core 19.11b: the end of a dungeon outing (the zones by level again). */
 	void leaveDungeon()
 	{
+		AiSignsWalk.left(_bot); // Owner 29.12: a party made inside the dungeon ends with the outing.
+		_labRoom = false; // ADR-1005: the room the walk of the outing (AiSignsWalk) led it to.
+		_manualByPlayer = false; // The review of 29.12 (second look): the walk's rooms set it (labRoom) - the next hunt is the bot's own again.
+		_labShape = null;
+		_labStrict = false;
+		_labStay = false;
 		_dungeonUntil = 0;
 		_dungeonZone = null;
 		_dungeonFailed.clear();
@@ -3314,6 +3321,21 @@ final class AiHunt
 	long dungeonUntil()
 	{
 		return _dungeonUntil;
+	}
+
+	/** Owner 29.12: the bot stays inside with its party longer than its own time (AiSignsWalk.stays). */
+	void dungeonStay(long until)
+	{
+		if (_dungeonUntil > 0)
+		{
+			_dungeonUntil = Math.max(_dungeonUntil, until);
+		}
+	}
+
+	/** ADR-1005 (AiSignsWalk): no room of the group's level is left - the outing ends "empty". */
+	void dungeonCleared()
+	{
+		_dungeonEmpty = true;
 	}
 
 	/** Core 01.12b: every spot of the outing's zone was empty or unreachable for this bot (AiSignsDungeon: "empty everywhere"). */
@@ -5721,9 +5743,10 @@ final class AiHunt
 			// R4-fix2b: AiCoach found "several monsters at once" - only monsters with no aggressive neighbour that could join.
 			found.removeIf(m -> !AiBot.onMe(m, player) && ((human ? around(aggressive, m, PULL_ONE_RANGE, o -> !AiBot.onMe(o, player)) : World.getVisibleObjectsInRange(m, Monster.class, PULL_ONE_RANGE, o -> !o.isAlikeDead() && o.isAggressive() && !AiBot.onMe(o, player)).size()) > 0));
 		}
-		if (leadsParty && (_dungeonUntil > 0))
+		if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))
 		{
-			found.removeIf(m -> AiPull.crewCrowded(_bot, player, m)); // ADR-0101 (owner 23.12): a party under the ground takes 1-2, never the crowd of a room.
+			AiPull.lightest(_bot, player, found); // Owner 29.12: no monster that comes alone - the lightest one is let through the rule.
+			found.removeIf(m -> AiPull.crewCrowded(_bot, player, m)); AiPull.looked(); // ADR-0101 (owner 23.12): a party under the ground takes 1-2, never the crowd of a room; ADR-1005: the lab's pack, level and rest, a bot alone too.
 		}
 		// The wishes of the bot and the crowd around the monster, on top of the distance.
 		final ToDoubleFunction<Monster> extra = m -> (crowd.getOrDefault(m, 0) >= 2 ? CROWD_PENALTY : 0) - (spoils && AiData.isSpoilable(m.getId()) ? SPOIL_TARGET_BONUS : 0) - (questMobs.contains(m.getId()) ? QUEST_TARGET_BONUS : 0) - (farmMobs.contains(m.getId()) ? FARM_TARGET_BONUS : 0) - (fat.test(m) ? AiFatMobs.TARGET_BONUS : 0); // ADR-0116: the x2-x4 monsters of a melee fighter.

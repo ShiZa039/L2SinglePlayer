@@ -366,15 +366,15 @@ final class AiErrand
 		// Core 27.11f: an item of the bots' GM shop (the mana potions before a siege) - the GM shop NPC at the bots' price.
 		// T1 (owner 14.12): the counter - while the GM shop is closed the Luxury Shop of Giran sells its goods next to the merchants.
 		final int counter = AiTraders.counterPrice(_itemId);
-		final boolean gm = (counter > 0) && AiGmShop.open();
+		final boolean gm = (counter >= 0) && AiGmShop.open(); // The review of 29.12 (second look): 0 is a price (given free), -1 - no offer.
 		final AiKb.Item item = AiKb.getItem(_itemId);
-		if ((item == null) && (counter <= 0))
+		if ((item == null) && (counter < 0))
 		{
 			return failed("не понял, что купить");
 		}
 		final String name = item != null ? item.name() : AiBrain.itemName(_itemId);
-		final Set<Integer> sellers = gm ? Set.of(AiBrain.GM_SHOP_NPC) : new HashSet<>(AiGmShop.sellers(AiKb.sellersOf(_itemId)));
-		if (!gm && (counter > 0))
+		final Set<Integer> sellers = gm ? Set.of(AiBrain.GM_SHOP_NPC) : new HashSet<>(AiGmShop.sellers(_itemId, AiKb.sellersOf(_itemId)));
+		if (!gm && (counter >= 0))
 		{
 			sellers.add(AiTraders.LUXURY_NPC);
 		}
@@ -407,7 +407,7 @@ final class AiErrand
 		final boolean luxury = !gm && AiTraders.luxuryAt(seller.getId()) && (counter > 0);
 		final int price = gm || luxury ? counter : AiBrain.botPrice(_itemId, Math.max(1, AiKb.shopPrice(seller.getId(), _itemId))); // Core 05.12: the GM shop's reference price or the merchant's - no bot discount; T1: the Luxury Shop's price.
 		final int want = Math.max(1, _count);
-		final int n = Math.min(luxury ? Math.min(want, AiTraders.MAX_COUNT) : want, me.getAdena() / price);
+		final int n = Math.min(luxury ? Math.min(want, AiTraders.MAX_COUNT) : want, price <= 0 ? Integer.MAX_VALUE : me.getAdena() / price); // Third look: 0 is a price - the free item is taken whole, nothing is divided by it.
 		if (n <= 0)
 		{
 			return failed("не купил " + name + " у " + seller.getName() + ": не хватает адены (стоит " + price + ", у меня " + me.getAdena() + ")");

@@ -142,6 +142,9 @@ final class AiMove
 	}
 	private int _npcId; // The goal is this NPC (goNpc): the core's "talk to" walk is tried, a give-up bans it for every bot.
 	private Npc _npc;
+	/** Owner 28.12: the NPC (object id) this bot last took a place at, and the number of that place ({@link #npcPlace}). */
+	private int _placeNpc;
+	private int _place;
 	private String _npcName = "";
 	private long _interactAt;
 	private boolean _learnedRoad; // The road being walked is a learned route.
@@ -201,6 +204,9 @@ final class AiMove
 	private long _retreatUntil;
 	// R4-fix3: the walk is continued between the 3 s ticks (pump), and a bot bouncing in one place is noticed.
 	private int _arrive = 100;
+	/** Third look: the walk now leads to the bot's own place by an NPC; the NPC (object id) where such a walk was refused. */
+	private boolean _ownGoal;
+	private int _noOwnNpc;
 	private long _lastCallerCall; // Last go() by a caller (not by the pump): the pump only continues a walk somebody still wants.
 	private int _anchorX;
 	private int _anchorY;
@@ -393,7 +399,30 @@ final class AiMove
 			return Result.BLOCKED; // User quiz 25.12: the pump found the way shut by deadly monsters - the caller must learn it.
 		}
 		_deadlyBlocked = false;
-		final Result result = go(npc.getX(), npc.getY(), npc.getZ(), arrive, why, npc);
+		// Owner 28.12: a walk up to an NPC ends on the bot's own place around it, not on the one spot of everybody (the step aside is
+		// not made at an NPC - user quiz 25.12); the place is never farther from the NPC than the caller's arrive. An exact walk (arrive under CROWD_EXACT_ARRIVE) and an NPC with no free place: as before.
+		final Player walker = _bot.getPlayer();
+		int[] own = (walker != null) && stepsAsideAt(arrive) && (_noOwnNpc != npc.getObjectId()) ? ownSpot(npc.getX(), npc.getY(), npc.getZ(), npcPlace(npc), NPC_SPOT_MIN, Math.min(NPC_SPOT_MAX, arrive - OWN_ARRIVE - 5), walker.getInstanceId()) : null;
+		// The review of 29.12 (third look; owner: "check from the bot, no shared ban"): ownSpot looks from the NPC - behind a counter
+		// its place may be on the NPC's side. Near the NPC the bot looks itself: no straight walk from where it stands to the place -
+		// to the NPC as before; and a walk to the place that failed once is not tried again at this NPC.
+		if ((own != null) && ((_ownGoal && (_failures > 0)) || ((walker.calculateDistance3D(npc) <= OWN_LOOK) && !walkStraight(GeoEngine.getInstance(), walker.getX(), walker.getY(), walker.getZ(), own[0], own[1], own[2], walker.getInstanceId()))))
+		{
+			if (dbg())
+			{
+				dbg("MOVE", why + ": the own place at " + npc.getName() + " is not walked to from here (" + (_failures > 0 ? "the walk failed" : "no straight walk") + ") - to the NPC itself, as before");
+			}
+			_noOwnNpc = npc.getObjectId();
+			own = null;
+		}
+		_ownGoal = own != null;
+		Result result = own == null ? go(npc.getX(), npc.getY(), npc.getZ(), arrive, why, npc) : go(own[0], own[1], own[2], OWN_ARRIVE, why, npc);
+		if ((own != null) && (result == Result.BLOCKED))
+		{
+			_noOwnNpc = npc.getObjectId();
+			_ownGoal = false;
+			result = go(npc.getX(), npc.getY(), npc.getZ(), arrive, why, npc);
+		}
 		if (newGoal && (result == Result.MOVING))
 		{
 			_npc = npc;
@@ -707,6 +736,7 @@ final class AiMove
 			}
 			arrived(player, effort, now);
 			_status = "";
+			settle(player, arrive);
 			if (crowdStep(player, x, y, arrive))
 			{
 				return Result.MOVING; // 11.12 (review): ARRIVED when the step aside ended (the goal is kept meanwhile).
@@ -2117,7 +2147,7 @@ final class AiMove
 		_retreat = null;
 		final Effort effort = _curEffort;
 		AiGoalRoads.request(_gx, _gy, _gz, _npcId, _npcName, null, _bot.getName(), "given up: " + _why, effort == null ? null : effort.trail, true); // E10: no road - the server pierces one.
-		if ((_npcId > 0) && !AiGoalRoads.has(_gx, _gy, _gz)) // E10: no ban for every bot at a goal with a verified road.
+		if ((_npcId > 0) && !_ownGoal && !AiGoalRoads.has(_gx, _gy, _gz)) // E10: no ban for every bot at a goal with a verified road. Third look: nor when the goal was the bot's own place by the NPC - the NPC itself was not tried.
 		{
 			AiLearned.ban("npc:" + _npcId, "NPC " + _npcName, _bot.getName(), _gx, _gy);
 		}
@@ -3097,6 +3127,126 @@ final class AiMove
 			}
 		}
 		return 0;
+	}
+
+	/** Owner 28.12: the own places around an NPC - this far from it (the talk distance of every caller is 150+), reached within {@value #OWN_ARRIVE}. */
+	static final int NPC_SPOT_MIN = 45;
+	static final int NPC_SPOT_MAX = 90;
+	/** Game units: a bot has reached its own place within this. */
+	static final int OWN_ARRIVE = 35;
+	/** The review of 29.12 (third look): from this near the bot itself looks whether it walks straight to its own place by an NPC. */
+	static final int OWN_LOOK = 600;
+	/** Owner 28.12: a walk with an arrive distance from this on stops where it arrived ({@link #settle}). */
+	static final int STOP_ARRIVE = 60;
+	/** Game units: the own places of one ring lie about this far from each other. */
+	static final int OWN_GAP = 30;
+	/** How many other places of the ring are tried when the bot's own one is behind a wall. */
+	static final int OWN_TRIES = 6;
+	/** Owner 28.12: the next place number at every NPC (by its object id): the bots that come one after another get different places. */
+	private static final Map<Integer, java.util.concurrent.atomic.AtomicInteger> NPC_PLACES = new ConcurrentHashMap<>();
+
+	/** @return how many own places the ring between {@code min} and {@code max} holds ({@value #OWN_GAP} apart), at least 6 */
+	static int ownPlaces(int min, int max)
+	{
+		return Math.max(6, (int) ((Math.PI * (((double) max * max) - ((double) min * min))) / (OWN_GAP * OWN_GAP)));
+	}
+
+	/**
+	 * Owner 28.12 (report with a screenshot: "they stand one in another, texture in texture - at the NPCs, at the catacomb teleports"):
+	 * {dx, dy} of place number {@code place} around a point many bots walk to. The places fill the ring between {@code min} and
+	 * {@code max} evenly (the angle goes by the golden angle, the distance by the root - a sunflower), about {@value #OWN_GAP} apart;
+	 * more numbers than places - again from the first. Pure arithmetic: no bot looks at the others, nothing is counted on a tick.
+	 */
+	static int[] ownOffset(int place, int min, int max)
+	{
+		final int count = ownPlaces(min, max);
+		final int n = Math.floorMod(place, count);
+		final double r = Math.sqrt(((double) min * min) + (((((double) max * max) - ((double) min * min)) * (n + 0.5)) / count));
+		final double a = n * 2.399963229728653;
+		return new int[]
+		{
+			(int) Math.round(Math.cos(a) * r),
+			(int) Math.round(Math.sin(a) * r)
+		};
+	}
+
+	/**
+	 * Owner 28.12: place number {@code place} around the point cx, cy, cz ({@link #ownOffset}), walked to straight from that point
+	 * (not behind a wall, a counter, a ledge); it is not - the next {@value #OWN_TRIES} numbers; none - {@code null} (the caller walks
+	 * to the point itself, as before). One or a few geodata lines.
+	 * @return {x, y, z}, or {@code null}
+	 */
+	static int[] ownSpot(int cx, int cy, int cz, int place, int min, int max, int instanceId)
+	{
+		final GeoEngine geo = GeoEngine.getInstance();
+		if (!geo.hasGeo(cx, cy))
+		{
+			return null;
+		}
+		for (int t = 0; t <= OWN_TRIES; t++)
+		{
+			final int[] d = ownOffset(place + t, min, max);
+			final int x = cx + d[0];
+			final int y = cy + d[1];
+			if (!geo.hasGeo(x, y))
+			{
+				continue;
+			}
+			final int z = geo.getHeight(x, y, cz);
+			if ((Math.abs(z - cz) <= FAN_DZ) && walkStraight(geo, cx, cy, cz, x, y, z, instanceId))
+			{
+				return new int[]
+				{
+					x,
+					y,
+					z
+				};
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Owner 28.12 ("they stand one inside another"): a walk that has arrived ends where the bot is. The order given before leads on to
+	 * the goal's very point, and every bot that came to the same goal (a buff seller, a rally point, a leader) ended on that one point;
+	 * the step aside ({@link #crowdStep}) never came, for the bot was still moving. Not at an exact goal, not on a walk to act on an NPC,
+	 * not in a fight. One call, no search.
+	 */
+	synchronized void settle(Player player, int arrive)
+	{
+		if (stopsAtArrival(_acts, arrive) && (player != null) && player.isMoving() && !player.isInCombat() && !player.isMovementDisabled())
+		{
+			player.stopMove(null);
+		}
+	}
+
+	/** Owner 28.12: an arrived walk stops on the spot - not a walk to act on an NPC, not to an exact goal (under {@value #STOP_ARRIVE}: an item, a fan spot, an own place). */
+	static boolean stopsAtArrival(boolean acts, int arrive)
+	{
+		return !acts && (arrive >= STOP_ARRIVE);
+	}
+
+	/**
+	 * Owner 28.12: the walk to a standing player the bot deals with (a buff seller, a customer) - to the bot's own place beside him
+	 * ({@link #ownSpot}, the number by the bot's id), within {@code reach} of him; no such place - to him, as before.
+	 */
+	synchronized Result goBeside(Player target, int reach, String why)
+	{
+		final Player me = _bot.getPlayer();
+		final int max = reach - OWN_ARRIVE - 5;
+		final int[] own = (me == null) || (max <= NPC_SPOT_MIN) ? null : ownSpot(target.getX(), target.getY(), target.getZ(), Math.floorMod(me.getObjectId(), ownPlaces(NPC_SPOT_MIN, max)), NPC_SPOT_MIN, max, me.getInstanceId());
+		return own == null ? go(target.getX(), target.getY(), target.getZ(), Math.min(reach, 90), why) : go(own[0], own[1], own[2], OWN_ARRIVE, why);
+	}
+
+	/** Owner 28.12: the place number of this bot at this NPC - a new one only when the bot turns to another NPC. */
+	private int npcPlace(Npc npc)
+	{
+		if (_placeNpc != npc.getObjectId())
+		{
+			_placeNpc = npc.getObjectId();
+			_place = NPC_PLACES.computeIfAbsent(npc.getObjectId(), k -> new java.util.concurrent.atomic.AtomicInteger()).getAndIncrement();
+		}
+		return _place;
 	}
 
 	/** 11.12: {dx, dy} of fan place {@code slot} for a leader looking along {@code course} (radians, as atan2); more members than places - again from the first. */

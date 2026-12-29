@@ -76,8 +76,8 @@ public class DungeonLabTest
 		has(root, "AiHunt.java", "return (zone == _dungeonZone) && (_dungeonUntil > 0) && AiDungeonPlan.room(m.getX(), m.getY(), m.getZ());");
 		has(root, "AiMap.java", "case \"/api/dungeons\" -> AiMapDungeons.json();");
 		// Owner 28.12: "let the points they make be shown ... the one I fixed they must not change".
-		has(root, "AiDungeonLabDrive.java", "AiDungeonLabState.setFound(to.id(), w.camp);");
-		has(root, "AiDungeonLabDrive.java", "final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(r.id());");
+		has(root, "AiDungeonLabDrive.java", "AiDungeonLabState.setFound(campKey(g, to), w.camp);");
+		has(root, "AiDungeonLabDrive.java", "final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(campKey(g, r));");
 		has(root, "AiMapDungeons.java", "final int[] camp = fixed != null ? fixed : AiDungeonLabState.found(r.id());");
 		has(root, "AiMap.java", "final byte[] png = AiMapDungeons.plan(q.get(\"name\"));");
 		hasNot(root, "AiMapDungeons.java", "putRoom(");
@@ -255,6 +255,18 @@ public class DungeonLabTest
 		check(AiDungeonLabState.roomId("Hall 1", Set.of()).equals("hall_1"), "an id from a name");
 		check(AiDungeonLabState.roomId("Зал у входа", Set.of()).equals("room"), "a Russian name gives the word room");
 		check(AiDungeonLabState.roomId("Hall 1", Set.of("hall_1", "hall_1_2")).equals("hall_1_3"), "a taken id gets a number");
+		// The review of 29.12 (third look), owner: the rooms the live walk makes for itself live in memory, the file is the owner's.
+		AiDungeonLabState.memoryOnly(true);
+		final String mem = AiDungeonLabState.putRoom("", "Catacomb", "Walk room", 900, 900, -5000, 300, "from the core's spawns", "");
+		AiDungeonLabState.memoryOnly(false);
+		AiLateWrite.flush();
+		check(!mem.startsWith("!") && AiDungeonLabState.inMemoryOnly(mem) && AiDungeonLabState.rooms().stream().anyMatch(r -> r.id().equals(mem)), "a room of the live walk is known to the driver");
+		check(!AiDungeonLabState.roomsJson().contains(mem) && !Files.exists(AiDungeonLabState.roomsFile), "review 29.12 (3): a room of the live walk is not in the lab's file nor on its page, and the file is not written for it");
+		AiDungeonLabState.putRoom(mem, "", "Walk room (mine)", 0, 0, 0, 0, "", "");
+		AiLateWrite.flush();
+		check(!AiDungeonLabState.inMemoryOnly(mem) && AiDungeonLabState.roomsJson().contains(mem), "review 29.12 (3): the owner changes it on the page - it is his now, and in the file");
+		AiDungeonLabState.dropRoom(mem);
+		Files.deleteIfExists(AiDungeonLabState.roomsFile);
 		final String id = AiDungeonLabState.putRoom("", "Catacomb", "Hall 1", 100, 200, -5000, 0, "note", "mobs");
 		AiDungeonLabState.Room r = AiDungeonLabState.room(id);
 		check(id.equals("hall_1") && (r.radius() == 700) && (r.x() == 100) && r.note().equals("note"), "a new room, the default radius");
@@ -325,7 +337,8 @@ public class DungeonLabTest
 		check(AiDungeonLabTactic.puller(List.of("HEALER", "WARRIOR", "TANK"), 0) == 2, "a tank pulls first");
 		check(AiDungeonLabTactic.puller(List.of("NUKER", "DAGGER", "WARRIOR"), 0) == 2, "then a warrior");
 		check(AiDungeonLabTactic.puller(List.of("NUKER", "DAGGER", "HEALER"), 0) == 1, "then a dagger");
-		check((AiDungeonLabTactic.puller(List.of("NUKER", "HEALER"), 1) == 1) && (AiDungeonLabTactic.puller(List.of("NUKER", "HEALER"), -1) == 0) && (AiDungeonLabTactic.puller(List.of("ARCHER"), 5) == 0), "no melee fighter - the leader, else the first");
+		check((AiDungeonLabTactic.puller(List.of("BUFFER", "HEALER"), 1) == 1) && (AiDungeonLabTactic.puller(List.of("BUFFER", "HEALER"), -1) == 0) && (AiDungeonLabTactic.puller(List.of("ARCHER"), 5) == 0), "no fighter and no mage - the leader, else the first");
+		check((AiDungeonLabTactic.puller(List.of("HEALER", "NUKER", "ARCHER"), 0) == 2) && (AiDungeonLabTactic.puller(List.of("HEALER", "SUMMONER", "NUKER"), 0) == 2) && (AiDungeonLabTactic.puller(List.of("HEALER", "SUMMONER"), 0) == 1), "owner 29.12: an archer before a caster; with no fighter - a mage, then a summoner, a support last");
 		check(AiDungeonLabTactic.puller(List.of(), 0) == -1, "nobody alive - nobody pulls");
 		// Owner 26.12, 27.12: "to the start" as a fan - nobody inside another.
 		final Set<String> places = new java.util.HashSet<>();
@@ -626,7 +639,7 @@ public class DungeonLabTest
 		has(root, "AiDungeonLabDrive.java", "case AUTO -> auto(bot, me, live, g);");
 		has(root, "AiDungeonLabDrive.java", "autoTick(g, bots, now);");
 		has(root, "AiDungeonLab.java", "AiDungeonLabDrive.opens(group);");
-		has(root, "AiDungeonLabDrive.java", "final int hpNeed = auto ? AiDungeonLabTactic.PULLER_HP : g.param(\"waitHp\");");
+		has(root, "AiDungeonLabDrive.java", "final int hpNeed = auto ? AiDungeonLabTactic.pullerHp() : g.param(\"waitHp\");");
 		has(root, "AiDungeonLabDrive.java", "AiDungeonLabTactic.waitsMana(fighters, bots.size(), AiGroup.isMystic(p), AiGroup.isHealer(p), m, need)");
 		has(root, "AiDungeonLabDrive.java", "AiDungeonLabState.report(g.id, text);");
 		final String tactic = src(root, "AiDungeonLabTactic.java");
@@ -640,7 +653,7 @@ public class DungeonLabTest
 		final String hunt = src(root, "AiHunt.java");
 		check(hunt.split("if \\(_labStay\\)\n\t\t\\{\n\t\t\treturn false;", -1).length == 3, "panic and panicDue both ask the lab's switch");
 		has(root, "AiHunt.java", "if (AiDungeonLab.is(_bot.getName()))\n\t\t{\n\t\t\treturn; // ADR-0143: a death or an escape in the dungeon lab");
-		has(root, "AiHunt.java", "return (victim == me) || (!_labStrict && (victim instanceof Player v)");
+		has(root, "AiHunt.java", "return (victim == me) || ((victim != null) && (victim == me.getSummon())) || (!_labStrict && (victim instanceof Player v)");
 		// Cut off from the world.
 		has(root, "AiCraftLab.java", "return isCraftLab(name) || AiQuestLab.is(name) || AiDungeonLab.is(name);");
 		check(src(root, "AiSocial.java").split("if \\(labApart\\(", -1).length == 3, "both ways into a party ask labApart");

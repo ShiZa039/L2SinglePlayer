@@ -62,15 +62,69 @@ final class AiDungeonLabTactic
 	{
 	}
 
+	/*
+	 * ADR-1005: the numbers above are the defaults of the textbook (AiTextbook.KEYS). The lab works by the textbook's draft
+	 * (the methods without {@code rules}), the live bots - by its released copy (AiSignsTactic passes it).
+	 */
 	static boolean corridor(int members)
 	{
-		return members <= CORRIDOR_MAX;
+		return corridor(rules(), members);
+	}
+
+	static boolean corridor(AiTextbook.Rules rules, int members)
+	{
+		return members <= rules.of("corridorMax");
 	}
 
 	/** How many monsters one pull takes. */
 	static int packSize(int members)
 	{
-		return members <= 1 ? 1 : members <= 3 ? 2 : members <= 5 ? 3 : 4;
+		return packSize(rules(), members);
+	}
+
+	static int packSize(AiTextbook.Rules rules, int members)
+	{
+		return rules.of(members <= 1 ? "pack1" : members <= 3 ? "pack2" : members <= 5 ? "pack4" : "pack6");
+	}
+
+	private static final ThreadLocal<Boolean> LIVE = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+	/**
+	 * ADR-1005: the same rules lead a group of the lab and a group of the world's bots (AiSignsWalk) - the lab by the draft of the
+	 * textbook, the world's bots by what is released to them. AiSignsWalk switches it on for its own calls of the driver and off after.
+	 */
+	static boolean live(boolean on)
+	{
+		final boolean was = LIVE.get();
+		LIVE.set(on);
+		return was; // The review of 29.12 (third look): the caller puts it back - a nested call does not switch the outer one off.
+	}
+
+	private static AiTextbook.Rules rules()
+	{
+		return LIVE.get() ? AiTextbook.live() : AiTextbook.lab();
+	}
+
+	/** The numbers by the textbook: the puller's HP, the healer's mana, how far below the group a room may be. */
+	static int pullerHp()
+	{
+		return rules().of("pullerHp");
+	}
+
+	static int healerMp()
+	{
+		return rules().of("healerMp");
+	}
+
+	static int levelBelow()
+	{
+		return rules().of("levelBelow");
+	}
+
+	static int levelAbove(int members)
+	{
+		final AiTextbook.Rules r = rules();
+		return corridor(r, members) ? r.of("levelAbove") : r.of("levelAboveBig");
 	}
 
 	/** ADR-1001: the name of a room made from a spawn territory - "Pilgrim's 07" (the dungeon's own word and the number). */
@@ -120,7 +174,7 @@ final class AiDungeonLabTactic
 	/** A room of an unknown level fits: nothing says it does not. */
 	static boolean fits(int groupLevel, int roomLevel, int members)
 	{
-		return (roomLevel <= 0) || ((roomLevel >= (groupLevel - LEVEL_BELOW)) && (roomLevel <= (groupLevel + (corridor(members) ? LEVEL_ABOVE : LEVEL_ABOVE_BIG))));
+		return (roomLevel <= 0) || ((roomLevel >= (groupLevel - levelBelow())) && (roomLevel <= (groupLevel + levelAbove(members))));
 	}
 
 	/**
@@ -152,7 +206,7 @@ final class AiDungeonLabTactic
 		boolean weak = true;
 		for (int level : levels)
 		{
-			weak &= (level > 0) && (level < (groupLevel - LEVEL_BELOW));
+			weak &= (level > 0) && (level < (groupLevel - levelBelow()));
 		}
 		if (weak)
 		{
@@ -160,7 +214,7 @@ final class AiDungeonLabTactic
 		}
 		for (int i = Math.max(0, from); i < levels.length; i++)
 		{
-			if (levels[i] > (groupLevel + (corridor(members) ? LEVEL_ABOVE : LEVEL_ABOVE_BIG)))
+			if (levels[i] > (groupLevel + levelAbove(members)))
 			{
 				return End.STRONG;
 			}
@@ -191,7 +245,7 @@ final class AiDungeonLabTactic
 		}
 		if ((fighters * 2) >= members)
 		{
-			return healer && (mp < HEALER_MP); // Owner 27.12: fighters enough to kill fast - nobody sits for mana but the healer.
+			return healer && (mp < healerMp()); // Owner 27.12: fighters enough to kill fast - nobody sits for mana but the healer.
 		}
 		return mp < need;
 	}
@@ -205,7 +259,8 @@ final class AiDungeonLabTactic
 	 */
 	static int puller(List<String> roles, int leader)
 	{
-		for (String want : List.of("TANK", "WARRIOR", "DAGGER"))
+		// Owner 29.12: a fighter pulls, not a caster - a caster only when the group has no fighter (it pulls by a spell, never by hand).
+		for (String want : List.of("TANK", "WARRIOR", "DAGGER", "ARCHER", "NUKER", "SUMMONER"))
 		{
 			final int i = roles.indexOf(want);
 			if (i >= 0)
