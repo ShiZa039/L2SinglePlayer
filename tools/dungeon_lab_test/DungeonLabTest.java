@@ -640,7 +640,7 @@ public class DungeonLabTest
 		final String hunt = src(root, "AiHunt.java");
 		check(hunt.split("if \\(_labStay\\)\n\t\t\\{\n\t\t\treturn false;", -1).length == 3, "panic and panicDue both ask the lab's switch");
 		has(root, "AiHunt.java", "if (AiDungeonLab.is(_bot.getName()))\n\t\t{\n\t\t\treturn; // ADR-0143: a death or an escape in the dungeon lab");
-		has(root, "AiHunt.java", "return (victim == me) || (!_labStrict && (victim instanceof Player v)");
+		has(root, "AiHunt.java", "return (victim == me) || ((victim != null) && (victim == me.getSummon())) || (!_labStrict && (victim instanceof Player v)");
 		// Cut off from the world.
 		has(root, "AiCraftLab.java", "return isCraftLab(name) || AiQuestLab.is(name) || AiDungeonLab.is(name);");
 		check(src(root, "AiSocial.java").split("if \\(labApart\\(", -1).length == 3, "both ways into a party ask labApart");

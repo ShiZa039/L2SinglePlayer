@@ -109,6 +109,7 @@
 	let data = null;
 	let shown = null;
 	let shownD = null;
+	let dragging = false;
 
 	function clear() {
 		if (shown) {
@@ -180,6 +181,11 @@
 				}
 			}));
 		}
+		marker.on('dragstart', () => (dragging = true));
+		marker.on('dragend', () => {
+			dragging = false;
+			marker.openPopup(); // The popup holds the round of the points off until the owner fixes it or closes it.
+		});
 		marker.bindPopup(box);
 		marker.addTo(group);
 		return marker;
@@ -253,7 +259,30 @@
 			o.textContent = title(d);
 			pick.appendChild(o);
 		}
-		pick.addEventListener('change', () => show(data.dungeons.find((d) => d.name === pick.value) || null));
+		// Owner 29.12 ("the points must come in real time"): choosing a dungeon asks the server again, and the one shown is asked
+		// every 10 s - a new or moved pull point is drawn by itself (not while a popup is open or a point is dragged).
+		pick.addEventListener('change', async () => {
+			try {
+				data = await page.api('api/dungeons');
+			} catch (e) {
+				// The list read at the start is shown.
+			}
+			show(data.dungeons.find((d) => d.name === pick.value) || null);
+		});
+		const camps = (d) => JSON.stringify((d && d.lab ? d.lab : []).map((r) => [r.id, r.camp, r.fixed]));
+		setInterval(async () => {
+			if (!shownD || dragging || document.querySelector('.leaflet-popup')) return;
+			try {
+				const fresh = await page.api('api/dungeons');
+				const d = fresh.dungeons.find((x) => x.name === shownD.name);
+				if (d && shownD && !dragging && !document.querySelector('.leaflet-popup') && camps(d) !== camps(shownD)) {
+					data = fresh;
+					show(d, true);
+				}
+			} catch (e) {
+				// The next round asks again.
+			}
+		}, 10000);
 	}
 
 	root.AiMapDungeons = Object.assign({ attach, inside }, pure);

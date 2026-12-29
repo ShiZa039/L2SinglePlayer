@@ -10,11 +10,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.l2jmobius.gameserver.data.xml.NpcData;
+import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.templates.NpcTemplate;
 
@@ -43,6 +45,14 @@ final class AiSignsWalk
 	private static final Map<Integer, AiDungeonLabState.Group> GROUPS = new ConcurrentHashMap<>();
 	private static final Map<Integer, long[]> TIMES = new ConcurrentHashMap<>();
 	private static volatile long _swept;
+	/** Owner 29.12: a bot alone looks for company inside the dungeon this often (ms), this far, of a level this near, up to this many in a party. */
+	static final long JOIN_GAP_MS = 10_000;
+	static final int JOIN_RANGE = 1_500;
+	static final int JOIN_LEVELS = 6;
+	static final int JOIN_MAX = 5;
+	/** Who joined a party inside a dungeon: it leaves that party when its outing is over. */
+	private static final Set<String> JOINED = ConcurrentHashMap.newKeySet();
+	private static final Map<String, Long> LOOKED = new ConcurrentHashMap<>();
 
 	private AiSignsWalk()
 	{
@@ -70,6 +80,10 @@ final class AiSignsWalk
 		}
 		try
 		{
+			if (!me.isInParty())
+			{
+				joins(bot, me);
+			}
 			final AiDungeonLabState.Group g = groupOf(me, true);
 			if ((g == null) || g.liveRooms.isEmpty())
 			{
@@ -156,6 +170,82 @@ final class AiSignsWalk
 		{
 			LOGGER.log(Level.WARNING, "AiSignsWalk: givesWay of " + bot.getName(), e);
 			return false;
+		}
+	}
+
+	/**
+	 * Owner 29.12 ("two of them hang about in one room and do not join ... inside one catacomb they must join each other
+	 * readily"): a bot alone on its outing sees another bot of the outings near - alone, or the leader of the bots' party - and
+	 * joins it: they walk the rooms as one group. Of two bots alone the one with the greater id joins the other.
+	 */
+	private static void joins(AiBot bot, Player me)
+	{
+		final long now = System.currentTimeMillis();
+		final Long last = LOOKED.get(bot.getName());
+		if (((last != null) && ((now - last) < JOIN_GAP_MS)) || bot.isUnderAttack())
+		{
+			return;
+		}
+		LOOKED.put(bot.getName(), now);
+		for (Player near : World.getVisibleObjectsInRange(me, Player.class, JOIN_RANGE))
+		{
+			final Player lead = near.isInParty() ? near.getParty().getLeader() : near;
+			if ((lead == null) || (lead == me) || lead.isDead() || near.isDead() || (Math.abs(near.getZ() - me.getZ()) > 300) || (Math.abs(lead.getLevel() - me.getLevel()) > JOIN_LEVELS) || !AiBotManager.getInstance().isBot(lead))
+			{
+				continue;
+			}
+			final AiBot other = AiBotManager.getInstance().getBot(lead.getName());
+			if ((other == null) || (other.getHunt().dungeonUntil() <= 0) || (lead.isInParty() ? lead.getParty().getMemberCount() >= JOIN_MAX : lead.getObjectId() > me.getObjectId()))
+			{
+				continue;
+			}
+			final String why = AiSocial.acceptPartyInvite(me, lead);
+			if (AiDebugLog.on(bot.getName()))
+			{
+				AiDebugLog.log(bot.getName(), "SIGNS", "WALK " + (why == null ? "joins " + lead.getName() + " inside the dungeon - they walk the rooms together" : "does not join " + lead.getName() + ": " + why));
+			}
+			if (why == null)
+			{
+				JOINED.add(bot.getName().toLowerCase(Locale.ROOT));
+				final int id = AiSignsTactic.walkKey(me.getObjectId());
+				GROUPS.remove(id);
+				TIMES.remove(id);
+				AiDungeonLabDrive.liveCloses(id);
+				return;
+			}
+		}
+	}
+
+	/** AiHunt.leaveDungeon: the outing of the bot is over - a party made inside the dungeon does not go on outside it. */
+	static void left(AiBot bot)
+	{
+		final Player me = bot.getPlayer();
+		final boolean joined = JOINED.remove(bot.getName().toLowerCase(Locale.ROOT));
+		LOOKED.remove(bot.getName());
+		if ((me == null) || !me.isInParty())
+		{
+			return;
+		}
+		try
+		{
+			if (joined)
+			{
+				AiSocial.leaveParty(me);
+			}
+			else if (me.getParty().isLeader(me))
+			{
+				for (Player m : new ArrayList<>(me.getParty().getMembers()))
+				{
+					if ((m != me) && JOINED.remove(m.getName().toLowerCase(Locale.ROOT)))
+					{
+						AiSocial.leaveParty(m); // Its leader is gone: it walks the rooms alone again and may join another.
+					}
+				}
+			}
+		}
+		catch (RuntimeException e)
+		{
+			LOGGER.log(Level.WARNING, "AiSignsWalk: left of " + bot.getName(), e);
 		}
 	}
 

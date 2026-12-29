@@ -3283,7 +3283,7 @@ final class AiHunt
 			return true;
 		}
 		final Creature victim = AiBot.victimOf(m);
-		return (victim == me) || (!_labStrict && (victim instanceof Player v) && me.isInParty() && (v.getParty() == me.getParty()));
+		return (victim == me) || ((victim != null) && (victim == me.getSummon())) || (!_labStrict && (victim instanceof Player v) && me.isInParty() && (v.getParty() == me.getParty()));
 	}
 
 	/**
@@ -3299,6 +3299,7 @@ final class AiHunt
 	/** Core 19.11b: the end of a dungeon outing (the zones by level again). */
 	void leaveDungeon()
 	{
+		AiSignsWalk.left(_bot); // Owner 29.12: a party made inside the dungeon ends with the outing.
 		_labRoom = false; // ADR-1005: the room the walk of the outing (AiSignsWalk) led it to.
 		_labShape = null;
 		_labStrict = false;

@@ -327,7 +327,10 @@ final class AiSignsCrew
 		{
 			return false;
 		}
-		return signUp(bot, me, now, "opens a crew");
+		// Owner 29.12 (archers and mages died alone inside): a bot not fit to go alone never goes alone - a refused sign-up
+		// (the profession quest first, no guide in this town) used to fall through to its solo outing.
+		signUp(bot, me, now, "opens a crew");
+		return true;
 	}
 
 	/** The roll of AiSignsDungeon.pick failed: an open crew of this town still takes a solo bot (no roll to join company). */

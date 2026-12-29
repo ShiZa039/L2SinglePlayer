@@ -565,6 +565,55 @@ final class AiDungeonLabDrive
 	{
 		final AiDungeonLabState.Room camp = campRoom(g);
 		final boolean puller = bot.getName().equalsIgnoreCase(pullerName(g));
+		// Owner 29.12 ("a summoner must not pull with its own hands: the pet takes the monster and brings it to the pull point, the
+		// summoner stands back"): the puller is a summoner with a live pet - it holds the pull point, the pet goes for the room.
+		final org.l2jmobius.gameserver.entity.actor.Summon pet = me.getSummon();
+		final AiDungeonLabState.Room petRoom = puller && (pet != null) && !pet.isDead() && (AiTactics.role(me) == AiTactics.Role.SUMMONER) ? roomOf(g, g.roomAt) : null;
+		if ((petRoom != null) && ("PULL".equals(g.phase) || "BACK".equals(g.phase)) && (camp != null))
+		{
+			bot.getHunt().labRoom(camp.name(), camp.x(), camp.y(), camp.z(), campLeash(g, camp), true);
+			if (me.isAutoPlaying())
+			{
+				bot.stopHunting();
+			}
+			if ("PULL".equals(g.phase) && (onIt(me) == 0))
+			{
+				Monster take = null;
+				double best = Double.MAX_VALUE;
+				for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, 3000))
+				{
+					if (!m.isAlikeDead() && !m.isRaid() && (Math.abs(m.getZ() - me.getZ()) < 300) && holds(petRoom, leashOf(g, petRoom) + 200, m.getX(), m.getY()) && (pet.calculateDistance2D(m) < best))
+					{
+						best = pet.calculateDistance2D(m);
+						take = m;
+					}
+				}
+				if ((take != null) && ((pet.getTarget() != take) || !pet.isInCombat()))
+				{
+					pet.setTarget(take);
+					pet.getAI().setIntentionAttack(take);
+				}
+				note(bot, live, take == null ? "no monster of the room " + petRoom.id() + " in sight for the pet" : "sends its pet for a monster of the room " + petRoom.id());
+				return;
+			}
+			if (me.calculateDistance2D(pet) > 300)
+			{
+				pet.followOwner(); // The pet brings what is on it to the owner at the pull point.
+			}
+			if (Math.hypot(me.getX() - camp.x(), me.getY() - camp.y()) > 150)
+			{
+				walk(bot, me, live, camp.x(), camp.y(), camp.z(), "back to the pull point, the pet brings the train");
+			}
+			else
+			{
+				note(bot, live, "holds the pull point, the pet brings the train");
+			}
+			return;
+		}
+		if ((petRoom != null) && "FIGHT".equals(g.phase) && (onIt(me) > 0) && (me.calculateDistance2D(pet) > 500))
+		{
+			pet.followOwner(); // Still out with the train: the fight is at the pull point.
+		}
 		if (puller && ("PULL".equals(g.phase) || "BACK".equals(g.phase)) && (camp != null))
 		{
 			final AiDungeonLabState.Room to = "PULL".equals(g.phase) ? roomOf(g, g.roomAt) : camp;
@@ -683,6 +732,8 @@ final class AiDungeonLabDrive
 		long campAt;
 		/** Owner 29.12: the last moment somebody of the group fought on the way to the room - that time is not the way's. */
 		long busyAt;
+		/** Owner 29.12: the rooms of the world the group has left behind - the next one is the nearest of the others. */
+		final java.util.Set<String> done = ConcurrentHashMap.newKeySet();
 		final long since = System.currentTimeMillis();
 		int cleared;
 		String lastRoom = "";
@@ -908,7 +959,7 @@ final class AiDungeonLabDrive
 			w.corridor = AiDungeonLabTactic.corridor(bots.size());
 			w.levelAtStart = level(bots);
 			final int[] levels = levels(g);
-			say(g, "AUTO: " + bots.size() + " alive, level " + w.levelAtStart + " - " + (w.corridor ? "pulls " + AiDungeonLabTactic.packSize(bots.size()) + " at a time to a point before the room" : "clears the rooms where it stands") + "; rooms of level " + (w.levelAtStart - AiDungeonLabTactic.LEVEL_BELOW) + ".." + (w.levelAtStart + (w.corridor ? AiDungeonLabTactic.LEVEL_ABOVE : AiDungeonLabTactic.LEVEL_ABOVE_BIG)), first.getX(), first.getY(), first.getZ());
+			say(g, "AUTO: " + bots.size() + " alive, level " + w.levelAtStart + " - " + (w.corridor ? "pulls " + AiDungeonLabTactic.packSize(bots.size()) + " at a time to a point before the room" : "clears the rooms where it stands") + (g.liveRooms != null ? "; the nearest room first, none above level " : "; rooms of level " + (w.levelAtStart - AiDungeonLabTactic.LEVEL_BELOW) + "..") + (w.levelAtStart + (w.corridor ? AiDungeonLabTactic.LEVEL_ABOVE : AiDungeonLabTactic.LEVEL_ABOVE_BIG)), first.getX(), first.getY(), first.getZ());
 			final int at = next(g, bots, levels, 0, w.levelAtStart);
 			if (at < 0)
 			{
@@ -938,6 +989,10 @@ final class AiDungeonLabDrive
 			if (!idle(bots))
 			{
 				w.busyAt = now;
+			}
+			if ((g.liveRooms != null) && nearerRoom(g, w, bots, now))
+			{
+				return;
 			}
 			for (AiBot b : bots)
 			{
@@ -1114,26 +1169,75 @@ final class AiDungeonLabDrive
 		{
 			return first;
 		}
-		if (first < 0)
+		if ((from > g.roomAt) && (g.roomAt >= 0) && (g.roomAt < g.rooms.size()))
 		{
-			return AiDungeonLabTactic.nearestLevel(levels, from, level, AiDungeonLabTactic.LEVEL_ABOVE_BIG); // Owner 29.12: no room of its level - the nearest by level, it does not leave at once.
+			walkOf(g.id).done.add(g.rooms.get(g.roomAt)); // The room it stands at is left behind.
 		}
-		final int free = free(g, bots, levels, from, level);
-		return free >= 0 ? free : first;
+		return liveNext(g, bots, levels, level, false);
 	}
 
-	/** @return the next room of the group's level that no stranger stands in, -1 - none */
-	private static int free(AiDungeonLabState.Group g, List<AiBot> bots, int[] levels, int from, int level)
+	/**
+	 * Owner 29.12 ("room after room on the way, one by one ... they died walking through the rooms to a far one"): a group of the
+	 * world takes the nearest room it has not left behind, whatever is below its level; only a room too strong for it is passed.
+	 * A room free of strangers comes first.
+	 * @param freeOnly only a room no stranger stands in
+	 * @return the index in the group's list, -1 - none
+	 */
+	private static int liveNext(AiDungeonLabState.Group g, List<AiBot> bots, int[] levels, int level, boolean freeOnly)
 	{
-		for (int at = AiDungeonLabTactic.nextFit(levels, from, level, bots.size()); at >= 0; at = AiDungeonLabTactic.nextFit(levels, at + 1, level, bots.size()))
+		final Walk w = walkOf(g.id);
+		final Player p = bots.get(0).getPlayer();
+		final int top = level + AiDungeonLabTactic.levelAbove(bots.size());
+		int best = -1;
+		int bestFree = -1;
+		double far = Double.MAX_VALUE;
+		double farFree = Double.MAX_VALUE;
+		for (int i = 0; i < g.rooms.size(); i++)
 		{
-			final AiDungeonLabState.Room r = roomOf(g, at);
-			if ((r != null) && !taken(g, r, bots.get(0).getPlayer()))
+			final AiDungeonLabState.Room r = roomOf(g, i);
+			if ((r == null) || w.done.contains(r.id()) || ((levels[i] > 0) && (levels[i] > top)))
 			{
-				return at;
+				continue;
+			}
+			final double d = Math.hypot(p.getX() - r.x(), p.getY() - r.y());
+			if (d < far)
+			{
+				far = d;
+				best = i;
+			}
+			if ((d < farFree) && !taken(g, r, p))
+			{
+				farFree = d;
+				bestFree = i;
 			}
 		}
-		return -1;
+		return freeOnly || (bestFree >= 0) ? bestFree : best;
+	}
+
+	/**
+	 * Owner 29.12: on its way to a room the group came to the edge of another one it has not left behind, with live monsters of
+	 * its level - that room is taken first, nobody walks through it.
+	 */
+	private static boolean nearerRoom(AiDungeonLabState.Group g, Walk w, List<AiBot> bots, long now)
+	{
+		final int[] levels = levels(g);
+		final int top = level(bots) + AiDungeonLabTactic.levelAbove(bots.size());
+		for (AiBot b : bots)
+		{
+			final Player p = b.getPlayer();
+			for (int i = 0; i < g.rooms.size(); i++)
+			{
+				final AiDungeonLabState.Room r = i == g.roomAt ? null : roomOf(g, i);
+				if ((r == null) || w.done.contains(r.id()) || ((levels[i] > 0) && (levels[i] > top)) || !atEdge(g, r, p.getX(), p.getY(), AiDungeonLabTactic.CAMP_GAP + 60) || !live(p, r, leashOf(g, r) + 200))
+				{
+					continue;
+				}
+				say(g, "AUTO: the room " + r.id() + " is on the way - it is taken first", p.getX(), p.getY(), p.getZ());
+				enter(g, w, i, levels[i], now, p);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** AiSignsWalk: one step of a member of a group of the world. */
@@ -1166,9 +1270,15 @@ final class AiDungeonLabDrive
 			return false; // A pull is on its way: the monsters on the group come first.
 		}
 		final int[] levels = levels(g);
-		final int to = free(g, bots, levels, g.roomAt + 1, level(bots));
+		final String here = g.rooms.get(g.roomAt);
+		final boolean added = w.done.add(here);
+		final int to = liveNext(g, bots, levels, level(bots), true);
 		if (to < 0)
 		{
+			if (added)
+			{
+				w.done.remove(here);
+			}
 			return false;
 		}
 		final AiDungeonLabState.Room left = roomOf(g, g.roomAt);
@@ -1201,7 +1311,8 @@ final class AiDungeonLabDrive
 
 	private static int onIt(Player p)
 	{
-		return World.getVisibleObjectsInRange(p, Monster.class, AiDungeonLab.ON_ME_RANGE, m -> AiBot.onMe(m, p)).size();
+		final Creature pet = p.getSummon(); // Owner 29.12: a monster on its pet is on it - the pet pulls for a summoner.
+		return World.getVisibleObjectsInRange(p, Monster.class, AiDungeonLab.ON_ME_RANGE, m -> AiBot.onMe(m, p) || ((pet != null) && (AiBot.victimOf(m) == pet))).size();
 	}
 
 	/** Nobody of them has a monster on it and nobody holds a live monster in its target. */
