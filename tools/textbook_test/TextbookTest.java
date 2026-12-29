@@ -1,0 +1,358 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * ADR-1005 harness (owner's quiz 28.12): the textbook - the draft of the labs and what is released to the live bots - and the rules
+ * the live bots take from the dungeon lab. No game, no database.
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+public final class TextbookTest
+{
+	private static int _checks;
+	private static int _fails;
+
+	private TextbookTest()
+	{
+	}
+
+	private static void check(boolean ok, String what)
+	{
+		_checks++;
+		if (ok)
+		{
+			System.out.println("ok   " + what);
+		}
+		else
+		{
+			_fails++;
+			System.out.println("FAIL " + what);
+		}
+	}
+
+	public static void main(String[] args) throws Exception
+	{
+		final Path root = Path.of(args[0]);
+		final Path file = Files.createTempFile("textbook", ".json");
+		try
+		{
+			Files.delete(file);
+			AiTextbook.use(file);
+			book(file);
+			lab();
+			inside();
+			alone();
+			days();
+			raids(file);
+			page();
+		}
+		finally
+		{
+			Files.deleteIfExists(file);
+		}
+		AiTextbook.use(Files.createTempFile("textbook_none", ".json"));
+		wiring(root);
+		System.out.println(_fails == 0 ? "TEXTBOOK TEST ALL OK (" + _checks + ")" : "TEXTBOOK TEST FAILED (" + _fails + " of " + _checks + ")");
+		System.exit(_fails == 0 ? 0 : 1);
+	}
+
+	/** The two copies, the button, the file. */
+	private static void book(Path file) throws Exception
+	{
+		check((AiTextbook.version() == 1) && !AiTextbook.pending(), "no file: version 1, nothing waits for the button");
+		check((AiTextbook.lab().of("corridorMax") == 3) && (AiTextbook.live().of("corridorMax") == 3) && (AiTextbook.live().of("pack1") == 1) && (AiTextbook.live().of("pack2") == 2) && (AiTextbook.live().of("pack4") == 3) && (AiTextbook.live().of("pack6") == 4), "the defaults are what the lab learned: a corridor up to three, packs 1 / 2 / 3 / 4 (ADR-1001)");
+		check((AiTextbook.live().of("levelBelow") == 3) && (AiTextbook.live().of("levelAbove") == 2) && (AiTextbook.live().of("levelAboveBig") == 4) && (AiTextbook.live().of("pullerHp") == 30) && (AiTextbook.live().of("healerMp") == 30), "the defaults: monsters -3..+2 (a big group +4), the puller from 30 % HP, the healer from 30 % mana (quiz 28.12)");
+		check((AiTextbook.live().of("quotaMin") == 30) && (AiTextbook.live().of("quotaMax") == 180), "the defaults: half an hour to three hours a day for a bot (owner 28.12)");
+		check((AiTextbook.KEYS.size() == 19) && AiTextbook.KEYS.values().stream().allMatch(k -> (k.def() >= k.min()) && (k.def() <= k.max())), "every rule has its default inside its bounds (" + AiTextbook.KEYS.size() + ")");
+		check("no such rule: nothing".equals(AiTextbook.set("nothing", 1)) && (AiTextbook.set("pack2", 9) != null) && (AiTextbook.set("pack2", 0) != null) && !AiTextbook.pending(), "a rule that is not there and a number out of the bounds are refused");
+		check((AiTextbook.set("quotaMin", 200) != null) && (AiTextbook.set("outingMax", 20) != null), "the least over the most is refused (the day's minutes, the length of an outing)");
+		check((AiTextbook.set("pack2", 3) == null) && (AiTextbook.lab().of("pack2") == 3) && (AiTextbook.live().of("pack2") == 2) && AiTextbook.pending(), "a number of the draft: the lab has it, the bots do not - it waits for the button");
+		check(Files.exists(file), "the draft is in the file at once");
+		AiTextbook.use(file);
+		check((AiTextbook.lab().of("pack2") == 3) && (AiTextbook.live().of("pack2") == 2) && (AiTextbook.version() == 1), "after a restart: the draft is kept, the bots still have the old number");
+		check((AiTextbook.release(5_000) == 2) && (AiTextbook.live().of("pack2") == 3) && !AiTextbook.pending(), "the button: the draft goes to the bots, the version grows");
+		check(AiTextbook.release(6_000) == 2, "the button with nothing new: the version stays");
+		AiTextbook.use(file);
+		check((AiTextbook.version() == 2) && (AiTextbook.live().of("pack2") == 3), "after a restart the bots have the released number and the version");
+		AiTextbook.set("pack2", 4);
+		AiTextbook.revert();
+		check((AiTextbook.lab().of("pack2") == 3) && !AiTextbook.pending(), "a try that did not work: the draft goes back to what the bots have");
+		check((AiTextbook.set("pack2", 2) == null) && (AiTextbook.release(7_000) == 3) && (AiTextbook.live().of("pack2") == 2), "back to the lab's number - version 3");
+		Files.writeString(file, "{\"format\":1,\"version\":7,\"dungeon\":{\"draft\":{\"pack2\":99,\"junk\":5},\"released\":{\"pack2\":-4}}}", StandardCharsets.UTF_8);
+		AiTextbook.use(file);
+		check((AiTextbook.lab().of("pack2") == 4) && (AiTextbook.live().of("pack2") == 1) && (AiTextbook.version() == 7), "a file edited by hand: a number out of the bounds is brought into them, an unknown key is dropped");
+		Files.writeString(file, "broken", StandardCharsets.UTF_8);
+		AiTextbook.use(file);
+		check((AiTextbook.version() == 1) && (AiTextbook.live().of("pack2") == 2), "a broken file: the defaults, nothing is thrown");
+		Files.delete(file);
+		AiTextbook.use(file);
+	}
+
+	/** The lab works by the draft. */
+	private static void lab()
+	{
+		check(AiDungeonLabTactic.corridor(3) && !AiDungeonLabTactic.corridor(4) && (AiDungeonLabTactic.packSize(1) == 1) && (AiDungeonLabTactic.packSize(3) == 2) && (AiDungeonLabTactic.packSize(5) == 3) && (AiDungeonLabTactic.packSize(8) == 4), "the lab by the defaults: as before the textbook");
+		AiTextbook.set("corridorMax", 2);
+		AiTextbook.set("pack2", 3);
+		AiTextbook.set("levelAbove", 5);
+		AiTextbook.set("pullerHp", 50);
+		check(!AiDungeonLabTactic.corridor(3) && AiDungeonLabTactic.corridor(2) && (AiDungeonLabTactic.packSize(2) == 3) && (AiDungeonLabTactic.pullerHp() == 50), "the lab reads the draft: a corridor up to two, a pack of three for two, the puller from 50 %");
+		check(AiDungeonLabTactic.fits(30, 35, 2) && !AiDungeonLabTactic.fits(30, 36, 2), "the lab's rooms by the draft: five levels above");
+		check((AiSignsTactic.pack(2) == 2) && !AiSignsTactic.tooStrong(30, 32, 2, false) && AiSignsTactic.tooStrong(30, 33, 2, false), "the live bots do not see the draft: a pack of two, two levels above");
+		AiTextbook.release(1);
+		check((AiSignsTactic.pack(2) == 3) && !AiSignsTactic.tooStrong(30, 35, 2, false), "after the button the live bots go by it");
+		AiTextbook.set("corridorMax", 3);
+		AiTextbook.set("pack2", 2);
+		AiTextbook.set("levelAbove", 2);
+		AiTextbook.set("pullerHp", 30);
+		AiTextbook.release(2);
+	}
+
+	/** Inside: the pack, the level, the rest. */
+	private static void inside()
+	{
+		check((AiSignsTactic.pack(1) == 1) && (AiSignsTactic.pack(2) == 2) && (AiSignsTactic.pack(3) == 2) && (AiSignsTactic.pack(4) == 3) && (AiSignsTactic.pack(5) == 3) && (AiSignsTactic.pack(6) == 4) && (AiSignsTactic.pack(9) == 4), "the pack of a live group: 1 / 2 / 2 / 3 / 3 / 4 by its size (instruction 4 of the lab)");
+		check(!AiSignsTactic.crowded(0, 1) && AiSignsTactic.crowded(1, 1), "alone: a monster with a free aggressive neighbour is not taken - one at a time");
+		check(!AiSignsTactic.crowded(1, 2) && AiSignsTactic.crowded(2, 2) && !AiSignsTactic.crowded(2, 4) && AiSignsTactic.crowded(3, 5) && !AiSignsTactic.crowded(3, 6) && AiSignsTactic.crowded(4, 6), "a group: neighbours up to its pack less one");
+		check(!AiSignsTactic.tooStrong(35, 37, 3, false) && AiSignsTactic.tooStrong(35, 38, 3, false), "a group up to three: monsters up to two levels above it");
+		check(!AiSignsTactic.tooStrong(35, 39, 4, false) && AiSignsTactic.tooStrong(35, 40, 4, false), "a bigger group: up to four above");
+		check(!AiSignsTactic.tooStrong(40, 45, 1, true) && AiSignsTactic.tooStrong(40, 46, 1, true), "a strong melee class alone: up to five above (owner 28.12: a dwarf of 40 where the monsters are 45)");
+		check(AiSignsTactic.tooStrong(40, 43, 1, false) && !AiSignsTactic.tooStrong(40, 42, 1, false), "anybody else alone: the lab's two levels");
+		check(AiSignsTactic.tooStrong(40, 43, 2, true) && !AiSignsTactic.tooStrong(40, 42, 2, true) && AiSignsTactic.tooStrong(40, 45, 5, true), "the strong class's number is for it alone, not for its party");
+		check(AiSignsTactic.tooStrongForMage(40, 38) && !AiSignsTactic.tooStrongForMage(40, 37), "a mage alone: only monsters three levels below it");
+		check(AiSignsTactic.rests(29, -1, 1, 1) && !AiSignsTactic.rests(30, -1, 1, 1), "no new pull while the one who pulls is below 30 % HP");
+		check(AiSignsTactic.rests(90, 20, 2, 3) && !AiSignsTactic.rests(90, 30, 2, 3), "fighters for half of the group: the healer's mana below 30 % is waited for");
+		check(!AiSignsTactic.rests(90, 20, 1, 3), "casters are the most of the group: the healer's mana alone does not hold the pull (the lab's rule)");
+		check(!AiSignsTactic.rests(90, -1, 2, 2), "no healer near: nothing to wait for");
+	}
+
+	/** Alone or with a crew. */
+	private static void alone()
+	{
+		for (String role : new String[]
+		{
+			"TANK",
+			"WARRIOR",
+			"DUELIST",
+			"POLEARM",
+			"DESTROYER",
+			"DWARF_HEAVY",
+			"DWARF_LIGHT"
+		})
+		{
+			check(AiSignsTactic.soloKind(role) == AiSignsTactic.Solo.STRONG, role + " is a strong class that may stand alone (owner 28.12)");
+		}
+		check((AiSignsTactic.soloKind("NUKER") == AiSignsTactic.Solo.MAGE) && (AiSignsTactic.soloKind("SUMMONER") == AiSignsTactic.Solo.MAGE), "a mage and a summoner - less often");
+		for (String role : new String[]
+		{
+			"DAGGER",
+			"ARCHER",
+			"FIST",
+			"HEALER",
+			"BUFFER"
+		})
+		{
+			check(AiSignsTactic.soloKind(role) == AiSignsTactic.Solo.NO, role + " goes with a crew only");
+		}
+		check(AiSignsTactic.soloKind(null) == AiSignsTactic.Solo.NO, "a class without a role - with a crew");
+		check(AiSignsTactic.solo(AiSignsTactic.Solo.STRONG, 1, 1, 1, false, 7), "a strong class in the weapon and the set of its grade goes alone");
+		check(!AiSignsTactic.solo(AiSignsTactic.Solo.STRONG, 1, 0, 1, false, 7) && !AiSignsTactic.solo(AiSignsTactic.Solo.STRONG, 1, -1, 1, false, 7), "an armor piece below the grade, or missing - not alone (owner: \"in the set of the grade\")");
+		check(!AiSignsTactic.solo(AiSignsTactic.Solo.STRONG, 0, 1, 1, false, 7), "a weapon below the grade - not alone");
+		check(!AiSignsTactic.solo(AiSignsTactic.Solo.STRONG, 2, 2, 1, true, 7), "it did not manage alone lately - it calls for help whatever it wears");
+		check(!AiSignsTactic.solo(AiSignsTactic.Solo.NO, 5, 5, 1, false, 0), "a class that does not stand alone - never");
+		int mage = 0;
+		for (int roll = 0; roll < 100; roll++)
+		{
+			mage += AiSignsTactic.solo(AiSignsTactic.Solo.MAGE, 1, -1, 1, false, roll) ? 1 : 0;
+		}
+		check(mage == 25, "a mage goes alone one time of four, its armor is not asked (" + mage + " of 100)");
+		check(AiSignsTactic.soloWhy(AiSignsTactic.Solo.STRONG, 1, 0, 1, false).contains("armor grade 0 of 1") && AiSignsTactic.soloWhy(AiSignsTactic.Solo.STRONG, 2, 2, 1, true).contains("help"), "the debug line says why not alone");
+		check((AiCoach.STRONG_GRADE_LAG == 10) && (Math.min(2, AiBrain.gradeForLevel(49 - AiCoach.STRONG_GRADE_LAG)) == 1) && (Math.min(2, AiBrain.gradeForLevel(40 - AiCoach.STRONG_GRADE_LAG)) == 1) && (Math.min(2, AiBrain.gradeForLevel(50 - AiCoach.STRONG_GRADE_LAG)) == 2), "a strong class: D lasts to 49, C is asked from 50 (owner: \"a destroyer in D grade at 40-49\")");
+		check(AiSignsTactic.failed("death", 3, true) && AiSignsTactic.failed("panic", 9, true) && !AiSignsTactic.failed("death", 10, true), "dead or fled alone sooner than ten minutes inside - it did not manage");
+		check(!AiSignsTactic.failed("death", 3, false) && !AiSignsTactic.failed("time", 3, true) && !AiSignsTactic.failed("other", 1, true), "a death in a party, the time up, a trip - no call for help");
+	}
+
+	/** How often and how long. */
+	private static void days()
+	{
+		AiSignsTactic.forget();
+		final Set<Integer> seen = new HashSet<>();
+		boolean inBounds = true;
+		boolean dayChanges = false;
+		for (int i = 0; i < 300; i++)
+		{
+			final int q = AiSignsTactic.quota("Bot" + i, 20_000);
+			inBounds &= (q >= 30) && (q <= 180);
+			seen.add(q);
+			dayChanges |= q != AiSignsTactic.quota("Bot" + i, 20_001);
+		}
+		check(inBounds, "every bot's minutes for the day are from 30 to 180");
+		check(seen.size() > 60, "the bots have different minutes (" + seen.size() + " values of 300 bots)");
+		check(dayChanges && (AiSignsTactic.quota("Halbert", 20_000) == AiSignsTactic.quota("halbert", 20_000)), "another day - another number; the same day - the same");
+		check(AiSignsTactic.goes(0, 60, Long.MAX_VALUE) && !AiSignsTactic.goes(60, 60, Long.MAX_VALUE) && !AiSignsTactic.goes(75, 60, Long.MAX_VALUE), "it goes while it has minutes left for the day");
+		check(!AiSignsTactic.goes(10, 60, 29 * 60_000L) && AiSignsTactic.goes(10, 60, 30 * 60_000L), "not sooner than 30 minutes after the last outing (\"not there all the time\")");
+		check((AiSignsTactic.outingMs(120, 0) == 30 * 60_000L) && (AiSignsTactic.outingMs(120, 30) == 60 * 60_000L) && (AiSignsTactic.outingMs(120, 31) == 30 * 60_000L), "an outing lasts 30 to 60 minutes");
+		check((AiSignsTactic.outingMs(40, 30) == 40 * 60_000L) && (AiSignsTactic.outingMs(5, 30) == 30 * 60_000L), "not over what is left of the day, never under the least");
+		final long now = 20_000L * 86_400_000L;
+		final String name = "Halbert";
+		final int quota = AiSignsTactic.quota(name, 20_000);
+		check(AiSignsTactic.goes(name, now), "a fresh day: the bot goes");
+		check(!AiSignsTactic.ended(name, "time", 20, true, now + 1) && !AiSignsTactic.goes(name, now + 60_000) && AiSignsTactic.goes(name, now + 1 + (30 * 60_000L)), "after an outing - the pause, then again");
+		AiSignsTactic.ended(name, "time", quota, false, now + 2);
+		check(!AiSignsTactic.goes(name, now + (3 * 3_600_000L)) && AiSignsTactic.dayText(name, now + 3).startsWith((quota + 20) + " of " + quota), "the day's minutes are spent: no more outings today");
+		check(AiSignsTactic.goes(name, now + 86_400_000L + (3 * 3_600_000L)), "the next day it goes again");
+		check(AiSignsTactic.ended("Magda", "death", 2, true, now) && AiSignsTactic.help("Magda", now + 60_000) && AiSignsTactic.help("magda", now + AiSignsTactic.HELP_MS - 1) && !AiSignsTactic.help("Magda", now + AiSignsTactic.HELP_MS), "a quick death alone: help is called for the next six hours, then it may try again");
+		check(!AiSignsTactic.ended("Edton", "death", 2, false, now) && !AiSignsTactic.help("Edton", now + 1), "a death in a party is no call for help");
+		check((AiSignsTactic.gapMs() == 30 * 60_000L) && (AiSignsTactic.LOOK_MS <= AiSignsTactic.gapMs()), "the pause is the textbook's; the look from a town is not rarer than it");
+		AiSignsTactic.forget();
+		// The walk by the rooms.
+		final int[] order = AiSignsTactic.walkOrder(new int[][]
+		{
+			{
+				5000,
+				0
+			},
+			{
+				1000,
+				0
+			},
+			{
+				3000,
+				0
+			},
+			{
+				1200,
+				900
+			}
+		}, 0, 0);
+		check(java.util.Arrays.toString(order).equals("[1, 3, 2, 0]"), "the rooms are walked from the nearest one on, each next the nearest of the rest (" + java.util.Arrays.toString(order) + ")");
+		check((AiSignsTactic.walkOrder(new int[0][], 0, 0).length == 0) && (AiSignsTactic.walkKey(268_500_000) < 0) && (AiSignsTactic.walkKey(1) != AiSignsTactic.walkKey(2)), "a group of the world has a number below zero - never one of the lab's groups");
+		AiDungeonLabTactic.live(true);
+		AiTextbook.set("pack2", 4);
+		check(AiDungeonLabTactic.packSize(2) == 2, "the driver for the world's bots reads the released rules, not the draft");
+		AiDungeonLabTactic.live(false);
+		check(AiDungeonLabTactic.packSize(2) == 4, "the driver for the lab reads the draft");
+		AiTextbook.revert();
+		// The NPC buffer: the set or one by one. The news of the shops.
+		check(AiBufferStock.takesSet(8, 0, 20, 100_000, 100_000) && AiBufferStock.takesSet(15, 4, 20, 100_000, 500_000), "a bot with almost nothing on it and the money takes the whole set at once");
+		check(!AiBufferStock.takesSet(7, 0, 20, 100_000, 500_000) && !AiBufferStock.takesSet(12, 5, 20, 100_000, 500_000) && !AiBufferStock.takesSet(12, 0, 20, 100_000, 99_999) && !AiBufferStock.takesSet(12, 0, 5, 100_000, 500_000), "a few buffs missing, buffs worn, no money, a set cut down by the owner - one by one");
+		final AiBufferStock.Stock all = AiBufferStock.defaults();
+		check((AiBufferStock.botSet(all, false).size() <= AiBufferStock.SLOTS) && AiBufferStock.botSet(all, false).stream().allMatch(AiBufferStock.Sold::bots) && (AiBufferStock.total(AiBufferStock.botSet(all, true)) <= AiBufferStock.total(AiBufferStock.fullSet(all, true))), "the set for a bot: the buffs of the full set that are for the bots");
+		AiShopNews.forget();
+		check((AiShopNews.tell("GM shop", List.of(1, 2, 3), List.of(3, 2, 1), null) == null) && (AiShopNews.version() == 0), "a save that changed nothing a shop sells is no news");
+		final String news = AiShopNews.tell("GM shop", List.of(1, 2, 3), List.of(2, 3, 7, 9), id -> id == 7 ? "Bow" : null);
+		check("GM shop: appeared 2: Bow (7), #9; gone 1: #1".equals(news) && (AiShopNews.version() == 1) && AiShopNews.recent().equals(List.of(news)), "what appeared and what is gone, by name (" + news + ")");
+		final List<Integer> many = new java.util.ArrayList<>();
+		for (int i = 1; i <= 30; i++)
+		{
+			many.add(i);
+		}
+		check(AiShopNews.tell("NPC buffer", many, null, null).endsWith("and 22 more") && AiShopNews.tell("Luxury shop", null, List.of(5), null).equals("Luxury shop: appeared 1: #5"), "a long list is cut by the count; an empty shop before or after");
+		for (int i = 0; i < 80; i++)
+		{
+			AiShopNews.tell("GM shop", List.of(), List.of(i), null);
+		}
+		check(AiShopNews.recent().size() == AiShopNews.KEEP, "the last " + AiShopNews.KEEP + " lines are kept");
+		AiShopNews.forget();
+	}
+
+	/** The starting plans against the bosses. */
+	private static void raids(Path file)
+	{
+		final AiRaidReview.Plan base = AiRaidReview.BASE;
+		check((AiTextbook.raid(25001) == null) && AiRaidReview.start(25001).equals(base), "no plan in the textbook: a clan starts as before");
+		check(AiTextbook.setRaid(0, new AiTextbook.Raid(2, 1, 4000, 90, 0, 0, false, "x")) != null, "no boss - refused");
+		check(AiTextbook.setRaid(25001, new AiTextbook.Raid(4, 1, 4000, 90, 0, 0, false, "x")) != null, "a plan out of the bounds of a raid plan - refused");
+		AiRaidReview.learned(25001, new AiRaidReview.Plan(3, 2, 7000, 90, 4, 1, true), "the win of a clan, 14 in the raid");
+		check((AiTextbook.raidDraft(25001) != null) && (AiTextbook.raid(25001) == null) && AiRaidReview.start(25001).equals(base) && AiTextbook.pending(), "a clan's win puts its plan into the draft; the other clans do not have it before the button");
+		AiTextbook.release(9);
+		check(AiRaidReview.start(25001).equals(new AiRaidReview.Plan(3, 2, 7000, 90, 4, 1, true)) && AiRaidReview.start(25002).equals(base), "after the button a clan with no lesson of its own starts from that plan - against that boss only");
+		AiTextbook.use(file);
+		check((AiTextbook.raid(25001) != null) && "the win of a clan, 14 in the raid".equals(AiTextbook.raid(25001).from()) && AiTextbook.raid(25001).bossFirst(), "the plan survives a restart with where it came from");
+		AiTextbook.setRaid(25001, null);
+		check((AiTextbook.raidDraft(25001) == null) && (AiTextbook.raid(25001) != null) && AiTextbook.pending(), "taken out of the draft: the bots keep it until the button");
+		AiTextbook.release(10);
+		check((AiTextbook.raid(25001) == null) && AiRaidReview.start(25001).equals(base), "after the button it is gone for the bots too");
+	}
+
+	/** The page's requests. */
+	private static void page()
+	{
+		final int before = AiTextbook.version();
+		final String set = AiTextbook.post(AiData.parseJson("{\"set\":{\"gapMin\":45,\"pack6\":5}}"), 100);
+		check(set.startsWith("{\"ok\":true") && (AiTextbook.lab().of("gapMin") == 45) && (AiTextbook.live().of("gapMin") == 30) && set.contains("\"pending\":true"), "the page saves numbers of the draft");
+		final String bad = AiTextbook.post(AiData.parseJson("{\"set\":{\"gapMin\":1,\"junk\":3},\"release\":true}"), 100);
+		check(bad.startsWith("{\"ok\":false") && bad.contains("gapMin is 5..240") && (AiTextbook.version() == before), "a refused number: an error, and nothing is released with it");
+		final String raid = AiTextbook.post(AiData.parseJson("{\"raid\":{\"boss\":25010,\"healers\":3,\"tanks\":2,\"waitSec\":7,\"manaPct\":80,\"retreatDead\":5,\"margin\":2,\"bossFirst\":true}}"), 100);
+		check(raid.startsWith("{\"ok\":true") && (AiTextbook.raidDraft(25010) != null) && (AiTextbook.raidDraft(25010).waitMs() == 7000) && "the page".equals(AiTextbook.raidDraft(25010).from()), "the page writes a starting plan into the draft");
+		final String release = AiTextbook.post(AiData.parseJson("{\"release\":true}"), 200);
+		check(release.startsWith("{\"ok\":true") && (AiTextbook.version() == (before + 1)) && (AiTextbook.live().of("gapMin") == 45) && (AiTextbook.raid(25010) != null) && release.contains("\"pending\":false") && release.contains("\"at\":200"), "the button of the page releases the draft");
+		AiTextbook.post(AiData.parseJson("{\"set\":{\"gapMin\":60}}"), 300);
+		final String revert = AiTextbook.post(AiData.parseJson("{\"revert\":true}"), 300);
+		check(revert.startsWith("{\"ok\":true") && (AiTextbook.lab().of("gapMin") == 45), "the page takes the draft back to what the bots have");
+		AiTextbook.post(AiData.parseJson("{\"raidDrop\":25010}"), 300);
+		check(AiTextbook.raidDraft(25010) == null, "the page takes a plan out of the draft");
+		check(AiTextbook.post("nothing", 1).startsWith("{\"ok\":false"), "a request that is no object - an error");
+		final Object state = AiData.parseJson(AiTextbook.json());
+		check((state instanceof Map<?, ?> m) && (m.get("keys") instanceof java.util.List<?> keys) && (keys.size() == AiTextbook.KEYS.size()) && (m.get("raid") instanceof Map<?, ?>), "the state of the page is a JSON with every rule and the plans");
+	}
+
+	private static String read(Path root, String file) throws Exception
+	{
+		return new String(Files.readAllBytes(root.resolve(file)), StandardCharsets.UTF_8).replace("\r\n", "\n");
+	}
+
+	/** The places of the source that must ask the textbook. */
+	private static void wiring(Path root) throws Exception
+	{
+		for (String logic : new String[]
+		{
+			"AiTextbook.java",
+			"AiSignsTactic.java"
+		})
+		{
+			check(!read(root, "src/aibots/" + logic).contains("import org.l2jmobius"), logic + " is a logic file: no import of the core");
+		}
+		check(read(root, "src/aibots/AiTextbook.java").contains("Path.of(\"data\", \"aibots\", \"textbook.json\")"), "the textbook is in data\\aibots\\textbook.json");
+		final String tactic = read(root, "src/aibots/AiDungeonLabTactic.java");
+		check(tactic.contains("return corridor(rules(), members);") && tactic.contains("return packSize(rules(), members);") && tactic.contains("return LIVE.get() ? AiTextbook.live() : AiTextbook.lab();"), "the lab's rules read the draft of the textbook, the same rules for the world's bots - the released copy");
+		check(read(root, "src/aibots/AiSignsTactic.java").contains("return AiTextbook.live();") && !read(root, "src/aibots/AiSignsTactic.java").contains("AiTextbook.lab()"), "the live rules read only the released copy");
+		final String pull = read(root, "src/aibots/AiPull.java");
+		check(pull.contains("AiSignsTactic.tooStrong(level, m.getLevel(), near, kind == AiSignsTactic.Solo.STRONG)") && pull.contains("AiSignsTactic.rests((int) me.getCurrentHpPercent(), healerMp, fighters, near)") && pull.contains("AiSignsTactic.crowded(World.getVisibleObjectsInRange("), "AiPull.crewCrowded: the pack, the level and the rest of the textbook");
+		check(pull.contains("AiSignsCrew.careful(alone || bot.getGroup().leadsHunt(), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null)"), "only under the ground, for the one who chooses; a monster on somebody is fought anyway");
+		check(read(root, "src/aibots/AiHunt.java").contains("if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))\n\t\t{\n\t\t\tfound.removeIf(m -> AiPull.crewCrowded(_bot, player, m));"), "AiHunt.findTarget asks the rule for a bot alone too");
+		final String dungeon = read(root, "src/aibots/AiSignsDungeon.java");
+		check(dungeon.contains("!(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0))") && dungeon.contains("o.nextOuting = now + AiSignsTactic.LOOK_MS;") && !dungeon.contains("(Rnd.get(3) != 0) && !AiSignsCrew.joins"), "an outing is picked by the day's minutes of the bot, not by the roll of three");
+		check(dungeon.contains("AiSignsTactic.outingMs(bot.getName(), System.currentTimeMillis(), Rnd.get(0, 1000))") && dungeon.contains("st.restUntil = now + AiSignsTactic.gapMs();") && !dungeon.contains("OUTING_GAP_MS"), "the length of an outing and the pause after it are the textbook's");
+		check(dungeon.contains("AiSignsTactic.ended(bot.getName(), end.key, (int) minutes, (me == null) || !me.isInParty(), now);"), "the end of an outing counts the minutes and notes a quick death alone");
+		check(dungeon.split("\n").length < 849, "AiSignsDungeon.java stays under its size guard (" + dungeon.split("\n").length + " lines)");
+		final String coach = read(root, "src/aibots/AiCoach.java");
+		check(coach.contains("geared && AiSignsTactic.solo(kind, grade, armor, need, help,") && coach.contains("AiSignsTactic.help(bot.getName(), now)") && coach.contains("AiSocial.armorGrade(me)"), "AiCoach.dungeonReady: alone only by the textbook's rule on top of the gear");
+		final String review = read(root, "src/aibots/AiRaidReview.java");
+		check(review.contains("return e == null ? start(bossId) : e.plan;") && review.contains("fresh.plan = start(r.bossId);") && review.contains("learned(r.bossId, was,"), "a raid starts from the textbook's plan; a win goes to its draft");
+		check(read(root, "src/aibots/AiMap.java").contains("case \"/api/textbook\" -> post ? AiTextbook.post(body, System.currentTimeMillis()) : AiTextbook.json();"), "the page's path");
+		check(read(root, "src/aibots/AiBuffs.java").contains("return (_deal != null) || (_npcVisit != null);"), "the outing waits for the visit to the NPC buffer");
+		final String drive = read(root, "src/aibots/AiDungeonLabDrive.java");
+		final String walk = read(root, "src/aibots/AiSignsWalk.java");
+		check(walk.contains("AiDungeonLabDrive.liveGroup(g, now);") && walk.contains("AiDungeonLabDrive.liveBot(bot, me, g);") && walk.contains("AiDungeonLabTactic.live(true);") && walk.contains("AiDungeonLabTactic.live(false);"), "the walk of the world's bots is the lab's own driver, by the released rules");
+		check(walk.contains("!AiBotManager.getInstance().isBot(lead)") && walk.contains("bot.getHunt().dungeonCleared();"), "a party led by a player is not led by the walk; no room left - the outing ends empty");
+		check(dungeon.contains("AiSignsWalk.hunt(bot, me);") && read(root, "src/aibots/AiBot.java").contains("!p.getParty().isLeader(p) && (_hunt.dungeonUntil() > 0) && AiSignsWalk.tick(this, p)"), "the outing's hunt goes by the walk: the leader and a bot alone from AiSignsDungeon.tick, a member from AiBot.tick");
+		check(drive.contains("if (g.liveRooms == null)\n\t\t{\n\t\t\tAiSocial.setLeader(pp.getParty(), pp);") && drive.contains("if (g.liveRooms == null)\n\t\t{\n\t\t\tAiDungeonLab.stop(g.id);"), "a group of the world: the party's leader is not changed, the lab's stop is not called");
+		check(drive.contains("final int free = free(g, bots, levels, from, level);\n\t\treturn free >= 0 ? free : first;") && drive.contains("!mine(g, other)"), "the next room of a group of the world: free of strangers first, a taken one only when none is free");
+		check((drive.split("AiDungeonLabState\\.progress\\(g\\.id").length == 2) && !drive.contains("AiDungeonLabLog.add(\"SYS\", \"group \" + g.id, \"") && !drive.contains("AiDungeonLabTactic.nextFit(levels, g.roomAt + 1, level(bots), bots.size())"), "the driver writes a group's progress and lines through its own doors (the lab's record or the group of the world)");
+		final String rival = read(root, "src/aibots/AiRival.java");
+		check(rival.contains("if (AiSignsWalk.givesWay(_bot, me, killer.getName()) || outnumbered(me, killer))") && rival.contains("((now - _lastDispute) < DISPUTE_GAP_MS) || AiSignsWalk.givesWay(_bot, me, holder.getName()))"), "a dispute for the place inside a dungeon: a free room first (the warning and the strike at an upstart)");
+		check(read(root, "src/aibots/AiHunt.java").contains("_labRoom = false; // ADR-1005") && read(root, "src/aibots/AiHunt.java").contains("_labStay = false;\n\t\t_dungeonUntil = 0;"), "the end of the outing drops the room of the walk");
+		final String buffer = read(root, "src/aibots/AiBufferBody.java");
+		check(buffer.contains("AiBufferStock.takesSet(offer(p).size(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount(), set.size(), setPrice, purse)") && (buffer.indexOf("AiBufferStock.takesSet(") < buffer.indexOf("taken += cast(npc, p, stock, List.of(s));")), "a bot at the NPC buffer: the whole set first when most is missing, then one by one");
+		check(buffer.contains("AiShopNews.tell(\"NPC buffer\", before, botIds(stock)") && (read(root, "src/aibots/AiGmStockBody.java").split("news\\(before\\);").length == 3) && read(root, "src/aibots/AiTraders.java").contains("AiShopNews.tell(\"Luxury shop\", before, offerIds(), null);"), "every save of the buffer, the GM shop, the Luxury shop tells what appeared and what is gone");
+		check(!read(root, "src/aibots/AiShopNews.java").contains("import org.l2jmobius"), "AiShopNews.java is a logic file: no import of the core");
+		check(read(root, "src/aibots/web/dlab.html").contains("href=\"textbook.html\"") && read(root, "src/aibots/web/rlab.html").contains("href=\"textbook.html\""), "both lab pages lead to the textbook");
+	}
+}

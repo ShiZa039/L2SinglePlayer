@@ -457,7 +457,9 @@ public class TradersTest
 		}
 		out.put("LuxuryGoods.java", norm(Files.readString(root.resolve("src\\datapack\\scripts\\custom\\LuxuryGoods\\LuxuryGoods.java"), StandardCharsets.UTF_8)));
 		out.put("30098.htm", norm(Files.readString(root.resolve("src\\datapack\\html\\merchant\\30098.htm"), StandardCharsets.UTF_8)));
-		final Path stock = root.resolve("server\\game\\data\\html\\merchant\\30098.htm");
+		// 29.12 (owner): the stock file is the core's own one; the server's folder holds our overlay after setup 09 (it compared ours with ours).
+		final Path core = root.resolve("L2J_Mobius\\L2J_Mobius_CT_0_Interlude\\dist\\game\\data\\html\\merchant\\30098.htm");
+		final Path stock = Files.exists(core) ? core : root.resolve("server\\game\\data\\html\\merchant\\30098.htm");
 		out.put("stock 30098.htm", Files.exists(stock) ? norm(Files.readString(stock, StandardCharsets.UTF_8)) : "");
 		return out;
 	}

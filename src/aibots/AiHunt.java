@@ -3299,6 +3299,10 @@ final class AiHunt
 	/** Core 19.11b: the end of a dungeon outing (the zones by level again). */
 	void leaveDungeon()
 	{
+		_labRoom = false; // ADR-1005: the room the walk of the outing (AiSignsWalk) led it to.
+		_labShape = null;
+		_labStrict = false;
+		_labStay = false;
 		_dungeonUntil = 0;
 		_dungeonZone = null;
 		_dungeonFailed.clear();
@@ -3317,6 +3321,12 @@ final class AiHunt
 	}
 
 	/** Core 01.12b: every spot of the outing's zone was empty or unreachable for this bot (AiSignsDungeon: "empty everywhere"). */
+	/** ADR-1005 (AiSignsWalk): no room of the group's level is left - the outing ends "empty". */
+	void dungeonCleared()
+	{
+		_dungeonEmpty = true;
+	}
+
 	boolean dungeonEmpty()
 	{
 		return _dungeonEmpty;
@@ -5721,9 +5731,9 @@ final class AiHunt
 			// R4-fix2b: AiCoach found "several monsters at once" - only monsters with no aggressive neighbour that could join.
 			found.removeIf(m -> !AiBot.onMe(m, player) && ((human ? around(aggressive, m, PULL_ONE_RANGE, o -> !AiBot.onMe(o, player)) : World.getVisibleObjectsInRange(m, Monster.class, PULL_ONE_RANGE, o -> !o.isAlikeDead() && o.isAggressive() && !AiBot.onMe(o, player)).size()) > 0));
 		}
-		if (leadsParty && (_dungeonUntil > 0))
+		if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))
 		{
-			found.removeIf(m -> AiPull.crewCrowded(_bot, player, m)); // ADR-0101 (owner 23.12): a party under the ground takes 1-2, never the crowd of a room.
+			found.removeIf(m -> AiPull.crewCrowded(_bot, player, m)); // ADR-0101 (owner 23.12): a party under the ground takes 1-2, never the crowd of a room; ADR-1005: the lab's pack, level and rest, a bot alone too.
 		}
 		// The wishes of the bot and the crowd around the monster, on top of the distance.
 		final ToDoubleFunction<Monster> extra = m -> (crowd.getOrDefault(m, 0) >= 2 ? CROWD_PENALTY : 0) - (spoils && AiData.isSpoilable(m.getId()) ? SPOIL_TARGET_BONUS : 0) - (questMobs.contains(m.getId()) ? QUEST_TARGET_BONUS : 0) - (farmMobs.contains(m.getId()) ? FARM_TARGET_BONUS : 0) - (fat.test(m) ? AiFatMobs.TARGET_BONUS : 0); // ADR-0116: the x2-x4 monsters of a melee fighter.

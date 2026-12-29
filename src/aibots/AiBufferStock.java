@@ -44,6 +44,13 @@ final class AiBufferStock
 	 * buff is the price of the full set by this.
 	 */
 	static final int SLOTS = 20;
+	/**
+	 * Owner 28.12 ("they may buy every buff one by one, and the whole set at once too"): a bot takes the full set in one go when it
+	 * lacks at least {@value #SET_FROM} buffs of its profession and wears at most {@value #SET_WORN_MAX} (the set would push more
+	 * than that out); else - the buffs it lacks, one by one.
+	 */
+	static final int SET_FROM = 8;
+	static final int SET_WORN_MAX = 4;
 	/** The tier "the highest level". */
 	static final int TIER_MAX = 0;
 	/** Owner 28.12: a full set costs 100 000 at level 1, 240 000 at level 2, 350 000 at the highest - until the page says otherwise. */
@@ -494,6 +501,33 @@ final class AiBufferStock
 			}
 		}
 		return out;
+	}
+
+	/** The full set as the NPC gives it to a bot: the buffs of {@link #fullSet} that are for the bots. */
+	static List<Sold> botSet(Stock stock, boolean mage)
+	{
+		final List<Sold> out = new ArrayList<>();
+		for (Sold s : fullSet(stock, mage))
+		{
+			if (s.bots())
+			{
+				out.add(s);
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Does a bot take the full set at once.
+	 * @param missing how many buffs of its profession it lacks that the NPC gives
+	 * @param worn the buffs, songs and dances on it now
+	 * @param setSize the buffs of the set for the bots
+	 * @param price the price of that set
+	 * @param purse what it may spend at the NPC now
+	 */
+	static boolean takesSet(int missing, int worn, int setSize, long price, long purse)
+	{
+		return (setSize >= SET_FROM) && (missing >= SET_FROM) && (worn <= SET_WORN_MAX) && (price <= purse);
 	}
 
 	static long total(List<Sold> set)

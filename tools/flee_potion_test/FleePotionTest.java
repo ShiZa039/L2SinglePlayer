@@ -270,7 +270,9 @@ public class FleePotionTest
 		AiReflex.potionOnFoot(bot, p);
 		check(p.getInventory().getItemByItemId(GREATER) == null, "runs from monsters, 30 % HP - the Greater potion is drunk");
 		check(p.getEffectList().getBuffInfoBySkillId(2037) != null, "the healing is on it");
-		check(moving && p.isMoving() && (p.getAI().getIntention() == intention) && (intention == Intention.MOVE_TO), "it was running and runs on (intention " + intention + ")");
+		// 29.12 (owner): "still moving" is not asked - the walk of the test's character ends by itself within 400 ms, potion or no potion
+		// (no world under it: the core's movement task drops the move); the potion must leave the order to run as it was.
+		check(moving && (p.getAI().getIntention() == intention) && (intention == Intention.MOVE_TO), "it was running and its order to run is untouched (intention " + intention + " -> " + p.getAI().getIntention() + ")");
 		check(!p.isCastingNow() && !p.isCastingSimultaneouslyNow(), "no cast is left on it");
 		AiReflex.potionOnFoot(bot, p);
 		check(healing.getCount() == 50, "the last Greater one is not followed by a Healing one at once");

@@ -258,6 +258,7 @@ final class AiMap
 				case "/api/gmshop" -> post ? AiGmStockBody.save(body) : AiGmStockBody.stateJson(); // ADR-1002: the owner's stock of the GM shop.
 				case "/api/buffer" -> post ? AiBufferBody.save(body) : AiBufferBody.stateJson(); // ADR-1004: the owner's stock of the NPC buffer.
 				case "/api/buffer/catalog" -> AiBufferBody.catalogJson(); // ADR-1004: every buff the page can switch.
+				case "/api/textbook" -> post ? AiTextbook.post(body, System.currentTimeMillis()) : AiTextbook.json(); // ADR-1005: the draft of the labs and what is released to the bots.
 				case "/api/gmshop/catalog" -> AiGmStockBody.catalogJson(); // ADR-1002: every item the page can put into the shop.
 				case "/api/keepitems" -> post ? AiBag.saveKeep(body) : AiBag.keepJson(); // Core 03.12: the dear items (never to a merchant).
 				default ->

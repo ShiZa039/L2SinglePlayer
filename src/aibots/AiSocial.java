@@ -2353,6 +2353,35 @@ public final class AiSocial
 		return gradeOf(fightWeapon(player));
 	}
 
+	/** ADR-1005: the lowest grade of the armor worn - chest, legs (not under a full armor), head, gloves, feet; -1 - a piece is missing. */
+	static int armorGrade(Player player)
+	{
+		final Item chest = player.getInventory().getPaperdollItem(Inventory.PAPERDOLL_CHEST);
+		final boolean full = (chest != null) && (chest.getTemplate().getBodyPart() == BodyPart.FULL_ARMOR);
+		int min = 9;
+		for (int slot : new int[]
+		{
+			Inventory.PAPERDOLL_CHEST,
+			Inventory.PAPERDOLL_LEGS,
+			Inventory.PAPERDOLL_HEAD,
+			Inventory.PAPERDOLL_GLOVES,
+			Inventory.PAPERDOLL_FEET
+		})
+		{
+			if ((slot == Inventory.PAPERDOLL_LEGS) && full)
+			{
+				continue;
+			}
+			final Item i = player.getInventory().getPaperdollItem(slot);
+			if (i == null)
+			{
+				return -1;
+			}
+			min = Math.min(min, gradeOf(i));
+		}
+		return min;
+	}
+
 	/** ADR-0107: the grade of the weapon in the hand now - what the auto shots must fit. */
 	static int handGrade(Player player)
 	{

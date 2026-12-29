@@ -349,6 +349,16 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    `AiMove.settle`, подход к сделке `AiMove.goBeside`, место у сбора рейда `AiRaidGather.placeOf`, последний хил мага
    `AiLastHeal.java` (логика) + `AiCombat.lastHeal`; харнессы `tools\walk_test`, `tools\signs_crew_test`,
    `tools\hunt_fixes_test`.
+   Учебник ботов (28.12, ADR-1005): `AiTextbook.java` (логика — черновик лабораторий и выпущенное ботам,
+   `data\aibots\textbook.json`, страница `textbook.html`, путь `/api/textbook`); лаборатория читает черновик
+   (`AiDungeonLabTactic`), живые боты — выпущенное: `AiSignsTactic.java` (логика — пачка, уровень, отдых, кто идёт один,
+   дневная норма) через `AiPull.crewCrowded`, `AiCoach.dungeonReady`, `AiSignsDungeon.pick / enter / endOuting`; рейды —
+   `AiRaidReview.start / learned`. Новое число правила — ключ в `AiTextbook.KEYS` и подпись в `web\textbook.js`.
+   Обход комнат живыми ботами — `AiSignsWalk.java` (тело): живая группа идёт через драйвер лаборатории
+   (`AiDungeonLabDrive.liveBot / liveGroup / liveGivesWay`, у группы `liveRooms` / `liveNames`); правка драйвера действует
+   и на лабораторию, и на живых ботов — различия только за `g.liveRooms == null`. Спор за место внутри подземелья
+   (`AiRival`) сначала спрашивает `AiSignsWalk.givesWay`. `AiShopNews.java` (логика) — что появилось и ушло в бафере,
+   ГМ-шопе, Luxury при сохранении. Харнесс `tools\textbook_test`.
    Крафт D / C и выключатель ГМ-шопа (14.12, ADR-0063, ARCHITECTURE 18zzv). Тело, ядро разрешено: `AiGmShopBody.java` (убрать /
    вернуть NPC 50100, закрыть открытые списки ГМ-шопа у игроков). Логика, ядро не вызывают: `AiGmShop.java` (public-фасад для
    скрипта `LiveServer`: `open()`, что шоп продаёт, места NPC), `AiCraftGrade.java` (грейд цели крафта), `AiGearDeal.java`

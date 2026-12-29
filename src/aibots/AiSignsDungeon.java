@@ -28,9 +28,6 @@ final class AiSignsDungeon
 	private static final Logger LOGGER = Logger.getLogger(AiSignsDungeon.class.getName());
 
 	/** User 19.11: "one of their spots" - one roll a town visit, 1 in 3, at most every this long. */
-	private static final long OUTING_GAP_MS = 40 * 60_000L;
-	private static final long OUTING_MIN_MS = 40 * 60_000L;
-	private static final long OUTING_MAX_MS = 80 * 60_000L;
 	/** Farther than this from the dungeon's entrance spot - the bot is out (SoE for supplies, a death, the change of the period). */
 	static final int OUT_OF_DUNGEON = 15_000;
 	/** Core 01.12b (quiz round 3): the buffs before an outing are bought for at most this long (ms). */
@@ -389,7 +386,7 @@ final class AiSignsDungeon
 			{
 				return false;
 			}
-			bot.huntTick(); // Core 01.12b (user quiz 01.12): the outing's hunt - no quest walk, no rescue ladder (AiQuest) until it ends.
+			AiSignsWalk.hunt(bot, me); // Core 01.12b (quiz 01.12): the outing's hunt - no quest walk, no rescue ladder until it ends. ADR-1005: by the lab's walk.
 			return true;
 		}
 		if ((st.prep == null) || me.isDead() || me.isTeleporting() || bot.isEscaping())
@@ -411,8 +408,8 @@ final class AiSignsDungeon
 		{
 			return null;
 		}
-		o.nextOuting = now + OUTING_GAP_MS;
-		if ((!o.buffsDue || me.isInParty()) && (Rnd.get(3) != 0) && !AiSignsCrew.joins(bot, me, now)) // ADR-0101: an open crew takes it without the roll.
+		o.nextOuting = now + AiSignsTactic.LOOK_MS; // ADR-1005 (owner 28.12): the day's minutes of the bot, not a roll of three once in 40 min.
+		if ((!o.buffsDue || me.isInParty()) && !(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0)) && !AiSignsCrew.joins(bot, me, now)) // ADR-0101: an open crew takes it without the roll.
 		{
 			return null;
 		}
@@ -546,7 +543,7 @@ final class AiSignsDungeon
 		{
 			return "не попал в " + d.name() + ": " + result;
 		}
-		final long until = System.currentTimeMillis() + OUTING_MIN_MS + Rnd.get(0, (int) (OUTING_MAX_MS - OUTING_MIN_MS));
+		final long until = System.currentTimeMillis() + AiSignsTactic.outingMs(bot.getName(), System.currentTimeMillis(), Rnd.get(0, 1000));
 		// The bot is at the entrance spot inside: the zone keeps its own spots plus this one (no journey planner under the ground).
 		final int[][] spots = new int[zone.spots().length + 1][];
 		spots[0] = new int[]
@@ -582,7 +579,7 @@ final class AiSignsDungeon
 
 	/**
 	 * Core 01.12b (user quiz 01.12: "the outing is closed at once"): the one end of a dungeon outing - at the moment the bot leaves it (death,
-	 * SoE / unstuck, the decision inside, found outside): the zone dropped, the next outing not before {@value #OUTING_GAP_MS} ms, a debug line.
+	 * SoE / unstuck, the decision inside, found outside): the zone dropped, the next outing not before the textbook's pause (AiSignsTactic.gapMs), a debug line.
 	 */
 	static void endOuting(AiBot bot, Player me, OutingEnd end, String detail)
 	{
@@ -601,8 +598,8 @@ final class AiSignsDungeon
 			minutes = st.since > 0 ? (now - st.since) / 60_000 : 0;
 			st.dungeon = null;
 			st.since = 0;
-			st.nextOuting = Math.max(st.nextOuting, now + OUTING_GAP_MS);
-			st.restUntil = now + OUTING_GAP_MS;
+			st.nextOuting = Math.max(st.nextOuting, now + AiSignsTactic.gapMs());
+			st.restUntil = now + AiSignsTactic.gapMs();
 			bot.getHunt().leaveDungeon();
 		}
 		if (me != null)
@@ -616,6 +613,7 @@ final class AiSignsDungeon
 			dbg(bot, "OUTING END " + end.key + (detail == null ? "" : " (" + detail + ")") + ": " + name + ", " + minutes + " min inside");
 		}
 		bot.event("signs", "выхожу из " + (d == null ? "подземелья" : d.name()) + " - " + end.words + ", был там " + minutes + " мин");
+		AiSignsTactic.ended(bot.getName(), end.key, (int) minutes, (me == null) || !me.isInParty(), now); // ADR-1005: the day's minutes; a quick death alone - help next time.
 		AiTutor.dungeon(bot, name, end, minutes, detail); // ADR-0091: a death or a flight - the cloud tutor looks at it, off this thread.
 		AiSignsParty.ended(bot, end); // 14.12: the party leader's end ends its members' outings too; a member's - only its seat.
 	}

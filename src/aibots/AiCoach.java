@@ -212,15 +212,30 @@ final class AiCoach
 		return (weaponGrade >= Math.min(2, AiBrain.gradeForLevel(level))) && (shots >= DUNGEON_SHOTS) && (potions >= DUNGEON_POTIONS);
 	}
 
+	/**
+	 * ADR-1005 (owner's quiz 28.12: "alone - only strong melee classes in the set of the grade ... a destroyer in D grade at
+	 * 40-49 with a good two-hander, a dwarf of 40 in the full Brigandine"): for a strong class the grade asked is the grade of
+	 * this many levels below its own - D lasts to 49, C is asked from 50.
+	 */
+	static final int STRONG_GRADE_LAG = 10;
+
 	static boolean dungeonReady(AiBot bot, Player me)
 	{
+		final long now = System.currentTimeMillis();
+		final AiSignsTactic.Solo kind = AiSignsTactic.soloKind(AiData.roleOfClass(me.getPlayerClass().getId()));
+		final int level = kind == AiSignsTactic.Solo.STRONG ? Math.max(1, me.getLevel() - STRONG_GRADE_LAG) : me.getLevel();
+		final int need = Math.min(2, AiBrain.gradeForLevel(level));
 		final int grade = AiSocial.weaponGrade(me);
+		final int armor = AiSocial.armorGrade(me);
 		final int shots = (int) me.getInventory().getInventoryItemCount(AiBrain.shotFor(AiSocial.profile(me), grade), -1);
 		final int potions = (int) (me.getInventory().getInventoryItemCount(1060, -1) + me.getInventory().getInventoryItemCount(1061, -1) + me.getInventory().getInventoryItemCount(1539, -1));
-		final boolean ready = dungeonReady(me.getLevel(), grade, shots, potions);
+		final boolean geared = dungeonReady(level, grade, shots, potions);
+		final boolean help = AiSignsTactic.help(bot.getName(), now);
+		// ADR-1005: on top of the weapon, the shots and the potions - who may stand alone at all, and has it managed lately.
+		final boolean ready = geared && AiSignsTactic.solo(kind, grade, armor, need, help, (me.getObjectId() * 31) + (int) (now / 3_600_000L));
 		if (!ready && AiDebugLog.on(bot.getName()))
 		{
-			AiDebugLog.log(bot.getName(), "SIGNS", "OUTING not alone yet: weapon grade " + grade + " at Lv " + me.getLevel() + ", shots " + shots + " of " + DUNGEON_SHOTS + ", HP potions " + potions + " of " + DUNGEON_POTIONS);
+			AiDebugLog.log(bot.getName(), "SIGNS", !geared ? "OUTING not alone yet: weapon grade " + grade + " at Lv " + me.getLevel() + ", shots " + shots + " of " + DUNGEON_SHOTS + ", HP potions " + potions + " of " + DUNGEON_POTIONS : "OUTING not alone (" + kind + "): " + AiSignsTactic.soloWhy(kind, grade, armor, need, help));
 		}
 		return ready;
 	}

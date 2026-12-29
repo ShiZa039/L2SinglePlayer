@@ -155,6 +155,12 @@ final class AiDungeonLabState
 		long emptySince;
 		String phase = "";
 		long phaseSince;
+		/**
+		 * ADR-1005 (owner 28.12: "transfer how we walked there to the usual bots"): a group of the world's bots inside a Seven Signs
+		 * dungeon (AiSignsWalk) - its rooms in the order it walks them and its members; never saved. {@code null} - a group of the lab.
+		 */
+		List<Room> liveRooms;
+		List<String> liveNames;
 
 		Group(int id)
 		{

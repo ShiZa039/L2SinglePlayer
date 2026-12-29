@@ -391,7 +391,7 @@ public class SignsCrewTest
 		}
 		// C5: the sign-up in AiSignsDungeon.pick - an open crew without the roll; after the roll the crew or the solo outing; the solo rule kept.
 		final String pick = body(dungeon, "static AiSigns.Job pick(AiBot bot, Player me)");
-		if (!pick.contains("(Rnd.get(3) != 0) && !AiSignsCrew.joins(bot, me, now)") || !pick.contains("AiSignsCrew.takes(bot, me, now) ? null : outingJob(bot, me)"))
+		if (!pick.contains("!(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0)) && !AiSignsCrew.joins(bot, me, now)") || !pick.contains("AiSignsCrew.takes(bot, me, now) ? null : outingJob(bot, me)"))
 		{
 			fails.add("C5 AiSignsDungeon.pick: the crew's sign-up");
 		}
@@ -401,7 +401,7 @@ public class SignsCrewTest
 			fails.add("C5b AiSignsCrew.takes: an open crew first, then the solo rule of AiCoach.dungeonReady");
 		}
 		// C6: the pause of the order's facts is the pause after an outing, not the roll's gap the leader has just set.
-		if (!body(dungeon, "static boolean rested(AiBot bot, long now)").contains("now >= o.restUntil") || !body(dungeon, "static void endOuting(AiBot bot, Player me, OutingEnd end, String detail)").contains("st.restUntil = now + OUTING_GAP_MS;"))
+		if (!body(dungeon, "static boolean rested(AiBot bot, long now)").contains("now >= o.restUntil") || !body(dungeon, "static void endOuting(AiBot bot, Player me, OutingEnd end, String detail)").contains("st.restUntil = now + AiSignsTactic.gapMs();"))
 		{
 			fails.add("C6 AiSignsDungeon.rested: the pause after the last outing");
 		}
@@ -468,7 +468,7 @@ public class SignsCrewTest
 		}
 		// C10: the careful pull in AiHunt's target choice; AiPull counts the neighbours by the crew's rule.
 		final String find = body(hunt, "private Monster findTarget(Player player, AiData.Zone zone, int range)");
-		if (!find.contains("if (leadsParty && (_dungeonUntil > 0))") || !find.contains("found.removeIf(m -> AiPull.crewCrowded(_bot, player, m));"))
+		if (!find.contains("if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))") || !find.contains("found.removeIf(m -> AiPull.crewCrowded(_bot, player, m));"))
 		{
 			fails.add("C10 AiHunt.findTarget: the crew's crowd rule inside");
 		}
@@ -477,7 +477,7 @@ public class SignsCrewTest
 			fails.add("C10b AiHunt.autoPlayTarget: no crowd for the autoplay of the leader inside");
 		}
 		final String crowd = body(pull, "static boolean crewCrowded(AiBot bot, Player me, Monster m)");
-		if (!crowd.contains("AiSignsCrew.careful(") || !crowd.contains("AiSignsCrew.crowded(") || !crowd.contains("AiSignsCrew.CROWD_RANGE") || !crowd.contains("AiBot.onMe(m, me)") || !crowd.contains("bot.getHunt().dungeonUntil() > 0"))
+		if (!crowd.contains("AiSignsCrew.careful(") || !crowd.contains("AiSignsTactic.crowded(") || !crowd.contains("AiSignsCrew.CROWD_RANGE") || !crowd.contains("AiBot.onMe(m, me)") || !crowd.contains("bot.getHunt().dungeonUntil() > 0"))
 		{
 			fails.add("C11 AiPull.crewCrowded: the crew's rule, only inside, a monster on the bot is no crowd");
 		}

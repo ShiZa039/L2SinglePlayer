@@ -656,8 +656,24 @@ public final class AiBufferBody
 			LOGGER.log(Level.WARNING, "AiBuffer: cannot write " + AiBufferStock._file, e);
 			return "{\"ok\":false,\"error\":\"не записал файл buffer.json\"}";
 		}
+		final List<Integer> before = botIds(AiBufferStock.stock());
 		AiBufferStock.set(stock);
+		AiShopNews.tell("NPC buffer", before, botIds(stock), id -> SkillData.getInstance().getSkill(id, 1) == null ? null : SkillData.getInstance().getSkill(id, 1).getName());
 		return stateJson(",\"refused\":" + refused);
+	}
+
+	/** The buffs the NPC gives to the bots now. */
+	private static List<Integer> botIds(AiBufferStock.Stock stock)
+	{
+		final List<Integer> out = new ArrayList<>();
+		for (AiBufferStock.Sold s : AiBufferStock.sold(stock))
+		{
+			if (s.bots())
+			{
+				out.add(s.id());
+			}
+		}
+		return out;
 	}
 
 	// ---------------------------------------------------------------- a bot at the buffer
@@ -768,6 +784,19 @@ public final class AiBufferBody
 		long purse = purse(bot, p, stock.currency());
 		long paid = 0;
 		int taken = 0;
+		// Owner 28.12: the whole set at once when most of it is missing; then (and otherwise) the buffs it still lacks, one by one.
+		final List<AiBufferStock.Sold> set = AiBufferStock.botSet(stock, AiGroup.isMystic(p));
+		final long setPrice = AiBufferStock.total(set);
+		if (AiBufferStock.takesSet(offer(p).size(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount(), set.size(), setPrice, purse) && pay(p, npc, setPrice, stock.currency()))
+		{
+			taken += cast(npc, p, stock, set);
+			purse -= setPrice;
+			paid += setPrice;
+			if (AiDebugLog.on(bot.getName()))
+			{
+				AiDebugLog.log(bot.getName(), "BUFFS", "NPC BUFFER the full set of " + set.size() + " for " + setPrice);
+			}
+		}
 		for (AiBufferStock.Sold s : offer(p).values())
 		{
 			if ((s.price() > purse) || !pay(p, npc, s.price(), stock.currency()))

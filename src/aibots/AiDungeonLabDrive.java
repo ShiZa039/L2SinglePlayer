@@ -177,6 +177,10 @@ final class AiDungeonLabDrive
 	/** The n-th room of the group's list; without rooms - its start point as a room. */
 	static AiDungeonLabState.Room roomOf(AiDungeonLabState.Group g, int n)
 	{
+		if (g.liveRooms != null)
+		{
+			return g.liveRooms.isEmpty() ? null : g.liveRooms.get(Math.max(0, Math.min(g.liveRooms.size() - 1, n)));
+		}
 		if (g.rooms.isEmpty())
 		{
 			return (g.start[0] == 0) && (g.start[1] == 0) ? null : new AiDungeonLabState.Room("start", g.dungeon, "start of group " + g.id, g.start[0], g.start[1], g.start[2], 700, "", "");
@@ -234,6 +238,11 @@ final class AiDungeonLabDrive
 		{
 			live.note = note;
 			final Player p = bot.getPlayer();
+			if (!AiDungeonLab.is(bot.getName()))
+			{
+				AiDebugLog.log(bot.getName(), "SIGNS", "WALK " + note); // ADR-1005: a bot of the world - its own debug log, not the lab's timeline.
+				return;
+			}
 			AiDungeonLabLog.add("SYS", bot.getName(), note, p.getX(), p.getY(), p.getZ());
 		}
 	}
@@ -415,7 +424,7 @@ final class AiDungeonLabDrive
 			// themselves - a leash of 0 leaves them only the monsters that already fight the party (the fighter struck first).
 			for (Player mate : me.getParty().getMembers())
 			{
-				if ((mate != me) && !mate.isDead() && !AiGroup.isMystic(mate) && AiDungeonLab.is(mate.getName()) && (me.calculateDistance2D(mate) <= 3000))
+				if ((mate != me) && !mate.isDead() && !AiGroup.isMystic(mate) && mine(g, mate) && (me.calculateDistance2D(mate) <= 3000))
 				{
 					front = mate;
 					break;
@@ -436,7 +445,7 @@ final class AiDungeonLabDrive
 				}
 				for (String id : g.rooms)
 				{
-					final AiDungeonLabState.Room o = AiDungeonLabState.room(id);
+					final AiDungeonLabState.Room o = roomBy(g, id);
 					// ADR-1001: a group that walks by its level does not stop at a room on the way that is not of its level.
 					if ((o != null) && !o.id().equals(r.id()) && holds(o, o.radius(), m.getX(), m.getY()) && (!auto || AiDungeonLabTactic.fits(level(group), AiDungeonLabTactic.roomLevel(o.mobs()), group.size())))
 					{
@@ -735,7 +744,7 @@ final class AiDungeonLabDrive
 		final int[] out = new int[g.rooms.size()];
 		for (int i = 0; i < out.length; i++)
 		{
-			final AiDungeonLabState.Room r = AiDungeonLabState.room(g.rooms.get(i));
+			final AiDungeonLabState.Room r = roomBy(g, g.rooms.get(i));
 			out[i] = r == null ? 0 : AiDungeonLabTactic.roomLevel(r.mobs());
 		}
 		return out;
@@ -845,9 +854,9 @@ final class AiDungeonLabDrive
 	private static int[] spot(AiDungeonLabState.Group g, String name, int[] camp, Player me)
 	{
 		int n = 0;
-		for (AiDungeonLabState.Spec s : AiDungeonLabState.members(g.id))
+		for (String member : names(g))
 		{
-			if (s.name().equalsIgnoreCase(name))
+			if (member.equalsIgnoreCase(name))
 			{
 				break;
 			}
@@ -882,8 +891,8 @@ final class AiDungeonLabDrive
 			w.corridor = AiDungeonLabTactic.corridor(bots.size());
 			w.levelAtStart = level(bots);
 			final int[] levels = levels(g);
-			AiDungeonLabLog.add("SYS", "group " + g.id, "AUTO: " + bots.size() + " alive, level " + w.levelAtStart + " - " + (w.corridor ? "pulls " + AiDungeonLabTactic.packSize(bots.size()) + " at a time to a point before the room" : "clears the rooms where it stands") + "; rooms of level " + (w.levelAtStart - AiDungeonLabTactic.LEVEL_BELOW) + ".." + (w.levelAtStart + (w.corridor ? AiDungeonLabTactic.LEVEL_ABOVE : AiDungeonLabTactic.LEVEL_ABOVE_BIG)), first.getX(), first.getY(), first.getZ());
-			final int at = AiDungeonLabTactic.nextFit(levels, 0, w.levelAtStart, bots.size());
+			say(g, "AUTO: " + bots.size() + " alive, level " + w.levelAtStart + " - " + (w.corridor ? "pulls " + AiDungeonLabTactic.packSize(bots.size()) + " at a time to a point before the room" : "clears the rooms where it stands") + "; rooms of level " + (w.levelAtStart - AiDungeonLabTactic.LEVEL_BELOW) + ".." + (w.levelAtStart + (w.corridor ? AiDungeonLabTactic.LEVEL_ABOVE : AiDungeonLabTactic.LEVEL_ABOVE_BIG)), first.getX(), first.getY(), first.getZ());
+			final int at = next(g, bots, levels, 0, w.levelAtStart);
 			if (at < 0)
 			{
 				finish(g, w, bots, AiDungeonLabTactic.end(levels, 0, w.levelAtStart, bots.size()), now);
@@ -923,14 +932,23 @@ final class AiDungeonLabDrive
 					};
 					w.campAt = now;
 					AiDungeonLabState.setFound(to.id(), w.camp); // ADR-1001: shown on the map; the owner may move it and fix it there.
-					AiDungeonLabLog.add("SYS", "group " + g.id, "AUTO: the pull point of the room " + to.id() + " - where " + b.getName() + " came within " + AiDungeonLabTactic.CAMP_GAP + " of its edge", p.getX(), p.getY(), p.getZ());
+					say(g, "AUTO: the pull point of the room " + to.id() + " - where " + b.getName() + " came within " + AiDungeonLabTactic.CAMP_GAP + " of its edge", p.getX(), p.getY(), p.getZ());
 					break;
 				}
 			}
 			if ((w.camp == null) && ((now - g.phaseSince) > MOVE_MAX_MS) && idle(bots))
 			{
-				AiDungeonLabLog.add("SYS", "group " + g.id, "AUTO: nobody came to the room " + to.id() + " in " + (MOVE_MAX_MS / 1000) + " s", first.getX(), first.getY(), first.getZ());
-				finish(g, w, bots, null, now);
+				say(g, "AUTO: nobody came to the room " + to.id() + " in " + (MOVE_MAX_MS / 1000) + " s", first.getX(), first.getY(), first.getZ());
+				final int[] levels = levels(g);
+				final int after = g.liveRooms == null ? -1 : next(g, bots, levels, g.roomAt + 1, level(bots));
+				if (after < 0)
+				{
+					finish(g, w, bots, null, now);
+				}
+				else
+				{
+					enter(g, w, after, levels[after], now, first); // ADR-1005: a room of the world with no way to it is passed by, the walk goes on.
+				}
 			}
 			return;
 		}
@@ -952,8 +970,8 @@ final class AiDungeonLabDrive
 		final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(r.id());
 		w.camp = mark;
 		w.campAt = mark == null ? 0 : now;
-		AiDungeonLabState.progress(g.id, at, 0, w.corridor ? "MOVE" : "", now);
-		AiDungeonLabLog.add("SYS", "group " + g.id, "AUTO: to the room " + (r == null ? "?" : r.id()) + levelText(level) + (!w.corridor ? "" : mark != null ? ", the owner's pull point" : ", the pull point - " + AiDungeonLabTactic.CAMP_GAP + " before its edge on the way"), where.getX(), where.getY(), where.getZ());
+		progress(g, at, 0, w.corridor ? "MOVE" : "", now);
+		say(g, "AUTO: to the room " + (r == null ? "?" : r.id()) + levelText(level) + (!w.corridor ? "" : mark != null ? ", the owner's pull point" : ", the pull point - " + AiDungeonLabTactic.CAMP_GAP + " before its edge on the way"), where.getX(), where.getY(), where.getZ());
 	}
 
 	/**
@@ -966,15 +984,177 @@ final class AiDungeonLabDrive
 		final String why = end == null ? "no way to the next room" : switch (end)
 		{
 			case PATH -> "the last room of its level is cleared";
-			case OUTGREW -> "the group outgrew this dungeon - every room is more than " + AiDungeonLabTactic.LEVEL_BELOW + " levels below it";
+			case OUTGREW -> "the group outgrew this dungeon - every room is more than " + AiDungeonLabTactic.levelBelow() + " levels below it";
 			case STRONG -> "the rooms left are too strong for it";
 			case NO_ROOMS -> "the group has no rooms";
 		};
 		final String text = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(now)) + " AUTO is over: " + why + ". " + (g.dungeon.isEmpty() ? "" : g.dungeon + ": ") + "rooms cleared " + w.cleared + " of " + g.rooms.size() + (w.lastRoom.isEmpty() ? "" : ", the last " + w.lastRoom) + "; " + ((now - w.since) / 60_000) + " min; " + bots.size() + " alive; level " + w.levelAtStart + " -> " + level(bots) + "; " + (w.corridor ? "pulled to a point" : "cleared where it stood") + ".";
 		AiDungeonLabState.report(g.id, text);
-		AiDungeonLabState.progress(g.id, g.roomAt, 0, "DONE", now);
-		AiDungeonLabLog.add("SYS", "group " + g.id, text);
-		AiDungeonLab.stop(g.id);
+		progress(g, g.roomAt, 0, "DONE", now);
+		say(g, text);
+		if (g.liveRooms == null)
+		{
+			AiDungeonLab.stop(g.id);
+		}
+	}
+
+	// ---------------------------------------------------------------- ADR-1005: a group of the world's bots (AiSignsWalk)
+
+	/** The names of the group's members: of the lab - by its record, of the world - as AiSignsWalk wrote them this tick. */
+	private static List<String> names(AiDungeonLabState.Group g)
+	{
+		if (g.liveNames != null)
+		{
+			return g.liveNames;
+		}
+		final List<String> out = new ArrayList<>();
+		for (AiDungeonLabState.Spec s : AiDungeonLabState.members(g.id))
+		{
+			out.add(s.name());
+		}
+		return out;
+	}
+
+	private static boolean mine(AiDungeonLabState.Group g, Player mate)
+	{
+		return g.liveNames == null ? AiDungeonLab.is(mate.getName()) : names(g).stream().anyMatch(mate.getName()::equalsIgnoreCase);
+	}
+
+	private static AiDungeonLabState.Room roomBy(AiDungeonLabState.Group g, String id)
+	{
+		if (g.liveRooms == null)
+		{
+			return AiDungeonLabState.room(id);
+		}
+		final int at = g.rooms.indexOf(id);
+		return (at < 0) || (at >= g.liveRooms.size()) ? null : g.liveRooms.get(at);
+	}
+
+	/** The group's place in its walk: of the lab - in the lab's record, of the world - in the group itself. */
+	private static void progress(AiDungeonLabState.Group g, int roomAt, long emptySince, String phase, long phaseSince)
+	{
+		if (g.liveRooms == null)
+		{
+			AiDungeonLabState.progress(g.id, roomAt, emptySince, phase, phaseSince);
+			return;
+		}
+		g.roomAt = roomAt;
+		g.emptySince = emptySince;
+		g.phase = phase == null ? "" : phase;
+		g.phaseSince = phaseSince;
+	}
+
+	private static void say(AiDungeonLabState.Group g, String text)
+	{
+		say(g, text, 0, 0, 0);
+	}
+
+	/** A line of the group: of the lab - on its timeline, of the world - in the debug log of every member. */
+	private static void say(AiDungeonLabState.Group g, String text, int x, int y, int z)
+	{
+		if (g.liveNames == null)
+		{
+			AiDungeonLabLog.add("SYS", "group " + g.id, text, x, y, z);
+			return;
+		}
+		for (String member : g.liveNames)
+		{
+			if (AiDebugLog.on(member))
+			{
+				AiDebugLog.log(member, "SIGNS", "WALK " + text);
+			}
+		}
+	}
+
+	/** Do players that are not of the group stand in the room (seen from {@code from}): the room is taken. */
+	private static boolean taken(AiDungeonLabState.Group g, AiDungeonLabState.Room r, Player from)
+	{
+		for (Player other : World.getVisibleObjectsInRange(from, Player.class, 5000))
+		{
+			if (!other.isDead() && !other.isGM() && !mine(g, other) && (Math.abs(other.getZ() - r.z()) < 400) && holds(r, leashOf(g, r), other.getX(), other.getY()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The next room of the group's level from {@code from} on. The lab: the first that fits. The world (owner 28.12: "a room is
+	 * taken - they try another one before they argue for it; every room is taken - then they may fight for one"): the first that
+	 * fits and is free of strangers; none free - the first that fits.
+	 * @return the index in the group's list, -1 - no room of its level is left
+	 */
+	private static int next(AiDungeonLabState.Group g, List<AiBot> bots, int[] levels, int from, int level)
+	{
+		final int first = AiDungeonLabTactic.nextFit(levels, from, level, bots.size());
+		if ((g.liveRooms == null) || (first < 0))
+		{
+			return first;
+		}
+		final int free = free(g, bots, levels, from, level);
+		return free >= 0 ? free : first;
+	}
+
+	/** @return the next room of the group's level that no stranger stands in, -1 - none */
+	private static int free(AiDungeonLabState.Group g, List<AiBot> bots, int[] levels, int from, int level)
+	{
+		for (int at = AiDungeonLabTactic.nextFit(levels, from, level, bots.size()); at >= 0; at = AiDungeonLabTactic.nextFit(levels, at + 1, level, bots.size()))
+		{
+			final AiDungeonLabState.Room r = roomOf(g, at);
+			if ((r != null) && !taken(g, r, bots.get(0).getPlayer()))
+			{
+				return at;
+			}
+		}
+		return -1;
+	}
+
+	/** AiSignsWalk: one step of a member of a group of the world. */
+	static void liveBot(AiBot bot, Player me, AiDungeonLabState.Group g)
+	{
+		auto(bot, me, AiDungeonLab.live(bot.getName()), g);
+	}
+
+	/** AiSignsWalk: the pulse of a group of the world (the phases of its walk). */
+	static void liveGroup(AiDungeonLabState.Group g, long now)
+	{
+		final List<AiBot> bots = alive(g);
+		if (!bots.isEmpty())
+		{
+			autoTick(g, bots, now);
+		}
+	}
+
+	/**
+	 * AiSignsWalk (AiRival: strangers took the group's monster): the group leaves its room to them when a free room of its level is
+	 * ahead - no quarrel.
+	 * @return {@code true} - the group goes on to a free room
+	 */
+	static boolean liveGivesWay(AiDungeonLabState.Group g, long now)
+	{
+		final List<AiBot> bots = alive(g);
+		final Walk w = WALKS.get(g.id);
+		if (bots.isEmpty() || (w == null) || !w.opened || "DONE".equals(g.phase) || "PULL".equals(g.phase) || "BACK".equals(g.phase) || "FIGHT".equals(g.phase))
+		{
+			return false; // A pull is on its way: the monsters on the group come first.
+		}
+		final int[] levels = levels(g);
+		final int to = free(g, bots, levels, g.roomAt + 1, level(bots));
+		if (to < 0)
+		{
+			return false;
+		}
+		final AiDungeonLabState.Room left = roomOf(g, g.roomAt);
+		say(g, "AUTO: strangers took the room " + (left == null ? "?" : left.id()) + " - a free room is ahead, no quarrel");
+		enter(g, w, to, levels[to], now, bots.get(0).getPlayer());
+		return true;
+	}
+
+	/** AiSignsWalk: the group is gone - its walk is forgotten. */
+	static void liveCloses(int group)
+	{
+		WALKS.remove(group);
 	}
 
 	// ---------------------------------------------------------------- the group's tick (the lab's pulse)
@@ -982,9 +1162,9 @@ final class AiDungeonLabDrive
 	private static List<AiBot> alive(AiDungeonLabState.Group g)
 	{
 		final List<AiBot> out = new ArrayList<>();
-		for (AiDungeonLabState.Spec s : AiDungeonLabState.members(g.id))
+		for (String member : names(g))
 		{
-			final AiBot bot = AiDungeonLab.botOf(s.name());
+			final AiBot bot = AiDungeonLab.botOf(member);
 			if ((bot != null) && !bot.getPlayer().isDead())
 			{
 				out.add(bot);
@@ -1064,13 +1244,13 @@ final class AiDungeonLabDrive
 		{
 			if (g.emptySince != 0)
 			{
-				AiDungeonLabState.progress(g.id, g.roomAt, 0, g.phase, g.phaseSince);
+				progress(g, g.roomAt, 0, g.phase, g.phaseSince);
 			}
 			return;
 		}
 		if (g.emptySince == 0)
 		{
-			AiDungeonLabState.progress(g.id, g.roomAt, now, g.phase, g.phaseSince);
+			progress(g, g.roomAt, now, g.phase, g.phaseSince);
 			return;
 		}
 		if (auto && ((now - g.emptySince) >= (g.param("emptySec") * 1000L)))
@@ -1080,28 +1260,28 @@ final class AiDungeonLabDrive
 			w.cleared++;
 			w.lastRoom = r.id();
 			final int[] levels = levels(g);
-			final int next = AiDungeonLabTactic.nextFit(levels, g.roomAt + 1, level(bots), bots.size());
+			final int next = next(g, bots, levels, g.roomAt + 1, level(bots));
 			if (next < 0)
 			{
 				finish(g, w, bots, AiDungeonLabTactic.end(levels, g.roomAt + 1, level(bots), bots.size()), now);
 				return;
 			}
-			AiDungeonLabState.progress(g.id, next, 0, g.phase, g.phaseSince);
-			AiDungeonLabLog.add("SYS", "group " + g.id, "AUTO: the room " + r.id() + " is idle for " + g.param("emptySec") + " s - to the room " + g.rooms.get(next) + levelText(levels[next]), r.x(), r.y(), r.z());
+			progress(g, next, 0, g.phase, g.phaseSince);
+			say(g, "AUTO: the room " + r.id() + " is idle for " + g.param("emptySec") + " s - to the room " + g.rooms.get(next) + levelText(levels[next]), r.x(), r.y(), r.z());
 			return;
 		}
 		if ((now - g.emptySince) >= (g.param("emptySec") * 1000L))
 		{
 			final int next = (g.roomAt + 1) % g.rooms.size();
-			AiDungeonLabState.progress(g.id, next, 0, g.phase, g.phaseSince);
-			AiDungeonLabLog.add("SYS", "group " + g.id, "SWEEP: the room " + r.id() + " is idle for " + g.param("emptySec") + " s - to the room " + g.rooms.get(next), r.x(), r.y(), r.z());
+			progress(g, next, 0, g.phase, g.phaseSince);
+			say(g, "SWEEP: the room " + r.id() + " is idle for " + g.param("emptySec") + " s - to the room " + g.rooms.get(next), r.x(), r.y(), r.z());
 		}
 	}
 
 	private static void phase(AiDungeonLabState.Group g, int roomAt, String phase, long now, String why, Player at)
 	{
-		AiDungeonLabState.progress(g.id, roomAt, 0, phase, now);
-		AiDungeonLabLog.add("SYS", "group " + g.id, (g.mode == AiDungeonLabState.Mode.AUTO ? "AUTO: " : "TRAIN: ") + (g.phase.isEmpty() ? "-" : g.phase) + " -> " + phase + ": " + why, at == null ? 0 : at.getX(), at == null ? 0 : at.getY(), at == null ? 0 : at.getZ());
+		progress(g, roomAt, 0, phase, now);
+		say(g, (g.mode == AiDungeonLabState.Mode.AUTO ? "AUTO: " : "TRAIN: ") + (g.phase.isEmpty() ? "-" : g.phase) + " -> " + phase + ": " + why, at == null ? 0 : at.getX(), at == null ? 0 : at.getY(), at == null ? 0 : at.getZ());
 	}
 
 	private static void trainTick(AiDungeonLabState.Group g, List<AiBot> bots, long now)
@@ -1136,7 +1316,7 @@ final class AiDungeonLabDrive
 			final int pick = AiDungeonLabTactic.puller(roles, leader);
 			puller = bots.get(pick);
 			w.puller = puller.getName();
-			AiDungeonLabLog.add("SYS", "group " + g.id, "AUTO: " + w.puller + " (" + roles.get(pick) + ") pulls" + (old.isEmpty() ? "" : " - " + old + " is dead or gone") + "; a pull takes " + AiDungeonLabTactic.packSize(bots.size()) + " with " + bots.size() + " alive");
+			say(g, "AUTO: " + w.puller + " (" + roles.get(pick) + ") pulls" + (old.isEmpty() ? "" : " - " + old + " is dead or gone") + "; a pull takes " + AiDungeonLabTactic.packSize(bots.size()) + " with " + bots.size() + " alive");
 			if ("PULL".equals(g.phase) || "BACK".equals(g.phase))
 			{
 				phase(g, g.roomAt, "REST", now, "the puller " + old + " is down - the group rests at its point", null);
@@ -1152,7 +1332,10 @@ final class AiDungeonLabDrive
 			return;
 		}
 		final Player pp = puller.getPlayer();
-		AiSocial.setLeader(pp.getParty(), pp); // The puller leads the party: a member's hunt follows and assists the leader, a puller goes first.
+		if (g.liveRooms == null)
+		{
+			AiSocial.setLeader(pp.getParty(), pp); // The puller leads the party: a member's hunt follows and assists the leader, a puller goes first.
+		}
 		final int on = onIt(pp);
 		final int hp = AiDungeonLab.percent(pp.getCurrentHp(), pp.getMaxHp());
 		switch (g.phase)
@@ -1161,7 +1344,7 @@ final class AiDungeonLabDrive
 			case "REST" ->
 			{
 				// ADR-1001 (owner 27.12, confirmed): the HP is waited for only on the puller - the healer heals it between the pulls.
-				final int hpNeed = auto ? AiDungeonLabTactic.PULLER_HP : g.param("waitHp");
+				final int hpNeed = auto ? AiDungeonLabTactic.pullerHp() : g.param("waitHp");
 				String waits = hp < hpNeed ? puller.getName() + " (the puller) HP " + hp + "% of " + hpNeed + "%" : null;
 				int fighters = 0;
 				for (AiBot b : bots)
@@ -1176,7 +1359,7 @@ final class AiDungeonLabDrive
 					final int need = AiDungeonLabTactic.manaNeed(w.spent.getOrDefault(b.getName(), -1), g.param("waitMp"));
 					if ((waits == null) && AiDungeonLabTactic.waitsMana(fighters, bots.size(), AiGroup.isMystic(p), AiGroup.isHealer(p), m, need))
 					{
-						waits = b.getName() + " MP " + m + "% of " + ((fighters * 2) >= bots.size() ? AiDungeonLabTactic.HEALER_MP : need) + "%";
+						waits = b.getName() + " MP " + m + "% of " + ((fighters * 2) >= bots.size() ? AiDungeonLabTactic.healerMp() : need) + "%";
 					}
 				}
 				if (waits != null)
@@ -1185,7 +1368,7 @@ final class AiDungeonLabDrive
 					if (!who.equals(w.waits))
 					{
 						w.waits = who;
-						AiDungeonLabLog.add("SYS", "group " + g.id, "REST: waits for " + waits, pp.getX(), pp.getY(), pp.getZ());
+						say(g, "REST: waits for " + waits, pp.getX(), pp.getY(), pp.getZ());
 					}
 					return;
 				}
@@ -1203,7 +1386,7 @@ final class AiDungeonLabDrive
 						w.cleared++;
 						w.lastRoom = room == null ? "" : room.id();
 						final int[] levels = levels(g);
-						final int next = AiDungeonLabTactic.nextFit(levels, g.roomAt + 1, level(bots), bots.size());
+						final int next = next(g, bots, levels, g.roomAt + 1, level(bots));
 						if (next < 0)
 						{
 							finish(g, w, bots, AiDungeonLabTactic.end(levels, g.roomAt + 1, level(bots), bots.size()), now);
@@ -1246,7 +1429,7 @@ final class AiDungeonLabDrive
 				}
 				if (arrived && (g.emptySince == 0))
 				{
-					AiDungeonLabState.progress(g.id, g.roomAt, now, g.phase, g.phaseSince); // The clock of standing in the pulled room.
+					progress(g, g.roomAt, now, g.phase, g.phaseSince); // The clock of standing in the pulled room.
 				}
 				final int pack = packOf(g);
 				final String why = on >= pack ? on + " monsters on it (a pull takes " + pack + ")" : hp < g.param("pullerHp") ? "its HP " + hp + "% is below pullerHp " + g.param("pullerHp") + "%, " + on + " on it" : (now - g.phaseSince) > (g.param("trainSec") * 1000L) ? "trainSec " + g.param("trainSec") + " s passed, " + on + " on it" : arrived && (g.emptySince != 0) && ((now - g.emptySince) >= PULL_STAND_MS) ? "stood in the room, " + on + " on it" : null;
@@ -1270,12 +1453,12 @@ final class AiDungeonLabDrive
 				{
 					if (g.emptySince != 0)
 					{
-						AiDungeonLabState.progress(g.id, g.roomAt, 0, g.phase, g.phaseSince);
+						progress(g, g.roomAt, 0, g.phase, g.phaseSince);
 					}
 				}
 				else if (g.emptySince == 0)
 				{
-					AiDungeonLabState.progress(g.id, g.roomAt, now, g.phase, g.phaseSince);
+					progress(g, g.roomAt, now, g.phase, g.phaseSince);
 				}
 				else if ((now - g.emptySince) >= FIGHT_QUIET_MS)
 				{

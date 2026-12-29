@@ -626,7 +626,7 @@ public class DungeonLabTest
 		has(root, "AiDungeonLabDrive.java", "case AUTO -> auto(bot, me, live, g);");
 		has(root, "AiDungeonLabDrive.java", "autoTick(g, bots, now);");
 		has(root, "AiDungeonLab.java", "AiDungeonLabDrive.opens(group);");
-		has(root, "AiDungeonLabDrive.java", "final int hpNeed = auto ? AiDungeonLabTactic.PULLER_HP : g.param(\"waitHp\");");
+		has(root, "AiDungeonLabDrive.java", "final int hpNeed = auto ? AiDungeonLabTactic.pullerHp() : g.param(\"waitHp\");");
 		has(root, "AiDungeonLabDrive.java", "AiDungeonLabTactic.waitsMana(fighters, bots.size(), AiGroup.isMystic(p), AiGroup.isHealer(p), m, need)");
 		has(root, "AiDungeonLabDrive.java", "AiDungeonLabState.report(g.id, text);");
 		final String tactic = src(root, "AiDungeonLabTactic.java");

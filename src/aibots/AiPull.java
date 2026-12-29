@@ -176,12 +176,43 @@ final class AiPull
 	 */
 	static boolean crewCrowded(AiBot bot, Player me, Monster m)
 	{
-		if (!AiSignsCrew.careful(me.isInParty() && bot.getGroup().leadsHunt(), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null))
+		// ADR-1005 (owner 28.12: "teach the usual bots what the lab learned"): a bot alone under the ground chooses for itself -
+		// the rules hold for it too; in a party - for the one that leads the hunt, as before.
+		final boolean alone = !me.isInParty();
+		if (!AiSignsCrew.careful(alone || bot.getGroup().leadsHunt(), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null))
 		{
 			return false;
 		}
-		return AiSignsCrew.crowded(World.getVisibleObjectsInRange(m, Monster.class, AiSignsCrew.CROWD_RANGE, o -> (o != m) && !o.isAlikeDead() && o.isAggressive() && (AiBot.victimOf(o) == null)).size());
+		int near = 0;
+		int levels = 0;
+		int fighters = 0;
+		int healerMp = -1;
+		for (Player p : alone ? List.of(me) : me.getParty().getMembers())
+		{
+			if (p.isDead() || ((p != me) && (me.calculateDistance3D(p) > CREW_NEAR)))
+			{
+				continue;
+			}
+			near++;
+			levels += p.getLevel();
+			fighters += p.isMageClass() ? 0 : 1;
+			if ((p != me) && AiGroup.isHealer(p))
+			{
+				healerMp = (int) ((p.getCurrentMp() * 100) / Math.max(1, p.getMaxMp()));
+			}
+		}
+		final int level = Math.round(levels / (float) Math.max(1, near));
+		final AiSignsTactic.Solo kind = alone ? AiSignsTactic.soloKind(AiData.roleOfClass(me.getPlayerClass().getId())) : AiSignsTactic.Solo.NO;
+		// The lab's rules by the released textbook: not above the group's level, no new pull while the puller or the healer is low.
+		if (AiSignsTactic.tooStrong(level, m.getLevel(), near, kind == AiSignsTactic.Solo.STRONG) || ((kind == AiSignsTactic.Solo.MAGE) && AiSignsTactic.tooStrongForMage(me.getLevel(), m.getLevel())) || AiSignsTactic.rests((int) me.getCurrentHpPercent(), healerMp, fighters, near))
+		{
+			return true;
+		}
+		return AiSignsTactic.crowded(World.getVisibleObjectsInRange(m, Monster.class, AiSignsCrew.CROWD_RANGE, o -> (o != m) && !o.isAlikeDead() && o.isAggressive() && (AiBot.victimOf(o) == null)).size(), near);
 	}
+
+	/** A party member farther than this is not in the fight of the one that pulls (the group's size and level are of those near). */
+	static final int CREW_NEAR = 2000;
 
 	/**
 	 * The pull tick: called by AiGoals (an ASSIST member) and AiHunt (the bot leader waiting for a member) before they would sit or stand

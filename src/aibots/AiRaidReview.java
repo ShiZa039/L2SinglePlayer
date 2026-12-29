@@ -314,8 +314,25 @@ final class AiRaidReview
 		{
 			load();
 			final Entry e = LESSONS.get(key(clanId, bossId));
-			return e == null ? BASE : e.plan;
+			return e == null ? start(bossId) : e.plan;
 		}
+	}
+
+	/**
+	 * ADR-1005 (owner's quiz 28.12: "a plan that worked becomes the starting one for every clan against this boss; then the clan
+	 * corrects it by its own lessons"): what a clan with no lesson of its own starts from - the plan of the released textbook
+	 * for the boss, else {@link #BASE}.
+	 */
+	static Plan start(int bossId)
+	{
+		final AiTextbook.Raid r = AiTextbook.raid(bossId);
+		return r == null ? BASE : new Plan(r.healers(), r.tanks(), r.waitMs(), r.manaPct(), r.retreatDead(), r.margin(), r.bossFirst());
+	}
+
+	/** ADR-1005: the plan a clan won with goes into the draft of the textbook - the owner's button releases it to all the clans. */
+	static void learned(int bossId, Plan won, String from)
+	{
+		AiTextbook.setRaid(bossId, new AiTextbook.Raid(won.healers(), won.tanks(), won.waitMs(), won.manaPct(), won.retreatDead(), won.margin(), won.bossFirst(), from));
 	}
 
 	static double penalty(int clanId, int bossId, double avg)
@@ -516,7 +533,12 @@ final class AiRaidReview
 		synchronized (LESSONS)
 		{
 			load();
-			final Entry e = LESSONS.computeIfAbsent(key(r.clanId, r.bossId), k -> new Entry());
+			final Entry e = LESSONS.computeIfAbsent(key(r.clanId, r.bossId), k ->
+			{
+				final Entry fresh = new Entry();
+				fresh.plan = start(r.bossId); // ADR-1005: the first try was fought by the textbook's plan - the lesson corrects that one.
+				return fresh;
+			});
 			was = e.plan;
 			back = !won && (e.before != null) && worse(e.lastPct, f.bossPct());
 			final Plan from = back ? e.before : e.plan;
@@ -530,6 +552,10 @@ final class AiRaidReview
 			e.at = System.currentTimeMillis();
 			now = e.plan;
 			save();
+		}
+		if (won)
+		{
+			learned(r.bossId, was, "the win of a clan, " + r.roles.size() + " in the raid"); // ADR-1005: into the draft; nothing reaches the other clans before the owner's button.
 		}
 		dbg(r, (won ? "WON " : "LOST ") + f + ", causes " + causes + ", changes " + own + (back ? ", the last changes made it worse - taken back" : "") + ", plan " + was + " -> " + now);
 		final List<AiBot> talkers = won ? List.of() : talkers(r, speaker);

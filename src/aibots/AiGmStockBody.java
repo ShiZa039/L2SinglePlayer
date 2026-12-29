@@ -308,9 +308,11 @@ final class AiGmStockBody
 		}
 		if (deleted > 0)
 		{
+			final java.util.Set<Integer> before = new java.util.HashSet<>(AiMultisell.gmListPrices().keySet());
 			MultisellData.getInstance().load();
 			AiMultisell.dropGmPrices();
 			AiGmShop.listsChanged();
+			news(before);
 			LOGGER.info("AiGmStock: no " + AiGmStock.FILE + " - the shipped GM shop; " + deleted + " list(s) left by the page are deleted, the bots' GM shop prices are counted anew.");
 		}
 		return deleted;
@@ -338,9 +340,11 @@ final class AiGmStockBody
 		final boolean pagesChanged = sync(HTML_DIR, PAGE_FILE, pages, false);
 		if (listsChanged)
 		{
+			final java.util.Set<Integer> before = new java.util.HashSet<>(AiMultisell.gmListPrices().keySet());
 			MultisellData.getInstance().load();
 			AiMultisell.dropGmPrices();
 			AiGmShop.listsChanged();
+			news(before);
 		}
 		if (pagesChanged)
 		{
@@ -401,5 +405,11 @@ final class AiGmStockBody
 			}
 		}
 		return changed;
+	}
+
+	/** ADR-1005 (owner 28.12): what the GM shop sells for adena now against what it sold before the lists were written again. */
+	private static void news(java.util.Set<Integer> before)
+	{
+		AiShopNews.tell("GM shop", before, AiMultisell.gmListPrices().keySet(), id -> ItemData.getInstance().getTemplate(id) == null ? null : ItemData.getInstance().getTemplate(id).getName());
 	}
 }

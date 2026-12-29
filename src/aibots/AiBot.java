@@ -1149,6 +1149,11 @@ public class AiBot
 			{
 				return; // Core 07.11: two bots assisting / following each other - this one hunts again.
 			}
+			if ((p != null) && !p.isDead() && p.isInParty() && !p.getParty().isLeader(p) && (_hunt.dungeonUntil() > 0) && AiSignsWalk.tick(this, p))
+			{
+				_wdSince = 0; // ADR-1005: a member of a party inside a Seven Signs dungeon walks it with its group (the leader - from AiSignsDungeon.tick).
+				return;
+			}
 			if ((p != null) && !p.isDead() && _group.tick(p))
 			{
 				if (progressWatch(p))

@@ -371,7 +371,7 @@ public class SignsPartyTest
 		// O1: the first question of the choice, before the pause is set: no way out of the three starts.
 		final String pick = body(dungeon, "static AiSigns.Job pick(AiBot bot, Player me)");
 		final int ask = pick.indexOf("if (!on() || ");
-		if ((ask < 0) || (ask > pick.indexOf("o.nextOuting = now + OUTING_GAP_MS")) || (ask > pick.indexOf("AiSignsCrew.joins(")))
+		if ((ask < 0) || (ask > pick.indexOf("o.nextOuting = now + AiSignsTactic.LOOK_MS")) || (ask > pick.indexOf("AiSignsCrew.joins(")))
 		{
 			fails.add("O1 AiSignsDungeon.pick: off - nothing starts, the pause is not touched");
 		}
@@ -550,7 +550,7 @@ public class SignsPartyTest
 		{
 			fails.add("W4 AiSignsDungeon.pick: the party branch");
 		}
-		if (!pick.contains("(now < o.nextOuting)") || !pick.contains("o.nextOuting = now + OUTING_GAP_MS") || !pick.contains("(!o.buffsDue || me.isInParty()) && (Rnd.get(3) != 0)") || !pick.contains("me.getKarma() != 0"))
+		if (!pick.contains("(now < o.nextOuting)") || !pick.contains("o.nextOuting = now + AiSignsTactic.LOOK_MS") || !pick.contains("(!o.buffsDue || me.isInParty()) && !(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0))") || !pick.contains("me.getKarma() != 0"))
 		{
 			fails.add("W4b AiSignsDungeon.pick: the pause, the roll, the karma for the party too");
 		}
@@ -692,7 +692,7 @@ public class SignsPartyTest
 			{ "AiSignsParty.java", "s.job = AiSignsDungeon.guideJob(bot, o.dungeon, o.zone);", "me.teleToLocation(o.dungeon.x(), o.dungeon.y(), o.dungeon.z());", "W2" },
 			{ "AiSignsParty.java", " && (AiGroup.humanIn(me.getParty()) == null)", "", "W11" },
 			{ "AiSignsDungeon.java", "return AiSignsParty.tick(bot, me);", "return false;", "W5" },
-			{ "AiSignsDungeon.java", "(!o.buffsDue || me.isInParty()) && (Rnd.get(3) != 0)", "!o.buffsDue && (Rnd.get(3) != 0)", "W4b" },
+			{ "AiSignsDungeon.java", "(!o.buffsDue || me.isInParty()) && !(AiSignsTactic.goes(", "!o.buffsDue && !(AiSignsTactic.goes(", "W4b" },
 			{ "AiSignsParty.java", "m.getKarma(), near", "0, near", "W11b" },
 			{ "AiSignsRules.java", "// TEMPORARY (owner quiz 06.12): remove when the Dimensional Rift is implemented.\n", "", "W10b" },
 			{ "AiSignsDungeon.java", "if (!on() || (now < o.nextOuting)", "if ((now < o.nextOuting)", "O1" },
