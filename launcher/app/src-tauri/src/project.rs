@@ -36,7 +36,7 @@ use crate::server_rates::{self, ServerRates};
 use crate::setup_job::SetupJob;
 use crate::setup_plan::{self, Closed, Servers, StageId};
 use crate::setup_view::{Known, Setup};
-use crate::sleep_view::SleepView;
+use crate::sleep_view::{RestartClosed, SleepView};
 use crate::sleeper::{Place, Sleeper};
 use crate::state::build_record::HashMemo;
 use crate::state::{self, memory_model_bytes, Component, Log, Places};
@@ -610,7 +610,11 @@ impl Inspector {
             let up = wake.under_way() || sleep.as_ref().is_some_and(|sleep| sleep.busy);
             let can_sleep = sleep.as_ref().is_some_and(|sleep| sleep.can_sleep);
             let servers = if up { Servers::Up } else { setup_plan::servers(&seen) };
-            self.setup.look(known, &own, servers, can_sleep, updating || local_db::lock_is_held(&known.root), self.choice())
+            // Steps 38 and 39 change nothing of the server, and the world lives on beside them: they are not among the locks of `updating`.
+            // But one holds the database and the other writes among the files of the bots: nothing is begun over them.
+            let short_step = self.rights.works(&known.root) || self.setup.population.works(&known.root);
+            let busy = updating || short_step || local_db::lock_is_held(&known.root);
+            self.setup.look(known, &own, servers, can_sleep, busy, self.choice())
         });
         let loads_the_game = setup.as_ref().is_some_and(Setup::loads_the_game);
         let loads_the_voice = setup.as_ref().is_some_and(Setup::loads_the_voice);
@@ -621,8 +625,11 @@ impl Inspector {
         let free = job.is_none() && !updating;
         let goes = wake.under_way() || sleep.as_ref().is_some_and(|sleep| sleep.busy);
         let is_asked = path.is_some_and(|path| self.rights.holds_the_database(path));
-        let can_restart = |sleep: &SleepView| sleep.can_restart && free && !is_asked;
-        let sleep = sleep.map(|sleep| SleepView { can_sleep: sleep.can_sleep && free, can_restart: can_restart(&sleep), ..sleep });
+        let sleep = sleep.map(|sleep| {
+            let can_restart = sleep.can_restart && free;
+            let restart_closed = if can_restart && is_asked { Some(RestartClosed::Rights) } else { sleep.restart_closed };
+            SleepView { can_sleep: sleep.can_sleep && free, can_restart: can_restart && !is_asked, restart_closed, ..sleep }
+        });
         let mut running = running::decide(&seen, installed, self.ask_models(&seen));
         if matches!(wake, Wake::Stopping(_)) && running.game_server.activity == Activity::Starting {
             running.game_server.activity = Activity::Stopping;

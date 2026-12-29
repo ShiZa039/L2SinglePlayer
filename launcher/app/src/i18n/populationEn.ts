@@ -11,7 +11,6 @@ export const populationEn: Record<keyof typeof populationRu, string> = {
 	"population.pace.usual": "Usual",
 	"population.pace.smooth": "Smooth",
 	"population.pace.own": "Own numbers",
-	"population.noMemory": "not enough memory for the server",
 	"population.memory": "The memory of the server is enough for about {most} bots. You can add more in “Settings”, the card “Memory of the game server”.",
 	"population.memoryNone": "The memory of the server is not enough for bots. You can add more in “Settings”, the card “Memory of the game server”.",
 	"population.sum": "{bots} bots in about {time}",

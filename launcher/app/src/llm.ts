@@ -1,7 +1,7 @@
 // The bot AI model on this computer in words: whether it is set up with the server, what the video card means for it, what the card of
 // "Intelligence" shows. What is true is decided by the core (src-tauri\src\setup_plan.rs, llm_switch.rs). No DOM and no React here:
 // tests\llm.test.ts runs it.
-import { asideNow, comes, elsewhere, leftAt } from "./aside";
+import { asideNow, comes, elsewhere, leftAt, maybeAwake } from "./aside";
 import type { WordArgs, WordKey } from "./i18n";
 import { roundGb, wholeGb } from "./memory";
 import type { Busy, LlmOffer, LlmSwitch, ModelService, ProjectState, Setup } from "./project";
@@ -54,6 +54,11 @@ export function meanwhile({ verdict: { ready, clientReady, action }, setup }: Pi
 		return setup && setup.install.stages.length > 0 && setup.install.closed === null ? "llm.can.later" : null;
 	}
 	return action === null ? null : clientReady ? "llm.can.play" : "llm.can.wake";
+}
+
+/** When a model that is being downloaded begins to work. */
+export function worksFrom({ verdict }: { verdict: Pick<ProjectState["verdict"], "world"> }): WordKey {
+	return maybeAwake(verdict) ? "llm.loads.next" : "llm.wakes";
 }
 
 /** What the card of the model shows. */

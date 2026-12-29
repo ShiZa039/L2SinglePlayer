@@ -476,6 +476,8 @@ const DEMOS: Record<string, Loader | undefined> = {
 	restarted: sleeping("running", { outcome: { kind: "restarted" } }),
 	/** The start file of the game server does not start it again. */
 	restartNoLoop: sleeping("running", { canRestart: false, restartClosed: "noLoop" }),
+	/** Under step 38. */
+	restartRights: sleeping("running", { canRestart: false, restartClosed: "rights" }),
 	/** A version of the project without the paths. */
 	sleepNotServed: sleeping("running", { ...NO_SLEEP, closed: { kind: "notServed" } }),
 	sleepNoAnswer: sleeping("running", { ...NO_SLEEP, closed: { kind: "noAnswer" } }),

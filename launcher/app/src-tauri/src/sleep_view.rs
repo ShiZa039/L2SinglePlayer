@@ -84,6 +84,8 @@ pub enum RestartClosed {
     NoLoop,
     /// The login server of this folder does not run: nobody could enter after a restart.
     NoLogin,
+    /// Step 38 asks the database of the folder, and a world would not get it. Seconds.
+    Rights,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

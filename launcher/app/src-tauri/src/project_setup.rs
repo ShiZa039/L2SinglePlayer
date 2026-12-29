@@ -97,8 +97,9 @@ impl Inspector {
     }
 
     fn begin_job(&self, root: &Path, order: Order) -> Result<(), StepFailure> {
-        // With every check it would be too much (strangers.rs).
-        setup_job::no_other_step(root, &*self.outside)?;
+        // With every check it would be too much (strangers.rs). Steps 38 and 39 are in the way of a download too, though they would do it no
+        // harm: they last for seconds, and one rule for every work is the one the page has already told of (Closed::Busy).
+        setup_job::no_step_at_all(root, &*self.outside)?;
         // The same last look as before a start. The bot AI model, the game and the voice do not care for the servers.
         let (seen, wake) = self.look_at_servers();
         if !order.kind.is_aside() && !order.asleep && (wake.under_way() || setup_plan::servers(&seen) != Servers::Down) {

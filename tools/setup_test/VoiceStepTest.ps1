@@ -512,11 +512,42 @@ function Invoke-Cases {
     } finally { $helper.Dispose() }
     & $note "the helper holds its lock (its programs are not seen): refused with the advice, nothing removed (code $($run.Code), '$($run.End)')" (($run.Code -eq 1) -and ($run.End -ceq 'SETUP 25 UNDO FAILED: the voice helper is running (voice\tmp\helper.lock is held) - close the start_voice.bat window and run 25_voice_undo.bat again. Nothing was removed.') -and ($filesBefore -ceq $filesAfter) -and ($run.Log -notmatch '  removed '))
     & $note 'the lock of the helper is as it was' $still
-    # A program of the voice that outlived its helper: the lock is free.
-    Write-Bytes "$($case.Voice)\piper\piper.exe" ([IO.File]::ReadAllBytes($SleeperExe))
-    $sleeper = Start-Process -FilePath "$($case.Voice)\piper\piper.exe" -WindowStyle Hidden -PassThru
-    try { $filesBefore = & $here; $run = Invoke-Copy $case '25_voice_undo.ps1'; $filesAfter = & $here } finally { if (-not $sleeper.HasExited) { $sleeper.Kill() }; [void]$sleeper.WaitForExit(10000) }
-    & $note "a piper.exe of this folder runs, the lock is free: refused, nothing removed (code $($run.Code), '$($run.End)')" (($run.Code -eq 1) -and ($run.End -ceq 'SETUP 25 UNDO FAILED: the voice helper is running (piper) - close the start_voice.bat window and run 25_voice_undo.bat again. Nothing was removed.') -and ($filesBefore -ceq $filesAfter))
+    # Programs of the voice that outlived their helper: the lock is free. -Hidden - as one started by an administrator: its path cannot be
+    # read (the copy of the undo sees no path at all; a real whisper-server.exe on this PC changes nothing either). -Closed - the file of
+    # the engine here cannot be opened for writing. Every case lays its programs anew: a spoiled undo has removed them.
+    $hideLine = 'Path = $procPath }'
+    $whisperExe = "$($case.Voice)\whisper\Release\whisper-server.exe"
+    $piperExe = "$($case.Voice)\piper\piper.exe"
+    $foreignExe = "$($case.Dir)\other\whisper-server.exe"
+    $undoWhile = { param($Program, [bool]$Hidden, [bool]$Closed)
+      foreach ($place in $piperExe, $whisperExe, $foreignExe) {
+        if ([IO.File]::Exists($place)) { [IO.File]::SetAttributes($place, [IO.FileAttributes]::Normal) }
+        Write-Bytes $place ([IO.File]::ReadAllBytes($SleeperExe))
+      }
+      if ($Closed) { [IO.File]::SetAttributes($whisperExe, [IO.FileAttributes]::ReadOnly) }
+      $stamp = [IO.File]::GetLastWriteTimeUtc($whisperExe)
+      if ($script:UndoText.Split([string[]]@($hideLine), 'None').Count -ne 2) { throw "the harness: no single place '$hideLine' in the undo" }
+      Write-Text "$($case.Dir)\setup\25_voice_undo.ps1" $(if ($Hidden) { $script:UndoText.Replace($hideLine, 'Path = $null }') } else { $script:UndoText })
+      $sleeper = Start-Process -FilePath $Program -WindowStyle Hidden -PassThru
+      try {
+        $filesBefore = & $here
+        $run = Invoke-Copy $case '25_voice_undo.ps1'
+        $kept = ($filesBefore -ceq (& $here)) -and (Test-Same $whisperExe ([IO.File]::ReadAllBytes($SleeperExe))) -and ([IO.File]::GetLastWriteTimeUtc($whisperExe) -eq $stamp)
+      } finally { if (-not $sleeper.HasExited) { $sleeper.Kill() }; [void]$sleeper.WaitForExit(10000) }
+      [pscustomobject]@{ Run = $run; Kept = $kept; Id = $sleeper.Id } }
+    $advice = 'close the start_voice.bat window and run 25_voice_undo.bat again; if the window is closed already, restart the computer first. Nothing was removed.'
+    $refused = { param($Title, $Seen, $Why) & $note "$($Title): refused in one line with the advice, nothing removed or changed (code $($Seen.Run.Code), '$($Seen.Run.End)')" (($Seen.Run.Code -eq 1) -and ($Seen.Run.End -clike "SETUP 25 UNDO FAILED: the voice helper still works ($Why) - $advice") -and $Seen.Kept -and (([regex]::Matches($Seen.Run.Log, 'FAILED')).Count -eq 1) -and ($Seen.Run.Log -notmatch '  removed ')) }
+    $seenRun = & $undoWhile $piperExe $false
+    & $refused 'a piper.exe of this folder runs, the lock is free' $seenRun "piper PID $($seenRun.Id) runs from voice\"
+    & $refused 'a whisper-server.exe of this folder runs as administrator' (& $undoWhile $whisperExe $true) 'voice\whisper\Release\whisper-server.exe runs or is in use'
+    # A file that cannot be asked.
+    $seenRun = & $undoWhile $foreignExe $true $true
+    & $refused 'a whisper-server.exe with an unread path, the file here cannot be asked' $seenRun "*whisper-server PID $($seenRun.Id)* may be a program of voice\ - its path cannot be read"
+    $seenRun = & $undoWhile $foreignExe $true
+    & $note "a whisper-server.exe of another folder runs, its path is not read either: it is not taken for this one (code $($seenRun.Run.Code), '$($seenRun.Run.End)')" (($seenRun.Run.Code -eq 0) -and ($seenRun.Run.End -like 'SETUP 25 UNDO FINISHED*'))
+    Write-Text "$($case.Dir)\setup\25_voice_undo.ps1" $script:UndoText
+    Write-Bytes $piperExe ([byte[]](1, 2))
+    Write-Bytes "$($case.Voice)\whisper\ggml-small.bin.part1" ([byte[]](1, 2))
     $run = Invoke-Copy $case '25_voice_undo.ps1'
     & $note "the undo: everything but voice.ini is removed, stopped downloads too (code $($run.Code), '$($run.End)')" (($run.Code -eq 0) -and ($run.End -like 'SETUP 25 UNDO FINISHED*') -and ((@(Get-ChildItem -LiteralPath $case.Voice -Recurse -Force | ForEach-Object { $_.Name }) -join ',') -eq 'voice.ini'))
     $run = Invoke-Copy $case
@@ -648,7 +679,11 @@ try {
     @('a second run goes on', 'lock', 'step', "if (`$lockState -eq 'busy') {", 'if ($false) {'),
     @('the undo does not look at the lock', 'undo', 'undo', '[IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)', '[IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)'),
     @('the undo does not look at the lock of the helper', 'undo', 'undo', 'if ($helperHold) { throw', 'if ($false) { throw'),
-    @('the undo does not look at the programs', 'undo', 'undo', 'if ($busy.Count -gt 0) { throw', 'if ($false) { throw'),
+    @('the undo does not look at the programs', 'undo', 'undo', 'if ($engineHold) { throw', 'if ($false) { throw'),
+    @('the undo does not look at the paths of the programs', 'undo', 'undo', 'if ($own.Count -gt 0) { return', 'if ($false) { return'),
+    @('the undo does not ask the files of the programs', 'undo', 'undo', 'if ($_.Exception.GetBaseException().HResult -eq 0x80070020) { return', 'if ($false) { return'),
+    @('the undo does not say "may be"', 'undo', 'undo', 'if ($maybe.Count -gt 0) { return', 'if ($false) { return'),
+    @('any whisper-server.exe with an unread path is taken for this one', 'undo', 'undo', '($unread -contains $_.Name)', '($_.Name -eq ''whisper-server'')'),
     @('25_voice.bat does not see the exit code', 'bat', '25_voice.bat', 'if errorlevel 1 (', 'if errorlevel 2 ('),
     @('25_voice_undo.bat does not see the exit code', 'bat', '25_voice_undo.bat', 'if errorlevel 1 (', 'if errorlevel 2 (')
   )

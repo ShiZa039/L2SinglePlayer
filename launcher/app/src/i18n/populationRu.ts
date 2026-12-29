@@ -10,7 +10,6 @@ export const populationRu = {
 	"population.pace.usual": "Обычно",
 	"population.pace.smooth": "Плавно",
 	"population.pace.own": "Свои числа",
-	"population.noMemory": "серверу не хватит памяти",
 	"population.memory": "Памяти сервера хватит примерно на {most} ботов. Прибавить её можно в «Настройках», карточка «Память игрового сервера».",
 	"population.memoryNone": "Памяти сервера не хватит для ботов. Прибавить её можно в «Настройках», карточка «Память игрового сервера».",
 	"population.sum": "{bots} ботов примерно за {time}",

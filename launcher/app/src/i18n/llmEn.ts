@@ -23,6 +23,7 @@ export const llmEn: Record<keyof typeof llmRu, string> = {
 	"llm.can.wake": "You can wake the world right now.",
 	"llm.can.later": "You can install the server when the download ends.",
 	"llm.loads.first": "The server comes first, then the model.",
+	"llm.wakes": "The model will work once you wake the world.",
 	"llm.loads.next": "The model will work from the next “Wake the world”: “Restart the world” does not affect it.",
 	"llm.toSetup": "Setup progress",
 	"llm.toLocal": "To the model",

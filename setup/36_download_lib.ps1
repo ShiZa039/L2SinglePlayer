@@ -2,12 +2,18 @@
 # nothing happens here by itself. Taken over from setup\08_llm.ps1 (the lock, the log, the job object, the download that goes on from
 # the same place, the check of the sum), new here: Google Drive that answers with a page, the unpacking, the file of the player.
 #  - The step sets before the dot-sourcing: $Root, $LogFile, $LockFile; the settings below are of this file.
-#  - A pin is a table of the step: Name, DriveId, Size (bytes), Sha (SHA-256) - the archive on the Google Drive of the author.
-#  - Downloads go to backup\download\<name>.part; the real name is given only to a file with the right size and sum.
+#  - A pin is a table of the step: Name, DriveId, Size (bytes), Sha (SHA-256) - the archive on the Google Drive of the author. Or, of the
+#    programs step 01 brings (29.12): Name and Urls, its https addresses. With Size and Sha they all have one and the same file: whatever
+#    is wrong with one, the next one is asked. Without the two it is "the newest one": nothing of an earlier run is gone on with, the
+#    archive is read through instead of the sum. Fallback = 'missing' - the next address has another file, a worse one: it is asked only
+#    when the one before answers that it has none (404, 410), never after a trouble that passes.
+#  - Downloads go to backup\download\<name>.part; the real name is given only to a file with the right size and sum
+#    (or read through to its end).
 #  - "Google Drive did not give the file" - the stable words of a refusal of the Drive (the launcher finds the reason by them). A refusal
 #    is any answer that is not the archive: a page with code 200 (told by the first bytes, and by the type when the Drive answers a
 #    page to a request for the rest), or the codes 401, 403, 404, 429. A good part is never lost to it.
-# Harness: tools\setup_test\ClientGeodataStepTest.ps1.
+#  - "cannot download <name>" - the same of any other trouble, and of the addresses of Urls when the last of them did not give the file.
+# Harness: tools\setup_test\ClientGeodataStepTest.ps1; of Urls - tools\setup_test\ToolsDownloadStepTest.ps1.
 
 $DriveUrl      = 'https://drive.usercontent.google.com/download?id={0}&export=download&confirm=t'
 $DrivePage     = 'https://drive.google.com/file/d/{0}/view'
@@ -281,6 +287,26 @@ function Test-ArchiveHead([string]$path) {
   return $false
 }
 
+# Reads a .zip through, every file of it: '' - it is whole, else what is wrong. For an archive without a pinned sum. What it cannot see
+# (one byte for another) tar.exe finds out by the sums inside the archive.
+function Get-ZipDamage([string]$path) {
+  try {
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $zipFile = [IO.Compression.ZipFile]::OpenRead($path)
+    try {
+      if ($zipFile.Entries.Count -eq 0) { return 'there is nothing in it' }
+      $chunk = New-Object byte[] 1048576
+      foreach ($zipEntry in $zipFile.Entries) {
+        $unpacked = [long]0
+        $stream = $zipEntry.Open()
+        try { while (($count = $stream.Read($chunk, 0, $chunk.Length)) -gt 0) { $unpacked += $count } } finally { $stream.Dispose() }
+        if ($unpacked -ne $zipEntry.Length) { return "$($zipEntry.FullName) in it is not whole" }
+      }
+      return ''
+    } finally { $zipFile.Dispose() }
+  } catch { return (Get-OneLine $_.Exception.GetBaseException().Message) }
+}
+
 function Get-FreeBytes { return (New-Object IO.DriveInfo([IO.Path]::GetPathRoot($Root))).AvailableFreeSpace }
 # Stops the step before the first downloaded byte when the disk is too small.
 function Assert-Space([long]$bytes) {
@@ -333,20 +359,52 @@ function Clear-Staging([string]$stagingDir) {
 }
 
 # ---------- downloads ----------
+# The proxy Windows has for this address, as curl wants it: the scheme, the host and always the port (curl takes 1080 without it); '' -
+# none, or it cannot be read. curl.exe does not look at the settings of Windows by itself. A name and a password in it are left out: the command line and the log are open to everybody.
+# $readProxy gives the System.Net.IWebProxy.
+function Get-ProxyOf([string]$url, [scriptblock]$readProxy) {
+  try {
+    $webProxy = & $readProxy
+    $target = [Uri]$url
+    if ((-not $webProxy) -or $webProxy.IsBypassed($target)) { return '' }
+    $proxyUri = $webProxy.GetProxy($target)
+    if ((-not $proxyUri) -or ($proxyUri -eq $target) -or ($proxyUri.Scheme -ne 'http')) { return '' }
+    return ('{0}://{1}:{2}' -f $proxyUri.Scheme, $proxyUri.Host, $proxyUri.Port)
+  } catch { return '' }
+}
 # Brings $part to the size of the pin: goes on from what is there, again and again while the file grows. The own --retry of curl is not
 # used: together with -C - it starts from the old place and spoils the file. curl gets the bare name of the .part and its folder as the
 # working folder: so nothing depends on how the curl.exe of this Windows reads the letters of the path of the project. Only the curl.exe
 # of Windows itself: another one from the PATH may be anything. -q (it has to be the first) - the settings file of the player is not
 # read; a redirect may lead to https only.
-function Receive-Part($pin, [string]$part, [string]$handWhere) {
-  $url = $DriveUrl -f $pin.DriveId
+# With Urls the next address is asked after a refusal, or after the tries that bring nothing new (with Fallback = 'missing' - only after
+# "there is none"); a part of a pinned file goes on from there. Without a pinned size the end is the code 0 of curl, and a part is gone
+# on with only from the same address in the same run: anywhere else it may be of another file.
+# A proxy of Windows that gives no connection (no byte, no code of the site or of the proxy itself) is left out for the rest of the tries
+# of this address; that one try is not counted. A code is an answer: the way is there, and it stays.
+# $way.At - the number of the address to begin with, then the one that gave the last of the file.
+function Receive-Part($pin, [string]$part, [string]$handWhere, $way) {
+  $urls = @(if ($pin.Urls) { $pin.Urls } else { $DriveUrl -f $pin.DriveId })
+  $urlNo = [int]$way.At
+  $onlyMissing = $pin.Fallback -eq 'missing'
+  $proxyNo = -1
+  $proxyArg = ''
+  $proxyWords = ''
+  $sizeKnown = $pin.ContainsKey('Size')
   $size = [long]$pin.Size
+  $ofSize = if ($sizeKnown) { " of $(Get-Mb $size) MB" } else { '' }
   $curlExe = Join-Path $SystemDir 'curl.exe'
-  if (-not [IO.File]::Exists($curlExe)) { throw "this Windows has no curl.exe ($curlExe). Download the file in a browser from $($DrivePage -f $pin.DriveId), save it as $handWhere and run this step again." }
+  if (-not [IO.File]::Exists($curlExe)) { throw "this Windows has no curl.exe ($curlExe). $(if ($pin.Urls) { 'Update Windows' } else { "Download the file in a browser from $($DrivePage -f $pin.DriveId), save it as $handWhere" }) and run this step again." }
+  $troubles = @()
   $idleTries = 0
   $restarts = 0
   $reason = ''
   $refusal = ''
+  $isMissing = $false
+  if ((-not $sizeKnown) -and [IO.File]::Exists($part)) {
+    Log "  $($pin.Name).part was left by an earlier run and may be of another file - deleted."
+    [IO.File]::Delete($part)
+  }
   if ((Get-Length $part) -gt $size) {
     Log "  $($pin.Name).part is longer than the whole file - deleted."
     [IO.File]::Delete($part)
@@ -357,21 +415,47 @@ function Receive-Part($pin, [string]$part, [string]$handWhere) {
   $farthest = Get-Length $part
   while ($true) {
     $have = Get-Length $part
-    if ($have -eq $size) { return }
+    if ($sizeKnown -and ($have -eq $size)) { return }
     if (($idleTries -ge $MaxIdleTries) -or ($restarts -ge $MaxIdleTries)) {
-      $goesOn = if ($have -gt 0) { "it goes on from $(Get-Mb $have) MB of $(Get-Mb $size) MB, the part is kept" } else { 'nothing is downloaded yet' }
+      if ($pin.Urls) { $troubles += "$(([Uri]$urls[$urlNo]).Host) - $(if ($refusal) { $refusal } else { $reason })" }
+      if (($urlNo + 1 -lt $urls.Count) -and ($isMissing -or (-not $onlyMissing))) {
+        $urlNo++
+        $way.At = $urlNo
+        Log "  another address: $($urls[$urlNo])"
+        if (-not $sizeKnown) { [IO.File]::Delete($part) }
+        $farthest = Get-Length $part
+        $idleTries = 0
+        $restarts = 0
+        continue
+      }
+      $goesOn = if (-not $sizeKnown) { 'it starts from the beginning' } elseif ($have -gt 0) { "it goes on from $(Get-Mb $have) MB of $(Get-Mb $size) MB, the part is kept" } else { 'nothing is downloaded yet' }
+      if ($pin.Urls) { throw "cannot download $($pin.Name): $($troubles -join '; '). Check the internet connection$proxyWords and run this step again ($goesOn)." }
       if ($refusal) { throw "Google Drive did not give the file $($pin.Name): $refusal. Most likely its limit of downloads a day is used up. Run this step again later ($goesOn), or download the file in a browser from $($DrivePage -f $pin.DriveId), save it as $handWhere and run this step again." }
       throw "cannot download $($pin.Name): $reason. Check the internet connection and run this step again ($goesOn)."
     }
     if (($idleTries -gt 0) -or ($restarts -gt 0)) { Start-Sleep -Seconds $RetryPauseSec }
-    if ($have -gt 0) { Log "  goes on from $(Get-Mb $have) MB of $(Get-Mb $size) MB" }
-    $run = Invoke-Exe $curlExe "-q -L -g --fail -sS --proto-redir =https -C - --connect-timeout $ConnectSec --speed-limit 1024 --speed-time $StallSec -w `"%{http_code} %{content_type}`" -o `"$([IO.Path]::GetFileName($part))`" `"$url`"" (Split-Path -Parent $part)
+    if ($have -gt 0) { Log "  goes on from $(Get-Mb $have) MB$ofSize" }
+    if ($pin.Urls -and ($proxyNo -ne $urlNo)) {
+      $proxyNo = $urlNo
+      $proxy = Get-ProxyOf $urls[$urlNo] { [Net.WebRequest]::GetSystemWebProxy() }
+      $proxyArg = if ($proxy) { " --proxy `"$proxy`"" } else { '' }
+      if ($proxy) {
+        Log "  through the proxy of Windows: $proxy"
+        $proxyWords = " and the proxy set in Windows ($proxy)"
+      }
+    }
+    # http_connect - the code of the proxy itself when it is asked for a way to an https address.
+    $connectOut = if ($proxyArg) { ' connect=%{http_connect}' } else { '' }
+    $run = Invoke-Exe $curlExe "-q -L -g --fail -sS$proxyArg --proto-redir =https -C - --connect-timeout $ConnectSec --speed-limit 1024 --speed-time $StallSec -w `"%{http_code} %{content_type}$connectOut`" -o `"$([IO.Path]::GetFileName($part))`" `"$($urls[$urlNo])`"" (Split-Path -Parent $part)
     $now = Get-Length $part
     $httpCode = ''
     $bodyType = ''
-    if ("$($run.Out)".Trim() -match '^(\d{3})(?:\s+(.*))?$') { $httpCode = $Matches[1]; $bodyType = "$($Matches[2])".Trim() }
+    $connectCode = ''
+    $curlSaid = "$($run.Out)".Trim()
+    if ($proxyArg -and ($curlSaid -match '^(.*?)\s*connect=(\d*)$')) { $curlSaid = $Matches[1]; $connectCode = $Matches[2] }
+    if ($curlSaid -match '^(\d{3})(?:\s+(.*))?$') { $httpCode = $Matches[1]; $bodyType = "$($Matches[2])".Trim() }
     $reason = (Get-OneLine "$($run.Err)").TrimEnd('.')
-    if (-not $reason) { $reason = "curl ended with code $($run.Code), $now bytes of $size are here" }
+    if (-not $reason) { $reason = "curl ended with code $($run.Code), $now bytes$(if ($sizeKnown) { " of $size" }) are here" }
     # A page instead of the file. Written from the beginning - the first bytes tell; written after a good piece (or refused by curl as
     # "not the rest", code 33) - the type or the first bytes of what came do. Only what this try has written is thrown away.
     $refusal = ''
@@ -392,15 +476,23 @@ function Receive-Part($pin, [string]$part, [string]$handWhere) {
     }
     if ($isPage) {
       $refusal = "it answered with a web page instead of the file$(if ($bodyType) { " ($bodyType)" })"
-    } elseif (@('401', '403', '404', '429') -contains $httpCode) {
+    } elseif ((@('401', '403', '404', '429') -contains $httpCode) -or ($pin.Urls -and ($httpCode -match '^(410|5\d\d)$'))) {
       $refusal = "it answered with the code $httpCode"
     }
+    $isMissing = (-not $isPage) -and (@('404', '410') -contains $httpCode)
     if ($refusal) {
       Log "  $refusal"
-      $idleTries++
+      # Another address has the file: this one is not asked again.
+      if (($urlNo + 1 -lt $urls.Count) -and ($isMissing -or (-not $onlyMissing))) { $idleTries = $MaxIdleTries } else { $idleTries++ }
       continue
     }
-    if ($now -gt $size) {
+    if ((-not $sizeKnown) -and ($run.Code -eq 0) -and ($now -gt 0)) { return }
+    if ($proxyArg -and ($now -eq $have) -and ("$httpCode$connectCode" -match '^0*$')) {
+      Log "  no connection through the proxy of Windows ($reason) - the same address without it"
+      $proxyArg = ''
+      continue
+    }
+    if ($sizeKnown -and ($now -gt $size)) {
       $reason = "the server gives another file ($now bytes, $size expected)"
       $idleTries++
     } elseif ($now -gt $farthest) {
@@ -409,10 +501,10 @@ function Receive-Part($pin, [string]$part, [string]$handWhere) {
     } else {
       $idleTries++
     }
-    if ($now -ne $size) { Log "  the download stopped at $(Get-Mb $now) MB: $reason" }
+    if ((-not $sizeKnown) -or ($now -ne $size)) { Log "  the download stopped at $(Get-Mb $now) MB: $reason" }
     # Longer than the whole, or 33 - this server cannot go on from the middle: the next try starts from the beginning. The count of the
     # growth starts anew too; how many times that may happen has its own limit, or a bad server would keep this going for ever.
-    if (($now -gt $size) -or (($run.Code -eq 33) -and [IO.File]::Exists($part))) {
+    if (($sizeKnown -and ($now -gt $size)) -or (($run.Code -eq 33) -and [IO.File]::Exists($part))) {
       [IO.File]::Delete($part)
       $farthest = [long]0
       $restarts++
@@ -421,13 +513,27 @@ function Receive-Part($pin, [string]$part, [string]$handWhere) {
 }
 
 # Downloads the file of the pin into $target.part, checks the size and the sum, then gives the file its name. One more try when the sum
-# is wrong. $handWhere - where the player may put a file downloaded in a browser.
+# is wrong - from the next address when there are several of them; the same when an archive without a pinned sum cannot be read through.
+# $handWhere - where the player may put a file downloaded in a browser.
 function Get-PinnedFile($pin, [string]$target, [string]$handWhere) {
   $part = $target + '.part'
   [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-  Log "Downloading $($pin.Name) ($(Get-Mb $pin.Size) MB)..."
+  Log "Downloading $($pin.Name)$(if ($pin.ContainsKey('Size')) { " ($(Get-Mb $pin.Size) MB)" })..."
+  $way = @{ At = 0 }
   for ($round = 1; $round -le 2; $round++) {
-    Receive-Part $pin $part $handWhere
+    Receive-Part $pin $part $handWhere $way
+    if (-not $pin.Sha) {
+      $damage = Get-ZipDamage $part
+      if (-not $damage) {
+        Log "  $($pin.Name) is here: $(Get-Length $part) bytes, the archive is whole."
+        [IO.File]::Move($part, $target)
+        return
+      }
+      [IO.File]::Delete($part)
+      $way.At = 0
+      if ($round -eq 1) { Log "WARNING: the downloaded $($pin.Name) is spoiled ($damage) - deleted, downloading it once more from the beginning." }
+      continue
+    }
     Log "  checking the SHA-256 of $($pin.Name)..."
     $gotSha = Get-FileSha $part
     if ($gotSha -eq $pin.Sha) {
@@ -436,8 +542,10 @@ function Get-PinnedFile($pin, [string]$target, [string]$handWhere) {
       return
     }
     [IO.File]::Delete($part)
+    if ($pin.Urls) { $way.At = ($way.At + 1) % @($pin.Urls).Count }
     if ($round -eq 1) { Log "WARNING: the downloaded $($pin.Name) is spoiled (SHA-256 $gotSha) - deleted, downloading it once more from the beginning." }
   }
+  if (-not $pin.Sha) { throw "cannot download $($pin.Name): it came spoiled twice in a row ($damage) and was deleted. Check the internet connection and run this step again." }
   throw "the downloaded $($pin.Name) is not the pinned file twice in a row (SHA-256 $gotSha, expected $($pin.Sha)) - it was deleted. Run this step again later; the same again - tell the developers."
 }
 
@@ -455,7 +563,8 @@ function Find-Archive($pin, [string]$handPath, [string]$handWhere, [string]$targ
     }
   }
   if ([IO.File]::Exists($target)) {
-    if (((Get-Length $target) -eq $pin.Size) -and ((Get-FileSha $target) -eq $pin.Sha)) { Log "$($pin.Name) is downloaded already."; return $target }
+    $isWhole = if ($pin.Sha) { ((Get-Length $target) -eq $pin.Size) -and ((Get-FileSha $target) -eq $pin.Sha) } else { -not (Get-ZipDamage $target) }
+    if ($isWhole) { Log "$($pin.Name) is downloaded already."; return $target }
     [IO.File]::Delete($target)
   }
   return ''

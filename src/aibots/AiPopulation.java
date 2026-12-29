@@ -15,8 +15,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -31,7 +33,9 @@ import java.util.regex.Pattern;
  * <li>No second plan: the plan begins only from a {@code waiting} that is on the disk, its file comes first, {@code waiting} goes after it.
  * Broken off in between, the plan is known by its numbers ({@link #settle}).</li>
  * <li>A file that is there but cannot be read now is no broken file: until population.json was read once nothing is taken, begun or written
- * ({@link #recall}). A stop counts only when the file of the plan is gone too, else the order is looked at again on the next tick.</li>
+ * ({@link #recall}). A stop counts only when the file of the plan is gone too, else the order is looked at again on the next tick - also
+ * when no plan runs, but the file of one lies there ({@link #lying}): the next start would begin it. A GM may begin a plan of his own at any
+ * moment: a stop names the start of the plan it means, and is compared and carried out under the lock of the plan ({@link #stopPlan}).</li>
  * <li>Until {@link #ready} the bots of the world are not all back: nothing is counted and no plan begins, but a stop works.</li>
  * </ul>
  * The lock of this class comes before the lock of the plan in AiBotManager, never after it. {@link #load}, {@link #ready}, {@link #tick}
@@ -59,7 +63,12 @@ final class AiPopulation
 	static final String WHY_GM = "gm";
 
 	private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,40}");
+	private static final Pattern OURS = Pattern.compile("\"ours\":\\{\"id\":\"([A-Za-z0-9_-]{1,40})\",\"startMs\":(\\d{1,15})[,}]"); // as state() writes it
 	private static final long WARN_MS = 60_000; // ms: the same trouble is told at most once in this time
+	static final long STOP_AGAIN_MS = 60_000; // ms: from a stop that failed to its next try (each one is a warning of AiDynamic)
+
+	/** Milliseconds that only grow; behind a seam for tools\population_test. */
+	static volatile LongSupplier CLOCK = () -> System.nanoTime() / 1_000_000;
 
 	/** The running plan of {@link AiDynamic}: how far it is, and the numbers it was made of. */
 	record Plan(long startMs, int created, int all, long endMs, int total, int wave, int pause, int now)
@@ -73,6 +82,14 @@ final class AiPopulation
 	/** A begun plan: its start (ms), -1 - the numbers do not fit; {@code written} - its file is on the disk. */
 	record Begun(long startMs, boolean written)
 	{
+	}
+
+	/** What came of a stop: the plan is gone; its file cannot be removed or read now, nothing was done; it was not the plan meant, nothing was done. */
+	enum Stop
+	{
+		DONE,
+		KEPT,
+		OTHER
 	}
 
 	/** The world and the plan. */
@@ -90,8 +107,8 @@ final class AiPopulation
 		/** Makes the plan, writes its file and starts it. @return {@code null} - another plan is running */
 		Begun start(int total, int wave, int windowMin, int pause, int now, String by);
 
-		/** Stops the running plan. @return {@code false} - its file cannot be removed: the plan goes on */
-		boolean stop(String by);
+		/** Stops the plan with this start, running or lying in its file ({@link #stopPlan}). */
+		Stop stop(long startMs, String by);
 	}
 
 	/** Behind a seam: tools\population_test has no world. */
@@ -142,9 +159,9 @@ final class AiPopulation
 		}
 
 		@Override
-		public boolean stop(String by)
+		public Stop stop(long startMs, String by)
 		{
-			return AiBotManager.getInstance().dynamicStop(by);
+			return AiBotManager.getInstance().dynamicStop(startMs, by);
 		}
 	};
 
@@ -174,9 +191,17 @@ final class AiPopulation
 	{
 	}
 
-	/** The plan begun by an order; {@code unwritten} - dynamic.json does not have it yet: a restart now ends it, and never begins it anew. */
+	/**
+	 * The plan begun by an order; kept after its end too. {@code unwritten} - dynamic.json does not have it: a restart ends it and never begins
+	 * it anew. That is told while the plan runs so and after the restart that ended it - till the file is written, a stop or the next plan.
+	 */
 	private record Ours(String id, long startMs, boolean unwritten)
 	{
+		/** The same plan with nothing to tell. */
+		Ours quiet()
+		{
+			return unwritten ? new Ours(id, startMs, false) : this;
+		}
 	}
 
 	// The state (guarded by the lock of the class).
@@ -186,6 +211,8 @@ final class AiPopulation
 	private static Order _waiting;
 	private static Refused _refused;
 	private static Ours _ours;
+	private static boolean _runs; // the plan of _ours was seen running since the start of the server
+	private static Long _stopFailed; // CLOCK: the last stop that failed, null - none
 	private static int _bots; // as last counted; until ready() - as the file says
 	private static String _judged; // the text of the order file that needs no second look
 	private static String _written; // the text of population.json on the disk, null - no file
@@ -206,6 +233,8 @@ final class AiPopulation
 		_waiting = null;
 		_refused = null;
 		_ours = null;
+		_runs = false;
+		_stopFailed = null;
 		_bots = 0;
 		_judged = null;
 		_written = null;
@@ -265,8 +294,10 @@ final class AiPopulation
 				_bots = SOURCE.bots();
 			}
 			settle(SOURCE.plan());
-			look(SOURCE.plan());
-			begin(arrived);
+			if (look(SOURCE.plan()))
+			{
+				begin(arrived);
+			}
 			write();
 		}
 		catch (Exception | LinkageError e)
@@ -292,7 +323,7 @@ final class AiPopulation
 				final Object order = json(text(ORDER));
 				_waiting = null;
 				_refused = null;
-				_ours = null;
+				_ours = known(text, order);
 				_seen = whole(order, "bots", 0, 0) == 0 ? null : AiData.getString(order, "id", null);
 				LOGGER.warning("AiPopulation: " + FILE.toAbsolutePath() + " is not a state of format " + FORMAT + " (" + e.getMessage() + ") - begun anew" + (_seen == null ? "." : ", the order " + _seen + " is not taken."));
 			}
@@ -300,12 +331,35 @@ final class AiPopulation
 		_recalled = true;
 	}
 
+	/**
+	 * Which plan an order began, beside a broken state: the start of the plan, if the text has it yet (no plan of a GM is ever written there),
+	 * else the numbers of the order that lies there, if the running plan is made of them - as {@link #settle} knows it.
+	 * @return {@code null} - not known: a plan that runs is taken for one of a GM
+	 */
+	private static Ours known(String text, Object root)
+	{
+		final Matcher start = OURS.matcher(text);
+		if (start.find())
+		{
+			return new Ours(start.group(1), Long.parseLong(start.group(2)), false);
+		}
+		final String id = AiData.getString(root, "id", "");
+		final Order order = ID.matcher(id).matches() ? order(root, id) : null;
+		final Plan plan = SOURCE.plan();
+		return (order != null) && (order.bots() > 0) && (plan != null) && order.madeOf(plan) ? new Ours(id, plan.startMs(), false) : null;
+	}
+
 	/** A plan or bots are here already while an order still waits: it is over. */
 	private static void settle(Plan plan)
 	{
-		if ((_ours != null) && _ours.unwritten() && planWritten(_ours.startMs()))
+		if ((_ours != null) && _ours.unwritten())
 		{
-			_ours = new Ours(_ours.id(), _ours.startMs(), false); // AiDynamic writes it again after every bot.
+			final boolean runs = (plan != null) && mine(plan);
+			if ((!runs && (_runs || (plan != null))) || planWritten(_ours.startMs()))
+			{
+				_ours = _ours.quiet(); // Through or stopped without a restart, another plan runs, or written: AiDynamic writes it again after every bot.
+			}
+			_runs = runs;
 		}
 		if (_waiting == null)
 		{
@@ -315,7 +369,7 @@ final class AiPopulation
 		{
 			if (_waiting.madeOf(plan))
 			{
-				_ours = new Ours(_waiting.id(), plan.startMs(), !planWritten(plan.startMs())); // Its own plan: the state was not written after the start.
+				own(_waiting.id(), plan.startMs(), planWritten(plan.startMs())); // Its own plan: the state was not written after the start.
 			}
 			else
 			{
@@ -330,13 +384,19 @@ final class AiPopulation
 		}
 	}
 
-	/** Looks for a new order and takes or refuses it. */
-	private static void look(Plan plan)
+	private static void own(String id, long startMs, boolean written)
+	{
+		_ours = new Ours(id, startMs, !written);
+		_runs = true;
+	}
+
+	/** Looks for a new order and takes or refuses it. @return {@code false} - a stop waits for its next try: nothing begins till then */
+	private static boolean look(Plan plan)
 	{
 		final String text = orderText();
 		if ((text == null) || text.equals(_judged))
 		{
-			return;
+			return true;
 		}
 		final Object root = json(text);
 		final String id = AiData.getString(root, "id", "");
@@ -355,7 +415,7 @@ final class AiPopulation
 			{
 				if (!cancel(id, plan))
 				{
-					return; // Not stopped: the order is not seen yet, again on the next tick.
+					return false; // Not stopped: the order is not seen yet, again on the next tick.
 				}
 			}
 			else if (plan != null)
@@ -364,7 +424,7 @@ final class AiPopulation
 			}
 			else if (!_ready)
 			{
-				return; // The bots are not counted yet: looked at again by ready().
+				return true; // The bots are not counted yet: looked at again by ready().
 			}
 			else if (_bots > 0)
 			{
@@ -377,33 +437,101 @@ final class AiPopulation
 			}
 		}
 		_judged = text;
+		return true;
 	}
 
-	/** @return {@code false} - the plan could not be stopped now */
+	/** @param plan the running plan, {@code null} - none. @return {@code false} - the plan could not be stopped now */
 	private static boolean cancel(String id, Plan plan)
 	{
+		final Plan there;
+		try
+		{
+			there = plan != null ? plan : lying();
+		}
+		catch (IOException e)
+		{
+			warn("AiPopulation: " + AiDynamic.FILE.toAbsolutePath() + " cannot be read now - the stop " + id + " waits", e);
+			return false;
+		}
+		final boolean ours = (there != null) && ours(there);
+		if (ours)
+		{
+			if ((_stopFailed != null) && ((CLOCK.getAsLong() - _stopFailed) < STOP_AGAIN_MS))
+			{
+				return false;
+			}
+			final Stop stop = SOURCE.stop(there.startMs(), "the order " + id);
+			_stopFailed = stop == Stop.KEPT ? CLOCK.getAsLong() : null;
+			if (stop != Stop.DONE)
+			{
+				return false; // OTHER: a GM or the end of the plan came between, the next tick sees what is there now.
+			}
+		}
 		if (_waiting != null)
 		{
 			_waiting = null;
 			accept(id, "the waiting order is cancelled");
 		}
-		else if (plan == null)
+		else if (there == null)
 		{
 			accept(id, "no new bots; nothing was waiting");
 		}
-		else if (mine(plan))
+		else if (ours)
 		{
-			if (!SOURCE.stop("the order " + id))
-			{
-				return false;
-			}
-			accept(id, "the plan is stopped, " + plan.created() + " of " + plan.all() + " bots created");
+			accept(id, "the plan is stopped, " + there.created() + " of " + there.all() + " bots created");
 		}
 		else
 		{
 			refuse(id, WHY_GM);
 		}
+		_ours = _ours == null ? null : _ours.quiet();
 		return true;
+	}
+
+	/**
+	 * The stop itself. AiBotManager calls it under the lock of the plan, so it has no lock and touches no state of this class.
+	 * @param plan the running plan, {@code null} - none: then the plan in dynamic.json is meant
+	 * @param startMs the start of the plan to stop
+	 */
+	static Stop stopPlan(AiDynamic plan, long startMs)
+	{
+		final Plan lies;
+		try
+		{
+			lies = lying();
+		}
+		catch (IOException e)
+		{
+			LOGGER.warning("AiPopulation: " + AiDynamic.FILE.toAbsolutePath() + " cannot be read now (" + e.getMessage() + ") - the plan is not stopped yet.");
+			return Stop.KEPT;
+		}
+		if ((plan != null ? plan.startMs : lies != null ? lies.startMs() : -1) != startMs)
+		{
+			return Stop.OTHER;
+		}
+		if ((lies != null) && (lies.startMs() != startMs))
+		{
+			return Stop.DONE; // The running plan was never written: an older one of a GM lies there and stays.
+		}
+		return AiDynamic.remove(AiDynamic.FILE) ? Stop.DONE : Stop.KEPT;
+	}
+
+	/**
+	 * The plan in dynamic.json while none runs: the file was busy at the start, or could not be removed at the end of the plan. The next start
+	 * would begin it, if it can be read then.
+	 * @return {@code null} - no file, or one AiDynamic takes for broken: no bots come of it. @throws IOException it cannot be read now
+	 */
+	private static Plan lying() throws IOException
+	{
+		final String text = text(AiDynamic.FILE);
+		try
+		{
+			return text == null ? null : Plan.of(AiDynamic.fromJson(AiData.parseJson(text)));
+		}
+		catch (RuntimeException e)
+		{
+			return null;
+		}
 	}
 
 	private static void accept(String id, String what)
@@ -421,13 +549,20 @@ final class AiPopulation
 	}
 
 	/** Starts the plan of the waiting order, if it is time (over bots nothing waits: {@link #settle}, {@link #look}). */
-	private static void begin(boolean arrived)
+	private static void begin(boolean arrived) throws IOException
 	{
 		if ((_waiting == null) || !_ready || (SOURCE.plan() != null) || (!arrived && (SOURCE.live() <= 0)) || !write())
 		{
 			return;
 		}
 		final Order order = _waiting;
+		final Plan lies = lying(); // Cannot be read now: step() tells it, the order waits.
+		if ((lies != null) && !ours(lies))
+		{
+			refuse(order.id(), WHY_GM); // The file was busy at the start: the next start goes on with it.
+			_waiting = null;
+			return;
+		}
 		final Begun begun = SOURCE.start(order.rest(), order.wave(), minutes(order.rest(), order.wave(), order.pause()), order.pause(), order.now(), "the order " + order.id());
 		if (begun == null)
 		{
@@ -436,7 +571,7 @@ final class AiPopulation
 		_waiting = null;
 		if (begun.startMs() > 0)
 		{
-			_ours = new Ours(order.id(), begun.startMs(), !begun.written());
+			own(order.id(), begun.startMs(), begun.written());
 		}
 		else
 		{
@@ -447,6 +582,12 @@ final class AiPopulation
 	private static boolean mine(Plan plan)
 	{
 		return (_ours != null) && (_ours.startMs() == plan.startMs());
+	}
+
+	/** @return {@code true} if an order began this plan, the waiting one too ({@link #settle}) */
+	private static boolean ours(Plan plan)
+	{
+		return mine(plan) || ((_waiting != null) && _waiting.madeOf(plan));
 	}
 
 	// ---------------------------------------------------------------- the files

@@ -3,7 +3,7 @@ import { useId } from "react";
 import { asideNow } from "../aside";
 import { buttonOf } from "../button";
 import { useWords, type WordKey } from "../i18n";
-import { meanwhile } from "../llm";
+import { meanwhile, worksFrom } from "../llm";
 import type { Check, Job, JobEnd, JobKind, ProjectState, Setup as SetupState, StageId, StageView, StepFailure } from "../project";
 import { phaseWord, stageWord } from "../repair";
 import { clock, endOf, jobTitle, loadedOf, mayRepeat, repeatClosed, repeatOf, repeatWord, wholePercent, type Channel } from "../setup";
@@ -95,7 +95,7 @@ export function CourseCard({ check, state, job, onWake }: { check: Check; state:
 				</p>
 			)}
 			{can && <p>{t(can)}</p>}
-			{model && state.llm?.on !== false && <p className="tone-quiet">{t("llm.loads.next")}</p>}
+			{model && state.llm?.on !== false && <p className="tone-quiet">{t(worksFrom(state))}</p>}
 			<Stages kind={kind} stages={stages} />
 			<StopFailure check={check} />
 			<div className="actions setup-end-actions">

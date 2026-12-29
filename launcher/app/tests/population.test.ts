@@ -12,7 +12,7 @@ registerHooks({
 	resolve: (specifier, context, next) => next(/^\.{1,2}\/\w+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
 const population = await import("../src/population.ts");
-const { argsOf, BOTS, botsOf, choiceOf, counts, fieldsOf, FIRST_CHOICE, homePopulation, howOf, installChoice, LIMITS, mayOrder, minutesOf, notPlaced, numberOf, offersPopulation, paced, populationReason, REASONS, savePopulationChoice, spanOf, storedPopulationChoice, wavesFor, wavesOf, withInstall } = population;
+const { argsOf, BOTS, botsOf, choiceOf, counts, fieldsOf, FIRST_CHOICE, homePopulation, howOf, installChoice, isShort, LIMITS, mayOrder, minutesOf, notPlaced, numberOf, offersPopulation, paced, populationReason, REASONS, savePopulationChoice, spanOf, storedPopulationChoice, wavesFor, wavesOf, withInstall } = population;
 const { beside, FRESH, INSTALLED, IN_PLACE, SETUP_READY, stages } = await import("../src/demoSetup.ts");
 const { demoPopulation, POPULATION_DEMOS, populationOf } = await import("../src/demoPopulation.ts");
 const { saysItself } = await import("../src/button.ts");
@@ -51,15 +51,15 @@ test("the number of waves is that of the server: tools\\population_test\\waves_t
 	const table = project("tools/population_test/waves_table.txt");
 	assert.ok(existsSync(table), "tools\\population_test\\waves_table.txt is not there: the formula of the launcher is held against nothing (it comes with the module of the bots)");
 	const rows = readFileSync(table, "utf8").split(/\r?\n/).filter((line) => /^\d/.test(line));
-	assert.equal(rows.length, 3000);
+	assert.equal(rows.length, 500 * 20);
 	const met = new Set<string>();
 	for (const row of rows) {
 		const [rest, wave, waves] = row.trim().split(/\s+/).map(Number);
 		assert.equal(wavesFor(rest!, wave!), waves, row);
 		met.add(`${rest} ${wave}`);
 	}
-	assert.equal(met.size, 3000);
-	assert.ok(met.has("1 1") && met.has("150 20"));
+	assert.equal(met.size, 500 * 20);
+	assert.ok(met.has("1 1") && met.has("500 20"));
 });
 
 test("the paces of the contract and about how long each takes", () => {
@@ -76,8 +76,18 @@ test("the paces of the contract and about how long each takes", () => {
 		[150, "fast", [30, 20, 3], 33],
 		[150, "usual", [15, 8, 4], 116],
 		[150, "smooth", [5, 4, 4], 228],
+		[200, "fast", [30, 20, 2], 32],
+		[200, "usual", [15, 8, 3], 123],
+		[200, "smooth", [5, 4, 3], 231],
+		[300, "fast", [30, 20, 2], 50],
+		[300, "usual", [15, 12, 3], 129],
+		[300, "smooth", [5, 4, 2], 234],
+		[500, "fast", [50, 20, 2], 84],
+		[500, "usual", [15, 20, 3], 138],
+		[500, "smooth", [5, 10, 3], 267],
 	];
-	assert.deepEqual([...BOTS], [30, 60, 100, 150]);
+	assert.deepEqual([...BOTS], [30, 60, 100, 150, 200, 300, 500]);
+	assert.deepEqual([...new Set(contract.map(([bots]) => bots))], [...BOTS]);
 	for (const [bots, pace, [first, wave, pause], minutes] of contract) {
 		const order = paced(bots, pace);
 		assert.deepEqual(order, { bots, first, wave, pause }, `${bots} ${pace}`);
@@ -104,10 +114,32 @@ test("the tick: on from the start, and a player who said no is remembered", () =
 	assert.deepEqual([storedPopulationChoice(), kept.size], [true, 0]);
 });
 
-test("60 bots and the usual pace from the start; a number the memory does not carry is closed", () => {
+test("only the numbers the memory of the server carries are offered", () => {
+	const at = (most: number | null, bots: number | null = null) => counts({ ...FIRST_CHOICE, bots }, most);
+	assert.deepEqual([at(0), at(29), at(30), at(150), at(210), at(330), at(510)], [[], [], [30], [30, 60, 100, 150], [30, 60, 100, 150, 200], [30, 60, 100, 150, 200, 300], [...BOTS]]);
+	assert.deepEqual([0, 30, 150, 499].map(isShort), [true, true, true, true]);
+	assert.deepEqual([500, 510].map(isShort), [false, false]);
+	// Nobody knows the memory: as much as a new server carries, and nothing is said of the rest.
+	assert.deepEqual([at(null), isShort(null), botsOf({ ...FIRST_CHOICE, bots: 500 }, null)], [[30, 60, 100, 150], false, 500]);
+	// A number that was ordered past them stands among them while the memory carries it.
+	assert.deepEqual([at(210, 45), at(null, 300), at(210, 120)], [[30, 45, 60, 100, 150, 200], [30, 60, 100, 150, 300], [30, 60, 100, 120, 150, 200]]);
+	assert.deepEqual([at(30, 45), at(150, 300), at(150, 100)], [[30], [30, 60, 100, 150], [30, 60, 100, 150]]);
+	// The one that is chosen is always on the page.
+	for (const most of [null, 30, 90, 150, 210, 330, 510]) {
+		for (const bots of [null, 1, 30, 45, 200, 300, 500]) {
+			const now = botsOf({ ...FIRST_CHOICE, bots }, most);
+			assert.ok(now === null || at(most, bots).includes(now), `${most} ${bots}`);
+		}
+	}
+	const { most } = POPULATION_DEMOS.botsMany!.population!;
+	assert.deepEqual(at(most!), [...BOTS]);
+	assert.match(page("PopulationChoice.tsx"), /counts\(choice, most\)/);
+});
+
+test("60 bots and the usual pace from the start; a number the memory does not carry gives way to a smaller one", () => {
 	assert.deepEqual(wavesOf(FIRST_CHOICE, null), ORDER);
 	assert.deepEqual([null, 390, 60, 59, 30, 29, 0].map((most) => botsOf(FIRST_CHOICE, most)), [60, 60, 60, 30, 30, null, null]);
-	assert.equal(botsOf({ ...FIRST_CHOICE, bots: 150 }, 120), 100);
+	assert.deepEqual([botsOf({ ...FIRST_CHOICE, bots: 150 }, 120), botsOf({ ...FIRST_CHOICE, bots: 500 }, 390)], [100, 300]);
 	assert.equal(wavesOf(FIRST_CHOICE, 0), null);
 	for (const lang of LANGS) {
 		// The advice names the card as it is called.
@@ -145,7 +177,7 @@ test("Change opens the window with what is ordered", () => {
 	for (const order of [ORDER, own, paced(30, "fast"), { ...ORDER, first: 0 }]) {
 		assert.deepEqual(wavesOf(choiceOf(order), null), order);
 	}
-	assert.deepEqual([counts(choice), counts(FIRST_CHOICE)], [[30, 45, 60, 100, 150], [30, 60, 100, 150]]);
+	assert.deepEqual([counts(choice, null), counts(FIRST_CHOICE, null)], [[30, 45, 60, 100, 150], [30, 60, 100, 150]]);
 });
 
 test("Setup: an installation that broke off gives its numbers back, and Continue orders the same", () => {
@@ -297,6 +329,10 @@ test("the installation without its last stage is still a good one, and it says w
 	const llm: JobEnd = { ...last, result: { kind: "failed", stage: "llm", failure: { kind: "failed", details: "x" } }, stages: [...last.stages, ...stages(["llm", "failed", 1])] };
 	assert.deepEqual(endOf(llm, { ...state, setup: { ...SETUP_READY, last: llm } }).also, [notPlaced(last.also[0]!)]);
 	assert.equal(endOf({ ...last, also: [] }, state).also, undefined);
+	// Nor is it lost where the database is left for the wizard.
+	const noBase = { ...state, verdict: { ...state.verdict, ready: false, blocking: ["database"] } } as typeof state;
+	const without = endOf(last, noBase);
+	assert.deepEqual([without.title, without.also, endOf({ ...last, also: [] }, noBase).also], ["setup.unfinished.install", end.also, undefined]);
 	// The demo is what the core answers: the work is done, the stage has failed, and why is in `also`.
 	const { setup } = POPULATION_DEMOS.botsNotPlaced!;
 	assert.deepEqual([setup.last?.result, setup.last?.also, setup.last?.stages.at(-1)?.state], [{ kind: "done", changed: true }, last.also, "failed"]);

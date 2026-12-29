@@ -750,6 +750,7 @@ try {
   Check 'fresh: database\ was there before mariadb-install-db ran' (($install1.Count -eq 1) -and ($install1[0].Parent -eq '1'))
   $servers1 = @($calls1 | Where-Object { ($_.Name -eq 'mariadbd') -and ($_.Cmd -notmatch '--version') })
   Check "fresh: the database of the step ran only without the network - --skip-networking --enable-named-pipe --socket=<random> ($($servers1.Count) run(s))" (($servers1.Count -eq 1) -and (@($servers1 | Where-Object { ($_.Cmd -notmatch '--skip-networking') -or ($_.Cmd -notmatch '--enable-named-pipe') -or ($_.Cmd -notmatch '--socket=l2ldb_[0-9a-f]{32}') -or ($_.Cmd -match '--skip-grant-tables') }).Count -eq 0) -and $servers1[0].Cmd.Contains("--defaults-file=`"$($c1.MyIni)`""))
+  Check 'fresh: that first run of the database already has --innodb-flush-log-at-trx-commit=2 (29.12)' (($servers1.Count -eq 1) -and ($servers1[0].Cmd -match ' --innodb-flush-log-at-trx-commit=2(\s|$)'))
   Check 'fresh: the database of the step is stopped at the end' ((Get-OwnCount $c1) -eq 0)
   $secretFiles1 = @(Find-Secret $TempRoot $rootSecret1 | Where-Object { $_ -ne (Join-Path $Fx 'captured.txt') })
   Check "fresh: the root password is in no file of the temporary root, ASCII or UTF-16 (the fake's own captured.txt aside)$(if ($secretFiles1) { ': ' + ($secretFiles1 -join ', ') })" ($rootSecret1 -and ($secretFiles1.Count -eq 0))
@@ -957,8 +958,63 @@ try {
   Check "New-L2LocalDbRoot: first --skip-grant-tables --skip-networking --enable-named-pipe, then the usual start ($($rootRuns.Count) runs)" (($rootRuns.Count -eq 2) -and ($rootRuns[0].Cmd -match '--skip-grant-tables') -and ($rootRuns[0].Cmd -match '--skip-networking') -and ($rootRuns[0].Cmd -match '--enable-named-pipe') -and ($rootRuns[1].Cmd -notmatch '--skip'))
   $secretFiles2 = @(Find-Secret $TempRoot $newRoot | Where-Object { $_ -ne (Join-Path $Fx 'captured.txt') })
   Check "New-L2LocalDbRoot: the password is in no file and on no command line$(if ($secretFiles2) { ': ' + ($secretFiles2 -join ', ') })" (($secretFiles2.Count -eq 0) -and (-not ((Read-Text (Join-Path $Fx 'calls.log')).Contains($newRoot))))
+  Check 'New-L2LocalDbRoot (step 02): both of its runs have --innodb-flush-log-at-trx-commit=2' (($rootRuns.Count -eq 2) -and (@($rootRuns | Where-Object { $_.Cmd -match ' --innodb-flush-log-at-trx-commit=2(\s|$)' }).Count -eq 2))
   [void](Stop-L2LocalDb $c1.Proj 'root' $newRoot)
   Check 'Stop-L2LocalDb as root with the new password: stopped' ((Get-OwnCount $c1) -eq 0)
+
+  "== The journal of InnoDB once a second (29.12, owner's quiz)"
+  # What my.ini says -> is it the player's own line: the groups are those mariadbd reads (the real part asks it).
+  $flushIni = Join-Path $Cases 'flush\my.ini'
+  $flushOwnTexts = @("[mysqld]`r`ninnodb_flush_log_at_trx_commit=1", "[mysqld]`r`nport=1`r`n  innodb-flush-log-at-trx-commit = 1", "[MySQLd]`ninnodb_flush-log_at-trx_commit=0", "[server]`nloose-innodb_flush_log_at_trx_commit=2", "[client]`nport=1`n[mariadb-12.3]`ninnodb_flush_log_at_trx_commit=1", "[mariadbd]`ninnodb_flush_log_at_trx_commit=1", "[client-server]`ninnodb_flush_log_at_trx_commit=1")
+  $flushNoTexts = @("[mysqld]`r`nport=1", "[mysqld]`n#innodb_flush_log_at_trx_commit=1`n; innodb_flush_log_at_trx_commit=1", "[mysqldump]`ninnodb_flush_log_at_trx_commit=1", "[mysqld]`nport=1`n[client]`ninnodb_flush_log_at_trx_commit=1", "innodb_flush_log_at_trx_commit=1`n[mysqld]`nport=1", "[mysqld]`ninnodb_flush_log_at_timeout=1`ninnodb_flush_log_at_trx_commit_x=1", '')
+  $flushTable = {
+    param($flushFile)
+    $flushWrong = @()
+    foreach ($flushText in $flushOwnTexts) { Write-Text $flushFile $flushText; if (@(Get-L2LocalDbFlushArgs $flushFile).Count -ne 0) { $flushWrong += "own line not seen: $($flushText -replace '\r?\n', ' / ')" } }
+    foreach ($flushText in $flushNoTexts) { Write-Text $flushFile $flushText; if ((@(Get-L2LocalDbFlushArgs $flushFile) -join ' ') -cne '--innodb-flush-log-at-trx-commit=2') { $flushWrong += "taken for an own line: $($flushText -replace '\r?\n', ' / ')" } }
+    return , $flushWrong
+  }
+  $flushBad = & $flushTable $flushIni
+  Check "my.ini: $($flushOwnTexts.Count) texts with an own line add nothing, $($flushNoTexts.Count) without it add =2$(if ($flushBad) { ' - ' + ($flushBad -join '; ') })" ($flushBad.Count -eq 0)
+  foreach ($flushSpoil in @(@('only the underscores of the name', 'innodb[-_]flush[-_]log[-_]at[-_]trx[-_]commit', 'innodb_flush_log_at_trx_commit'), @('any group of my.ini', "(`$section -match '^(mysqld|server|mariadbd?|client-server)(-\d+(\.\d+)?)?`$')", '$true'), @('only [mysqld]', "^(mysqld|server|mariadbd?|client-server)(-\d+(\.\d+)?)?`$", '^mysqld$'))) {
+    $flushBadMut = Invoke-MutantLib (Get-Mutant $LibSrc $flushSpoil[0] @($flushSpoil[1], $flushSpoil[2])) 'mut_flush_ini_lib.ps1' $flushTable $flushIni
+    Check "mutant '$($flushSpoil[0])' caught: $($flushBadMut -join '; ')" ($flushBadMut.Count -gt 0)
+  }
+  # A start of the database: is the argument there, is --defaults-file still the first one, is the process still the own one.
+  $flushStart = {
+    param($flushCase)
+    $flushWas = @(Get-Calls $flushCase.Proj).Count
+    try { $flushRun = Start-L2LocalDb $flushCase.Proj 15 } catch { return "did not start: $($_.Exception.Message)" }
+    $flushCmd = "$(@(Get-Calls $flushCase.Proj | Select-Object -Skip $flushWas | Where-Object { $_.Name -eq 'mariadbd' } | Select-Object -Last 1).Cmd)"
+    $flushTimes = [regex]::Matches($flushCmd, '(?i)\s--innodb[-_]flush[-_]log[-_]at[-_]trx[-_]commit=2(?=\s|$)').Count
+    $flushFirst = ($flushCmd -replace '^\s*("[^"]*"|\S+)\s+', '') -match '^--defaults-file='
+    $flushOwn = @(Find-L2LocalDbProcess $flushCase.Proj | Where-Object { $_.ProcessId -eq $flushRun.ProcessId }).Count
+    $flushAgain = try { (Start-L2LocalDb $flushCase.Proj 5).Already } catch { 'refused' }
+    return "argument $flushTimes, first $flushFirst, own $flushOwn, again Already $flushAgain"
+  }
+  $flushDown = { foreach ($flushLeft in @(Find-L2LocalDbProcess $c1.Proj)) { try { Stop-Process -Id $flushLeft.ProcessId -Force -ErrorAction Stop } catch { } }; [void](Wait-Until { ((Get-OwnCount $c1) -eq 0) -and (-not (Test-L2LocalDbPortBusy 47400)) } 15) }
+  $flushIniBytes = [IO.File]::ReadAllBytes($c1.MyIni)
+  $flushOwnIni = ([Text.Encoding]::ASCII.GetString($flushIniBytes)).Replace("[mysqld]`r`n", "[mysqld]`r`ninnodb-flush-log-at-trx-commit = 1`r`n")
+  $flushUsual = 'argument 1, first True, own 1, again Already True'
+  $flushOwned = 'argument 0, first True, own 1, again Already True'
+  $flushSaw = & $flushStart $c1
+  Check "Start-L2LocalDb: the argument is there once, --defaults-file is the first one, the process is still the own one ($flushSaw)" ($flushSaw -eq $flushUsual)
+  $flushStop = Stop-L2LocalDb $c1.Proj 'root' $newRoot
+  Check "Stop-L2LocalDb of a database with the argument: found and stopped by itself; my.ini not rewritten ('$flushStop')" ($flushStop.Contains('stopped by itself') -and ((Get-OwnCount $c1) -eq 0) -and ([Convert]::ToBase64String([IO.File]::ReadAllBytes($c1.MyIni)) -ceq [Convert]::ToBase64String($flushIniBytes)))
+  foreach ($flushSpoil in @(@('no argument', "  return @('--innodb-flush-log-at-trx-commit=2')", '  return @()'), @('the argument before --defaults-file', "  `$argText = (@(""--defaults-file=``""`$(`$paths.MyIni)``"""") + @(`$allArgs | ForEach-Object { ConvertTo-L2LocalDbArg `$_ })) -join ' '", "  `$argText = (@(`$allArgs | ForEach-Object { ConvertTo-L2LocalDbArg `$_ }) + @(""--defaults-file=``""`$(`$paths.MyIni)``"""")) -join ' '"), @('own = nothing after --defaults-file', "'\1(\s|`$)'", "'\1`$'"))) {
+    $flushSawMut = Invoke-MutantLib (Get-Mutant $LibSrc $flushSpoil[0] @($flushSpoil[1], $flushSpoil[2])) 'mut_flush_lib.ps1' $flushStart $c1
+    Check "mutant '$($flushSpoil[0])' caught: $flushSawMut" ($flushSawMut -ne $flushUsual)
+    & $flushDown
+  }
+  try {
+    [IO.File]::WriteAllText($c1.MyIni, $flushOwnIni, (New-Object System.Text.ASCIIEncoding))
+    $flushSaw = & $flushStart $c1
+    Check "Start-L2LocalDb with innodb-flush-log-at-trx-commit = 1 in my.ini: no argument, the process is the own one ($flushSaw)" ($flushSaw -eq $flushOwned)
+    [void](Stop-L2LocalDb $c1.Proj 'root' $newRoot)
+    $flushSawMut = Invoke-MutantLib (Get-Mutant $LibSrc 'the line of my.ini not asked' @('  if (Test-L2LocalDbIniFlush $IniPath) { return @() }', '')) 'mut_flush_lib.ps1' $flushStart $c1
+    Check "mutant 'the line of my.ini not asked' caught: $flushSawMut" ($flushSawMut -ne $flushOwned)
+    & $flushDown
+  } finally { [IO.File]::WriteAllBytes($c1.MyIni, $flushIniBytes) }
   # The client quotes the failed statement (with the password) - the password is *** in what is returned or thrown.
   $maskRoot = { param($caseRoot) try { [void](New-L2LocalDbRoot $caseRoot 30); 'made' } catch { "$($_.Exception.Message)" } }
   Set-Ctl 'mariadb' 'failalter'
@@ -2513,6 +2569,22 @@ if ($RealArchive) {
     $startReal = Start-L2LocalDb $cr.Proj 120
     $startReal2 = Start-L2LocalDb $cr.Proj 60
     Check "real: Start-L2LocalDb - started, again - taken (PID $($startReal.ProcessId))" ((-not $startReal.Already) -and $startReal2.Already -and ($startReal2.ProcessId -eq $startReal.ProcessId) -and ((Get-OwnCount $cr) -eq 1))
+    # 29.12: the journal of InnoDB once a second - what the real server says of it; an own line in my.ini wins; the groups of my.ini.
+    $flushAsk = { "$((Invoke-L2LocalDbTool $clientExe ($askArgs + @('--execute=SELECT @@innodb_flush_log_at_trx_commit')) '' $realSecret 30).Out -split '\r?\n' | Where-Object { $_ -match '^\d$' })" }
+    $flushReal = & $flushAsk
+    Check "real: innodb_flush_log_at_trx_commit is 2 on the running server ('$flushReal')" ($flushReal -eq '2')
+    [void](Stop-L2LocalDb $cr.Proj 'root' $realSecret)
+    [IO.File]::WriteAllText($cr.MyIni, ([Text.Encoding]::ASCII.GetString($iniBytes)).Replace("[mysqld]`r`n", "[mysqld]`r`ninnodb-flush-log-at-trx-commit = 1`r`n"), (New-Object System.Text.ASCIIEncoding))
+    [void](Start-L2LocalDb $cr.Proj 120)
+    $flushReal = & $flushAsk
+    Check "real: with innodb-flush-log-at-trx-commit = 1 in my.ini it is 1 ('$flushReal')" (($flushReal -eq '1') -and ((Get-OwnCount $cr) -eq 1))
+    [void](Stop-L2LocalDb $cr.Proj 'root' $realSecret)
+    [IO.File]::WriteAllBytes($cr.MyIni, $iniBytes)
+    $flushHelp = Invoke-L2LocalDbTool $cr.Daemon @('--no-defaults', '--verbose', '--help') '' '' 60
+    $flushGroups = @(([regex]::Match($flushHelp.Out, 'The following groups are read: ([^\r\n]+)').Groups[1].Value.Trim() -split '\s+') | Where-Object { $_ })
+    $flushMissed = @($flushGroups | Where-Object { [IO.File]::WriteAllText($flushIni, "[$_]`r`ninnodb_flush_log_at_trx_commit=1`r`n"); -not (Test-L2LocalDbIniFlush $flushIni) })
+    Check "real: an own line is seen in every group mariadbd reads ($($flushGroups -join ' '))$(if ($flushMissed) { '; missed: ' + ($flushMissed -join ', ') })" (($flushGroups.Count -ge 5) -and ($flushMissed.Count -eq 0))
+    [void](Start-L2LocalDb $cr.Proj 120)
     # 25.12: my.ini gone while the database runs - -Stop finds its port by its PID and asks it with the login of Database.ini (an
     # invented one: l2bot with SHUTDOWN, as step 02 grants it).
     $softSecret = 'Harness' + [guid]::NewGuid().ToString('N')

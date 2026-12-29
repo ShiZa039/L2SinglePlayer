@@ -154,7 +154,9 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    и сторону хозяина (`AiPuppetTalk.side`) — и массовым ударом тоже: его цели собирает код, только чужие (ниже). Приказ через спутницу (`order`) сил получателю не открывает (`AiCompanion.relay`).
    В облако идёт только реплика хозяина служащему спутнику (`AiLlm.playerCall`, три места) — разговоры ботов, фон и панель ГМа туда не идут.
    Голосовой помощник `src\voice\*.java` — отдельная программа, не часть модуля (`start_voice.bat`); движки — `voice\` вне git, ставит `setup\25_voice`
-   (откат `25_voice_undo`); голос игрока на диск не пишется.
+   (откат `25_voice_undo`); голос игрока на диск не пишется. Всё, что запускает помощник, заканчивается вместе с ним (29.12, ADR-2016):
+   `VoiceEngine.tieToHelper()` — один раз в `VoiceHelper.main`, до первой программы, дескриптор job не закрывать; программу, которая должна пережить
+   помощника, из `src\voice` не запускать.
    Спутники, этап 3 (10.12, ADR-0038, ARCHITECTURE 18zzj). Ещё одна семья с фасадом — вне неё зовётся только `AiBanter.*`.
    Логика, ядро не вызывают: `AiTranslit.java` (только JDK: транслит живого игрока → кириллица перед моделью, у всех ботов), `AiTemper.java` (нравы
    `kb\tempers.json`: случайный всем спутникам, кроме Claude; выбор только в памяти), `AiBanter.java` (болтовня спутников: расписание, выдача, отмена —
@@ -863,7 +865,7 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    отсекает `seen`. Новый путь, который создаёт ботов «по заказу», идёт через него, а не вторым планом; живых игроков он считает через
    `AiConsoleWorld.SOURCE.players()` (тело `AiConsoleWorldBody` зовёт только `AiConsoleWorld`). Окно плана в минутах — `AiDynamic.within`, `build` с
    часами зовёт его; формат `dynamic.json` прежний. Формула волн живёт в модуле и в лаунчере: менять только вместе с таблицей
-   `tools\population_test\waves_table.txt`. Проверка без игры: `tools\population_test\run.ps1` (29.12: POPULATION TEST ALL OK (238)), `tools\setup_test\PopulationStepTest.ps1`; с ними —
+   `tools\population_test\waves_table.txt`. Проверка без игры: `tools\population_test\run.ps1` (29.12: POPULATION TEST ALL OK (329)), `tools\setup_test\PopulationStepTest.ps1`; с ними —
    `dynamic_test`, `class_mix_test`, `console_test`.
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
 5. Не выдумывать содержимое файла, который не открывался в этой сессии.
@@ -998,7 +1000,7 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
 ## 7. Окружение
 
 - ОС: Windows 10 Pro. Ноутбук Acer Aspire A715-42G, Ryzen 5 5500U (6 ядер / 12 потоков), 32 ГБ RAM, NVIDIA RTX 3050 Ti Laptop 4 ГБ VRAM.
-- Сервер: L2J Mobius `L2J_Mobius_CT_0_Interlude` (sparse-клон в `L2J_Mobius\`), JDK 27 и Ant 1.10.15 — переносные в `tools\`.
+- Сервер: L2J Mobius `L2J_Mobius_CT_0_Interlude` (sparse-клон в `L2J_Mobius\`), JDK 27 и Ant 1.10.18 (у давно поставивших — 1.10.15) — переносные в `tools\`.
   Сборка: `setup\01_setup.bat`. Рабочий сервер: `server\`. Запуск: `start_server.bat`. Ядро — закреплённый коммит `a4c31517`
   (27.10.2026) из `setup\01_core_pin.ps1` (раздел 4 п. 6, ADR-0060); у давно поставивших может стоять другой коммит
   (27.10–12.12) — шаг 09 собирает на нём и пишет в лог строку `NOTE: the server core is …`.
@@ -1122,7 +1124,7 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
   при MinGit проекта и без Git в новом окне мастер и шаг 23 предупреждают. Проверка без установки и без сети:
   `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\GitStepTest.ps1 -TempRoot <пустая папка вне проекта>
   [-RealArchive <скачанный MinGit zip>]` — поддельные архивы (хороший, не тот размер / хэш, выход за папку, не та версия) и `git.exe`,
-  копии шагов 01 и 23; адреса http(s) харнесс не запускает; 14.12: ALL OK, 146 (с `-RealArchive` — 149, ~1 мин).
+  копии шагов 01 и 23; адреса http(s) харнесс не запускает; 29.12: ALL OK, 148 (с `-RealArchive` — 14.12: 149, ~1 мин).
 - MariaDB (12.12, ADR-0065; временно — до варианта со встроенной базой): нет подходящей MariaDB — кнопка «Установить MariaDB» в шаге мастера
   «База данных» запускает `setup\29_mariadb` (MSI 12.3.4 LTS службой Windows, права только у `msiexec`, пароль root — в окне шага, задаётся
   `ALTER USER` после установки; откат `29_mariadb_undo` — только своё, папка данных остаётся). На ПК с рабочей базой шаг 29 не запускать —
@@ -1139,7 +1141,7 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
   Правило «чья база» повторяет лаунчер (`launcher\app\src-tauri\src\local_db.rs`; его тесты читают тексты шага 32) — после правки
   `32_local_db*.ps1` гонять и `cargo test --offline` лаунчера. Шаг 32 на настоящей папке запускает только владелец; проверка без установки —
   `tools\setup_test\LocalDbStepTest.ps1 -TempRoot <папка> [-RealArchive <zip>]` (поддельные программы; с архивом — настоящая база на свободном
-  порту, служба 3306 не трогается); 25.12: с `-RealArchive` — ALL OK, 491 (~7 мин). Корень — с заглавной буквы диска (`D:\`):
+  порту, служба 3306 не трогается); 29.12: с `-RealArchive` — ALL OK, 528 (~11 мин). Корень — с заглавной буквы диска (`D:\`):
   со строчной три проверки падают ложно.
 - План квестов `kb\quest_plan.json` (R3, ARCHITECTURE 17b; 07.11c `NOT_FOR_BOTS`, 07.11d `probe`): `python kb\tools\kb_quest_plan.py --kb kb --src kb\source\datapack.zip --out kb`
   (нужны quests.json, quest_journal.json, npcs.json, items.json). Пересобирать после пересборки KB или клиента.
@@ -1244,6 +1246,11 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
   14.12 (ADR-0072, дополнение): «Голос и спутники» — шестой шаг, под «5. Нейросеть» (до 14.12 — девятый); харнесс сверяет порядок шагов
   целиком и номера заголовков 1–9 по порядку (ru, en) — ALL OK, 529 (вместе с MinGit шага 28, ADR-0064).
   16.12 (ADR-0043, дополнение): + русский чат в шаге 7 (строки и кнопки на поддельных состояниях, статус шага от него не зависит) — ALL OK, 555.
+- Проверка голоса без движков и звука (29.12, ADR-2016): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\voice_test\run.ps1 [-DepsRoot <папка с
+  tools\jdk-27* и server\>] -NoEngines` — 349, из них `VoiceJobTest` 18 (помощника сняли — его программы исчезли); гонять после правок `src\voice\*.java`.
+- Проверка загрузки Java и Ant шага 01 без сети (29.12, ADR-2012, дополнение): `powershell -NoProfile -ExecutionPolicy Bypass -File
+  tools\setup_test\ToolsDownloadStepTest.ps1 -TempRoot <пустая папка вне проекта>` (29.12: ALL OK, 340); гонять после правок `setup\01_setup.ps1` и
+  `setup\36_download_lib.ps1`, вместе с ним — `ClientGeodataStepTest.ps1` и `CorePinTest.ps1`.
 - Проверка номера версии (04.12, ADR-0025): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\VersionTest.ps1` — функции
   `setup\00_version.ps1` разбором (номер, сравнение четвёркой, следующий номер, номер из коммита) с порчами; помощник GitHub `tools\version_bump.ps1`
   настоящими запусками на временных git-репо (bare «origin»): первый номер, `.2`, следующий день, номер до push выше нынешнего, битый номер,

@@ -746,23 +746,23 @@ public class AiBotManager
 		}
 	}
 
-	/** ADR-2015: stops the running plan. @return {@code false} - its file cannot be removed: the plan goes on, else a restart would bring it back */
-	boolean dynamicStop(String by)
+	/**
+	 * ADR-2015: stops the plan that began at {@code startMs} - the running one, or the one lying in dynamic.json while none runs. Compared and
+	 * carried out under the lock: a plan a GM began meanwhile is not touched. Without its file removed the plan goes on, else a restart would
+	 * bring it back.
+	 */
+	AiPopulation.Stop dynamicStop(long startMs, String by)
 	{
 		synchronized (_dynamicLock)
 		{
-			final AiDynamic plan = _dynamic;
-			if (plan != null)
+			final AiPopulation.Stop stop = AiPopulation.stopPlan(_dynamic, startMs);
+			if (stop == AiPopulation.Stop.DONE)
 			{
-				if (!AiDynamic.remove(AiDynamic.FILE))
-				{
-					return false;
-				}
+				LOGGER.info("AiBotManager: dynamic plan stopped by " + by + " - " + (_dynamic == null ? "it lay in the file" : _dynamic.summary()));
 				_dynamic = null;
 				_dynamicBusy = false;
-				LOGGER.info("AiBotManager: dynamic plan stopped by " + by + " - " + plan.summary());
 			}
-			return true;
+			return stop;
 		}
 	}
 

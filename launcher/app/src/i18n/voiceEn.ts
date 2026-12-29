@@ -42,6 +42,7 @@ export const voiceEn: Record<keyof typeof voiceRu, string> = {
 	"setup.phase.voiceVoices": "downloading the voices",
 	"setup.job.voice": "Installing the voice",
 	"setup.done.voice": "The voice is installed",
+	"setup.done.voiceWakes": "The voice is in place. Once you wake the world, it can be turned on on Home with the button “Turn the voice on”.",
 	"setup.done.voiceNext": "The voice is in place. It is turned on on Home with the button “Turn the voice on”.",
 	"setup.done.more": "Everything is downloaded and installed",
 	"setup.unfinished.voice": "The voice was not installed",

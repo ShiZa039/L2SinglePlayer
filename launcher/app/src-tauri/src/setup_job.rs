@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::admin_rights;
 use crate::at_work::{size, AtWork};
 use crate::hidden_step::{written, FailureKind, StepFailure};
 use crate::job_end::{not_come_to, settle};
@@ -29,8 +30,8 @@ use crate::project_client::FolderJob;
 use crate::project_git;
 use crate::repair_plan;
 use crate::setup_plan::{
-    self, a_step_runs, installs_the_model, is_unfinished, only_aside, runs_with, servers, stages_of, Closed, JobKind, LlmOffer, Order,
-    Run, Servers, StageId, Stranger,
+    self, a_step_runs, installs_the_model, is_unfinished, only_aside, runs_file, runs_with, servers, stages_of, Closed, JobKind, LlmOffer,
+    Order, Run, Servers, StageId, Stranger, STEP_POPULATION,
 };
 use crate::setup_progress::{Job, Progress};
 use crate::setup_record::{self, Record};
@@ -158,7 +159,7 @@ impl SetupJob {
     /// How the last work has ended; None also while one goes on. That the bots were not ordered is over with the next order that is.
     pub fn last(&self) -> Option<JobEnd> {
         let mut last = self.lock().last.clone()?;
-        last.also.retain(|fallen| fallen.stage != StageId::Population || self.population.has_failed());
+        last.also.retain(|fallen| fallen.stage != StageId::Population || self.population.is_unsettled());
         Some(last)
     }
 
@@ -377,11 +378,21 @@ fn not_started(error: io::Error) -> StepFailure {
     StepFailure { kind: FailureKind::NotStarted, details: Some(error.to_string()) }
 }
 
-/// Err - a step works in this folder, or Windows does not tell.
+/// For a work that goes on: Err - a step works in this folder, or Windows does not tell. Steps 38 and 39 are not asked about: a download
+/// that has been begun is not broken off for their seconds.
 pub fn no_other_step(root: &Path, outside: &dyn Outside) -> Result<(), StepFailure> {
+    nobody_at_work(root, outside, &[])
+}
+
+/// The same before any work is begun: steps 38 and 39 stand in its way too, for the seconds they last.
+pub fn no_step_at_all(root: &Path, outside: &dyn Outside) -> Result<(), StepFailure> {
+    nobody_at_work(root, outside, &[admin_rights::STEP, STEP_POPULATION.file])
+}
+
+fn nobody_at_work(root: &Path, outside: &dyn Outside, more: &[&str]) -> Result<(), StepFailure> {
     let lines = outside.powershells();
     let lines = lines.map_err(|error| StepFailure { kind: FailureKind::Closed, details: Some(error.to_string()) })?;
-    if a_step_runs(&lines, root).is_some() {
+    if a_step_runs(&lines, root).is_some() || more.iter().any(|file| runs_file(&lines, root, file)) {
         return Err(StepFailure::plain(FailureKind::Busy));
     }
     Ok(())

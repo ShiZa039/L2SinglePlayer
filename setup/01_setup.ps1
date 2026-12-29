@@ -1,5 +1,8 @@
 # Step 01: portable JDK 27 + Apache Ant, sparse clone of L2J Mobius (C6 Interlude only), build.
-# JDK and Ant go to L2_Bot_Build\tools. Git: when none answers (setup\28_git_find.ps1) and the folder of the project is fine, step 28
+# JDK and Ant go to L2_Bot_Build\tools. They are downloaded as steps 36 and 37 do it (29.12, setup\36_download_lib.ps1): by curl.exe of
+# Windows into backup\download\<name>.part, on from the same place after a break. Ant has two addresses with the same file: when one does
+# not give it, the other one is asked. The second address of the JDK is the early access build - only when there is no release of 27.
+# Git: when none answers (setup\28_git_find.ps1) and the folder of the project is fine, step 28
 # downloads MinGit (the portable Git, about 50 MB) into tools\git of the project, as JDK and Ant (14.12, owner's quiz) - nothing is
 # installed outside the project folder any more. No admin rights needed. Does not touch global git config, MySQL or any passwords.
 # 13.12: the core is the pinned commit of setup\01_core_pin.ps1; -CoreUrl / -CoreCommit only for the harness (empty - the pinned ones).
@@ -52,6 +55,63 @@ function Move-L2CoreFolder {
     }
   }
 }
+# A program of $Tools: its archive is downloaded and unpacked in backup\download, then its folder ($folderMask) goes to $Tools in one move -
+# whoever looks there sees no half of it. Everything of the library stays inside this function, its 'Stop' too; without a need to
+# download, its file is not needed. The screen of this step is its log: here Log only says.
+function Install-L2Tool {
+  param($pin, [string]$folderMask)
+  $ErrorActionPreference = 'Stop'
+  $libFile = Join-Path $PSScriptRoot '36_download_lib.ps1'
+  if (-not [IO.File]::Exists($libFile)) { throw 'setup\36_download_lib.ps1 was not found - the setup folder is not whole, update the project.' }
+  . $libFile
+  function Log($message) { Write-Host $message }
+  if (-not ('L2DownloadNative' -as [type])) { Initialize-Children }
+  $archivePath = Join-Path $DownloadDir $pin.Name
+  $staging = Join-Path $DownloadDir "$([IO.Path]::GetFileNameWithoutExtension($pin.Name)).unpack"
+  try {
+    Remove-Staging $staging
+    $readyFile = Find-Archive $pin '' '' $archivePath
+    # About - of an archive whose size is not known before.
+    $toGet = if ($readyFile) { [long]0 } else { Get-DownloadLeft @{ Size = $(if ($pin.Size) { $pin.Size } else { $pin.About }) } $archivePath }
+    Assert-Space ($toGet + $pin.Unpacked)
+    if (-not $readyFile) { Get-PinnedFile $pin $archivePath '' }
+    # Of an archive without a pinned sum only the unpacking has the last word: spoiled or strange, it is not kept for the next run.
+    try {
+      Expand-Download $archivePath $staging '' @()
+      $toolDirs = @(Get-ChildItem -LiteralPath $staging -Directory -Filter $folderMask)
+      if ($toolDirs.Count -ne 1) { throw "$($pin.Name) has no folder $folderMask (in it: $(@(Get-ChildItem -LiteralPath $staging | ForEach-Object { $_.Name }) -join ', ')). Run this step again later; the same again - tell the developers." }
+    } catch {
+      if ($pin.Sha) { throw }
+      Remove-Download $pin
+      throw ($_.Exception.Message -replace ' - nothing is downloaded twice', '')
+    }
+    $toolName = $toolDirs[0].Name
+    try { Move-Folder $toolDirs[0].FullName (Join-Path $Tools $toolName) } catch { throw "the unpacked $toolName cannot be put to the folder tools ($(Get-OneLine $_.Exception.GetBaseException().Message)) - an antivirus may hold it; run this step again, nothing is downloaded twice." }
+    Remove-Download $pin
+    Clear-Staging $staging
+  } catch { throw (Get-OneLine $_.Exception.Message) }
+}
+# The archive this step left in $Tools before 29.12 when it was stopped in the middle: not needed once the program is there.
+function Remove-OldArchive([string]$oldName) {
+  $oldPath = Join-Path $Tools $oldName
+  try {
+    if ([IO.File]::Exists($oldPath) -and (([IO.File]::GetAttributes($oldPath) -band [IO.FileAttributes]::ReparsePoint) -eq 0)) {
+      [IO.File]::Delete($oldPath)
+      "  tools\$oldName of an earlier run is deleted"
+    }
+  } catch { "  NOTE: tools\$oldName could not be deleted: $(($_.Exception.GetBaseException().Message -replace '\s*[\r\n]+\s*', ' ').Trim())" }
+}
+# After "<command> -version" ($said - its words). A folder of a program may be only a part of it: step 01 before 29.12 unpacked right into
+# $Tools. Then the command ends with an error, or one of another folder of the PATH answers; ant.bat without its lib only says so and
+# ends with 0.
+function Assert-L2Tool([string]$command, [string]$toolDir, $said) {
+  $answering = @(Get-Command $command -All -CommandType Application -ErrorAction SilentlyContinue | Where-Object { $_.Extension })
+  $flaw = ''
+  if (($answering.Count -eq 0) -or (-not $answering[0].Source.StartsWith("$toolDir\", [StringComparison]::OrdinalIgnoreCase))) { $flaw = "$command is not in it" }
+  elseif ($rc -ne 0) { $flaw = "$command -version ended with code $rc" }
+  elseif ("$said" -match 'ANT_HOME is set incorrectly') { $flaw = 'the lib of Ant is not in it' }
+  if ($flaw) { throw "the folder $toolDir is not whole ($flaw). Delete this folder and run this step again: the program is downloaded anew." }
+}
 $OldRepo = "$Repo.old"
 # Written into the old folder when the new core is built: it only waits to be deleted and never comes back.
 $OldDone = Join-Path $OldRepo '.l2_replaced'
@@ -100,42 +160,57 @@ if ($problems.Count -gt 0) {
 "  git: " + (cmd /c "git --version 2>&1")
 "  folder: $Root"
 
-# ---------- 1. JDK 27 (portable, Eclipse Temurin early-access; Mobius build.xml requires source=27) ----------
+# ---------- 1. JDK 27 (portable, Eclipse Temurin; Mobius build.xml requires source=27) ----------
+# The newest build of 27, so there is no sum of it here. The release; the early access build only when there is no release (404), never
+# because the server is busy: it would stay for good. About, Unpacked - bytes, for the check of the disk (29.12: 27.0.1.1 unpacked - 305 MB).
 Step "JDK 27"
 $Jdk = Get-ChildItem $Tools -Directory -Filter 'jdk-27*' -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $Jdk) {
-  $zip = Join-Path $Tools 'jdk27.zip'
-  "Downloading Temurin JDK 27 (early access)..."
-  try {
-    Invoke-WebRequest -ErrorAction Stop 'https://api.adoptium.net/v3/binary/latest/27/ga/windows/x64/jdk/hotspot/normal/eclipse' -OutFile $zip
-    "Got GA build."
-  } catch {
-    Invoke-WebRequest -ErrorAction Stop 'https://api.adoptium.net/v3/binary/latest/27/ea/windows/x64/jdk/hotspot/normal/eclipse' -OutFile $zip
-    "Got EA build."
+  $jdkPin = @{
+    Name = 'jdk27.zip'
+    About = 230000000
+    Unpacked = 350000000
+    Fallback = 'missing'
+    Urls = @(
+      'https://api.adoptium.net/v3/binary/latest/27/ga/windows/x64/jdk/hotspot/normal/eclipse',
+      'https://api.adoptium.net/v3/binary/latest/27/ea/windows/x64/jdk/hotspot/normal/eclipse'
+    )
   }
-  Expand-Archive -ErrorAction Stop $zip -DestinationPath $Tools -Force
-  Remove-Item $zip
+  Install-L2Tool $jdkPin 'jdk-27*'
   $Jdk = Get-ChildItem $Tools -Directory -Filter 'jdk-27*' | Select-Object -First 1
-  if (-not $Jdk) { "Folders in tools:"; Get-ChildItem $Tools -Directory | Select-Object -ExpandProperty Name; throw "JDK 27 folder not found after unpacking" }
 }
 $env:JAVA_HOME = $Jdk.FullName
 $env:PATH = "$($Jdk.FullName)\bin;$env:PATH"
-Run 'java -version'
+$said = Run 'java -version'
+$said
+Assert-L2Tool 'java' $Jdk.FullName $said
+Remove-OldArchive 'jdk27.zip'
 
 # ---------- 2. Apache Ant (portable) ----------
+# Any Ant of an earlier install does as well (step 09 takes the first apache-ant-* too): nothing is downloaded then. Both addresses have
+# the same file. Unpacked - bytes, for the check of the disk (1.10.15 takes 47 MB).
 Step "Apache Ant"
-$AntVer = '1.10.15'
-$Ant = Join-Path $Tools "apache-ant-$AntVer"
+$antPin = @{
+  Name = 'apache-ant-1.10.18-bin.zip'
+  Size = 10413759
+  Sha  = 'd3d2009bc815e8fe4808e3af2f2aa7019cd666a26d112a3d9ea5a45345edf236'
+  Unpacked = 60000000
+  Urls = @(
+    'https://dlcdn.apache.org/ant/binaries/apache-ant-1.10.18-bin.zip',
+    'https://archive.apache.org/dist/ant/binaries/apache-ant-1.10.18-bin.zip'
+  )
+}
+$Ant = Join-Path $Tools 'apache-ant-1.10.18'
 if (-not (Test-Path $Ant)) {
-  $zip = Join-Path $Tools 'ant.zip'
-  "Downloading Ant $AntVer..."
-  Invoke-WebRequest -ErrorAction Stop "https://archive.apache.org/dist/ant/binaries/apache-ant-$AntVer-bin.zip" -OutFile $zip
-  Expand-Archive -ErrorAction Stop $zip -DestinationPath $Tools -Force
-  Remove-Item $zip
+  $antThere = Get-ChildItem $Tools -Directory -Filter 'apache-ant-*' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($antThere) { $Ant = $antThere.FullName } else { Install-L2Tool $antPin 'apache-ant-1.10.18' }
 }
 $env:ANT_HOME = $Ant
 $env:PATH = "$Ant\bin;$env:PATH"
-Run 'ant -version'
+$said = Run 'ant -version'
+$said
+Assert-L2Tool 'ant' $Ant $said
+Remove-OldArchive 'ant.zip'
 
 # ---------- 3. L2J Mobius at the pinned commit (sparse, C6 Interlude only) ----------
 # 13.12 (owner quiz): never the newest master - setup\01_core_pin.ps1 names the commit; an installed other core is switched only after

@@ -191,7 +191,7 @@ fn the_page_sees_the_step() {
         fs::write(screen, "===== Checks ===== 1\r\n===== JDK 27 ===== 2\r\nпо").unwrap();
         Ok(Box::new(Stub { gate: keeps.clone(), code: 1 }))
     });
-    temp.file(r"tools\jdk27.zip", vec![0; 5000]);
+    temp.file(r"backup\download\jdk27.zip.part", vec![0; 5000]);
     inspector.install_server(false, false, false, false, None);
     let started = Instant::now();
     let now = loop {
@@ -436,6 +436,18 @@ fn what_stands_in_the_way() {
     assert_eq!((press(), setup(&inspector).closed), (Some(FailureKind::Busy), Some(Closed::Busy)));
     *windows.powershells.lock().unwrap() = Some(vec![]);
     assert_eq!(setup(&inspector).closed, None);
+    // The steps of the administrator and of the bots change no server, and the world is not closed under them. In a window they are seen by
+    // their locks, and before they have taken them - by a press alone.
+    for (file, lock) in [("38_admin_rights.ps1", "38_admin_rights.lock"), ("39_population.ps1", "39_population.lock")] {
+        let step = hold(&temp.file(&format!(r"setup\logs\{lock}"), ""));
+        assert_eq!((press(), setup(&inspector).closed), (Some(FailureKind::Busy), Some(Closed::Busy)), "{lock}");
+        assert_ne!(inspector.inspect().verdict.world, World::Updating, "{lock}");
+        drop(step);
+        let line = format!("powershell -NoProfile -File \"{}\"", temp.path().join("setup").join(file).display());
+        *windows.powershells.lock().unwrap() = Some(vec![line]);
+        assert_eq!((press(), setup(&inspector).closed), (Some(FailureKind::Busy), None), "{file}");
+        *windows.powershells.lock().unwrap() = Some(vec![]);
+    }
     *windows.powershells.lock().unwrap() = None;
     let state = inspector.install_server(false, false, false, false, None);
     assert_eq!(refused(&state), Some(FailureKind::Closed));

@@ -41,6 +41,7 @@ export const voiceRu = {
 	"setup.phase.voiceVoices": "загрузка голосов",
 	"setup.job.voice": "Установка голоса",
 	"setup.done.voice": "Голос установлен",
+	"setup.done.voiceWakes": "Голос на месте. Когда вы оживите мир, его можно будет включить на «Главной» кнопкой «Включить голос».",
 	"setup.done.voiceNext": "Голос на месте. Включить его можно на «Главной» кнопкой «Включить голос».",
 	"setup.done.more": "Всё скачано и установлено",
 	"setup.unfinished.voice": "Голос не установился",

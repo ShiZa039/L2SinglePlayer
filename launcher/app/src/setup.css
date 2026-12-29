@@ -324,6 +324,17 @@
 	padding: 6px 10px;
 }
 
+/* Seven numbers stand in one line of the smallest window, and one is no wider than one of them. */
+.population-counts {
+	grid-template-columns: repeat(7, minmax(0, 90px));
+	gap: 6px;
+}
+
+.population-counts .choice {
+	gap: 0 6px;
+	padding: 6px;
+}
+
 .population-choices .choice-size {
 	font-size: 16px;
 }

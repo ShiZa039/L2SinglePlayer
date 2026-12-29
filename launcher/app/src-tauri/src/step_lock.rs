@@ -2,6 +2,8 @@
 // steps that touch no server - of the bot AI model (08), of the game (37) and of the voice (25) - runs now in the project. The rule of the
 // setup wizard: Test-L2StepLock of setup\00_wizard_steps.ps1. The step keeps its lock file open for writing and lets others only read it, so an attempt
 // to open the file for writing is refused. The file stays after the step: that it is there means nothing.
+// The steps of the administrator (38) and of the bots (39) are not here: under them the server is not being changed, and the world is not
+// closed. A work of the setup waits for them all the same (project.rs).
 
 use std::fs::OpenOptions;
 use std::path::Path;

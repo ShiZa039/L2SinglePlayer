@@ -88,6 +88,7 @@ test("why there are no buttons is said only of a world that works", () => {
 	assert.deepEqual(home(old), ["sleep.closed.notServed"]);
 	assert.deepEqual(home(old, "ready"), []);
 	assert.deepEqual(home({ ...AWAKE, canRestart: false, restartClosed: "noLogin" }, "loginStopped"), ["sleep.restartClosed.noLogin"]);
+	assert.deepEqual(home({ ...AWAKE, canRestart: false, restartClosed: "rights" }), ["sleep.restartClosed.rights"]);
 });
 
 test("a refusal comes first, the server in its own words", () => {

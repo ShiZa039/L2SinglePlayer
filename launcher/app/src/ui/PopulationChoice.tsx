@@ -1,7 +1,7 @@
 // How many bots settle the world and how fast: one for the tick of the page "Setup" and for the window of Home. The rules - src\population.ts.
 import { useId } from "react";
 import { useWords, type Lang, type Translate } from "../i18n";
-import { botsOf, carries, counts, FIELDS, fieldsOf, howOf, LIMITS, minutesOf, numberOf, PACES, spanOf, wavesOf, type Choice, type Waves } from "../population";
+import { botsOf, counts, FIELDS, fieldsOf, howOf, isShort, LIMITS, minutesOf, numberOf, PACES, spanOf, wavesOf, type Choice, type Waves } from "../population";
 import { Icon } from "./icons";
 
 /** "60 bots in about 2 hours". */
@@ -23,32 +23,30 @@ export function PopulationChoice({ choice, most, closed, onChoice }: Props) {
 	const { t, lang } = useWords();
 	const id = useId();
 	const bots = botsOf(choice, most);
-	const all = counts(choice);
 	const order = wavesOf(choice, most);
 	const how = order && howOf(order);
-	const short = most !== null && all.some((count) => !carries(count, most));
-	const typed = bots === null ? null : fieldsOf(choice, bots);
+	if (bots === null) {
+		return <p className="population-choice tone-quiet">{t("population.memoryNone")}</p>;
+	}
+	const short = isShort(most);
+	const typed = fieldsOf(choice, bots);
 	return (
 		<div className="population-choice">
 			<p id={`${id}-bots`} className="population-name">
 				{t("population.bots")}
 			</p>
-			<div className="choices population-choices" role="radiogroup" aria-labelledby={`${id}-bots`} aria-describedby={short ? `${id}-memory` : undefined}>
-				{all.map((count) => {
-					const open = !closed && carries(count, most);
-					return (
-						<label key={count} className={`choice ${open ? "" : "choice-closed"}`}>
-							{/* Not `disabled`: it would lose the focus of the keyboard. */}
-							<input type="radio" name={`${id}-bots`} checked={count === bots} aria-disabled={!open} onChange={() => open && onChoice({ ...choice, bots: count })} />
-							<span className="choice-size">{count}</span>
-							{!carries(count, most) && <span className="choice-bots">{t("population.noMemory")}</span>}
-						</label>
-					);
-				})}
+			<div className="choices population-choices population-counts" role="radiogroup" aria-labelledby={`${id}-bots`} aria-describedby={short ? `${id}-memory` : undefined}>
+				{counts(choice, most).map((count) => (
+					<label key={count} className={`choice ${closed ? "choice-closed" : ""}`}>
+						{/* Not `disabled`: it would lose the focus of the keyboard. */}
+						<input type="radio" name={`${id}-bots`} checked={count === bots} aria-disabled={closed} onChange={() => closed || onChoice({ ...choice, bots: count })} />
+						<span className="choice-size">{count}</span>
+					</label>
+				))}
 			</div>
 			{short && (
 				<p id={`${id}-memory`} className="tone-quiet">
-					{t(bots === null ? "population.memoryNone" : "population.memory", { most })}
+					{t("population.memory", { most })}
 				</p>
 			)}
 			<p id={`${id}-pace`} className="population-name">
@@ -62,7 +60,7 @@ export function PopulationChoice({ choice, most, closed, onChoice }: Props) {
 					</label>
 				))}
 			</div>
-			{choice.pace === "own" && typed && (
+			{choice.pace === "own" && (
 				<div className="population-fields">
 					{FIELDS.map((field) => {
 						const wrong = numberOf(field, typed[field]) === null;

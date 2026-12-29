@@ -183,6 +183,8 @@ const fn download(id: PhaseId, marks: &'static [&'static str], seconds: u64, fil
     Phase { id, marks, seconds, load: Some(Load { file, total }) }
 }
 
+/// Of step 01. The Java it takes is the newest one there is, so its size is not known.
+pub const ANT_BYTES: u64 = 10_413_759;
 /// -ArchiveBytes of steps 28 and 32.
 pub const GIT_BYTES: u64 = 52_686_313;
 pub const MARIADB_BYTES: u64 = 106_623_921;
@@ -224,8 +226,14 @@ const ASLEEP: &[Phase] = &[phase(PhaseId::Asleep, &[], 45)];
 const CORE: &[Phase] = &[
     phase(PhaseId::Checks, &[], 2),
     download(PhaseId::Git, &["  Git not found - running step 28"], 20, GIT_FILES, Some(GIT_BYTES)),
-    download(PhaseId::Java, &["===== JDK 27"], 25, Growing::File(r"tools\jdk27.zip"), None),
-    download(PhaseId::Ant, &["===== Apache Ant"], 15, Growing::File(r"tools\ant.zip"), None),
+    download(PhaseId::Java, &["===== JDK 27"], 25, Growing::File(r"backup\download\jdk27.zip.part"), None),
+    download(
+        PhaseId::Ant,
+        &["===== Apache Ant"],
+        15,
+        Growing::File(r"backup\download\apache-ant-1.10.18-bin.zip.part"),
+        Some(ANT_BYTES),
+    ),
     phase(PhaseId::Mobius, &["===== L2J Mobius core"], 30),
     phase(PhaseId::Build, &["===== ant build"], 95),
 ];

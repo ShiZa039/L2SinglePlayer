@@ -17,6 +17,7 @@ use windows::Win32::System::Threading::{
     GetExitCodeProcess, OpenProcess, WaitForSingleObject, CREATE_NO_WINDOW, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 
+use crate::step_lock::is_held;
 use crate::text::{last_log_end, read_text, FileText};
 use crate::win;
 
@@ -267,4 +268,20 @@ pub fn failure(end: io::Result<End>, log: &Path, before: Option<SystemTime>, fin
         kind: if silent && code != 0 { FailureKind::NotStarted } else { FailureKind::Failed },
         details: Some(last.map_or_else(|| format!("exit code {code}"), str::to_string)),
     })
+}
+
+/// The same of a step that is refused while another run of it holds `lock`. It says so on its screen alone, which nobody sees, and ends
+/// with the code of any other failure; the log meanwhile is of the other run, and its last line is not about ours. Our process has ended:
+/// a lock that is held now is not its own. Nor is a good end in the log of a step that has ended badly: the other run has just come to it.
+pub fn failure_under_lock(
+    end: io::Result<End>,
+    log: &Path,
+    lock: &Path,
+    before: Option<SystemTime>,
+    finished: &str,
+) -> Option<StepFailure> {
+    let is_refusal = matches!(end, Ok(End::Code(code)) if code != 0);
+    let failure = failure(end, log, before, finished)?;
+    let is_of_another = || failure.kind == FailureKind::Failed && failure.details.as_deref().and_then(last_log_end) == Some(finished);
+    Some(if is_refusal && (is_held(lock) || is_of_another()) { StepFailure::plain(FailureKind::Busy) } else { failure })
 }

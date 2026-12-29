@@ -177,6 +177,7 @@ function Get-L2Branch {
   $fetch = Invoke-L2Git $RepoDir @('fetch', '--no-tags', '--quiet', $Url, "+refs/heads/${BranchName}:refs/remotes/l2sp/$BranchName")
   if ($fetch.Code -ne 0) {
     $said = (($fetch.Err -split "`r?`n") | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() }) -join ' / '
+    if (-not $said) { $said = "git gave no reason (exit code $($fetch.Code))." }
     throw "Download failed: $said"
   }
   $tip = Invoke-L2Git $RepoDir @('rev-parse', '--verify', '-q', "refs/remotes/l2sp/$BranchName^{commit}")

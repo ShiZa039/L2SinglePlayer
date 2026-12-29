@@ -26,6 +26,8 @@ public class PopulationTest
 	static int bad;
 	static final long T0 = 1_800_000_000_000L;
 	static final Path DIR = Path.of("data", "aibots");
+	static long ticks; // the clock of AiPopulation, ms
+	static int notRemoved; // the warnings of AiDynamic "cannot remove"
 	static final long STARTED = ManagementFactory.getRuntimeMXBean().getStartTime();
 
 	static void check(boolean c, String what)
@@ -46,6 +48,7 @@ public class PopulationTest
 		String breaks = ""; // where start() breaks off: "before" the plan, "after" it
 		String lastStart = "";
 		boolean counted;
+		Runnable between; // what happens after AiPopulation looked at the plan and before the stop takes the lock
 
 		@Override
 		public int live()
@@ -94,15 +97,27 @@ public class PopulationTest
 		}
 
 		@Override
-		public boolean stop(String by)
+		public AiPopulation.Stop stop(long startMs, String by)
 		{
-			if (!AiDynamic.remove(AiDynamic.FILE))
+			if (between != null)
 			{
-				return false;
+				between.run();
+				between = null;
 			}
+			final AiPopulation.Stop stop = AiPopulation.stopPlan(plan, startMs); // As AiBotManager.dynamicStop.
+			if (stop == AiPopulation.Stop.DONE)
+			{
+				plan = null;
+				stops++;
+			}
+			return stop;
+		}
+
+		/** //aibot dynamic stop of a GM. */
+		void gmStop()
+		{
 			plan = null;
-			stops++;
-			return true;
+			AiDynamic.remove(AiDynamic.FILE);
 		}
 
 		/** A GM's plan. */
@@ -140,6 +155,7 @@ public class PopulationTest
 	}
 
 	static World world;
+	static final java.util.logging.Logger LOG = java.util.logging.Logger.getLogger(AiDynamic.class.getName());
 
 	static void clear() throws Exception
 	{
@@ -221,6 +237,25 @@ public class PopulationTest
 				System.out.println("written: " + table);
 				System.exit(0);
 			}
+			AiPopulation.CLOCK = () -> ticks;
+			LOG.addHandler(new java.util.logging.Handler()
+			{
+				@Override
+				public void publish(java.util.logging.LogRecord line)
+				{
+					notRemoved += line.getMessage().contains("cannot remove") ? 1 : 0;
+				}
+
+				@Override
+				public void flush()
+				{
+				}
+
+				@Override
+				public void close()
+				{
+				}
+			});
 			letters();
 			states();
 			numbers();
@@ -229,6 +264,11 @@ public class PopulationTest
 			breaks();
 			stops();
 			busy();
+			again();
+			lying();
+			between();
+			gmLies();
+			known();
 			unwritten();
 			if (args[2].equals("states"))
 			{
@@ -357,7 +397,7 @@ public class PopulationTest
 		order("a");
 		AiPopulation.tick();
 		world.create();
-		world.stop("test");
+		world.gmStop();
 		world.bots = 0; // a wipe
 		AiPopulation.tick();
 		check((world.starts == 1) && (world.plan == null), "after a wipe the same id begins nothing");
@@ -695,10 +735,10 @@ public class PopulationTest
 			}
 
 			@Override
-			public boolean stop(String by)
+			public AiPopulation.Stop stop(long startMs, String by)
 			{
 				gm.stops++;
-				return true;
+				return AiPopulation.Stop.DONE;
 			}
 		};
 		AiPopulation.tick();
@@ -861,6 +901,7 @@ public class PopulationTest
 			is("a/-/-/order/a", "the stop is not seen, the plan goes on");
 			check((world.plan != null) && (world.stops == 0) && Files.exists(AiDynamic.FILE), "...and its file is there");
 		}
+		ticks += AiPopulation.STOP_AGAIN_MS;
 		AiPopulation.tick();
 		is("c/-/-/-/a", "...stopped on a later tick");
 		check((world.stops == 1) && !Files.exists(AiDynamic.FILE), "...once, with its file");
@@ -877,6 +918,323 @@ public class PopulationTest
 		world.boot();
 		is("c/-/-/-/a", "the server went down before the second try: stopped in load()");
 		check((world.plan == null) && !Files.exists(AiDynamic.FILE), "...with its file");
+	}
+
+	/** Nobody can read, rename or remove the file: AiDynamic.load takes it for broken and it stays. */
+	static FileChannel holdAll(Path file) throws Exception
+	{
+		return FileChannel.open(file, java.util.Set.<OpenOption> of(StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_READ, ExtendedOpenOption.NOSHARE_WRITE, ExtendedOpenOption.NOSHARE_DELETE));
+	}
+
+	static void again() throws Exception
+	{
+		System.out.println("--- a stop that fails is tried again once a minute");
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		cancel("c");
+		notRemoved = 0;
+		try (FileChannel busy = hold(AiDynamic.FILE, false))
+		{
+			AiPopulation.tick();
+			check(notRemoved == 1, "the first try at once");
+			for (int i = 0; i < 11; i++)
+			{
+				ticks += 5000;
+				AiPopulation.tick();
+			}
+			AiPopulation.onLogin(false);
+			check(notRemoved == 1, "55 s of ticks and a login: no second one, one warning");
+			ticks += 5000;
+			AiPopulation.tick();
+			check(notRemoved == 2, "60 s: the second one");
+		}
+		ticks += AiPopulation.STOP_AGAIN_MS - 1;
+		AiPopulation.tick();
+		is("a/-/-/order/a", "the file is free, the minute is not over: not yet");
+		ticks++;
+		AiPopulation.tick();
+		is("c/-/-/-/a", "...now it is stopped");
+	}
+
+	/** Our plan or the one of a GM lies in dynamic.json, a stop {@code c} is ordered asleep, the file is busy at the start. */
+	static void asleep(boolean gm) throws Exception
+	{
+		fresh();
+		if (gm)
+		{
+			world.gm();
+		}
+		else
+		{
+			order("a");
+			AiPopulation.onLogin(false);
+			world.create();
+			world.plan.save(AiDynamic.FILE);
+		}
+		cancel("c");
+	}
+
+	static void lying() throws Exception
+	{
+		System.out.println("--- dynamic.json is busy at the start: no plan runs, but the file is there");
+		asleep(false);
+		try (FileChannel busy = holdAll(AiDynamic.FILE))
+		{
+			world.restart();
+			AiPopulation.tick();
+			check((world.plan == null) && Files.exists(AiDynamic.FILE), "AiDynamic has no plan, the file stays");
+			is("a/-/-/-/a", "the stop is not seen");
+		}
+		AiPopulation.tick();
+		is("c/-/-/-/a", "the file is free: seen");
+		check(!Files.exists(AiDynamic.FILE), "...and the plan of the order is gone");
+		world.restart();
+		check(world.plan == null, "...a restart brings nothing back");
+
+		asleep(false);
+		try (FileChannel busy = holdAll(AiDynamic.FILE))
+		{
+			world.restart();
+		}
+		notRemoved = 0;
+		try (FileChannel busy = hold(AiDynamic.FILE, false))
+		{
+			AiPopulation.tick();
+			ticks += 5000;
+			AiPopulation.tick();
+			is("a/-/-/-/a", "it can be read, not removed: the stop is not seen");
+			check(notRemoved == 1, "...tried once a minute too");
+		}
+		ticks += AiPopulation.STOP_AGAIN_MS;
+		AiPopulation.tick();
+		check(brief().equals("c/-/-/-/a") && !Files.exists(AiDynamic.FILE), "...a minute later it is gone and seen");
+
+		asleep(true);
+		try (FileChannel busy = holdAll(AiDynamic.FILE))
+		{
+			world.restart();
+		}
+		AiPopulation.tick();
+		is("c/-/c:gm/-/-", "a plan of a GM lies there: refused - gm");
+		check(Files.exists(AiDynamic.FILE), "...the file stays");
+		world.restart();
+		check(world.plan != null, "...and the next start goes on with it");
+
+		fresh();
+		Files.writeString(AiDynamic.FILE, "{");
+		cancel("c");
+		AiPopulation.tick();
+		is("c/-/-/-/-", "a broken dynamic.json is no plan: seen");
+		check(Files.exists(AiDynamic.FILE), "...AiDynamic puts it aside at the next start, not this class");
+
+		// An order that still waits on the disk while its plan lies in the file.
+		fresh();
+		order("a");
+		AiPopulation.tick();
+		final String before = text();
+		AiPopulation.onLogin(false);
+		Files.writeString(AiPopulation.FILE, before);
+		cancel("c");
+		try (FileChannel busy = holdAll(AiDynamic.FILE))
+		{
+			world.live = 1;
+			world.restart();
+			AiPopulation.tick();
+			AiPopulation.onLogin(false);
+			check((world.starts == 1) && (world.plan == null), "a cancel that cannot be carried out yet: the waiting order does not begin");
+		}
+		try (FileChannel busy = hold(AiDynamic.FILE, false))
+		{
+			AiPopulation.tick();
+			AiPopulation.onLogin(false);
+			check((world.starts == 1) && (world.plan == null), "...nor when the file can be read, but not removed");
+		}
+		ticks += AiPopulation.STOP_AGAIN_MS;
+		AiPopulation.tick();
+		check(brief().equals("c/-/-/-/-") && !Files.exists(AiDynamic.FILE) && (world.starts == 1), "...then it is cancelled, its plan is gone [" + brief() + "]");
+
+		fresh();
+		world.gm();
+		world.plan = null;
+		order("a");
+		AiPopulation.tick();
+		cancel("c");
+		AiPopulation.tick();
+		is("c/-/-/-/-", "an order waits beside a lying plan of a GM: cancelled");
+		check(Files.exists(AiDynamic.FILE), "...the plan of the GM stays");
+	}
+
+	/** The start of the plan in dynamic.json, 0 - no file. */
+	static long lies() throws Exception
+	{
+		return Files.exists(AiDynamic.FILE) ? (long) AiData.getDouble(AiData.parseJson(Files.readString(AiDynamic.FILE)), "startMs") : 0;
+	}
+
+	static void between() throws Exception
+	{
+		System.out.println("--- a GM comes between the look and the stop");
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		cancel("c");
+		world.between = () ->
+		{
+			world.gmStop();
+			world.gm();
+		};
+		AiPopulation.tick();
+		check((world.stops == 0) && (world.plan != null) && (world.plan.startMs == (T0 + 5)) && (lies() == (T0 + 5)), "he stopped our plan and began his: his plan and its file are not touched");
+		is("a/-/-/gm/a", "...the stop is not seen yet");
+		AiPopulation.tick();
+		is("c/-/c:gm/gm/a", "...judged anew at the very next tick: refused - gm");
+		check((world.stops == 0) && (lies() == (T0 + 5)), "...his plan goes on");
+
+		asleep(false);
+		try (FileChannel busy = holdAll(AiDynamic.FILE))
+		{
+			world.restart();
+		}
+		world.between = () -> world.gm();
+		AiPopulation.tick();
+		check((world.stops == 0) && (world.plan != null) && (lies() == (T0 + 5)), "our plan lay in the file, he began his: his new file is not removed");
+		AiPopulation.tick();
+		is("c/-/c:gm/gm/a", "...then refused - gm");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		cancel("c");
+		world.between = () -> world.gmStop();
+		AiPopulation.tick();
+		is("a/-/-/-/a", "our plan ended by itself: nothing was stopped, not seen yet");
+		AiPopulation.tick();
+		check(brief().equals("c/-/-/-/a") && (world.stops == 0), "...seen at the very next tick [" + brief() + "]");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		cancel("c");
+		try (FileChannel busy = hold(AiDynamic.FILE, true))
+		{
+			AiPopulation.tick();
+			check((world.plan != null) && (world.stops == 0) && brief().equals("a/-/-/order/a"), "the file of the running plan cannot be read: not stopped, not seen");
+		}
+		ticks += AiPopulation.STOP_AGAIN_MS;
+		AiPopulation.tick();
+		is("c/-/-/-/a", "...stopped a minute later");
+	}
+
+	static void gmLies() throws Exception
+	{
+		System.out.println("--- a plan of a GM lies in dynamic.json (busy at the start) while an order waits");
+		fresh();
+		world.gm();
+		order("a");
+		try (FileChannel busy = holdAll(AiDynamic.FILE))
+		{
+			world.restart();
+			AiPopulation.tick();
+			is("a/a/-/-/-", "no plan runs: the order waits");
+			world.live = 1;
+			AiPopulation.onLogin(false);
+			AiPopulation.tick();
+			check((world.starts == 0) && brief().equals("a/a/-/-/-"), "a player comes, the file cannot be read: nothing begins, the order waits on [" + brief() + "]");
+		}
+		AiPopulation.tick();
+		is("a/-/a:gm/-/-", "the file is free: refused - gm");
+		check((world.starts == 0) && (lies() == (T0 + 5)), "...the file is not written over");
+		world.restart();
+		is("a/-/a:gm/gm/-", "...the next start goes on with his plan");
+
+		// The plan of the order itself lies there: begun, broken off, no bot came.
+		fresh();
+		order("a");
+		AiPopulation.tick();
+		final String before = text();
+		AiPopulation.onLogin(false);
+		Files.writeString(AiPopulation.FILE, before);
+		try (FileChannel busy = holdAll(AiDynamic.FILE))
+		{
+			world.restart();
+		}
+		world.clock += 1000;
+		world.live = 1;
+		AiPopulation.tick();
+		check((world.starts == 2) && (lies() == (T0 + 1000)) && brief().equals("a/-/-/order/a"), "the plan of the waiting order itself lies there: it begins anew over it [" + brief() + "]");
+
+		// The file of the running plan was never written, an older plan of a GM lies there.
+		beginUnwritten();
+		Files.delete(DIR.resolve("dynamic.json.tmp"));
+		AiDynamic.build(40, 5, 3, 10, 2, T0 - 1000, 0, new Random(3)).plan().save(AiDynamic.FILE);
+		cancel("c");
+		AiPopulation.tick();
+		check((world.plan == null) && (world.stops == 1) && brief().equals("c/-/-/-/a") && !told(), "our plan is not on the disk: stopped [" + brief() + "]");
+		check(lies() == (T0 - 1000), "...the older plan of a GM in the file stays");
+	}
+
+	/** Our plan runs, then the state is {@code broken} and the server starts anew. @param stop a stop is ordered asleep */
+	static void breakState(String broken, boolean stop) throws Exception
+	{
+		if (stop)
+		{
+			cancel("c");
+		}
+		Files.writeString(AiPopulation.FILE, broken);
+		world.restart();
+	}
+
+	static void known() throws Exception
+	{
+		System.out.println("--- a broken population.json beside a plan of an order");
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		breakState(text().replace("\"format\":1,", "\"format\":2,"), true);
+		is("c/-/-/-/a", "the text has the start of the plan yet: the stop works");
+		check((world.stops == 1) && !Files.exists(AiDynamic.FILE), "...with the file");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		breakState(text().replace("\"format\":1,", "\"format\":2,").replace("\"startMs\":" + T0, "\"startMs\":" + (T0 - 1)), true);
+		is("c/-/c:gm/gm/a", "the text has the start of another plan: refused - gm");
+		check((world.stops == 0) && (world.plan != null), "...the plan goes on");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		final String whole = text();
+		breakState(whole.substring(0, whole.indexOf("\"startMs\":") + 14), true);
+		is("c/-/c:gm/gm/-", "the start is cut off: not known, an honest refusal");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		breakState("", false);
+		is("a/-/-/order/a", "no stop yet, the order still lies there and the plan has its numbers: ours");
+		cancel("c");
+		AiPopulation.tick();
+		check(brief().equals("c/-/-/-/a") && (world.stops == 1), "...a later stop works [" + brief() + "]");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		order("b", 60, 15, 4, 8);
+		breakState("", false);
+		is("b/-/-/gm/-", "other numbers lie there: not known");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		world.gmStop();
+		world.clock += 1;
+		world.gm();
+		breakState("", false);
+		is("a/-/-/gm/-", "a plan of a GM beside the old order: his");
+		cancel("c");
+		AiPopulation.tick();
+		check((world.plan != null) && brief().equals("c/-/c:gm/gm/-"), "...a stop does not touch it");
 	}
 
 	// ---------------------------------------------------------------- the plan is not on the disk
@@ -938,6 +1296,36 @@ public class PopulationTest
 		cancel("c");
 		AiPopulation.tick();
 		is("c/-/-/-/a", "a plan without a file can be stopped");
+		check(!told(), "...and is told no more");
+
+		beginUnwritten();
+		world.live = 1;
+		world.restart();
+		cancel("c");
+		AiPopulation.tick();
+		check(brief().equals("c/-/-/-/a") && !told(), "lost by a restart, then a stop: told no more [" + brief() + "]");
+
+		beginUnwritten();
+		world.clock += 1000L * AiDynamic.HOUR_MS;
+		world.create();
+		AiPopulation.tick();
+		check((world.plan == null) && (world.bots == 60) && !told(), "all its bots came without a restart: told no more");
+
+		beginUnwritten();
+		AiPopulation.tick();
+		world.gmStop();
+		AiPopulation.tick();
+		check(!told(), "a GM stopped it: told no more");
+
+		beginUnwritten();
+		Files.delete(DIR.resolve("dynamic.json.tmp"));
+		world.restart();
+		AiPopulation.tick();
+		check(told(), "lost by a restart: told");
+		world.clock += 5000;
+		world.gm();
+		AiPopulation.tick();
+		check(!told(), "...a plan of a GM runs: told no more");
 
 		// Both files fail: the disk knows only that the order waits.
 		final String waits = beginUnwritten();
@@ -957,10 +1345,7 @@ public class PopulationTest
 
 		// An older dynamic.json that could not be replaced is no plan of this order.
 		fresh();
-		world.clock -= 1000;
-		world.gm();
-		world.plan = null;
-		world.clock += 1000;
+		Files.writeString(AiDynamic.FILE, "{\"format\":1,\"startMs\":" + (T0 - 1000) + "}");
 		order("a");
 		AiPopulation.tick();
 		Files.createDirectory(DIR.resolve("dynamic.json.tmp"));
@@ -974,7 +1359,7 @@ public class PopulationTest
 	static String table()
 	{
 		final StringBuilder sb = new StringBuilder();
-		for (int rest = 1; rest <= 150; rest++)
+		for (int rest = 1; rest <= AiPopulation.MAX_BOTS; rest++)
 		{
 			for (int wave = 1; wave <= 20; wave++)
 			{
@@ -998,7 +1383,7 @@ public class PopulationTest
 			lines++;
 			wrong += Integer.parseInt(n[2]) == (int) Math.ceil((2.0 * Integer.parseInt(n[0])) / (Integer.parseInt(n[1]) + 1)) ? 0 : 1;
 		}
-		check((lines == 3000) && (wrong == 0), "3000 lines, each is ceil(2 * rest / (wave + 1))");
+		check((lines == 10000) && (wrong == 0), "10000 lines, each is ceil(2 * rest / (wave + 1))");
 		final int[][] paces =
 		{
 			// bots, first, wave, pause, minutes - the paces of the launcher
@@ -1012,7 +1397,16 @@ public class PopulationTest
 			{100, 5, 3, 5, 235},
 			{150, 30, 20, 3, 33},
 			{150, 15, 8, 4, 116},
-			{150, 5, 4, 4, 228}
+			{150, 5, 4, 4, 228},
+			{200, 30, 20, 2, 32},
+			{200, 15, 8, 3, 123},
+			{200, 5, 4, 3, 231},
+			{300, 30, 20, 2, 50},
+			{300, 15, 12, 3, 129},
+			{300, 5, 4, 2, 234},
+			{500, 50, 20, 2, 84},
+			{500, 15, 20, 3, 138},
+			{500, 5, 10, 3, 267}
 		};
 		for (int[] p : paces)
 		{
@@ -1037,7 +1431,10 @@ public class PopulationTest
 			30,
 			60,
 			100,
-			150
+			150,
+			200,
+			300,
+			500
 		})
 		{
 			double sum = 0;
@@ -1081,7 +1478,7 @@ public class PopulationTest
 			meansOk &= (mean >= 1.0) && (mean <= 1.2);
 			means.append(String.format(java.util.Locale.ROOT, " %d: %.3f", bots, mean));
 		}
-		check(refused == 0, plans + " plans (30 / 60 / 100 / 150 bots x first 0-50 x wave 1-20 x pause 1-60): refused " + refused);
+		check(refused == 0, plans + " plans (30 / 60 / 100 / 150 / 200 / 300 / 500 bots x first 0-50 x wave 1-20 x pause 1-60): refused " + refused);
 		check(wrongSum == 0, "the bots add up exactly in every plan");
 		check(wrongShape == 0, "every wave is 1 to the size asked");
 		check((tooClose == 0) && (outside == 0), "no two waves closer than the pause, none outside the window");
@@ -1240,7 +1637,7 @@ public class PopulationTest
 		{
 			fails.add("start");
 		}
-		if (!inOrder(method(mgr, "boolean dynamicStop(String by)"), "synchronized (_dynamicLock)", "if (!AiDynamic.remove(AiDynamic.FILE))", "return false;", "_dynamic = null;", "_dynamicBusy = false;", "return true;"))
+		if (!inOrder(method(mgr, "AiPopulation.Stop dynamicStop(long startMs, String by)"), "synchronized (_dynamicLock)", "stop = AiPopulation.stopPlan(_dynamic, startMs);", "if (stop == AiPopulation.Stop.DONE)", "_dynamic = null;", "_dynamicBusy = false;", "return stop;") || !pop.contains("\tstatic Stop stopPlan(AiDynamic plan, long startMs)") || !pop.contains("\tprivate static Plan lying()") || java.util.regex.Pattern.compile("\\b_[a-z]").matcher(method(pop, "static Stop stopPlan(") + method(pop, "private static Plan lying()")).find())
 		{
 			fails.add("stop");
 		}
@@ -1252,7 +1649,8 @@ public class PopulationTest
 		{
 			fails.add("gm");
 		}
-		// The lock of AiPopulation first, the lock of the plan second: nothing under the second one may ask AiPopulation (Plan.of has no lock).
+		// The lock of AiPopulation first, the lock of the plan second: nothing under the second one may ask AiPopulation
+		// (Plan.of and stopPlan have no lock and touch no state: "stop").
 		for (String m : new String[]
 		{
 			"private void dynamicLoad()",
@@ -1260,10 +1658,10 @@ public class PopulationTest
 			"private void dynamicStep(",
 			"private boolean dynamicCommand(",
 			"DynamicStart dynamicStart(",
-			"boolean dynamicStop("
+			"AiPopulation.Stop dynamicStop("
 		})
 		{
-			if (method(mgr, m).isEmpty() || method(mgr, m).contains("AiPopulation."))
+			if (method(mgr, m).isEmpty() || method(mgr, m).replace("AiPopulation.Stop", "").replace("AiPopulation.stopPlan(", "").contains("AiPopulation."))
 			{
 				fails.add("lock");
 			}
@@ -1280,7 +1678,7 @@ public class PopulationTest
 		{
 			fails.add("first");
 		}
-		if (!pop.contains("return AiBotManager.getInstance().dynamicStop(by);") || !pop.contains("return new Begun(plan.startMs, start.written());"))
+		if (!pop.contains("return AiBotManager.getInstance().dynamicStop(startMs, by);") || !pop.contains("return new Begun(plan.startMs, start.written());"))
 		{
 			fails.add("results");
 		}
@@ -1317,9 +1715,12 @@ public class PopulationTest
 		spoiled("every login counts", "login", mgr, pop, dyn, "AiPopulation.onLogin(isBot(event.getPlayer()))", "AiPopulation.onLogin(false)");
 		spoiled("a second plan", "start", mgr, pop, dyn, "\t\t\tif (_dynamic != null)\n\t\t\t{\n\t\t\t\treturn null;\n\t\t\t}\n\t\t\tfinal AiDynamic.Build", "\t\t\tfinal AiDynamic.Build");
 		spoiled("the plan is not written", "start", mgr, pop, dyn, "(_dynamic != null) && _dynamic.save(AiDynamic.FILE)", "true");
-		spoiled("a stop without a look at the file", "stop", mgr, pop, dyn, "if (!AiDynamic.remove(AiDynamic.FILE))", "if (false)");
+		spoiled("a stop that failed drops the plan", "stop", mgr, pop, dyn, "if (stop == AiPopulation.Stop.DONE)", "if (true)");
+		spoiled("the stop is compared before the lock", "stop", mgr, pop, dyn, "\t\tsynchronized (_dynamicLock)\n\t\t{\n\t\t\tfinal AiPopulation.Stop stop = AiPopulation.stopPlan(_dynamic, startMs);", "\t\tfinal AiPopulation.Stop stop = AiPopulation.stopPlan(_dynamic, startMs);\n\t\tsynchronized (_dynamicLock)\n\t\t{");
+		spoiled("the stop takes the lock of AiPopulation", "stop", mgr, pop, dyn, "static Stop stopPlan(", "static synchronized Stop stopPlan(");
+		spoiled("the stop asks the order under the lock of the plan", "lock", mgr, pop, dyn, "\t\t\treturn stop;\n", "\t\t\tAiPopulation.tick();\n\t\t\treturn stop;\n");
 		spoiled("the GM is told by the file that is there", "gm", mgr, pop, dyn, "if (!start.written())", "if (!Files.exists(AiDynamic.FILE))");
-		spoiled("the failed stop is dropped", "results", mgr, pop, dyn, "return AiBotManager.getInstance().dynamicStop(by);", "AiBotManager.getInstance().dynamicStop(by);\n\t\t\treturn true;");
+		spoiled("the failed stop is dropped", "results", mgr, pop, dyn, "return AiBotManager.getInstance().dynamicStop(startMs, by);", "AiBotManager.getInstance().dynamicStop(startMs, by);\n\t\t\treturn Stop.DONE;");
 		spoiled("the failed save is dropped", "results", mgr, pop, dyn, "start.written());", "true);");
 		spoiled("the companion counts", "count", mgr, pop, dyn, " && !AiCompanion.is(bot.getName())", "");
 		spoiled("a core import", "pure", mgr, pop, dyn, "import java.lang.management.ManagementFactory;", "import org.l2jmobius.gameserver.model.World;");

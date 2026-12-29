@@ -3,7 +3,7 @@
 import { useId } from "react";
 import { asideNow, elsewhere, type Aside } from "../aside";
 import { useWords, type WordKey } from "../i18n";
-import { cardWord, mayUse, meanwhile, placeOf, useWord, type Place } from "../llm";
+import { cardWord, mayUse, meanwhile, placeOf, useWord, worksFrom, type Place } from "../llm";
 import { roundGb } from "../memory";
 import type { Check, LlmOffer, LlmSwitch, ModelService, ProjectState } from "../project";
 import { closedFor, mayInstallLlm, wholeMinutes, wholePercent } from "../setup";
@@ -109,7 +109,7 @@ function Loads({ data, on, percent, onSetup }: { data: ProjectState; on: boolean
 				<strong>{percent === null ? t("llm.loads.first") : t("llm.loads", { percent: wholePercent(percent) })}</strong>
 				{can && <span>{t(can)}</span>}
 			</p>
-			{percent !== null && <p className="tone-quiet">{t(on ? "llm.loads.next" : "llm.stillOff")}</p>}
+			{percent !== null && <p className="tone-quiet">{t(on ? worksFrom(data) : "llm.stillOff")}</p>}
 			<div className="actions">
 				<button type="button" className="secondary action" onClick={onSetup}>
 					<span>{t("llm.toSetup")}</span>

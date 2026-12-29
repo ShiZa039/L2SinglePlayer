@@ -18,7 +18,9 @@ use super::TempDir;
 use crate::admin_rights::{is_name, AdminView, KnownAdmin, RightsLock, RightsWork, ANSWER, STEP};
 use crate::hidden_step::{End, FailureKind, StepFailure};
 use crate::project::{Inspector, ProjectState};
-use crate::setup_plan::{STEP_SCHEMA, STEP_WORLD};
+use crate::repair_plan::Work;
+use crate::setup_plan::{Closed, STEP_SCHEMA, STEP_WORLD};
+use crate::sleep_view::RestartClosed;
 use crate::verdict::{Action, World};
 
 const LOG: &str = r"setup\logs\38_admin_rights.log";
@@ -254,7 +256,22 @@ fn the_step_works_in_a_window() {
     let lock = hold(&temp.file(LOCK, ""));
     inspector.list_characters();
     assert_eq!(at_rest(&inspector).failure, Some(StepFailure::plain(FailureKind::Busy)));
+    // It writes its lines meanwhile: they are not about ours.
+    windows.step_does(|root, _| {
+        fs::write(root.join(LOG), "Asking the database\r\n").unwrap();
+        Ok(End::Code(1))
+    });
+    inspector.list_characters();
+    assert_eq!(at_rest(&inspector).failure, Some(StepFailure::plain(FailureKind::Busy)));
     drop(lock);
+    // And it may come to its good end before ours is looked at.
+    windows.step_does(|root, _| {
+        fs::write(root.join(LOG), "Asking the database\r\nSETUP 38 FINISHED\r\n").unwrap();
+        Ok(End::Code(1))
+    });
+    inspector.list_characters();
+    assert_eq!(at_rest(&inspector).failure, Some(StepFailure::plain(FailureKind::Busy)));
+    windows.step_does(|_, _| Ok(End::Code(1)));
     inspector.list_characters();
     assert_eq!(at_rest(&inspector).failure.unwrap().kind, FailureKind::NotStarted, "not one line of the script ran");
 }
@@ -319,14 +336,42 @@ fn no_restart_under_the_step() {
     test.temp.file(STEP, "");
     log(&test.temp, STEP_SCHEMA.log, "SETUP 02 FINISHED\r\n", 3600);
     let may = |state: ProjectState| state.sleep.map(|sleep| (sleep.can_sleep, sleep.can_restart)).unwrap();
-    assert_eq!(may(test.inspector.inspect()), (true, true));
+    let why = |inspector: &Inspector| inspector.inspect().sleep.unwrap().restart_closed;
+    assert_eq!((may(test.inspector.inspect()), why(&test.inspector)), ((true, true), None));
     let gate = slow_step(&test.windows);
     assert_eq!(may(test.inspector.list_characters()), (true, false));
+    assert_eq!(why(&test.inspector), Some(RestartClosed::Rights));
+    assert_eq!(serde_json::to_value(RestartClosed::Rights).unwrap(), json!("rights"));
     let state = test.inspector.restart_world();
     assert_eq!((may(state), test.posts().len()), ((true, false), 0));
     gate.store(true, Ordering::SeqCst);
     at_rest(&test.inspector);
-    assert_eq!(may(test.inspector.inspect()), (true, true));
+    assert_eq!((may(test.inspector.inspect()), why(&test.inspector)), ((true, true), None));
+}
+
+/// Its first seconds pass before it has taken any lock: the setup knows of it by the launcher itself.
+#[test]
+fn the_setup_waits_for_the_step() {
+    for own_database in [true, false] {
+        let (temp, windows, inspector) = world();
+        if own_database {
+            make_database(&temp);
+        }
+        let closed = || inspector.inspect().setup.unwrap().closed;
+        assert_eq!(closed(), None);
+        let gate = slow_step(&windows);
+        let state = inspector.list_characters();
+        assert_ne!(state.verdict.world, World::Updating, "it changes nothing of the server");
+        assert_eq!(closed(), Some(Closed::Busy));
+        let busy = Some(StepFailure::plain(FailureKind::Busy));
+        assert_eq!(inspector.install_server(false, false, false, false, None).step_failure, busy);
+        assert_eq!(inspector.repair_server(Work::Rebuild).step_failure, busy);
+        assert_eq!(inspector.update_project(false, Some("main")).unwrap().step_failure, busy);
+        assert!(windows.runs.lock().unwrap().is_empty());
+        gate.store(true, Ordering::SeqCst);
+        at_rest(&inspector);
+        assert_eq!(closed(), None);
+    }
 }
 
 /// And the other way round: whoever starts the world has the database first.

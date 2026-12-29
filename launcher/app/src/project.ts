@@ -237,7 +237,7 @@ export interface Sleep {
 	canCancel: boolean;
 	/** Why there are no buttons though a game server answers. */
 	closed: { kind: "notServed" | "noAnswer" } | { kind: "blind"; why: string | null } | { kind: "foreign"; home: string } | null;
-	restartClosed: "noLoop" | "noLogin" | null;
+	restartClosed: "noLoop" | "noLogin" | "rights" | null;
 	question: SleepQuestion | null;
 	outcome: SleepOutcome | null;
 	refusal: SleepRefusal | null;

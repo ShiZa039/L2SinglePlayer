@@ -43,9 +43,11 @@ export interface PopulationView {
 	locked: "noStep" | "notInstalled" | "updating" | null;
 }
 
-/** The numbers of bots that are offered; the first choice is the second of them. */
-export const BOTS: readonly number[] = [30, 60, 100, 150];
+/** The numbers of bots that are offered, as far as the memory of the server carries them. */
+export const BOTS: readonly number[] = [30, 60, 100, 150, 200, 300, 500];
 const USUAL_BOTS = 60;
+/** So many are offered at the most while nobody knows the memory: a new server carries them. */
+const UNKNOWN_MOST = 150;
 
 export const PACES = ["fast", "usual", "smooth", "own"] as const;
 export type Pace = (typeof PACES)[number];
@@ -56,6 +58,9 @@ const TABLE: readonly { bots: number; fast: Numbers; usual: Numbers; smooth: Num
 	{ bots: 60, fast: [30, 8, 4], usual: [15, 4, 7], smooth: [5, 3, 9] },
 	{ bots: 100, fast: [30, 12, 3], usual: [15, 6, 5], smooth: [5, 3, 5] },
 	{ bots: 150, fast: [30, 20, 3], usual: [15, 8, 4], smooth: [5, 4, 4] },
+	{ bots: 200, fast: [30, 20, 2], usual: [15, 8, 3], smooth: [5, 4, 3] },
+	{ bots: 300, fast: [30, 20, 2], usual: [15, 12, 3], smooth: [5, 4, 2] },
+	{ bots: 500, fast: [50, 20, 2], usual: [15, 20, 3], smooth: [5, 10, 3] },
 ];
 
 export const FIELDS = ["first", "wave", "pause"] as const;
@@ -94,22 +99,32 @@ export function savePopulationChoice(takes: boolean): void {
 }
 
 /** The memory of the server carries so many; nobody knows - it does. */
-export function carries(bots: number, most: number | null): boolean {
+function carries(bots: number, most: number | null): boolean {
 	return most === null || bots <= most;
+}
+
+function offered(most: number | null): number[] {
+	return BOTS.filter((count) => count <= (most ?? UNKNOWN_MOST));
+}
+
+/** Some of the numbers are not shown: the memory of the server does not carry them. */
+export function isShort(most: number | null): most is number {
+	return BOTS.some((count) => !carries(count, most));
 }
 
 /** The number of bots that is chosen now; null - the memory carries none of those offered. */
 export function botsOf({ bots }: Choice, most: number | null): number | null {
-	const fits = BOTS.filter((count) => carries(count, most));
 	if (bots !== null && carries(bots, most)) {
 		return bots;
 	}
-	return fits.filter((count) => count <= (bots ?? USUAL_BOTS)).at(-1) ?? null;
+	const near = offered(most).filter((count) => count <= (bots ?? USUAL_BOTS));
+	return near.at(-1) ?? null;
 }
 
-/** The numbers to choose from; one that was ordered past this page stands among them. */
-export function counts({ bots }: Choice): number[] {
-	return bots === null || BOTS.includes(bots) ? [...BOTS] : [...BOTS, bots].sort((a, b) => a - b);
+/** The numbers to choose from: only what the memory carries. One that was ordered past them stands among them. */
+export function counts({ bots }: Choice, most: number | null): number[] {
+	const numbers = offered(most);
+	return bots === null || numbers.includes(bots) || !carries(bots, most) ? numbers : [...numbers, bots].sort((a, b) => a - b);
 }
 
 function waves(bots: number, [first, wave, pause]: Numbers): Waves {

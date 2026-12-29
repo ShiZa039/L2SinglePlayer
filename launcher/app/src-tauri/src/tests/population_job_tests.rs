@@ -133,6 +133,39 @@ fn it_fails() {
     assert!(!temp.path().join(ORDER).exists());
 }
 
+/// Once the bots are ordered the installation has nothing more to say of them, whatever becomes of the next orders.
+#[test]
+fn it_fails_and_is_made_good() {
+    let (_temp, windows, inspector) = folder();
+    steps(&windows, open_gate(), true);
+    inspector.install_server(false, false, false, false, Some(SIXTY));
+    assert_eq!(to_the_end(&inspector).also, [not_placed(Some(REASON))]);
+    let fails = || {
+        windows.step_does(|root, _| {
+            fs::write(root.join(STEP_POPULATION.log), format!("again\r\n{REASON}\r\n")).unwrap();
+            Ok(End::Code(1))
+        });
+    };
+    let also = || setup(&inspector).last.unwrap().also;
+    // One more that fails settles nothing.
+    fails();
+    inspector.order_population(SIXTY);
+    assert!(at_rest(&inspector).failure.is_some());
+    assert_eq!(also(), [not_placed(Some(REASON))]);
+    windows.step_does(|root, step| {
+        places(root, &step.args, "two");
+        Ok(End::Code(0))
+    });
+    inspector.order_population(SIXTY);
+    assert_eq!((at_rest(&inspector).failure, also()), (None, vec![]));
+    fails();
+    for press in [Inspector::cancel_population, |inspector: &Inspector| inspector.order_population(SIXTY)] {
+        press(&inspector);
+        assert!(at_rest(&inspector).failure.is_some(), "Home tells of it");
+        assert_eq!(also(), []);
+    }
+}
+
 /// It is told beside whatever else has failed, and is never the one the work has failed by.
 #[test]
 fn it_fails_and_not_alone() {

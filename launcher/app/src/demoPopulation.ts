@@ -1,6 +1,6 @@
 // Invented states of the bots that settle the world, for demo.ts (development only): ?demo=botsEmpty | botsUnknown | botsOldBuild |
 // botsOrdered | botsWaits | botsWaitsAsleep | botsGoes | botsGoesAsleep | botsGoesGm | botsStopping | botsSettled | botsOrdering |
-// botsRefused | botsLate | botsChanged | botsOdd | botsLocked | botsLittle | botsFresh | botsFreshLittle | botsBroken | botsNotPlaced. The buttons
+// botsRefused | botsLate | botsChanged | botsOdd | botsLocked | botsLittle | botsMany | botsFresh | botsFreshLittle | botsBroken | botsNotPlaced. The buttons
 // work too: the server "takes" an order in two seconds.
 import { AWAKE, ASLEEP, FRESH, INSTALLED, SETUP_READY, stages, type SetupDemo } from "./demoSetup";
 import type { PopulationView, Waves } from "./population";
@@ -43,6 +43,8 @@ export const POPULATION_DEMOS: Record<string, SetupDemo> = {
 	botsOdd: asleep({ failure: step39("something nobody has thought of") }),
 	botsLocked: asleep({ locked: "updating" }),
 	botsLittle: awake({ most: 30 }),
+	/** 10 GB: all the numbers are offered. */
+	botsMany: awake({ most: 510 }),
 	botsFresh: fresh({ most: null }),
 	botsFreshLittle: fresh({ most: 90 }),
 	/** The launcher was closed before the installation came to the bots: "Continue" orders the same ones. */

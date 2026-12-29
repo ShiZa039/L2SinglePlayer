@@ -544,7 +544,12 @@ fn the_steps_are_the_ones_we_know() {
         for load in phases(stage).iter().filter_map(|phase| phase.load) {
             let text = setup(file) + &setup("28_git.ps1");
             match load.file {
-                Growing::File(name) => assert!(text.contains(&format!("'{}'", name.strip_prefix(r"tools\").unwrap())), "{name}"),
+                Growing::File(part) => {
+                    let name = part.strip_prefix(r"backup\download\").and_then(|part| part.strip_suffix(".part")).unwrap();
+                    let pin = text.split_once(&format!("Name = '{name}'")).unwrap().1.split('}').next().unwrap();
+                    let size = pin.split_once("Size = ").map(|(_, rest)| rest.lines().next().unwrap().trim().parse::<u64>().unwrap());
+                    assert_eq!(load.total, size, "{name}");
+                }
                 Growing::Parts(folder) => assert!(text.contains(&format!("'{folder}'")) && text.contains("+ '.part'"), "{folder}"),
                 Growing::Named { .. } | Growing::Whole(_) => panic!("not of these steps"),
             }

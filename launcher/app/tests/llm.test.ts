@@ -8,7 +8,7 @@ import type { Job, JobEnd, LlmOffer, LlmSwitch, Setup, StageId, Verdict } from "
 registerHooks({
 	resolve: (specifier, context, next) => next(/^\.{1,2}\/\w+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
-const { cardWord, mayUse, meanwhile, onTheWay, placeOf, saveChoice, storedChoice, takesLlm, useWord } = await import("../src/llm.ts");
+const { cardWord, mayUse, meanwhile, onTheWay, placeOf, saveChoice, storedChoice, takesLlm, useWord, worksFrom } = await import("../src/llm.ts");
 const { asideNow, elsewhere: comesFrom, leftAt } = await import("../src/aside.ts");
 const { translate } = await import("../src/i18n/index.ts");
 const { llmRu } = await import("../src/i18n/llmRu.ts");
@@ -130,6 +130,12 @@ test("when the model begins to work: a restart of the world does not touch it", 
 			const text = translate(language, key);
 			assert.ok(text.includes(translate(language, "home.wake")) && text.includes(translate(language, "sleep.restart")), `${language} ${key}`);
 		}
+		// A world that sleeps has nothing to restart.
+		assert.ok(!translate(language, "llm.wakes").includes(translate(language, "sleep.restart")), language);
+	}
+	assert.deepEqual((["running", "restarting", "ready", "stopping", "blocked"] as const).map((world) => worksFrom({ verdict: { world } })), ["llm.loads.next", "llm.loads.next", "llm.wakes", "llm.wakes", "llm.wakes"]);
+	for (const page of ["Course", "LlmCard"]) {
+		assert.match(readFileSync(new URL(`../src/ui/${page}.tsx`, import.meta.url), "utf8"), /worksFrom\(/, page);
 	}
 });
 

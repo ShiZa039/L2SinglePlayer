@@ -19,6 +19,8 @@
 #    .tmp of the original, ls-tree failing, left files of both kinds), links in the world, copies that are not whole, paths outside
 #    backup\, -Undo with -WorldCopy. Review 2: an unfinished overlay of the last update stops the run, a build owed by tx.txt
 #    (build=pending) runs later, the .tmp of a failed move goes at once (or is named), HEAD moved away - the overlay not touched.
+#  - owner's word 29.12: a git that fails the download without a word (a stand-in git.exe in front of PATH: every call goes to the real
+#    git, only fetch ends with the given code and text) - the log names the exit code; the text of git, when there is one, stays as it is.
 # The functions of setup\23_world.ps1 on temporary folders: tools\setup_test\WorldTest.ps1. The overlay and the build owed
 # (setup\23_update_overlay.ps1) run here inside the step; New-SpoiledStepText spoils that file too.
 # The wizard, its texts and the .bat files: tools\setup_test\UpdateWizardTest.ps1.
@@ -149,6 +151,48 @@ function Invoke-Step23 {
   $ErrorActionPreference = $keep
   if (-not (Test-Path -LiteralPath $logFile)) { return '' }
   return [IO.File]::ReadAllText($logFile)
+}
+# A stand-in git.exe (its folder is returned): every call goes to the real git (L2TEST_GIT); fetch writes L2TEST_FETCH_SAYS to the error
+# output ('|' - a new line; nothing when empty) and ends with the code L2TEST_FETCH_CODE.
+function New-FetchFailGit {
+  param()
+  $folder = Join-Path $Work 'mute_git'
+  [void][IO.Directory]::CreateDirectory($folder)
+  Add-Type -OutputType ConsoleApplication -OutputAssembly (Join-Path $folder 'git.exe') -TypeDefinition @'
+using System;
+using System.Diagnostics;
+public static class L2FetchFailGit {
+  public static int Main(string[] args) {
+    if (Array.IndexOf(args, "fetch") >= 0) {
+      string says = Environment.GetEnvironmentVariable("L2TEST_FETCH_SAYS");
+      if (!string.IsNullOrEmpty(says)) Console.Error.Write(says.Replace("|", "\n") + "\n");
+      return int.Parse(Environment.GetEnvironmentVariable("L2TEST_FETCH_CODE"));
+    }
+    string line = Environment.CommandLine;
+    int end = line.StartsWith("\"") ? line.IndexOf('"', 1) + 1 : line.IndexOf(' ');
+    ProcessStartInfo info = new ProcessStartInfo(Environment.GetEnvironmentVariable("L2TEST_GIT"), end > 0 ? line.Substring(end).TrimStart() : "");
+    info.UseShellExecute = false;
+    Process p = Process.Start(info);
+    p.WaitForExit();
+    return p.ExitCode;
+  }
+}
+'@
+  return $folder
+}
+# Step 23 (-Branch main) with that git first in PATH of its process only; returns the text of its log.
+function Invoke-FetchFail {
+  param($gitFolder, $proj, $code, $says, $StepFile = '')
+  $pathKeep = $env:PATH
+  $env:L2TEST_GIT = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+  $env:L2TEST_FETCH_CODE = $code
+  $env:L2TEST_FETCH_SAYS = $says
+  $env:PATH = "$gitFolder;$pathKeep"
+  try { return (Invoke-Step23 $proj @('-Branch', 'main') -StepFile $StepFile) }
+  finally {
+    $env:PATH = $pathKeep
+    foreach ($name in 'L2TEST_GIT', 'L2TEST_FETCH_CODE', 'L2TEST_FETCH_SAYS') { Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue }
+  }
 }
 function Get-LastLine { param($text) return (("$text" -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 1) }
 function New-Project {
@@ -355,8 +399,19 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   Check 'a running Game server (command line): FAILED: Server is running, nothing downloaded' (((Get-LastLine $log) -match '^SETUP 23 FAILED: Server is running') -and ((Invoke-L2Git $p4 @('rev-parse', '--verify', '-q', 'refs/remotes/l2sp/main')).Code -ne 0))
   $hintLogs.h_running = $log
   $log = Invoke-Step23 $p4 @('-Branch', 'main') (Join-Path $Work 'no_such_repo.git')
-  Check 'a failed download: FAILED: Download failed: <what git said>, HEAD the same' (((Get-LastLine $log) -match '^SETUP 23 FAILED: Download failed: .+') -and ((Get-Head $p4) -eq $v1))
+  Check 'a failed download: FAILED: Download failed: <what git said>, HEAD the same' (((Get-LastLine $log) -match '^SETUP 23 FAILED: Download failed: .*no_such_repo') -and (-not $log.Contains('gave no reason')) -and ((Get-Head $p4) -eq $v1))
   $hintLogs.h_download = $log
+  $muteGit = New-FetchFailGit
+  $log = Invoke-FetchFail $muteGit $p4 '-1073741819' ''
+  Check "29.12: git fails the download without a word - FAILED names it and the exit code, HEAD the same ($(Get-LastLine $log))" (((Get-LastLine $log) -ceq 'SETUP 23 FAILED: Download failed: git gave no reason (exit code -1073741819). The project files are not changed (.git may keep the downloaded branch).') -and ((Get-Head $p4) -eq $v1))
+  $log = Invoke-FetchFail $muteGit $p4 '7' '   |'
+  Check "29.12: git writes only empty lines - the same words, exit code 7 ($(Get-LastLine $log))" ((Get-LastLine $log).StartsWith('SETUP 23 FAILED: Download failed: git gave no reason (exit code 7). ', [StringComparison]::Ordinal))
+  $log = Invoke-FetchFail $muteGit $p4 '128' 'fatal: line one|  line two'
+  Check "29.12: git says why - its text as it is, no word about a missing reason ($(Get-LastLine $log))" ((Get-LastLine $log).StartsWith('SETUP 23 FAILED: Download failed: fatal: line one / line two The project files are not changed', [StringComparison]::Ordinal) -and (-not $log.Contains('gave no reason')))
+  $spoiledStep = New-SpoiledStepText $p4 '    if (-not $said) { $said = "git gave no reason (exit code $($fetch.Code))." }' ''
+  $log = if ($spoiledStep) { Invoke-FetchFail $muteGit $p4 '-1073741819' '' $spoiledStep } else { '' }
+  Check "29.12 spoil caught (the line taken out): the reason is empty again ($(Get-LastLine $log))" ($spoiledStep -and (Get-LastLine $log).StartsWith('SETUP 23 FAILED: Download failed: The project files are not changed', [StringComparison]::Ordinal))
+  Remove-Item -LiteralPath (Join-Path $p4 'setup\23_spoil.ps1') -Force -ErrorAction SilentlyContinue
   Write-TestFile $p4 'server/libs/LoginServer.jar' 'jar'
   $held = Lock-TestFile (Join-Path $p4 'server\libs\LoginServer.jar')
   try { $log = Invoke-Step23 $p4 @('-Branch', 'main') } finally { $held.Dispose() }

@@ -1,6 +1,7 @@
 // "Repair" of the page "Diagnostics" in words and buttons (ADR-2011): what each of its works does, why it is closed, what is asked before
 // it and how it ended. What is true is decided by the core (src-tauri\src\repair_plan.rs). No DOM and no React here:
 // tests\repair.test.ts runs it.
+import { serverReason } from "./client";
 import type { WordArgs, WordKey } from "./i18n";
 import type { Busy, JobEnd, JobKind, Order, PhaseId, ProjectState, RepairKind, RepairOffer, Repairs, RepairWork, Setup, StageId, WorldCopy } from "./project";
 import { clientLeft, wholeMinutes, type End, type Seen } from "./setup";
@@ -219,6 +220,9 @@ export function repairEnd(kind: RepairKind, last: JobEnd, state: Seen, what: str
 	const lines: Line[] = [{ word: "setup.failed.stage", tone: "error" }];
 	if (failure.kind !== "failed") {
 		lines.push({ word: failure.kind === "noStep" ? "repair.closed.noStep" : `setup.failed.${failure.kind}`, tone: "attention" });
+	} else {
+		const reason = serverReason(failure.details, stage);
+		lines.push(...(reason ? [{ word: reason, tone: "attention" } as const] : []));
 	}
 	lines.push(...rest);
 	if (retry && !half) {

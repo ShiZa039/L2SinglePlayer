@@ -17,7 +17,7 @@ use super::TempDir;
 use crate::client_plan::GAME;
 use crate::hidden_step::{FailureKind, StepFailure};
 use crate::job_end::settle;
-use crate::project::ProjectState;
+use crate::project::{Inspector, ProjectState};
 use crate::setup_job::{Fallen, JobResult};
 use crate::setup_phases::{SPARE_BYTES, VOICE_ENGINE_FOLDER};
 use crate::setup_plan::StageId::{Bots, Client, LlmCuda, Voice};
@@ -284,6 +284,66 @@ fn step_25_of_somebody_else() {
     assert!(numbers(&windows).is_empty());
     drop(held);
     assert_eq!(setup(&inspector).closed, None);
+}
+
+/// Steps 38 and 39 last for seconds, and no download is begun over them. They are seen by their locks, and before they have taken them - by a
+/// press alone.
+#[test]
+fn no_download_is_begun_under_the_short_steps() {
+    type Press = fn(&Inspector) -> ProjectState;
+    let loads: [(&str, Press); 3] = [
+        ("08", |inspector| inspector.install_llm(false, false)),
+        ("37", |inspector| inspector.install_client(false)),
+        ("25", |inspector| inspector.install_voice()),
+    ];
+    let steps = [("38_admin_rights.ps1", "38_admin_rights.lock"), ("39_population.ps1", "39_population.lock")];
+    for (number, press) in loads {
+        let (temp, windows, inspector) = without_all_three();
+        all_but(&windows, &[]);
+        for (file, lock) in steps {
+            let step = hold(&temp.file(&format!(r"setup\logs\{lock}"), ""));
+            assert_eq!(setup(&inspector).closed, Some(Closed::Busy), "{number}, {lock}");
+            assert_eq!(refused(press(&inspector)), Some(FailureKind::Busy), "{number}, {lock}");
+            drop(step);
+            let line = format!("powershell -NoProfile -File \"{}\"", temp.path().join("setup").join(file).display());
+            *windows.powershells.lock().unwrap() = Some(vec![line]);
+            assert_eq!(refused(press(&inspector)), Some(FailureKind::Busy), "{number}, {file}");
+            *windows.powershells.lock().unwrap() = Some(vec![]);
+        }
+        assert!(numbers(&windows).is_empty(), "{number}");
+        assert_eq!(refused(press(&inspector)), None, "{number}");
+        to_the_end(&inspector);
+        assert_eq!(numbers(&windows), [number]);
+    }
+}
+
+/// The other way round: one of them comes while a download goes on, and neither of the two is in the way of the other.
+#[test]
+fn a_download_goes_on_under_the_short_steps() {
+    let (temp, windows, inspector) = without_all_three();
+    let gate = Arc::new(AtomicBool::new(false));
+    let keeps = gate.clone();
+    windows.goes(move |root, run, screen| {
+        finishes(root, run, screen);
+        makes(root, run);
+        if run.step.number == "25" {
+            fs::write(root.join(run.step.log), format!("x\r\n{LAST_LINE}\r\n")).unwrap();
+        }
+        Ok(Box::new(Stub { gate: keeps.clone(), code: 0 }))
+    });
+    // The game first, the voice after it.
+    inspector.install_client(true);
+    while numbers(&windows).is_empty() {
+        std::thread::yield_now();
+    }
+    let locks = ["38_admin_rights.lock", "39_population.lock"].map(|lock| hold(&temp.file(&format!(r"setup\logs\{lock}"), "")));
+    let line = |file: &str| format!("powershell -NoProfile -File \"{}\"", temp.path().join("setup").join(file).display());
+    *windows.powershells.lock().unwrap() = Some(vec![line("38_admin_rights.ps1"), line("39_population.ps1")]);
+    assert!(setup(&inspector).job.is_some_and(|job| job.background));
+    gate.store(true, Ordering::SeqCst);
+    let end = to_the_end(&inspector);
+    assert_eq!((end.result, numbers(&windows)), (JobResult::Done { changed: false }, vec!["37", "25"]));
+    drop(locks);
 }
 
 /// The project has become an older one since the offer.

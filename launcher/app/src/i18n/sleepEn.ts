@@ -48,6 +48,7 @@ export const sleepEn: Record<keyof typeof sleepRu, string> = {
 	"sleep.closed.why": "The world cannot be put to sleep from the launcher. You can stop it in the window of the game server: Actions\u00a0→\u00a0Shutdown. The server says: {why}",
 	"sleep.closed.foreign": "The world of another folder answers on the port of the pages: {home}. It cannot be put to sleep from here.",
 	"sleep.restartClosed.noLoop": "No restart: the start file of the game server does not start it again.",
+	"sleep.restartClosed.rights": "The world can be restarted in a few seconds: the list of the game administrators is in use.",
 	"sleep.restartClosed.noLogin": "No restart: the launcher does not see the login server of this folder, and without it nobody could enter the game after a restart.",
 
 	"sleep.slow.title": "The world is still not asleep",

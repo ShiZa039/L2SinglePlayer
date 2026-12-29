@@ -1,11 +1,18 @@
 // The works that do not touch the server: the bot AI model (step 08), the game itself (step 37) and the voice of the companions (step 25).
 // The world lives on beside them, and none waits for the good end of another. What is true is decided by the core
 // (src-tauri\src\setup_phases.rs is_aside). No DOM and no React here: tests\client.test.ts runs it.
-import type { Job, JobEnd, Setup, StageId } from "./project";
+import type { Job, JobEnd, Setup, StageId, World } from "./project";
 
 export type Aside = "llm" | "client" | "voice";
 /** In the order of the work. */
 export const ASIDES: readonly Aside[] = ["llm", "client", "voice"];
+
+const AWAKE: readonly World[] = ["running", "loginStopped", "databaseLost", "starting", "restarting", "occupied", "unknown"];
+
+/** The world is awake, or may be: a model that comes now waits for its next start. Asleep it only has to be woken. */
+export function maybeAwake({ world }: { world: World }): boolean {
+	return AWAKE.includes(world);
+}
 
 /** Which of them. */
 export type Which = Record<Aside, boolean>;

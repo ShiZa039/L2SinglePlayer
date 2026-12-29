@@ -6,6 +6,8 @@
 #   database\my.ini                 - [mysqld] datadir, port, bind-address=127.0.0.1, log-error, log_warnings; [client] port. Never a
 #                                     password. The only truth about the port; its paths must lead into <root>\database\ (a copied or
 #                                     moved folder - the database is not started until step 32 writes the paths anew).
+#                                     29.12 (owner's quiz): the journal of InnoDB goes to the disk once a second, not after every change -
+#                                     by the command line (Get-L2LocalDbFlushArgs), unless my.ini has its own innodb_flush_log_at_trx_commit
 #   database\data\                  - the data folder; database\logs\mariadb.err - the error log of the database
 #   database\local_db.json          - the mark: format 1, state creating | ready, version, time. Written by step 32; -Return of step 35 only
 #                                     turns creating into ready, when step 32 was stopped in the middle of a new world (28.12, ADR-2011)
@@ -364,11 +366,36 @@ function Wait-L2LocalDbGone {
   return $false
 }
 
-# The program of the database started in a hidden window (not a child of a console), its process object.
+# Has database\my.ini its own innodb_flush_log_at_trx_commit: a line in a group mariadbd reads ([mysqld], [server], [mariadb],
+# [mariadbd], [client-server], also with a version: [mariadb-12.3]); - and _ in the name are the same for it, loose- may stand before.
+function Test-L2LocalDbIniFlush {
+  param([string]$IniPath)
+  if (-not [IO.File]::Exists($IniPath)) { return $false }
+  $section = ''
+  foreach ($iniLine in [IO.File]::ReadAllLines($IniPath)) {
+    if ($iniLine -match '^\s*\[([^\]]+)\]') { $section = $Matches[1].Trim().ToLowerInvariant(); continue }
+    if (($section -match '^(mysqld|server|mariadbd?|client-server)(-\d+(\.\d+)?)?$') -and ($iniLine -match '^\s*(loose[-_])?innodb[-_]flush[-_]log[-_]at[-_]trx[-_]commit\s*(=|$)')) { return $true }
+  }
+  return $false
+}
+
+# When the journal of InnoDB goes to the disk (29.12, owner's quiz; ADR-0106): once a second (=2) instead of after every change (=1) - the
+# server saves the world row by row, and on a hard disk every row waited for the disk (the manor alone 57 s). A crash of mariadbd loses
+# nothing; the power cut or a hang of Windows - about the last second. By the command line: a my.ini made earlier is not rewritten.
+# The line of my.ini of the player wins (nothing is added; the command line would be stronger than the file).
+function Get-L2LocalDbFlushArgs {
+  param([string]$IniPath)
+  if (Test-L2LocalDbIniFlush $IniPath) { return @() }
+  return @('--innodb-flush-log-at-trx-commit=2')
+}
+
+# The program of the database started in a hidden window (not a child of a console), its process object. --defaults-file is the first
+# argument: mariadbd takes it only there.
 function Start-L2LocalDbDaemon {
   param([string]$RootDir, [string[]]$DaemonArgs)
   $paths = Get-L2LocalDbPaths $RootDir
-  $argText = (@("--defaults-file=`"$($paths.MyIni)`"") + @($DaemonArgs | ForEach-Object { ConvertTo-L2LocalDbArg $_ })) -join ' '
+  $allArgs = @(Get-L2LocalDbFlushArgs $paths.MyIni) + @($DaemonArgs)
+  $argText = (@("--defaults-file=`"$($paths.MyIni)`"") + @($allArgs | ForEach-Object { ConvertTo-L2LocalDbArg $_ })) -join ' '
   $daemonProc = Start-Process -FilePath $paths.Daemon -ArgumentList $argText -WorkingDirectory $paths.DbDir -WindowStyle Hidden -PassThru
   [void]$daemonProc.Handle
   return $daemonProc

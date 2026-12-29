@@ -263,6 +263,15 @@ export function reasonWord(details: string | null, stage: StageId | null): WordK
 	return reason ? `client.reason.${reason}` : null;
 }
 
+/** The same of a stage of the server, for whichever work it has failed in. Of the stages that bring the programs (steps 01 and 32) only the
+ * net is named: the other reasons speak of the game and of the maps. */
+export function serverReason(details: string | null, stage: StageId): WordKey | null {
+	if (stage === "geodataGet") {
+		return reasonWord(details, stage);
+	}
+	return (stage === "core" || stage === "coreFresh" || stage === "database") && details?.includes("cannot download") ? "client.reason.net" : null;
+}
+
 /** Why the folder was not taken or was not let go. */
 export function failureWord({ kind, details }: StepFailure): WordKey {
 	switch (kind) {

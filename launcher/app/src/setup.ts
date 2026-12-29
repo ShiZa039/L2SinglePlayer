@@ -1,8 +1,8 @@
 // Setting up the server and updating the project in words and buttons: the course of the work, how it ended, the news from GitHub.
 // What is true is decided by the core (src-tauri\src\setup*.rs). No DOM and no React here: tests\setup.test.ts runs it.
-import { asideLeft, asideNow, elsewhere, endedAside, isAside, named, which, type Which } from "./aside";
+import { asideLeft, asideNow, elsewhere, endedAside, isAside, maybeAwake, named, which, type Which } from "./aside";
 import { asideEnd, byWhich } from "./asideEnd";
-import { lackOf, reasonWord } from "./client";
+import { lackOf, serverReason } from "./client";
 import type { WordKey } from "./i18n";
 import { notPlaced, type Waves } from "./population";
 import type { Busy, ComponentId, Folder, InstallPlan, Job, JobEnd, JobKind, Order, ProjectState, RepairKind, Setup, StageId, UpdateAnswer, Verdict } from "./project";
@@ -114,8 +114,8 @@ export function clientLeft({ verdict, setup, client = null }: Seen): Line[] {
 }
 
 /** A model that has come into its place: when it begins to work. */
-function llmDone({ llm }: Seen): Line {
-	return { word: llm?.on === false ? "setup.left.llmOff" : "setup.done.llmNext", tone: "quiet" };
+function llmDone({ llm, verdict }: Seen): Line {
+	return { word: llm?.on === false ? "setup.left.llmOff" : maybeAwake(verdict) ? "setup.done.llmNext" : "llm.wakes", tone: "quiet" };
 }
 
 /** The launcher was closed, and the work did not come to its end without it. */
@@ -227,15 +227,17 @@ export function endOf(last: JobEnd, state: Seen, copy: string | null = null): En
 	}
 	if (result.kind === "done") {
 		const came = which((one) => stages.some(({ id }) => id === one));
-		const voice: Line[] = came.voice ? [{ word: "setup.done.voiceNext", tone: "quiet" }] : [];
+		const voice: Line[] = came.voice ? [{ word: maybeAwake(state.verdict) ? "setup.done.voiceNext" : "setup.done.voiceWakes", tone: "quiet" }] : [];
 		if (kind === "llm" || kind === "client" || kind === "voice") {
 			const title = byWhich(came, { llm: "setup.done.llm", client: "setup.done.client", voice: "setup.done.voice", both: "setup.done.both", more: "setup.done.more" } as const);
 			const lines = [...(came.client ? clientLeft(state) : []), ...(came.llm ? [llmDone(state)] : []), ...voice];
 			return { title, tone: "ok", lines, stage: null, details: null, retry: false };
 		}
+		const bots = last.also.filter(({ stage }) => stage === "population").map(notPlaced);
+		const also = bots.length > 0 && { also: bots };
 		// All that the launcher can do here is done, and without the database there is no server yet.
 		if (install && serverBeyondPlan(state).includes("database")) {
-			return { title: "setup.unfinished.install", tone: "attention", lines: [{ word: "setup.failed.wizardDatabase", tone: "attention" }], stage: null, details: null, retry: false };
+			return { title: "setup.unfinished.install", tone: "attention", lines: [{ word: "setup.failed.wizardDatabase", tone: "attention" }], stage: null, details: null, retry: false, ...also };
 		}
 		const title = install ? (isRebuild(stages.map(({ id }) => id)) ? "setup.done.rebuild" : "setup.done.install") : result.changed ? "setup.done.update" : "setup.done.same";
 		const lines: Line[] = install ? clientLeft(state) : [{ word: "setup.done.version", tone: "quiet" }];
@@ -246,8 +248,7 @@ export function endOf(last: JobEnd, state: Seen, copy: string | null = null): En
 			lines.push(...(word ? [{ word, tone: "quiet" } as const] : []));
 		}
 		lines.push(...(install ? voice : []));
-		const bots = last.also.filter(({ stage }) => stage === "population").map(notPlaced);
-		return { title, tone: "ok", lines, stage: null, details: null, retry: false, ...(bots.length > 0 && { also: bots }) };
+		return { title, tone: "ok", lines, stage: null, details: null, retry: false, ...also };
 	}
 	const retry = offersRepeat(last, state.setup);
 	const title = install ? "setup.unfinished.install" : "setup.unfinished.update";
@@ -267,8 +268,8 @@ export function endOf(last: JobEnd, state: Seen, copy: string | null = null): En
 		lines.push({ word: "setup.installClosed.noStep", tone: "attention" });
 	} else if (failure.kind !== "failed") {
 		lines.push({ word: `setup.failed.${failure.kind}`, tone: "attention" });
-	} else if (stage === "geodataGet") {
-		const reason = reasonWord(failure.details, stage);
+	} else {
+		const reason = serverReason(failure.details, stage);
 		lines.push(...(reason ? [{ word: reason, tone: "attention" } as const] : []));
 	}
 	if (!install) {

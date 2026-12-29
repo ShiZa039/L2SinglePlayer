@@ -18,7 +18,8 @@ use super::TempDir;
 use crate::hidden_step::{End, FailureKind, StepFailure};
 use crate::population::{Population, PopulationLock, PopulationView, PopulationWork, Refusal, Waves, ACTIVE, ORDER, SERVER_JAR, STATE};
 use crate::project::{Inspector, ProjectState};
-use crate::setup_plan::STEP_POPULATION;
+use crate::repair_plan::Work;
+use crate::setup_plan::{Closed, STEP_POPULATION};
 use crate::step_tree::unix_ms;
 use crate::verdict::{Action, World};
 
@@ -475,6 +476,9 @@ fn the_world_does_not_wait_for_it() {
     });
     let state = inspector.order_population(SIXTY);
     assert_eq!(state.verdict.action, Some(Action::Wake));
+    // The works of the setup do: they would move or replace what it writes beside.
+    assert_eq!(state.setup.unwrap().closed, Some(Closed::Busy));
+    assert_eq!(inspector.repair_server(Work::Rebuild).step_failure, Some(StepFailure::plain(FailureKind::Busy)));
     let state = inspector.wake_world(true, true).unwrap();
     assert_eq!((state.verdict.world, windows.starts()), (World::Starting, (1, 0)));
     assert_eq!(population(state).work, Some(PopulationWork::Order));
@@ -505,7 +509,19 @@ fn a_step_that_fails() {
     let lock = hold(&temp.file(r"setup\logs\39_population.lock", ""));
     inspector.order_population(SIXTY);
     assert_eq!(at_rest(&inspector).failure, Some(StepFailure::plain(FailureKind::Busy)));
+    // That one writes its lines meanwhile, and may come to its good end before ours is looked at.
+    let writes = |words: &'static str| {
+        windows.step_does(move |root, _| {
+            fs::write(root.join(STEP_POPULATION.log), words).unwrap();
+            Ok(End::Code(1))
+        });
+        inspector.order_population(SIXTY);
+        at_rest(&inspector).failure
+    };
+    assert_eq!(writes("Placing the order\r\n"), Some(StepFailure::plain(FailureKind::Busy)));
     drop(lock);
+    assert_eq!(writes("Placing it\r\nSETUP 39 FINISHED\r\n"), Some(StepFailure::plain(FailureKind::Busy)));
+    assert_eq!(writes("Placing the order of now\r\n").unwrap().kind, FailureKind::Failed);
     windows.step_does(|_, _| panic!("a step that breaks its thread"));
     inspector.cancel_population();
     assert_eq!(at_rest(&inspector).failure, Some(StepFailure::plain(FailureKind::Failed)));

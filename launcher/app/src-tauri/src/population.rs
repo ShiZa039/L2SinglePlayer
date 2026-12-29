@@ -334,6 +334,8 @@ pub enum Left {
 struct JobState {
     work: Option<PopulationWork>,
     failure: Option<StepFailure>,
+    /// A step has ended well since the order of the installation: that one is over, however the next ones end.
+    settled: bool,
 }
 
 /// Step 39 on a thread of its own, and how the last order of the installation has ended too.
@@ -347,11 +349,20 @@ impl PopulationJob {
 
     /// How the order of the installation has ended; None - well, or a new one is on its way.
     pub fn tell(&self, failure: Option<StepFailure>) {
-        self.lock().failure = failure;
+        let mut state = self.lock();
+        state.failure = failure;
+        state.settled = false;
     }
 
-    pub fn has_failed(&self) -> bool {
-        self.lock().failure.is_some()
+    /// That the installation has not ordered the bots is still true.
+    pub fn is_unsettled(&self) -> bool {
+        let state = self.lock();
+        state.failure.is_some() && !state.settled
+    }
+
+    /// Step 39 works, for this launcher or in a window.
+    pub fn works(&self, root: &Path) -> bool {
+        self.lock().work.is_some() || is_held(&root.join(LOCK))
     }
 
     pub fn take_over(self: &Arc<Self>, left: Left, root: &Path, outside: &Arc<dyn Outside>) {
@@ -381,7 +392,8 @@ impl PopulationJob {
                 end.failure = run(&root, waves, &*outside);
             })
             .map_err(|error| StepFailure { kind: FailureKind::NotStarted, details: Some(error.to_string()) })?;
-        *state = JobState { work: Some(if waves.is_some() { PopulationWork::Order } else { PopulationWork::Cancel }), failure: None };
+        state.work = Some(if waves.is_some() { PopulationWork::Order } else { PopulationWork::Cancel });
+        state.failure = None;
         Ok(())
     }
 }
@@ -394,7 +406,10 @@ struct End {
 
 impl Drop for End {
     fn drop(&mut self) {
-        *self.job.lock() = JobState { work: None, failure: self.failure.take() };
+        let mut state = self.job.lock();
+        state.work = None;
+        state.failure = self.failure.take();
+        state.settled |= state.failure.is_none();
     }
 }
 
@@ -403,12 +418,7 @@ fn run(root: &Path, waves: Option<Waves>, outside: &dyn Outside) -> Option<StepF
     let log = root.join(STEP_POPULATION.log);
     let before = written(&log);
     let step = Step { file: STEP_POPULATION.file, args, limit: LIMIT };
-    let failure = hidden_step::failure(outside.run_step(root, &step), &log, before, FINISHED)?;
-    // That the same step works already it says on its screen only, and nobody sees that one.
-    if failure.kind == FailureKind::NotStarted && is_held(&root.join(LOCK)) {
-        return Some(StepFailure::plain(FailureKind::Busy));
-    }
-    Some(failure)
+    hidden_step::failure_under_lock(outside.run_step(root, &step), &log, &root.join(LOCK), before, FINISHED)
 }
 
 impl Inspector {

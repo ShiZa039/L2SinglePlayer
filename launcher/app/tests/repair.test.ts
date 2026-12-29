@@ -240,6 +240,22 @@ test("a world that is not whole says so, and the way back is named only while it
 	}
 });
 
+test("a repair did not download its file: it is said so as in an installation", () => {
+	const net = "SETUP 01 FAILED: cannot download jdk.zip: the remote name could not be resolved.";
+	const words = (kind: JobKind, stage: StageId, details: string) => endOf(ended(kind, failed(stage, { kind: "failed", details })), seen(READY)).lines.map(({ word }) => word);
+	for (const stage of ["core", "coreFresh"] as const) {
+		assert.deepEqual(words("rebuild", stage, net).slice(0, 2), ["setup.failed.stage", "client.reason.net"], stage);
+		assert.ok(words("install", stage, net).includes("client.reason.net"), stage);
+		for (const details of ["SETUP 01 FAILED: not enough space on the disk", "SETUP 01 FAILED: the server runs"]) {
+			assert.deepEqual(words("rebuild", stage, details), ["setup.failed.stage", "repair.failed.again"], details);
+		}
+	}
+	const base = "SETUP 32 FAILED: cannot download mariadb.zip: the remote name could not be resolved.";
+	assert.ok(words("install", "database", base).includes("client.reason.net"));
+	assert.ok(!words("install", "database", "SETUP 32 FAILED: not enough space on the disk").includes("client.reason.net"));
+	assert.ok(!words("rebuild", "bots", net).includes("client.reason.net"));
+});
+
 test("the same once more: only an open work, in a world that sleeps", () => {
 	const last = ended("reset", failed("newDatabase"));
 	const closed = withRepair({ reset: { ...REPAIRS.reset, closed: "accessFirst" } });

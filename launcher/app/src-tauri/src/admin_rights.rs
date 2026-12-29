@@ -171,10 +171,15 @@ impl RightsJob {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Step 38 works, for this launcher or in a window, and takes the lock of the database of the folder: the world would not get it and
-    /// would not come up. Seconds, and nothing at all for a folder whose database is a service of Windows.
+    /// Step 38 works, for this launcher or in a window.
+    pub fn works(&self, root: &Path) -> bool {
+        self.lock().work.is_some() || is_held(&root.join(LOCK))
+    }
+
+    /// It takes the lock of the database of the folder: the world would not get it and would not come up. Seconds, and nothing at all for a
+    /// folder whose database is a service of Windows.
     pub fn holds_the_database(&self, root: &Path) -> bool {
-        local_db::mark(root).is_some() && (self.lock().work.is_some() || is_held(&root.join(LOCK)))
+        local_db::mark(root).is_some() && self.works(root)
     }
 
     fn begin(self: &Arc<Self>, work: RightsWork, root: PathBuf, outside: Arc<dyn Outside>) -> Result<(), StepFailure> {
@@ -221,12 +226,7 @@ fn run(root: &Path, work: &RightsWork, outside: &dyn Outside) -> Option<StepFail
     let step = Step { file: STEP, args: words.into_iter().map(str::to_string).collect(), limit: LIMIT };
     let log = root.join(LOG);
     let before = written(&log);
-    let failure = hidden_step::failure(outside.run_step(root, &step), &log, before, FINISHED)?;
-    // That the same step works already it says on its screen only, and nobody sees that one.
-    if failure.kind == FailureKind::NotStarted && is_held(&root.join(LOCK)) {
-        return Some(StepFailure::plain(FailureKind::Busy));
-    }
-    Some(failure)
+    hidden_step::failure_under_lock(outside.run_step(root, &step), &log, &root.join(LOCK), before, FINISHED)
 }
 
 impl Inspector {

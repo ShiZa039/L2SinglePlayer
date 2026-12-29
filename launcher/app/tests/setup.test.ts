@@ -625,14 +625,31 @@ test("a step of somebody else is not called an update: it may be an installation
 	assert.equal(worldWord(state(READY, { world: "blocked" })), "world.blocked");
 });
 
+test("the first stage did not download its file: it is said so, and nothing of the game or of the maps", () => {
+	const failed = (stage: StageId, details: string) => words(endOf(ended("install", { kind: "failed", stage, failure: { kind: "failed", details } }, stage), state(withStages(stage))).lines);
+	assert.deepEqual(failed("core", "SETUP 01 FAILED: cannot download jdk.zip: the remote name could not be resolved."), ["setup.failed.stage", "client.reason.net", "setup.failed.goesOn"]);
+	for (const details of ["SETUP 01 FAILED: not enough space on the disk", "SETUP 01 FAILED: the server runs", "SETUP 01 FAILED: no source gave the file"]) {
+		assert.deepEqual(failed("core", details), ["setup.failed.stage", "setup.failed.goesOn"], details);
+	}
+	assert.deepEqual(failed("bots", "SETUP 09 FAILED: cannot download x"), ["setup.failed.stage", "setup.failed.goesOn"]);
+});
+
 test("the model is in its place: it works from the next start of the world, or it is switched off", () => {
 	const done = { kind: "done", changed: true } as const;
 	const alone = endOf(ended("llm", { kind: "done", changed: false }, "llm"), state(READY));
-	assert.deepEqual([alone.title, alone.tone, words(alone.lines)], ["setup.done.llm", "ok", ["setup.done.llmNext"]]);
+	assert.deepEqual([alone.title, alone.tone, words(alone.lines)], ["setup.done.llm", "ok", ["llm.wakes"]]);
 	assert.deepEqual(words(endOf(ended("llm", done, "llm"), state(READY, {}, false)).lines), ["setup.left.llmOff"]);
 	const both = endOf(ended("install", done, "core", "llm"), state(READY));
-	assert.deepEqual([both.title, words(both.lines)], ["setup.done.install", ["setup.done.llmNext"]]);
+	assert.deepEqual([both.title, words(both.lines)], ["setup.done.install", ["llm.wakes"]]);
 	assert.deepEqual(words(endOf(ended("install", done, "core", "llm"), state(READY, {}, false)).lines), ["setup.left.llmOff"]);
+	// Beside a world that is awake: it does not work in it yet, and a restart is not enough. The voice waits for no start.
+	const more = ended("install", done, "core", "llm", "voice");
+	for (const world of ["running", "loginStopped", "databaseLost", "starting", "restarting", "occupied", "unknown"] as const) {
+		assert.deepEqual(words(endOf(more, state(READY, { world })).lines), ["setup.done.llmNext", "setup.done.voiceNext"], world);
+	}
+	for (const world of ["ready", "playable", "stopping", "gameStopped", "databaseStopped", "blocked"] as const) {
+		assert.deepEqual(words(endOf(more, state(READY, { world })).lines), ["llm.wakes", "setup.done.voiceWakes"], world);
+	}
 	// Without its stage nothing is said of a model that was here before.
 	assert.deepEqual(endOf(ended("install", done, "core"), state(READY, {}, false)).lines, []);
 });

@@ -13,6 +13,9 @@
 #    fails); step 01 with Invoke-WebRequest replaced by a refusal (put right after its param block, found by the parser); step 23
 #    through a wrapper that answers "no java server runs", against a local bare repository built here with the real git of PATH
 #    (its tools\git\cmd\git.exe is a proxy to that git).
+#  - No process started here inherits MSYSTEM (Invoke-Exe): the steps are started from a .bat, which never has it. A harness started
+#    from Git Bash passes MSYSTEM=MINGW64 on, PATH of Git Bash gives mingw64\bin\git.exe (not the cmd\git.exe wrapper of a player), and
+#    that git with MSYSTEM and without usr\bin in PATH (as here) dies in a fetch from a folder: 0xC0000005, not a word (29.12).
 #  - A fix is proven by a "mutant": a copy with that fix taken back - the check that passes on the step must fail on it.
 #  - The texts of the steps are read with every line end made CRLF (the checks and the mutants do not depend on the line ends).
 # -RealArchive <path to MinGit-2.56.1.2-64-bit.zip>: the real archive unpacked by the real step into the temporary root (file://,
@@ -143,7 +146,24 @@ function Get-NameClashes {
   }
   return @($clashes | Sort-Object -Unique)
 }
-# A program with its output: @{ Code; Out } (no window, stdin closed; PATH of the process = $PathText when given).
+# The ls-files pathspecs the leftovers query of a ZIP install gives to git: Get-L2Extras of $TreeText runs here with a git that only
+# writes down what it is asked (nothing - no such function, or no query over the whole folder).
+function Get-ZipPathspecs {
+  param([string]$TreeText)
+  $extrasFn = Get-Body $TreeText 'Get-L2Extras'
+  if (-not $extrasFn) { return @() }
+  $asked = New-Object 'System.Collections.Generic.List[object]'
+  function Invoke-L2Git { param($Dir, [string[]]$GitArgs, [int]$TimeoutMs = 0, [hashtable]$ExtraEnv = $null) $asked.Add($GitArgs); return @{ Code = 0; Out = ''; Err = '' } }
+  function Split-L2Zero { param($Text) return @() }
+  . ([scriptblock]::Create($extrasFn.Extent.Text))
+  [void](Get-L2Extras $TempRoot 'no-index' 'zip')
+  foreach ($query in $asked) {
+    $dash = [Array]::IndexOf($query, '--')
+    if (($query[0] -ceq 'ls-files') -and ($dash -gt 0) -and ($query[$dash + 1] -ceq '.')) { return @($query[($dash + 1)..($query.Count - 1)]) }
+  }
+  return @()
+}
+# A program with its output: @{ Code; Out } (no window, stdin closed; PATH of the process = $PathText when given; no MSYSTEM).
 function Invoke-Exe {
   param([string]$FilePath, [string[]]$ExeArgs, [string]$WorkDir = '', [string]$PathText = '', [int]$TimeoutMs = 240000)
   $info = New-Object System.Diagnostics.ProcessStartInfo
@@ -158,6 +178,7 @@ function Invoke-Exe {
   $info.StandardErrorEncoding = $Utf8
   if ($WorkDir) { $info.WorkingDirectory = $WorkDir }
   if ($PathText) { $info.EnvironmentVariables['PATH'] = $PathText }
+  $info.EnvironmentVariables.Remove('MSYSTEM')
   $proc = [Diagnostics.Process]::Start($info)
   $proc.StandardInput.Close()
   $outTask = $proc.StandardOutput.ReadToEndAsync()
@@ -338,6 +359,11 @@ $noTrace = { param($Case) (-not [IO.Directory]::Exists($Case.Target)) -and (-not
 
 $pathKeep = $env:PATH
 try {
+  $msysKeep = $env:MSYSTEM
+  $env:MSYSTEM = 'MINGW64'
+  $msysSeen = (Invoke-Exe (Join-Path $env:SystemRoot 'System32\cmd.exe') @('/c', 'set', 'MSYSTEM')).Out
+  $env:MSYSTEM = $msysKeep
+  Check "the processes started here do not get MSYSTEM of a harness started from Git Bash$(if ($msysSeen -match 'MSYSTEM=') { ': ' + $msysSeen.Trim() })" ($msysSeen -notmatch 'MSYSTEM=')
   "== Static: step 28 and the find file - nothing outside the project, no installer left"
   $stepText = Read-Crlf $StepSrc
   $findText = Read-Crlf $FindSrc
@@ -390,7 +416,13 @@ try {
     Check "$([IO.Path]::GetFileName($asciiFile)): ASCII only" (-not ([IO.File]::ReadAllBytes($asciiFile) | Where-Object { $_ -gt 127 } | Select-Object -First 1))
   }
   Check '.gitignore: tools/git/ is ignored' ((Read-Crlf (Join-Path $Root '.gitignore')) -match '(?m)^tools/git/\r?$')
-  Check '23_update_tree.ps1: the ZIP leftovers query leaves out tools/git' ((Read-Crlf (Join-Path $Root 'setup\23_update_tree.ps1')).Contains("':(exclude)setup/tmp') + @(':(exclude)tools/git'))"))
+  $treeText = Read-Crlf (Join-Path $Root 'setup\23_update_tree.ps1')
+  $zipSpecs = @(Get-ZipPathspecs $treeText)
+  Check "23_update_tree.ps1: the ZIP leftovers query leaves out tools/git ($($zipSpecs -join ' '))" (($zipSpecs.Count -gt 1) -and ($zipSpecs -ccontains ':(exclude)tools/git'))
+  $specCode = "':(exclude)tools/git'"
+  $specSpoils = @($treeText.Replace($specCode, "':(exclude)tools/gitx'"), $treeText.Replace("@($specCode)", "@() <# $specCode #>"), $treeText.Replace("(`$Policy -eq 'zip')", "(`$Policy -eq 'git')"))
+  $specMissed = @($specSpoils | Where-Object { ($_ -ceq $treeText) -or (-not (Get-Body $_ 'Get-L2Extras')) -or (@(Get-ZipPathspecs $_) -ccontains ':(exclude)tools/git') })
+  Check "23_update_tree.ps1 (proof): another folder left out, tools/git only in a comment, no query for a ZIP install - each is caught ($($specMissed.Count) missed of $($specSpoils.Count))" (($specSpoils.Count -eq 3) -and ($specMissed.Count -eq 0))
 
   "== The functions of 28_git_find.ps1 (a copy in a temporary project, dot-sourced here)"
   $pf = Join-Path $TempRoot 'pure'
@@ -785,7 +817,11 @@ try {
     Write-Text (Join-Path $setupDir '01_setup.ps1') ($text01.Substring(0, $paramEnd) + "`r`n" + $noDownload + $text01.Substring($paramEnd))
     Copy-Item -LiteralPath $FindSrc -Destination (Join-Path $setupDir '28_git_find.ps1')
     Set-StandIn $setupDir $StandCode "version=$Pinned`n"
-    foreach ($made in 'tools\jdk-27-stub\bin', 'tools\apache-ant-1.10.15') { [void][IO.Directory]::CreateDirectory((Join-Path $ProjDir $made)) }
+    # Step 01 looks whether java and ant of tools\ answer (29.12): an empty folder is "not whole".
+    foreach ($made in 'tools\jdk-27-stub\bin\java.cmd', 'tools\apache-ant-1.10.15\bin\ant.cmd') {
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent (Join-Path $ProjDir $made)))
+      Write-Text (Join-Path $ProjDir $made) "@echo off`r`necho stand-in`r`nexit /b 0`r`n"
+    }
     return [pscustomobject]@{ Proj = $ProjDir; Step = (Join-Path $setupDir '01_setup.ps1'); Setup = $setupDir; Git = (Join-Path $ProjDir 'tools\git\cmd\git.exe') }
   }
   $none01 = @('-GitRegistryRoots', 'none', '-GitKnownDirs', 'none', '-GitMachinePath', 'none', '-GitUserPath', 'none')

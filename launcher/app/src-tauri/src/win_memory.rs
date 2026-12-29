@@ -47,7 +47,8 @@ fn bytes_of(process: HANDLE) -> Option<u64> {
 /// The programs whose memory can be asked: those of this player. A process closed to us is of Windows or of another user.
 pub fn programs() -> io::Result<Vec<Program>> {
     let windows = win::system_folder()?.parent().map(Path::to_path_buf).unwrap_or_default();
-    let sessions = win::sessions().unwrap_or_default();
+    // Without them a service of Windows would be named among the programs the player could close: better no names at all.
+    let sessions = win::sessions()?;
     let look = |entry: win::Entry| {
         let process = win::open_process(entry.pid).ok()?;
         let in_windows = win::image_of(process.0).is_none_or(|image| win::lies_in(&image, &windows));
