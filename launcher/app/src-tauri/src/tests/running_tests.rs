@@ -260,6 +260,26 @@ fn a_model_that_will_not_start_is_switched_off() {
     assert_eq!(json["switchedOff"], true);
 }
 
+/// One start of a program at the wrong moment must not cost the check the sessions of all the processes.
+#[test]
+fn a_list_that_changes_is_asked_for_again() {
+    let asked = |answers: &[u32]| {
+        let mut calls = 0;
+        let end = win::while_it_changes(|| {
+            let code = answers[calls.min(answers.len() - 1)];
+            calls += 1;
+            if code == 0 { Ok(()) } else { Err(windows::core::HRESULT::from_win32(code).into()) }
+        });
+        (end.is_ok(), calls)
+    };
+    assert_eq!(asked(&[0]), (true, 1));
+    assert_eq!(asked(&[24, 24, 0]), (true, 3));
+    // Access denied: another try gives the same.
+    assert_eq!(asked(&[5, 0]), (false, 1));
+    assert_eq!(asked(&[24, 5, 0]), (false, 2));
+    assert_eq!(asked(&[24]), (false, 8), "not for ever");
+}
+
 #[test]
 fn windows_gives_the_command_line() {
     let own = win::command_line(std::process::id()).unwrap().unwrap();

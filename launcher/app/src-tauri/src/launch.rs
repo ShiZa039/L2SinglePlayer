@@ -5,16 +5,17 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::client_plan::GAME;
+use crate::voice_plan;
 use crate::win;
 
 /// Opens the windows of the language models, the login server and the game server.
@@ -105,6 +106,21 @@ pub fn start_hidden(root: &Path, file: &str) -> io::Result<()> {
         .creation_flags(CREATE_NO_WINDOW.0)
         .spawn()
         .map(|_| ())
+}
+
+/// Opens the start file of the voice helper in a window of its own, as a double click would, and tells how the file has ended. Its output is
+/// that of the window; only its input is empty, so a `pause` does not hold it: the file waits so after a "no" to Windows, and the launcher
+/// tells of that itself.
+pub fn start_voice(root: &Path) -> io::Result<Child> {
+    let path = root.join(voice_plan::START);
+    if !path.is_file() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    Command::new(win::system_folder()?.join("cmd.exe"))
+        .raw_arg(format!(r#"/c ""{}" <nul""#, path.display()))
+        .current_dir(root)
+        .creation_flags(CREATE_NEW_CONSOLE.0)
+        .spawn()
 }
 
 pub fn play(root: &Path) -> io::Result<()> {

@@ -55,7 +55,7 @@ const NOT_A_GAME: StepFailure = {
 	details: "SETUP 37 FAILED: there is no game in the folder D:\\Фото (system\\l2.exe was not found). Nothing was changed.",
 };
 
-const ended = (kind: JobEnd["kind"], result: JobEnd["result"], views: JobEnd["stages"], also: JobEnd["also"] = null): JobEnd => ({ kind, result, also, stages: views, seconds: 812 });
+const ended = (kind: JobEnd["kind"], result: JobEnd["result"], views: JobEnd["stages"], also: JobEnd["also"] = []): JobEnd => ({ kind, result, also, population: null, stages: views, seconds: 812 });
 /** The download of the game beside the world. */
 const loads = { ...beside("client", 44.1, 44.1, 291, stages(["client", "running", 291])), now: { phase: "clientDownload", bytes: 2_210 * MB, total: GAME_OFFER.bytes, slow: false } as const };
 
@@ -109,7 +109,7 @@ export const CLIENT_DEMOS: Record<string, SetupDemo> = {
 		setup: {
 			...SETUP_NO_MODEL,
 			install: { ...IN_PLACE, llm: STRONG, client: GAME_OFFER },
-			last: ended("install", { kind: "failed", stage: "llm", failure: LLM_FAILURE }, [...INSTALLED, ...stages(["llm", "failed", 214], ["client", "failed", 12])], { stage: "client", failure: DRIVE }),
+			last: ended("install", { kind: "failed", stage: "llm", failure: LLM_FAILURE }, [...INSTALLED, ...stages(["llm", "failed", 214], ["client", "failed", 12])], [{ stage: "client", failure: DRIVE }]),
 		},
 		verdict: { ...WITHOUT_MODEL, clientReady: false },
 	},

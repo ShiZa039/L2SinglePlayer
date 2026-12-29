@@ -35,9 +35,19 @@ export function changesClient(busy: Busy | null): boolean {
 	return busy === "useOwnClient" || busy === "forgetClient";
 }
 
-/** An installation, an update or a repair of the server is being begun. The bot AI model and the game do not touch the world. */
+/** An installation, an update or a repair of the server is being begun. The bot AI model, the game and the voice do not touch the world (getsAside). */
 export function startsJob(busy: Busy | null): boolean {
 	return busy === "install" || busy === "update" || busy === "repair" || busy === "databaseWindow";
+}
+
+/** A download beside the world is being begun. */
+export function getsAside(busy: Busy | null): boolean {
+	return busy === "installLlm" || busy === "installClient" || busy === "installVoice";
+}
+
+/** The card of the voice, of the administrator or of the bots that settle the world says itself why the press did nothing. */
+export function saysItself(busy: Busy | null): boolean {
+	return busy === "startVoice" || busy === "companionGuide" || busy === "listCharacters" || busy === "giveRights" || busy === "takeRights" || busy === "orderPopulation" || busy === "cancelPopulation";
 }
 
 /** The word for each work of the server: these three pages say it in their own words. */

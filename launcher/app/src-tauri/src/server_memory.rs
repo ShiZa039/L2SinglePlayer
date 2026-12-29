@@ -45,7 +45,7 @@ const OUT_OF_MEMORY: &[u8] = b"OutOfMemoryError";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Variant {
     pub gb: u32,
-    /// A rough estimate of the step: ~60 bots for a GB after the first one and a half.
+    /// As `bots` counts them.
     pub bots: u32,
     /// The step would take it on this computer.
     pub available: bool,
@@ -145,6 +145,12 @@ pub fn read_limit(root: &Path) -> Limit {
     }
 }
 
+/// How many bots the server carries with so much memory: a rough estimate of the step, ~60 for a GB after the first one and a half.
+pub fn bots(bytes: u64) -> u32 {
+    let bots = (u128::from(bytes) * 60 / u128::from(GB)).saturating_sub(90);
+    u32::try_from(bots).unwrap_or(u32::MAX)
+}
+
 /// `installed` - the parts of the whole world, whatever of it runs now. `total` - bytes.
 pub fn variants(total: Option<u64>, installed: Parts) -> Vec<Variant> {
     // The step counts whole GB; a computer "with 16 GB" shows 15.9 and gets what 15 give.
@@ -161,7 +167,7 @@ pub fn variants(total: Option<u64>, installed: Parts) -> Vec<Variant> {
         .into_iter()
         .map(|gb| Variant {
             gb,
-            bots: gb * 60 - 90,
+            bots: bots(u64::from(gb) * GB),
             available: available(gb),
             advised: total.is_some() && gb == best && available(gb),
         })

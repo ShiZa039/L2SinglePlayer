@@ -309,7 +309,7 @@ export const mindEn: Record<keyof typeof mindRu, string> = {
 	"mind.voice.heard": "Last phrase",
 	"mind.voice.to": "Sent to",
 	"mind.voice.said": "Last reply",
-	"mind.voice.note": "The helper is started by the file start_voice.bat next to the client. The talk button is the mouse wheel; it is changed in voice\\voice.ini.",
+	"mind.voice.note": "The voice is turned on by the button “Turn the voice on” on “Home”. The talk button is the mouse wheel; it is changed in voice\\voice.ini.",
 
 	"mind.ago.seconds": "{count} s ago",
 	"mind.ago.minutes": "{count} min ago",

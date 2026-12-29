@@ -150,9 +150,9 @@ fn a_whole_installation_with_the_downloads() {
     assert_eq!((install.stages.as_slice(), install.closed), (&server[..], None));
     // Core, the database, its tables, the bots; and the archive with what comes out of it.
     assert_eq!(install.needed, 2_100_000_000 + 278_218_177 + 554_682_654);
-    inspector.install_server(false, true, true);
+    inspector.install_server(false, true, true, false, None);
     let end = to_the_end(&inspector);
-    assert_eq!((end.kind, &end.result, &end.also), (JobKind::Install, &JobResult::Done { changed: true }, &None));
+    assert_eq!((end.kind, &end.result, &end.also), (JobKind::Install, &JobResult::Done { changed: true }, &vec![]));
     let all = server.into_iter().chain([LlmCuda, Client]);
     assert_eq!(states(&end), all.map(|stage| (stage, Done)).collect::<Vec<_>>());
     assert_eq!(numbers(&windows), ["01", "32", "02", "09", "36", "08", "37"]);
@@ -169,7 +169,7 @@ fn the_game_was_not_asked_for() {
     fs::remove_file(temp.path().join("hosts")).unwrap();
     temp.file(NEW_SOURCE, "");
     all_but(&windows, &[]);
-    inspector.install_server(false, true, false);
+    inspector.install_server(false, true, false, false, None);
     assert_eq!(states(&to_the_end(&inspector)), [(Bots, Done), (LlmCuda, Done)]);
     assert!(setup(&inspector).install.client.is_some());
     assert!(windows.raised.lock().unwrap().is_empty(), "nobody is asked for the rights either");
@@ -187,7 +187,7 @@ fn the_world_goes_on_beside_the_game() {
         Ok(Box::new(Stub { gate: keeps.clone(), code: 0 }))
     });
     windows.now(Scene::Works);
-    let state = inspector.install_client();
+    let state = inspector.install_client(false);
     assert_eq!((brief(&state), state.step_failure.clone()), ((World::Running, None), None));
     let job = state.setup.as_ref().unwrap().job.clone().unwrap();
     assert_eq!((job.kind, job.background, job.stages.len()), (JobKind::Client, true, 1));
@@ -202,10 +202,10 @@ fn the_world_goes_on_beside_the_game() {
     assert_ne!(state.llm.as_ref().unwrap().locked, Some(crate::llm_switch::Lock::Updating));
     assert_ne!(state.server_memory.as_ref().unwrap().locked, Some(crate::server_memory::Lock::Updating));
     assert!(inspector.world_lives(), "the window asks before it closes");
-    assert_eq!(refused(inspector.install_llm(false)), Some(FailureKind::Busy));
+    assert_eq!(refused(inspector.install_llm(false, false)), Some(FailureKind::Busy));
     assert_eq!(refused(inspector.forget_client()), Some(FailureKind::Closed));
     assert_eq!(refused(inspector.use_own_client().unwrap()), Some(FailureKind::Closed));
-    assert_eq!(refused(inspector.install_client()), None, "the second press");
+    assert_eq!(refused(inspector.install_client(false)), None, "the second press");
 
     gate.store(true, Ordering::SeqCst);
     let end = to_the_end(&inspector);
@@ -214,7 +214,7 @@ fn the_world_goes_on_beside_the_game() {
     assert_eq!((brief(&state), client_part(&state).0), ((World::Running, Some(Action::Play)), Condition::Ok));
     assert_eq!((state.client.as_ref().unwrap().fixes.len(), state.setup.unwrap().install.client), (1, None));
     // There is nothing to download any more.
-    assert_eq!(refused(inspector.install_client()), Some(FailureKind::Closed));
+    assert_eq!(refused(inspector.install_client(false)), Some(FailureKind::Closed));
     assert_eq!(numbers(&windows), ["37"]);
 }
 
@@ -225,18 +225,18 @@ fn a_failure_of_one_of_the_two() {
     let llm = || failed(LlmCuda, FailureKind::Failed, Some(NO_INTERNET));
     let client = failed(Client, FailureKind::Failed, Some("SETUP 37 FAILED: no internet"));
     for (server, fail, result, also, ends) in [
-        (true, &["08"][..], llm(), None, [Failed, Done]),
-        (false, &["08"][..], llm(), None, [Failed, Done]),
-        (true, &["37"][..], client, None, [Done, Failed]),
-        (true, &["08", "37"][..], llm(), Some(Fallen { stage: Client, failure: of_client }), [Failed, Failed]),
+        (true, &["08"][..], llm(), vec![], [Failed, Done]),
+        (false, &["08"][..], llm(), vec![], [Failed, Done]),
+        (true, &["37"][..], client, vec![], [Done, Failed]),
+        (true, &["08", "37"][..], llm(), vec![Fallen { stage: Client, failure: of_client }], [Failed, Failed]),
     ] {
         let (temp, windows, inspector) = without_both();
         all_but(&windows, fail);
         if server {
             temp.file(NEW_SOURCE, "");
-            inspector.install_server(false, true, true);
+            inspector.install_server(false, true, true, false, None);
         } else {
-            inspector.install_llm(true);
+            inspector.install_llm(true, false);
         }
         let end = to_the_end(&inspector);
         assert_eq!((&end.result, &end.also), (&result, &also), "{fail:?}");
@@ -253,7 +253,7 @@ fn a_failure_of_one_of_the_two() {
 fn the_failed_one_is_seen_at_once() {
     let (temp, windows, first) = without_both();
     let mut desk = Desk::new(temp, windows, "08", "== 1. Video card ==\r\n");
-    first.install_llm(true);
+    first.install_llm(true, false);
     desk.waits_for("08");
     desk.says(LOG_08, "SETUP 08 FAILED: no internet\r\n");
     desk.ends_and_goes_to(1, "37", "== 1. Checks ==\r\n== 2. Download ==\r\n");
@@ -275,7 +275,7 @@ fn the_failed_one_is_seen_at_once() {
     assert_eq!(client_part(&second.inspect()).0, Condition::Installing);
     desk.ends();
     let end = to_the_end(&second);
-    assert_eq!((end.result, end.also), (failed(LlmCuda, FailureKind::Failed, Some(NO_INTERNET)), None));
+    assert_eq!((end.result, end.also), (failed(LlmCuda, FailureKind::Failed, Some(NO_INTERNET)), vec![]));
     assert_eq!(numbers(&desk.windows), ["08", "37"]);
 }
 
@@ -285,7 +285,7 @@ fn both_ended_without_us() {
     for (log_is_later, code) in [(false, 0), (true, 0), (false, 1)] {
         let (temp, windows, first) = without_both();
         let mut desk = Desk::new(temp, windows, "08", "x\r\n");
-        first.install_llm(true);
+        first.install_llm(true, false);
         desk.waits_for("08");
         desk.says(LOG_08, "SETUP 08 FAILED: no internet\r\n");
         desk.ends_and_goes_to(1, "37", "== 1. Checks ==\r\n");
@@ -305,7 +305,7 @@ fn both_ended_without_us() {
         let (_, end) = over(&mut desk);
         let details = if log_is_later { None } else { Some(NO_INTERNET) };
         assert_eq!(end.result, failed(LlmCuda, FailureKind::Failed, details));
-        assert_eq!(end.also.map(|fallen| fallen.stage), (code != 0).then_some(Client));
+        assert_eq!(end.also.first().map(|fallen| fallen.stage), (code != 0).then_some(Client));
     }
 }
 
@@ -314,7 +314,7 @@ fn both_ended_without_us() {
 fn the_game_waits_for_a_press() {
     let (temp, windows, first) = without_both();
     let mut desk = Desk::new(temp, windows, "08", "x\r\n");
-    first.install_llm(true);
+    first.install_llm(true, false);
     desk.waits_for("08");
     desk.close(&first, Duration::ZERO);
     sparse(desk.temp.path(), MODEL, 2_000_000_001);
@@ -323,7 +323,7 @@ fn the_game_waits_for_a_press() {
     assert_eq!((end.result, end.stages[1].state), (JobResult::Broken { stage: Client }, Waiting));
     let install = setup(&second).install;
     assert!(install.llm.is_none() && install.client.is_some());
-    assert_eq!(second.install_client().step_failure, None);
+    assert_eq!(second.install_client(false).step_failure, None);
     let end = to_the_end(&second);
     assert_eq!((end.kind, end.result), (JobKind::Client, JobResult::Done { changed: false }));
     assert_eq!(numbers(&desk.windows), ["08", "37"]);
@@ -334,7 +334,7 @@ fn the_game_waits_for_a_press() {
 fn what_broke_off_was_done_since() {
     let (temp, windows, first) = without_both();
     let mut desk = Desk::new(temp, windows, "37", "== 2. Download ==\r\n");
-    first.install_client();
+    first.install_client(false);
     desk.waits_for("37");
     desk.close(&first, Duration::from_secs(60));
     desk.end_with(1);
@@ -361,18 +361,18 @@ fn step_37_of_somebody_else() {
     let nothing = |state: ProjectState| {
         assert_eq!((state.step_failure, state.setup.unwrap().job), (Some(StepFailure::plain(FailureKind::Busy)), None));
     };
-    nothing(inspector.install_client());
-    nothing(inspector.install_llm(true));
-    nothing(inspector.install_server(true, true, true));
+    nothing(inspector.install_client(false));
+    nothing(inspector.install_llm(true, false));
+    nothing(inspector.install_server(true, true, true, false, None));
     assert!(numbers(&windows).is_empty());
     drop(step);
     // Without the lock, by its command line.
     let line = format!("powershell -NoProfile -File \"{}\"", temp.path().join(STEP_CLIENT.file).display());
     *windows.powershells.lock().unwrap() = Some(vec![line]);
-    nothing(inspector.install_client());
+    nothing(inspector.install_client(false));
     *windows.powershells.lock().unwrap() = Some(vec![]);
     fs::remove_file(temp.path().join(STEP_CLIENT.file)).unwrap();
-    assert_eq!(refused(inspector.install_client()), Some(FailureKind::Closed), "an older project");
+    assert_eq!(refused(inspector.install_client(false)), Some(FailureKind::Closed), "an older project");
 }
 
 /// The bar of the download by the file that grows, and what is here already does not count for the room it takes.
@@ -403,7 +403,7 @@ fn the_page_sees_the_download_of_the_game() {
         fs::write(screen, "== 1. Checks ==\r\n== 2. Download ==\r\n").unwrap();
         Ok(Box::new(Stub { gate: keeps.clone(), code: 1 }))
     });
-    inspector.install_client();
+    inspector.install_client(false);
     let started = Instant::now();
     let job = loop {
         let job = setup(&inspector).job.unwrap();
@@ -443,7 +443,7 @@ fn an_old_log_makes_no_tables() {
     let mut desk = Desk::new(temp, windows, "32", "Port: 3316\r\n");
     desk.says(LOG_02, "SETUP 02 FINISHED\r\n");
     std::thread::sleep(Duration::from_millis(20));
-    first.install_server(false, false, false);
+    first.install_server(false, false, false, false, None);
     desk.waits_for("32");
     desk.close(&first, Duration::ZERO);
     desk.ends();
@@ -481,7 +481,7 @@ fn an_old_log_builds_no_bots() {
     assert_eq!(plain.stages, [Core, Bots], "{plain:?}");
     std::thread::sleep(Duration::from_millis(20));
     let mut desk = Desk::new(temp, windows, "01", "x\r\n");
-    first.install_server(false, false, false);
+    first.install_server(false, false, false, false, None);
     desk.waits_for("01");
     desk.close(&first, Duration::ZERO);
     desk.ends();
@@ -494,7 +494,7 @@ fn an_old_log_builds_no_bots() {
 fn no_path_in_the_record() {
     let (temp, windows, first) = without_both();
     let desk = Desk::new(temp, windows, "37", "x\r\n");
-    first.install_client();
+    first.install_client(false);
     desk.waits_for("37");
     let text = fs::read_to_string(desk.record()).unwrap();
     let folder = desk.temp.path().file_name().unwrap().to_string_lossy().into_owned();

@@ -155,4 +155,5 @@
 | 19 | [19-launcher-okno-statusy-zapusk.md](architecture/19-launcher-okno-statusy-zapusk.md) | Лаунчер: окно, статусы, запуск мира и настройки (`launcher\app`, 2026-12-15, квизы, ADR-0079, ADR-0067 … ADR-0069, ADR-0100, ADR-2001, ADR-2002, ADR-2005, ADR-2008, ADR-2009, ADR-2011, ADR-2012, ADR-2013) |
 | 19a | [19a-ostanovka-mira-so-stranicy.md](architecture/19a-ostanovka-mira-so-stranicy.md) | Остановка мира со страницы (26.12, ADR-2003) |
 | 19b | [19b-launcher-okna-serverov-i-znachok-u-chasov.md](architecture/19b-launcher-okna-serverov-i-znachok-u-chasov.md) | Лаунчер: мир без чёрных окон, окна серверов и значок у часов (29.12, ADR-2013) |
+| 19c | [19c-launcher-golos-prava-zagruzki-zaselenie.md](architecture/19c-launcher-golos-prava-zagruzki-zaselenie.md) | Лаунчер: голос, права администратора, остановка загрузок и заселение мира (29.12, ADR-2015, ADR-2016) |
 <!-- dev-docs:toc end -->

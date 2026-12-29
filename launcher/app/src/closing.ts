@@ -1,10 +1,11 @@
 // The question before the window closes, in words: what becomes of the world and of a work without the launcher. Whether it is asked is
 // decided by the core (src-tauri\src\closing.rs). No DOM and no React here: tests\closing.test.ts runs it.
-import { asideNow, comes, type Aside } from "./aside";
+import { asideNow, ASIDES, comes, type Aside } from "./aside";
 import type { WordKey } from "./i18n";
-import type { ProjectState, World } from "./project";
+import type { Busy, ProjectState, World } from "./project";
 import { closingJob, serverJob } from "./setup";
 import { closingStuck } from "./sleep";
+import { stopOf } from "./stopping";
 
 export interface ClosingWords {
 	title: WordKey;
@@ -39,13 +40,40 @@ function ofWorld({ sleep, verdict }: ProjectState): ClosingWords {
 const ASIDE: Record<Aside, { title: WordKey; line: WordKey }> = {
 	llm: { title: "close.llm.title", line: "close.llm" },
 	client: { title: "close.client.title", line: "close.client" },
+	voice: { title: "close.voice.title", line: "close.voice" },
 };
 
 /** A step at work comes to its end without the launcher, and the next one is not begun. */
 function ofAside(setup: ProjectState["setup"]): { title: WordKey; line: WordKey } | null {
 	const now = asideNow(setup);
-	const both = now?.stage === "llm" && comes(setup?.job, "client");
-	return now && (both ? { title: "close.both.title", line: "close.both" } : ASIDE[now.stage]);
+	if (!now) {
+		return null;
+	}
+	if (setup?.job?.stopping) {
+		return { title: ASIDE[now.stage].title, line: "close.stops" };
+	}
+	const next = ASIDES.filter((one) => one !== now.stage && comes(setup?.job, one));
+	if (next.length === 0) {
+		return ASIDE[now.stage];
+	}
+	return { title: "close.both.title", line: now.stage === "llm" && next.length === 1 && next[0] === "client" ? "close.both" : "close.more" };
+}
+
+/** The answers beside "stay". */
+export interface ClosingAnswers {
+	/** "Close the launcher", or what it means for the download when nothing else is asked about. */
+	go: "close.close" | "close.goesOn";
+	/** "Stop and close": only of what comes beside the world, and only while it can be broken off; null - it is not offered. Beside a world that
+	 * lives it is said what is stopped. */
+	stop: "close.stop" | "close.stopLoad" | null;
+}
+
+export function closingAnswers(state: ProjectState | null, busy: Busy | null = null): ClosingAnswers {
+	const world = state !== null && worldLine(state) !== null;
+	const alone = state !== null && !world && !state.client?.work && ofAside(state.setup) !== null;
+	// Another press closes the answers for a moment and does not take them away.
+	const at = stopOf(state?.setup?.job, busy)?.state;
+	return { go: alone && !serverJob(state.setup) && !state.setup?.job?.stopping ? "close.goesOn" : "close.close", stop: at === "open" || at === "closed" ? (world ? "close.stopLoad" : "close.stop") : null };
 }
 
 /** Step 37 in the folder of the player: the launcher does not stop it, and only the launcher asks Windows for the way in after it. */
@@ -58,6 +86,13 @@ function ofFolder(client: ProjectState["client"] | undefined): ClosingWords | nu
 	return { title: "close.folder.title", text: [`close.folder.${work}`, ...(later ? (["close.folder.entry"] as const) : [])] };
 }
 
+/** What is said of the world; null - nothing of it lives. */
+function worldLine(state: ProjectState): ClosingWords | null {
+	const { sleep } = state;
+	const falls = sleep?.busy && sleep.kind === "stop";
+	return sleep?.question ? closingStuck(sleep.question, sleep.kind) : falls ? FALLS : lives(state) ? ofWorld(state) : null;
+}
+
 export function closingWords(state: ProjectState | null): ClosingWords {
 	if (!state) {
 		return WORKS;
@@ -68,8 +103,7 @@ export function closingWords(state: ProjectState | null): ClosingWords {
 	if (job && !sleep?.question) {
 		return closingJob(job);
 	}
-	const falls = sleep?.busy && sleep.kind === "stop";
-	const world = sleep?.question ? closingStuck(sleep.question, sleep.kind) : falls ? FALLS : lives(state) ? ofWorld(state) : null;
+	const world = worldLine(state);
 	const aside = ofAside(setup);
 	const beside = ofFolder(client) ?? (aside && { title: aside.title, text: [aside.line] });
 	if (!beside) {

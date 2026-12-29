@@ -1,6 +1,7 @@
 // L2 Single Player launcher: the window, what is installed and what runs, the start of the world and of the game.
 // The only files it writes itself are in setup\logs: the screens of the steps of the installation and of the update, 01_setup.log and
-// launcher_step.log (setup_job.rs), and the record of that work for the next launcher, launcher_job.json (setup_record.rs). Its connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the
+// launcher_step.log (setup_job.rs), and the record of that work for the next launcher, launcher_job.json (setup_record.rs). Its
+// connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the
 // game server of this folder for the settings of the bots, the state of the world and the actions on it (local_http.rs, module_api.rs,
 // world_action.rs). Two questions leave this computer, both by git to the main repository on GitHub (update_check.rs): the last commit of
 // the branch of this folder, when the page asks for it, and the names of the files of that branch, before an update of a folder with a
@@ -10,17 +11,21 @@
 // of the game server; they do not depend on the launcher and live on without it.
 // It starts the game, opens folders and addresses (launch.rs), and runs steps of the setup without a
 // window (hidden_step.rs): the memory of the game server, the rates, the slots of the bot AI model, the start and the stop of the database
-// of the game folder, the report on the bots, the switch of the bot AI models - 34; for the installation - 01, 32, 02, 09, 06 or 36, 08 and
-// 37, for the update - 23 (setup_plan.rs); for the repairs - 35, 32, 02, 01 and 09 (repair_plan.rs); for the folder of the game the player
-// has already - 37 (client_plan.rs). These steps download what they need themselves.
+// of the game folder, the report on the bots, the switch of the bot AI models - 34; for the installation - 01, 32, 02, 09, 06 or 36, 08,
+// 37 and 25, for the update - 23 (setup_plan.rs); for the repairs - 35, 32, 02, 01 and 09 (repair_plan.rs); for the folder of the game the player
+// has already - 37 (client_plan.rs); for the rights of the administrator of the world - 38, by a press alone (admin_rights.rs). These steps
+// download what they need themselves.
 // One step runs with the rights of the administrator, and Windows asks the player for them: 03, the line in the file hosts that lets the
 // game into the server of this computer (client_entry.rs).
+// It opens the start file of the voice helper in a window of its own (voice_helper.rs): that file asks for the rights of the administrator
+// itself, and the launcher neither sees nor ends what works with them.
 // For a database that is a service of Windows it opens the windows of steps 02 and 02a: they ask for its password, the launcher never.
 // It ends processes, and only of this folder of the game (folder_processes.rs, sleep.rs): when the player puts the world to sleep and
 // the game server has ended by itself - the login server, the language models and the windows of their start files; the same when the game
 // server has ended without the launcher and the windows are hidden (world_end.rs); the game server itself - only when it did not end and
 // the player answered so; the language models alone - by a button, when the world sleeps (project_models.rs). The database and its
-// watchman are never among them.
+// watchman are never among them. And a download beside the server that the player has stopped: the step this launcher or the one before it
+// has started, with all that has come of it, and no other (step_tree.rs).
 // When it closes while the world lives with hidden windows, it leaves a guard: this program once more, without a window. It waits for the
 // end of the servers of this folder, ends the language models of the folder and goes (guard.rs).
 // Of the windows of other programs it touches only the main windows and the splash screens of the servers of this folder: it hides them,
@@ -31,6 +36,8 @@
 // No console window behind the release build.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod admin_rights;
+mod at_work;
 mod author_settings;
 mod client_entry;
 mod client_plan;
@@ -54,11 +61,13 @@ mod memory;
 mod module_api;
 mod outside;
 mod pages;
+mod population;
 mod project;
 mod project_client;
 mod project_git;
 mod project_models;
 mod project_settings;
+mod project_setup;
 mod repair_plan;
 mod report;
 mod root;
@@ -71,11 +80,13 @@ mod setup_phases;
 mod setup_plan;
 mod setup_progress;
 mod setup_record;
+mod setup_view;
 mod sleep;
 mod sleep_view;
 mod sleeper;
 mod state;
 mod step_lock;
+mod step_tree;
 mod step_words;
 mod strangers;
 mod takeover;
@@ -84,6 +95,8 @@ mod tray;
 mod update_check;
 mod verdict;
 mod video_card;
+mod voice_helper;
+mod voice_plan;
 mod wake;
 mod win;
 mod win_memory;
@@ -106,6 +119,7 @@ use crate::closing::{Question, QUESTION_EVENT};
 use crate::hidden_step::StepFailure;
 use crate::outside::Windows;
 use crate::pages::Page;
+use crate::population::Waves;
 use crate::project::{Inspector, ProjectState};
 use crate::repair_plan::{DatabaseWindow, Work};
 use crate::server_windows::{ServerWindows, Servers, Shown};
@@ -304,28 +318,89 @@ async fn use_llm(inspector: State<'_, Arc<Inspector>>, on: bool) -> Result<Proje
 }
 
 /// Sets up what is missing. The answer comes at once: the work goes on by itself and is seen in `setup.job` of every check. `sleep` -
-/// the player agrees to put the world to sleep first; `llm` - and the bot AI model after it; `client` - and the game last. Not begun -
-/// `stepFailure` says why.
+/// the player agrees to put the world to sleep first; `llm`, `client`, `voice` - and the bot AI model, the game and the voice after it. Not
+/// begun - `stepFailure` says why.
 #[tauri::command]
 async fn install_server(
     inspector: State<'_, Arc<Inspector>>,
     sleep: bool,
     llm: bool,
     client: bool,
+    voice: bool,
+    population: Option<Waves>,
 ) -> Result<ProjectState, String> {
-    aside(inspector, move |inspector| inspector.install_server(sleep, llm, client)).await
+    aside(inspector, move |inspector| inspector.install_server(sleep, llm, client, voice, population)).await
 }
 
-/// The bot AI model alone, or with the game after it, in the same way.
+/// The bot AI model, and what else was asked for after it, in the same way.
 #[tauri::command]
-async fn install_llm(inspector: State<'_, Arc<Inspector>>, client: bool) -> Result<ProjectState, String> {
-    aside(inspector, move |inspector| inspector.install_llm(client)).await
+async fn install_llm(inspector: State<'_, Arc<Inspector>>, client: bool, voice: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.install_llm(client, voice)).await
 }
 
-/// The game alone, in the same way.
+/// The game, and the voice after it when both were asked for, in the same way.
 #[tauri::command]
-async fn install_client(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
-    aside(inspector, Inspector::install_client).await
+async fn install_client(inspector: State<'_, Arc<Inspector>>, voice: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.install_client(voice)).await
+}
+
+/// The voice alone, in the same way.
+#[tauri::command]
+async fn install_voice(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::install_voice).await
+}
+
+/// Stops the download that goes on beside the server. The answer comes at once: `setup.job.stopping` until it has gone, then `setup.last`
+/// says that it was stopped. `close` - and the launcher closes itself then.
+#[tauri::command]
+async fn stop_loading(inspector: State<'_, Arc<Inspector>>, close: bool) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.stop_loading(close)).await
+}
+
+/// Opens the window of the voice helper; Windows asks the player for the rights. What came of it is in `voice.helper` of every check.
+#[tauri::command]
+async fn start_voice(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::start_voice).await
+}
+
+#[tauri::command]
+async fn open_companion_guide(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::open_companion_guide).await?
+}
+
+/// Asks the database for the characters of the player. The answer of these three comes at once: how it goes is in `admins` of every check.
+#[tauri::command]
+async fn list_characters(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, Inspector::list_characters).await
+}
+
+/// The bots of the world by an order: `first` of them at once, the others in waves of 1 to `wave`, about `pause` minutes apart.
+#[tauri::command]
+async fn order_population(
+    inspector: State<'_, Arc<Inspector>>,
+    bots: u32,
+    first: u32,
+    wave: u32,
+    pause: u32,
+) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.order_population(Waves { bots, first, wave, pause })).await
+}
+
+/// No new bots: the order is cancelled, or the bots that are still to come do not.
+#[tauri::command]
+async fn cancel_population(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    aside(inspector, |inspector| inspector.cancel_population()).await
+}
+
+/// `name` - one of the last list.
+#[tauri::command]
+async fn give_rights(inspector: State<'_, Arc<Inspector>>, name: String) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.give_rights(name)).await
+}
+
+#[tauri::command]
+async fn take_rights(inspector: State<'_, Arc<Inspector>>, name: String) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.take_rights(name)).await
 }
 
 /// Asks the player for the folder of the game he has and makes the project use it. Nothing of the page is told where it is.
@@ -531,6 +606,15 @@ fn main() {
             install_server,
             install_llm,
             install_client,
+            install_voice,
+            stop_loading,
+            order_population,
+            cancel_population,
+            start_voice,
+            open_companion_guide,
+            list_characters,
+            give_rights,
+            take_rights,
             use_own_client,
             forget_client,
             allow_entry,

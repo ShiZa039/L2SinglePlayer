@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::client_entry::Entry;
 use crate::hidden_step::{Step, StepFailure};
-use crate::project_client::{FolderJob, FolderWork};
+use crate::project_client::{FolderView, FolderWork};
 use crate::running::Observed;
 use crate::setup_phases::{disk_bytes, usual_seconds, StageId, CLIENT_BYTES, CLIENT_PART, CLIENT_UNPACKED_BYTES, SPARE_BYTES};
 use crate::setup_plan::STEP_CLIENT;
@@ -197,7 +197,7 @@ pub struct Meanwhile {
     pub loading: bool,
 }
 
-pub fn look(root: &Path, seen: &Observed, now: Meanwhile, entry: Entry, free: Option<u64>, folder: &FolderJob) -> ClientView {
+pub fn look(root: &Path, seen: &Observed, now: Meanwhile, entry: Entry, free: Option<u64>, folder: FolderView) -> ClientView {
     let game = game(root);
     let is_here = matches!(game, Game::Here | Game::Own { .. });
     ClientView {
@@ -206,8 +206,8 @@ pub fn look(root: &Path, seen: &Observed, now: Meanwhile, entry: Entry, free: Op
         game,
         entry,
         free,
-        work: folder.work(),
-        failure: folder.failure(),
+        work: folder.work,
+        failure: folder.failure,
     }
 }
 

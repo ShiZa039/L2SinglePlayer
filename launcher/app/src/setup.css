@@ -262,7 +262,131 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.home .llm-loads {
-	display: block;
-	margin-top: 8px;
+/* Home: how far the download is and the way to stop it, which comes and goes: the row keeps its height. */
+.home-loads {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 0 14px;
+	text-shadow: 0 1px 6px #000;
+}
+
+.home-loads:not(:empty) {
+	min-height: 32px;
+	margin-top: 4px;
+}
+
+.home-loads .quiet-link {
+	font-size: 13px;
+}
+
+/* Home: the voice says it in one line, narrower than the page. */
+.home-voice p {
+	max-width: 520px;
+	text-wrap: balance;
+}
+
+/* Home: the bots that settle the world, as the voice. */
+.home-population p {
+	max-width: 560px;
+	text-wrap: balance;
+}
+
+.home-details {
+	max-width: 560px;
+	margin-top: 4px;
+}
+
+/* How many bots and how fast: under the tick of "Setup" and in the window of Home. */
+.population-choice {
+	display: grid;
+	gap: 6px;
+	max-width: 680px;
+	margin-top: 4px;
+}
+
+/* All of it fits the smallest window without scrolling. */
+.question .population-choice {
+	gap: 4px;
+}
+
+.population-name {
+	font-weight: 600;
+}
+
+.population-choices {
+	grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+	gap: 8px;
+}
+
+.population-choices .choice {
+	padding: 6px 10px;
+}
+
+.population-choices .choice-size {
+	font-size: 16px;
+}
+
+.population-fields {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+	margin-top: 4px;
+}
+
+/* The fields stand in a line, however long their names are. */
+.population-field {
+	display: grid;
+	grid-template-rows: subgrid;
+	grid-row: span 3;
+	gap: 4px;
+}
+
+.population-field span:first-child {
+	align-self: end;
+	font-size: 13px;
+}
+
+.population-field small {
+	align-self: start;
+}
+
+/* The place is kept: a wrong number does not move the page. */
+.population-sum {
+	min-height: 3em;
+	margin-top: 4px;
+}
+
+/* The characters of the world: a long list scrolls inside its card. */
+.admin-list {
+	display: grid;
+	/* A row is as high as its words: with the height of the list bounded it would shrink to its least. */
+	grid-auto-rows: max-content;
+	max-height: 320px;
+	margin: 0;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.admin-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	min-height: 56px;
+	padding: 6px 8px 6px 0;
+	border-top: 1px solid var(--line);
+}
+
+.admin-name {
+	display: grid;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* The same width whatever its word is: the buttons of the list stand in a column. */
+.admin-row .action {
+	width: 240px;
 }

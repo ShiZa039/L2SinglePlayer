@@ -1,0 +1,357 @@
+// The bots that settle the world: the paces and their time, the numbers of the player, what is offered and said, which order goes to the core
+// (src\population.ts).
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { test } from "node:test";
+import type { Choice, PopulationView, Waves } from "../src/population.ts";
+import type { Busy, JobEnd, ProjectState, Setup } from "../src/project.ts";
+
+// The sources import each other without the extension, as Vite does.
+registerHooks({
+	resolve: (specifier, context, next) => next(/^\.{1,2}\/\w+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
+});
+const population = await import("../src/population.ts");
+const { argsOf, BOTS, botsOf, choiceOf, counts, fieldsOf, FIRST_CHOICE, homePopulation, howOf, installChoice, LIMITS, mayOrder, minutesOf, notPlaced, numberOf, offersPopulation, paced, populationReason, REASONS, savePopulationChoice, spanOf, storedPopulationChoice, wavesFor, wavesOf, withInstall } = population;
+const { beside, FRESH, INSTALLED, IN_PLACE, SETUP_READY, stages } = await import("../src/demoSetup.ts");
+const { demoPopulation, POPULATION_DEMOS, populationOf } = await import("../src/demoPopulation.ts");
+const { saysItself } = await import("../src/button.ts");
+const { pauseAfter, JOB_POLL_MS, LOADING_POLL_MS, POLL_MS } = await import("../src/schedule.ts");
+const { endOf, orderOf, repeatOf } = await import("../src/setup.ts");
+const { isWordKey, translate } = await import("../src/i18n/index.ts");
+const { populationRu } = await import("../src/i18n/populationRu.ts");
+const { populationEn } = await import("../src/i18n/populationEn.ts");
+
+const kept = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", {
+	value: {
+		getItem: (key: string) => kept.get(key) ?? null,
+		setItem: (key: string, value: string) => kept.set(key, value),
+		removeItem: (key: string) => kept.delete(key),
+	},
+});
+
+const project = (path: string) => new URL(`../../../${path}`, import.meta.url);
+const page = (path: string) => readFileSync(new URL(`../src/ui/${path}`, import.meta.url), "utf8");
+const LANGS = ["ru", "en"] as const;
+/** The name of a page as it stands inside a sentence: in Russian its end changes. */
+const inside = (lang: "ru" | "en", key: Parameters<typeof translate>[1]) => (lang === "ru" && key.startsWith("nav.") ? translate(lang, key).slice(0, -2) : translate(lang, key));
+
+const EMPTY: PopulationView = { state: { kind: "empty" }, refused: null, most: null, work: null, failure: null, locked: null };
+const ORDER: Waves = { bots: 60, first: 15, wave: 4, pause: 7 };
+const OWN: Choice = { bots: 60, pace: "own", own: { first: "0", wave: "20", pause: "1" } };
+const TO_INSTALL: Setup = { ...SETUP_READY, install: FRESH };
+
+const seen = (view: Partial<PopulationView>, world = "running", setup: Setup | null = SETUP_READY, ready = true) => ({ population: { ...EMPTY, ...view }, setup, verdict: { ready, world } }) as Pick<ProjectState, "population" | "setup" | "verdict">;
+const words = (...args: Parameters<typeof homePopulation>) => homePopulation(...args)?.lines.map(({ word }) => word);
+const acts = (...args: Parameters<typeof homePopulation>) => homePopulation(...args)?.buttons.map(({ act }) => act);
+const time = (minutes: number, lang: "ru" | "en" = "ru") => spanOf(minutes, lang).map(({ word, args }) => translate(lang, word, args)).join(" ");
+
+test("the number of waves is that of the server: tools\\population_test\\waves_table.txt", () => {
+	const table = project("tools/population_test/waves_table.txt");
+	assert.ok(existsSync(table), "tools\\population_test\\waves_table.txt is not there: the formula of the launcher is held against nothing (it comes with the module of the bots)");
+	const rows = readFileSync(table, "utf8").split(/\r?\n/).filter((line) => /^\d/.test(line));
+	assert.equal(rows.length, 3000);
+	const met = new Set<string>();
+	for (const row of rows) {
+		const [rest, wave, waves] = row.trim().split(/\s+/).map(Number);
+		assert.equal(wavesFor(rest!, wave!), waves, row);
+		met.add(`${rest} ${wave}`);
+	}
+	assert.equal(met.size, 3000);
+	assert.ok(met.has("1 1") && met.has("150 20"));
+});
+
+test("the paces of the contract and about how long each takes", () => {
+	const contract: [number, "fast" | "usual" | "smooth", [number, number, number], number][] = [
+		[30, "fast", [30, 5, 2], 0],
+		[30, "usual", [15, 3, 15], 105],
+		[30, "smooth", [5, 2, 15], 240],
+		[60, "fast", [30, 8, 4], 24],
+		[60, "usual", [15, 4, 7], 119],
+		[60, "smooth", [5, 3, 9], 243],
+		[100, "fast", [30, 12, 3], 30],
+		[100, "usual", [15, 6, 5], 120],
+		[100, "smooth", [5, 3, 5], 235],
+		[150, "fast", [30, 20, 3], 33],
+		[150, "usual", [15, 8, 4], 116],
+		[150, "smooth", [5, 4, 4], 228],
+	];
+	assert.deepEqual([...BOTS], [30, 60, 100, 150]);
+	for (const [bots, pace, [first, wave, pause], minutes] of contract) {
+		const order = paced(bots, pace);
+		assert.deepEqual(order, { bots, first, wave, pause }, `${bots} ${pace}`);
+		// And two seconds for each bot of the first wave.
+		assert.equal(Math.round((minutesOf(order) - (Math.min(first, bots - 1) * 2) / 60) * 1000) / 1000, minutes, `${bots} ${pace}`);
+	}
+	assert.equal(time(minutesOf(paced(60, "usual"))), "2 часа");
+	assert.equal(time(minutesOf(paced(30, "fast"))), "1 минуту");
+	assert.equal(time(minutesOf(paced(30, "usual")), "en"), "1 hour 45 minutes");
+	assert.equal(time(minutesOf({ bots: 1, first: 0, wave: 1, pause: 60 })), "1 минуту");
+});
+
+test("the time is rough, as the waves are, and its words agree with the number", () => {
+	assert.deepEqual([0, 2.4, 9.9, 24, 33, 57.4, 57.5, 62, 119, 300, 1260].map((minutes) => time(minutes)), ["1 минуту", "2 минуты", "10 минут", "25 минут", "35 минут", "55 минут", "1 час", "1 час", "2 часа", "5 часов", "21 час"]);
+	assert.deepEqual([1, 5, 60, 240].map((minutes) => time(minutes, "en")), ["1 minute", "5 minutes", "1 hour", "4 hours"]);
+	assert.equal(translate("ru", "population.sum", { bots: 60, time: time(119) }), "60 ботов примерно за 2 часа");
+});
+
+test("the tick: on from the start, and a player who said no is remembered", () => {
+	assert.equal(storedPopulationChoice(), true);
+	savePopulationChoice(false);
+	assert.deepEqual([storedPopulationChoice(), kept.size], [false, 1]);
+	savePopulationChoice(true);
+	assert.deepEqual([storedPopulationChoice(), kept.size], [true, 0]);
+});
+
+test("60 bots and the usual pace from the start; a number the memory does not carry is closed", () => {
+	assert.deepEqual(wavesOf(FIRST_CHOICE, null), ORDER);
+	assert.deepEqual([null, 390, 60, 59, 30, 29, 0].map((most) => botsOf(FIRST_CHOICE, most)), [60, 60, 60, 30, 30, null, null]);
+	assert.equal(botsOf({ ...FIRST_CHOICE, bots: 150 }, 120), 100);
+	assert.equal(wavesOf(FIRST_CHOICE, 0), null);
+	for (const lang of LANGS) {
+		// The advice names the card as it is called.
+		assert.ok(translate(lang, "population.memory").includes(translate(lang, "memory.title")) && translate(lang, "population.memory").includes(inside(lang, "nav.settings")), lang);
+		assert.ok(translate(lang, "population.memoryNone").includes(translate(lang, "memory.title")), lang);
+	}
+});
+
+test("own numbers begin with the usual ones; zero is a number, and a wrong one is not changed for another", () => {
+	const own: Choice = { ...FIRST_CHOICE, pace: "own" };
+	assert.deepEqual(fieldsOf(own, 60), { first: "15", wave: "4", pause: "7" });
+	assert.deepEqual(wavesOf(own, null), ORDER);
+	// Until he touches them they follow the number of bots, and after that they are his.
+	assert.deepEqual(fieldsOf({ ...own, bots: 30 }, 30), { first: "15", wave: "3", pause: "15" });
+	assert.deepEqual(fieldsOf({ ...OWN, bots: 30 }, 30), OWN.own);
+	assert.deepEqual(wavesOf(OWN, null), { bots: 60, first: 0, wave: 20, pause: 1 });
+	assert.deepEqual(LIMITS, { first: { min: 0, max: 50 }, wave: { min: 1, max: 20 }, pause: { min: 1, max: 60 } });
+	assert.deepEqual(["0", "50", " 7 ", "007", "51", "-1", "1.5", "1,5", "", " ", "ten", "1e1"].map((typed) => numberOf("first", typed)), [0, 50, 7, 7, null, null, null, null, null, null, null, null]);
+	assert.deepEqual([numberOf("wave", "0"), numberOf("wave", "20"), numberOf("wave", "21"), numberOf("pause", "0"), numberOf("pause", "60"), numberOf("pause", "61")], [null, 20, null, null, 60, null]);
+	assert.equal(wavesOf({ ...OWN, own: { ...OWN.own!, pause: "" } }, null), null);
+	// The bounds are those of step 39 and of the server.
+	const step = readFileSync(project("setup/39_population.ps1"), "utf8");
+	assert.match(step, /First = @\(0, 50\); Wave = @\(1, 20\); Pause = @\(1, 60\)/);
+	const server = readFileSync(project("src/aibots/AiPopulation.java"), "utf8");
+	assert.match(server, /MAX_FIRST = 50;[\s\S]*MAX_WAVE = 20;[\s\S]*MAX_PAUSE = 60;/);
+});
+
+test("Change opens the window with what is ordered", () => {
+	assert.deepEqual(choiceOf(ORDER), { bots: 60, pace: "usual", own: null });
+	assert.equal(choiceOf(paced(150, "smooth")).pace, "smooth");
+	const own: Waves = { bots: 45, first: 0, wave: 10, pause: 20 };
+	const choice = choiceOf(own);
+	assert.equal(choice.pace, "own");
+	// Whatever was ordered comes back the same, also by a number that is not on the page.
+	for (const order of [ORDER, own, paced(30, "fast"), { ...ORDER, first: 0 }]) {
+		assert.deepEqual(wavesOf(choiceOf(order), null), order);
+	}
+	assert.deepEqual([counts(choice), counts(FIRST_CHOICE)], [[30, 45, 60, 100, 150], [30, 60, 100, 150]]);
+});
+
+test("Setup: an installation that broke off gives its numbers back, and Continue orders the same", () => {
+	const order: Waves = { bots: 100, first: 0, wave: 10, pause: 20 };
+	const last: JobEnd = { kind: "install", result: { kind: "broken", stage: "schema" }, also: [], population: order, stages: [], seconds: 9 };
+	const broken = (population: Waves | null): Setup => ({ ...TO_INSTALL, last: { ...last, population } });
+	const view: PopulationView = { ...EMPTY, locked: "notInstalled" };
+	assert.deepEqual(installChoice(null, broken(order)), { bots: 100, pace: "own", own: { first: "0", wave: "10", pause: "20" } });
+	assert.deepEqual(withInstall(broken(order), view, true, installChoice(null, broken(order))).waves, order);
+	// Numbers of a ready pace come back as that pace.
+	for (const pace of ["fast", "usual", "smooth"] as const) {
+		const ready = installChoice(null, broken(paced(150, pace)));
+		assert.deepEqual([ready.bots, ready.pace, ready.own], [150, pace, null]);
+	}
+	// What he changes on the page goes before it, and without an order it is as from the start.
+	assert.equal(installChoice(OWN, broken(order)), OWN);
+	assert.deepEqual([installChoice(null, broken(null)), installChoice(null, TO_INSTALL), installChoice(null, null)], [FIRST_CHOICE, FIRST_CHOICE, FIRST_CHOICE]);
+	assert.match(page("Setup.tsx"), /const bots = installChoice\(chosen, setup\);/);
+	// The demo, on the page: the button is Continue, and the tick is offered.
+	const { setup, population } = POPULATION_DEMOS.botsBroken!;
+	assert.deepEqual([setup.last?.population, repeatOf(setup.last!, setup), offersPopulation(setup, { ...EMPTY, ...population })], [order, "install", true]);
+});
+
+test("Setup: the tick is there while the world has no bots, and Install takes the order", () => {
+	const view: PopulationView = { ...EMPTY, locked: "notInstalled" };
+	assert.equal(offersPopulation(TO_INSTALL, view), true);
+	const no: [Setup, PopulationView | null][] = [
+		[TO_INSTALL, null],
+		[TO_INSTALL, { ...view, locked: "noStep" }],
+		[TO_INSTALL, { ...view, state: { kind: "settled", bots: 1 } }],
+		[TO_INSTALL, { ...view, state: { kind: "unknown" } }],
+		[TO_INSTALL, { ...view, state: { kind: "waiting", order: ORDER } }],
+		[{ ...SETUP_READY, install: IN_PLACE }, view],
+		[{ ...TO_INSTALL, install: { ...FRESH, closed: "path" } }, view],
+	];
+	for (const [index, [setup, one]] of no.entries()) {
+		assert.equal(offersPopulation(setup, one), false, String(index));
+		assert.deepEqual(withInstall(setup, one, true, FIRST_CHOICE), { waves: null, wrong: false }, String(index));
+	}
+	assert.deepEqual(withInstall(TO_INSTALL, view, true, FIRST_CHOICE), { waves: ORDER, wrong: false });
+	assert.deepEqual(withInstall(TO_INSTALL, view, false, FIRST_CHOICE), { waves: null, wrong: false });
+	const wrong: Choice = { ...OWN, own: { ...OWN.own!, wave: "0" } };
+	assert.deepEqual(withInstall(TO_INSTALL, view, true, wrong), { waves: null, wrong: true });
+	// With the tick off nobody minds the numbers under it; and a server that carries nobody is installed without them.
+	assert.deepEqual(withInstall(TO_INSTALL, view, false, wrong), { waves: null, wrong: false });
+	assert.deepEqual(withInstall(TO_INSTALL, { ...view, most: 0 }, true, FIRST_CHOICE), { waves: null, wrong: false });
+	const takes = { llm: false, client: false, voice: false };
+	assert.deepEqual(orderOf("install", TO_INSTALL, null, false, takes, ORDER), { kind: "install", sleep: false, ...takes, population: ORDER });
+	assert.deepEqual(argsOf(orderOf("install", TO_INSTALL, null, false, takes)), { sleep: false, ...takes, population: null });
+	const setup = page("Setup.tsx");
+	assert.equal(setup.match(/takes, population\.waves\)/g)?.length, 2);
+	assert.match(setup, /mayInstall\(setup, check\.busy\) && !bots\.wrong/);
+});
+
+test("the numbers of an order go to the core one by one", () => {
+	assert.deepEqual(argsOf({ kind: "orderPopulation", waves: { ...ORDER, first: 0 } }), { bots: 60, first: 0, wave: 4, pause: 7 });
+	assert.deepEqual(argsOf({ kind: "cancelPopulation" }), {});
+	assert.deepEqual(argsOf({ kind: "giveRights", name: "Kain" }), { name: "Kain" });
+	assert.equal(saysItself("orderPopulation") && saysItself("cancelPopulation"), true);
+	const source = readFileSync(new URL("../src/project.ts", import.meta.url), "utf8");
+	assert.match(source, /orderPopulation: "order_population"/);
+	assert.match(source, /cancelPopulation: "cancel_population"/);
+});
+
+test("Home: what is said of every state, and what can be done", () => {
+	const all: [Partial<PopulationView>, string, string[] | undefined, string[] | undefined][] = [
+		[{}, "running", ["population.empty"], ["choose"]],
+		[{ state: { kind: "unknown" } }, "ready", ["population.unknown"], []],
+		[{ state: { kind: "oldBuild" } }, "running", ["population.oldBuild"], []],
+		[{ state: { kind: "ordered", order: ORDER } }, "running", ["population.waits.server"], ["change", "cancel"]],
+		[{ state: { kind: "ordered", order: ORDER } }, "ready", ["population.waits.world"], ["change", "cancel"]],
+		[{ state: { kind: "waiting", order: ORDER } }, "running", ["population.waits.player"], ["change", "cancel"]],
+		[{ state: { kind: "waiting", order: ORDER } }, "ready", ["population.waits.world"], ["change", "cancel"]],
+		[{ state: { kind: "goes", created: 0, all: 60, end: 1, ours: true } }, "running", ["population.goes"], ["stop"]],
+		[{ state: { kind: "goes", created: 17, all: 60, end: 1, ours: true } }, "ready", ["population.goes", "population.goes.asleep"], ["stop"]],
+		// Not ours: it is not stopped from here.
+		[{ state: { kind: "goes", created: 17, all: 60, end: 1, ours: false } }, "running", ["population.goes", "population.goes.gm"], []],
+		[{ state: { kind: "stopping" } }, "running", ["population.stopping"], []],
+		[{ state: { kind: "stopping" } }, "ready", ["population.stopping.asleep"], []],
+		[{ state: { kind: "settled", bots: 60 } }, "running", undefined, undefined],
+		[{ state: { kind: "settled", bots: 60 }, refused: "bots" }, "running", undefined, undefined],
+		[{ locked: "noStep" }, "running", undefined, undefined],
+		[{ locked: "notInstalled" }, "blocked", undefined, undefined],
+	];
+	for (const [view, world, lines, buttons] of all) {
+		const state = seen(view, world);
+		assert.deepEqual([words(state, null), acts(state, null)], [lines, buttons], JSON.stringify([view, world]));
+	}
+	assert.equal(homePopulation({ ...seen({}), population: null }, null), null);
+	assert.equal(homePopulation(seen({}, "ready", SETUP_READY, false), null), null);
+	const update = { ...beside("install", 5, 5, 9, stages(["bots", "running", 9])), background: false };
+	assert.equal(homePopulation(seen({}, "updating", { ...SETUP_READY, job: update }), null), null);
+	// Beside a download it is there.
+	assert.ok(homePopulation(seen({}, "running", { ...SETUP_READY, job: beside("llm", 5, 5, 9, stages(["llm", "running", 9])) }), null));
+	assert.equal(translate("ru", "population.goes", { created: 17, all: 60 }), "Мир заселяется: 17 из 60.");
+	assert.deepEqual(homePopulation(seen({ state: { kind: "waiting", order: ORDER } }), null)?.order, ORDER);
+	assert.match(page("Home.tsx"), /<PopulationBlock check=\{check\} \/>/);
+});
+
+test("Home: while an order is written, why it was not, and why the server did not take it", () => {
+	for (const [view, busy] of [[{ work: "order" }, null], [{}, "orderPopulation"]] as [Partial<PopulationView>, Busy | null][]) {
+		const shown = homePopulation(seen(view), busy);
+		assert.deepEqual([shown?.lines.at(-1)?.word, shown?.mark], ["population.writes.order", "wait"]);
+	}
+	assert.equal(words(seen({ work: "cancel", state: { kind: "waiting", order: ORDER } }), null)?.at(-1), "population.writes.cancel");
+	const failure = { kind: "failed", details: "SETUP 39 FAILED: the world is being changed: step 09 runs now." } as const;
+	const failed = homePopulation(seen({ failure }), null);
+	assert.deepEqual([failed?.lines.map(({ word }) => word), failed?.details, failed?.mark], [["population.empty", "population.failed", "population.reason.changes"], failure.details, null]);
+	// Words nobody has a translation for stand as they are.
+	assert.deepEqual(words(seen({ failure: { kind: "failed", details: "odd" } }), null), ["population.empty", "population.failed"]);
+	assert.deepEqual(words(seen({}), null, null, { kind: "busy", details: null }), ["population.empty", "population.failed", "population.failed.busy"]);
+	assert.equal(homePopulation(seen({}), null, { details: "os error 2" })?.details, "os error 2");
+	// A new press takes the old words away.
+	assert.deepEqual(words(seen({ failure, work: "order" }), null), ["population.empty", "population.writes.order"]);
+	for (const refused of ["format", "numbers", "bots", "late", "gm"] as const) {
+		const shown = homePopulation(seen({ refused }), null);
+		assert.deepEqual([shown?.lines.at(-1)?.word, shown?.mark], [`population.refused.${refused}`, null]);
+	}
+	const locked = homePopulation(seen({ locked: "updating" }), null);
+	assert.deepEqual([locked?.lines.at(-1)?.word, locked?.mark], ["population.locked.updating", "lock"]);
+	assert.equal(homePopulation(seen({}), "wake")?.mark, "closed");
+	assert.deepEqual((["empty", "ordered", "waiting", "goes", "settled"] as const).map((kind) => mayOrder({ ...EMPTY, state: { kind } as PopulationView["state"] })), [true, true, true, false, false]);
+	assert.equal(mayOrder(null), false);
+});
+
+test("every refusal of step 39 and of the server has its words", () => {
+	const step = readFileSync(project("setup/39_population.ps1"), "utf8");
+	// By the contract, letter by letter.
+	assert.deepEqual(REASONS.map(([said]) => said), ["the server is not set up", "the bots are of an older build", "the world is being changed", "the numbers are out of range", "step 39 already runs"]);
+	for (const [said, word] of REASONS) {
+		assert.ok(step.includes(`'${said}'`), said);
+		assert.ok(isWordKey(word), word);
+		assert.equal(populationReason({ kind: "failed", details: `SETUP 39 FAILED: ${said}: more.` }), word);
+	}
+	assert.deepEqual((["notStarted", "timedOut", "busy", "closed", "noStep", "failed"] as const).map((kind) => populationReason({ kind, details: null })), ["population.failed.notStarted", "population.failed.timedOut", "population.failed.busy", "population.failed.closed", null, null]);
+	const server = readFileSync(project("src/aibots/AiPopulation.java"), "utf8");
+	const said = [...server.matchAll(/static final String WHY_\w+ = "(\w+)"/g)].map(([, why]) => `population.refused.${why}`);
+	assert.deepEqual(said.sort(), Object.keys(populationRu).filter((key) => key.startsWith("population.refused.")).sort());
+});
+
+test("the installation without its last stage is still a good one, and it says what to press", () => {
+	const failure = { kind: "failed", details: "SETUP 39 FAILED: the bots are of an older build" } as const;
+	const last: JobEnd = { kind: "install", result: { kind: "done", changed: true }, also: [{ stage: "population", failure }], population: null, stages: [...INSTALLED, ...stages(["population", "failed", 2])], seconds: 9 };
+	const state = { verdict: { remarks: [], blocking: [], clientReady: true, ready: true }, setup: { ...SETUP_READY, last }, llm: null } as unknown as Parameters<typeof endOf>[1];
+	const end = endOf(last, state);
+	assert.deepEqual([end.title, end.tone, end.retry], ["setup.done.install", "ok", false]);
+	assert.deepEqual(end.also, [{ stage: "population", lines: [{ word: "population.notPlaced", tone: "attention" }, { word: "population.reason.oldBuild", tone: "attention" }], details: failure.details }]);
+	// Beside a model that did not come too.
+	const llm: JobEnd = { ...last, result: { kind: "failed", stage: "llm", failure: { kind: "failed", details: "x" } }, stages: [...last.stages, ...stages(["llm", "failed", 1])] };
+	assert.deepEqual(endOf(llm, { ...state, setup: { ...SETUP_READY, last: llm } }).also, [notPlaced(last.also[0]!)]);
+	assert.equal(endOf({ ...last, also: [] }, state).also, undefined);
+	// The demo is what the core answers: the work is done, the stage has failed, and why is in `also`.
+	const { setup } = POPULATION_DEMOS.botsNotPlaced!;
+	assert.deepEqual([setup.last?.result, setup.last?.also, setup.last?.stages.at(-1)?.state], [{ kind: "done", changed: true }, last.also, "failed"]);
+	assert.deepEqual(endOf(setup.last!, { ...state, setup }).also, end.also);
+});
+
+test("the launcher looks more often while an order is on its way", () => {
+	const quiet = { activity: "stopped" } as const;
+	const at = (view: { work: unknown; state: { kind: string } } | null, world = "running") =>
+		pauseAfter({ running: { gameServer: quiet, loginServer: quiet, chatModel: quiet, memoryModel: quiet }, verdict: { world }, population: view } as unknown as Parameters<typeof pauseAfter>[0]);
+	assert.equal(at({ work: "order", state: { kind: "empty" } }), JOB_POLL_MS);
+	assert.deepEqual(["ordered", "stopping"].map((kind) => at({ work: null, state: { kind } })), [LOADING_POLL_MS, LOADING_POLL_MS]);
+	// A sleeping server takes nothing: there is nothing to hurry to.
+	assert.deepEqual([at({ work: null, state: { kind: "ordered" } }, "ready"), at({ work: null, state: { kind: "waiting" } }), at({ work: null, state: { kind: "goes" } }), at(null)], [POLL_MS, POLL_MS, POLL_MS, POLL_MS]);
+});
+
+test("the words: for a beginner, of the buttons as they are called, and nothing at once twice", () => {
+	for (const text of [...Object.values(populationRu), ...Object.values(populationEn)]) {
+		assert.doesNotMatch(text, /шаг 39|step 39|процесс|\bprocess\b|accesslevel|\bGM\b|\bГМ|json|\bid\b/i, text);
+	}
+	for (const lang of LANGS) {
+		const has = (key: Parameters<typeof translate>[1], ...names: Parameters<typeof translate>[1][]) => {
+			for (const name of names) {
+				assert.ok(translate(lang, key).includes(inside(lang, name)), `${lang} ${key}: ${name}`);
+			}
+		};
+		has("population.later", "population.go", "nav.home");
+		has("population.notPlaced", "population.go", "nav.home");
+		has("population.fix", "population.tick");
+		has("population.oldBuild", "repair.rebuild", "repair.rebuild.go");
+		has("population.reason.oldBuild", "repair.rebuild", "repair.rebuild.go");
+		has("population.reason.notSetUp", "nav.setup");
+		has("mind.voice.note", "voice.start", "nav.home");
+		assert.doesNotMatch(translate(lang, "mind.voice.note"), /start_voice/);
+	}
+	assert.deepEqual([howOf(ORDER), howOf({ ...ORDER, first: 0 }), howOf({ ...ORDER, bots: 30, first: 30 })].map(({ word }) => word), ["population.how", "population.how.waves", "population.how.once"]);
+	// The question says what stays, and the window is one for both pages.
+	assert.match(translate("ru", "population.ask.stay"), /останутся.*не придут/);
+	assert.match(page("Population.tsx"), /<PopulationChoice[\s\S]*<PopulationChoice/);
+});
+
+test("the demo: every state is there, and the buttons work", async (t) => {
+	const kinds = new Set(Object.values(POPULATION_DEMOS).map((demo) => populationOf(demo).state.kind));
+	assert.deepEqual([...kinds].sort(), ["empty", "goes", "oldBuild", "ordered", "settled", "stopping", "unknown", "waiting"]);
+	const real = Date.now;
+	let late = 0;
+	Date.now = () => real() + late;
+	t.after(() => (Date.now = real));
+	const now = seen({}) as ProjectState;
+	const began = demoPopulation("order_population", { ...ORDER }, now)!;
+	const kindAt = async (passed: number) => {
+		late = passed;
+		const view = (await began.next("project_state")).population;
+		return [view?.state.kind, view?.work];
+	};
+	assert.deepEqual([await kindAt(0), await kindAt(2000), await kindAt(4000)], [["empty", "order"], ["ordered", null], ["waiting", null]]);
+	assert.equal(demoPopulation("play", undefined, now), null);
+});

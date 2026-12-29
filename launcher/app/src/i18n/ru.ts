@@ -1,11 +1,15 @@
+import { adminRu } from "./adminRu";
 import { clientRu } from "./clientRu";
 import { llmRu } from "./llmRu";
 import { mindRu } from "./mindRu";
+import { populationRu } from "./populationRu";
 import { ratesRu } from "./ratesRu";
 import { repairRu } from "./repairRu";
 import { settingsRu } from "./settingsRu";
 import { setupRu } from "./setupRu";
 import { sleepRu } from "./sleepRu";
+import { stopRu } from "./stopRu";
+import { voiceRu } from "./voiceRu";
 import { windowsRu } from "./windowsRu";
 
 // The Russian words. The keys of this file are the keys of every dictionary (see en.ts); "msg.*" and "remark.*" are the keys of
@@ -20,6 +24,10 @@ export const ru = {
 	...clientRu,
 	...repairRu,
 	...windowsRu,
+	...voiceRu,
+	...stopRu,
+	...adminRu,
+	...populationRu,
 	"app.name": "L2 Single Player",
 	"app.later": "позже",
 	"app.langLabel": "Язык",

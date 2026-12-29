@@ -371,6 +371,7 @@ fn shape() {
         "kind": "install", "background": false, "percent": 0.0, "asidePercent": null, "seconds": 0,
         "stages": [{"id": "database", "state": "running", "seconds": 0}, {"id": "schema", "state": "waiting", "seconds": null}],
         "now": {"phase": "dbDownload", "bytes": null, "total": 106_623_921, "slow": false},
+        "canStop": false, "stopping": false, "stopFailed": null,
     });
     assert_eq!(serde_json::to_value(bench.view()).unwrap(), expected);
 }

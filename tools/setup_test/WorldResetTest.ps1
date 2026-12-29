@@ -128,9 +128,9 @@ $DieWorld = Edit-Text $TextWorld @(
 $PartNames = Get-L2WorldParts
 $GoesDirs = @('memory', 'archive')
 $GoesFiles = @('chronicle.json', 'legacy.json', 'quest_log.json', 'active.txt', 'retired.txt', 'companion.json', 'debts.json', 'clans.json', 'market.json', 'gear_gift.json', 'mana_gift.json',
-  'siege_smiths.json', 'craftlab.json', 'questlab.json', 'dynamic.json', 'raid_lessons.json', 'cloud_bots.json', 'crystal_orders.json', 'route_disputed.json.bad', 'rank_history.jsonl')
+  'siege_smiths.json', 'dungeon_lab.json', 'population_order.json', 'population.json', 'craftlab.json', 'questlab.json', 'dynamic.json', 'raid_lessons.json', 'cloud_bots.json', 'crystal_orders.json', 'route_disputed.json.bad', 'rank_history.jsonl', 'party_stats.jsonl', 'party_stats.jsonl.1')
 $StaysDirs = @('kb', 'map', 'map_cache', 'reports')
-$StaysFiles = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json', 'hotspots.json', 'goal_roads_found.json', 'agent_guides.json',
+$StaysFiles = @('learned_routes.json', 'route_problems.json', 'route_edits.json', 'siege_posts.json', 'learned_skills.json', 'route_disputed.json', 'dungeon_rooms.json', 'raid_lab.json', 'hotspots.json', 'goal_roads_found.json', 'agent_guides.json',
   'life.ini', 'debug.ini', 'agent.ini', 'synonyms.txt', 'door_packet.txt', 'crest_format.json', 'keep_items.json', 'cloud_usage.json', 'traders.json', 'crystals.json', 'web_cache.txt')
 
 function Set-Db {
@@ -363,7 +363,7 @@ try {
     $left = @(@(Get-ChildItem -LiteralPath "$p\$Bots" -Force).Name | Sort-Object)
     Check "-Reset: only the names that stay are left in aibots ($($left.Count))" (($left -join ',') -eq (@($staying | Sort-Object) -join ','))
     $stayNow = @((Get-WorldPrint $p).Split("`n") | Where-Object { $_.StartsWith("$Bots\") })
-    Check "the roads, the settings and the derived files are byte for byte in their places ($($stayStart.Count))" (($stayStart.Count -eq 28) -and (($stayNow -join "`n") -eq ($stayStart -join "`n")))
+    Check "the roads, the settings and the derived files are byte for byte in their places ($($stayStart.Count))" (($stayStart.Count -eq 30) -and (($stayNow -join "`n") -eq ($stayStart -join "`n")))
     $c = @(Get-Copies $p)
     $k = Read-Keys "$p\backup\$($c[0])\copy.txt"
     Check 'the copy: every key of copy.txt, whole, no .part, the counts of the database and of the bots, no schema mark' (($c.Count -eq 1) -and ($c[0] -match '^reset_\d{8}_\d{6}$') -and ($k.format -eq '1') -and ($k.kind -eq 'reset') -and ("reset_$($k.time)" -eq $c[0]) -and ($k.state -eq 'whole') -and ($k.version -eq '2026.12.28') -and ($k.project_sha -eq $ShaProject) -and ($k.core_sha -eq $ShaCore) -and ($k.world_format -eq '1') -and ($k.mariadb -eq '12.3.4') -and ($k.port -eq '47421') -and ($k.db_files -eq '4') -and ([int]$k.db_bytes -gt 40) -and ($k.bots_files -eq "$($GoesFiles.Count + 2 + 4)") -and ($k.schema_mark -eq 'no') -and ($k.clean_stop -eq 'yes'))

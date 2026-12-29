@@ -32,20 +32,20 @@ const LINE: &str = "127.0.0.1 l2authd.lineage2.com\r\n";
 const ENOUGH: Duration = Duration::from_secs(30);
 
 /// `link` becomes a link to the folder, as step 37 makes it.
-fn make_link(link: &Path, folder: &Path) {
+pub fn make_link(link: &Path, folder: &Path) {
     let end = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(folder).output().unwrap();
     assert!(end.status.success(), "{end:?}");
 }
 
 /// The game of the player: a folder with system\l2.exe outside of the project.
-fn game_of_the_player() -> TempDir {
+pub fn game_of_the_player() -> TempDir {
     let temp = TempDir::named("игра игрока ");
     temp.file(r"system\l2.exe", "");
     temp
 }
 
 /// Everything is in place but the bot AI model and the game; steps 03 and 37 are here.
-fn without_the_game() -> Scenery {
+pub fn without_the_game() -> Scenery {
     let (temp, windows, inspector) = without_the_model();
     temp.file(STEP_CLIENT.file, "");
     temp.file(ENTRY_STEP, "");
@@ -243,7 +243,7 @@ fn a_folder_the_step_refuses() {
         makes(root, run);
         Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
     });
-    assert_eq!((refused(&inspector.install_client()), failure()), (None, None));
+    assert_eq!((refused(&inspector.install_client(false)), failure()), (None, None));
     to_the_end(&inspector);
 }
 
@@ -287,7 +287,7 @@ fn the_folder_and_the_rest_meanwhile() {
             assert_eq!(refused(&again), Some(FailureKind::Closed));
             states.push(again);
         }
-        for closed in [inspector.install_client(), inspector.install_server(true, true, true), inspector.repair_server(Work::Access), inspector.update_project(true, None).unwrap()] {
+        for closed in [inspector.install_client(false), inspector.install_server(true, true, true, false, None), inspector.repair_server(Work::Access), inspector.update_project(true, None).unwrap()] {
             assert_eq!(refused(&closed), Some(FailureKind::Busy));
             states.push(closed);
         }
@@ -553,7 +553,7 @@ fn the_question_goes_with_the_work() {
         makes(root, run);
         Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
     });
-    let state = inspector.install_client();
+    let state = inspector.install_client(false);
     assert_eq!((refused(&state), state.client.unwrap().entry), (None, Entry::Asking));
     to_the_end(&inspector);
     // The second question is not asked while the first one is open.
@@ -588,7 +588,7 @@ fn no_question_without_the_game() {
             makes(root, run);
             Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
         });
-        let state = if model { inspector.install_llm(false) } else { inspector.install_server(false, true, false) };
+        let state = if model { inspector.install_llm(false, false) } else { inspector.install_server(false, true, false, false, None) };
         assert_eq!((refused(&state), state.client.unwrap().entry), (None, Entry::Closed));
         to_the_end(&inspector);
         assert!(windows.raised.lock().unwrap().is_empty(), "{model}");

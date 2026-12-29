@@ -1,5 +1,6 @@
 // Tests on temporary folders. The names of most of them have a space and Cyrillic letters.
 
+mod admin_rights_tests;
 mod after_world_tests;
 mod author_pages_tests;
 mod author_settings_tests;
@@ -19,7 +20,10 @@ mod local_db_tests;
 mod local_http_tests;
 mod memory_tests;
 mod module_api_tests;
+mod one_look_tests;
 mod pages_tests;
+mod population_job_tests;
+mod population_tests;
 mod project_git_tests;
 mod project_tests;
 mod record_tests;
@@ -41,12 +45,16 @@ mod start_tests;
 mod strangers_tests;
 mod takeover_tests;
 mod step_lock_tests;
+mod step_tree_tests;
+mod stop_tests;
 mod state_tests;
 mod text_tests;
 mod tray_tests;
 mod update_check_tests;
 mod verdict_tests;
 mod video_card_tests;
+mod voice_helper_tests;
+mod voice_job_tests;
 mod wake_tests;
 mod world_part_tests;
 

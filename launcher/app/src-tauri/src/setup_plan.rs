@@ -9,6 +9,7 @@ use crate::client_plan::{self, ClientOffer};
 use crate::geodata_source::{self, geodata_source, is_cut, Geodata, GEODATA_SOURCE};
 use crate::hidden_step::FailureKind;
 use crate::local_db;
+use crate::population::Waves;
 use crate::project_git::Folder;
 use crate::repair_plan;
 use crate::running::{self, Activity, Java, Observed};
@@ -17,6 +18,7 @@ pub use crate::setup_phases::{phases, usual_seconds, Growing, PhaseId, StageId};
 use crate::state::{is_for_the_wizard, local_database_is_broken, schema, Component, Condition, Log, Schema};
 use crate::text::{read_text, FileText};
 use crate::video_card::{Build, Choice, Weak};
+use crate::voice_plan::{self, VoiceOffer};
 use crate::world_part::plain_path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,10 +26,12 @@ use crate::world_part::plain_path;
 pub enum JobKind {
     Install,
     Update,
-    /// The bot AI model alone; the game may come after it, when both are left of an installation.
+    /// The bot AI model alone; the game and the voice may come after it, when they are left of an installation.
     Llm,
-    /// The game alone.
+    /// The game alone; the voice may come after it.
     Client,
+    /// The voice alone.
+    Voice,
     /// The four of "Repair" (repair_plan.rs): new passwords of the database; a new world; the world of the copy; the server and the bots
     /// built anew.
     Access,
@@ -44,7 +48,7 @@ impl JobKind {
 
     /// No server is touched from its beginning on.
     pub fn is_aside(self) -> bool {
-        matches!(self, Self::Llm | Self::Client)
+        matches!(self, Self::Llm | Self::Client | Self::Voice)
     }
 }
 
@@ -77,8 +81,11 @@ pub const STEP_GEODATA_GET: StepFile = step("36", r"setup\36_geodata_get.ps1", r
 const STEP_UPDATE: StepFile = step("23", r"setup\23_update.ps1", r"setup\logs\23_update.log", true);
 const STEP_LLM: StepFile = step("08", r"setup\08_llm.ps1", r"setup\logs\08_llm.log", false);
 pub const STEP_CLIENT: StepFile = step("37", r"setup\37_client_get.ps1", r"setup\logs\37_client_get.log", false);
+pub const STEP_VOICE: StepFile = step("25", r"setup\25_voice.ps1", r"setup\logs\25_voice.log", false);
 /// Refuses while a server works, and without it steps 32 and 02 know no other world than the one that is there.
 pub const STEP_WORLD: StepFile = step("35", r"setup\35_world_reset.ps1", r"setup\logs\35_world_reset.log", true);
+/// It touches no server: an order for the bots is a file the server reads.
+pub const STEP_POPULATION: StepFile = step("39", r"setup\39_population.ps1", r"setup\logs\39_population.log", false);
 /// A step 08 without this word is older than the launcher: it is told nothing of the build and downloads whatever is the newest.
 pub const LLM_STEP_WORD: &str = "[string]$Build";
 
@@ -114,6 +121,8 @@ pub struct Order {
     pub look: Option<String>,
     /// The world is put to sleep before the first step.
     pub asleep: bool,
+    /// The numbers of its stage `Population`.
+    pub population: Option<Waves>,
     pub runs: Vec<Run>,
 }
 
@@ -130,10 +139,15 @@ pub fn stages_of<'a>(runs: impl IntoIterator<Item = &'a Run>) -> Vec<StageId> {
 
 /// The steps that make these stages of the installation.
 pub fn runs_of(stages: &[StageId]) -> Vec<Run> {
-    stages.iter().copied().filter_map(run_of).collect()
+    runs_with(stages, None)
 }
 
-fn run_of(stage: StageId) -> Option<Run> {
+/// The same with the numbers of the stage `Population`: without them it has no step.
+pub fn runs_with(stages: &[StageId], population: Option<Waves>) -> Vec<Run> {
+    stages.iter().filter_map(|stage| run_of(*stage, population)).collect()
+}
+
+fn run_of(stage: StageId, population: Option<Waves>) -> Option<Run> {
     let build = |word: &str| vec!["-Build".to_string(), word.to_string()];
     let key = |word: &str| vec![word.to_string()];
     let args = match stage {
@@ -145,6 +159,7 @@ fn run_of(stage: StageId) -> Option<Run> {
         StageId::LlmCuda => build("cuda"),
         StageId::LlmVulkan => build("vulkan"),
         StageId::LlmCpu => build("cpu"),
+        StageId::Population => population?.args(),
         _ => Vec::new(),
     };
     let step = match stage {
@@ -155,8 +170,10 @@ fn run_of(stage: StageId) -> Option<Run> {
         StageId::Bots => &STEP_BOTS,
         StageId::Geodata => &STEP_GEODATA,
         StageId::GeodataGet => &STEP_GEODATA_GET,
+        StageId::Population => &STEP_POPULATION,
         StageId::LlmCuda | StageId::LlmVulkan | StageId::LlmCpu => &STEP_LLM,
         StageId::Client => &STEP_CLIENT,
+        StageId::Voice => &STEP_VOICE,
         // Of the update: one step makes them all.
         StageId::Look | StageId::Asleep | StageId::Download | StageId::Replace => return None,
     };
@@ -172,7 +189,7 @@ pub fn update_under_way() -> Run {
     Run { step: &STEP_UPDATE, args: Vec::new(), stages: vec![StageId::Download, StageId::Replace, StageId::Bots] }
 }
 
-/// Whether only the bot AI model and the game are left: nothing of the server is touched from here on.
+/// Whether only the bot AI model, the game and the voice are left: nothing of the server is touched from here on.
 pub fn only_aside<'a>(runs: impl IntoIterator<Item = &'a Run>) -> bool {
     runs.into_iter().flat_map(|run| &run.stages).all(|stage| stage.is_aside())
 }
@@ -204,12 +221,14 @@ impl Channel {
 /// What the player has pressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
-    /// What the server lacks; `llm` - and the bot AI model after it, `client` - and the game after all.
-    Install { llm: bool, client: bool },
-    /// The bot AI model; `client` - and the game after it: both were left of an installation.
-    Llm { client: bool },
-    /// The game alone.
-    Client,
+    /// What the server lacks; `population` - and the bots of its world are ordered then, `llm` - and the bot AI model after it, `client` -
+    /// and the game after that, `voice` - and the voice after all.
+    Install { llm: bool, client: bool, voice: bool, population: Option<Waves> },
+    /// The bot AI model, and what else was left of an installation.
+    Llm { client: bool, voice: bool },
+    Client { voice: bool },
+    /// The voice alone.
+    Voice,
     /// The channel counts only for a folder from a ZIP: any other has its own.
     Update(Option<Channel>),
 }
@@ -219,13 +238,14 @@ impl Wish {
         match self {
             Wish::Install { .. } => JobKind::Install,
             Wish::Llm { .. } => JobKind::Llm,
-            Wish::Client => JobKind::Client,
+            Wish::Client { .. } => JobKind::Client,
+            Wish::Voice => JobKind::Voice,
             Wish::Update(_) => JobKind::Update,
         }
     }
 }
 
-/// Why what is missing cannot be made here. The bot AI model and the game are hindered by none of these, an update only by `HalfWorld`.
+/// Why what is missing cannot be made here. The bot AI model, the game and the voice are hindered by none of these, an update only by `HalfWorld`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InstallClosed {
@@ -295,6 +315,7 @@ pub struct InstallPlan {
     pub llm: Option<LlmOffer>,
     /// The same of the game; None also while a link leads to the folder of the player, whether there is a game or not.
     pub client: Option<ClientOffer>,
+    pub voice: Option<VoiceOffer>,
 }
 
 /// The two stages of the database. One of the system is not touched, whether its step 02 has finished or not.
@@ -380,6 +401,7 @@ pub fn install_plan(root: &Path, components: &[Component], choice: &Choice, log:
         geodata,
         llm,
         client: client_plan::offer(root),
+        voice: voice_plan::offer(root),
     }
 }
 
@@ -400,8 +422,8 @@ impl InstallPlan {
 }
 
 /// What is left to make when the core is made: step 01 may have set the server aside, and all that was in it is missing now. What was
-/// `planned` stays: the bots are built anew on a new core whatever their last build was, and the bot AI model and the game were asked for
-/// by the player.
+/// `planned` stays: the bots are built anew on a new core whatever their last build was, and the bots of the world, the bot AI model, the game
+/// and the voice were asked for by the player.
 pub fn rest_after_core(root: &Path, components: &[Component], log: Log, planned: &[StageId]) -> Result<Vec<StageId>, FailureKind> {
     if waits_for_the_wizard(root, log) {
         return Err(FailureKind::WizardDatabase);
@@ -412,7 +434,7 @@ pub fn rest_after_core(root: &Path, components: &[Component], log: Log, planned:
     let is_known = missing.iter().any(of_geodata);
     let mut stages = SERVER[1..].to_vec();
     stages.retain(|stage| missing.contains(stage) || (planned.contains(stage) && !(is_known && of_geodata(stage))));
-    stages.extend(planned.iter().filter(|stage| stage.is_aside()));
+    stages.extend(planned.iter().filter(|stage| **stage == StageId::Population || stage.is_aside()));
     Ok(stages)
 }
 
@@ -458,6 +480,8 @@ pub enum Closed {
     LlmElsewhere,
     /// The same of step 37.
     ClientElsewhere,
+    /// The same of step 25.
+    VoiceElsewhere,
     /// Step 37 works in the folder of the player for this launcher (project_client.rs). The world is open too.
     OwnFolder,
 }
@@ -465,7 +489,7 @@ pub enum Closed {
 impl Closed {
     /// A step works, whosever it is: there is nothing to do but to wait for its end.
     pub fn by_a_step(self) -> bool {
-        matches!(self, Self::Busy | Self::LlmElsewhere | Self::ClientElsewhere | Self::OwnFolder)
+        matches!(self, Self::Busy | Self::LlmElsewhere | Self::ClientElsewhere | Self::VoiceElsewhere | Self::OwnFolder)
     }
 }
 
@@ -476,6 +500,7 @@ pub fn closed(servers: Servers, can_sleep: bool, busy: bool, aside: Option<Stran
         (true, _) | (false, Some(Stranger::Server)) => return Some(Closed::Busy),
         (false, Some(Stranger::Client)) => return Some(Closed::ClientElsewhere),
         (false, Some(Stranger::Llm)) => return Some(Closed::LlmElsewhere),
+        (false, Some(Stranger::Voice)) => return Some(Closed::VoiceElsewhere),
         (false, None) => {}
     }
     match servers {
@@ -487,7 +512,7 @@ pub fn closed(servers: Servers, can_sleep: bool, busy: bool, aside: Option<Stran
 
 /// A press of the button against what the fresh check says. `sleep` - the player has agreed to put the world to sleep; `own_database` -
 /// the folder has a database of its own (or a part of one), and a version without step 32 would leave it with a world that does not wake.
-/// The bot AI model and the game touch no server: only another step stands in their way.
+/// The bot AI model, the game and the voice touch no server: only another step stands in their way.
 pub fn order(
     wish: Wish,
     sleep: bool,
@@ -507,20 +532,27 @@ pub fn order(
     let (kind, asleep) = (wish.kind(), needs_sleep);
     let llm = plan.llm.as_ref().map(|offer| StageId::of_build(offer.build));
     let client = plan.client.as_ref().map(|_| StageId::Client);
+    let voice = plan.voice.as_ref().map(|_| StageId::Voice);
+    // The first of these is what the button is about; what else was ticked and is in place already is simply not made.
+    let aside = |first: Option<StageId>, after: [Option<StageId>; 2]| {
+        let stages: Vec<StageId> = [first.ok_or(FailureKind::Closed)?].into_iter().chain(after.into_iter().flatten()).collect();
+        Ok(Order { kind, look: None, asleep: false, population: None, runs: runs_of(&stages) })
+    };
     match wish {
         Wish::Install { .. } if plan.closed.is_some() || plan.stages.is_empty() => Err(FailureKind::Closed),
-        Wish::Install { llm: with_llm, client: with_client } => {
+        Wish::Install { population: Some(waves), .. } if !waves.fits() => Err(FailureKind::Closed),
+        Wish::Install { llm: with_llm, client: with_client, voice: with_voice, population } => {
             // The last ones: the server is ready by then, and the world is open beside them.
-            let after = llm.filter(|_| with_llm).into_iter().chain(client.filter(|_| with_client));
-            let stages: Vec<StageId> = plan.stages.iter().copied().chain(after).collect();
-            Ok(Order { kind, look: None, asleep, runs: runs_of(&stages) })
+            let after = [llm.filter(|_| with_llm), client.filter(|_| with_client), voice.filter(|_| with_voice)];
+            let of_server = plan.stages.iter().copied().chain(population.map(|_| StageId::Population));
+            let stages: Vec<StageId> = of_server.chain(after.into_iter().flatten()).collect();
+            Ok(Order { kind, look: None, asleep, population, runs: runs_with(&stages, population) })
         }
-        Wish::Llm { client: with_client } => {
-            let stage = llm.ok_or(FailureKind::Closed)?;
-            let stages: Vec<StageId> = [stage].into_iter().chain(client.filter(|_| with_client)).collect();
-            Ok(Order { kind, look: None, asleep: false, runs: runs_of(&stages) })
+        Wish::Llm { client: with_client, voice: with_voice } => {
+            aside(llm, [client.filter(|_| with_client), voice.filter(|_| with_voice)])
         }
-        Wish::Client => Ok(Order { kind, look: None, asleep: false, runs: runs_of(&[client.ok_or(FailureKind::Closed)?]) }),
+        Wish::Client { voice: with_voice } => aside(client, [voice.filter(|_| with_voice), None]),
+        Wish::Voice => aside(voice, [None, None]),
         // Of two versions and in the middle of another world at once: the files come first, or neither could ever go on.
         Wish::Update(_) if plan.closed == Some(InstallClosed::HalfWorld) => Err(FailureKind::Closed),
         Wish::Update(picked) => {
@@ -530,7 +562,7 @@ pub fn order(
                 Folder::Git { .. } | Folder::Own => return Err(FailureKind::Closed),
             };
             let look = own_database.then(|| branch.to_string());
-            Ok(Order { kind, look, asleep, runs: vec![update_to(branch)] })
+            Ok(Order { kind, look, asleep, population: None, runs: vec![update_to(branch)] })
         }
     }
 }
@@ -538,7 +570,9 @@ pub fn order(
 /// A step of this folder that works, and not for this launcher. Of two at once the greater one matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stranger {
-    /// Step 08 alone: the game goes on beside it.
+    /// Step 25 alone: the voice is turned on only after it.
+    Voice,
+    /// Step 08: the game goes on beside it.
     Llm,
     /// Step 37: the world goes on beside it.
     Client,
@@ -547,13 +581,14 @@ pub enum Stranger {
 }
 
 /// Which step of this folder these command lines run: from a window of the wizard, or left by a launcher that was closed. Steps 01 and
-/// 06 have no locks, and neither has a step 08 older than the launcher, so there is no other way to know.
+/// 06 have no locks, and neither have steps 08 and 25 older than the launcher, so there is no other way to know.
 pub fn a_step_runs(lines: &[String], root: &Path) -> Option<Stranger> {
     let runs = |file: &str| runs_file(lines, root, file);
     if FILES.into_iter().any(runs) {
         return Some(Stranger::Server);
     }
-    runs(STEP_CLIENT.file).then_some(Stranger::Client).or_else(|| runs(STEP_LLM.file).then_some(Stranger::Llm))
+    let aside = [(&STEP_CLIENT, Stranger::Client), (&STEP_LLM, Stranger::Llm), (&STEP_VOICE, Stranger::Voice)];
+    aside.into_iter().find(|(step, _)| runs(step.file)).map(|(_, step)| step)
 }
 
 /// One of these command lines runs this very step of this folder.

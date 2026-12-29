@@ -16,6 +16,7 @@ use crate::llm_switch;
 use crate::local_db::{self, Config, Mark, ServerJava};
 use crate::setup_plan::installs_the_model;
 use crate::text::{hosts_has_login, is_absent, last_log_end, read_text, FileText};
+use crate::voice_plan;
 
 /// A complete geodata pack of Interlude.
 const GEODATA_FILES: usize = 139;
@@ -40,15 +41,6 @@ const BIG_SWITCH: &str = r"llm\use_8b.txt";
 /// A start_llm.bat without this word is older than the switch: it starts the 8B model whenever its file is there.
 const BIG_SWITCH_WORD: &str = "use_8b.txt";
 const VOICE_SETUP: &str = r"setup\25_voice.bat";
-const VOICE_FILES: [&str; 7] = [
-    r"voice\whisper\Release\whisper-server.exe",
-    r"voice\whisper\ggml-small.bin",
-    r"voice\piper\piper.exe",
-    r"voice\voices\ru_RU-irina-medium.onnx",
-    r"voice\voices\ru_RU-irina-medium.onnx.json",
-    r"voice\voices\ru_RU-ruslan-medium.onnx",
-    r"voice\voices\ru_RU-ruslan-medium.onnx.json",
-];
 
 /// Whether the logs of the steps may be opened. A step opens its log anew for every line, and a line it writes while somebody reads is
 /// lost; a lost "FINISHED" makes a good step a failed one.
@@ -422,32 +414,24 @@ pub fn llm(places: &Places) -> Component {
     Component { remark, fix, ..wizard }
 }
 
-/// A download of step 25 that stopped: it writes into <file>.part and goes on from it.
-fn has_part_file(folder: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return false;
-    };
-    entries.flatten().any(|entry| match entry.file_type() {
-        Ok(kind) if kind.is_dir() => has_part_file(&entry.path()),
-        Ok(_) => entry.file_name().to_string_lossy().to_ascii_lowercase().ends_with(".part"),
-        Err(_) => false,
-    })
-}
 
 /// None - this version of the project has no voice at all.
 pub fn voice(places: &Places) -> Option<Component> {
-    let fix = if places.at(r"setup\00_wizard_voice.ps1").is_file() {
+    // An older step 25 has no lock, and the launcher does not run it: that is left to the wizard.
+    let fix = if voice_plan::offer(&places.root).is_some() {
+        Fix::Setup
+    } else if places.at(r"setup\00_wizard_voice.ps1").is_file() {
         Fix::Wizard { step: "voice" }
     } else if places.at(VOICE_SETUP).is_file() {
         Fix::File { file: VOICE_SETUP }
     } else {
         return None;
     };
-    let there = VOICE_FILES.iter().filter(|file| places.at(file).is_file()).count();
-    let total = VOICE_FILES.len();
+    let there = voice_plan::count(&places.root);
+    let total = voice_plan::FILES.len();
     let (state, found) = if there == total {
         (Condition::Ok, message(keys::VOICE_OK, []))
-    } else if has_part_file(&places.at("voice")) {
+    } else if voice_plan::has_part(&places.at("voice")) {
         (Condition::Attention, message(keys::VOICE_UNFINISHED, []))
     } else if there > 0 {
         (Condition::Attention, message(keys::VOICE_PARTIAL, [("missing", (total - there).into()), ("total", total.into())]))

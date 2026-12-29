@@ -133,7 +133,7 @@ fn world(facts: &Facts, blocked: bool, remarks: bool) -> World {
     } else if let Some(job) = facts.job {
         // It puts the world to sleep itself, so that is a part of it.
         match job {
-            JobKind::Install | JobKind::Llm | JobKind::Client => World::Installing,
+            JobKind::Install | JobKind::Llm | JobKind::Client | JobKind::Voice => World::Installing,
             JobKind::Update => World::Updating,
             JobKind::Access | JobKind::Reset | JobKind::Return | JobKind::Rebuild => World::Repairing,
         }

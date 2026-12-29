@@ -1,12 +1,16 @@
 import type { WordKey } from "./index";
+import { adminEn } from "./adminEn";
 import { clientEn } from "./clientEn";
 import { llmEn } from "./llmEn";
 import { mindEn } from "./mindEn";
+import { populationEn } from "./populationEn";
 import { ratesEn } from "./ratesEn";
 import { repairEn } from "./repairEn";
 import { settingsEn } from "./settingsEn";
 import { setupEn } from "./setupEn";
 import { sleepEn } from "./sleepEn";
+import { stopEn } from "./stopEn";
+import { voiceEn } from "./voiceEn";
 import { windowsEn } from "./windowsEn";
 
 // The English words: exactly the keys of ru.ts, a missing or an extra one is an error of tsc.
@@ -20,6 +24,10 @@ export const en: Record<WordKey, string> = {
 	...clientEn,
 	...repairEn,
 	...windowsEn,
+	...voiceEn,
+	...stopEn,
+	...adminEn,
+	...populationEn,
 	"app.name": "L2 Single Player",
 	"app.later": "later",
 	"app.langLabel": "Language",

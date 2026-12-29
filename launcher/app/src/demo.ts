@@ -28,18 +28,20 @@ import type {
 	Verdict,
 	WizardStep,
 } from "./project";
+import { which } from "./aside";
 import type { AuthorSettings, Bounds, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Tab, Unit } from "./authorSettings";
 import { CLIENT_DEMOS, CLOSED_GAME, clientPart, demoClient, GAME_HERE, gameOf, NO_GAME } from "./demoClient";
 import { demoModels, MODELS_DEMOS } from "./demoModels";
 import { demoGitHub, demoRepair, demoWork, NO_REPAIRS, SETUP_DEMOS, SETUP_NO_MODEL, SETUP_READY } from "./demoSetup";
+import { demoPopulation, POPULATION_DEMOS, populationOf } from "./demoPopulation";
+import { adminsOf, demoVoice, VOICE_DEMOS, voiceOf } from "./demoVoice";
 import { demoWorld } from "./demoWorld";
+import type { Waves } from "./population";
 import type { RateValues } from "./rates";
 
 const BADGE = "ДЕМО / DEMO";
 const GB = 2 ** 30;
-
 type Loader = (command: Command) => Promise<ProjectState>;
-
 function message(key: string, args: Message["args"] = {}): Message {
 	return { key, args };
 }
@@ -239,7 +241,7 @@ const LLM_SWITCH_FAILURE: StepFailure = {
 	details: "SETUP 34 FAILED: Access to the path 'C:\\L2SinglePlayer\\llm\\off.txt' is denied. Nothing was changed.",
 };
 
-interface Changes {
+interface Changes extends Partial<Pick<ProjectState, "client" | "voice" | "admins" | "population">> {
 	verdict?: Partial<Verdict>;
 	running?: Partial<ProjectState["running"]>;
 	components?: Component[];
@@ -256,7 +258,6 @@ interface Changes {
 	serverRates?: ServerRates | null;
 	sleep?: Sleep | null;
 	setup?: ProjectState["setup"];
-	client?: ProjectState["client"];
 }
 
 /** Nothing goes on and there are no buttons: the world does not work. */
@@ -281,7 +282,7 @@ const NO_SLEEP: Sleep = {
 const AWAKE: Sleep = { ...NO_SLEEP, canSleep: true, canRestart: true };
 
 /** What the core says of the pages and of the settings while the servers do this. */
-const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates" | "llm" | "sleep" | "setup">>>> = {
+const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "serverMemory"> & Partial<Pick<ProjectState, "serverRates" | "llm" | "sleep" | "setup" | "voice" | "admins" | "population">>>> = {
 	running: { pages: pages("open"), serverMemory: { ...BIG_PC, locked: "world" }, sleep: AWAKE },
 	loginStopped: {
 		pages: pages("open"),
@@ -301,7 +302,7 @@ const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "s
 		pages: pages("neverStarted"),
 		serverMemory: { ...BIG_PC, limit: { kind: "unknown" }, canUndo: false, locked: "noSetting" },
 	},
-	noRoot: { pages: null, serverMemory: null, serverRates: null, llm: null, sleep: null, setup: null },
+	noRoot: { pages: null, serverMemory: null, serverRates: null, llm: null, sleep: null, setup: null, voice: null, admins: null, population: null },
 };
 
 function answer({ verdict, running, ...rest }: Changes): Loader {
@@ -335,7 +336,7 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 		serverRates: PROJECT_RATES,
 		sleep: NO_SLEEP,
 		setup: SETUP_READY,
-		client: verdict?.clientReady === false ? CLOSED_GAME : GAME_HERE,
+		client: verdict?.clientReady === false ? CLOSED_GAME : GAME_HERE, voice: voiceOf({ setup: SETUP_READY }), admins: adminsOf({ setup: SETUP_READY }), population: populationOf({ setup: SETUP_READY }),
 		memoryQuestion: null,
 		stepFailure: null,
 		startTrouble: null,
@@ -409,7 +410,7 @@ function endsByForce(): Loader {
 }
 
 /** The pages "Setup" and the game (demoSetup.ts, demoClient.ts): the steps close the settings that start steps of their own. */
-const SETUPS = Object.entries({ ...SETUP_DEMOS, ...CLIENT_DEMOS }).map(([name, demo]): [string, Loader] => {
+const SETUPS = Object.entries({ ...SETUP_DEMOS, ...CLIENT_DEMOS, ...VOICE_DEMOS, ...POPULATION_DEMOS }).map(([name, demo]): [string, Loader] => {
 	const { setup, verdict, parts, llm: changes } = demo;
 	const client = gameOf(demo);
 	const part = clientPart(client, client.locked === "noStep" ? wizard("client") : { kind: "client" });
@@ -429,7 +430,7 @@ const SETUPS = Object.entries({ ...SETUP_DEMOS, ...CLIENT_DEMOS }).map(([name, d
 		}),
 		running: parts === "works" ? { ...ALL, ...(!llm.installed && models) } : verdict.world === "running" ? { ...ALL, ...models } : models,
 	};
-	return [name, answer({ setup: parts === "none" ? { ...setup, repair: NO_REPAIRS } : setup, verdict, llm, client, ...here, ...locked, ...(parts === "none" ? bare : partly) })];
+	return [name, answer({ setup: parts === "none" ? { ...setup, repair: NO_REPAIRS } : setup, verdict, llm, client, voice: voiceOf(demo), admins: adminsOf(demo), population: populationOf(demo), ...here, ...locked, ...(parts === "none" ? bare : partly) })];
 });
 
 /** The world sleeps, and its language models may be still at work (demoModels.ts). */
@@ -879,7 +880,7 @@ export interface Demo {
 	closeQuestion: boolean;
 }
 
-const WORKS: Partial<Record<Command, "install" | "llm" | "client" | "update">> = { install_server: "install", install_llm: "llm", install_client: "client", update_project: "update" };
+const WORKS: Partial<Record<Command, "install" | "llm" | "client" | "voice" | "update">> = { install_server: "install", install_llm: "llm", install_client: "client", install_voice: "voice", update_project: "update" };
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -943,10 +944,7 @@ export function demoFromAddress(): Demo | undefined {
 			answer_stuck: () => (args?.force ? endsByForce() : async () => ({ ...now, sleep: now.sleep && { ...now.sleep, question: null } })),
 			keep_launcher_open: () => {
 				const before = current!;
-				return async (asked) => {
-					const then = await before(asked);
-					return { ...then, sleep: then.sleep && { ...then.sleep, closing: false } };
-				};
+				return async (asked) => before(asked).then((then) => ({ ...then, sleep: then.sleep && { ...then.sleep, closing: false } }));
 			},
 		};
 		const next = answers[command]?.();
@@ -971,7 +969,7 @@ export function demoFromAddress(): Demo | undefined {
 			current = async () => stopped;
 			return stopped;
 		}
-		const game = await demoClient(command, name, now);
+		const game = (await demoClient(command, name, now)) ?? (await demoVoice(command, args, name, now)) ?? demoPopulation(command, args, now);
 		if (game) {
 			current = game.next;
 			return { ...(await current(command)), stepFailure: game.failure };
@@ -979,7 +977,7 @@ export function demoFromAddress(): Demo | undefined {
 		const kind = WORKS[command];
 		if (kind) {
 			await pause(300);
-			const work = demoWork(kind, args?.sleep === true, { llm: args?.llm === true, client: args?.client === true }, now);
+			const work = demoWork(kind, args?.sleep === true, which((one) => args?.[one] === true), now, [], (args?.population as Waves | null) ?? null);
 			current = async () => work();
 			return work();
 		}

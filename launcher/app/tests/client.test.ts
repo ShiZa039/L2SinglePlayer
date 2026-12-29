@@ -69,12 +69,12 @@ const DRIVE: StepFailure = { kind: "failed", details: "SETUP 37 FAILED: Google D
 const BUSY: StepFailure = { kind: "busy", details: null };
 
 const view = (id: StageId, state: StageView["state"] = "done"): StageView => ({ id, state, seconds: null });
-const ended = (kind: JobEnd["kind"], result: JobEnd["result"], stages: StageView[], also: JobEnd["also"] = null): JobEnd => ({ kind, result, also, stages, seconds: 9 });
-const work = (stages: StageView[], changes: Partial<Job> = {}): Job => ({ kind: "install", background: true, percent: 50, asidePercent: 50, seconds: 9, now: { phase: "checks", bytes: null, total: null, slow: false }, stages, ...changes });
+const ended = (kind: JobEnd["kind"], result: JobEnd["result"], stages: StageView[], also: JobEnd["also"] = []): JobEnd => ({ kind, result, also, stages, seconds: 9 });
+const work = (stages: StageView[], changes: Partial<Job> = {}): Job => ({ kind: "install", background: true, percent: 50, asidePercent: 50, seconds: 9, now: { phase: "checks", bytes: null, total: null, slow: false }, canStop: true, stopping: false, stages, ...changes });
 
 /** The server is in place; what is left to bring - by these offers. */
 function setup(left: { llm?: LlmOffer; client?: typeof OFFER } = {}, changes: Partial<Setup> = {}): Setup {
-	return { ...SETUP_READY, install: { ...SETUP_READY.install, llm: left.llm ?? null, client: left.client ?? null }, ...changes };
+	return { ...SETUP_READY, install: { ...SETUP_READY.install, llm: left.llm ?? null, client: left.client ?? null, voice: null }, ...changes };
 }
 
 function state(given: Setup, client: ProjectState["client"], verdict: Partial<Verdict> = {}): Pick<ProjectState, "verdict" | "setup" | "llm" | "client"> {
@@ -361,13 +361,13 @@ test("the two that come beside the world: which is at work, and what was not bro
 	assert.deepEqual([comes(work([view("client", "skipped")]), "client"), comes(null, "client")], [false, false]);
 	assert.deepEqual([elsewhere({ closed: "clientElsewhere" }), elsewhere({ closed: "busy" })], ["client", null]);
 
-	const both = ended("install", { kind: "failed", stage: "llm", failure: BUSY }, [view("core"), view("llm", "failed"), view("client", "failed")], { stage: "client", failure: DRIVE });
-	assert.deepEqual(notCome(both), { llm: true, client: true });
-	assert.deepEqual(asideLeft(both, setup({ llm: STRONG, client: OFFER })), { llm: true, client: true });
+	const both = ended("install", { kind: "failed", stage: "llm", failure: BUSY }, [view("core"), view("llm", "failed"), view("client", "failed")], [{ stage: "client", failure: DRIVE }]);
+	assert.deepEqual(notCome(both), { llm: true, client: true, voice: false });
+	assert.deepEqual(asideLeft(both, setup({ llm: STRONG, client: OFFER })), { llm: true, client: true, voice: false });
 	// The wizard has brought the model since.
-	assert.deepEqual(asideLeft(both, setup({ client: OFFER })), { llm: false, client: true });
+	assert.deepEqual(asideLeft(both, setup({ client: OFFER })), { llm: false, client: true, voice: false });
 	const came = ended("install", { kind: "failed", stage: "llm", failure: BUSY }, [view("llm", "failed"), view("client")]);
-	assert.deepEqual(notCome(came), { llm: true, client: false });
+	assert.deepEqual(notCome(came), { llm: true, client: false, voice: false });
 	assert.equal(endedAside(came, setup({ llm: STRONG })), "failed");
 	const server = ended("install", { kind: "broken", stage: "bots" }, [view("bots", "waiting"), view("client", "waiting")]);
 	const left = setup({ client: OFFER });
@@ -383,7 +383,7 @@ test("one of the two failed: the other one is named, and only the lost one is re
 	assert.deepEqual([end.title, end.tone, end.stage, end.details, end.retry], ["setup.unfinished.client", "attention", "client", DRIVE.details, true]);
 	assert.deepEqual(words(end.lines), ["setup.failed.llmServer", "llm.can.wake", "setup.failed.llmCame", "client.reason.drive", "setup.failed.clientWithout", "setup.failed.clientGoesOn"]);
 	assert.equal(repeatOf(noGame, left), "client");
-	assert.deepEqual(orderOf("client", left, null, false, { llm: true, client: true }), { kind: "installClient" });
+	assert.deepEqual(orderOf("client", left, null, false, { llm: true, client: true, voice: true }), { kind: "installClient", voice: false });
 	assert.equal(mayRepeat("client", left, null, null), true);
 
 	const noModel = ended("install", { kind: "failed", stage: "llm", failure: BUSY }, [view("core"), view("llm", "failed"), view("client")]);
@@ -392,18 +392,18 @@ test("one of the two failed: the other one is named, and only the lost one is re
 	assert.equal(other.title, "setup.unfinished.llm");
 	assert.ok(words(other.lines).includes("setup.failed.clientCame"));
 	assert.equal(repeatOf(noModel, model), "llm");
-	assert.deepEqual(orderOf("llm", model, null, false, { llm: true, client: true }), { kind: "installLlm", client: false });
+	assert.deepEqual(orderOf("llm", model, null, false, { llm: true, client: true, voice: true }), { kind: "installLlm", client: false, voice: false });
 });
 
 test("both failed: both are named with their own reasons, and one button brings both", () => {
-	const last = ended("install", { kind: "failed", stage: "llm", failure: BUSY }, [view("core"), view("llm", "failed"), view("client", "failed")], { stage: "client", failure: DRIVE });
+	const last = ended("install", { kind: "failed", stage: "llm", failure: BUSY }, [view("core"), view("llm", "failed"), view("client", "failed")], [{ stage: "client", failure: DRIVE }]);
 	const given = setup({ llm: STRONG, client: OFFER }, { last });
 	const end = endOf(last, state(given, NO_GAME));
 	assert.equal(end.title, "setup.unfinished.both");
-	assert.deepEqual([end.also?.stage, end.also?.details, words(end.also?.lines ?? [])], ["client", DRIVE.details, ["setup.failed.stage", "client.reason.drive"]]);
+	assert.deepEqual(end.also?.map((one) => [one.stage, one.details, words(one.lines)]), [["client", DRIVE.details, ["setup.failed.stage", "client.reason.drive"]]]);
 	assert.ok(words(end.lines).includes("setup.failed.bothGoesOn"));
 	assert.equal(repeatOf(last, given), "llm");
-	assert.deepEqual(orderOf("llm", given, null, false, { llm: false, client: false }), { kind: "installLlm", client: true });
+	assert.deepEqual(orderOf("llm", given, null, false, { llm: false, client: false, voice: false }), { kind: "installLlm", client: true, voice: false });
 	assert.match(text("../src/ui/Course.tsx"), /\balso\b/);
 	// The wizard has brought the model since: only the game is left.
 	assert.equal(repeatOf(last, setup({ client: OFFER })), "client");

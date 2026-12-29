@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::hidden_step::{written, FailureKind};
 use crate::local_db::{self, Mark};
 use crate::project_git;
-use crate::setup_job::Known;
+use crate::setup_view::Known;
 use crate::setup_plan::{
     has_steps, is_unfinished, lacks, path_fits, runs_of, usual_seconds, Closed, JobKind, Order, StageId, StepFile, STEP_BOTS, STEP_SCHEMA,
     STEP_WORLD,
@@ -472,7 +472,7 @@ pub fn order(work: Work, closed: Option<Closed>, needs_sleep: bool, repairs: &Re
         None => {}
     }
     let offer = repairs.of(work).filter(|offer| offer.closed.is_none()).ok_or(FailureKind::Closed)?;
-    Ok(Order { kind: work.kind(), look: None, asleep: false, runs: runs_of(&offer.stages) })
+    Ok(Order { kind: work.kind(), look: None, asleep: false, population: None, runs: runs_of(&offer.stages) })
 }
 
 /// Whether a repair that broke off before `stage` has come to its end since, by hand for one. `begun` - the beginning of that work: what
@@ -488,6 +488,6 @@ pub fn is_over(kind: JobKind, stage: StageId, known: &Known, begun: SystemTime) 
         }
         JobKind::Access => has_tables && made(&STEP_SCHEMA),
         JobKind::Rebuild => !left(&[StageId::Core, StageId::Bots]) && made(&STEP_BOTS),
-        JobKind::Install | JobKind::Update | JobKind::Llm | JobKind::Client => false,
+        JobKind::Install | JobKind::Update | JobKind::Llm | JobKind::Client | JobKind::Voice => false,
     }
 }

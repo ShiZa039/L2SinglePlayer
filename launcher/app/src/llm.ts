@@ -1,10 +1,10 @@
 // The bot AI model on this computer in words: whether it is set up with the server, what the video card means for it, what the card of
 // "Intelligence" shows. What is true is decided by the core (src-tauri\src\setup_plan.rs, llm_switch.rs). No DOM and no React here:
 // tests\llm.test.ts runs it.
-import { asideNow, comes, elsewhere } from "./aside";
+import { asideNow, comes, elsewhere, leftAt } from "./aside";
 import type { WordArgs, WordKey } from "./i18n";
 import { roundGb, wholeGb } from "./memory";
-import type { Busy, JobEnd, LlmOffer, LlmSwitch, ModelService, ProjectState, Setup } from "./project";
+import type { Busy, LlmOffer, LlmSwitch, ModelService, ProjectState, Setup } from "./project";
 
 const CHOICE_KEY = "l2sp.withLlm";
 const ON = "on";
@@ -48,18 +48,12 @@ export function onTheWay(setup: Pick<Setup, "job" | "closed"> | null | undefined
 	return (setup?.job?.background === true && comes(setup.job, "llm")) || elsewhere(setup) === "llm";
 }
 
-/** What can be done with the server while the model or the game comes; null - nothing to promise: it is busy, or it is not for the launcher to set up. */
+/** What can be done with the server while something comes beside the world; null - nothing to promise: it is busy, or it is not for the launcher to set up. */
 export function meanwhile({ verdict: { ready, clientReady, action }, setup }: Pick<ProjectState, "verdict" | "setup">): WordKey | null {
 	if (!ready) {
 		return setup && setup.install.stages.length > 0 && setup.install.closed === null ? "llm.can.later" : null;
 	}
 	return action === null ? null : clientReady ? "llm.can.play" : "llm.can.wake";
-}
-
-/** How the last try to bring the model ended; null - well, or it was not tried. */
-export function leftAtLlm({ result, also }: Pick<JobEnd, "result" | "also">): "failed" | "broken" | null {
-	const at = result.kind === "failed" || result.kind === "broken" ? result : null;
-	return at?.stage === "llm" ? at.kind : also?.stage === "llm" ? "failed" : null;
 }
 
 /** What the card of the model shows. */
@@ -69,7 +63,7 @@ export type Place =
 	/** Step 08 of somebody else brings it. */
 	| { kind: "elsewhere" }
 	/** left - how the last try ended; installed - its files are here all the same, so the switch is too. */
-	| { kind: "offer"; offer: LlmOffer; left: ReturnType<typeof leftAtLlm>; installed: boolean }
+	| { kind: "offer"; offer: LlmOffer; left: ReturnType<typeof leftAt>; installed: boolean }
 	| { kind: "installed" }
 	/** Not here, and the step of this version of the project is only for the wizard. */
 	| { kind: "absent" };
@@ -83,7 +77,7 @@ export function placeOf(setup: Pick<Setup, "job" | "last" | "install" | "closed"
 	}
 	const offer = setup?.install.llm;
 	if (offer) {
-		return { kind: "offer", offer, left: setup.last && leftAtLlm(setup.last), installed };
+		return { kind: "offer", offer, left: setup.last && leftAt(setup.last, "llm"), installed };
 	}
 	return { kind: installed ? "installed" : "absent" };
 }

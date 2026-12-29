@@ -59,6 +59,7 @@ fn what_a_folder_lacks() {
         closed: Some(InstallClosed::Path),
         llm: None,
         client: None,
+        voice: None,
     };
     assert_eq!(plan(&temp), new);
     // After step 01, then after 32.
@@ -72,14 +73,14 @@ fn what_a_folder_lacks() {
 
     // Everything is in place, on the database of the system.
     let temp = project();
-    assert_eq!(plan(&temp), InstallPlan { stages: vec![], seconds: 0, needed: 0, geodata: None, closed: None, llm: None, client: None });
+    assert_eq!(plan(&temp), InstallPlan { stages: vec![], seconds: 0, needed: 0, geodata: None, closed: None, llm: None, client: None, voice: None });
     // The core is not fit for the bots: the build comes after it anew.
     let unfit = temp.file(r"setup\logs\09_core_unfit.txt", "");
     assert_eq!(stages(&temp), [Core, Bots]);
     fs::remove_file(unfit).unwrap();
     // Only an old build.
     let new = temp.file(r"src\new.java", "");
-    assert_eq!(plan(&temp), InstallPlan { stages: vec![Bots], seconds: 122, needed: 100_000_000, geodata: None, closed: None, llm: None, client: None });
+    assert_eq!(plan(&temp), InstallPlan { stages: vec![Bots], seconds: 122, needed: 100_000_000, geodata: None, closed: None, llm: None, client: None, voice: None });
     fs::remove_file(new).unwrap();
 }
 
@@ -238,29 +239,29 @@ fn the_model_in_a_press() {
     let press = |wish, plan: &InstallPlan| order(wish, false, None, false, false, plan, &Folder::Zip).map(pressed);
     let build = |word: &str| vec!["-Build".to_string(), word.to_string()];
     let all = vec![Core, Bots, StageId::Geodata, LlmCuda];
-    assert_eq!(press(Wish::Install { llm: true, client: false }, &full), Ok((vec!["01", "09", "06", "08"], build("cuda"), all)));
+    assert_eq!(press(Wish::Install { llm: true, client: false, voice: false, population: None }, &full), Ok((vec!["01", "09", "06", "08"], build("cuda"), all)));
     let server = (vec!["01", "09", "06"], vec![], vec![Core, Bots, StageId::Geodata]);
-    assert_eq!(press(Wish::Install { llm: false, client: false }, &full), Ok(server.clone()));
+    assert_eq!(press(Wish::Install { llm: false, client: false, voice: false, population: None }, &full), Ok(server.clone()));
     // Ticked by a page that has not looked for long: there is nothing to add any more.
-    assert_eq!(press(Wish::Install { llm: true, client: false }, &lacks(&[Core, Bots, StageId::Geodata])), Ok(server));
+    assert_eq!(press(Wish::Install { llm: true, client: false, voice: false, population: None }, &lacks(&[Core, Bots, StageId::Geodata])), Ok(server));
     // The server lacks nothing: that is the press for the model alone.
     let alone = InstallPlan { llm: offer(AMD), ..lacks(&[]) };
-    assert_eq!(press(Wish::Install { llm: true, client: false }, &alone), Err(FailureKind::Closed));
-    assert_eq!(press(Wish::Llm { client: false }, &alone), Ok((vec!["08"], build("vulkan"), vec![LlmVulkan])));
-    assert_eq!(press(Wish::Llm { client: false }, &lacks(&[Core])), Err(FailureKind::Closed));
+    assert_eq!(press(Wish::Install { llm: true, client: false, voice: false, population: None }, &alone), Err(FailureKind::Closed));
+    assert_eq!(press(Wish::Llm { client: false, voice: false }, &alone), Ok((vec!["08"], build("vulkan"), vec![LlmVulkan])));
+    assert_eq!(press(Wish::Llm { client: false, voice: false }, &lacks(&[Core])), Err(FailureKind::Closed));
     let weak = InstallPlan { llm: Some(LlmOffer::of(&choose(None))), ..lacks(&[]) };
-    assert_eq!(press(Wish::Llm { client: false }, &weak), Ok((vec!["08"], build("cpu"), vec![LlmCpu])));
+    assert_eq!(press(Wish::Llm { client: false, voice: false }, &weak), Ok((vec!["08"], build("cpu"), vec![LlmCpu])));
 
     // Beside a world at work it asks nobody to sleep, whatever closes the server; a path a core is not built in does not matter.
     let no_path = InstallPlan { closed: Some(InstallClosed::Path), ..full };
     for closed in [None, Some(Closed::World), Some(Closed::Unknown)] {
-        let done = order(Wish::Llm { client: false }, false, closed, true, true, &no_path, &Folder::Own).unwrap();
+        let done = order(Wish::Llm { client: false, voice: false }, false, closed, true, true, &no_path, &Folder::Own).unwrap();
         assert_eq!((done.kind, done.asleep, done.look.is_none(), done.stages()), (JobKind::Llm, false, true, vec![LlmCuda]));
     }
-    let busy = order(Wish::Llm { client: false }, true, Some(Closed::Busy), false, false, &no_path, &Folder::Zip);
+    let busy = order(Wish::Llm { client: false, voice: false }, true, Some(Closed::Busy), false, false, &no_path, &Folder::Zip);
     assert_eq!(busy, Err(FailureKind::Busy));
     // With the server it goes after the sleep of the world, as the server does.
-    let asleep = order(Wish::Install { llm: true, client: false }, true, None, true, false, &InstallPlan { closed: None, ..no_path }, &Folder::Zip);
+    let asleep = order(Wish::Install { llm: true, client: false, voice: false, population: None }, true, None, true, false, &InstallPlan { closed: None, ..no_path }, &Folder::Zip);
     assert_eq!(asleep.unwrap().stages(), [Asleep, Core, Bots, StageId::Geodata, LlmCuda]);
     assert_eq!(serde_json::to_value([JobKind::Install, JobKind::Update, JobKind::Llm]).unwrap(), json!(["install", "update", "llm"]));
     assert_eq!(serde_json::to_value([JobKind::Client]).unwrap(), json!(["client"]));
@@ -383,12 +384,12 @@ fn pressed(order: Order) -> (Vec<&'static str>, Vec<String>, Vec<StageId>) {
 fn what_a_press_comes_to() {
     let (zip, nothing) = (Folder::Zip, lacks(&[]));
     let full = lacks(&[Core, Database, Schema, Bots, StageId::Geodata]);
-    let done = order(Wish::Install { llm: false, client: false }, false, None, false, true, &full, &zip).unwrap();
+    let done = order(Wish::Install { llm: false, client: false, voice: false, population: None }, false, None, false, true, &full, &zip).unwrap();
     assert_eq!(done.kind, JobKind::Install);
     let (steps, args, stages) = pressed(done);
     assert_eq!((steps, args.len(), stages), (vec!["01", "32", "02", "09", "06"], 0, full.stages.clone()));
     let shut = Err(FailureKind::Closed);
-    assert_eq!(order(Wish::Install { llm: false, client: false }, true, None, false, false, &nothing, &zip), shut);
+    assert_eq!(order(Wish::Install { llm: false, client: false, voice: false, population: None }, true, None, false, false, &nothing, &zip), shut);
 
     let git = |branch: &str, channel| Folder::Git { branch: branch.into(), sha: "a".repeat(40), channel };
     let update = |picked: Option<&str>, folder: &Folder| {
@@ -414,7 +415,7 @@ fn what_a_press_comes_to() {
     assert_eq!((Channel::of("dev"), Channel::of("main; calc")), (None, None));
 
     // The world works, and the player was not asked.
-    assert_eq!(order(Wish::Install { llm: false, client: false }, false, None, true, false, &full, &zip), shut);
+    assert_eq!(order(Wish::Install { llm: false, client: false, voice: false, population: None }, false, None, true, false, &full, &zip), shut);
     let dev = git("dev", true);
     for (reason, kind) in [
         (Closed::World, FailureKind::Closed),
@@ -422,14 +423,14 @@ fn what_a_press_comes_to() {
         (Closed::Busy, FailureKind::Busy),
         (Closed::LlmElsewhere, FailureKind::Busy),
     ] {
-        for wish in [Wish::Install { llm: true, client: false }, Wish::Update(None)] {
+        for wish in [Wish::Install { llm: true, client: false, voice: false, population: None }, Wish::Update(None)] {
             assert_eq!(order(wish, true, Some(reason), false, false, &full, &dev).unwrap_err(), kind);
         }
     }
     // What closes the installation does not hinder an update.
     for reason in [InstallClosed::Path, InstallClosed::NoStep] {
         let plan = InstallPlan { closed: Some(reason), ..full.clone() };
-        assert_eq!(order(Wish::Install { llm: false, client: false }, true, None, false, false, &plan, &dev), shut);
+        assert_eq!(order(Wish::Install { llm: false, client: false, voice: false, population: None }, true, None, false, false, &plan, &dev), shut);
         assert!(order(Wish::Update(None), true, None, false, false, &plan, &dev).is_ok());
     }
     // A world on its way does: its steps are those of the version it was begun with.
@@ -439,7 +440,7 @@ fn what_a_press_comes_to() {
 }
 
 fn lacks(stages: &[StageId]) -> InstallPlan {
-    InstallPlan { stages: stages.to_vec(), seconds: 1, needed: 0, geodata: None, closed: None, llm: None, client: None }
+    InstallPlan { stages: stages.to_vec(), seconds: 1, needed: 0, geodata: None, closed: None, llm: None, client: None, voice: None }
 }
 
 #[test]
@@ -455,6 +456,8 @@ fn a_step_of_the_wizard() {
     assert_eq!(who(&[llm, r"powershell -File D:\Игры (новые)\L2\setup\06_geodata.ps1"]), Some(Stranger::Server));
     let game = r"powershell -File D:\Игры (новые)\L2\setup\37_client_get.ps1 -Own D:\L2";
     assert_eq!((who(&[game]), who(&[game, llm])), (Some(Stranger::Client), Some(Stranger::Client)));
+    let voice = r"powershell -File D:\Игры (новые)\L2\setup\25_voice.ps1";
+    assert_eq!((who(&[voice]), who(&[voice, llm])), (Some(Stranger::Voice), Some(Stranger::Llm)));
     assert_eq!(who(&[r"powershell -File D:\Игры (новые)\L2\setup\36_geodata_get.ps1"]), Some(Stranger::Server));
     // The wizard itself, the keeper of the database, a step of another folder.
     assert_eq!(who(&[r#"powershell -File "D:\Игры (новые)\L2\setup\00_wizard.ps1""#]), None);
@@ -479,6 +482,7 @@ fn the_words_of_the_steps() {
         (Replace, vec!["23_update.ps1", "23_update_tree.ps1"]),
         (StageId::GeodataGet, vec!["36_geodata_get.ps1"]),
         (StageId::Client, vec!["37_client_get.ps1"]),
+        (StageId::Voice, vec!["25_voice.ps1"]),
         (LlmCuda, vec!["08_llm.ps1"]),
         (LlmVulkan, vec!["08_llm.ps1"]),
         (LlmCpu, vec!["08_llm.ps1"]),
@@ -503,13 +507,13 @@ fn the_words_of_the_steps() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 5 + 2 + 2 + 5 + 2 + 3 + 4 + 5 + 5 + 4 + 4 + 5 + 1 + 5 + 5 + 2);
+    assert_eq!(seen, 5 + 2 + 2 + 5 + 2 + 3 + 4 + 5 + 5 + 4 + 4 + 5 + 1 + 5 + 5 + 2 + 3);
 }
 
 #[test]
 fn the_steps_are_the_ones_we_know() {
     let full = lacks(&[Core, Database, Schema, Bots, StageId::Geodata]);
-    let install = order(Wish::Install { llm: false, client: false }, false, None, false, false, &full, &Folder::Zip).unwrap();
+    let install = order(Wish::Install { llm: false, client: false, voice: false, population: None }, false, None, false, false, &full, &Folder::Zip).unwrap();
     let update = order(Wish::Update(Some(Channel::Main)), false, None, false, false, &full, &Folder::Zip).unwrap();
     for run in install.runs.iter().chain(&update.runs) {
         let step = run.step;
@@ -542,7 +546,7 @@ fn the_steps_are_the_ones_we_know() {
             match load.file {
                 Growing::File(name) => assert!(text.contains(&format!("'{}'", name.strip_prefix(r"tools\").unwrap())), "{name}"),
                 Growing::Parts(folder) => assert!(text.contains(&format!("'{folder}'")) && text.contains("+ '.part'"), "{folder}"),
-                Growing::Named { .. } => panic!("not of these steps"),
+                Growing::Named { .. } | Growing::Whole(_) => panic!("not of these steps"),
             }
         }
     }

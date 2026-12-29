@@ -1,9 +1,12 @@
 // Invented states of the page "Setup" for demo.ts (development only): ?demo=installing&screen=setup. The buttons work too: the work goes
 // by a clock of its own. &update=latest | newer | noGit | noAnswer | noBranch | closed - what GitHub answers.
-import { isAside, type Both } from "./aside";
+import type { AdminView } from "./admins";
+import { isAside, which, type Which } from "./aside";
 import type { ClientOffer, ClientView } from "./client";
 import type { InstallPlan, Job, JobEnd, JobKind, LlmOffer, LlmSwitch, PhaseId, ProjectState, RepairKind, RepairOffer, Repairs, RepairWork, Setup, StageId, StageView, StepFailure, UpdateAnswer, Verdict } from "./project";
 import { isRepair } from "./repair";
+import type { PopulationView, Waves } from "./population";
+import type { VoiceOffer, VoiceView } from "./voice";
 
 const SHA = "4f1c0a9e2b7d4f1c0a9e2b7d4f1c0a9e2b7d4f1c";
 const TIP = "b81d5c3e6f0ab81d5c3e6f0ab81d5c3e6f0ab81d";
@@ -15,7 +18,7 @@ const OLD_CARD: LlmOffer = { card: "NVIDIA GeForce GTX 1050", memory: 2 * 2 ** 3
 const NO_CARD: LlmOffer = { ...OLD_CARD, card: null, memory: null, weak: "noCard" };
 const UNKNOWN_CARD: LlmOffer = { ...NO_CARD, weak: "unknown" };
 
-export const IN_PLACE: InstallPlan = { stages: [], seconds: 0, needed: 0, geodata: null, closed: null, llm: null, client: null };
+export const IN_PLACE: InstallPlan = { stages: [], seconds: 0, needed: 0, geodata: null, closed: null, llm: null, client: null, voice: null };
 const NO_MODEL: InstallPlan = { ...IN_PLACE, llm: STRONG };
 const ON_MAIN: Setup["folder"] = { kind: "git", branch: "main", sha: SHA, channel: true };
 
@@ -64,21 +67,22 @@ export function stages(...rows: [StageId, StageView["state"], number | null][]):
 }
 
 export function job(kind: JobKind, percent: number, seconds: number, now: Partial<Job["now"]> & { phase: PhaseId }, views: StageView[]): Job {
-	return { kind, background: false, percent, asidePercent: null, seconds, now: { bytes: null, total: null, slow: false, ...now }, stages: views };
+	return { kind, background: false, percent, asidePercent: null, seconds, now: { bytes: null, total: null, slow: false, ...now }, stages: views, canStop: false, stopping: false, stopFailed: null };
 }
 
 /** The bot AI model comes, and the game goes on beside it. */
-export function beside(kind: "install" | "llm" | "client", percent: number, asidePercent: number, seconds: number, views: StageView[]): Job {
+export function beside(kind: "install" | "llm" | "client" | "voice", percent: number, asidePercent: number, seconds: number, views: StageView[]): Job {
 	const now = { phase: "llmModel", bytes: 1_010 * MB, total: 2_497_280_256 } as const;
-	return { ...job(kind, percent, seconds, now, views), background: true, asidePercent };
+	return { ...job(kind, percent, seconds, now, views), background: true, asidePercent, canStop: true };
 }
 
 /** As the core tells it (src-tauri\src\client_plan.rs). */
 export const GAME_OFFER: ClientOffer = { bytes: 3_949_922_537, disk: 6_584_551_188, needed: 11_034_473_725, seconds: 660 };
-export const FRESH: InstallPlan = { stages: ["core", "database", "schema", "bots", "geodataGet"], seconds: 575, needed: 2_932_900_831, geodata: "download", closed: null, llm: STRONG, client: GAME_OFFER };
-const REBUILD: InstallPlan = { stages: ["bots"], seconds: 122, needed: 100_000_000, geodata: null, closed: null, llm: null, client: null };
+export const VOICE_OFFER: VoiceOffer = { bytes: 640 * MB, disk: 1_010 * MB, needed: 1_750 * MB, seconds: 130 };
+export const FRESH: InstallPlan = { stages: ["core", "database", "schema", "bots", "geodataGet"], seconds: 575, needed: 2_932_900_831, geodata: "download", closed: null, llm: STRONG, client: GAME_OFFER, voice: VOICE_OFFER };
+const REBUILD: InstallPlan = { stages: ["bots"], seconds: 122, needed: 100_000_000, geodata: null, closed: null, llm: null, client: null, voice: null };
 /** The database is made to the end, the step with the tables fell. */
-const HALF: InstallPlan = { stages: ["schema", "bots", "geodataGet"], seconds: 292, needed: 1_132_900_831, geodata: "download", closed: null, llm: STRONG, client: GAME_OFFER };
+const HALF: InstallPlan = { stages: ["schema", "bots", "geodataGet"], seconds: 292, needed: 1_132_900_831, geodata: "download", closed: null, llm: STRONG, client: GAME_OFFER, voice: VOICE_OFFER };
 
 export const BARE: Partial<Verdict> = {
 	world: "blocked",
@@ -109,7 +113,7 @@ const LLM_TEST_FAILED = "SETUP 08 FAILED: the model did not answer in 180 second
 const LLM_TRIED: JobEnd = {
 	kind: "install",
 	result: { kind: "failed", stage: "llm", failure: LLM_FAILURE },
-	also: null,
+	also: [], population: null,
 	stages: [...INSTALLED, ...stages(["llm", "failed", 214])],
 	seconds: 739,
 };
@@ -131,6 +135,11 @@ export interface SetupDemo {
 	llm?: Partial<LlmSwitch>;
 	/** Of the game; without it - it is here, or it is on its way and the like: by the verdict. */
 	client?: Partial<ClientView>;
+	/** Without them - by the plan and by the world (demoVoice.ts). */
+	voice?: Partial<VoiceView>;
+	admins?: Partial<AdminView>;
+	/** Without it the world is settled already (demoPopulation.ts). */
+	population?: Partial<PopulationView>;
 	/** Nothing is installed; the world works. */
 	parts?: "none" | "works";
 }
@@ -196,7 +205,7 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 		verdict: ASLEEP,
 		llm: { installed: true },
 	},
-	llmDone: { setup: { ...SETUP_READY, last: { kind: "llm", also: null, result: { kind: "done", changed: false }, stages: stages(["llm", "done", 452]), seconds: 452 } }, verdict: ASLEEP },
+	llmDone: { setup: { ...SETUP_READY, last: { kind: "llm", also: [], population: null, result: { kind: "done", changed: false }, stages: stages(["llm", "done", 452]), seconds: 452 } }, verdict: ASLEEP },
 	/** "Intelligence", the models on this computer. */
 	llmNone: { setup: SETUP_NO_MODEL, verdict: WITHOUT_MODEL },
 	llmNoneOldCard: { setup: { ...SETUP_READY, install: { ...IN_PLACE, llm: OLD_CARD } }, verdict: WITHOUT_MODEL },
@@ -241,11 +250,11 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 		verdict: REPAIRING,
 	},
 	repairDone: {
-		setup: { ...SETUP_READY, last: { kind: "reset", also: null, result: { kind: "done", changed: true }, stages: stages(["aside", "done", 14], ["newDatabase", "done", 31], ["schema", "done", 149], ["seal", "done", 6]), seconds: 200 } },
+		setup: { ...SETUP_READY, last: { kind: "reset", also: [], population: null, result: { kind: "done", changed: true }, stages: stages(["aside", "done", 14], ["newDatabase", "done", 31], ["schema", "done", 149], ["seal", "done", 6]), seconds: 200 } },
 		verdict: { ...ASLEEP, world: "ready" },
 	},
 	repairFailed: {
-		setup: { ...SETUP_READY, repair: HALF_RESET, last: { kind: "reset", also: null, result: { kind: "failed", stage: "newDatabase", failure: RESET_FAILURE }, stages: RESET_STAGES, seconds: 23 } },
+		setup: { ...SETUP_READY, repair: HALF_RESET, last: { kind: "reset", also: [], population: null, result: { kind: "failed", stage: "newDatabase", failure: RESET_FAILURE }, stages: RESET_STAGES, seconds: 23 } },
 		verdict: HALF_WORLD,
 	},
 	/** The computer was turned off in the middle, and the launcher was opened again later. */
@@ -293,7 +302,7 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 			...SETUP_READY,
 			install: HALF,
 			last: {
-				kind: "install", also: null,
+				kind: "install", also: [], population: null,
 				result: {
 					kind: "failed",
 					stage: "schema",
@@ -317,7 +326,7 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 			...SETUP_READY,
 			install: HALF,
 			last: {
-				kind: "install", also: null,
+				kind: "install", also: [], population: null,
 				result: { kind: "failed", stage: "schema", failure: { kind: "wizardDatabase", details: null } },
 				stages: stages(["schema", "failed", 1], ["bots", "waiting", null], ["geodataGet", "waiting", null]),
 				seconds: 1,
@@ -331,7 +340,7 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 			...SETUP_READY,
 			install: HALF,
 			last: {
-				kind: "install", also: null,
+				kind: "install", also: [], population: null,
 				result: { kind: "broken", stage: "schema" },
 				stages: stages(["core", "done", 171], ["database", "done", 74], ["schema", "waiting", null], ["bots", "waiting", null], ["geodataGet", "waiting", null], ["llm", "waiting", null]),
 				seconds: 245,
@@ -344,14 +353,14 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 		verdict: WITHOUT_MODEL,
 	},
 	llmInterruptedAlone: {
-		setup: { ...SETUP_NO_MODEL, last: { kind: "llm", also: null, result: { kind: "broken", stage: "llm" }, stages: stages(["llm", "waiting", null]), seconds: 214 } },
+		setup: { ...SETUP_NO_MODEL, last: { kind: "llm", also: [], population: null, result: { kind: "broken", stage: "llm" }, stages: stages(["llm", "waiting", null]), seconds: 214 } },
 		verdict: WITHOUT_MODEL,
 	},
 	updateInterrupted: {
 		setup: {
 			...SETUP_READY,
 			unfinished: true,
-			last: { kind: "update", also: null, result: { kind: "broken", stage: "replace" }, stages: stages(["asleep", "done", 38], ["download", "done", 21], ["replace", "waiting", null], ["bots", "waiting", null]), seconds: 66 },
+			last: { kind: "update", also: [], population: null, result: { kind: "broken", stage: "replace" }, stages: stages(["asleep", "done", 38], ["download", "done", 21], ["replace", "waiting", null], ["bots", "waiting", null]), seconds: 66 },
 		},
 		verdict: ASLEEP,
 	},
@@ -360,14 +369,14 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 		setup: {
 			...SETUP_READY,
 			folder: { kind: "zip" },
-			last: { kind: "update", also: null, result: { kind: "broken", stage: "download" }, stages: stages(["download", "waiting", null], ["replace", "waiting", null], ["bots", "waiting", null]), seconds: 12 },
+			last: { kind: "update", also: [], population: null, result: { kind: "broken", stage: "download" }, stages: stages(["download", "waiting", null], ["replace", "waiting", null], ["bots", "waiting", null]), seconds: 12 },
 		},
 		verdict: ASLEEP,
 	},
 	/** The wizard sets the server up, or a launcher that left no word of it. */
 	installingElsewhere: { setup: { ...SETUP_READY, install: FRESH, closed: "busy" }, verdict: { ...BARE, world: "updating", action: null }, parts: "none" },
 	installDone: {
-		setup: { ...SETUP_READY, last: { kind: "install", also: null, result: { kind: "done", changed: true }, stages: INSTALLED, seconds: 525 } },
+		setup: { ...SETUP_READY, last: { kind: "install", also: [], population: null, result: { kind: "done", changed: true }, stages: INSTALLED, seconds: 525 } },
 		verdict: INSTALLED_WITHOUT_GAME,
 	},
 	updateNewer: { setup: SETUP_READY, verdict: ASLEEP },
@@ -396,12 +405,12 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 	},
 	/** The new version has no database in the folder; the world slept before the update. */
 	updateNotFit: {
-		setup: { ...SETUP_READY, last: { kind: "update", also: null, result: { kind: "notFit", why: "noLocalDb" }, stages: LOOKED.filter(({ id }) => id !== "asleep"), seconds: 6 } },
+		setup: { ...SETUP_READY, last: { kind: "update", also: [], population: null, result: { kind: "notFit", why: "noLocalDb" }, stages: LOOKED.filter(({ id }) => id !== "asleep"), seconds: 6 } },
 		verdict: ASLEEP,
 	},
 	/** GitHub did not answer, and the world works on. */
 	updateNotKnown: {
-		setup: { ...SETUP_READY, needsSleep: true, last: { kind: "update", also: null, result: { kind: "notFit", why: "unknown" }, stages: LOOKED, seconds: 6 } },
+		setup: { ...SETUP_READY, needsSleep: true, last: { kind: "update", also: [], population: null, result: { kind: "notFit", why: "unknown" }, stages: LOOKED, seconds: 6 } },
 		verdict: AWAKE,
 		parts: "works",
 	},
@@ -415,13 +424,13 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 		parts: "works",
 	},
 	updateDone: {
-		setup: { ...SETUP_READY, folder: { ...ON_MAIN, sha: TIP }, last: { kind: "update", also: null, result: { kind: "done", changed: true }, stages: UPDATED, seconds: 199 } },
+		setup: { ...SETUP_READY, folder: { ...ON_MAIN, sha: TIP }, last: { kind: "update", also: [], population: null, result: { kind: "done", changed: true }, stages: UPDATED, seconds: 199 } },
 		verdict: ASLEEP,
 	},
 	updateSame: {
 		setup: {
 			...SETUP_READY,
-			last: { kind: "update", also: null, result: { kind: "done", changed: false }, stages: stages(["download", "done", 9], ["replace", "skipped", null], ["bots", "skipped", null]), seconds: 9 },
+			last: { kind: "update", also: [], population: null, result: { kind: "done", changed: false }, stages: stages(["download", "done", 9], ["replace", "skipped", null], ["bots", "skipped", null]), seconds: 9 },
 		},
 		verdict: ASLEEP,
 	},
@@ -429,7 +438,7 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 		setup: {
 			...SETUP_READY,
 			last: {
-				kind: "update", also: null,
+				kind: "update", also: [], population: null,
 				result: {
 					kind: "failed",
 					stage: "download",
@@ -448,7 +457,7 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 			folder: { ...ON_MAIN, sha: TIP },
 			install: REBUILD,
 			last: {
-				kind: "update", also: null,
+				kind: "update", also: [], population: null,
 				result: { kind: "failed", stage: "bots", failure: { kind: "failed", details: "SETUP 09 FAILED: the bots were not compiled, see setup\\logs\\09_build_bots.log." } },
 				stages: stages(["download", "done", 21], ["replace", "done", 14], ["bots", "failed", 47]),
 				seconds: 82,
@@ -461,7 +470,7 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 			...SETUP_READY,
 			needsSleep: true,
 			last: {
-				kind: "update", also: null,
+				kind: "update", also: [], population: null,
 				result: { kind: "notAsleep", why: "cancelled" },
 				stages: stages(["asleep", "failed", 11], ["download", "waiting", null], ["replace", "waiting", null], ["bots", "waiting", null]),
 				seconds: 11,
@@ -499,10 +508,14 @@ const PHASES: Record<StageId, PhaseId[]> = {
 	coreFresh: ["checks", "mobius", "build"],
 	llm: ["llmCard", "llmEngine", "llmLibraries", "llmModel", "llmTest"],
 	client: ["checks", "clientDownload", "clientUnpack", "clientPlace", "clientFiles"],
+	voice: ["checks", "voiceEngine", "voiceSpeech", "voiceVoices"],
+	population: ["population"],
 };
 
-const SIZES: Partial<Record<PhaseId, number>> = { dbDownload: 102 * MB, llmModel: 2_497_280_256, geoDownload: 278_218_177, clientDownload: 3_949_922_537 };
-const NOTHING: Both = { llm: false, client: false };
+const SIZES: Partial<Record<PhaseId, number>> = { dbDownload: 102 * MB, llmModel: 2_497_280_256, geoDownload: 278_218_177, clientDownload: 3_949_922_537, voiceEngine: 520 * MB };
+const NOTHING = which(() => false);
+/** These cannot be broken off without harm. */
+const HOLDS: PhaseId[] = ["llmCard", "llmTest", "clientPlace", "clientFiles"];
 
 const PORTS_REST = {
 	gameServer: { activity: "stopped", port: 7777, occupiedBy: null },
@@ -520,7 +533,7 @@ function serverDone(kind: JobKind, before: ProjectState, setup: Setup): ProjectS
 		running: { ...before.running, ...PORTS_REST },
 		setup: {
 			...setup,
-			install: { ...IN_PLACE, geodata: setup.install.geodata === "zip" || setup.install.geodata === "download" ? null : setup.install.geodata, llm: setup.install.llm, client: setup.install.client },
+			install: { ...IN_PLACE, geodata: setup.install.geodata === "zip" || setup.install.geodata === "download" ? null : setup.install.geodata, llm: setup.install.llm, client: setup.install.client, voice: setup.install.voice },
 			repair: REPAIRS,
 			folder: kind === "update" ? UPDATED_FOLDER : setup.folder,
 			needsSleep: false,
@@ -555,6 +568,12 @@ function withGame(state: ProjectState): ProjectState {
 	};
 }
 
+/** The voice in its place. */
+function withVoice(state: ProjectState): ProjectState {
+	const { setup, voice } = state;
+	return { ...state, voice: voice && { ...voice, engines: "ready", locked: null }, setup: setup && { ...setup, install: { ...setup.install, voice: null } } };
+}
+
 /** The same after a button of "Repair". */
 export function demoRepair(work: RepairWork, before: ProjectState): () => ProjectState {
 	const repair = before.setup?.repair ?? REPAIRS;
@@ -563,17 +582,18 @@ export function demoRepair(work: RepairWork, before: ProjectState): () => Projec
 }
 
 /** What the core says after "Install" or "Update" was pressed in the state `before`, by the clock; `repairs` - the stages of a repair. */
-export function demoWork(kind: JobKind, sleeps: boolean, takes: Both, before: ProjectState, repairs: StageId[] = []): () => ProjectState {
+export function demoWork(kind: JobKind, sleeps: boolean, takes: Which, before: ProjectState, repairs: StageId[] = [], bots: Waves | null = null): () => ProjectState {
 	const from = Date.now();
 	const setup = before.setup ?? SETUP_READY;
-	const besides: StageId[] = [...(kind === "llm" || takes.llm ? (["llm"] as const) : []), ...(kind === "client" || takes.client ? (["client"] as const) : [])];
-	const alone = kind === "llm" || kind === "client";
-	const server: StageId[] = isRepair(kind) ? repairs : kind === "update" ? ["look", ...(sleeps ? (["asleep"] as const) : []), "download", "replace", "bots"] : alone ? [] : [...(sleeps ? (["asleep"] as const) : []), ...setup.install.stages];
+	const besides: StageId[] = [...(kind === "llm" || takes.llm ? (["llm"] as const) : []), ...(kind === "client" || takes.client ? (["client"] as const) : []), ...(kind === "voice" || takes.voice ? (["voice"] as const) : [])];
+	const alone = kind === "llm" || kind === "client" || kind === "voice";
+	const server: StageId[] = isRepair(kind) ? repairs : kind === "update" ? ["look", ...(sleeps ? (["asleep"] as const) : []), "download", "replace", "bots"] : alone ? [] : [...(sleeps ? (["asleep"] as const) : []), ...setup.install.stages, ...(bots ? (["population"] as const) : [])];
 	const works = [...server, ...besides];
 	const course = works.flatMap((stage) => PHASES[stage].map((phase) => ({ stage, phase })));
 	const secondsOf = (stage: StageId) => PHASES[stage].length * PHASE_SECONDS;
 	const base = { ...before, sleep: before.sleep && { ...before.sleep, canSleep: false, canRestart: false } };
-	const ready = alone ? before : serverDone(kind, base, setup);
+	const done = alone ? before : serverDone(kind, base, setup);
+	const ready: ProjectState = alone || !done.population ? done : { ...done, population: { ...done.population, locked: null, ...(bots && { state: { kind: "ordered", order: bots } }) } };
 	const all = course.length * PHASE_SECONDS;
 	return () => {
 		const model = besides.includes("llm");
@@ -583,12 +603,13 @@ export function demoWork(kind: JobKind, sleeps: boolean, takes: Both, before: Pr
 			const last: JobEnd = {
 				kind,
 				result: { kind: "done", changed: !alone },
-				also: null,
+				also: [], population: null,
 				stages: stages(...works.map((id): [StageId, "done", number] => [id, "done", secondsOf(id)])),
 				seconds: all,
 			};
 			const half = model ? withModel(ready) : ready;
-			const end = besides.includes("client") ? withGame(half) : half;
+			const most = besides.includes("client") ? withGame(half) : half;
+			const end = besides.includes("voice") ? withVoice(most) : most;
 			return { ...end, setup: end.setup && { ...end.setup, last } };
 		}
 		const current = works.indexOf(step.stage);
@@ -608,11 +629,12 @@ export function demoWork(kind: JobKind, sleeps: boolean, takes: Both, before: Pr
 				state: index < current ? "done" : index === current ? "running" : "waiting",
 				seconds: index < current ? secondsOf(id) : index === current ? seconds - passed(index) : null,
 			})),
+			canStop: background && !HOLDS.includes(step.phase),
+			stopping: false,
+			stopFailed: null,
 		};
 		const now: ProjectState = background
-			? step.stage === "client" && model
-				? withModel(ready)
-				: ready
+			? besides.slice(0, besides.indexOf(step.stage)).reduce((state, done) => (done === "llm" ? withModel(state) : withGame(state)), ready)
 			: { ...base, verdict: { ...before.verdict, world: isRepair(kind) ? "repairing" : kind === "install" ? "installing" : "updating", tone: "quiet", action: null } };
 		return { ...now, setup: { ...(now.setup ?? setup), last: null, closed: "busy", job: work } };
 	};

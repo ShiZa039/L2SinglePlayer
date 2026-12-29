@@ -2,133 +2,55 @@
 // setup\ one after another and tells how far they are. On a thread of its own and with a lock of its own: the checks go on meanwhile.
 // While a step runs, its own log is not opened: the step opens it anew for every line, and a reader makes it lose that line. All it
 // says is on its screen too, and the screen is written to a file of the launcher - that one is read.
-// The bot AI model and the game come last and touch no server: from there on the work goes on in the background, and all but another work
-// is open again. When one of these two fails, the other is made all the same.
+// The bot AI model, the game and the voice come last and touch no server: from there on the work goes on in the background, and all but
+// another work is open again. When one of these fails, the others are made all the same. Only they can be stopped by the player: what is
+// downloaded stays, and nothing goes on by itself after that (step_tree.rs).
 // A launcher that is closed leaves the step at work: a step broken off in the middle is worse than one nobody looks at. The next one finds
 // it by the record (setup_record.rs, takeover.rs) and goes on; when the step has ended meanwhile, the player decides. Of two launchers
 // that are open only one works on a folder (job_lock.rs), and for the other one its steps are those of a stranger.
 
 use std::collections::VecDeque;
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-use serde::Serialize;
-
-use crate::hidden_step::{written, FailureKind, Going, StepFailure};
-use crate::job_end::settle;
+use crate::at_work::{size, AtWork};
+use crate::hidden_step::{written, FailureKind, StepFailure};
+use crate::job_end::{not_come_to, settle};
 pub use crate::job_end::{Awake, Fallen, JobEnd, JobResult, Unfit};
 use crate::job_lock::{is_taken, JobLock};
 use crate::local_db::{self, Mark};
 use crate::outside::Outside;
+use crate::population::PopulationJob;
 use crate::project_client::FolderJob;
-use crate::project_git::{self, Folder};
-use crate::repair_plan::{self, Repairs};
+use crate::project_git;
+use crate::repair_plan;
 use crate::setup_plan::{
-    self, a_step_runs, install_plan, installs_the_model, is_unfinished, only_aside, runs_of, servers, stages_of, Closed, Growing,
-    InstallPlan, JobKind, LlmOffer, Order, Run, Servers, StageId, Stranger,
+    self, a_step_runs, installs_the_model, is_unfinished, only_aside, runs_with, servers, stages_of, Closed, JobKind, LlmOffer, Order,
+    Run, Servers, StageId, Stranger,
 };
-use crate::setup_progress::{Job, Progress, StageState};
+use crate::setup_progress::{Job, Progress};
 use crate::setup_record::{self, Record};
+use crate::setup_view::{Known, OwnWork, Setup};
 use crate::sleep::{Outcome, Saved};
 use crate::sleeper::{Place, Sleeper};
 use crate::state::build_record::HashMemo;
-use crate::state::{check_all, models, schema, Component, Log, Models, Places, Schema};
+use crate::state::{check_all, schema, Log, Schema};
 use crate::step_lock::{aside_step_runs, step_runs};
-use crate::step_words::judge;
+use crate::step_tree::Tree;
+use crate::step_words::{judge, Said};
 use crate::strangers::Strangers;
 use crate::takeover::{self, Found};
-use crate::text::{open_shared, read_text, FileText};
 use crate::update_check::knows_local_database;
 use crate::video_card::Choice;
+use crate::voice_plan;
 use crate::world_part::Kind;
 
 /// Between two looks at a step or at a world that falls asleep.
 const LOOK: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 500 });
-
-/// What a check has found in the folder by the files the steps write or replace. While a step runs none of them is opened: the checks go
-/// on with what was found before it.
-#[derive(Debug, Clone)]
-pub struct Known {
-    pub root: PathBuf,
-    /// The first line of the file VERSION.
-    pub version: Option<String>,
-    pub components: Vec<Component>,
-    pub models: Models,
-    pub install: InstallPlan,
-    pub folder: Folder,
-    /// The last update broke off: the next one brings the files back first.
-    pub unfinished: bool,
-    pub repair: Repairs,
-}
-
-impl Known {
-    pub fn look(places: &Places, hashes: &mut HashMemo, choice: &Choice, log: Log) -> Self {
-        let root = &places.root;
-        let version = match read_text(&root.join("VERSION")) {
-            FileText::Text(text) => text.lines().next().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string),
-            FileText::Absent | FileText::Unreadable => None,
-        };
-        let components = check_all(places, hashes, log);
-        Self {
-            root: root.clone(),
-            version,
-            models: models(places),
-            install: install_plan(root, &components, choice, log),
-            repair: repair_plan::look(root, &components, log),
-            components,
-            folder: project_git::look(root),
-            unfinished: is_unfinished(root),
-        }
-    }
-}
-
-/// The part of the answer about the installation and the update.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Setup {
-    pub job: Option<Job>,
-    pub last: Option<JobEnd>,
-    pub install: InstallPlan,
-    pub folder: Folder,
-    pub unfinished: bool,
-    /// The world works, and it can be put to sleep from here: the player is asked first.
-    pub needs_sleep: bool,
-    /// Why neither can be begun; what closes the installation alone is in `install`.
-    pub closed: Option<Closed>,
-    /// What "Repair" can do here, and why not.
-    pub repair: Repairs,
-}
-
-impl Setup {
-    pub fn can_install(&self) -> bool {
-        self.closed.is_none() && self.install.closed.is_none() && !self.install.stages.is_empty()
-    }
-
-    /// The work that changes the server; None also when only the bot AI model or the game is being set up.
-    pub fn server_job(&self) -> Option<JobKind> {
-        self.job.as_ref().filter(|job| !job.background).map(|job| job.kind)
-    }
-
-    /// Our work has a stage like this, and it is not over.
-    pub fn goes_to(&self, is: impl Fn(StageId) -> bool) -> bool {
-        let is_ahead = |state: StageState| matches!(state, StageState::Waiting | StageState::Running);
-        self.job.iter().flat_map(|job| &job.stages).any(|stage| is(stage.id) && is_ahead(stage.state))
-    }
-
-    /// Step 37 works or is to come, whoever has begun it.
-    pub fn loads_the_game(&self) -> bool {
-        matches!(self.closed, Some(Closed::ClientElsewhere | Closed::OwnFolder)) || self.goes_to(|stage| stage == StageId::Client)
-    }
-
-    /// The tables of the database are still to be made, though the log of step 02 says that they are there.
-    pub fn lacks_tables(&self) -> bool {
-        self.job.is_none() && self.install.stages.contains(&StageId::Schema)
-    }
-}
 
 #[derive(Default)]
 struct State {
@@ -143,9 +65,21 @@ struct State {
     lock: Option<JobLock>,
     /// The record in the folder is of this work.
     recorded: bool,
+    /// The player has stopped the downloads of this work.
+    stop: Option<Stop>,
+    /// Why the last stop did not come out.
+    stop_failed: Option<StepFailure>,
+    /// The work he has stopped to close the launcher is over.
+    closes: bool,
 }
 
-/// The record of the work that broke off and that `State::last` tells of, with its folder: it stays there for the next launcher.
+#[derive(Debug, Clone, Copy)]
+struct Stop {
+    /// And the launcher is closed after it.
+    close: bool,
+}
+
+/// The record of the work that broke off or was stopped and that `State::last` tells of, with its folder: it stays there for the next launcher.
 type Told = Option<(PathBuf, Record)>;
 
 /// Only this very record: another launcher may have gone on with the work and written its own.
@@ -166,6 +100,8 @@ pub struct SetupJob {
     strangers: Strangers,
     /// The other work with a thread of its own: step 37 in the folder of the player. Never beside a work of `state`.
     pub folder: Arc<FolderJob>,
+    /// Step 39 by itself, and how that stage of a work has ended.
+    pub population: Arc<PopulationJob>,
 }
 
 impl SetupJob {
@@ -211,13 +147,43 @@ impl SetupJob {
         state.work.as_ref().map(|_| state.root.clone())
     }
 
-    pub fn view(&self) -> (Option<Job>, Option<JobEnd>) {
+    /// Before anything else of a check is read, and once for the whole of it: a work may end at any moment.
+    pub fn own_work(&self) -> OwnWork {
         let mut state = self.lock();
-        let job = state.work.as_mut().map(|progress| progress.view(Instant::now()));
-        (job, state.last.clone())
+        let (stopping, stop_failed) = (state.stop.is_some(), state.stop_failed.clone());
+        let job = state.work.as_mut().map(|progress| Job { stopping, stop_failed, ..progress.view(Instant::now()) });
+        OwnWork { job, folder: self.folder.view() }
     }
 
-    /// Step 08 or 37 works without this launcher. While a work of ours goes on their locks are not even touched: a step takes its lock with
+    /// How the last work has ended; None also while one goes on. That the bots were not ordered is over with the next order that is.
+    pub fn last(&self) -> Option<JobEnd> {
+        let mut last = self.lock().last.clone()?;
+        last.also.retain(|fallen| fallen.stage != StageId::Population || self.population.has_failed());
+        Some(last)
+    }
+
+    /// The player stops the downloads. The work ends them when it may: a step that ends by itself meanwhile is done, and only those after it
+    /// are not begun. `close` - and the launcher is closed then. Err - the server is being changed: such a step is never broken off.
+    pub fn stop(&self, close: bool) -> Result<(), StepFailure> {
+        let mut state = self.lock();
+        match &state.work {
+            Some(progress) if progress.in_background() => {
+                state.stop = Some(Stop { close: close || state.stop.is_some_and(|stop| stop.close) });
+                state.stop_failed = None;
+            }
+            Some(_) => return Err(StepFailure::plain(FailureKind::Closed)),
+            // It has ended a moment ago.
+            None => state.closes = close,
+        }
+        Ok(())
+    }
+
+    /// The download he has stopped to close the launcher has gone. Told once.
+    pub fn takes_the_close(&self) -> bool {
+        std::mem::take(&mut self.lock().closes)
+    }
+
+    /// Step 08, 37 or 25 works without this launcher. While a work of ours goes on their locks are not even touched: a step takes its lock with
     /// one try.
     fn aside_elsewhere(&self, root: &Path) -> Option<Stranger> {
         if self.goes() {
@@ -254,13 +220,14 @@ impl SetupJob {
     }
 
     /// `busy` - a step that changes the server works in the folder; `choice` - by the video cards of this computer.
-    pub fn look(&self, known: &Known, servers: Servers, can_sleep: bool, busy: bool, choice: &Choice) -> Setup {
-        // Once for the whole look: it may end at any moment.
-        let own_folder = self.folder.work().is_some();
-        let elsewhere = if own_folder { None } else { self.aside_elsewhere(&known.root) };
+    pub fn look(&self, known: &Known, own: &OwnWork, servers: Servers, can_sleep: bool, busy: bool, choice: &Choice) -> Setup {
+        let own_folder = own.folder.work.is_some();
+        let elsewhere = if own.goes() { None } else { self.aside_elsewhere(&known.root) };
         // While a step works, what is in the folder is not known for sure.
-        let left = self.go_over_the_last(known, !busy && !own_folder && elsewhere.is_none());
-        let (job, last) = self.view();
+        let left = self.go_over_the_last(known, !busy && !own.goes() && elsewhere.is_none());
+        let job = own.job.clone();
+        // One that has ended since the beginning of the check: the next one tells of it.
+        let last = if job.is_some() { None } else { self.last() };
         let busy = busy || job.is_some();
         let mut install = known.install.clone().with_left(&known.root, &left);
         // Its files may be in place and the test of them has failed: the step is offered again all the same.
@@ -289,9 +256,13 @@ impl SetupJob {
         self.lock().lock = None;
     }
 
-    /// The world was started after it: its words are over.
+    /// The world was started after it: its words are over. Not those of a download the player has stopped, maybe to play meanwhile.
     pub fn forget(&self) {
-        self.drop_last(&mut self.told());
+        let mut told = self.told();
+        let is_stopped = |end: &JobEnd| matches!(end.result, JobResult::Stopped { .. });
+        if !self.lock().last.as_ref().is_some_and(is_stopped) {
+            self.drop_last(&mut told);
+        }
     }
 
     /// Before anything else is done with a folder: a launcher that was closed may have left a step at work here, and one that is open may
@@ -328,17 +299,25 @@ impl SetupJob {
         let record = setup_record::read(root)?;
         let commit = record.commit.clone();
         match takeover::look(root, record, &**outside) {
-            Found::Goes { progress, order, step, fallen } => {
+            Found::Goes { progress, order, step, fallen, stopped, population } => {
+                self.population.take_over(population, root, outside);
                 let log = Some(step.screen.clone());
                 *told = None;
-                *self.lock() =
-                    State { work: Some(*progress), root: root.to_path_buf(), last: None, log, lock: Some(lock), recorded: true };
+                *self.lock() = State {
+                    work: Some(*progress),
+                    root: root.to_path_buf(),
+                    log,
+                    lock: Some(lock),
+                    recorded: true,
+                    stop: stopped.then_some(Stop { close: false }),
+                    ..State::default()
+                };
                 // Without a thread the next look tries once more.
                 let _ = self.spawn(root, order, Some(UnderWay { step, commit, fallen }), outside.clone(), sleeper.clone());
             }
-            Found::Over { end, log, record } => {
-                // Of a work that broke off it is told until it is done, also by the next launcher.
-                *told = matches!(end.result, JobResult::Broken { .. }).then(|| (root.to_path_buf(), record));
+            Found::Over { end, log, record, population } => {
+                self.population.take_over(population, root, outside);
+                *told = end.is_kept().then(|| (root.to_path_buf(), record));
                 if told.is_none() {
                     setup_record::forget(root);
                 }
@@ -368,6 +347,9 @@ impl SetupJob {
             erase(&mut told, &lock);
         }
         *told = None;
+        if order.population.is_some() {
+            self.population.tell(None);
+        }
         let work = Progress::new(order.kind, &order.stages(), Instant::now());
         *self.lock() = State { work: Some(work), root: root.to_path_buf(), lock: Some(lock), ..State::default() };
         self.spawn(root, order, None, outside, sleeper).map_err(not_started)
@@ -405,41 +387,20 @@ pub fn no_other_step(root: &Path, outside: &dyn Outside) -> Result<(), StepFailu
     Ok(())
 }
 
-/// A step at work: just started, or found by its record.
-pub struct AtWork {
-    going: Box<dyn Going>,
-    /// When its log was written last before it.
-    before: Option<SystemTime>,
-    pub screen: PathBuf,
-    log: PathBuf,
-    /// The screen, read as far as it has been heard.
-    file: Option<fs::File>,
-}
-
-impl AtWork {
-    pub fn new(root: &Path, run: &Run, going: Box<dyn Going>, before: Option<SystemTime>) -> Self {
-        let (screen, log) = (root.join(run.step.screen), root.join(run.step.log));
-        Self { going, before, file: open_shared(&screen).ok(), screen, log }
-    }
-
-    /// What is new on the screen.
-    pub fn hear(&mut self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        if let Some(file) = &mut self.file {
-            // What was read before an error is kept, the rest comes next time.
-            let _ = file.read_to_end(&mut bytes);
-        }
-        bytes
-    }
-}
-
 /// The work of a launcher that was closed, at the step that works.
 struct UnderWay {
     step: AtWork,
     /// Of the folder before the work.
     commit: Option<String>,
     /// What had failed beside the server before the step.
-    fallen: Option<Fallen>,
+    fallen: Vec<Fallen>,
+}
+
+/// Why a step was not followed to its good end.
+enum Halt {
+    Failed(StepFailure),
+    /// By the player.
+    Stopped,
 }
 
 /// The thread of one work.
@@ -455,24 +416,31 @@ impl Worker {
     fn run(self, under_way: Option<UnderWay>) {
         // Whatever happens here, the page must not be left with a work that never ends.
         let result = catch_unwind(AssertUnwindSafe(|| self.go(under_way)));
-        let (result, also) = result.unwrap_or_else(|_| (self.failed(StepFailure::plain(FailureKind::Failed)), None));
+        let (result, also) = result.unwrap_or_else(|_| (self.failed(StepFailure::plain(FailureKind::Failed)), Vec::new()));
         let is_busy = |failure: &StepFailure| failure.kind == FailureKind::Busy;
         let met = matches!(&result, JobResult::Failed { failure, .. } if is_busy(failure));
-        if met || also.as_ref().is_some_and(|fallen| is_busy(&fallen.failure)) {
+        if met || also.iter().any(|fallen| is_busy(&fallen.failure)) {
             self.job.met_a_stranger();
         }
+        let is_stopped = matches!(result, JobResult::Stopped { .. });
+        let failed = matches!(result, JobResult::Failed { .. });
+        let mut told = self.job.told();
         let mut state = self.job.lock();
         // One this work has not written is of a launcher that died a moment ago, and its step may work.
-        if state.recorded {
+        if state.recorded && is_stopped {
+            // The next launcher tells the same of it, and goes on with nothing by itself.
+            *told = setup_record::read(&self.root).map(|record| (self.root.clone(), record));
+        } else if state.recorded {
             setup_record::forget(&self.root);
         }
+        // A failure is to be seen first.
+        state.closes = state.stop.take().is_some_and(|stop| stop.close) && !failed;
+        state.stop_failed = None;
         let now = Instant::now();
-        state.last = state.work.take().map(|progress| JobEnd {
-            kind: self.order.kind,
-            result,
-            also,
-            stages: progress.stages(now),
-            seconds: progress.seconds(now),
+        state.last = state.work.take().map(|progress| {
+            let stages = progress.stages(now);
+            let population = not_come_to(&stages, self.order.population);
+            JobEnd { kind: self.order.kind, result, also, stages, seconds: progress.seconds(now), population }
         });
         state.lock = None;
     }
@@ -517,15 +485,15 @@ impl Worker {
         None
     }
 
-    fn go(&self, under_way: Option<UnderWay>) -> (JobResult, Option<Fallen>) {
+    fn go(&self, under_way: Option<UnderWay>) -> (JobResult, Vec<Fallen>) {
         let version = || project_git::look(&self.root).sha().map(str::to_string);
         let (mut at_work, before, mut fallen) = match under_way {
             Some(UnderWay { step, commit, fallen }) => (Some(step), commit, fallen),
             None => {
                 if let Some(result) = self.prepare() {
-                    return (result, None);
+                    return (result, Vec::new());
                 }
-                (None, version(), None)
+                (None, version(), Vec::new())
             }
         };
         let mut runs = VecDeque::from(self.order.runs.clone());
@@ -534,18 +502,32 @@ impl Worker {
             if only_aside([&run].into_iter().chain(&runs)) {
                 self.progress(|progress, _| progress.go_to_background());
             }
+            if at_work.is_none() && self.is_stopped() {
+                setup_record::mark(&self.root, true);
+                return settle(JobResult::Stopped { stage: run.stages[0] }, fallen);
+            }
             // The one found by its record is in the progress already.
             let step = at_work.take().map_or_else(|| self.begin(&run, before.as_deref()), Ok);
-            if let Err(failure) = step.and_then(|step| self.follow(&run, step)) {
-                let result = self.failed(failure);
-                match result {
-                    // The next one of the two does not need this one.
+            match step.map_err(Halt::Failed).and_then(|step| self.follow(&run, step)) {
+                Ok(()) => {}
+                Err(Halt::Stopped) => {
+                    self.progress(|progress, _| progress.break_off());
+                    return settle(JobResult::Stopped { stage: run.stages[0] }, fallen);
+                }
+                Err(Halt::Failed(failure)) => match self.failed(failure) {
+                    // The world is whole without it, and it can be ordered at any time.
+                    JobResult::Failed { stage: stage @ StageId::Population, failure } => {
+                        self.job.population.tell(Some(failure.clone()));
+                        fallen.push(Fallen { stage, failure });
+                        continue;
+                    }
+                    // The next one of these does not need this one.
                     JobResult::Failed { stage, failure } if stage.is_aside() && !runs.is_empty() => {
-                        fallen = Some(Fallen { stage, failure });
+                        fallen.push(Fallen { stage, failure });
                         continue;
                     }
                     result => return settle(result, fallen),
-                }
+                },
             }
             self.progress(|progress, now| progress.end(now));
             // Step 01 may have set the server aside: what was planned after it is not all that is missing now.
@@ -555,11 +537,11 @@ impl Worker {
             match self.rest_after_core(&stages_of(&runs)) {
                 Ok(stages) => {
                     self.progress(|progress, _| progress.replan(&stages));
-                    runs = runs_of(&stages).into();
+                    runs = runs_with(&stages, self.order.population).into();
                 }
                 Err(failure) => {
                     self.progress(|progress, now| progress.begin(&next.stages, now));
-                    return (self.failed(failure), None);
+                    return (self.failed(failure), Vec::new());
                 }
             }
         }
@@ -598,9 +580,12 @@ impl Worker {
     fn may_begin(&self, run: &Run) -> Result<(), StepFailure> {
         let file = run.step.file;
         // Asked by the rule of the offer: the project may have become an older one since.
-        let is_llm = run.stages.iter().any(|stage| stage.is_llm());
+        let is_old = run.stages.iter().any(|stage| match stage {
+            StageId::Voice => !voice_plan::has_step(&self.root),
+            stage => stage.is_llm() && !installs_the_model(&self.root),
+        });
         let is_aside = only_aside([run]);
-        if !self.root.join(file).is_file() || (is_llm && !installs_the_model(&self.root)) {
+        if !self.root.join(file).is_file() || is_old {
             return Err(StepFailure { kind: FailureKind::NoStep, details: Some(file.to_string()) });
         }
         // An installation taken over from another launcher comes here without a press.
@@ -634,7 +619,7 @@ impl Worker {
         let going = self.outside.start_step(&self.root, run, &screen).map_err(not_started)?;
         // At once: the launcher may be closed at any moment, and without the record the next one knows nothing of the step.
         let record = going.identity().and_then(|process| {
-            self.progress(|progress, _| Record::of(progress, run, process, before, commit.map(str::to_string)))
+            self.progress(|progress, _| Record::of(progress, run, process, before, commit.map(str::to_string), self.order.population))
         });
         setup_record::keep(&self.root, record.as_ref());
         let mut state = self.job.lock();
@@ -644,23 +629,73 @@ impl Worker {
         Ok(AtWork::new(&self.root, run, going, before))
     }
 
+    fn is_stopped(&self) -> bool {
+        self.job.lock().stop.is_some()
+    }
+
+    /// The player has stopped the step, and it may be ended right now.
+    fn may_stop(&self) -> bool {
+        let state = self.job.lock();
+        let phase = state.stop.and_then(|_| state.work.as_ref()?.stoppable());
+        drop(state);
+        phase.is_some_and(|phase| !voice_plan::unpacks(&self.root, phase))
+    }
+
+    /// Ends the step with all that has come of it. true - it has gone; false - Windows could not, and the step goes on.
+    fn stop(&self, step: &mut AtWork) -> Result<bool, StepFailure> {
+        // Before the blow: whatever becomes of this launcher, the next one does not go on by itself.
+        setup_record::mark(&self.root, true);
+        let mut tree = step.going.identity().map(Tree::of);
+        let why = loop {
+            let ended = match &mut tree {
+                Some(tree) => self.outside.end_tree(tree),
+                None => Err(io::Error::other("the process of the step is not known")),
+            };
+            match ended {
+                Ok(true) => return Ok(true),
+                ended if tree.as_ref().is_none_or(Tree::is_late) => {
+                    break StepFailure { kind: FailureKind::TimedOut, details: ended.err().map(|error| error.to_string()) };
+                }
+                _ => std::thread::sleep(LOOK),
+            }
+        };
+        // The step itself has gone, and something of it stays: there is nothing to go on with.
+        if !matches!(step.going.code(), Ok(None)) {
+            // The launcher stays open to tell of it.
+            self.job.lock().stop = Some(Stop { close: false });
+            return Err(why);
+        }
+        setup_record::mark(&self.root, false);
+        let mut state = self.job.lock();
+        state.stop = None;
+        state.stop_failed = Some(why);
+        Ok(false)
+    }
+
     /// Until the step ends.
-    fn follow(&self, run: &Run, mut step: AtWork) -> Result<(), StepFailure> {
+    fn follow(&self, run: &Run, mut step: AtWork) -> Result<(), Halt> {
         let code = loop {
             // Asked before the reading: after its end the step says nothing more.
             let code = step.going.code();
             self.look(&step.hear());
             match code {
+                Ok(None) if self.may_stop() => {
+                    if self.stop(&mut step).map_err(Halt::Failed)? {
+                        // It may have come to its end right before the blow: then it is done, and those after it are not begun.
+                        let said = Said::by(run.step, step.before, &step.log, &step.screen);
+                        return if matches!(said, Said::Finished) { Ok(()) } else { Err(Halt::Stopped) };
+                    }
+                }
                 Ok(None) => std::thread::sleep(LOOK),
                 Ok(Some(code)) => break code,
-                Err(error) => return Err(StepFailure { kind: FailureKind::Failed, details: Some(error.to_string()) }),
+                Err(error) => return Err(Halt::Failed(StepFailure { kind: FailureKind::Failed, details: Some(error.to_string()) })),
             }
         };
         // The step is over: its log may be read.
         if written(&step.log).is_some() {
             self.job.lock().log = Some(step.log.clone());
         }
-        judge(run.step, code, step.before, &step.log, &step.screen).map_or(Ok(()), Err)
+        judge(run.step, code, step.before, &step.log, &step.screen).map_or(Ok(()), |failure| Err(Halt::Failed(failure)))
     }
 
     /// `said` - what is new on the screen; and the size of what is being downloaded.
@@ -685,21 +720,4 @@ fn awake(outcome: Option<&Outcome>) -> Option<Awake> {
         Some(Outcome::Cancelled) => Some(Awake::Cancelled),
         _ => Some(Awake::Refused),
     }
-}
-
-/// The file is only asked for its size: the one who writes it is not disturbed.
-fn size(root: &Path, file: Growing) -> Option<u64> {
-    let look = |path: PathBuf| fs::metadata(path).ok().filter(|meta| meta.is_file());
-    // One of a download that broke off long ago may lie beside it.
-    let last_part = |folder: &str, start: &str| {
-        let is_part = |name: &str| name.starts_with(start) && name.to_ascii_lowercase().ends_with(".part");
-        let parts = fs::read_dir(root.join(folder)).ok()?.flatten().filter(|entry| is_part(&entry.file_name().to_string_lossy()));
-        parts.filter_map(|entry| look(entry.path())).max_by_key(|meta| meta.modified().ok())
-    };
-    let meta = match file {
-        Growing::File(file) => look(root.join(file)),
-        Growing::Parts(folder) => last_part(folder, ""),
-        Growing::Named { folder, start } => last_part(folder, start),
-    };
-    meta.map(|meta| meta.len())
 }

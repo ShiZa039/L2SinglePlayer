@@ -120,12 +120,17 @@ fn shape_of_the_answer() {
     let setup = json!({
         "job": null, "last": null, "repair": repair, "folder": {"kind": "zip"}, "unfinished": false, "needsSleep": false, "closed": "world",
         "install": {"stages": ["core", "database", "schema", "bots"], "seconds": 514, "needed": 2_100_000_000u64, "geodata": "none", "closed": "path",
-            "llm": null, "client": null},
+            "llm": null, "client": null, "voice": null},
     });
     assert_eq!(json["setup"], setup);
     // This project is older than step 37.
     let client = json!({"place": "none", "entry": {"kind": "closed"}, "locked": "noStep", "free": 107_374_182_400u64, "fixes": [], "work": null, "failure": null});
     assert_eq!(json["client"], client);
+    // Older than its voice too, and without a server there are no characters.
+    assert_eq!(json["voice"], json!({"engines": "none", "helper": {"kind": "off"}, "locked": "noFile", "guide": false}));
+    assert_eq!(json["admins"], Value::Null);
+    let population = json!({"state": {"kind": "empty"}, "refused": null, "most": 150, "work": null, "failure": null, "locked": "noStep"});
+    assert_eq!(json["population"], population);
     for name in ["memory", "memoryQuestion", "stepFailure", "modelsLeft"] {
         assert_eq!(json.get(name), Some(&Value::Null), "{name}");
     }

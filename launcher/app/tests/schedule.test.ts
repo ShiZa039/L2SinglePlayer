@@ -185,6 +185,13 @@ test("what counts as loading", () => {
 	const beside = { ...state("running"), setup: { job: { background: true } } };
 	assert.deepEqual([pauseAfter(beside), pauseAfter(beside, false)], [LOADING_POLL_MS, LOADING_POLL_MS]);
 	assert.equal(pauseAfter({ ...beside, sleep: { stage: "countdown", busy: true } }), SLEEP_POLL_MS);
+	// The player has pressed and waits for it: a download is being stopped, the rights are being changed.
+	assert.equal(pauseAfter({ ...beside, setup: { job: { background: true, stopping: true } } }), JOB_POLL_MS);
+	assert.equal(pauseAfter({ ...state("ready"), admins: { work: { kind: "list" } } }), JOB_POLL_MS);
+	assert.equal(pauseAfter({ ...state("ready"), admins: { work: null } }), POLL_MS);
+	// Windows asks about the voice, or it is being got ready.
+	const voice = (kind: string) => pauseAfter({ ...state("ready"), voice: { helper: { kind } } });
+	assert.deepEqual([voice("asking"), voice("works"), voice("off")], [LOADING_POLL_MS, POLL_MS, POLL_MS]);
 });
 
 test("the end of the setup is seen behind the back of the player too", () => {

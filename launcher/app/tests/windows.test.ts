@@ -23,6 +23,7 @@ const {
 	wakeFailure,
 	wakeOrder,
 } = await import("../src/windows.ts");
+const { argsOf } = await import("../src/population.ts");
 const { translate } = await import("../src/i18n/index.ts");
 
 const kept = new Map<string, string>();
@@ -99,7 +100,8 @@ test("the world wakes with the choice of the player", () => {
 	assert.doesNotMatch(app, /kind: "wake"/);
 	assert.equal(app.match(/wakeOrder\([^)]*, serverWindows\)/g)?.length, 2);
 	// What is left of the order without its kind goes to the command as it is.
-	assert.match(source("project.ts"), /const \{ kind, \.\.\.args \} = order;/);
+	assert.deepEqual(argsOf(wakeOrder(false, true)), { anyway: false, showWindows: true });
+	assert.match(source("project.ts"), /load\(COMMANDS\[kind\], argsOf\(order\)\)/);
 	assert.match(source("project.ts"), /wake: "wake_world"/);
 });
 

@@ -1,5 +1,5 @@
 // The bot AI model on this computer: its card on "Intelligence" (how to get it, how far its download is, whether the world uses it), the
-// tick of the page "Setup" and the quiet line of a download beside the world, also of the game itself. The rules - src\llm.ts, aside.ts.
+// tick of the page "Setup" and the quiet line of a download beside the world, also of the game and of the voice. The rules - src\llm.ts, aside.ts.
 import { useId } from "react";
 import { asideNow, elsewhere, type Aside } from "../aside";
 import { useWords, type WordKey } from "../i18n";
@@ -63,6 +63,7 @@ export function LlmTick({ offer, takes, closed, onTake }: TickProps) {
 const LOADS: Record<Aside, { here: WordKey; elsewhere: WordKey }> = {
 	llm: { here: "llm.loads", elsewhere: "llm.elsewhere" },
 	client: { here: "client.loads", elsewhere: "client.elsewhere" },
+	voice: { here: "voice.loads", elsewhere: "voice.elsewhere" },
 };
 
 /** Home and the footer: the world lives on beside the download. */
@@ -137,7 +138,7 @@ function Offer({ check: { busy, perform }, data, setup, place: { offer, left, in
 		<>
 			<p>{t("llm.gives")}</p>
 			<AboutCard offer={offer} />
-			{left && <p className="tone-attention">{t(left === "broken" ? "llm.interrupted" : installed ? "llm.failedTest" : "llm.failed")}</p>}
+			{left && <p className="tone-attention">{t(left === "stopped" ? "setup.stopped.kept" : left === "broken" ? "llm.interrupted" : installed ? "llm.failedTest" : "llm.failed")}</p>}
 			{!installed && (
 				<>
 					{!on && <p className="tone-quiet">{t("llm.stillOff")}</p>}
@@ -152,10 +153,10 @@ function Offer({ check: { busy, perform }, data, setup, place: { offer, left, in
 					className="primary action"
 					aria-disabled={!open}
 					aria-describedby={`${id}-note`}
-					onClick={() => open && perform({ kind: "installLlm", client: false })}
+					onClick={() => open && perform({ kind: "installLlm", client: false, voice: false })}
 				>
 					{(begins || closed) && <Icon name={begins ? "checking" : "lock"} size={20} />}
-					<span>{t(begins ? "setup.begins" : left === "broken" ? "setup.continue" : left ? "setup.repeat" : "llm.install")}</span>
+					<span>{t(begins ? "setup.begins" : left === "stopped" ? "setup.continueLoad" : left === "broken" ? "setup.continue" : left ? "setup.repeat" : "llm.install")}</span>
 				</button>
 				<p id={`${id}-note`} className="action-note">
 					{!installed && <span>{t("llm.size", { gb: roundGb(offer.bytes) })}</span>}

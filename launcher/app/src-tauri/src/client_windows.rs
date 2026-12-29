@@ -13,7 +13,7 @@ use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, ShellExecuteExW, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
+    FileOpenDialog, IFileOpenDialog, IsUserAnAdmin, ShellExecuteExW, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
     SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SW_HIDE};
@@ -34,6 +34,12 @@ fn our_window() -> Option<HWND> {
     // SAFETY: `pid` is writable; a window that is there no more gives no pid.
     unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
     (!window.is_invalid() && pid == std::process::id()).then_some(window)
+}
+
+/// This program works with the rights of the administrator already: what it starts has them too, and nobody is asked.
+pub fn is_administrator() -> bool {
+    // SAFETY: an ordinary call.
+    unsafe { IsUserAnAdmin() }.as_bool()
 }
 
 /// The window of Windows itself that asks for a folder. None - the player has changed his mind.

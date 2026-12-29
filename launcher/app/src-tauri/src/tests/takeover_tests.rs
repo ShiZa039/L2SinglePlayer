@@ -188,7 +188,7 @@ pub fn closed_at(waits: &'static str, words: &'static str, llm: bool) -> Desk {
     let (temp, windows, first) = new_folder();
     temp.file(r"geodata_src\geodata.zip", "");
     let desk = Desk::new(temp, windows, waits, words);
-    first.install_server(false, llm, false);
+    first.install_server(false, llm, false, false, None);
     desk.waits_for(waits);
     desk.close(&first, Duration::from_secs(100));
     desk
@@ -213,7 +213,7 @@ fn opened_in_the_middle_of_the_first_step() {
     assert!(job.stages[0].seconds.unwrap() >= 100);
     assert!(inspector.world_lives());
     // A second press is this very work.
-    assert_eq!(inspector.install_server(false, false, false).step_failure, None);
+    assert_eq!(inspector.install_server(false, false, false, false, None).step_failure, None);
     assert_eq!(numbers(&desk.windows), ["01"]);
     assert_eq!(desk.windows.powershells_asked.load(Ordering::SeqCst), asked, "our own step is no stranger");
 
@@ -266,7 +266,7 @@ fn opened_in_the_last_step() {
     let windows = FakeWindows::new(Scene::Nothing);
     let first = inspector(&temp, &windows);
     let mut desk = Desk::new(temp, windows, "09", "== 5. Ant build ==\r\n");
-    first.install_server(false, false, false);
+    first.install_server(false, false, false, false, None);
     desk.waits_for("09");
     desk.close(&first, Duration::from_secs(50));
     let second = desk.open("");
@@ -285,7 +285,7 @@ fn opened_in_the_last_step() {
 fn the_model_in_the_background() {
     let (temp, windows, first) = without_the_model();
     let mut desk = Desk::new(temp, windows, "08", "== 1. Video card ==\r\n== 2. Engine ==\r\n== 3. Model ==\r\n");
-    first.install_llm(false);
+    first.install_llm(false, false);
     desk.waits_for("08");
     desk.close(&first, Duration::from_secs(60));
     let part = desk.temp.file(r"llm\models\Qwen3-4B-Q4_K_M.gguf.part", vec![0; 5000]);
@@ -388,7 +388,7 @@ fn it_ended_well_without_us() {
     let windows = FakeWindows::new(Scene::Nothing);
     let first = inspector(&temp, &windows);
     let mut desk = Desk::new(temp, windows, "09", "");
-    first.install_server(false, false, false);
+    first.install_server(false, false, false, false, None);
     desk.waits_for("09");
     desk.close(&first, Duration::from_secs(100));
     desk.ends();
@@ -444,7 +444,7 @@ fn the_rest_waits_for_a_press() {
     let (second, again) = over(&mut desk);
     assert_eq!(again, end);
     // "Go on": what is done is not done again.
-    assert_eq!(second.install_server(false, true, false).step_failure, None);
+    assert_eq!(second.install_server(false, true, false, false, None).step_failure, None);
     assert_eq!(to_the_end(&second).result, JobResult::Done { changed: true });
     assert_eq!(numbers(&desk.windows), ["01", "32", "02", "09", "06", "08"]);
     assert!(!desk.record().exists());
@@ -467,7 +467,7 @@ fn it_broke_off_in_the_middle() {
     let windows = FakeWindows::new(Scene::Nothing);
     let first = inspector(&temp, &windows);
     let mut desk = Desk::new(temp, windows, "09", "");
-    first.install_server(false, false, false);
+    first.install_server(false, false, false, false, None);
     desk.waits_for("09");
     desk.close(&first, Duration::ZERO);
     desk.end_with(1);
@@ -492,7 +492,7 @@ fn until_nothing_is_left_of_it() {
         let windows = FakeWindows::new(Scene::Nothing);
         let first = inspector(&temp, &windows);
         let mut desk = Desk::new(temp, windows, "09", "");
-        first.install_server(false, false, false);
+        first.install_server(false, false, false, false, None);
         desk.waits_for("09");
         desk.close(&first, Duration::from_secs(5));
         desk.end_with(1);
@@ -512,7 +512,7 @@ fn until_nothing_is_left_of_it() {
     // Only the model was left, and the server is of no matter then.
     let (temp, windows, first) = without_the_model();
     let mut desk = Desk::new(temp, windows, "08", "");
-    first.install_llm(false);
+    first.install_llm(false, false);
     desk.waits_for("08");
     desk.close(&first, Duration::from_secs(5));
     desk.end_with(1);
@@ -644,7 +644,7 @@ fn a_record_that_cannot_be_written() {
     let (temp, windows, inspector) = new_folder();
     temp.folder(RECORD);
     let desk = Desk::new(temp, windows, "", "");
-    inspector.install_server(false, false, false);
+    inspector.install_server(false, false, false, false, None);
     assert_eq!(to_the_end(&inspector).result, JobResult::Done { changed: true });
     assert_eq!(numbers(&desk.windows), ["01", "32", "02", "09"]);
 }

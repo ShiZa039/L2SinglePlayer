@@ -1,7 +1,8 @@
 // What a launcher that is opened anew has to know of the work of the one before it: setup\logs\launcher_job.json, written anew after the
-// start of every step. The stages with their times, which of them the running step makes, and the process of that step. No command, no
-// path and no argument is in it: the steps are made anew by the names of the stages, so whatever somebody writes there, nothing but a
-// step of setup_plan.rs is ever run. A record that is not understood to the last word is no record.
+// start of every step. The stages with their times, which of them the running step makes, and the process of that step. No command and no
+// path is in it, and of the arguments only the four numbers of the population, looked at by their bounds: the steps are made anew by the
+// names of the stages, so whatever somebody writes there, nothing but a step of setup_plan.rs is ever run. A record that is not
+// understood to the last word is no record.
 
 use std::fs;
 use std::io;
@@ -11,7 +12,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::hidden_step::Identity;
-use crate::setup_plan::{runs_of, stages_of, update_under_way, JobKind, Run, StageId, Stranger};
+use crate::population::Waves;
+use crate::setup_plan::{runs_with, stages_of, update_under_way, JobKind, Run, StageId, Stranger};
 use crate::setup_progress::{Progress, Stage, StageState};
 use crate::text::read_bytes_patiently;
 
@@ -20,7 +22,7 @@ const FILE: &str = r"setup\logs\launcher_job.json";
 const DRAFT: &str = r"setup\logs\launcher_job.json.tmp";
 const FORMAT: u32 = 1;
 
-const STAGES: [StageId; 19] = [
+const STAGES: [StageId; 21] = [
     StageId::Look,
     StageId::Asleep,
     StageId::Download,
@@ -31,6 +33,7 @@ const STAGES: [StageId; 19] = [
     StageId::Bots,
     StageId::Geodata,
     StageId::GeodataGet,
+    StageId::Population,
     StageId::Aside,
     StageId::NewDatabase,
     StageId::Swap,
@@ -40,6 +43,7 @@ const STAGES: [StageId; 19] = [
     StageId::LlmVulkan,
     StageId::LlmCpu,
     StageId::Client,
+    StageId::Voice,
 ];
 
 /// Not the words of the page: for it the three builds of the bot AI model are one stage.
@@ -55,6 +59,7 @@ const fn word(stage: StageId) -> &'static str {
         StageId::Bots => "bots",
         StageId::Geodata => "geodata",
         StageId::GeodataGet => "geodataGet",
+        StageId::Population => "population",
         StageId::Aside => "aside",
         StageId::NewDatabase => "newDatabase",
         StageId::Swap => "swap",
@@ -64,6 +69,7 @@ const fn word(stage: StageId) -> &'static str {
         StageId::LlmVulkan => "llmVulkan",
         StageId::LlmCpu => "llmCpu",
         StageId::Client => "client",
+        StageId::Voice => "voice",
     }
 }
 
@@ -74,13 +80,16 @@ fn stage_of(name: &str) -> Option<StageId> {
 /// Whether a work of this kind ever has this stage: a record that says otherwise is not one of ours.
 fn has(kind: JobKind, stage: StageId) -> bool {
     use StageId::{
-        Aside, Asleep, Bots, Core, CoreFresh, Database, Download, Geodata, GeodataGet, Look, NewDatabase, Replace, Schema, Seal, Swap,
+        Aside, Asleep, Bots, Core, CoreFresh, Database, Download, Geodata, GeodataGet, Look, NewDatabase, Population, Replace, Schema, Seal, Swap,
     };
     match kind {
-        JobKind::Install => stage.is_aside() || matches!(stage, Asleep | Core | Database | Schema | Bots | Geodata | GeodataGet),
+        JobKind::Install => {
+            stage.is_aside() || matches!(stage, Asleep | Core | Database | Schema | Bots | Geodata | GeodataGet | Population)
+        },
         JobKind::Update => matches!(stage, Look | Asleep | Download | Replace | Bots),
         JobKind::Llm => stage.is_aside(),
-        JobKind::Client => stage == StageId::Client,
+        JobKind::Client => matches!(stage, StageId::Client | StageId::Voice),
+        JobKind::Voice => stage == StageId::Voice,
         JobKind::Access => matches!(stage, Database | Schema),
         JobKind::Reset => matches!(stage, Aside | NewDatabase | Schema | Seal),
         JobKind::Return => matches!(stage, Swap | Schema | Seal),
@@ -141,11 +150,22 @@ pub struct Record {
     pub log_before: Option<SystemTime>,
     /// Of the folder before the work: whether an update has changed the version.
     pub commit: Option<String>,
+    /// The numbers of the stage `Population`.
+    pub population: Option<Waves>,
+    /// The player has stopped the work here: the next launcher does not go on by itself, and it ends the step if that one still works.
+    pub stopped: bool,
 }
 
 impl Record {
     /// `run` has just begun, and `progress` knows it.
-    pub fn of(progress: &Progress, run: &Run, process: Identity, log_before: Option<SystemTime>, commit: Option<String>) -> Self {
+    pub fn of(
+        progress: &Progress,
+        run: &Run,
+        process: Identity,
+        log_before: Option<SystemTime>,
+        commit: Option<String>,
+        population: Option<Waves>,
+    ) -> Self {
         let clock = Clock::now();
         let (begun, stages) = progress.course();
         let time = |instant: Option<Instant>| instant.map(|instant| clock.time(instant));
@@ -156,10 +176,12 @@ impl Record {
             begun: clock.time(begun),
             stages: stages.iter().map(|one| Past { id: one.id, state: one.state, begun: time(one.begun), ended: time(one.ended) }).collect(),
             run: run.clone(),
-            rest: runs_of(&ids[after..]),
+            rest: runs_with(&ids[after..], population),
             process,
             log_before,
             commit,
+            population,
+            stopped: false,
         }
     }
 
@@ -175,6 +197,8 @@ impl Record {
             Stranger::Llm
         } else if self.run.stages.contains(&StageId::Client) {
             Stranger::Client
+        } else if self.run.stages.contains(&StageId::Voice) {
+            Stranger::Voice
         } else {
             Stranger::Server
         }
@@ -211,6 +235,11 @@ struct Written {
     process: Identity,
     log_before: Option<u64>,
     commit: Option<String>,
+    /// A launcher that knew nothing of these two has not written them.
+    #[serde(default)]
+    population: Option<Waves>,
+    #[serde(default)]
+    stopped: bool,
 }
 
 const UNIT: u64 = 100;
@@ -254,6 +283,8 @@ impl Written {
             process: record.process,
             log_before: record.log_before.map(to_units),
             commit: record.commit.clone(),
+            population: record.population,
+            stopped: record.stopped,
         }
     }
 
@@ -267,15 +298,17 @@ impl Written {
             Some(Past { id: stage_of(&one.id)?, state: one.state, begun: time(one.begun)?, ended: time(one.ended)? })
         };
         let stages: Vec<Past> = self.stages.iter().map(stage).collect::<Option<_>>()?;
+        // Without them its stage has no step, and the record is none.
+        let population = self.population.filter(Waves::fits);
         let running: Vec<StageId> = self.running.iter().map(|name| stage_of(name)).collect::<Option<_>>()?;
         let ids: Vec<StageId> = stages.iter().map(|stage| stage.id).collect();
         let run = match self.kind {
             JobKind::Update => update_under_way(),
-            _ => runs_of(&running).pop()?,
+            _ => runs_with(&running, population).pop()?,
         };
         let from = ids.iter().position(|id| Some(id) == running.first())?;
         let until = from + running.len();
-        let rest = runs_of(&ids[until.min(ids.len())..]);
+        let rest = runs_with(&ids[until.min(ids.len())..], population);
         let is_whole = run.stages == running
             && run.step.number == self.step
             && ids.get(from..until) == Some(&running[..])
@@ -287,8 +320,8 @@ impl Written {
             StageState::Done | StageState::Skipped => at < from,
             StageState::Running => at == from,
             StageState::Waiting => at > from,
-            // The next one of the two beside the server does not wait for the good end of it.
-            StageState::Failed => at < from && stage.id.is_aside(),
+            // The next one does not wait for the good end of these.
+            StageState::Failed => at < from && (stage.id.is_aside() || stage.id == StageId::Population),
         });
         (is_whole && are_in_order).then_some(Record {
             kind: self.kind,
@@ -302,6 +335,8 @@ impl Written {
                 None => None,
             },
             commit: self.commit,
+            population,
+            stopped: self.stopped,
         })
     }
 }
@@ -324,6 +359,13 @@ fn save(root: &Path, record: &Record) -> io::Result<()> {
 pub fn keep(root: &Path, record: Option<&Record>) {
     if !record.is_some_and(|record| save(root, record).is_ok()) {
         forget(root);
+    }
+}
+
+/// The player has stopped the work of the record, or `stopped` - false: it could not be stopped and goes on.
+pub fn mark(root: &Path, stopped: bool) {
+    if let Some(record) = read(root).filter(|record| record.stopped != stopped) {
+        keep(root, Some(&Record { stopped, ..record }));
     }
 }
 

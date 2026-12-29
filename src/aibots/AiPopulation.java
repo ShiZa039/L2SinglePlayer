@@ -1,0 +1,649 @@
+/*
+ * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
+ * ADR-2015 (owner quizzes 29.12): the bots ordered from the launcher. Setup step 39 writes the order (population_order.json), this class
+ * takes it, waits for the first live player and then hands it to the plan of //aibot dynamic; its own state is population.json.
+ * Logic only: no Mobius core API; the world is behind SOURCE.
+ */
+package org.l2jmobius.gameserver.aibots;
+
+import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.regex.Pattern;
+
+/**
+ * The order of bots from the launcher.
+ * <ul>
+ * <li>Two files, one writer each: {@code population_order.json} - setup step 39 only (never changed or removed here),
+ * {@code population.json} - this class only, and only when something in it changed. The bots themselves come by {@link AiDynamic}.</li>
+ * <li>An order is taken once: its id becomes {@code seen}, also when it is refused. The same id is never taken again - not after a restart,
+ * a wipe or a copy of the world put back.</li>
+ * <li>A taken order waits ({@code waiting}) until a live player is in the world and there is no bot; the launcher may replace or cancel it
+ * till then. After the start {@code "bots": 0} stops the plan, but only the plan of the order - never one a GM began.</li>
+ * <li>No second plan: the plan begins only from a {@code waiting} that is on the disk, its file comes first, {@code waiting} goes after it.
+ * Broken off in between, the plan is known by its numbers ({@link #settle}).</li>
+ * <li>A file that is there but cannot be read now is no broken file: until population.json was read once nothing is taken, begun or written
+ * ({@link #recall}). A stop counts only when the file of the plan is gone too, else the order is looked at again on the next tick.</li>
+ * <li>Until {@link #ready} the bots of the world are not all back: nothing is counted and no plan begins, but a stop works.</li>
+ * </ul>
+ * The lock of this class comes before the lock of the plan in AiBotManager, never after it. {@link #load}, {@link #ready}, {@link #tick}
+ * and {@link #onLogin} never throw.
+ */
+final class AiPopulation
+{
+	private static final Logger LOGGER = Logger.getLogger(AiPopulation.class.getName());
+
+	static final Path ORDER = Path.of("data", "aibots", "population_order.json");
+	static final Path FILE = Path.of("data", "aibots", "population.json");
+	static final int FORMAT = 1;
+
+	// The bounds of an order: the same numbers are in setup\39_population.ps1 and in the launcher.
+	static final int MAX_BOTS = 500; // bots in all
+	static final int MAX_FIRST = 50; // bots at once
+	static final int MAX_WAVE = 20; // bots per wave
+	static final int MAX_PAUSE = 60; // minutes between two waves
+
+	// Why an order is refused: the launcher translates these words.
+	static final String WHY_FORMAT = "format";
+	static final String WHY_NUMBERS = "numbers";
+	static final String WHY_BOTS = "bots";
+	static final String WHY_LATE = "late";
+	static final String WHY_GM = "gm";
+
+	private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,40}");
+	private static final long WARN_MS = 60_000; // ms: the same trouble is told at most once in this time
+
+	/** The running plan of {@link AiDynamic}: how far it is, and the numbers it was made of. */
+	record Plan(long startMs, int created, int all, long endMs, int total, int wave, int pause, int now)
+	{
+		static Plan of(AiDynamic plan)
+		{
+			return new Plan(plan.startMs, plan.createdAll(), plan.all(), plan.endMs(), plan.total, plan.maxBatch, plan.stepMin, plan.now);
+		}
+	}
+
+	/** A begun plan: its start (ms), -1 - the numbers do not fit; {@code written} - its file is on the disk. */
+	record Begun(long startMs, boolean written)
+	{
+	}
+
+	/** The world and the plan. */
+	interface Source
+	{
+		/** @return the live players in the world now */
+		int live();
+
+		/** @return the bots of the world, without those of the labs and without the companion */
+		int bots();
+
+		/** @return the running plan, {@code null} - none */
+		Plan plan();
+
+		/** Makes the plan, writes its file and starts it. @return {@code null} - another plan is running */
+		Begun start(int total, int wave, int windowMin, int pause, int now, String by);
+
+		/** Stops the running plan. @return {@code false} - its file cannot be removed: the plan goes on */
+		boolean stop(String by);
+	}
+
+	/** Behind a seam: tools\population_test has no world. */
+	static volatile Source SOURCE = new Source()
+	{
+		@Override
+		public int live()
+		{
+			return AiConsoleWorld.SOURCE.players(); // The body itself is called only from AiConsoleWorld.
+		}
+
+		@Override
+		public int bots()
+		{
+			int n = 0;
+			for (AiBot bot : AiBotManager.getInstance().getBots())
+			{
+				if (!AiCraftLab.isLab(bot.getName()) && !AiCompanion.is(bot.getName()))
+				{
+					n++;
+				}
+			}
+			return n;
+		}
+
+		@Override
+		public Plan plan()
+		{
+			return AiBotManager.getInstance().dynamicProgress();
+		}
+
+		@Override
+		public Begun start(int total, int wave, int windowMin, int pause, int now, String by)
+		{
+			final AiBotManager.DynamicStart start = AiBotManager.getInstance().dynamicStart(total, wave, windowMin, pause, now, by);
+			if (start == null)
+			{
+				return null;
+			}
+			final AiDynamic plan = start.build().plan();
+			if (plan == null)
+			{
+				LOGGER.warning("AiPopulation: the plan was refused: " + start.build().refusal());
+				return new Begun(-1, false);
+			}
+			AiBotManager.getInstance().dynamicTick(); // The first bots at once.
+			return new Begun(plan.startMs, start.written());
+		}
+
+		@Override
+		public boolean stop(String by)
+		{
+			return AiBotManager.getInstance().dynamicStop(by);
+		}
+	};
+
+	/** An order; {@code bots} 0 - no new bots: a cancel or a stop (the other numbers are 0 then). */
+	record Order(String id, int bots, int first, int wave, int pause)
+	{
+		/** The bots at once: at least one is left for the waves. */
+		int now()
+		{
+			return Math.min(first, bots - 1);
+		}
+
+		/** The bots of the waves. */
+		int rest()
+		{
+			return bots - now();
+		}
+
+		boolean madeOf(Plan plan)
+		{
+			return (plan.total() == rest()) && (plan.wave() == wave) && (plan.pause() == pause) && (plan.now() == now());
+		}
+	}
+
+	/** A refused order; {@code id} "" - it could not be read. */
+	private record Refused(String id, String why)
+	{
+	}
+
+	/** The plan begun by an order; {@code unwritten} - dynamic.json does not have it yet: a restart now ends it, and never begins it anew. */
+	private record Ours(String id, long startMs, boolean unwritten)
+	{
+	}
+
+	// The state (guarded by the lock of the class).
+	private static boolean _ready; // the bots of the world are back
+	private static boolean _recalled; // population.json was read, or there is none
+	private static String _seen; // the id of the last order taken or refused, null - none yet
+	private static Order _waiting;
+	private static Refused _refused;
+	private static Ours _ours;
+	private static int _bots; // as last counted; until ready() - as the file says
+	private static String _judged; // the text of the order file that needs no second look
+	private static String _written; // the text of population.json on the disk, null - no file
+	private static long _warned; // ms: the last warning
+
+	private AiPopulation()
+	{
+	}
+
+	// ---------------------------------------------------------------- the calls of AiBotManager
+
+	/** At the start of the server, after the plan is loaded and before its first tick: a stop ordered while the world slept. */
+	static synchronized void load()
+	{
+		_ready = false;
+		_recalled = false;
+		_seen = null;
+		_waiting = null;
+		_refused = null;
+		_ours = null;
+		_bots = 0;
+		_judged = null;
+		_written = null;
+		_warned = 0;
+		step(false);
+	}
+
+	/** At the end of the start: the bots of the world are back, from now on they are counted. */
+	static synchronized void ready()
+	{
+		_ready = true;
+		step(false);
+	}
+
+	/** Every 5 s. */
+	static synchronized void tick()
+	{
+		step(false);
+	}
+
+	/** Somebody has entered the world. */
+	static synchronized void onLogin(boolean bot)
+	{
+		if (!bot)
+		{
+			step(true);
+		}
+	}
+
+	// ---------------------------------------------------------------- the numbers
+
+	/** @return the waves {@code rest} bots take: a wave is 1..{@code wave} bots, (wave + 1) / 2 on the average */
+	static int waves(int rest, int wave)
+	{
+		return ((2 * rest) + wave) / (wave + 1);
+	}
+
+	/** @return minutes from the first wave to the last one; the launcher counts the same (tools\population_test\waves_table.txt) */
+	static int minutes(int rest, int wave, int pause)
+	{
+		return (waves(rest, wave) - 1) * pause;
+	}
+
+	// ---------------------------------------------------------------- one step
+
+	/** @param arrived a live player has just entered */
+	private static void step(boolean arrived)
+	{
+		try
+		{
+			if (!_recalled)
+			{
+				recall();
+			}
+			if (_ready)
+			{
+				_bots = SOURCE.bots();
+			}
+			settle(SOURCE.plan());
+			look(SOURCE.plan());
+			begin(arrived);
+			write();
+		}
+		catch (Exception | LinkageError e)
+		{
+			warn("AiPopulation: the order of bots waits for the next tick", e);
+		}
+	}
+
+	/** The state of the last run. @throws IOException a file is there but cannot be read now: nothing is known yet, again on the next tick */
+	private static void recall() throws IOException
+	{
+		final String text = text(FILE);
+		if (text != null)
+		{
+			try
+			{
+				read(text);
+			}
+			catch (RuntimeException e)
+			{
+				// Which order was taken last is not known: the one on the disk is never taken a second time, the player orders again. A stop is
+				// no such order: it brings no bots.
+				final Object order = json(text(ORDER));
+				_waiting = null;
+				_refused = null;
+				_ours = null;
+				_seen = whole(order, "bots", 0, 0) == 0 ? null : AiData.getString(order, "id", null);
+				LOGGER.warning("AiPopulation: " + FILE.toAbsolutePath() + " is not a state of format " + FORMAT + " (" + e.getMessage() + ") - begun anew" + (_seen == null ? "." : ", the order " + _seen + " is not taken."));
+			}
+		}
+		_recalled = true;
+	}
+
+	/** A plan or bots are here already while an order still waits: it is over. */
+	private static void settle(Plan plan)
+	{
+		if ((_ours != null) && _ours.unwritten() && planWritten(_ours.startMs()))
+		{
+			_ours = new Ours(_ours.id(), _ours.startMs(), false); // AiDynamic writes it again after every bot.
+		}
+		if (_waiting == null)
+		{
+			return;
+		}
+		if (plan != null)
+		{
+			if (_waiting.madeOf(plan))
+			{
+				_ours = new Ours(_waiting.id(), plan.startMs(), !planWritten(plan.startMs())); // Its own plan: the state was not written after the start.
+			}
+			else
+			{
+				_refused = new Refused(_waiting.id(), WHY_GM);
+			}
+			_waiting = null;
+		}
+		else if (_ready && (_bots > 0))
+		{
+			_refused = new Refused(_waiting.id(), WHY_BOTS);
+			_waiting = null;
+		}
+	}
+
+	/** Looks for a new order and takes or refuses it. */
+	private static void look(Plan plan)
+	{
+		final String text = orderText();
+		if ((text == null) || text.equals(_judged))
+		{
+			return;
+		}
+		final Object root = json(text);
+		final String id = AiData.getString(root, "id", "");
+		if (!ID.matcher(id).matches())
+		{
+			refuse("", WHY_FORMAT);
+		}
+		else if (!id.equals(_seen))
+		{
+			final Order order = whole(root, "format", FORMAT, FORMAT) < 0 ? null : order(root, id);
+			if (order == null)
+			{
+				refuse(id, whole(root, "format", FORMAT, FORMAT) < 0 ? WHY_FORMAT : WHY_NUMBERS);
+			}
+			else if (order.bots() == 0)
+			{
+				if (!cancel(id, plan))
+				{
+					return; // Not stopped: the order is not seen yet, again on the next tick.
+				}
+			}
+			else if (plan != null)
+			{
+				refuse(id, mine(plan) ? WHY_LATE : WHY_GM);
+			}
+			else if (!_ready)
+			{
+				return; // The bots are not counted yet: looked at again by ready().
+			}
+			else if (_bots > 0)
+			{
+				refuse(id, WHY_BOTS);
+			}
+			else
+			{
+				_waiting = order;
+				accept(id, order.bots() + " bots, " + order.now() + " at once, then waves of 1-" + order.wave() + " about " + order.pause() + " min apart - they come with the first live player");
+			}
+		}
+		_judged = text;
+	}
+
+	/** @return {@code false} - the plan could not be stopped now */
+	private static boolean cancel(String id, Plan plan)
+	{
+		if (_waiting != null)
+		{
+			_waiting = null;
+			accept(id, "the waiting order is cancelled");
+		}
+		else if (plan == null)
+		{
+			accept(id, "no new bots; nothing was waiting");
+		}
+		else if (mine(plan))
+		{
+			if (!SOURCE.stop("the order " + id))
+			{
+				return false;
+			}
+			accept(id, "the plan is stopped, " + plan.created() + " of " + plan.all() + " bots created");
+		}
+		else
+		{
+			refuse(id, WHY_GM);
+		}
+		return true;
+	}
+
+	private static void accept(String id, String what)
+	{
+		_seen = id;
+		_refused = null;
+		LOGGER.info("AiPopulation: the order " + id + " - " + what + ".");
+	}
+
+	private static void refuse(String id, String why)
+	{
+		_seen = id.isEmpty() ? _seen : id;
+		_refused = new Refused(id, why);
+		LOGGER.warning("AiPopulation: the order " + (id.isEmpty() ? "in " + ORDER : id) + " is refused (" + why + ").");
+	}
+
+	/** Starts the plan of the waiting order, if it is time (over bots nothing waits: {@link #settle}, {@link #look}). */
+	private static void begin(boolean arrived)
+	{
+		if ((_waiting == null) || !_ready || (SOURCE.plan() != null) || (!arrived && (SOURCE.live() <= 0)) || !write())
+		{
+			return;
+		}
+		final Order order = _waiting;
+		final Begun begun = SOURCE.start(order.rest(), order.wave(), minutes(order.rest(), order.wave(), order.pause()), order.pause(), order.now(), "the order " + order.id());
+		if (begun == null)
+		{
+			return; // A GM was first: settle() tells it.
+		}
+		_waiting = null;
+		if (begun.startMs() > 0)
+		{
+			_ours = new Ours(order.id(), begun.startMs(), !begun.written());
+		}
+		else
+		{
+			_refused = new Refused(order.id(), WHY_NUMBERS);
+		}
+	}
+
+	private static boolean mine(Plan plan)
+	{
+		return (_ours != null) && (_ours.startMs() == plan.startMs());
+	}
+
+	// ---------------------------------------------------------------- the files
+
+	/** @return the text of a file, {@code null} - there is none; bytes that are no text fail later, as the content. @throws IOException it cannot be read now */
+	private static String text(Path file) throws IOException
+	{
+		try
+		{
+			return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+		}
+		catch (NoSuchFileException e)
+		{
+			return null;
+		}
+	}
+
+	/** @return {@code true} if dynamic.json has the plan with this start */
+	private static boolean planWritten(long startMs)
+	{
+		try
+		{
+			return AiData.getDouble(json(text(AiDynamic.FILE)), "startMs") == startMs;
+		}
+		catch (IOException e)
+		{
+			return false; // Asked again on the next tick.
+		}
+	}
+
+	/** @return the text of the order file, {@code null} - there is none or it cannot be read now */
+	private static String orderText()
+	{
+		try
+		{
+			return text(ORDER);
+		}
+		catch (Exception e)
+		{
+			warn("AiPopulation: " + ORDER.toAbsolutePath() + " cannot be read now", e);
+			return null;
+		}
+	}
+
+	/** @return the parsed text, {@code null} - it is no JSON */
+	private static Object json(String text)
+	{
+		try
+		{
+			return text == null ? null : AiData.parseJson(text);
+		}
+		catch (RuntimeException e)
+		{
+			return null;
+		}
+	}
+
+	/** @return the order of a JSON object with these numbers, {@code null} - a number is missing, not whole or out of range */
+	private static Order order(Object root, String id)
+	{
+		final int bots = whole(root, "bots", 0, MAX_BOTS);
+		if (bots <= 0)
+		{
+			return bots < 0 ? null : new Order(id, 0, 0, 0, 0);
+		}
+		final int first = whole(root, "first", 0, MAX_FIRST);
+		final int wave = whole(root, "wave", 1, MAX_WAVE);
+		final int pause = whole(root, "pause", 1, MAX_PAUSE);
+		return (first < 0) || (wave < 0) || (pause < 0) ? null : new Order(id, bots, first, wave, pause);
+	}
+
+	/** @return the whole number {@code key} within the bounds, -1 - it is not one */
+	private static int whole(Object root, String key, int min, int max)
+	{
+		return (AiData.get(root, key) instanceof Double d) && (d >= min) && (d <= max) && (d == Math.rint(d)) ? d.intValue() : -1;
+	}
+
+	/** Reads population.json. @throws IllegalArgumentException if it is not a state of this format */
+	private static void read(String text)
+	{
+		final Object root = AiData.parseJson(text);
+		if (whole(root, "format", FORMAT, FORMAT) < 0)
+		{
+			throw new IllegalArgumentException("format " + AiData.get(root, "format"));
+		}
+		_seen = AiData.getString(root, "seen", null);
+		_bots = Math.max(0, AiData.getInt(root, "bots"));
+		final Object waiting = AiData.get(root, "waiting");
+		if (waiting != null)
+		{
+			_waiting = order(waiting, AiData.getString(waiting, "id", ""));
+			if ((_waiting == null) || (_waiting.bots() == 0))
+			{
+				throw new IllegalArgumentException("the waiting order");
+			}
+		}
+		final Object refused = AiData.get(root, "refused");
+		_refused = refused == null ? null : new Refused(AiData.getString(refused, "id", ""), AiData.getString(refused, "why", WHY_FORMAT));
+		final Object ours = AiData.get(root, "ours");
+		_ours = ours == null ? null : new Ours(AiData.getString(ours, "id", ""), (long) AiData.getDouble(ours, "startMs"), AiData.getBoolean(ours, "unwritten", false));
+		_written = text;
+	}
+
+	/** @return the state as the launcher reads it */
+	private static String state()
+	{
+		final Map<String, Object> root = new LinkedHashMap<>();
+		root.put("format", FORMAT);
+		root.put("started", ManagementFactory.getRuntimeMXBean().getStartTime());
+		root.put("seen", _seen);
+		Map<String, Object> waiting = null;
+		if (_waiting != null)
+		{
+			waiting = new LinkedHashMap<>();
+			waiting.put("id", _waiting.id());
+			waiting.put("bots", _waiting.bots());
+			waiting.put("first", _waiting.first());
+			waiting.put("wave", _waiting.wave());
+			waiting.put("pause", _waiting.pause());
+			waiting.put("minutes", minutes(_waiting.rest(), _waiting.wave(), _waiting.pause()));
+		}
+		root.put("waiting", waiting);
+		Map<String, Object> refused = null;
+		if (_refused != null)
+		{
+			refused = new LinkedHashMap<>();
+			refused.put("id", _refused.id());
+			refused.put("why", _refused.why());
+		}
+		root.put("refused", refused);
+		root.put("bots", _bots);
+		final Plan running = SOURCE.plan();
+		Map<String, Object> plan = null;
+		if (running != null)
+		{
+			plan = new LinkedHashMap<>();
+			plan.put("by", mine(running) ? "order" : "gm");
+			plan.put("created", running.created());
+			plan.put("all", running.all());
+			plan.put("end", running.endMs());
+		}
+		root.put("plan", plan);
+		Map<String, Object> ours = null;
+		if (_ours != null)
+		{
+			ours = new LinkedHashMap<>();
+			ours.put("id", _ours.id());
+			ours.put("startMs", _ours.startMs());
+			if (_ours.unwritten())
+			{
+				ours.put("unwritten", true);
+			}
+		}
+		root.put("ours", ours);
+		return AiLlm.toJsonText(root);
+	}
+
+	/**
+	 * Writes population.json if it is not on the disk as it should be. Without a file nothing is written until {@link #ready}: no file tells
+	 * the launcher that the bots of this world were never counted.
+	 * @return {@code true} if the disk has the state
+	 */
+	private static boolean write()
+	{
+		final boolean there = Files.exists(FILE);
+		if (!there && !_ready)
+		{
+			return false;
+		}
+		final String text = state();
+		if (there && text.equals(_written))
+		{
+			return true;
+		}
+		try
+		{
+			final Path tmp = FILE.resolveSibling(FILE.getFileName() + ".tmp");
+			Files.createDirectories(FILE.getParent());
+			Files.writeString(tmp, text, StandardCharsets.UTF_8);
+			Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			_written = text;
+			return true;
+		}
+		catch (Exception e)
+		{
+			warn("AiPopulation: cannot write " + FILE.toAbsolutePath(), e);
+			return false;
+		}
+	}
+
+	private static void warn(String what, Throwable e)
+	{
+		final long now = System.currentTimeMillis();
+		if ((now - _warned) >= WARN_MS)
+		{
+			_warned = now;
+			LOGGER.log(Level.WARNING, what, e);
+		}
+	}
+}

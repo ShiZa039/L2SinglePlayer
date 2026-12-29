@@ -98,14 +98,14 @@ fn two_launchers_at_once() {
     let other = inspector(&temp, &windows);
     assert_eq!(setup(&other).closed, None);
     let mut desk = Desk::new(temp, windows, "01", "");
-    first.install_server(false, false, false);
+    first.install_server(false, false, false, false, None);
     desk.waits_for("01");
     // The step is alive and could be found. One of them was open before the work, the other one is opened now.
     let third = desk.open("32");
     let record = fs::read(desk.record()).unwrap();
     for one in [&other, &third] {
         waits(one);
-        let state = one.install_server(false, false, false);
+        let state = one.install_server(false, false, false, false, None);
         assert_eq!(state.step_failure.map(|failure| failure.kind), Some(FailureKind::Busy));
         // Nothing of it is this launcher's to wake a world over or to ask about.
         one.wake_world(true, true).unwrap();
@@ -129,7 +129,7 @@ fn the_other_one_takes_over() {
     let (temp, windows, first) = new_folder();
     let other = inspector(&temp, &windows);
     let mut desk = Desk::new(temp, windows, "01", "");
-    first.install_server(false, false, false);
+    first.install_server(false, false, false, false, None);
     desk.waits_for("01");
     waits(&other);
     desk.close(&first, Duration::from_secs(100));
@@ -150,7 +150,7 @@ fn the_model_of_another_launcher() {
     let (temp, windows, first) = without_the_model();
     let other = inspector(&temp, &windows);
     let desk = Desk::new(temp, windows, "08", "");
-    first.install_llm(false);
+    first.install_llm(false, false);
     desk.waits_for("08");
     let state = other.inspect();
     assert_eq!(brief(&state), (World::Playable, Some(Action::Wake)));
@@ -171,7 +171,7 @@ fn both_tell_of_the_same() {
     let desk = Desk::new(desk.temp, desk.windows, "08", "");
     fs::remove_file(desk.record()).unwrap();
     fs::write(desk.record(), "{}").unwrap();
-    one.install_llm(false);
+    one.install_llm(false, false);
     desk.waits_for("08");
     let record = fs::read(desk.record()).unwrap();
     other.setup().forget();
@@ -212,11 +212,11 @@ fn the_record_of_another_is_left() {
     let step = desk.temp.path().join(r"setup\01_setup.ps1");
     *desk.windows.powershells.lock().unwrap() = Some(vec![format!("powershell -File \"{}\"", step.display())]);
     let job = Arc::new(SetupJob::default());
-    let order = Order { kind: JobKind::Install, look: None, asleep: false, runs: runs_of(&[Core]) };
+    let order = Order { kind: JobKind::Install, look: None, asleep: false, population: None, runs: runs_of(&[Core]) };
     job.begin(desk.temp.path(), order, Arc::new(desk.windows.clone()), Arc::default()).unwrap();
     let started = Instant::now();
     let end = loop {
-        if let (None, Some(end)) = job.view() {
+        if let (None, Some(end)) = (job.own_work().job, job.last()) {
             break end;
         }
         assert!(started.elapsed() < ENOUGH);
@@ -235,8 +235,8 @@ fn a_press_a_moment_too_late() {
     let windows = FakeWindows::new(Scene::Nothing);
     let _lock = JobLock::take_patiently(temp.path()).unwrap();
     let job = Arc::new(SetupJob::default());
-    let order = Order { kind: JobKind::Install, look: None, asleep: false, runs: runs_of(&[Core]) };
+    let order = Order { kind: JobKind::Install, look: None, asleep: false, population: None, runs: runs_of(&[Core]) };
     let failure = job.begin(temp.path(), order, Arc::new(windows.clone()), Arc::default()).unwrap_err();
-    assert_eq!((failure.kind, job.view()), (FailureKind::Busy, (None, None)));
+    assert_eq!((failure.kind, job.own_work().job, job.last()), (FailureKind::Busy, None, None));
     assert!(numbers(&windows).is_empty());
 }

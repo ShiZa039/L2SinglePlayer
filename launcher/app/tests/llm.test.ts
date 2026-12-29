@@ -8,8 +8,8 @@ import type { Job, JobEnd, LlmOffer, LlmSwitch, Setup, StageId, Verdict } from "
 registerHooks({
 	resolve: (specifier, context, next) => next(/^\.{1,2}\/\w+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
-const { cardWord, leftAtLlm, mayUse, meanwhile, onTheWay, placeOf, saveChoice, storedChoice, takesLlm, useWord } = await import("../src/llm.ts");
-const { asideNow, elsewhere: comesFrom } = await import("../src/aside.ts");
+const { cardWord, mayUse, meanwhile, onTheWay, placeOf, saveChoice, storedChoice, takesLlm, useWord } = await import("../src/llm.ts");
+const { asideNow, elsewhere: comesFrom, leftAt } = await import("../src/aside.ts");
 const { translate } = await import("../src/i18n/index.ts");
 const { llmRu } = await import("../src/i18n/llmRu.ts");
 
@@ -28,7 +28,7 @@ const HERE: LlmSwitch = { installed: true, on: true, locked: null };
 const FAILED: JobEnd = {
 	kind: "install",
 	result: { kind: "failed", stage: "llm", failure: { kind: "failed", details: null } },
-	also: null,
+	also: [],
 	stages: [],
 	seconds: 9,
 };
@@ -37,11 +37,11 @@ const BROKEN: JobEnd = { ...FAILED, result: { kind: "broken", stage: "llm" } };
 
 function job(changes: Partial<Job>, ...ids: StageId[]): Job {
 	const stages = ids.map((id) => ({ id, state: "waiting", seconds: null }) as const);
-	return { kind: "install", background: false, percent: 55, asidePercent: null, seconds: 1, now: { phase: "checks", bytes: null, total: null, slow: false }, stages, ...changes };
+	return { kind: "install", background: false, percent: 55, asidePercent: null, seconds: 1, now: { phase: "checks", bytes: null, total: null, slow: false }, canStop: false, stopping: false, stages, ...changes };
 }
 
 function setup(llm: LlmOffer | null, changes: Partial<Pick<Setup, "job" | "last" | "closed">> = {}): Pick<Setup, "job" | "last" | "install" | "closed"> {
-	return { job: null, last: null, closed: null, install: { stages: [], seconds: 0, geodata: null, closed: null, needed: 0, llm, client: null }, ...changes };
+	return { job: null, last: null, closed: null, install: { stages: [], seconds: 0, geodata: null, closed: null, needed: 0, llm, client: null, voice: null }, ...changes };
 }
 
 test("the tick: by the video card until the player has chosen, and then by the player", () => {
@@ -168,13 +168,13 @@ test("the card on Intelligence", () => {
 });
 
 test("a failure of the model is told from one of the server", () => {
-	assert.equal(leftAtLlm(FAILED), "failed");
-	assert.equal(leftAtLlm(BROKEN), "broken");
+	assert.equal(leftAt(FAILED, "llm"), "failed");
+	assert.equal(leftAt(BROKEN, "llm"), "broken");
 	// The game is told of first; the model fell too.
-	assert.equal(leftAtLlm({ result: { kind: "broken", stage: "client" }, also: { stage: "llm", failure: { kind: "busy", details: null } } }), "failed");
-	assert.equal(leftAtLlm({ also: null, result: { kind: "failed", stage: "bots", failure: { kind: "failed", details: null } } }), null);
-	assert.equal(leftAtLlm({ also: null, result: { kind: "broken", stage: "bots" } }), null);
-	assert.equal(leftAtLlm({ also: null, result: { kind: "done", changed: true } }), null);
+	assert.equal(leftAt({ result: { kind: "broken", stage: "client" }, also: [{ stage: "voice", failure: { kind: "busy", details: null } }, { stage: "llm", failure: { kind: "busy", details: null } }] }, "llm"), "failed");
+	assert.equal(leftAt({ also: [], result: { kind: "failed", stage: "bots", failure: { kind: "failed", details: null } } }, "llm"), null);
+	assert.equal(leftAt({ also: [], result: { kind: "broken", stage: "bots" } }, "llm"), null);
+	assert.equal(leftAt({ also: [], result: { kind: "done", changed: true } }, "llm"), null);
 });
 
 test("the switch: closed while something goes on, and its words of now", () => {

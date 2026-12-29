@@ -7,13 +7,15 @@ use serde_json::{json, Value};
 
 use super::TempDir;
 use crate::hidden_step::Identity;
+use crate::population::Waves;
 use crate::setup_plan::StageId::{self, Asleep, Bots, Core, Database, Download, Geodata, LlmCpu, LlmCuda, LlmVulkan, Look, Replace, Schema};
 use crate::setup_plan::{runs_of, update_under_way, JobKind, Run};
 use crate::setup_progress::{Progress, StageState};
-use crate::setup_record::{forget, keep, read, Clock, Record};
+use crate::setup_record::{forget, keep, mark, read, Clock, Record};
 use crate::text::open_shared;
 
 const FILE: &str = r"setup\logs\launcher_job.json";
+const WAVES: Waves = Waves { bots: 60, first: 0, wave: 4, pause: 7 };
 const PROCESS: Identity = Identity { pid: 77, created: 134_111_222_333_444_555 };
 
 fn folder() -> TempDir {
@@ -38,7 +40,7 @@ fn record(kind: JobKind, stages: &[StageId], run: Run) -> Record {
     progress.begin(&run.stages, now);
     // The last word of the log before the step: Windows counts by 100 ns.
     let before = SystemTime::UNIX_EPOCH + Duration::new(1_800_000_000, 123_456_700);
-    Record::of(&progress, &run, PROCESS, Some(before), Some("abc".into()))
+    Record::of(&progress, &run, PROCESS, Some(before), Some("abc".into()), Some(WAVES))
 }
 
 fn run_of(stage: StageId) -> Run {
@@ -65,8 +67,10 @@ fn what_is_written_is_read_back() {
     let back = record(JobKind::Return, &[Swap, Schema, Seal], run_of(Seal));
     let access = record(JobKind::Access, &[Database, Schema], run_of(Schema));
     let rebuild = record(JobKind::Rebuild, &[CoreFresh, Bots], run_of(CoreFresh));
+    let voice = record(JobKind::Voice, &[StageId::Voice], run_of(StageId::Voice));
+    let all = record(JobKind::Llm, &[LlmCpu, StageId::Client, StageId::Voice], run_of(StageId::Client));
     // The three builds of the bot AI model are one word for the page, and three here.
-    for written in [install(LlmCuda), install(LlmVulkan), install(LlmCpu), update, alone, reset, back, access, rebuild] {
+    for written in [install(LlmCuda), install(LlmVulkan), install(LlmCpu), update, alone, reset, back, access, rebuild, voice, all] {
         keep(temp.path(), Some(&written));
         let found = read(temp.path()).unwrap();
         // What a step is run with is not in the file: for those to come it is made anew, the running one needs it no more.
@@ -86,6 +90,22 @@ fn what_is_written_is_read_back() {
     keep(temp.path(), None);
     assert_eq!(read(temp.path()), None);
     forget(temp.path());
+}
+
+/// The button of the player outlives the launcher.
+#[test]
+fn stopped_by_the_player() {
+    let temp = folder();
+    mark(temp.path(), true);
+    assert_eq!(read(temp.path()), None, "there is nothing to mark");
+    let written = record(JobKind::Client, &[StageId::Client, StageId::Voice], run_of(StageId::Client));
+    keep(temp.path(), Some(&written));
+    for stopped in [true, true, false] {
+        mark(temp.path(), stopped);
+        let found = read(temp.path()).unwrap();
+        assert_eq!((found.stopped, found.kind, found.process), (stopped, written.kind, written.process));
+        assert_eq!((found.run, found.rest), (written.run.clone(), written.rest.clone()));
+    }
 }
 
 #[test]
@@ -185,6 +205,7 @@ fn a_record_of_an_older_launcher() {
     });
     temp.file(FILE, old.to_string());
     let found = read(temp.path()).unwrap();
+    assert!(!found.stopped, "it knew no such button");
     assert_eq!((found.kind, found.run.stages, found.stages.len()), (JobKind::Install, vec![Database], 3));
 }
 

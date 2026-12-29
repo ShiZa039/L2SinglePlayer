@@ -1,10 +1,11 @@
 // The page "Setup": the course of the installation or of the update with its end, what is missing on the server, the version.
 import { useId, useState, type ReactNode } from "react";
-import { comes, elsewhere, type Both } from "../aside";
+import { comes, elsewhere, type Which } from "../aside";
 import { comesWithServer, needGb, offersEntry, roomFor, saveClientChoice, storedClientChoice, takesClient } from "../client";
 import { useWords, type WordKey } from "../i18n";
 import { saveChoice, storedChoice, takesLlm } from "../llm";
-import type { Check, ProjectState, Setup as SetupState } from "../project";
+import { installChoice, offersPopulation, savePopulationChoice, storedPopulationChoice, withInstall, type Choice } from "../population";
+import type { Busy, Check, ProjectState, Setup as SetupState } from "../project";
 import { isRepair } from "../repair";
 import {
 	consentOf,
@@ -21,6 +22,7 @@ import {
 	type Channel,
 	type SetupKind,
 } from "../setup";
+import { roomForVoice, saveVoiceChoice, storedVoiceChoice, takesVoice } from "../voice";
 import { ClientCard, ClientTick, EntryBlock } from "./ClientCard";
 import { CourseCard, EndCard, LocalAiButton, NotBegun } from "./Course";
 import { FilePath } from "./FilePath";
@@ -28,9 +30,11 @@ import { WIZARD_FILE } from "./files";
 import { Icon } from "./icons";
 import { LlmTick } from "./LlmCard";
 import { PageHead } from "./PageHead";
+import { PopulationTick } from "./Population";
 import { Question } from "./Question";
 import { VersionCard, type Updates } from "./SetupUpdate";
 import { Unready } from "./Unready";
+import { VoiceTick } from "./VoiceCard";
 
 /** The geodata the launcher does not put in place by itself: what to do with it, and the folder for it. */
 function Geodata({ check: { busy, perform }, word, root }: { check: Check; word: WordKey; root: string | null }) {
@@ -60,17 +64,22 @@ interface ServerProps {
 	check: Check;
 	state: ProjectState;
 	setup: SetupState;
-	/** The ticks of the bot AI model and of the game. */
-	takes: Both;
+	/** The ticks of the bot AI model, of the game and of the voice. */
+	takes: Which;
+	/** The tick of the bots that settle the world, and what is chosen under it; wrong - one of the numbers is. */
+	bots: { takes: boolean; choice: Choice; wrong: boolean };
 	/** As of the end above. */
 	main: boolean;
 	onLlm: (llm: boolean) => void;
 	onClient: (client: boolean) => void;
+	onVoice: (voice: boolean) => void;
+	onBots: (bots: boolean) => void;
+	onChoice: (choice: Choice) => void;
 	onInstall: () => void;
 	onLocalAi: () => void;
 }
 
-function ServerCard({ check, state, setup, takes, main, onLlm, onClient, onInstall, onLocalAi }: ServerProps) {
+function ServerCard({ check, state, setup, takes, bots, main, onLlm, onClient, onVoice, onBots, onChoice, onInstall, onLocalAi }: ServerProps) {
 	const { t } = useWords();
 	const id = useId();
 	const { install } = setup;
@@ -80,14 +89,16 @@ function ServerCard({ check, state, setup, takes, main, onLlm, onClient, onInsta
 	const other = elsewhere(setup);
 	const offer = install.closed || other ? null : install.llm;
 	const game = comesWithServer(setup) ? install.client : null;
+	const voice = install.closed || other ? null : install.voice;
+	const speaks = voice !== null && takes.voice;
 	const model = offer !== null && takes.llm;
-	const seconds = install.seconds + (model ? offer.seconds : 0) + (game && takes.client ? game.seconds : 0);
-	const net = model || (game !== null && takes.client) || stages.includes("geodataGet");
-	const closed = installClosed(setup);
+	const seconds = install.seconds + (model ? offer.seconds : 0) + (game && takes.client ? game.seconds : 0) + (speaks ? voice.seconds : 0);
+	const net = model || (game !== null && takes.client) || speaks || stages.includes("geodataGet");
+	const closed = installClosed(setup) ?? (bots.wrong ? "population.fix" : null);
 	const rebuild = isRebuild(stages);
 	const others = serverBeyondPlan(state).map((part) => t(`component.${part}`));
 	const hint = geodataHint(install);
-	const open = mayInstall(setup, check.busy);
+	const open = mayInstall(setup, check.busy) && !bots.wrong;
 	const begins = check.busy === "install";
 	const word = begins ? "setup.begins" : rebuild ? "setup.server.rebuild" : "setup.server.install";
 	return (
@@ -109,6 +120,10 @@ function ServerCard({ check, state, setup, takes, main, onLlm, onClient, onInsta
 					)}
 					{offer && <LlmTick offer={offer} takes={takes.llm} closed={check.busy !== null} onTake={onLlm} />}
 					{game && <ClientTick check={check} offer={game} room={roomFor(install, state.client, { server: true, llm: takes.llm })} takes={takes.client} onTake={onClient} />}
+					{voice && <VoiceTick offer={voice} room={roomForVoice(install, state.client, { server: true, llm: takes.llm, client: takes.client })} takes={takes.voice} closed={check.busy !== null} onTake={onVoice} />}
+					{state.population && offersPopulation(setup, state.population) && (
+						<PopulationTick view={state.population} takes={bots.takes} choice={bots.choice} closed={check.busy !== null} onTake={onBots} onChoice={onChoice} />
+					)}
 					<p className="tone-quiet">
 						{t(stages.includes("core") ? "setup.server.time" : net ? "setup.server.timeNet" : "setup.server.timeShort", { minutes: wholeMinutes(seconds), disk: needGb(install.needed) })}
 						{model && ` ${t("setup.server.diskLlm")}`}
@@ -167,8 +182,10 @@ function Refusal({ check: { refused, setupFailure } }: { check: Check }) {
 			</p>,
 		);
 	}
-	// A repair that was not begun is said of on its own page, and the game in its own card.
-	if (setupFailure && setupFailure.of !== "repair" && setupFailure.of !== "databaseWindow" && setupFailure.of !== "installClient") {
+	// A repair that was not begun is said of on its own page, the game and the voice in their own cards, a download that did not stop
+	// beside its button.
+	const elsewhereSaid: (Busy | undefined)[] = ["repair", "databaseWindow", "installClient", "installVoice", "stopLoading"];
+	if (setupFailure && !elsewhereSaid.includes(setupFailure.of)) {
 		lines.push(<NotBegun key="failure" failure={setupFailure} />);
 	}
 	return (
@@ -197,11 +214,18 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 	const [choice, setChoice] = useState(storedChoice);
 	const { data, perform } = check;
 	const [wantsClient, setWantsClient] = useState(storedClientChoice);
+	const [wantsVoice, setWantsVoice] = useState(storedVoiceChoice);
+	const [wantsBots, setWantsBots] = useState(storedPopulationChoice);
+	/** null - he has not touched it. */
+	const [chosen, setChosen] = useState<Choice | null>(null);
 	const setup = data?.setup ?? null;
+	const bots = installChoice(chosen, setup);
 	const client = data?.client ?? null;
 	const llm = takesLlm(setup?.install.llm ?? null, choice);
 	const room = setup && roomFor(setup.install, client, { server: true, llm });
-	const takes: Both = { llm, client: room !== null && takesClient(setup?.install.client ?? null, room, wantsClient) };
+	const game = room !== null && takesClient(setup?.install.client ?? null, room, wantsClient);
+	const takes: Which = { llm, client: game, voice: setup !== null && takesVoice(setup.install.voice, roomForVoice(setup.install, client, { server: true, llm, client: game }), wantsVoice) };
+	const population = setup ? withInstall(setup, data?.population ?? null, wantsBots, bots) : { waves: null, wrong: false };
 	const choose = (takes: boolean) => {
 		saveChoice(takes);
 		setChoice(takes);
@@ -210,12 +234,20 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 		saveClientChoice(takes);
 		setWantsClient(takes);
 	};
+	const chooseVoice = (takes: boolean) => {
+		saveVoiceChoice(takes);
+		setWantsVoice(takes);
+	};
+	const chooseBots = (takes: boolean) => {
+		savePopulationChoice(takes);
+		setWantsBots(takes);
+	};
 
 	const begin = (kind: SetupKind) => {
-		if (setup?.needsSleep && kind !== "llm" && kind !== "client") {
+		if (setup?.needsSleep && (kind === "install" || kind === "update")) {
 			setAsked(kind);
 		} else if (setup) {
-			perform(orderOf(kind, setup, picked, false, takes));
+			perform(orderOf(kind, setup, picked, false, takes, population.waves));
 		}
 	};
 
@@ -227,7 +259,7 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 		}
 	};
 	const main = setup && mainButton(setup, updates.news);
-	const game = setup && client && !comesWithServer(setup) && <ClientCard check={check} setup={setup} client={client} main={main === "client"} />;
+	const gameCard = setup && client && !comesWithServer(setup) && <ClientCard check={check} setup={setup} client={client} main={main === "client"} />;
 	const consent = asked && setup && consentOf(asked, setup);
 	return (
 		// As high as the window, and what does not fit scrolls inside: it asks for no height of the window (App.tsx).
@@ -246,7 +278,7 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 						)}
 						<CourseCard check={check} state={data} job={setup.job} onWake={onWake} />
 						{/* The model comes: the game can be thought of already. */}
-						{setup.job.background && !comes(setup.job, "client") && game}
+						{setup.job.background && !comes(setup.job, "client") && gameCard}
 					</>
 				) : (
 					<>
@@ -257,6 +289,7 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 								setup={setup}
 								last={last}
 								picked={picked}
+								wrong={population.wrong && repeatOf(last, setup) === "install" ? "population.fix" : null}
 								main={main === "end"}
 								onRepeat={repeat}
 								onWake={onWake}
@@ -268,13 +301,17 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 							state={data}
 							setup={setup}
 							takes={takes}
+							bots={{ takes: wantsBots, choice: bots, wrong: population.wrong }}
 							main={main === "server"}
 							onLlm={choose}
 							onClient={chooseClient}
+							onVoice={chooseVoice}
+							onBots={chooseBots}
+							onChoice={setChosen}
 							onInstall={() => begin("install")}
 							onLocalAi={onLocalAi}
 						/>
-						{game}
+						{gameCard}
 						<VersionCard
 							check={check}
 							state={data}
@@ -295,7 +332,7 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 					stay={t("setup.ask.stay")}
 					go={t(consent.go)}
 					onGo={(close) => {
-						perform(orderOf(asked, setup, picked, true, takes));
+						perform(orderOf(asked, setup, picked, true, takes, population.waves));
 						close();
 					}}
 					onClosed={() => setAsked(null)}

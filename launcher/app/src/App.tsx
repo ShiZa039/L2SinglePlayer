@@ -215,7 +215,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const stuck = busy === null ? (sleep?.question ?? null) : null;
 	let asked: ReactNode = null;
 	if (open) {
-		asked = <CloseQuestion state={data} waits={busy !== null} onStay={stay} onSleep={() => perform({ kind: "sleep", close: true })} />;
+		asked = <CloseQuestion state={data} waits={busy !== null} onStay={stay} onSleep={() => perform({ kind: "sleep", close: true })} onStop={() => perform({ kind: "stopLoading", close: true })} />;
 	} else if (stuck) {
 		asked = <StuckQuestion question={stuck} kind={sleep?.kind ?? null} onAnswer={(force) => perform({ kind: "answerStuck", force })} />;
 	} else if (sleep?.closing && !keepOpen.asked) {

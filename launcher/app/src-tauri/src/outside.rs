@@ -17,6 +17,7 @@ use crate::memory::Program;
 use crate::running::{self, Observed};
 use crate::setup_plan::Run;
 use crate::state::Places;
+use crate::step_tree::{OfWindows, Processes, Tree};
 use crate::update_check::{self, GitEnd};
 use crate::video_card::{self, Card};
 use crate::win;
@@ -64,8 +65,17 @@ pub trait Outside: Send + Sync {
     fn module_api(&self, request: &Request) -> Result<Answer, HttpError>;
     /// The servers, the models and the consoles of this computer, of whatever folder.
     fn folder_processes(&self) -> io::Result<Vec<Process>>;
+    /// When it was started, as win::created tells it; None - it has ended, or is closed to us.
+    fn process_created(&self, pid: u32) -> Option<u64>;
     /// Ends this very process; Ok also when it is there no more.
     fn end_process(&self, process: &Process) -> io::Result<()>;
+    /// One look and one blow at a step of ours the player has stopped (step_tree.rs); true - nothing of it is left.
+    fn end_tree(&self, tree: &mut Tree) -> io::Result<bool>;
+    /// Opens the window of the voice helper (voice_helper.rs) and does not wait for it. What comes back is the file itself: it asks Windows
+    /// for the rights, and with them another process works on.
+    fn start_voice(&self, root: &Path) -> io::Result<Box<dyn Going>>;
+    /// This launcher itself has the rights of the administrator.
+    fn is_administrator(&self) -> bool;
     /// Starts the guard of the language models of this folder (guard.rs) and does not wait for it.
     fn leave_guard(&self, root: &Path) -> io::Result<()>;
 }
@@ -160,8 +170,24 @@ impl Outside for Windows {
         folder_processes::list()
     }
 
+    fn process_created(&self, pid: u32) -> Option<u64> {
+        OfWindows.created(pid)
+    }
+
     fn end_process(&self, process: &Process) -> io::Result<()> {
         folder_processes::end(process)
+    }
+
+    fn end_tree(&self, tree: &mut Tree) -> io::Result<bool> {
+        tree.end(&OfWindows)
+    }
+
+    fn start_voice(&self, root: &Path) -> io::Result<Box<dyn Going>> {
+        Ok(Box::new(launch::start_voice(root)?))
+    }
+
+    fn is_administrator(&self) -> bool {
+        client_windows::is_administrator()
     }
 
     fn leave_guard(&self, root: &Path) -> io::Result<()> {

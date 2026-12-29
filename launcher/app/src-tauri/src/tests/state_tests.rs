@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use super::record_tests::{built_project, touch};
 use super::TempDir;
+use crate::setup_plan::STEP_VOICE;
 use crate::state::build_record::HashMemo;
 use crate::state::Condition::{Attention, Missing, Ok as Good};
 use crate::state::{check_all, geodata_of, models, Component, Condition, Fix, Log, Places};
@@ -296,9 +297,12 @@ fn voice_states() {
     temp.file(VOICE_SETUP, "");
     temp.file(r"voice\voice.ini", "");
     assert_eq!(brief(&temp, "voice"), (Missing, vec!["voice.none"]));
-    let part = temp.file(r"voice\whisper\ggml-small.bin.part", "");
-    assert_eq!(brief(&temp, "voice"), (Attention, vec!["voice.unfinished"]));
-    fs::remove_file(part).unwrap();
+    // Step 25 has a part for every address it tries.
+    for part in [r"voice\whisper\ggml-small.bin.part", r"voice\voices\ru_RU-irina-medium.onnx.part2", r"voice\whisper-bin-x64.zip.PART1"] {
+        let part = temp.file(part, "");
+        assert_eq!(brief(&temp, "voice"), (Attention, vec!["voice.unfinished"]));
+        fs::remove_file(part).unwrap();
+    }
     temp.file(VOICE[0], "");
     assert_eq!(brief(&temp, "voice"), (Attention, vec!["voice.partial"]));
     assert_eq!(args(&temp, "voice", "voice.partial"), json!({"missing": 6, "total": 7}));
@@ -318,6 +322,11 @@ fn voice_by_the_version_of_the_project() {
     assert_eq!(one(&temp, "voice").fix, Fix::File { file: VOICE_SETUP });
     temp.file(r"setup\00_wizard_voice.ps1", "");
     assert_eq!(one(&temp, "voice").fix, Fix::Wizard { step: "voice" });
+    // An older step 25 has no lock.
+    temp.file(STEP_VOICE.file, "$VoiceDir = 'voice'");
+    assert_eq!(one(&temp, "voice").fix, Fix::Wizard { step: "voice" });
+    temp.file(STEP_VOICE.file, "$LockFile = 'logs\\25_voice.lock'");
+    assert_eq!(one(&temp, "voice").fix, Fix::Setup);
 }
 
 /// Whatever is wrong with the game itself, the start of the world stays open.

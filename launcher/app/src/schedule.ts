@@ -30,10 +30,15 @@ export interface Options {
 /** What the pause depends on. */
 export type Loading = Pick<ProjectState, "running"> & { verdict: Pick<ProjectState["verdict"], "world"> } & {
 	sleep?: Pick<Sleep, "stage" | "busy"> | null;
-	/** `job` - only whether there is one, and whether the game goes on beside it. */
-	setup?: { job: Pick<NonNullable<Setup["job"]>, "background"> | null } | null;
+	/** `job` - only whether there is one, whether the game goes on beside it, and whether it was told to stop. */
+	setup?: { job: (Pick<NonNullable<Setup["job"]>, "background"> & { stopping?: boolean }) | null } | null;
 	/** Whether Windows asks the player about the way into the server, and whether his folder is being taken or let go. */
 	client?: { entry: { kind: string }; work?: string | null } | null;
+	/** Whether Windows asks about the voice, and whether the step of the administrator works. */
+	voice?: { helper: { kind: string } } | null;
+	admins?: { work: unknown } | null;
+	/** Whether the step of the bots that settle the world works, and whether the server is about to take its order. */
+	population?: { work: unknown; state: { kind: string } } | null;
 };
 
 /** `visible` - nobody sees the seconds of a hidden window. */
@@ -42,7 +47,9 @@ export function pauseAfter(state: Loading | null, visible = true): number {
 		return POLL_MS;
 	}
 	const job = state.setup?.job;
-	if (job && !job.background) {
+	// A press the player waits for: it is over in a few seconds.
+	const pressed = Boolean(job?.stopping || state.admins?.work || state.population?.work);
+	if ((job && !job.background) || pressed) {
 		return visible ? JOB_POLL_MS : LOADING_POLL_MS;
 	}
 	if (state.sleep && (state.sleep.busy || state.sleep.stage !== "idle")) {
@@ -52,9 +59,10 @@ export function pauseAfter(state: Loading | null, visible = true): number {
 	const loads = [gameServer, loginServer, chatModel, memoryModel].some(({ activity }) => activity === "starting");
 	const { world } = state.verdict;
 	const { entry, work } = state.client ?? {};
-	const asks = entry?.kind === "asking" || entry?.kind === "slow" || Boolean(work);
+	const takes = world === "running" && (state.population?.state.kind === "ordered" || state.population?.state.kind === "stopping");
+	const asks = entry?.kind === "asking" || entry?.kind === "slow" || Boolean(work) || state.voice?.helper.kind === "asking";
 	// The work beside a game is looked at less often than one the player waits for.
-	return job || loads || asks || world === "starting" || world === "stopping" || world === "restarting" || world === "databaseBusy" ? LOADING_POLL_MS : POLL_MS;
+	return job || loads || asks || takes || world === "starting" || world === "stopping" || world === "restarting" || world === "databaseBusy" ? LOADING_POLL_MS : POLL_MS;
 }
 
 /**

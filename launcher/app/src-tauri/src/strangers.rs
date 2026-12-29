@@ -1,5 +1,5 @@
 // The steps of setup\ that work without this launcher: of the wizard, or of a launcher that left no record of them (setup_record.rs).
-// Steps 23, 09, 35, 36, 08 and 37 are seen by their locks (step_lock.rs), the others only by the command lines of the powershell.exe. To list these
+// Steps 23, 09, 35, 36, 08, 37 and 25 are seen by their locks (step_lock.rs), the others only by the command lines of the powershell.exe. To list these
 // is too much for every check: it is done when the launcher has been opened, after a press that another step stood in the way of, and
 // then for as long as a step is seen. The steps of another launcher that is open are told by its lock (job_lock.rs), with every look.
 

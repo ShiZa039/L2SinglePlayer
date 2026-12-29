@@ -58,6 +58,8 @@ const { clientRu } = await import("../src/i18n/clientRu.ts");
 const { clientEn } = await import("../src/i18n/clientEn.ts");
 const { setupRu } = await import("../src/i18n/setupRu.ts");
 const { setupEn } = await import("../src/i18n/setupEn.ts");
+const { voiceRu } = await import("../src/i18n/voiceRu.ts");
+const { populationRu } = await import("../src/i18n/populationRu.ts");
 
 const SHA = "a".repeat(40);
 const TIP = "b".repeat(40);
@@ -66,14 +68,14 @@ const DONE = { stages: [], seconds: 0, closed: null };
 const READY: Setup = {
 	job: null,
 	last: null,
-	install: { stages: [], seconds: 0, geodata: null, closed: null, needed: 0, llm: null, client: null },
+	install: { stages: [], seconds: 0, geodata: null, closed: null, needed: 0, llm: null, client: null, voice: null },
 	repair: { access: DONE, reset: DONE, return: null, rebuild: DONE, rebuildFresh: DONE, buildFailed: false, copy: null, copyFolder: null, nowHalf: false, pending: null },
 	folder: ON_MAIN,
 	unfinished: false,
 	needsSleep: false,
 	closed: null,
 };
-const JOB: Job = { kind: "update", background: false, percent: 1, asidePercent: null, stages: [], now: { phase: "fetch", bytes: null, total: null, slow: false }, seconds: 1 };
+const JOB: Job = { kind: "update", background: false, percent: 1, asidePercent: null, stages: [], now: { phase: "fetch", bytes: null, total: null, slow: false }, canStop: false, stopping: false, stopFailed: null, seconds: 1 };
 const STORED: Stored = { at: 1_000_000, branch: "main", sha: SHA, tip: TIP, kind: "newer", count: 14 };
 const UNKNOWN: News = { kind: "unknown" };
 const NEWER: News = { kind: "newer", count: 14, at: 1 };
@@ -115,9 +117,9 @@ function state(setup: Setup | null, verdict: Partial<Verdict> = {}, on = true): 
 }
 
 const views = (...ids: StageId[]): StageView[] => ids.map((id) => ({ id, state: "done", seconds: 1 }));
-const ended = (kind: JobKind, result: JobEnd["result"], ...ids: StageId[]): JobEnd => ({ kind, result, also: null, stages: views(...ids), seconds: 9 });
-/** The ticks of the bot AI model and of the game. */
-const takes = (llm: boolean, client = false) => ({ llm, client });
+const ended = (kind: JobKind, result: JobEnd["result"], ...ids: StageId[]): JobEnd => ({ kind, result, also: [], stages: views(...ids), seconds: 9 });
+/** The ticks of the bot AI model, of the game and of the voice. */
+const takes = (llm: boolean, client = false, voice = false) => ({ llm, client, voice });
 const words = (lines: { word: string }[]) => lines.map(({ word }) => word);
 
 test("the time, the megabytes, the minutes and the percent", () => {
@@ -481,11 +483,11 @@ test("Install and Repeat", () => {
 
 test("what goes to the core: the channel only for an archive, the consent as it was given", () => {
 	const full = offers(withStages("bots"));
-	assert.deepEqual(orderOf("install", full, "stage", true, takes(true)), { kind: "install", sleep: true, llm: true, client: false });
-	assert.deepEqual(orderOf("install", full, "stage", false, takes(false)), { kind: "install", sleep: false, llm: false, client: false });
+	assert.deepEqual(orderOf("install", full, "stage", true, takes(true)), { kind: "install", sleep: true, llm: true, client: false, voice: false, population: null });
+	assert.deepEqual(orderOf("install", full, "stage", false, takes(false)), { kind: "install", sleep: false, llm: false, client: false, voice: false, population: null });
 	// There is nothing to add.
-	assert.deepEqual(orderOf("install", READY, "stage", true, takes(true)), { kind: "install", sleep: true, llm: false, client: false });
-	assert.deepEqual(orderOf("llm", full, "stage", true, takes(true)), { kind: "installLlm", client: false });
+	assert.deepEqual(orderOf("install", READY, "stage", true, takes(true)), { kind: "install", sleep: true, llm: false, client: false, voice: false, population: null });
+	assert.deepEqual(orderOf("llm", full, "stage", true, takes(true)), { kind: "installLlm", client: false, voice: false });
 	assert.deepEqual(orderOf("update", READY, "stage", false, takes(true)), { kind: "update", sleep: false, channel: null });
 	assert.deepEqual(orderOf("update", { ...READY, folder: { kind: "zip" } }, "stage", false, takes(true)), { kind: "update", sleep: false, channel: "stage" });
 });
@@ -585,7 +587,7 @@ test("the work that broke off while the launcher was closed: what is left can be
 	});
 	assert.deepEqual([repeatOf(install, left), mayRepeat("install", left, null, null), repeatClosed(install, left, null)], ["install", true, null]);
 	// The model that was wanted then is ordered again: the tick is kept.
-	assert.deepEqual(orderOf(repeatOf(install, left), offers(left), null, false, takes(true)), { kind: "install", sleep: false, llm: true, client: false });
+	assert.deepEqual(orderOf(repeatOf(install, left), offers(left), null, false, takes(true)), { kind: "install", sleep: false, llm: true, client: false, voice: false, population: null });
 	// A plan that cannot be done here is explained by the card "Server".
 	assert.equal(endOf(install, state(shut("path"))).retry, false);
 	const busy: Setup = { ...left, closed: "busy" };
@@ -661,12 +663,12 @@ test("before the window closes: what happens to the work without the launcher", 
 	assert.deepEqual(at("update", "look"), { title: "close.update.title", text: ["close.update.look"] });
 	// To put the world to sleep and to close is not offered in the middle of the work.
 	const question = readFileSync(new URL("../src/ui/CloseQuestion.tsx", import.meta.url), "utf8");
-	assert.match(question, /more=\{!serverJob\(state\?\.setup\) && offersSleep/);
+	assert.match(question, /sleeps = !serverJob\(state\?\.setup\) && offersSleep/);
 });
 
 test("every stage, state and phase of the core has words", () => {
 	// By hand: a word that is made of a name is seen neither by tsc nor by the test of the unused words.
-	const stages: Record<StageId, true> = { look: true, asleep: true, download: true, replace: true, core: true, database: true, schema: true, bots: true, geodata: true, geodataGet: true, llm: true, client: true };
+	const stages: Record<StageId, true> = { look: true, asleep: true, download: true, replace: true, core: true, database: true, schema: true, bots: true, geodata: true, geodataGet: true, llm: true, client: true, voice: true, population: true };
 	const states: Record<StageView["state"], true> = { waiting: true, running: true, done: true, skipped: true, failed: true };
 	const phases: Record<PhaseId, true> = {
 		look: true,
@@ -704,12 +706,16 @@ test("every stage, state and phase of the core has words", () => {
 		clientUnpack: true,
 		clientPlace: true,
 		clientFiles: true,
+		voiceEngine: true,
+		voiceSpeech: true,
+		voiceVoices: true,
+		population: true,
 	};
-	const names = (start: string) => Object.keys(setupRu).filter((key) => key.startsWith(start)).map((key) => key.slice(start.length)).sort();
+	const names = (start: string) => Object.keys({ ...setupRu, ...voiceRu, ...populationRu }).filter((key) => key.startsWith(start)).map((key) => key.slice(start.length)).sort();
 	assert.deepEqual(names("setup.stage."), Object.keys(stages).sort());
 	assert.deepEqual(names("setup.state."), Object.keys(states).sort());
 	assert.deepEqual(names("setup.phase."), Object.keys(phases).sort());
-	assert.deepEqual(names("setup.closed."), ["busy", "clientElsewhere", "llmElsewhere", "ownFolder", "unknown", "world"]);
+	assert.deepEqual(names("setup.closed."), ["busy", "clientElsewhere", "llmElsewhere", "ownFolder", "unknown", "voiceElsewhere", "world"]);
 	assert.deepEqual(names("setup.installClosed."), ["noStep", "path", "unfinished"]);
 	assert.deepEqual(names("setup.notFit."), ["noLocalDb", "unknown"]);
 	assert.deepEqual(Object.keys(setupEn).sort(), Object.keys(setupRu).sort());

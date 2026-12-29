@@ -6,23 +6,26 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::at_work::AtWork;
 use crate::hidden_step::{written, FailureKind, Going, Sought, StepFailure};
-use crate::job_end::settle;
+use crate::job_end::{not_come_to, settle};
 use crate::outside::Outside;
+use crate::population::{Left, ORDER};
 use crate::project_git;
-use crate::setup_job::{AtWork, Fallen, JobEnd, JobResult};
-use crate::setup_plan::{only_aside, runs_file, runs_of, JobKind, Order, StepFile, Stranger};
+use crate::setup_job::{Fallen, JobEnd, JobResult};
+use crate::setup_plan::{only_aside, runs_file, runs_of, JobKind, Order, Run, StageId, StepFile, Stranger, STEP_POPULATION};
 use crate::setup_progress::{Progress, StageState};
-use crate::setup_record::{Clock, Record};
+use crate::setup_record::{Clock, Past, Record};
 use crate::step_lock::is_held;
 use crate::step_words::Said;
 use crate::text::open_shared;
 
 pub enum Found {
-    /// `fallen` - what had failed beside the server before this step.
-    Goes { progress: Box<Progress>, order: Order, step: AtWork, fallen: Option<Fallen> },
+    /// `fallen` - what had failed beside the server before this step; `stopped` - the player had stopped it, and it did not end in time;
+    /// `population` - how the order for the bots stands.
+    Goes { progress: Box<Progress>, order: Order, step: AtWork, fallen: Vec<Fallen>, stopped: bool, population: Left },
     /// `log` - of the last step.
-    Over { end: JobEnd, log: Option<PathBuf>, record: Record },
+    Over { end: JobEnd, log: Option<PathBuf>, record: Record, population: Left },
     /// The step works, and not for this launcher: how the work of the record ended cannot be read yet.
     Elsewhere(Stranger),
     /// The step of the record has ended, and Windows does not tell whether somebody else runs the same one.
@@ -37,7 +40,8 @@ pub fn look(root: &Path, record: Record, outside: &dyn Outside) -> Found {
             Some(true) => Found::Elsewhere(record.stranger()),
             Some(false) => {
                 let log = Some(root.join(record.run.step.log)).filter(|log| log.is_file());
-                Found::Over { end: over(root, &record), log, record }
+                let (end, population) = over(root, &record);
+                Found::Over { end, log, record, population }
             }
             None => Found::Unknown,
         },
@@ -51,17 +55,52 @@ fn runs_elsewhere(root: &Path, step: &StepFile, outside: &dyn Outside) -> Option
     Some(runs_file(&lines, root, step.file) || is_held(&root.join(step.log).with_extension("lock")))
 }
 
-/// The record has only the name of a stage that failed beside the server and was not waited for. Why it did, its log tells, unless somebody
-/// has run that step since.
-fn fallen(root: &Path, record: &Record) -> Option<Fallen> {
-    let past = record.stages.iter().find(|past| past.state == StageState::Failed)?;
-    let step = runs_of(&[past.id]).pop()?.step;
+/// The record has only the names of the stages that failed beside the server and were not waited for. `population` - how the order for the
+/// bots stands: of the one before them it alone knows whether it is still of any interest.
+fn fallen(root: &Path, record: &Record, population: &Left) -> Vec<Fallen> {
+    let bots = match population {
+        Left::Failed(failure) => Some(Fallen { stage: StageId::Population, failure: failure.clone() }),
+        Left::Nothing | Left::ToPlace(_) => None,
+    };
+    let aside = record.stages.iter().filter(|past| past.state == StageState::Failed && past.id.is_aside());
+    bots.into_iter().chain(aside.filter_map(|past| fell(root, past))).collect()
+}
+
+/// Why it did, its log tells, unless somebody has run that step since.
+fn fell(root: &Path, past: &Past) -> Option<Fallen> {
+    Some(Fallen { stage: past.id, failure: why(root, past, runs_of(&[past.id]).pop()?.step) })
+}
+
+fn why(root: &Path, past: &Past, step: &StepFile) -> StepFailure {
     // The record keeps whole milliseconds: the end may have been a part of one later.
     let ended = past.ended.map(|ended| ended + Duration::from_millis(1));
     let is_its_own = |time: SystemTime| past.begun.is_none_or(|begun| time >= begun) && ended.is_none_or(|ended| time <= ended);
     let log = Some(root.join(step.log)).filter(|log| written(log).is_some_and(is_its_own));
     let told = log.and_then(|log| Said::by(step, None, &log, &log).failure());
-    Some(Fallen { stage: past.id, failure: told.unwrap_or_else(|| StepFailure::plain(FailureKind::Failed)) })
+    told.unwrap_or_else(|| StepFailure::plain(FailureKind::Failed))
+}
+
+fn is_population(run: &Run) -> bool {
+    run.stages == [StageId::Population]
+}
+
+/// Step 39 has run after this moment, or an order was placed.
+fn is_placed_since(root: &Path, time: SystemTime) -> bool {
+    [STEP_POPULATION.log, ORDER].into_iter().any(|file| written(&root.join(file)).is_some_and(|written| written > time))
+}
+
+/// It had failed before the step of the record, and the work went on. Not a word of it when the player has ordered anew since: the record
+/// may stay for what comes after it.
+fn failed_population(root: &Path, record: &Record) -> Left {
+    let failed = record.stages.iter().find(|past| past.id == StageId::Population && past.state == StageState::Failed);
+    let is_last = |past: &&Past| past.ended.is_none_or(|ended| !is_placed_since(root, ended + Duration::from_millis(1)));
+    failed.filter(is_last).map_or(Left::Nothing, |past| Left::Failed(why(root, past, &STEP_POPULATION)))
+}
+
+/// The work has come to it. Once: the record may stay for what comes after it, and the next launcher reads it anew.
+fn population_to_place(root: &Path, record: &Record) -> Left {
+    let waves = record.population.filter(|_| !is_placed_since(root, record.begun));
+    waves.map_or(Left::Nothing, Left::ToPlace)
 }
 
 fn goes(root: &Path, record: Record, going: Box<dyn Going>) -> Found {
@@ -76,13 +115,17 @@ fn goes(root: &Path, record: Record, going: Box<dyn Going>) -> Found {
     if only_aside([&record.run].into_iter().chain(&record.rest)) {
         progress.go_to_background();
     }
-    let fallen = fallen(root, &record);
+    let population = failed_population(root, &record);
+    let (fallen, stopped) = (fallen(root, &record, &population), record.stopped);
+    let ordered = record.population;
     let runs = [record.run].into_iter().chain(record.rest).collect();
-    Found::Goes { progress: Box::new(progress), order: Order { kind: record.kind, look: None, asleep: false, runs }, step, fallen }
+    let order = Order { kind: record.kind, look: None, asleep: false, population: ordered, runs };
+    Found::Goes { progress: Box::new(progress), order, step, fallen, stopped, population }
 }
 
-/// The step works no more: how the work ended. Nothing is begun from here - whether it goes on is for the player to say.
-fn over(root: &Path, record: &Record) -> JobEnd {
+/// The step works no more: how the work ended. Whether it goes on is for the player to say; only the order for the bots is placed without
+/// him, when the work had come to it: it takes a second, and the world is whole.
+fn over(root: &Path, record: &Record) -> (JobEnd, Left) {
     let step = record.run.step;
     let (screen, log) = (root.join(step.screen), root.join(step.log));
     // The last sign of life; its own end was seen by nobody.
@@ -100,11 +143,24 @@ fn over(root: &Path, record: &Record) -> JobEnd {
         let _ = screen.read_to_end(&mut words);
     }
     progress.hear(&words, ended);
+    let unfinished = |stage| if record.stopped { JobResult::Stopped { stage } } else { JobResult::Broken { stage } };
+    let mut population = failed_population(root, record);
     let result = match Said::by(step, record.log_before, &log, &screen) {
-        Said::Finished => {
-            progress.end(ended);
-            match record.rest.first() {
-                Some(next) => JobResult::Broken { stage: next.stages[0] },
+        // The world is whole without the order.
+        said if matches!(said, Said::Finished) || is_population(&record.run) => {
+            if matches!(said, Said::Finished) {
+                progress.end(ended);
+            } else {
+                progress.fail(ended);
+                population = Left::Failed(said.failure().unwrap_or_else(|| StepFailure::plain(FailureKind::Failed)));
+            }
+            let mut rest = record.rest.iter().peekable();
+            if rest.next_if(|run| is_population(run)).is_some() {
+                progress.pass();
+                population = population_to_place(root, record);
+            }
+            match rest.next() {
+                Some(next) => unfinished(next.stages[0]),
                 None => {
                     let changed = || project_git::look(root).sha().map(str::to_string) != record.commit;
                     JobResult::Done { changed: record.kind == JobKind::Install || changed() }
@@ -113,18 +169,21 @@ fn over(root: &Path, record: &Record) -> JobEnd {
         }
         said => {
             let stage = progress.stage_id().unwrap_or(record.run.stages[0]);
-            match said.failure() {
+            // A step that is stopped may still say that its curl has died: that is no failure of it.
+            match said.failure().filter(|_| !record.stopped) {
                 Some(failure) => {
                     progress.fail(ended);
                     JobResult::Failed { stage, failure }
                 }
                 None => {
                     progress.break_off();
-                    JobResult::Broken { stage }
+                    unfinished(stage)
                 }
             }
         }
     };
-    let (result, also) = settle(result, fallen(root, record));
-    JobEnd { kind: record.kind, result, also, stages: progress.stages(ended), seconds: progress.seconds(ended) }
+    let (result, also) = settle(result, fallen(root, record, &population));
+    let stages = progress.stages(ended);
+    let left = not_come_to(&stages, record.population);
+    (JobEnd { kind: record.kind, result, also, stages, seconds: progress.seconds(ended), population: left }, population)
 }

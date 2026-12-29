@@ -52,6 +52,8 @@ const SHAPES = {
 	report: <path d="M6 3h8.500L18 6.500V21H6zM14 3v4h4M9 12h6M9 15.500h6" />,
 	install: <path d="M12 3.500V14m0 0 4-4m-4 4-4-4M4 14.500V20h16v-5.500" />,
 	folder: <path d="M3 6h6l2 2.500h10V19H3z" />,
+	voice: <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M8.500 21h7" />,
+	admin: <path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.500 21v-2a5 5 0 0 1 5-5h5a5 5 0 0 1 5 5v2" />,
 	lock: <path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3" />,
 } satisfies Record<string, ReactNode>;
 

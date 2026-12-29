@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use windows::core::PWSTR;
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, FILETIME, HANDLE,
-    MAX_PATH, NO_ERROR, NTSTATUS, STATUS_PROCESS_IS_TERMINATING, STILL_ACTIVE, UNICODE_STRING,
+    CloseHandle, ERROR_BAD_LENGTH, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES,
+    FILETIME, HANDLE, MAX_PATH, NO_ERROR, NTSTATUS, STATUS_PROCESS_IS_TERMINATING, STILL_ACTIVE, UNICODE_STRING,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
@@ -221,13 +221,25 @@ pub fn command_line(pid: u32) -> io::Result<Option<String>> {
     Ok(Some(String::from_utf16_lossy(text)))
 }
 
+/// Asks again while Windows says that the list has changed under it: a program that starts at that very moment is enough.
+pub fn while_it_changes<T>(mut ask: impl FnMut() -> windows::core::Result<T>) -> windows::core::Result<T> {
+    let mut answer = ask();
+    for _ in 1..TABLE_TRIES {
+        match &answer {
+            Err(error) if error.code() == ERROR_BAD_LENGTH.to_hresult() => answer = ask(),
+            _ => break,
+        }
+    }
+    answer
+}
+
 /// pid -> session of every process. ProcessIdToSessionId is of no use here: it fails for the very processes that are closed to us.
 pub fn sessions() -> io::Result<HashMap<u32, u32>> {
     let mut rows = std::ptr::null_mut::<WTS_PROCESS_INFOW>();
     let mut count = 0u32;
     // SAFETY: both results are writable; on success `rows` holds `count` of them until WTSFreeMemory.
     unsafe {
-        WTSEnumerateProcessesW(None, 0, 1, &mut rows, &mut count)?;
+        while_it_changes(|| WTSEnumerateProcessesW(None, 0, 1, &mut rows, &mut count))?;
         let found = std::slice::from_raw_parts(rows, count as usize).iter().map(|row| (row.ProcessId, row.SessionId)).collect();
         WTSFreeMemory(rows.cast());
         Ok(found)

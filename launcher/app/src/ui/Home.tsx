@@ -10,10 +10,12 @@ import { wakeFailure } from "../windows";
 import { ClientFailure, EntryBlock, HomeGame } from "./ClientCard";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
-import { AsideLoads } from "./LlmCard";
+import { PopulationBlock } from "./Population";
 import { SleepButtons, SleepReason } from "./SleepWorld";
 import { StopDatabase } from "./StopDatabase";
 import { StopModels } from "./StopModels";
+import { HomeLoads } from "./StopLoading";
+import { VoiceBlock } from "./VoiceCard";
 
 const REASON_ID = "start-reason";
 
@@ -213,7 +215,6 @@ function Reason({ check }: { check: Check }) {
 				{failed && <p className="tone-attention">{t(failed.word, failed.args)}</p>}
 				{changesMemory(busy) && <p className="tone-attention">{t("home.memoryChanges")}</p>}
 				{busy === "useOwnClient" && <p className="tone-attention">{t("client.own.goes")}</p>}
-
 				{busy === "stopDatabase" && <p className="tone-attention">{t("home.databaseStops")}</p>}
 				<SleepReason check={check} />
 				<VerdictReason data={data} database={data.running.database.local} falls={(data.sleep?.stage ?? "idle") !== "idle"} />
@@ -278,10 +279,12 @@ export function Home({ check, news, onStart }: Props) {
 				<EntryBlock check={check} />
 				<ClientFailure check={check} />
 				<SleepButtons check={check} />
+				<VoiceBlock check={check} />
+				<PopulationBlock check={check} />
 				<div className="reason" id={REASON_ID}>
 					<Reason check={check} />
-					<AsideLoads data={check.data} />
 				</div>
+				<HomeLoads check={check} />
 				<UpdateNews check={check} news={news} onStart={onStart} />
 				<StopModels check={check} />
 				<StopDatabase check={check} word="home.databaseStuck" />

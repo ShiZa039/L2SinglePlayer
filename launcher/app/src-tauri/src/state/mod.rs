@@ -111,12 +111,13 @@ pub fn check_all(places: &Places, memo: &mut HashMemo, log: Log) -> Vec<Componen
     all
 }
 
-/// The files say less than what is known of the works of the launcher. `loads` - step 37 works or is to come; `no_tables` - the log of
+/// The files say less than what is known of the works of the launcher. `loads`, `loads_voice` - step 37, step 25 works or is to come; `no_tables` - the log of
 /// step 02 ends well, and that was before a work that has broken off.
-pub fn correct(components: &mut [Component], loads: bool, no_tables: bool) {
+pub fn correct(components: &mut [Component], loads: bool, loads_voice: bool, no_tables: bool) {
     for one in components {
         match one.id {
             "client" if loads => components::is_being_made(one),
+            "voice" if loads_voice => components::is_being_made(one),
             "database" if no_tables && one.state == Condition::Ok => components::has_no_tables(one),
             _ => {}
         }

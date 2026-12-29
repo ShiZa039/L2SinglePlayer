@@ -26,6 +26,7 @@ use crate::project::{Inspector, ProjectState};
 use crate::running::{Activity, Java, Observed};
 use crate::setup_plan::Run;
 use crate::state::Places;
+use crate::step_tree::Tree;
 use crate::update_check::GitEnd;
 use crate::verdict::{Action, World};
 use crate::video_card::Card;
@@ -62,6 +63,13 @@ type PauseStub = Box<dyn Fn(Duration) + Send + Sync>;
 
 /// The folder the player shows when he is asked for one; the call lasts as long as the window is open.
 type PickStub = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
+
+/// What happens in the check right when it asks for the free space.
+type SpaceStub = Box<dyn Fn() + Send + Sync>;
+/// One blow at the processes of a step the player has stopped.
+type TreeStub = Box<dyn Fn(&mut Tree) -> io::Result<bool> + Send + Sync>;
+/// The start file of the voice helper.
+type VoiceStub = Box<dyn Fn(&Path) -> io::Result<Box<dyn Going>> + Send + Sync>;
 
 /// The port of the pages in the settings of the bots.
 pub const MAP_PORT: u16 = 8787;
@@ -111,6 +119,8 @@ pub struct FakeWindows {
     more: Mutex<Arc<MoreStub>>,
     list: Mutex<Arc<ListStub>>,
     end: Mutex<Arc<EndStub>>,
+    /// When the processes were started; Windows does not tell it of the others.
+    pub created: Mutex<HashMap<u32, u64>>,
     go: Mutex<Arc<GoStub>>,
     /// The steps of the installation and of the update that were started.
     pub runs: Mutex<Vec<Run>>,
@@ -130,12 +140,17 @@ pub struct FakeWindows {
     pub late: AtomicBool,
     pick: Mutex<Arc<PickStub>>,
     pub free: Mutex<Option<u64>>,
+    space: Mutex<Arc<SpaceStub>>,
     hide: Mutex<Arc<HiddenStub>>,
     pause: Mutex<Arc<PauseStub>>,
     /// The parts of a start without windows in their order: the files, the pauses and the steps of the setup.
     pub parts: Mutex<Vec<String>>,
     /// The folders a guard was left in.
     pub guards: Mutex<Vec<PathBuf>>,
+    tree: Mutex<Arc<TreeStub>>,
+    voice: Mutex<Arc<VoiceStub>>,
+    /// The launcher has the rights of the administrator.
+    pub has_rights: AtomicBool,
 }
 
 /// What Windows says when the player answers "no" to its question about the rights.
@@ -163,6 +178,7 @@ impl FakeWindows {
             more: Mutex::new(Arc::new(Box::new(|_| {}))),
             list: Mutex::new(Arc::new(Box::new(|| Ok(Vec::new())))),
             end: Mutex::new(Arc::new(Box::new(|_| panic!("no test asked to end a process")))),
+            created: Mutex::default(),
             go: Mutex::new(Arc::new(Box::new(|_, _, _| panic!("no test asked to start a step")))),
             runs: Mutex::default(),
             powershells: Mutex::new(Some(Vec::new())),
@@ -176,11 +192,27 @@ impl FakeWindows {
             late: AtomicBool::new(false),
             pick: Mutex::new(Arc::new(Box::new(|| panic!("no test asked for a folder")))),
             free: Mutex::new(Some(100 * GB)),
+            space: Mutex::new(Arc::new(Box::new(|| {}))),
             hide: Mutex::new(Arc::new(Box::new(|_, _| Ok(())))),
             pause: Mutex::new(Arc::new(Box::new(|_| {}))),
             parts: Mutex::default(),
             guards: Mutex::default(),
+            tree: Mutex::new(Arc::new(Box::new(|_| panic!("no test asked to end a step")))),
+            voice: Mutex::new(Arc::new(Box::new(|_| panic!("no test asked for the voice")))),
+            has_rights: AtomicBool::new(false),
         })
+    }
+
+    pub fn tree_ends(&self, what: impl Fn(&mut Tree) -> io::Result<bool> + Send + Sync + 'static) {
+        *self.tree.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn space_is_asked(&self, what: impl Fn() + Send + Sync + 'static) {
+        *self.space.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn voice_does(&self, what: impl Fn(&Path) -> io::Result<Box<dyn Going>> + Send + Sync + 'static) {
+        *self.voice.lock().unwrap() = Arc::new(Box::new(what));
     }
 
     pub fn hidden_does(&self, what: impl Fn(&Path, &str) -> io::Result<()> + Send + Sync + 'static) {
@@ -375,6 +407,8 @@ impl Outside for Arc<FakeWindows> {
     }
 
     fn free_space(&self, _folder: &Path) -> Option<u64> {
+        let stub = self.space.lock().unwrap().clone();
+        stub();
         *self.free.lock().unwrap()
     }
 
@@ -418,9 +452,27 @@ impl Outside for Arc<FakeWindows> {
         stub()
     }
 
+    fn process_created(&self, pid: u32) -> Option<u64> {
+        self.created.lock().unwrap().get(&pid).copied()
+    }
+
     fn end_process(&self, process: &Process) -> io::Result<()> {
         let stub = self.end.lock().unwrap().clone();
         stub(process)
+    }
+
+    fn end_tree(&self, tree: &mut Tree) -> io::Result<bool> {
+        let stub = self.tree.lock().unwrap().clone();
+        stub(tree)
+    }
+
+    fn start_voice(&self, root: &Path) -> io::Result<Box<dyn Going>> {
+        let stub = self.voice.lock().unwrap().clone();
+        stub(root)
+    }
+
+    fn is_administrator(&self) -> bool {
+        self.has_rights.load(Ordering::SeqCst)
     }
 
     fn leave_guard(&self, root: &Path) -> io::Result<()> {

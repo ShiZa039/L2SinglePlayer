@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { closingWords } from "../closing";
-import { useWords } from "../i18n";
+import { closingAnswers, closingWords } from "../closing";
+import { useWords, type WordKey } from "../i18n";
 import type { ProjectState } from "../project";
 import { serverJob } from "../setup";
 import { offersSleep } from "../sleep";
@@ -13,32 +13,36 @@ interface Props {
 	onStay: () => void;
 	/** Put the world to sleep, then close. */
 	onSleep: () => void;
+	/** Stop the download, then close. */
+	onStop: () => void;
 }
 
 /** Asked before the window closes while the world works or something is being set up. Esc is "stay". */
-export function CloseQuestion({ state, waits, onStay, onSleep }: Props) {
+export function CloseQuestion({ state, waits, onStay, onSleep, onStop }: Props) {
 	const { t } = useWords();
 	const { title, text } = closingWords(state);
+	const { go, stop } = closingAnswers(state);
 	const close = () => {
 		if (isTauri()) {
 			void invoke("close_launcher");
 		}
 	};
-	const sleep = {
-		word: t("sleep.sleepAndClose"),
+	const answer = (word: WordKey, act: () => void) => ({
+		word: t(word),
 		onPress: (away: () => void) => {
-			onSleep();
+			act();
 			away();
 		},
-	};
+	});
+	const sleeps = !serverJob(state?.setup) && offersSleep(state?.sleep ?? null);
 	return (
 		<Question
 			icon="world"
 			title={t(title)}
 			stay={t("close.stay")}
-			go={t("close.close")}
+			go={t(go)}
 			onGo={close}
-			more={!serverJob(state?.setup) && offersSleep(state?.sleep ?? null) ? sleep : undefined}
+			more={[...(sleeps ? [answer("sleep.sleepAndClose", onSleep)] : []), ...(stop ? [answer(stop, onStop)] : [])]}
 			waits={waits}
 			onClosed={onStay}
 		>

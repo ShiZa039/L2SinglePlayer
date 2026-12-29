@@ -307,7 +307,7 @@ export const mindRu = {
 	"mind.voice.heard": "Последняя фраза",
 	"mind.voice.to": "Кому ушла",
 	"mind.voice.said": "Последняя реплика",
-	"mind.voice.note": "Помощник запускается файлом start_voice.bat рядом с клиентом. Кнопка разговора — колёсико мыши; меняется в voice\\voice.ini.",
+	"mind.voice.note": "Голос включает кнопка «Включить голос» на «Главной». Кнопка разговора — колёсико мыши; меняется в voice\\voice.ini.",
 
 	"mind.ago.seconds": "{count} с назад",
 	"mind.ago.minutes": "{count} мин назад",

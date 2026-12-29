@@ -24,20 +24,20 @@ pub enum FolderWork {
     Returning,
 }
 
-#[derive(Default)]
-struct FolderState {
-    work: Option<FolderWork>,
+#[derive(Debug, Clone, Default)]
+pub struct FolderView {
+    pub work: Option<FolderWork>,
     /// How the last one has ended; None - well, or there was none.
-    failure: Option<StepFailure>,
+    pub failure: Option<StepFailure>,
 }
 
 /// Step 37 in the folder of the player, on a thread of its own: it takes minutes, and the checks and the other commands go on meanwhile.
 /// Begun only under the lock of a check, so there are never two of them.
 #[derive(Default)]
-pub struct FolderJob(Mutex<FolderState>);
+pub struct FolderJob(Mutex<FolderView>);
 
 impl FolderJob {
-    fn lock(&self) -> MutexGuard<'_, FolderState> {
+    fn lock(&self) -> MutexGuard<'_, FolderView> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -45,8 +45,8 @@ impl FolderJob {
         self.lock().work
     }
 
-    pub fn failure(&self) -> Option<StepFailure> {
-        self.lock().failure.clone()
+    pub fn view(&self) -> FolderView {
+        self.lock().clone()
     }
 
     /// The player goes on to something else about the game: the words about the last work are over.
@@ -65,7 +65,7 @@ impl FolderJob {
                 end.failure = run();
             })
             .map_err(|error| StepFailure { kind: FailureKind::NotStarted, details: Some(error.to_string()) })?;
-        *state = FolderState { work: Some(work), failure: None };
+        *state = FolderView { work: Some(work), failure: None };
         Ok(())
     }
 }
@@ -78,7 +78,7 @@ struct End {
 
 impl Drop for End {
     fn drop(&mut self) {
-        *self.job.lock() = FolderState { work: None, failure: self.failure.take() };
+        *self.job.lock() = FolderView { work: None, failure: self.failure.take() };
     }
 }
 

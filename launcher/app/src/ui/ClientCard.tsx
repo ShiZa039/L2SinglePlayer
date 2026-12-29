@@ -226,7 +226,7 @@ function GetClient({ check: { data, busy, perform }, setup, look, describedBy }:
 	const may = enough && mayInstallClient(setup, busy);
 	const begins = busy === "installClient";
 	return (
-		<button type="button" className={look} aria-disabled={!may} aria-describedby={describedBy} onClick={() => may && perform({ kind: "installClient" })}>
+		<button type="button" className={look} aria-disabled={!may} aria-describedby={describedBy} onClick={() => may && perform({ kind: "installClient", voice: false })}>
 			{(begins || !enough || closedFor("client", setup)) && <Icon name={begins ? "checking" : "lock"} size={20} />}
 			<span>{t(begins ? "setup.begins" : "client.get")}</span>
 		</button>

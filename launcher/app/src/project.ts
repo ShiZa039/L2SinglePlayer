@@ -1,13 +1,17 @@
 // The answer of the core (src-tauri\src\project.rs), the hook that asks for it, and what the buttons ask of it.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { AdminView } from "./admins";
 import type { SettingsCore } from "./authorSettings";
-import { changesClient, changesRates, startsJob } from "./button";
+import { changesClient, changesRates, getsAside, saysItself, startsJob } from "./button";
 import type { ClientView } from "./client";
 import { failureAfter } from "./localDatabase";
+import { argsOf, type PopulationView, type Waves } from "./population";
 import type { RateValues } from "./rates";
 import { Answers, mayLook, pauseAfter, Rechecker } from "./schedule";
 import type { LlmSwitch, RepairWork, Setup, StepFailure, UpdateAnswer } from "./setupState";
+import { keepsFailure } from "./stopping";
+import type { VoiceView } from "./voice";
 
 export type * from "./setupState";
 
@@ -270,6 +274,12 @@ export interface ProjectState {
 	setup: Setup | null;
 	/** The game itself; null without a project folder. */
 	client: ClientView | null;
+	/** The voice of the companions; null without a project folder. */
+	voice: VoiceView | null;
+	/** null without a project folder or while the server is not set up. */
+	admins: AdminView | null;
+	/** The bots that settle the world; null without a project folder. */
+	population: PopulationView | null;
 	/** These two come only in the answer of a command, and the next check has none. */
 	memoryQuestion: MemoryQuestion | null;
 	stepFailure: StepFailure | null;
@@ -308,12 +318,15 @@ export type Order =
 	/** The world goes on falling asleep, the launcher stays. */
 	| { kind: "keepOpen" }
 	/** These four only begin the work, its course is in ProjectState.setup. sleep - the player agreed that the world falls asleep first;
-	 * llm - with the bot AI model after the server; client - with the game, the last. */
-	| { kind: "install"; sleep: boolean; llm: boolean; client: boolean }
-	/** Only the bot AI model: the world is not touched. client - and the game after it. */
-	| { kind: "installLlm"; client: boolean }
-	/** Only the game: the world is not touched either. */
-	| { kind: "installClient" }
+	 * llm - with the bot AI model after the server; client - with the game after it; voice - with the voice, the last;
+	 * population - the bots ordered with the server, null - none. */
+	| { kind: "install"; sleep: boolean; llm: boolean; client: boolean; voice: boolean; population: Waves | null }
+	/** Without the server, and the world is not touched; client, voice - and these after it. */
+	| { kind: "installLlm"; client: boolean; voice: boolean }
+	| { kind: "installClient"; voice: boolean }
+	| { kind: "installVoice" }
+	/** Only of what comes beside the world: what is downloaded stays. close - and close the launcher after it. */
+	| { kind: "stopLoading"; close: boolean }
 	/** channel - only for a folder from an archive. */
 	| { kind: "update"; sleep: boolean; channel: "main" | "stage" | null }
 	/** A work of "Repair"; the world sleeps already. */
@@ -326,6 +339,17 @@ export type Order =
 	| { kind: "forgetClient" }
 	/** Windows asks the player for the rights; the answer comes in ProjectState.client. */
 	| { kind: "allowEntry" }
+	/** Windows asks for the rights, and the answer comes in ProjectState.voice. */
+	| { kind: "startVoice" }
+	/** Opens the guide to the companions. */
+	| { kind: "companionGuide" }
+	/** These three only begin the step, its end is in ProjectState.admins. name - one of the last list. */
+	| { kind: "listCharacters" }
+	| { kind: "giveRights"; name: string }
+	| { kind: "takeRights"; name: string }
+	/** These two only begin the step, its end is in ProjectState.population. The second cancels an order nobody has come by yet and stops one that goes. */
+	| { kind: "orderPopulation"; waves: Waves }
+	| { kind: "cancelPopulation" }
 	/** Whether the bot AI model starts with the world. */
 	| { kind: "useLlm"; on: boolean }
 	| { kind: "setupLog" }
@@ -367,8 +391,10 @@ export interface Check {
 	ratesFailure: StepFailure | null;
 	/** The last stop of the database of the folder did not go well. */
 	databaseFailure: StepFailure | null;
-	/** The last installation, update or repair was not begun. How one that was begun ended is in ProjectState.setup. */
+	/** The last installation, update or repair was not begun, or the download did not stop. How one that was begun ended is in ProjectState.setup. */
 	setupFailure: SetupFailure | null;
+	/** The last press of the voice, of the administrator or of the bots that settle the world was not begun; `of` tells whose. */
+	pressFailure: SetupFailure | null;
 }
 
 /** The commands of the core that answer with the state. */
@@ -391,9 +417,18 @@ export type Command =
 	| "install_server"
 	| "install_llm"
 	| "install_client"
+	| "install_voice"
+	| "stop_loading"
 	| "use_own_client"
 	| "forget_client"
 	| "allow_entry"
+	| "start_voice"
+	| "open_companion_guide"
+	| "list_characters"
+	| "give_rights"
+	| "take_rights"
+	| "order_population"
+	| "cancel_population"
 	| "use_llm"
 	| "update_project"
 	| "repair_server"
@@ -443,9 +478,18 @@ const COMMANDS: Record<Busy, Command> = {
 	install: "install_server",
 	installLlm: "install_llm",
 	installClient: "install_client",
+	installVoice: "install_voice",
+	stopLoading: "stop_loading",
 	useOwnClient: "use_own_client",
 	forgetClient: "forget_client",
 	allowEntry: "allow_entry",
+	startVoice: "start_voice",
+	companionGuide: "open_companion_guide",
+	listCharacters: "list_characters",
+	giveRights: "give_rights",
+	takeRights: "take_rights",
+	orderPopulation: "order_population",
+	cancelPopulation: "cancel_population",
 	useLlm: "use_llm",
 	update: "update_project",
 	repair: "repair_server",
@@ -484,6 +528,7 @@ export function useProject({ state: load }: Core): Check {
 	const [ratesFailure, setRatesFailure] = useState<StepFailure | null>(null);
 	const [databaseFailure, setDatabaseFailure] = useState<StepFailure | null>(null);
 	const [setupFailure, setSetupFailure] = useState<SetupFailure | null>(null);
+	const [pressFailure, setPressFailure] = useState<SetupFailure | null>(null);
 	const rechecker = useRef<Rechecker | null>(null);
 	const answers = useRef(new Answers<Answer>());
 	/** The last known state: a check that failed does not change what loads. */
@@ -496,7 +541,7 @@ export function useProject({ state: load }: Core): Check {
 		setAnswer(next);
 		setRefused((last) => (last && last.world === next.data?.verdict.world ? last : null));
 		setDatabaseFailure((last) => failureAfter(last, next.data));
-		setSetupFailure((last) => (next.data?.setup?.job ? null : last));
+		setSetupFailure((last) => (last && keepsFailure(last, next.data?.setup?.job ?? null) ? last : null));
 	}, []);
 
 	useEffect(() => {
@@ -551,11 +596,12 @@ export function useProject({ state: load }: Core): Check {
 			if (pressed.current) {
 				return;
 			}
-			const { kind, ...args } = order;
+			const { kind } = order;
 			pressed.current = true;
 			setBusy(kind);
 			setRefused(null);
 			setSetupFailure(null);
+			setPressFailure(null);
 			if (kind === "setMemory" || kind === "undoMemory") {
 				setStepFailure(null);
 			} else if (kind === "setSlots") {
@@ -571,7 +617,7 @@ export function useProject({ state: load }: Core): Check {
 			}
 			const gameOpens = new Promise((done) => setTimeout(done, kind === "play" ? GAME_OPENS_MS : 0));
 			try {
-				const data = await answers.current.ofCommand(() => load(COMMANDS[kind], args));
+				const data = await answers.current.ofCommand(() => load(COMMANDS[kind], argsOf(order)));
 				show({ data, failure: null });
 				setQuestion(data.memoryQuestion);
 				// Of this press only: opening a page says nothing of the memory, and the slots, the switch, the rates and the database have their own places.
@@ -585,8 +631,10 @@ export function useProject({ state: load }: Core): Check {
 					setRatesFailure(data.stepFailure);
 				} else if (kind === "stopDatabase") {
 					setDatabaseFailure(failureAfter(data.stepFailure, data));
-				} else if (startsJob(kind) || kind === "installLlm" || kind === "installClient") {
+				} else if (startsJob(kind) || getsAside(kind) || kind === "stopLoading") {
 					setSetupFailure(data.stepFailure && { ...data.stepFailure, of: kind });
+				} else if (saysItself(kind)) {
+					setPressFailure(data.stepFailure && { ...data.stepFailure, of: kind });
 				} else {
 					setStepFailure((last) => data.stepFailure ?? last);
 				}
@@ -610,5 +658,5 @@ export function useProject({ state: load }: Core): Check {
 
 	const closeQuestion = useCallback(() => setQuestion(null), []);
 
-	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, llmFailure, clientFailure, ratesFailure, databaseFailure, setupFailure };
+	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, llmFailure, clientFailure, ratesFailure, databaseFailure, setupFailure, pressFailure };
 }

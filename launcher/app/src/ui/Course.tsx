@@ -10,6 +10,7 @@ import { clock, endOf, jobTitle, loadedOf, mayRepeat, repeatClosed, repeatOf, re
 import type { Line } from "../sleep";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
+import { StopFailure, StopLoading } from "./StopLoading";
 
 const STAGE_LOOKS: Record<StageView["state"], { icon: IconName; tone: string }> = {
 	waiting: { icon: "quiet", tone: "quiet" },
@@ -67,7 +68,7 @@ export function CourseCard({ check, state, job, onWake }: { check: Check; state:
 	const { t } = useWords();
 	const id = useId();
 	const { kind, background, percent, asidePercent, stages, now, seconds } = job;
-	// Of what the title names: beside the world that is the model or the game alone, as Home and the footer say it.
+	// Of what the title names: beside the world that is the model, the game or the voice alone, as Home and the footer say it.
 	const whole = wholePercent(asidePercent ?? percent);
 	const model = asideNow({ job })?.stage === "llm";
 	const loaded = loadedOf(now);
@@ -96,8 +97,10 @@ export function CourseCard({ check, state, job, onWake }: { check: Check; state:
 			{can && <p>{t(can)}</p>}
 			{model && state.llm?.on !== false && <p className="tone-quiet">{t("llm.loads.next")}</p>}
 			<Stages kind={kind} stages={stages} />
-			<div className="actions">
+			<StopFailure check={check} />
+			<div className="actions setup-end-actions">
 				{background && <WakeButton check={check} state={state} look="primary" onWake={onWake} />}
+				<StopLoading check={check} />
 				<LogButton check={check} />
 				<p className="action-note setup-small">{t("setup.about")}</p>
 			</div>
@@ -111,6 +114,8 @@ interface EndProps {
 	setup: SetupState;
 	last: JobEnd;
 	picked: Channel | null;
+	/** Why "Repeat" waits for the player: something chosen on the page is wrong. */
+	wrong?: WordKey | null;
 	/** Its button is the main one of the page. */
 	main: boolean;
 	/** The date and the size of the world that is set aside. */
@@ -133,14 +138,14 @@ export function LocalAiButton({ onPress }: { onPress: () => void }) {
 	);
 }
 
-const END_ICONS: Record<"ok" | "attention" | "error", IconName> = { ok: "ok", attention: "attention", error: "missing" };
+const END_ICONS: Record<"ok" | "quiet" | "attention" | "error", IconName> = { ok: "ok", quiet: "quiet", attention: "attention", error: "missing" };
 
-export function EndCard({ check, state, setup, last, picked, main, copy = null, onRepeat, onWake, onLocalAi }: EndProps) {
+export function EndCard({ check, state, setup, last, picked, wrong = null, main, copy = null, onRepeat, onWake, onLocalAi }: EndProps) {
 	const { t } = useWords();
 	const { title, tone, lines, stage, details, retry, also } = endOf(last, state, copy);
 	const work = repeatOf(last, setup);
-	const repeats = mayRepeat(work, setup, check.busy, picked);
-	const closed = repeatClosed(last, setup, picked);
+	const repeats = wrong === null && mayRepeat(work, setup, check.busy, picked);
+	const closed = repeatClosed(last, setup, picked) ?? wrong;
 	const said = (all: Line[], at: StageId | null) =>
 		all.map((line) => (
 			<p key={line.word} className={`tone-${line.tone}`}>
@@ -161,12 +166,12 @@ export function EndCard({ check, state, setup, last, picked, main, copy = null, 
 				{said(lines, stage)}
 				{details && <p className="path setup-details">{details}</p>}
 			</div>
-			{also && (
-				<div className="setup-lines">
-					{said(also.lines, also.stage)}
-					{also.details && <p className="path setup-details">{also.details}</p>}
+			{also?.map((one) => (
+				<div key={one.stage} className="setup-lines">
+					{said(one.lines, one.stage)}
+					{one.details && <p className="path setup-details">{one.details}</p>}
 				</div>
-			)}
+			))}
 			<Stages kind={last.kind} stages={last.stages} />
 			<div className="actions setup-end-actions">
 				{retry && (

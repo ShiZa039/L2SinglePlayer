@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::admin_rights::{self, AdminView, RightsJob};
 use crate::author_settings::ApiMemo;
 use crate::client_entry::EntryQuestion;
 use crate::client_plan::{self, ClientView, Meanwhile};
@@ -23,17 +24,18 @@ use crate::local_db;
 use crate::memory::{self, Limit, MemoryQuestion, Parts, WorldMemory};
 use crate::outside::Outside;
 use crate::pages::{self, Page, Pages, PagesState};
+use crate::population::{self, PopulationView};
 use crate::project_git;
 use crate::project_models::{AfterWorld, ModelsLeft};
-use crate::repair_plan::{self, DatabaseWindow, RepairClosed, Work};
+use crate::repair_plan;
 use crate::report::{self, Report, ReportState};
 use crate::root::{find_root, ProjectRoot};
 use crate::running::{self, Activity, Answers, ModelService, Observed, Running, CHAT_MODEL_PORT, MEMORY_MODEL_PORT};
 use crate::server_memory::{self, Change, ErrorMemo, ServerMemory, VARIANTS};
 use crate::server_rates::{self, ServerRates};
-use crate::setup_job::{self, Known, Setup, SetupJob};
-use crate::setup_plan::{self, Channel, Closed, JobKind, Order, Servers, StageId, Wish};
-use crate::geodata_source::GEODATA_SOURCE;
+use crate::setup_job::SetupJob;
+use crate::setup_plan::{self, Closed, Servers, StageId};
+use crate::setup_view::{Known, Setup};
 use crate::sleep_view::SleepView;
 use crate::sleeper::{Place, Sleeper};
 use crate::state::build_record::HashMemo;
@@ -41,6 +43,8 @@ use crate::state::{self, memory_model_bytes, Component, Log, Places};
 use crate::update_check::{self, UpdateAnswer};
 use crate::verdict::{judge, Action, Facts, Verdict};
 use crate::video_card::{self, Choice};
+use crate::voice_helper::VoiceStart;
+use crate::voice_plan::{self, VoiceView};
 use crate::wake::Wake;
 use crate::world_part::Kind;
 
@@ -85,10 +89,13 @@ pub struct ProjectState {
     pub setup: Option<Setup>,
     /// The game and the way into it; None without a project folder.
     pub client: Option<ClientView>,
+    /// The voice of the bots and its helper; None without a project folder.
+    pub voice: Option<VoiceView>,
+    /// Who may make bots in the world; None without a project folder or without a world.
+    pub admins: Option<AdminView>,
+    /// The bots of the world by the order of the player; None without a project folder.
+    pub population: Option<PopulationView>,
 }
-
-/// The logs of the steps.
-const SETUP_LOGS: &str = r"setup\logs";
 
 /// The page looks once a second while the world falls asleep; without a look for longer than this the launcher looks itself.
 const NEGLECTED: Duration = Duration::from_millis(1500);
@@ -131,6 +138,9 @@ pub struct Inspector {
     pub(crate) setup: Arc<SetupJob>,
     /// Whether the player lets the game in: on a thread and with a lock of its own.
     pub(crate) entry: Arc<EntryQuestion>,
+    /// Whether the voice helper comes up after a press, and step 38: each on a thread and with a lock of its own.
+    pub(crate) voice: Arc<VoiceStart>,
+    pub(crate) rights: Arc<RightsJob>,
     /// Held while the player looks for the folder of his game.
     pub(crate) picking: Mutex<()>,
     /// Held while GitHub is asked for a new version; when the last answer came, and what it was.
@@ -161,6 +171,8 @@ impl Inspector {
             after_world: Mutex::default(),
             setup: Arc::default(),
             entry: Arc::default(),
+            voice: Arc::default(),
+            rights: Arc::default(),
             picking: Mutex::default(),
             update: Mutex::default(),
         }
@@ -259,7 +271,8 @@ impl Inspector {
     fn take_the_start(&self, root: &Path) -> Option<Wake> {
         let mut wake = lock(&self.wake);
         let is_whole = repair_plan::pending(root).is_none();
-        let free = is_whole && !self.hidden.goes() && !self.sleeper.busy() && self.server_rests(root) && !local_db::busy(root);
+        let database_is_free = || !local_db::busy(root) && !self.rights.holds_the_database(root);
+        let free = is_whole && !self.hidden.goes() && !self.sleeper.busy() && self.server_rests(root) && database_is_free();
         free.then(|| std::mem::replace(&mut *wake, Wake::Asked(Instant::now())))
     }
 
@@ -395,91 +408,6 @@ impl Inspector {
         Ok(state)
     }
 
-    /// Sets up what the server lacks. `sleep` - the player agrees to put the world to sleep first; `llm` - and the bot AI model after it,
-    /// `client` - and the game after all. Does not wait for the end of it.
-    pub fn install_server(&self, sleep: bool, llm: bool, client: bool) -> ProjectState {
-        self.set_up(Wish::Install { llm, client }, sleep)
-    }
-
-    /// Sets up the bot AI model, and the game after it when both are asked for: the world may live meanwhile.
-    pub fn install_llm(&self, client: bool) -> ProjectState {
-        self.set_up(Wish::Llm { client }, false)
-    }
-
-    /// Downloads the game alone, in the same way.
-    pub fn install_client(&self) -> ProjectState {
-        self.set_up(Wish::Client, false)
-    }
-
-    /// `channel` - only for a folder from a ZIP, which has none of its own.
-    pub fn update_project(&self, sleep: bool, channel: Option<&str>) -> Result<ProjectState, String> {
-        let channel = channel.map(|word| Channel::of(word).ok_or("notAChannel")).transpose()?;
-        Ok(self.set_up(Wish::Update(channel), sleep))
-    }
-
-    fn set_up(&self, wish: Wish, sleep: bool) -> ProjectState {
-        self.set_to_work(wish.kind(), |root, setup| {
-            let Setup { closed, needs_sleep, install, folder, .. } = setup;
-            setup_plan::order(wish, sleep, *closed, *needs_sleep, local_db::mark(root).is_some(), install, folder)
-        })
-    }
-
-    /// One of the works of "Repair", by the rules of the installation; the world has to sleep already.
-    pub fn repair_server(&self, work: Work) -> ProjectState {
-        self.set_to_work(work.kind(), |_, setup| repair_plan::order(work, setup.closed, setup.needs_sleep, &setup.repair))
-    }
-
-    /// Opens the window of a step for a database that is a service of Windows: it asks for a password, and the launcher never does.
-    pub fn open_database_window(&self, window: DatabaseWindow) -> Result<ProjectState, String> {
-        let mut state = self.check(&mut lock(&self.memo));
-        let (ProjectRoot::Found { path }, Some(setup)) = (&state.root, &state.setup) else {
-            return Ok(state);
-        };
-        if setup.closed.is_none() && !setup.needs_sleep && setup.repair.access.closed == Some(RepairClosed::System) {
-            self.outside.open(path.join(window.file()).as_os_str()).map_err(|error| error.to_string())?;
-            // From now on a step works here, and not for this launcher.
-            self.setup.met_a_stranger();
-        } else {
-            state.step_failure = Some(StepFailure::plain(FailureKind::Closed));
-        }
-        Ok(state)
-    }
-
-    fn set_to_work(&self, kind: JobKind, order: impl FnOnce(&Path, &Setup) -> Result<Order, FailureKind>) -> ProjectState {
-        let mut memo = lock(&self.memo);
-        let state = self.check(&mut memo);
-        let (ProjectRoot::Found { path }, Some(setup)) = (&state.root, &state.setup) else {
-            return state;
-        };
-        // The second press of the same button: the work of the first one is what it has asked for.
-        if setup.job.as_ref().is_some_and(|job| job.kind == kind) {
-            return state;
-        }
-        let step_failure = order(path, setup).map_err(StepFailure::plain).and_then(|order| self.begin_job(path, order)).err();
-        if step_failure.as_ref().is_some_and(|failure| failure.kind == FailureKind::Busy) {
-            self.setup.met_a_stranger();
-        }
-        ProjectState { step_failure, ..self.check(&mut memo) }
-    }
-
-    fn begin_job(&self, root: &Path, order: Order) -> Result<(), StepFailure> {
-        // With every check it would be too much (strangers.rs).
-        setup_job::no_other_step(root, &*self.outside)?;
-        // The same last look as before a start. The bot AI model and the game do not care for the servers.
-        let (seen, wake) = self.look_at_servers();
-        if !order.kind.is_aside() && !order.asleep && (wake.under_way() || setup_plan::servers(&seen) != Servers::Down) {
-            return Err(StepFailure::plain(FailureKind::Closed));
-        }
-        let with_client = order.stages().contains(&StageId::Client);
-        self.setup.begin(root, order, self.outside.clone(), self.sleeper.clone())?;
-        // Now, while the player is here: the download ends long after he has gone.
-        if with_client {
-            self.setup.folder.forget();
-            self.ask_for_entry(root);
-        }
-        Ok(())
-    }
-
     /// Asks GitHub whether there is a new version. Seconds, so no check waits for it. A second question at the same time is not sent:
     /// it gets the answer of the first one.
     pub fn check_update(&self) -> UpdateAnswer {
@@ -498,24 +426,7 @@ impl Inspector {
         answer
     }
 
-    /// Opens the log of the step that runs or ran last, or the folder of the logs.
-    pub fn open_setup_log(&self) -> Result<ProjectState, String> {
-        self.open_of_project(|root| {
-            let log = self.setup.log().filter(|log| log.is_file());
-            // No step has run here yet: there is no folder of the logs either.
-            log.or_else(|| Some(root.join(SETUP_LOGS)).filter(|folder| folder.is_dir())).unwrap_or_else(|| root.join("setup"))
-        })
-    }
-
-    /// Where the player puts the archive with the geodata.
-    pub fn open_geodata_folder(&self) -> Result<ProjectState, String> {
-        self.open_of_project(|root| {
-            let folder = Some(root.join(GEODATA_SOURCE)).filter(|folder| folder.is_dir());
-            folder.unwrap_or_else(|| root.to_path_buf())
-        })
-    }
-
-    fn open_of_project(&self, target: impl FnOnce(&Path) -> PathBuf) -> Result<ProjectState, String> {
+    pub(crate) fn open_of_project(&self, target: impl FnOnce(&Path) -> PathBuf) -> Result<ProjectState, String> {
         let state = self.check(&mut lock(&self.memo));
         if let ProjectRoot::Found { path } = &state.root {
             self.outside.open(target(path).as_os_str()).map_err(|error| error.to_string())?;
@@ -583,10 +494,12 @@ impl Inspector {
     }
 
     /// Not while the server is set up or updated, by this launcher or by the wizard: the one waits for the world to sleep itself, and a
-    /// restart beside the other would start a server in the middle of being replaced. The bot AI model is downloaded on meanwhile.
+    /// restart beside the other would start a server in the middle of being replaced. The bot AI model is downloaded on meanwhile. Nor is a
+    /// world restarted under step 38: it asks the same database.
     fn begin_sleep(&self, goal: Kind, close: bool) -> ProjectState {
         self.with_sleeper(|sleeper, place| {
-            if !self.updating(place.root) {
+            let is_asked = goal == Kind::Restart && self.rights.holds_the_database(place.root);
+            if !self.updating(place.root) && !is_asked {
                 sleeper.begin(place, goal, close);
             }
         })
@@ -613,7 +526,9 @@ impl Inspector {
                 self.sleeper.look(Place { root: &path, outside: &*self.outside }, &self.look_at_servers().0);
             }
         }
-        self.sleeper.takes_the_close()
+        // Each is told once, so both are asked.
+        let has_stopped = self.setup.takes_the_close();
+        self.sleeper.takes_the_close() || has_stopped
     }
 
     /// Whether the window asks before it closes: a server works or is on its way up, or something is being set up, the bot AI model in the
@@ -671,6 +586,7 @@ impl Inspector {
             ProjectRoot::Found { path } => Some(path.as_path()),
             ProjectRoot::NotFound { .. } => None,
         };
+        let own = self.setup.own_work();
         // Before anything is read: whose logs may be opened depends on it.
         if let Some(path) = path {
             self.setup.look_for_strangers(path, &*self.outside);
@@ -694,15 +610,19 @@ impl Inspector {
             let up = wake.under_way() || sleep.as_ref().is_some_and(|sleep| sleep.busy);
             let can_sleep = sleep.as_ref().is_some_and(|sleep| sleep.can_sleep);
             let servers = if up { Servers::Up } else { setup_plan::servers(&seen) };
-            self.setup.look(known, servers, can_sleep, updating || local_db::lock_is_held(&known.root), self.choice())
+            self.setup.look(known, &own, servers, can_sleep, updating || local_db::lock_is_held(&known.root), self.choice())
         });
         let loads_the_game = setup.as_ref().is_some_and(Setup::loads_the_game);
-        state::correct(&mut components, loads_the_game, setup.as_ref().is_some_and(Setup::lacks_tables));
-        // Only a step that changes the server closes the world, whoever has begun it: the bot AI model and the game are set up beside it.
+        let loads_the_voice = setup.as_ref().is_some_and(Setup::loads_the_voice);
+        state::correct(&mut components, loads_the_game, loads_the_voice, setup.as_ref().is_some_and(Setup::lacks_tables));
+        // Only a step that changes the server closes the world, whoever has begun it: the bot AI model, the game and the voice are set up
+        // beside it.
         let job = setup.as_ref().and_then(Setup::server_job);
         let free = job.is_none() && !updating;
-        let sleep =
-            sleep.map(|sleep| SleepView { can_sleep: sleep.can_sleep && free, can_restart: sleep.can_restart && free, ..sleep });
+        let goes = wake.under_way() || sleep.as_ref().is_some_and(|sleep| sleep.busy);
+        let is_asked = path.is_some_and(|path| self.rights.holds_the_database(path));
+        let can_restart = |sleep: &SleepView| sleep.can_restart && free && !is_asked;
+        let sleep = sleep.map(|sleep| SleepView { can_sleep: sleep.can_sleep && free, can_restart: can_restart(&sleep), ..sleep });
         let mut running = running::decide(&seen, installed, self.ask_models(&seen));
         if matches!(wake, Wake::Stopping(_)) && running.game_server.activity == Activity::Starting {
             running.game_server.activity = Activity::Stopping;
@@ -722,7 +642,7 @@ impl Inspector {
             can_install: setup.as_ref().is_some_and(Setup::can_install),
             updating,
             half_world: known.as_ref().is_some_and(|known| known.repair.pending.is_some()),
-            database_busy: database.as_ref().is_some_and(|look| look.busy),
+            database_busy: is_asked || database.as_ref().is_some_and(|look| look.busy),
             database_lost: database.as_ref().is_some_and(|look| look.lost),
             missing_files,
         });
@@ -772,8 +692,16 @@ impl Inspector {
         let llm = path.map(|root| llm_switch::look(root, installed.chat, busy));
         let client = places.as_ref().map(|Places { root, hosts }| {
             let now = Meanwhile { updating: updating || job.is_some(), loading: loads_the_game };
-            client_plan::look(root, &seen, now, self.entry.view(hosts), self.outside.free_space(root), &self.setup.folder)
+            client_plan::look(root, &seen, now, self.entry.view(hosts), self.outside.free_space(root), own.folder.clone())
         });
+        let changes = updating || job.is_some();
+        let voice = path.map(|root| voice_plan::look(root, changes, loads_the_voice, self.voice.view(root)));
+        // Without its tables there is nobody to ask about.
+        let has_world = setup.as_ref().is_some_and(|setup| !setup.install.stages.contains(&StageId::Schema));
+        let admins = path
+            .filter(|root| has_world && root.join(r"server\game\config").is_dir())
+            .map(|root| admin_rights::look(root, changes || goes, &self.rights));
+        let population = path.map(|root| population::look(root, &seen, changes, &self.setup.population, &*self.outside));
         ProjectState {
             version: self.version.clone(),
             project_version,
@@ -797,6 +725,9 @@ impl Inspector {
             start_trouble: self.hidden.trouble().filter(|_| !wake.under_way()),
             setup,
             client,
+            voice,
+            admins,
+            population,
         }
     }
 

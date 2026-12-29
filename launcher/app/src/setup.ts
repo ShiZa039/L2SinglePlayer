@@ -1,10 +1,11 @@
 // Setting up the server and updating the project in words and buttons: the course of the work, how it ended, the news from GitHub.
 // What is true is decided by the core (src-tauri\src\setup*.rs). No DOM and no React here: tests\setup.test.ts runs it.
-import { asideLeft, asideNow, ASIDES, elsewhere, endedAside, isAside, notCome, type Both } from "./aside";
+import { asideLeft, asideNow, elsewhere, endedAside, isAside, named, which, type Which } from "./aside";
+import { asideEnd, byWhich } from "./asideEnd";
 import { lackOf, reasonWord } from "./client";
 import type { WordKey } from "./i18n";
-import { meanwhile } from "./llm";
-import type { Busy, ComponentId, Folder, InstallPlan, Job, JobEnd, JobKind, Order, ProjectState, RepairKind, Setup, StageId, StepFailure, UpdateAnswer, Verdict } from "./project";
+import { notPlaced, type Waves } from "./population";
+import type { Busy, ComponentId, Folder, InstallPlan, Job, JobEnd, JobKind, Order, ProjectState, RepairKind, Setup, StageId, UpdateAnswer, Verdict } from "./project";
 import { closingRepair, isRepair, offersRepair, repairClosed, repairEnd } from "./repair";
 import type { Line } from "./sleep";
 
@@ -34,7 +35,7 @@ export function wholePercent(percent: number): number {
 	return Math.min(100, Math.max(0, Math.floor(percent)));
 }
 
-/** The work that changes the server. While only the bot AI model or the game is being set up there is none: the world lives on beside that. */
+/** The work that changes the server. While only something beside the world is being set up there is none: the world lives on beside that. */
 export function serverJob(setup: Pick<Setup, "job"> | null | undefined): Job | null {
 	return setup?.job && !setup.job.background ? setup.job : null;
 }
@@ -59,7 +60,7 @@ export function jobTitle(job: Pick<Job, "kind" | "stages" | "background" | "asid
 	if (isRepair(kind)) {
 		return `repair.job.${kind}`;
 	}
-	return background ? (asideNow({ job: job as Job })?.stage === "client" ? "setup.job.client" : "setup.job.llm") : kind === "update" ? "setup.job.update" : isRebuild(stages.map(({ id }) => id)) ? "setup.job.rebuild" : "setup.job.install";
+	return background ? `setup.job.${asideNow({ job: job as Job })?.stage ?? "llm"}` : kind === "update" ? "setup.job.update" : isRebuild(stages.map(({ id }) => id)) ? "setup.job.rebuild" : "setup.job.install";
 }
 
 export interface Loaded {
@@ -78,8 +79,8 @@ export function loadedOf({ bytes, total }: Pick<Job["now"], "bytes" | "total">):
 
 export interface End {
 	title: WordKey;
-	/** Of the title. */
-	tone: "ok" | "attention" | "error";
+	/** Of the title; quiet - the player has stopped it himself. */
+	tone: "ok" | "quiet" | "attention" | "error";
 	/** The places {stage}, {version} and {file} are filled by the page. */
 	lines: Line[];
 	stage: StageId | null;
@@ -87,8 +88,8 @@ export interface End {
 	details: string | null;
 	/** The same can be asked for once more. */
 	retry: boolean;
-	/** What became of the other one of the model and the game. */
-	also?: { stage: StageId; lines: Line[]; details: string | null };
+	/** What else did not come beside it. */
+	also?: { stage: StageId; lines: Line[]; details: string | null }[];
 }
 
 export type Seen = Pick<ProjectState, "verdict" | "setup" | "llm"> & { client?: ProjectState["client"] };
@@ -117,63 +118,6 @@ function llmDone({ llm }: Seen): Line {
 	return { word: llm?.on === false ? "setup.left.llmOff" : "setup.done.llmNext", tone: "quiet" };
 }
 
-/** Words by which of the two it is about. */
-function ofBoth<T>({ llm, client }: Both, words: { llm: T; client: T; both: T }): T {
-	return llm && client ? words.both : client ? words.client : words.llm;
-}
-
-/** Why a step of the two did not go well, but for the words of the step itself. */
-function whyAside(stage: StageId, { kind, details }: StepFailure): Line[] {
-	if (kind === "failed") {
-		const reason = stage === "client" ? reasonWord(details, stage) : null;
-		return reason ? [{ word: reason, tone: "attention" }] : [];
-	}
-	return kind === "noStep" ? [] : [{ word: `setup.failed.${kind}`, tone: "attention" }];
-}
-
-/** The model or the game did not come, or both. Of the server something is said only when this work has made it, and as it is now. */
-function asideEnd(last: JobEnd, failure: StepFailure | null, state: Seen): End {
-	const { result, also, stages } = last;
-	const stage = result.kind === "failed" || result.kind === "broken" ? result.stage : "llm";
-	const lacks = notCome(last);
-	const server = last.kind === "install" && state.verdict.ready;
-	const retry = offersRepeat(last, state.setup);
-	const lines: Line[] = [];
-	if (server) {
-		const can = meanwhile(state);
-		lines.push({ word: "setup.failed.llmServer", tone: "ok" }, ...(can ? [{ word: can, tone: "ok" } as const] : []));
-	}
-	// What this work has brought all the same.
-	const came = ASIDES.filter((one) => !lacks[one] && stages.some(({ id, state: at }) => id === one && at === "done"));
-	lines.push(...came.map((one): Line => ({ word: one === "llm" ? "setup.failed.llmCame" : "setup.failed.clientCame", tone: "ok" })));
-	if (!failure) {
-		lines.push({ word: "setup.interrupted.goesOn", tone: "attention" });
-	}
-	if (failure) {
-		lines.push(...whyAside(stage, failure));
-	}
-	if (lacks.llm) {
-		lines.push({ word: state.llm?.installed ? "setup.failed.llmHere" : "setup.failed.llmWithout", tone: "quiet" });
-	}
-	if (lacks.client && !state.verdict.clientReady) {
-		lines.push({ word: "setup.failed.clientWithout", tone: "quiet" });
-	}
-	if (retry) {
-		const again = failure
-			? ofBoth(asideLeft(last, state.setup), { llm: "setup.failed.llmGoesOn", client: "setup.failed.clientGoesOn", both: "setup.failed.bothGoesOn" } as const)
-			: "setup.interrupted.llmGoesOn";
-		lines.push({ word: again, tone: "quiet" });
-	}
-	if (server && !lacks.client) {
-		lines.push(...clientLeft(state));
-	}
-	const title = failure
-		? ofBoth(lacks, { llm: "setup.unfinished.llm", client: "setup.unfinished.client", both: "setup.unfinished.both" } as const)
-		: ofBoth(lacks, { llm: "setup.interrupted.llm", client: "setup.interrupted.client", both: "setup.interrupted.both" } as const);
-	const end: End = { title, tone: "attention", lines, stage, details: failure && failure.details, retry };
-	return also ? { ...end, also: { stage: also.stage, lines: [{ word: "setup.failed.stage", tone: "attention" }, ...whyAside(also.stage, also.failure)], details: also.failure.details } } : end;
-}
-
 /** The launcher was closed, and the work did not come to its end without it. */
 function interrupted(last: JobEnd, { setup }: Seen): End {
 	const rest = { tone: "attention", stage: null, details: null, retry: offersRepeat(last, setup) } as const;
@@ -192,8 +136,7 @@ export function offersRepeat(last: JobEnd, setup: Setup | null): boolean {
 		return false;
 	}
 	if (endedAside(last, setup)) {
-		const { llm, client } = asideLeft(last, setup);
-		return llm || client;
+		return named(asideLeft(last, setup)).length > 0;
 	}
 	if (isRepair(kind)) {
 		return setup !== null && offersRepair(last, setup);
@@ -239,19 +182,22 @@ export function updateWord({ unfinished }: Setup): "setup.continue" | "setup.upd
 	return unfinished ? "setup.continue" : "setup.update";
 }
 
-export function repeatWord(last: JobEnd, setup: Setup): "setup.continue" | "setup.repeat" {
+export function repeatWord(last: JobEnd, setup: Setup): "setup.continue" | "setup.continueLoad" | "setup.repeat" {
 	const { unfinished, repair } = setup;
+	if (last.result.kind === "stopped") {
+		return "setup.continueLoad";
+	}
 	return last.result.kind === "broken" || (unfinished && repeatOf(last, setup) === "update") || repair.pending === last.kind ? "setup.continue" : "setup.repeat";
 }
 
-/** What "Repeat" and "Continue" begin: when only the model or the game did not come, the server is in place already. "llm" brings the game
- * after the model when both are left (orderOf). */
+/** What "Repeat" and "Continue" begin: when only something beside the server did not come, the server is in place already. The first of what
+ * is left brings the others after it (orderOf). */
 export function repeatOf(last: JobEnd, setup: Setup | null): JobKind {
 	if (!endedAside(last, setup)) {
 		return last.kind;
 	}
-	const { llm, client } = asideLeft(last, setup);
-	return llm ? "llm" : client || (last.result.kind !== "done" && "stage" in last.result && last.result.stage === "client") ? "client" : "llm";
+	const { result } = last;
+	return named(asideLeft(last, setup))[0] ?? ("stage" in result && isAside(result.stage) ? result.stage : "llm");
 }
 
 /** Why it cannot be begun now, for the player to do something about it. */
@@ -273,18 +219,18 @@ export function endOf(last: JobEnd, state: Seen, copy: string | null = null): En
 	if (isRepair(kind)) {
 		return repairEnd(kind, last, state, copy);
 	}
-	if (endedAside(last, state.setup)) {
-		return asideEnd(last, result.kind === "failed" ? result.failure : null, state);
+	if (result.kind === "stopped" || endedAside(last, state.setup)) {
+		return asideEnd(last, state, offersRepeat(last, state.setup), clientLeft(state));
 	}
 	if (result.kind === "broken") {
 		return interrupted(last, state);
 	}
 	if (result.kind === "done") {
-		const withLlm = stages.some(({ id }) => id === "llm");
-		if (kind === "llm" || kind === "client") {
-			const both = { llm: withLlm, client: stages.some(({ id }) => id === "client") };
-			const title = ofBoth(both, { llm: "setup.done.llm", client: "setup.done.client", both: "setup.done.both" } as const);
-			const lines = [...(both.client ? clientLeft(state) : []), ...(withLlm ? [llmDone(state)] : [])];
+		const came = which((one) => stages.some(({ id }) => id === one));
+		const voice: Line[] = came.voice ? [{ word: "setup.done.voiceNext", tone: "quiet" }] : [];
+		if (kind === "llm" || kind === "client" || kind === "voice") {
+			const title = byWhich(came, { llm: "setup.done.llm", client: "setup.done.client", voice: "setup.done.voice", both: "setup.done.both", more: "setup.done.more" } as const);
+			const lines = [...(came.client ? clientLeft(state) : []), ...(came.llm ? [llmDone(state)] : []), ...voice];
 			return { title, tone: "ok", lines, stage: null, details: null, retry: false };
 		}
 		// All that the launcher can do here is done, and without the database there is no server yet.
@@ -293,13 +239,15 @@ export function endOf(last: JobEnd, state: Seen, copy: string | null = null): En
 		}
 		const title = install ? (isRebuild(stages.map(({ id }) => id)) ? "setup.done.rebuild" : "setup.done.install") : result.changed ? "setup.done.update" : "setup.done.same";
 		const lines: Line[] = install ? clientLeft(state) : [{ word: "setup.done.version", tone: "quiet" }];
-		if (install && withLlm) {
+		if (install && came.llm) {
 			lines.push(llmDone(state));
 		} else if (install && elsewhere(state.setup) !== "llm") {
 			const word = state.verdict.remarks.includes("llm") ? "setup.left.llm" : state.verdict.remarks.includes("llmWizard") ? "setup.left.llmWizard" : null;
 			lines.push(...(word ? [{ word, tone: "quiet" } as const] : []));
 		}
-		return { title, tone: "ok", lines, stage: null, details: null, retry: false };
+		lines.push(...(install ? voice : []));
+		const bots = last.also.filter(({ stage }) => stage === "population").map(notPlaced);
+		return { title, tone: "ok", lines, stage: null, details: null, retry: false, ...(bots.length > 0 && { also: bots }) };
 	}
 	const retry = offersRepeat(last, state.setup);
 	const title = install ? "setup.unfinished.install" : "setup.unfinished.update";
@@ -543,6 +491,11 @@ export function mayInstallClient(setup: Setup, busy: Busy | null): boolean {
 	return setup.job === null && closedFor("client", setup) === null && busy === null && setup.install.client !== null;
 }
 
+/** And of the voice (voice.ts). */
+export function mayInstallVoice(setup: Setup, busy: Busy | null): boolean {
+	return setup.job === null && closedFor("voice", setup) === null && busy === null && setup.install.voice !== null;
+}
+
 /** Why this work cannot be begun now; null - it can. */
 export function closedFor(kind: JobKind, setup: Setup): WordKey | null {
 	const { closed } = setup;
@@ -550,7 +503,7 @@ export function closedFor(kind: JobKind, setup: Setup): WordKey | null {
 		return updateClosed(setup);
 	}
 	const byTheWorld = closed === "world" || closed === "unknown";
-	return closed && !((kind === "llm" || kind === "client") && byTheWorld) ? `setup.closed.${closed}` : null;
+	return closed && !((kind === "llm" || kind === "client" || kind === "voice") && byTheWorld) ? `setup.closed.${closed}` : null;
 }
 
 /** Such a work once more (repeatOf). An update that broke off is repeated whatever GitHub says; a repair is offered only while it is open. */
@@ -558,20 +511,38 @@ export function mayRepeat(kind: JobKind, setup: Setup, busy: Busy | null, picked
 	if (isRepair(kind)) {
 		return free(setup, busy) && repairClosed(setup) === null;
 	}
-	return kind === "llm" ? mayInstallLlm(setup, busy) : kind === "client" ? mayInstallClient(setup, busy) : kind === "install" ? mayInstall(setup, busy) : mayUpdate({ ...setup, unfinished: true }, busy, { kind: "unknown" }, picked);
+	switch (kind) {
+		case "llm":
+			return mayInstallLlm(setup, busy);
+		case "client":
+			return mayInstallClient(setup, busy);
+		case "voice":
+			return mayInstallVoice(setup, busy);
+		case "install":
+			return mayInstall(setup, busy);
+		default:
+			return mayUpdate({ ...setup, unfinished: true }, busy, { kind: "unknown" }, picked);
+	}
 }
 
-/** `sleep` - the player agreed that the world falls asleep first; `takes` - what the installation brings beside the server. "llm" is what is
- * left of the last work: with the game, if that was left too. */
-export function orderOf(kind: SetupKind, setup: Setup, picked: Channel | null, sleep: boolean, takes: Both): Order {
-	const { install, last } = setup;
-	if (kind === "llm") {
-		return { kind: "installLlm", client: last !== null && asideLeft(last, setup).client };
+/** `sleep` - the player agreed that the world falls asleep first; `takes` - what the installation brings beside the server, `population` - the bots
+ * it orders. "llm",
+ * "client" and "voice" are what is left of the last work: with those after it, if they were left too. */
+export function orderOf(kind: SetupKind, setup: Setup, picked: Channel | null, sleep: boolean, takes: Which, population: Waves | null = null): Order {
+	const { install, last, folder } = setup;
+	const left = last ? asideLeft(last, setup) : which(() => false);
+	switch (kind) {
+		case "llm":
+			return { kind: "installLlm", client: left.client, voice: left.voice };
+		case "client":
+			return { kind: "installClient", voice: left.voice };
+		case "voice":
+			return { kind: "installVoice" };
+		case "install":
+			return { kind, sleep, ...which((one) => takes[one] && install[one] !== null), population };
+		case "update":
+			return { kind, sleep, channel: folder.kind === "zip" ? picked : null };
 	}
-	if (kind === "client") {
-		return { kind: "installClient" };
-	}
-	return kind === "install" ? { kind, sleep, llm: takes.llm && install.llm !== null, client: takes.client && install.client !== null } : { kind, sleep, channel: setup.folder.kind === "zip" ? picked : null };
 }
 
 export interface ConsentWords {

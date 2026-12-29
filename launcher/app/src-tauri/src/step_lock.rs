@@ -1,6 +1,6 @@
-// Whether the update (step 23), the build (step 09), the change of the world (step 35), the download of the geodata (36), or one of the two
-// steps that touch no server - of the bot AI model (08) and of the game (37) - runs now in the project. The rule of the setup wizard:
-// Test-L2StepLock of setup\00_wizard_steps.ps1. The step keeps its lock file open for writing and lets others only read it, so an attempt
+// Whether the update (step 23), the build (step 09), the change of the world (step 35), the download of the geodata (36), or one of the
+// steps that touch no server - of the bot AI model (08), of the game (37) and of the voice (25) - runs now in the project. The rule of the
+// setup wizard: Test-L2StepLock of setup\00_wizard_steps.ps1. The step keeps its lock file open for writing and lets others only read it, so an attempt
 // to open the file for writing is refused. The file stays after the step: that it is there means nothing.
 
 use std::fs::OpenOptions;
@@ -19,6 +19,7 @@ const LOCKS: [&str; 4] = [
 ];
 const LLM_LOCK: &str = r"setup\logs\08_llm.lock";
 const CLIENT_LOCK: &str = r"setup\logs\37_client_get.lock";
+const VOICE_LOCK: &str = r"setup\logs\25_voice.lock";
 
 /// The file is never made or changed, and it is closed at once.
 pub fn is_held(lock: &Path) -> bool {
@@ -34,9 +35,9 @@ pub fn step_runs(root: &Path) -> bool {
     LOCKS.iter().any(|lock| is_held(&root.join(lock)))
 }
 
-/// Steps 08 and 37 change nothing of the server: the world wakes and is played in beside them. A step 08 older than the launcher has no
-/// lock.
+/// Steps 08, 37 and 25 change nothing of the server: the world wakes and is played in beside them. Steps 08 and 25 older than the launcher
+/// have no lock.
 pub fn aside_step_runs(root: &Path) -> Option<Stranger> {
-    let steps = [(CLIENT_LOCK, Stranger::Client), (LLM_LOCK, Stranger::Llm)];
+    let steps = [(CLIENT_LOCK, Stranger::Client), (LLM_LOCK, Stranger::Llm), (VOICE_LOCK, Stranger::Voice)];
     steps.into_iter().find(|(lock, _)| is_held(&root.join(lock))).map(|(_, step)| step)
 }

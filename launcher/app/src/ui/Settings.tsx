@@ -3,6 +3,7 @@ import { pageTabs } from "../authorPages";
 import { useWords } from "../i18n";
 import type { Check } from "../project";
 import type { WorldScreen } from "../worldState";
+import { AdminCard } from "./AdminCard";
 import { AuthorSettings } from "./AuthorSettings";
 import { Icon } from "./icons";
 import { PageHead } from "./PageHead";
@@ -11,6 +12,7 @@ import { Rates } from "./settings/Rates";
 import { PageButton } from "./settings/shared";
 import { UpdatesCard, type Updates } from "./SetupUpdate";
 import { Unready } from "./Unready";
+import { VoiceCard } from "./VoiceCard";
 import { WindowsCard, type WindowsChoice } from "./WindowsCard";
 
 interface Props {
@@ -59,10 +61,13 @@ function QuestionCard({ asks, onAsks }: Pick<Props, "asks" | "onAsks">) {
 }
 
 function LauncherTab({ check, asks, onAsks, windows, updates }: Pick<Props, "check" | "asks" | "onAsks" | "windows" | "updates">) {
-	const memory = check.data?.serverMemory;
+	const { data } = check;
+	const memory = data?.serverMemory;
 	return memory ? (
 		<>
 			<ServerMemoryCard check={check} memory={memory} />
+			<VoiceCard check={check} state={data} />
+			{data.admins && <AdminCard check={check} view={data.admins} />}
 			<QuestionCard asks={asks} onAsks={onAsks} />
 			<WindowsCard {...windows} />
 			<UpdatesCard updates={updates} />

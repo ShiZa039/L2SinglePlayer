@@ -74,7 +74,7 @@ fn seen_after_a_press() {
     runs(&windows, vec![line(&temp, "02_database.ps1")]);
     assert_eq!(setup(&inspector).closed, None);
     asked(&windows);
-    let state = inspector.install_server(false, false, false);
+    let state = inspector.install_server(false, false, false, false, None);
     assert_eq!(state.step_failure.map(|failure| failure.kind), Some(FailureKind::Busy));
     assert_eq!((state.setup.unwrap().closed, brief(&inspector.inspect()).0), (Some(Closed::Busy), World::Updating));
     runs(&windows, vec![]);

@@ -1,6 +1,8 @@
 // What the core says of the setup: the works on the project and on the server, their plan, course and end. A part of the answer of the
 // core (src-tauri\src\setup*.rs, repair*.rs); project.ts gives these types on.
 import type { ClientOffer } from "./client";
+import type { Waves } from "./population";
+import type { VoiceOffer } from "./voice";
 
 /** A step of the setup did not go well (src-tauri\src\hidden_step.rs). */
 export interface StepFailure {
@@ -29,6 +31,10 @@ export type StageId =
 	| "llm"
 	/** The game itself. */
 	| "client"
+	/** The programs of the voice of the companions. */
+	| "voice"
+	/** The order of the bots that settle the world. */
+	| "population"
 	| "aside"
 	| "newDatabase"
 	| "swap"
@@ -71,6 +77,10 @@ export type PhaseId =
 	| "clientUnpack"
 	| "clientPlace"
 	| "clientFiles"
+	| "voiceEngine"
+	| "voiceSpeech"
+	| "voiceVoices"
+	| "population"
 	| "stopDatabase"
 	| "dataAside"
 	| "botsAside"
@@ -81,8 +91,9 @@ export type PhaseId =
 	| "lastCopy";
 /** The works of "Repair" on the page "Diagnostics". */
 export type RepairKind = "access" | "reset" | "return" | "rebuild";
-/** llm - the bot AI model without the server, and the game after it if both were left; client - only the game. */
-export type JobKind = "install" | "update" | "llm" | "client" | RepairKind;
+/** llm - the bot AI model without the server, with the game and the voice after it if they were left; client - the game, with the voice after
+ * it if that was left; voice - only the voice. */
+export type JobKind = "install" | "update" | "llm" | "client" | "voice" | RepairKind;
 
 export interface StageView {
 	id: StageId;
@@ -92,17 +103,23 @@ export interface StageView {
 
 export interface Job {
 	kind: JobKind;
-	/** The server is not touched any more: only the bot AI model or the game is being set up, and the world lives on beside it. */
+	/** The server is not touched any more: only the bot AI model, the game or the voice is being set up, and the world lives on beside it. */
 	background: boolean;
 	/** 0-100, by the usual time of the stages; it never goes back. */
 	percent: number;
-	/** The same of the stage of now alone, the model or the game; null - it is not in the background yet. */
+	/** The same of the stage of now alone, the model, the game or the voice; null - it is not in the background yet. */
 	asidePercent: number | null;
 	stages: StageView[];
 	/** bytes, total - of a download; total null - the size is not known. slow - much longer than usual. */
 	now: { phase: PhaseId; bytes: number | null; total: number | null; slow: boolean };
 	/** Seconds since its start. */
 	seconds: number;
+	/** What comes beside the world can be broken off now without harm: it is downloaded or unpacked. */
+	canStop: boolean;
+	/** It was told to stop, and its programs have not gone yet. */
+	stopping: boolean;
+	/** It was told to stop and did not: the download goes on. */
+	stopFailed: StepFailure | null;
 }
 
 export interface JobEnd {
@@ -113,14 +130,18 @@ export interface JobEnd {
 		| { kind: "failed"; stage: StageId; failure: StepFailure }
 		/** It ended without a launcher and is not done; stage - the first one that is left. */
 		| { kind: "broken"; stage: StageId }
+		/** The player has stopped the download; stage - the first one that is left. Not an error: what is downloaded stays. */
+		| { kind: "stopped"; stage: StageId }
 		/** The world did not fall asleep with everything saved for sure: the work was not begun. */
 		| { kind: "notAsleep"; why: "unknown" | "forced" | "left" | "cancelled" | "refused" }
 		/** The new version does not fit this folder, or it could not be found out: nothing was changed, and the world was not touched. */
 		| { kind: "notFit"; why: "noLocalDb" | "unknown" };
-	/** The model and the game do not wait for the good end of each other: what became of the one when `result` tells of the other. */
-	also: { stage: StageId; failure: StepFailure } | null;
+	/** The model, the game and the voice do not wait for the good end of each other: what else did not come out beside `result`. */
+	also: { stage: StageId; failure: StepFailure }[];
 	stages: StageView[];
 	seconds: number;
+	/** The bots ordered with an installation that has not come to them: "Continue" orders the same ones. */
+	population: Waves | null;
 }
 
 /** The bot AI model as it would be set up on this computer (src-tauri\src\setup_plan.rs). */
@@ -167,6 +188,8 @@ export interface InstallPlan {
 	llm: LlmOffer | null;
 	/** The game; null - it is here, a link leads to the one of the player, or this version of the project cannot download it. */
 	client: ClientOffer | null;
+	/** The voice; null - it is here, or this version of the project cannot download it from here. */
+	voice: VoiceOffer | null;
 }
 
 /** What a button of "Repair" begins; rebuildFresh - with the source files of the server downloaded anew. */
@@ -249,9 +272,9 @@ export interface Setup {
 	unfinished: boolean;
 	/** The world works and can be put to sleep from here: the player is asked before the work. */
 	needsSleep: boolean;
-	/** Why no work can be begun. The model and the game do not wait for the world; llmElsewhere, clientElsewhere - step 08 or 37 works and
-	 * is not of this launcher; ownFolder - this launcher works with the folder of the player (ClientView.work). */
-	closed: "world" | "unknown" | "busy" | "llmElsewhere" | "clientElsewhere" | "ownFolder" | null;
+	/** Why no work can be begun. The model, the game and the voice do not wait for the world; llmElsewhere, clientElsewhere,
+	 * voiceElsewhere - step 08, 37 or 25 works and is not of this launcher; ownFolder - this launcher works with the folder of the player (ClientView.work). */
+	closed: "world" | "unknown" | "busy" | "llmElsewhere" | "clientElsewhere" | "voiceElsewhere" | "ownFolder" | null;
 }
 
 /** What GitHub says of the channel of the folder. */

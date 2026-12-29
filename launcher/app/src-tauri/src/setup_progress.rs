@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::hidden_step::StepFailure;
 use crate::setup_phases::Phase;
 use crate::setup_plan::{phases, Growing, JobKind, PhaseId, StageId};
 
@@ -48,7 +49,7 @@ pub struct Now {
 #[serde(rename_all = "camelCase")]
 pub struct Job {
     pub kind: JobKind,
-    /// The server is not touched any more: only the bot AI model or the game is being set up, and the world is open beside it.
+    /// The server is not touched any more: only the bot AI model, the game or the voice is being set up, and the world is open beside it.
     pub background: bool,
     pub percent: f64,
     /// Of the stage in the background that goes on, alone: `percent` counts all the others too.
@@ -57,6 +58,12 @@ pub struct Job {
     pub now: Now,
     /// Since the beginning of the work.
     pub seconds: u64,
+    /// A download beside the server goes on, and nothing is spoiled when it is ended right now.
+    pub can_stop: bool,
+    /// The player has stopped it, and it has not ended yet.
+    pub stopping: bool,
+    /// He has, and Windows could not end it: the download goes on.
+    pub stop_failed: Option<StepFailure>,
 }
 
 struct Track {
@@ -270,6 +277,17 @@ impl Progress {
         }
     }
 
+    /// Between two steps: the next stage is made by somebody else.
+    pub fn pass(&mut self) {
+        let Some(stage) = self.stage() else {
+            return;
+        };
+        self.stages[stage].state = StageState::Skipped;
+        while self.stage() == Some(stage) {
+            self.at += 1;
+        }
+    }
+
     fn stage(&self) -> Option<usize> {
         self.tracks.get(self.at).map(|track| track.stage)
     }
@@ -339,7 +357,17 @@ impl Progress {
                 slow: goes_on && now.saturating_duration_since(self.since) > usual,
             },
             seconds: self.seconds(now),
+            can_stop: self.stoppable().is_some(),
+            // The work itself knows (setup_job.rs).
+            stopping: false,
+            stop_failed: None,
         }
+    }
+
+    /// The phase that goes on, when the step may be ended in it.
+    pub fn stoppable(&self) -> Option<PhaseId> {
+        let phase = self.tracks.get(self.at).filter(|_| self.background && self.until.is_some())?.phase.id;
+        phase.may_be_stopped().then_some(phase)
     }
 
     pub fn seconds(&self, now: Instant) -> u64 {

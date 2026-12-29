@@ -131,7 +131,7 @@ fn the_game_goes_on_beside_the_download() {
     let [server, llm] = gates(&windows, 0);
 
     // The server is being changed: all is closed, as without the model.
-    let state = inspector.install_server(false, true, false);
+    let state = inspector.install_server(false, true, false, false, None);
     assert_eq!((brief(&state), state.step_failure.clone(), locked(&state)), ((World::Installing, None), None, [true; 3]));
     let now = job(&state);
     assert_eq!((now.kind, now.background), (JobKind::Install, false));
@@ -157,9 +157,9 @@ fn the_game_goes_on_beside_the_download() {
     // What a work closes in the background: another one, and the switch of the model.
     let failure = |state: ProjectState| state.step_failure.map(|failure| failure.kind);
     assert_eq!(failure(inspector.update_project(true, Some("main")).unwrap()), Some(FailureKind::Busy));
-    assert_eq!(failure(inspector.install_llm(false)), Some(FailureKind::Busy));
+    assert_eq!(failure(inspector.install_llm(false, false)), Some(FailureKind::Busy));
     assert_eq!(failure(inspector.use_llm(false)), Some(FailureKind::Closed));
-    let again = inspector.install_server(false, true, false);
+    let again = inspector.install_server(false, true, false, false, None);
     assert_eq!((job(&again).kind, again.step_failure), (JobKind::Install, None));
 
     // The world wakes and is played in; the work is not forgotten by it.
@@ -184,19 +184,19 @@ fn the_model_alone_beside_a_world_at_work() {
     let test = world_at_work();
     let inspector = &test.inspector;
     assert_eq!(setup(inspector).install.llm, None, "it is installed");
-    assert_eq!(inspector.install_llm(false).step_failure, Some(StepFailure::plain(FailureKind::Closed)));
+    assert_eq!(inspector.install_llm(false, false).step_failure, Some(StepFailure::plain(FailureKind::Closed)));
 
     fs::remove_file(test.temp.path().join(MODEL)).unwrap();
     let [_, llm] = gates(&test.windows, 0);
-    let state = inspector.install_llm(false);
+    let state = inspector.install_llm(false, false);
     assert_eq!((brief(&state), state.step_failure.clone()), ((World::Running, Some(Action::Play)), None));
     let now = job(&state);
     assert_eq!((now.kind, now.background, now.stages.len()), (JobKind::Llm, true, 1));
     let sleep = state.sleep.as_ref().unwrap();
     assert_eq!((sleep.can_sleep, sleep.can_restart, sleep.busy), (true, true, false));
     // A second press is the same work.
-    assert_eq!(inspector.install_llm(false).step_failure, None);
-    assert_eq!(inspector.install_server(true, true, false).step_failure, Some(StepFailure::plain(FailureKind::Busy)));
+    assert_eq!(inspector.install_llm(false, false).step_failure, None);
+    assert_eq!(inspector.install_server(true, true, false, false, None).step_failure, Some(StepFailure::plain(FailureKind::Busy)));
     assert!(test.posts().is_empty());
 
     // It can be put to sleep meanwhile, and the download does not stop for it.
@@ -218,13 +218,13 @@ fn what_closes_the_model_alone() {
         assert!(setup(&inspector).closed.is_some());
         let [_, llm] = gates(&windows, 0);
         open(&llm);
-        assert_eq!(inspector.install_llm(false).step_failure, None);
+        assert_eq!(inspector.install_llm(false, false).step_failure, None);
         assert_eq!(to_the_end(&inspector).result, JobResult::Done { changed: false });
     }
     let (temp, windows, inspector) = without_the_model();
     let step = hold(&temp.file(UPDATE, ""));
     let refused = |kind| {
-        let state = inspector.install_llm(false);
+        let state = inspector.install_llm(false, false);
         assert_eq!((state.step_failure, state.setup.unwrap().job), (Some(StepFailure::plain(kind)), None));
     };
     refused(FailureKind::Busy);
@@ -250,7 +250,7 @@ fn a_whole_installation_with_the_model_and_without() {
             Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
         });
         assert!(setup(&inspector).install.llm.is_some());
-        inspector.install_server(false, llm, false);
+        inspector.install_server(false, llm, false, false, None);
         let end = to_the_end(&inspector);
         // The plan is made anew after the core, and the model stays the last one.
         let expected: Vec<StageId> = [Core, Database, Schema, Bots].iter().chain(last).copied().collect();
@@ -275,7 +275,7 @@ fn the_build_that_is_downloaded() {
         *windows.cards.lock().unwrap() = cards;
         let [_, llm] = gates(&windows, 0);
         open(&llm);
-        inspector.install_llm(false);
+        inspector.install_llm(false, false);
         assert_eq!(states(&to_the_end(&inspector)), [(stage, Done)]);
         assert_eq!(windows.runs.lock().unwrap()[0].args, ["-Build", word]);
     }
@@ -287,7 +287,7 @@ fn a_failure_of_the_model() {
     let (temp, windows, inspector) = without_the_model();
     temp.file(NEW_SOURCE, "");
     gates(&windows, 1).iter().for_each(|gate| open(gate));
-    inspector.install_server(false, true, false);
+    inspector.install_server(false, true, false, false, None);
     let end = to_the_end(&inspector);
     assert_eq!(end.result, failed(LlmCuda, FailureKind::Failed, Some("SETUP 08 FAILED: no internet")));
     assert_eq!(serde_json::to_value(&end.result).unwrap()["stage"], "llm");
@@ -300,7 +300,7 @@ fn a_failure_of_the_model() {
     sparse(temp.path(), MODEL, 2_000_000_001);
     assert!(setup(&inspector).install.llm.is_some());
     gates(&windows, 0).iter().for_each(|gate| open(gate));
-    assert_eq!(inspector.install_llm(false).step_failure, None);
+    assert_eq!(inspector.install_llm(false, false).step_failure, None);
     assert_eq!(states(&to_the_end(&inspector)), [(LlmCuda, Done)]);
     assert_eq!(numbers(&windows), ["09", "08", "08"]);
     assert_eq!(setup(&inspector).install.llm, None);
@@ -313,13 +313,13 @@ fn a_step_that_became_older() {
     // After a failure the step is offered though the files are in place: not this one.
     let (temp, windows, inspector) = without_the_model();
     gates(&windows, 1).iter().for_each(|gate| open(gate));
-    inspector.install_llm(false);
+    inspector.install_llm(false, false);
     to_the_end(&inspector);
     sparse(temp.path(), MODEL, 2_000_000_001);
     assert!(setup(&inspector).install.llm.is_some());
     old(temp.path());
     assert_eq!(setup(&inspector).install.llm, None);
-    assert_eq!(inspector.install_llm(false).step_failure, Some(StepFailure::plain(FailureKind::Closed)));
+    assert_eq!(inspector.install_llm(false, false).step_failure, Some(StepFailure::plain(FailureKind::Closed)));
 
     // Between the press and the turn of the model.
     let (temp, windows, inspector) = without_the_model();
@@ -329,7 +329,7 @@ fn a_step_that_became_older() {
         old(root);
         Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
     });
-    inspector.install_server(false, true, false);
+    inspector.install_server(false, true, false, false, None);
     let end = to_the_end(&inspector);
     assert_eq!((end.result, numbers(&windows)), (failed(LlmCuda, FailureKind::NoStep, Some(STEP_08)), vec!["09"]));
 }
@@ -353,8 +353,8 @@ fn step_08_of_somebody_else() {
     let nothing = |state: ProjectState, kind| {
         assert_eq!((state.step_failure, state.setup.unwrap().job), (Some(StepFailure::plain(kind)), None));
     };
-    nothing(inspector.install_llm(false), FailureKind::Busy);
-    nothing(inspector.install_server(true, true, false), FailureKind::Busy);
+    nothing(inspector.install_llm(false, false), FailureKind::Busy);
+    nothing(inspector.install_server(true, true, false, false, None), FailureKind::Busy);
     nothing(inspector.update_project(true, Some("main")).unwrap(), FailureKind::Busy);
     nothing(inspector.use_llm(false), FailureKind::Closed);
     assert!(numbers(&windows).is_empty() && windows.steps.lock().unwrap().is_empty());
@@ -364,7 +364,7 @@ fn step_08_of_somebody_else() {
 
     // A work of ours holds the same lock: it is said once.
     let [_, llm] = gates(&windows, 0);
-    assert_eq!(inspector.install_llm(false).step_failure, None);
+    assert_eq!(inspector.install_llm(false, false).step_failure, None);
     let step = hold(&lock);
     let state = inspector.inspect();
     assert_eq!((state.setup.as_ref().unwrap().closed, locked(&state)[2]), (Some(Closed::Busy), true));
@@ -386,7 +386,7 @@ fn the_page_sees_the_download() {
     });
     temp.file(r"backup\llm\llama-b11972-bin-win-cuda-12.4-x64.zip.part", vec![0; 5000]);
     temp.file(r"llm\models\Qwen3-4B-Q4_K_M.gguf.part", vec![0; 7000]);
-    inspector.install_llm(false);
+    inspector.install_llm(false, false);
     let screen = temp.path().join(r"setup\logs\launcher_step.log");
     let says = |words: &str| {
         let mut file = fs::OpenOptions::new().append(true).open(&screen).unwrap();
@@ -424,7 +424,7 @@ fn a_project_without_the_step_of_the_model() {
     });
     let install = setup(&inspector).install;
     assert_eq!((install.closed, install.llm), (None, None));
-    inspector.install_server(false, true, false);
+    inspector.install_server(false, true, false, false, None);
     assert_eq!(to_the_end(&inspector).result, JobResult::Done { changed: true });
     assert_eq!(numbers(&windows), ["01", "32", "02", "09"]);
 }

@@ -20,6 +20,8 @@ pub enum StageId {
     Geodata,
     /// The geodata when the player has brought none: step 36 downloads it.
     GeodataGet,
+    /// Step 39: the bots of the new world are ordered. The last one of the server.
+    Population,
     /// Step 35: the world of now is set aside, whole.
     Aside,
     /// Step 32 once more: an empty database in the place of the one set aside.
@@ -39,6 +41,8 @@ pub enum StageId {
     LlmCpu,
     /// The game itself, downloaded by step 37.
     Client,
+    /// The engines of the voice helper: step 25. The last of all, always.
+    Voice,
 }
 
 impl StageId {
@@ -48,7 +52,7 @@ impl StageId {
 
     /// No server is touched by it: the world is open beside it, and one stage of these does not wait for the good end of another.
     pub fn is_aside(self) -> bool {
-        self.is_llm() || self == Self::Client
+        self.is_llm() || matches!(self, Self::Client | Self::Voice)
     }
 
     pub fn of_build(build: Build) -> Self {
@@ -101,6 +105,10 @@ pub enum PhaseId {
     ClientPlace,
     /// The repairs of the game: steps 22, 13 and 26.
     ClientFiles,
+    /// What hears the player, what speaks, and the two voices.
+    VoiceEngine,
+    VoiceSpeech,
+    VoiceVoices,
     StopDatabase,
     DataAside,
     BotsAside,
@@ -109,6 +117,25 @@ pub enum PhaseId {
     PutBack,
     CheckWorld,
     LastCopy,
+    Population,
+}
+
+impl PhaseId {
+    /// The step may be ended here and nothing is spoiled: what is downloaded or unpacked now is made once more, or goes on from where it was.
+    /// Not where a folder gets its name, where the files of the game are changed, and where a test is about to end by itself.
+    pub fn may_be_stopped(self) -> bool {
+        matches!(
+            self,
+            Self::LlmEngine
+                | Self::LlmLibraries
+                | Self::LlmModel
+                | Self::ClientDownload
+                | Self::ClientUnpack
+                | Self::VoiceEngine
+                | Self::VoiceSpeech
+                | Self::VoiceVoices
+        )
+    }
 }
 
 /// The file that grows while it is downloaded, from the project folder.
@@ -120,6 +147,8 @@ pub enum Growing {
     /// Those of them whose names begin so: the archive of the geodata may become another one (step 36), and its bar must not stand still
     /// for that.
     Named { folder: &'static str, start: &'static str },
+    /// All the files of a folder together, each with its `*.part1` / `*.part2` (step 25: one part for every address it tries).
+    Whole(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +200,15 @@ pub const GEODATA_BYTES: u64 = 278_218_177;
 pub const CLIENT_BYTES: u64 = 3_949_922_537;
 const LOADS: &str = r"backup\download";
 pub const CLIENT_PART: &str = r"backup\download\client.zip.part";
+
+/// Of step 25, which tells no sizes: as the wizard counts them for the player, about 640 MB in all.
+pub const VOICE_ENGINE_BYTES: u64 = 490_000_000;
+pub const VOICE_SPEECH_BYTES: u64 = 22_000_000;
+pub const VOICE_VOICES_BYTES: u64 = 128_000_000;
+/// Where it puts them.
+pub const VOICE_ENGINE_FOLDER: &str = r"voice\whisper";
+pub const VOICE_VOICES_FOLDER: &str = r"voice\voices";
+const VOICE_UNPACKED_BYTES: u64 = 100_000_000;
 
 /// What the steps with large downloads want to stay free.
 pub const SPARE_BYTES: u64 = 524_288_000;
@@ -229,6 +267,19 @@ const CLIENT: &[Phase] = &[
     phase(PhaseId::ClientPlace, &["== 4. Put in place =="], 2),
     phase(PhaseId::ClientFiles, &["== 5. Game files =="], 8),
 ];
+const VOICE: &[Phase] = &[
+    download(
+        PhaseId::VoiceEngine,
+        &["== 1. Speech recognition"],
+        65,
+        Growing::Whole(VOICE_ENGINE_FOLDER),
+        Some(VOICE_ENGINE_BYTES),
+    ),
+    // Its archive lies among the settings of the voice: the clock is enough for so little.
+    phase(PhaseId::VoiceSpeech, &["== 2. Speech: piper"], 6),
+    download(PhaseId::VoiceVoices, &["== 3. Voices =="], 20, Growing::Whole(VOICE_VOICES_FOLDER), Some(VOICE_VOICES_BYTES)),
+];
+const POPULATION: &[Phase] = &[phase(PhaseId::Population, &[], 3)];
 // Step 35 moves folders by their names: seconds, however large the world is.
 const ASIDE: &[Phase] = &[
     phase(PhaseId::Checks, &["== 1. Checks =="], 3),
@@ -291,6 +342,7 @@ pub fn phases(stage: StageId) -> &'static [Phase] {
         StageId::Bots => BOTS,
         StageId::Geodata => GEODATA,
         StageId::GeodataGet => GEODATA_GET,
+        StageId::Population => POPULATION,
         StageId::Aside => ASIDE,
         StageId::NewDatabase => NEW_DATABASE,
         StageId::Swap => SWAP,
@@ -299,6 +351,7 @@ pub fn phases(stage: StageId) -> &'static [Phase] {
         StageId::LlmVulkan => LLM_VULKAN,
         StageId::LlmCpu => LLM_CPU,
         StageId::Client => CLIENT,
+        StageId::Voice => VOICE,
     }
 }
 
@@ -327,6 +380,7 @@ pub fn disk_bytes(stage: StageId) -> u64 {
         StageId::LlmVulkan => VULKAN_UNPACKED_BYTES,
         StageId::LlmCpu => CPU_UNPACKED_BYTES,
         StageId::Client => CLIENT_UNPACKED_BYTES,
+        StageId::Voice => VOICE_SPEECH_BYTES + VOICE_UNPACKED_BYTES,
         _ => 0,
     };
     download_bytes(stage) + unpacked

@@ -423,12 +423,12 @@ button {
 }
 
 /* The words after buttons do not stick to them. */
-.home :is(.sleep-buttons, .client-entry, .home-game) ~ .reason {
+.home :is(.sleep-buttons, .client-entry, .home-game, .home-voice, .home-population) ~ .reason {
 	margin-top: 12px;
 }
 
-/* A page with the ways to get the game is high enough: an empty place under its words would push the news of an update out of the window. */
-.home :is(.client-entry, .home-game) ~ .reason {
+/* A page with the ways to get the game or with the bots is high enough: an empty place under its words would push the news of an update out of the window. */
+.home :is(.client-entry, .home-game, .home-population) ~ .reason {
 	min-height: 0;
 }
 
@@ -442,6 +442,9 @@ button {
 	background: var(--panel);
 	color: var(--text);
 	box-shadow: 0 16px 48px #000;
+	/* Home, where some of them are, sets its words in the middle and with a shadow. */
+	text-align: start;
+	text-shadow: none;
 }
 
 .question::backdrop {
@@ -584,7 +587,8 @@ input {
 	font-weight: 600;
 }
 
-.primary.action[aria-disabled="true"] {
+.primary.action[aria-disabled="true"],
+.question-buttons .primary[aria-disabled="true"] {
 	border-style: dashed;
 	background: linear-gradient(180deg, #5d4d31, #43371f);
 	color: #e8d6b0;
