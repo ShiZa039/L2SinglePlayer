@@ -13,6 +13,8 @@ use serde::Serialize;
 use crate::author_settings::ApiMemo;
 use crate::client_entry::EntryQuestion;
 use crate::client_plan::{self, ClientView, Meanwhile};
+use crate::folder_processes::{self, Own};
+use crate::hidden_start::{HiddenStart, StartTrouble};
 use crate::hidden_step::{self, FailureKind, Step, StepFailure};
 use crate::launch;
 use crate::llm_slots::{self, LlmSlots, LogMemo};
@@ -74,6 +76,8 @@ pub struct ProjectState {
     /// Only in the answer of a command that ran a step of the setup: the step did not go well.
     /// So is an installation or an update that was not begun.
     pub step_failure: Option<StepFailure>,
+    /// What stopped the last start without windows; until the next start or until the world works.
+    pub start_trouble: Option<StartTrouble>,
     /// The installation and the update; None without a project folder.
     pub setup: Option<Setup>,
     /// The game and the way into it; None without a project folder.
@@ -107,7 +111,9 @@ pub struct Inspector {
     /// Held for a whole check, start or change of the server memory.
     pub(crate) memo: Mutex<Memo>,
     /// Held only while the servers are looked at: the window asks too, and it cannot wait for a check or for a start.
-    wake: Mutex<Wake>,
+    wake: Arc<Mutex<Wake>>,
+    /// The start of the world without windows, on a thread of its own.
+    hidden: Arc<HiddenStart>,
     /// Held while a report is made: minutes, so it is apart from the rest.
     report: Mutex<()>,
     /// Held while the settings of the bots are read or written: never inside a check, so a start never waits for the web server.
@@ -141,7 +147,8 @@ impl Inspector {
             outside: Arc::new(outside),
             video: OnceLock::new(),
             memo: Mutex::default(),
-            wake: Mutex::default(),
+            wake: Arc::default(),
+            hidden: Arc::default(),
             report: Mutex::default(),
             api: Mutex::default(),
             action: Mutex::default(),
@@ -166,6 +173,25 @@ impl Inspector {
         root
     }
 
+    /// The folder alone, without the look for the work of another launcher: for those who ask every second.
+    fn folder(&self) -> Option<PathBuf> {
+        self.setup.root().or_else(|| match find_root(self.given_root.as_deref(), &self.start) {
+            ProjectRoot::Found { path } => Some(path),
+            ProjectRoot::NotFound { .. } => None,
+        })
+    }
+
+    /// What of this folder runs; None - there is no folder, or Windows gave no list.
+    pub fn own_processes(&self) -> Option<Own> {
+        let root = self.folder()?;
+        self.outside.folder_processes().ok().map(|list| folder_processes::sort(&root, &list))
+    }
+
+    /// The launcher closes: the parts of the world that are still to be started are started first. Whether it was in time.
+    pub fn finish_the_start(&self, limit: Duration) -> bool {
+        self.hidden.wait(limit)
+    }
+
     fn updating(&self, root: &Path) -> bool {
         self.setup.changes_server(root)
     }
@@ -180,7 +206,8 @@ impl Inspector {
 
     /// Starts the world if the fresh check allows it. Otherwise nothing is started, and the answer says why.
     /// `anyway` - the player knows that the memory may be not enough. It answers this one question and opens nothing else.
-    pub fn wake_world(&self, anyway: bool) -> Result<ProjectState, String> {
+    /// `show_windows` - by the start file of the folder, with its windows; otherwise its parts are started without any.
+    pub fn wake_world(&self, anyway: bool, show_windows: bool) -> Result<ProjectState, String> {
         let mut memo = lock(&self.memo);
         let mut state = self.check(&mut memo);
         let (ProjectRoot::Found { path }, Some(Action::Wake)) = (&state.root, state.verdict.action) else {
@@ -195,10 +222,19 @@ impl Inspector {
         let Some(before) = self.take_the_start(path) else {
             return Ok(self.check(&mut memo));
         };
-        let started = self.outside.wake(path);
-        // The minute for the server counts from here: the question may have taken long.
-        let wake = if started.is_ok() { Wake::Asked(Instant::now()) } else { before };
-        *lock(&self.wake) = wake;
+        self.hidden.forget_trouble();
+        let started = if show_windows {
+            self.outside.wake(path)
+        } else {
+            self.hidden.begin(path, self.outside.clone(), self.wake.clone())
+        };
+        match &started {
+            Err(_) => *lock(&self.wake) = before,
+            // The minute for the server counts from here: the question may have taken long.
+            Ok(()) if show_windows => *lock(&self.wake) = Wake::Asked(Instant::now()),
+            // The thread of the start tells how it went, and it may have done so already.
+            Ok(()) => {}
+        }
         started.map_err(|error| error.to_string())?;
         self.sleeper.forget();
         self.setup.forget();
@@ -217,7 +253,7 @@ impl Inspector {
     fn take_the_start(&self, root: &Path) -> Option<Wake> {
         let mut wake = lock(&self.wake);
         let is_whole = repair_plan::pending(root).is_none();
-        let free = is_whole && !self.sleeper.busy() && self.server_rests(root) && !local_db::busy(root);
+        let free = is_whole && !self.hidden.goes() && !self.sleeper.busy() && self.server_rests(root) && !local_db::busy(root);
         free.then(|| std::mem::replace(&mut *wake, Wake::Asked(Instant::now())))
     }
 
@@ -590,7 +626,15 @@ impl Inspector {
     pub(crate) fn look_at_servers(&self) -> (Observed, Wake) {
         let mut wake = lock(&self.wake);
         let seen = self.outside.observe();
-        *wake = wake.seen(&running::game(&seen), Instant::now());
+        let now = Instant::now();
+        // The database alone may take longer than a game server has to appear, and the turn of that one has not come yet.
+        if self.hidden.goes() && matches!(*wake, Wake::Asked(_)) {
+            *wake = Wake::Asked(now);
+        }
+        *wake = wake.seen(&running::game(&seen), now);
+        if matches!(*wake, Wake::Works(_)) {
+            self.hidden.forget_trouble();
+        }
         (seen, *wake)
     }
 
@@ -741,6 +785,8 @@ impl Inspector {
             llm,
             memory_question: None,
             step_failure: None,
+            // With `wake` of this very check: a start that has failed after it is told by the next one.
+            start_trouble: self.hidden.trouble().filter(|_| !wake.under_way()),
             setup,
             client,
         }

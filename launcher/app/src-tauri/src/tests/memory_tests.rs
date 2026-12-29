@@ -112,14 +112,14 @@ fn nothing_starts_until_the_player_has_answered() {
     assert_eq!((memory.need, memory.free, memory.total, memory.short), (ENOUGH, ENOUGH - 1, 16 * GB, true));
     assert_eq!((state.memory_question.is_none(), windows.looks.load(Ordering::SeqCst)), (true, 0));
     for _ in 0..3 {
-        let state = inspector.wake_world(false).unwrap();
+        let state = inspector.wake_world(false, true).unwrap();
         assert_eq!(brief(&state), (World::Ready, Some(Action::Wake)));
         let question = state.memory_question.unwrap();
         assert_eq!((question.memory, question.programs[0].name.as_str()), (memory, "chrome"));
         assert!(!inspector.world_lives());
     }
     assert_eq!(windows.starts(), (0, 0));
-    let state = inspector.wake_world(true).unwrap();
+    let state = inspector.wake_world(true, true).unwrap();
     assert_eq!((brief(&state), state.memory, state.memory_question.is_none()), ((World::Starting, None), None, true));
     assert_eq!(windows.starts(), (1, 0));
 }
@@ -127,7 +127,7 @@ fn nothing_starts_until_the_player_has_answered() {
 #[test]
 fn no_question_when_there_is_nothing_to_say() {
     let start = |temp: &TempDir, windows: &Arc<FakeWindows>| {
-        let state = inspector(temp, windows).wake_world(false).unwrap();
+        let state = inspector(temp, windows).wake_world(false, true).unwrap();
         assert!(state.memory_question.is_none());
         assert_eq!((windows.starts(), windows.looks.load(Ordering::SeqCst)), ((1, 0), 0));
     };
@@ -158,24 +158,24 @@ fn anyway_opens_no_other_lock() {
     ] {
         let (temp, windows) = scene(0);
         windows.now(now);
-        let state = inspector(&temp, &windows).wake_world(true).unwrap();
+        let state = inspector(&temp, &windows).wake_world(true, true).unwrap();
         assert_eq!((state.verdict.world, windows.starts()), (world, (0, 0)));
         assert!(state.memory_question.is_none());
     }
     // A server that comes up between the check and the start.
     let (temp, windows) = scene(0);
     windows.then(Scene::GameLoads);
-    inspector(&temp, &windows).wake_world(true).unwrap();
+    inspector(&temp, &windows).wake_world(true, true).unwrap();
     assert_eq!(windows.starts(), (0, 0));
     // An update.
     let (temp, windows) = scene(0);
     let _step = hold(&temp.file(UPDATE, ""));
-    assert_eq!(inspector(&temp, &windows).wake_world(true).unwrap().verdict.world, World::Updating);
+    assert_eq!(inspector(&temp, &windows).wake_world(true, true).unwrap().verdict.world, World::Updating);
     assert_eq!(windows.starts(), (0, 0));
     // A part that is not installed, with the servers surely down.
     let (temp, windows) = scene(0);
     std::fs::remove_file(temp.path().join(r"setup\logs\09_build_bots.log")).unwrap();
-    assert_eq!(inspector(&temp, &windows).wake_world(true).unwrap().verdict.world, World::Blocked);
+    assert_eq!(inspector(&temp, &windows).wake_world(true, true).unwrap().verdict.world, World::Blocked);
     assert_eq!(windows.starts(), (0, 0));
 }
 
@@ -184,7 +184,7 @@ fn anyway_opens_no_other_lock() {
 fn no_question_about_a_world_that_cannot_start() {
     let (temp, windows) = scene(0);
     windows.now(Scene::Works);
-    let state = inspector(&temp, &windows).wake_world(false).unwrap();
+    let state = inspector(&temp, &windows).wake_world(false, true).unwrap();
     assert_eq!((state.verdict.world, state.memory, state.memory_question.is_none()), (World::Running, None, true));
 }
 

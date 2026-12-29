@@ -195,7 +195,7 @@ fn the_step_never_runs_beside_the_world() {
     assert_eq!(state.step_failure, Some(StepFailure::plain(FailureKind::Closed)));
     // Started by the launcher a moment ago: no process yet.
     windows.now(Scene::Nothing);
-    inspector.wake_world(false).unwrap();
+    inspector.wake_world(false, true).unwrap();
     try_both(Some(Lock::World));
     assert_eq!(windows.starts(), (1, 0));
 }
@@ -244,7 +244,7 @@ fn the_world_waits_for_the_step() {
     inside.recv().unwrap();
     let world = std::thread::spawn({
         let inspector = inspector.clone();
-        move || inspector.wake_world(true).unwrap()
+        move || inspector.wake_world(true, true).unwrap()
     });
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(windows.starts(), (0, 0), "the world started beside the step");
@@ -380,7 +380,7 @@ fn a_panic_inside_the_step() {
     assert_eq!(inspector.inspect().server_memory.unwrap().locked, None);
     windows.step_does(good_step);
     assert_eq!(inspector.set_server_memory(TWELVE).unwrap().server_memory.unwrap().limit, gb(12));
-    inspector.wake_world(true).unwrap();
+    inspector.wake_world(true, true).unwrap();
     assert_eq!(windows.starts(), (1, 0));
 }
 

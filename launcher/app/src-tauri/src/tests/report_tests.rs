@@ -145,7 +145,7 @@ fn the_world_does_not_wait_for_the_report() {
     });
     inside.recv().unwrap();
     assert_eq!(inspector.make_report(), Some(StepFailure::plain(FailureKind::Busy)));
-    assert_eq!(brief(&inspector.wake_world(false).unwrap()).0, World::Starting);
+    assert_eq!(brief(&inspector.wake_world(false, true).unwrap()).0, World::Starting);
     assert!(!report.is_finished());
     go_on.send(()).unwrap();
     assert_eq!(report.join().unwrap(), None);

@@ -51,6 +51,8 @@ impl Process {
 pub struct Own {
     /// Surely its game servers.
     pub game: Vec<Process>,
+    /// Surely its login servers; they are in `rest` too.
+    pub login: Vec<Process>,
     /// Its login server is there.
     pub login_runs: bool,
     /// In the order they are ended: the windows first, so that no start file starts the next program after the end of the last one,
@@ -173,7 +175,8 @@ pub fn sort(root: &Path, list: &[Process]) -> Own {
         target.push(process.clone());
     }
     own.login_runs = !login.is_empty();
-    own.rest = [windows, login, models].concat();
+    own.rest = [&windows[..], &login, &models].concat();
+    own.login = login;
     own
 }
 

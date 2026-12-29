@@ -12,7 +12,7 @@ use crate::state::start_llm_knows;
 
 const STEP: &str = r"setup\34_llm_off.ps1";
 pub const LOG: &str = r"setup\logs\34_llm_off.log";
-const OFF_FILE: &str = r"llm\off.txt";
+pub const OFF_FILE: &str = r"llm\off.txt";
 /// A start_llm.bat without this word is older than the switch: it starts the models whatever lies beside it.
 const OFF_WORD: &str = "off.txt";
 /// The step writes or removes one small file: a minute is enough on any computer.

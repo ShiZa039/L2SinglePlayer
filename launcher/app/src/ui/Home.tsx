@@ -6,6 +6,7 @@ import { onTheWay } from "../llm";
 import { shortageArgs } from "../memory";
 import type { Action, Activity, Check, LocalDatabase, ModelService, ProjectState, Verdict } from "../project";
 import { helpOf, notReady, offersUpdate, serverJob, wholePercent, worldWord, type News } from "../setup";
+import { wakeFailure } from "../windows";
 import { ClientFailure, EntryBlock, HomeGame } from "./ClientCard";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
@@ -204,10 +205,11 @@ function Reason({ check }: { check: Check }) {
 	const { data, failure, refused, busy } = check;
 	if (data) {
 		const starts = refused?.order.kind === "wake" || refused?.order.kind === "play";
+		const failed = serverJob(data.setup) ? null : wakeFailure(data.startTrouble, data.verdict.wakeFailed);
 		return (
 			<>
 				{starts && <p className="tone-error">{t("home.startError", { details: refused.details })}</p>}
-				{data.verdict.wakeFailed && !serverJob(data.setup) && <p className="tone-attention">{t("home.wakeFailed")}</p>}
+				{failed && <p className="tone-attention">{t(failed.word, failed.args)}</p>}
 				{changesMemory(busy) && <p className="tone-attention">{t("home.memoryChanges")}</p>}
 				{busy === "useOwnClient" && <p className="tone-attention">{t("client.own.goes")}</p>}
 

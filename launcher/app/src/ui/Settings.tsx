@@ -11,12 +11,14 @@ import { Rates } from "./settings/Rates";
 import { PageButton } from "./settings/shared";
 import { UpdatesCard, type Updates } from "./SetupUpdate";
 import { Unready } from "./Unready";
+import { WindowsCard, type WindowsChoice } from "./WindowsCard";
 
 interface Props {
 	check: Check;
 	/** Whether the launcher asks about the memory before the world wakes. */
 	asks: boolean;
 	onAsks: (asks: boolean) => void;
+	windows: WindowsChoice;
 	/** Whether the launcher asks GitHub about a new version at its start. */
 	updates: Updates;
 	/** A tab that shows the live world is picked, or not: only then the server is asked. */
@@ -56,12 +58,13 @@ function QuestionCard({ asks, onAsks }: Pick<Props, "asks" | "onAsks">) {
 	);
 }
 
-function LauncherTab({ check, asks, onAsks, updates }: Pick<Props, "check" | "asks" | "onAsks" | "updates">) {
+function LauncherTab({ check, asks, onAsks, windows, updates }: Pick<Props, "check" | "asks" | "onAsks" | "windows" | "updates">) {
 	const memory = check.data?.serverMemory;
 	return memory ? (
 		<>
 			<ServerMemoryCard check={check} memory={memory} />
 			<QuestionCard asks={asks} onAsks={onAsks} />
+			<WindowsCard {...windows} />
 			<UpdatesCard updates={updates} />
 		</>
 	) : (
@@ -73,7 +76,7 @@ function LauncherTab({ check, asks, onAsks, updates }: Pick<Props, "check" | "as
  * "Launcher" and "Rates" (ADR-2002) first, then the tabs of the author's page settings.html in his order (ADR-2001). The head and the tabs stay in place, a
  * tab longer than the window scrolls inside (styles.css ".section-fill"). All panels are always here: what is typed in them stays.
  */
-export function Settings({ check, asks, onAsks, updates, onAuthor, world }: Props) {
+export function Settings({ check, asks, onAsks, windows, updates, onAuthor, world }: Props) {
 	const { t } = useWords();
 	const id = useId();
 	const [picked, setPicked] = useState(firstTab);
@@ -126,7 +129,7 @@ export function Settings({ check, asks, onAsks, updates, onAuthor, world }: Prop
 						inert={one !== tab}
 					>
 						{one === LAUNCHER ? (
-							<LauncherTab check={check} asks={asks} onAsks={onAsks} updates={updates} />
+							<LauncherTab check={check} asks={asks} onAsks={onAsks} windows={windows} updates={updates} />
 						) : one === RATES ? (
 							<Rates check={check} />
 						) : (

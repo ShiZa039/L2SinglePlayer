@@ -5,9 +5,12 @@
 // world_action.rs). Two questions leave this computer, both by git to the main repository on GitHub (update_check.rs): the last commit of
 // the branch of this folder, when the page asks for it, and the names of the files of that branch, before an update of a folder with a
 // database of its own. The second one keeps a repository in setup\tmp\launcher_look for its few seconds.
-// It starts the start file of the server and the game, opens folders and addresses (launch.rs), and runs steps of the setup without a
-// window (hidden_step.rs): the memory of the game server, the rates, the slots of the bot AI model, the stop of the database of the
-// game folder, the report on the bots, the switch of the bot AI models - 34; for the installation - 01, 32, 02, 09, 06 or 36, 08 and
+// It starts the world in one of two ways: the start file of the server with its windows (launch.rs), or the parts of that file one by one
+// without any window (hidden_start.rs) - the database of the game folder, the start files of the language models, of the login server and
+// of the game server; they do not depend on the launcher and live on without it.
+// It starts the game, opens folders and addresses (launch.rs), and runs steps of the setup without a
+// window (hidden_step.rs): the memory of the game server, the rates, the slots of the bot AI model, the start and the stop of the database
+// of the game folder, the report on the bots, the switch of the bot AI models - 34; for the installation - 01, 32, 02, 09, 06 or 36, 08 and
 // 37, for the update - 23 (setup_plan.rs); for the repairs - 35, 32, 02, 01 and 09 (repair_plan.rs); for the folder of the game the player
 // has already - 37 (client_plan.rs). These steps download what they need themselves.
 // One step runs with the rights of the administrator, and Windows asks the player for them: 03, the line in the file hosts that lets the
@@ -16,6 +19,10 @@
 // It ends processes, and only of this folder of the game (folder_processes.rs, sleep.rs): when the player puts the world to sleep and
 // the game server has ended by itself - the login server, the language models and the windows of their start files; the game server
 // itself - only when it did not end and the player answered so. The database and its watchman are never among them.
+// Of the windows of other programs it touches only the main windows and the splash screens of the servers of this folder: it hides them,
+// shows them again and brings them forward (server_windows.rs); no window is closed and nothing is pressed in it. When the launcher
+// closes, the hidden ones go to the taskbar.
+// It has an icon by the clock with a menu (tray.rs); its own window can be hidden there.
 
 // No console window behind the release build.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -29,6 +36,7 @@ mod fit;
 mod folder_processes;
 mod geodata_source;
 mod health;
+mod hidden_start;
 mod hidden_step;
 mod job_end;
 mod job_lock;
@@ -51,6 +59,7 @@ mod root;
 mod running;
 mod server_memory;
 mod server_rates;
+mod server_windows;
 mod setup_job;
 mod setup_phases;
 mod setup_plan;
@@ -65,6 +74,7 @@ mod step_words;
 mod strangers;
 mod takeover;
 mod text;
+mod tray;
 mod update_check;
 mod verdict;
 mod video_card;
@@ -82,7 +92,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
 
 use crate::author_settings::{AuthorSettings, SettingAnswer};
 use crate::closing::{Question, QUESTION_EVENT};
@@ -91,6 +101,8 @@ use crate::outside::Windows;
 use crate::pages::Page;
 use crate::project::{Inspector, ProjectState};
 use crate::repair_plan::{DatabaseWindow, Work};
+use crate::server_windows::{ServerWindows, Servers, Shown};
+use crate::tray::{Tray, TrayHint, TrayWords};
 use crate::update_check::UpdateAnswer;
 use crate::world_action::ActionAnswer;
 
@@ -98,6 +110,13 @@ use crate::world_action::ActionAnswer;
 const MAIN_WINDOW: &str = "main";
 /// How often a world that falls asleep is looked after without the page.
 const LOOK_AFTER: Duration = Duration::from_secs(1);
+/// How often the windows of the servers are looked at, and how often the list of processes is asked whose they are.
+const WINDOWS_LOOK: Duration = Duration::from_millis(250);
+const SERVERS_LOOK: Duration = Duration::from_secs(1);
+/// How often the menu by the clock learns the state of the world while the page rests.
+const TRAY_LOOK: Duration = Duration::from_secs(10);
+/// A launcher that closes in the middle of a start without windows waits no longer than this for the rest of the start.
+const START_ENDS: Duration = Duration::from_secs(60);
 
 /// Away from the thread of the window: a check may read many files, a step may take minutes.
 async fn aside<T: Send + 'static>(
@@ -109,13 +128,50 @@ async fn aside<T: Send + 'static>(
 }
 
 #[tauri::command]
-async fn project_state(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
-    aside(inspector, Inspector::inspect).await
+async fn project_state(app: AppHandle<Wry>, inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
+    let look = move |inspector: &Inspector| {
+        let state = inspector.inspect();
+        app.state::<Tray>().show_state(&state);
+        state
+    };
+    aside(inspector, look).await
 }
 
+/// `show_windows` - the servers and the models open their windows, as by a double click on the start file. Without them the answer comes
+/// before everything is started; what did not start is in `startTrouble` of the next checks.
 #[tauri::command]
-async fn wake_world(inspector: State<'_, Arc<Inspector>>, anyway: bool) -> Result<ProjectState, String> {
-    aside(inspector, move |inspector| inspector.wake_world(anyway)).await?
+async fn wake_world(
+    inspector: State<'_, Arc<Inspector>>,
+    anyway: bool,
+    show_windows: bool,
+) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.wake_world(anyway, show_windows)).await?
+}
+
+/// The words of the menu by the clock, and whether the player wants to see the windows of the servers.
+#[tauri::command]
+async fn set_tray(
+    app: AppHandle<Wry>,
+    inspector: State<'_, Arc<Inspector>>,
+    words: TrayWords,
+    show_server_windows: bool,
+) -> Result<(), String> {
+    let tell = move |_: &Inspector| {
+        app.state::<ServerWindows>().set_mode(show_server_windows);
+        app.state::<Tray>().say(words);
+    };
+    aside(inspector, tell).await
+}
+
+/// The window goes to the icon by the clock. `hint` - said there. The answer: true - it is there; false - there is no icon, so the window
+/// was minimized as usual and nothing was said.
+#[tauri::command]
+async fn hide_to_tray(
+    app: AppHandle<Wry>,
+    inspector: State<'_, Arc<Inspector>>,
+    hint: Option<TrayHint>,
+) -> Result<bool, String> {
+    aside(inspector, move |_| tray::hide_window(&app, hint)).await?.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -321,6 +377,53 @@ fn look_after_the_sleep(app: AppHandle<Wry>) {
     });
 }
 
+/// Hides the windows of the servers or gives them back, and tells the menu by the clock how they stand. Lives as long as the launcher.
+fn look_after_the_windows(app: AppHandle<Wry>) {
+    std::thread::spawn(move || {
+        let mut servers: Option<Servers> = None;
+        let mut asked: Option<Instant> = None;
+        loop {
+            std::thread::sleep(WINDOWS_LOOK);
+            if asked.is_none_or(|asked| asked.elapsed() >= SERVERS_LOOK) {
+                servers = app.state::<Arc<Inspector>>().own_processes().map(|own| Servers::of(&own));
+                asked = Some(Instant::now());
+            }
+            let shown = match &servers {
+                Some(servers) => app.state::<ServerWindows>().look(servers),
+                None => Some(Shown::default()),
+            };
+            if let Some(shown) = shown {
+                app.state::<Tray>().show_windows(shown);
+            }
+        }
+    });
+}
+
+/// The page of a hidden window rests, and the menu by the clock would keep an old state. Apart from the windows: a check may be slow.
+fn look_after_the_tray(app: AppHandle<Wry>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(TRAY_LOOK);
+        let rests = app.get_webview_window(MAIN_WINDOW).is_some_and(|window| {
+            window.is_visible().is_ok_and(|visible| !visible) || window.is_minimized().unwrap_or(false)
+        });
+        if rests {
+            let state = app.state::<Arc<Inspector>>().inspect();
+            app.state::<Tray>().show_state(&state);
+        }
+    });
+}
+
+/// The last thing the launcher does, whatever has closed it: the world lives on, whole and with windows it can be stopped by.
+fn leave(app: &AppHandle<Wry>) {
+    app.state::<Tray>().take_away();
+    let inspector = app.state::<Arc<Inspector>>();
+    inspector.finish_the_start(START_ENDS);
+    if let Some(own) = inspector.own_processes() {
+        app.state::<ServerWindows>().leave(&Servers::of(&own));
+    }
+}
+
+/// Brings the window back also from the icon by the clock.
 fn show_main_window(app: &AppHandle<Wry>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
@@ -341,8 +444,14 @@ fn main() {
         .manage(Arc::new(Inspector::new(env!("CARGO_PKG_VERSION"), given_root, exe_folder(), Windows)))
         .manage(fit::Asked::default())
         .manage(Question::default())
+        .manage(ServerWindows::default())
+        .manage(Tray::default())
         .setup(|app| {
             look_after_the_sleep(app.handle().clone());
+            // Without the icon the launcher is as good as before it had one.
+            let _ = tray::build(app.handle());
+            look_after_the_windows(app.handle().clone());
+            look_after_the_tray(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -364,6 +473,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             project_state,
             wake_world,
+            set_tray,
+            hide_to_tray,
             play,
             set_server_memory,
             undo_server_memory,
@@ -399,6 +510,11 @@ fn main() {
             closing::close_launcher,
             fit::fit_window
         ])
-        .run(tauri::generate_context!())
-        .expect("the launcher window did not start");
+        .build(tauri::generate_context!())
+        .expect("the launcher window did not start")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                leave(app);
+            }
+        });
 }

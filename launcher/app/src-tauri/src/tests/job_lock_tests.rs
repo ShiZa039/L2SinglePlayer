@@ -108,7 +108,7 @@ fn two_launchers_at_once() {
         let state = one.install_server(false, false, false);
         assert_eq!(state.step_failure.map(|failure| failure.kind), Some(FailureKind::Busy));
         // Nothing of it is this launcher's to wake a world over or to ask about.
-        one.wake_world(true).unwrap();
+        one.wake_world(true, true).unwrap();
         assert!(!one.world_lives());
     }
     assert_eq!((fs::read(desk.record()).unwrap(), desk.windows.starts()), (record, (0, 0)));
@@ -155,7 +155,7 @@ fn the_model_of_another_launcher() {
     let state = other.inspect();
     assert_eq!(brief(&state), (World::Playable, Some(Action::Wake)));
     assert_eq!(state.setup.unwrap().closed, Some(Closed::LlmElsewhere));
-    other.wake_world(true).unwrap();
+    other.wake_world(true, true).unwrap();
     assert_eq!(desk.windows.starts(), (1, 0));
     assert!(desk.record().exists() && setup(&first).job.is_some());
 }

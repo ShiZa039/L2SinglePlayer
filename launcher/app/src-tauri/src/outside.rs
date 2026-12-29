@@ -4,6 +4,7 @@
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::client_windows;
 use crate::folder_processes::{self, Process};
@@ -32,7 +33,12 @@ pub trait Outside: Send + Sync {
     fn video_cards(&self) -> Option<Vec<Card>>;
     /// Empty when Windows did not tell.
     fn programs(&self) -> Vec<Program>;
+    /// Opens the start file of the world, with a window for every part of it.
     fn wake(&self, root: &Path) -> io::Result<()>;
+    /// Starts one .bat of the folder without a window and does not wait for it.
+    fn start_hidden(&self, root: &Path, file: &str) -> io::Result<()>;
+    /// Between two starts.
+    fn pause(&self, time: Duration);
     fn play(&self, root: &Path) -> io::Result<()>;
     /// Waits for the end of the step.
     fn run_step(&self, root: &Path, step: &Step) -> io::Result<End>;
@@ -91,6 +97,14 @@ impl Outside for Windows {
 
     fn wake(&self, root: &Path) -> io::Result<()> {
         launch::wake(root)
+    }
+
+    fn start_hidden(&self, root: &Path, file: &str) -> io::Result<()> {
+        launch::start_hidden(root, file)
+    }
+
+    fn pause(&self, time: Duration) {
+        std::thread::sleep(time);
     }
 
     fn play(&self, root: &Path) -> io::Result<()> {

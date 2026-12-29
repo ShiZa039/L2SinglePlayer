@@ -490,7 +490,7 @@ fn a_world_that_is_not_whole_is_closed() {
         let view = state.setup.unwrap();
         assert_eq!(view.install.closed, Some(InstallClosed::HalfWorld));
         assert_eq!(serde_json::to_value(World::Half).unwrap(), "halfWorld");
-        inspector.wake_world(true).unwrap();
+        inspector.wake_world(true, true).unwrap();
         assert_eq!(windows.starts(), (0, 0));
         assert_eq!(inspector.install_server(false, false, false).step_failure, Some(StepFailure::plain(FailureKind::Closed)));
         assert_eq!(inspector.update_project(false, None).unwrap().step_failure, Some(StepFailure::plain(FailureKind::Closed)));

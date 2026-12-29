@@ -44,7 +44,7 @@ fn seen_at_once_and_as_long_as_it_works() {
         }
         assert!(!inspector.world_lives(), "it is not ours to keep");
         // The world does not wake beside it.
-        inspector.wake_world(true).unwrap();
+        inspector.wake_world(true, true).unwrap();
         assert_eq!(windows.starts(), (0, 0));
 
         runs(&windows, vec![]);

@@ -28,9 +28,10 @@ pub fn window(pid: u32, root: &str, file: &str) -> Process {
 /// (the game servers, the rest, the unread)
 fn sorted_for(root: &str, list: &[Process]) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let pids = |list: &[Process]| list.iter().map(|process| process.pid).collect::<Vec<_>>();
-    let Own { game, login_runs, rest, unread, all } = sort(Path::new(root), list);
+    let Own { game, login, login_runs, rest, unread, all } = sort(Path::new(root), list);
     let is_login = |process: &Process| process.line.as_ref().is_some_and(|line| line.contains("LoginServer.jar"));
     assert_eq!((login_runs, all.as_slice()), (rest.iter().any(is_login), list));
+    assert_eq!(login, rest.iter().filter(|process| is_login(process)).cloned().collect::<Vec<_>>());
     (pids(&game), pids(&rest), pids(&unread))
 }
 
@@ -56,6 +57,11 @@ fn the_windows_of_the_start_files() {
         r#"cmd.exe /K "D:\Игра L2\llm\start_llm_4b.bat""#,
         // A double click in Explorer.
         r#"C:\Windows\system32\cmd.exe /c ""D:\Игра L2\run\game.bat" ""#,
+        // Started by the launcher without a window.
+        r#""C:\WINDOWS\system32\cmd.exe" /c ""D:\Игра L2\run\game.bat"""#,
+        r#""C:\WINDOWS\system32\cmd.exe" /c ""D:\Игра L2\run\login.bat"""#,
+        r#""C:\WINDOWS\system32\cmd.exe" /c ""D:\Игра L2\llm\run_4b.bat"""#,
+        r#""C:\WINDOWS\system32\cmd.exe" /c ""D:\Игра L2\llm\run_8b.bat"""#,
         // Any case, any slashes, other switches, arguments.
         r#""C:\Windows\System32\cmd.exe" /d /k "d:/ИГРА l2/RUN/Game.BAT" fast"#,
         r"cmd /c D:\Игра L2\run\login.bat",

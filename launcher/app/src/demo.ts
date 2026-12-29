@@ -245,6 +245,7 @@ interface Changes {
 	root?: ProjectState["root"];
 	projectVersion?: string | null;
 	memory?: ProjectState["memory"];
+	startTrouble?: ProjectState["startTrouble"];
 	serverMemory?: ServerMemory | null;
 	pages?: Pages | null;
 	report?: ProjectState["report"];
@@ -334,6 +335,7 @@ function answer({ verdict, running, ...rest }: Changes): Loader {
 		client: verdict?.clientReady === false ? CLOSED_GAME : GAME_HERE,
 		memoryQuestion: null,
 		stepFailure: null,
+		startTrouble: null,
 		...(verdict?.world && BY_WORLD[verdict.world]),
 		running: {
 			gameServer: service("stopped", 7777),
@@ -616,6 +618,8 @@ const DEMOS: Record<string, Loader | undefined> = {
 		serverRates: ratesWith({}, { locked: "updating" }),
 	}),
 	wakeFailed: answer({ verdict: { ...READY, wakeFailed: true }, running: MODELS }),
+	wakeNoDatabase: answer({ verdict: { ...READY, wakeFailed: true }, startTrouble: { kind: "database", file: null } }),
+	wakeNoFile: answer({ verdict: { ...READY, wakeFailed: true }, startTrouble: { kind: "file", file: "run\\game.bat" } }),
 	gameStopped: answer({
 		verdict: { world: "gameStopped", wakeFailed: true },
 		running: { ...ALL, gameServer: service("stopped", 7777) },

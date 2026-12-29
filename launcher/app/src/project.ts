@@ -271,12 +271,15 @@ export interface ProjectState {
 	/** These two come only in the answer of a command, and the next check has none. */
 	memoryQuestion: MemoryQuestion | null;
 	stepFailure: StepFailure | null;
+	/** What did not start when the world was woken; file - its name, if it is known. null - no such trouble. */
+	startTrouble: { kind: "database" | "file"; file: string | null } | null;
 }
 
 /** What a button asks of the core. One at a time. */
 export type Order =
-	/** anyway - the player knows that the memory may be not enough. */
-	| { kind: "wake"; anyway: boolean }
+	/** Made by wakeOrder (windows.ts). anyway - the player knows that the memory may be not enough; showWindows - the servers and the
+	 * language models show their windows. */
+	| { kind: "wake"; anyway: boolean; showWindows: boolean }
 	| { kind: "play" }
 	/** variant - the number in the list of the core. */
 	| { kind: "setMemory"; variant: number }

@@ -253,7 +253,7 @@ fn the_world_is_put_to_sleep() {
     // A second press sends nothing, and neither the world nor its restart can be started meanwhile.
     test.inspector.sleep_world(false);
     test.inspector.restart_world();
-    assert_eq!(brief(&test.inspector.wake_world(true).unwrap()), (World::Stopping, None));
+    assert_eq!(brief(&test.inspector.wake_world(true, true).unwrap()), (World::Stopping, None));
     assert_eq!((test.posts(), test.windows.starts()), (vec![STOP], (0, 0)));
     assert!(test.inspector.world_lives());
 
@@ -273,7 +273,7 @@ fn the_world_is_put_to_sleep() {
     assert!(!test.inspector.world_lives() && !test.inspector.look_after_the_sleep());
     // It can be woken again, and then the words are over.
     assert_eq!(brief(&test.inspector.inspect()), (World::Ready, Some(Action::Wake)));
-    assert_eq!(test.inspector.wake_world(true).unwrap().sleep.unwrap().outcome, None);
+    assert_eq!(test.inspector.wake_world(true, true).unwrap().sleep.unwrap().outcome, None);
 }
 
 /// Step 08 is at the test of the model: the world falls asleep, and the step goes on with its own one.

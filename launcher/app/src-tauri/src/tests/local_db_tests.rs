@@ -701,7 +701,7 @@ fn no_start_while_the_port_of_the_database_is_taken() {
         seen.processes.get_or_insert_default().insert(90, "mariadbd.exe".to_string());
         seen.listeners_v4.get_or_insert_default().push((PORT, 90));
     });
-    let state = inspector(&temp, &windows).wake_world(false).unwrap();
+    let state = inspector(&temp, &windows).wake_world(false, true).unwrap();
     assert_eq!((brief(&state), windows.starts()), ((World::DatabaseOccupied, None), (0, 0)));
     let local = state.running.database.local.unwrap();
     assert_eq!((local.port, local.occupied_by.as_deref()), (Some(PORT), Some("mariadbd.exe")));
@@ -748,16 +748,16 @@ fn no_start_while_something_works_with_the_database() {
     let inspector = inspector(&temp, &windows);
     assert_eq!(brief(&inspector.inspect()), (World::Ready, Some(Action::Wake)));
     let held = held_from_the_second_look(&windows, &temp, LOCK);
-    assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::DatabaseBusy, None));
+    assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::DatabaseBusy, None));
     assert_eq!(windows.starts(), (0, 0));
     held.lock().unwrap().take();
-    assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None));
+    assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::Starting, None));
     assert_eq!(windows.starts(), (1, 0));
 
     // A folder without a database of its own does not know this lock.
     let temp = project();
     let _held = hold(&temp.file(LOCK, ""));
-    let state = super::start_tests::inspector(&temp, &windows).wake_world(false).unwrap();
+    let state = super::start_tests::inspector(&temp, &windows).wake_world(false, true).unwrap();
     assert_eq!((brief(&state), windows.starts()), ((World::Starting, None), (2, 0)));
 }
 

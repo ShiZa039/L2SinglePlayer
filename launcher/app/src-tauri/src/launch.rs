@@ -3,16 +3,19 @@
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_ELEVATION_REQUIRED};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::client_plan::GAME;
+use crate::win;
 
 /// Opens the windows of the language models, the login server and the game server.
 const START_FILE: &str = "start_server.bat";
@@ -82,6 +85,26 @@ pub fn run_as_invoker(program: &Path, folder: &Path) -> io::Result<()> {
 
 pub fn wake(root: &Path) -> io::Result<()> {
     open(root.join(START_FILE).as_os_str(), Some(root))
+}
+
+/// Starts one .bat of the folder without a window and does not wait for it. It lives on without the launcher, and its input is empty: a
+/// `pause` at its end does not hold it. The quotes around the quotes are for cmd: it takes off the outer pair, and the path in the
+/// inner one may have spaces and brackets.
+pub fn start_hidden(root: &Path, file: &str) -> io::Result<()> {
+    let path = root.join(file);
+    // cmd itself starts well without the file, and nobody would hear that it found nothing.
+    if !path.is_file() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    Command::new(win::system_folder()?.join("cmd.exe"))
+        .raw_arg(format!(r#"/c ""{}"""#, path.display()))
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .spawn()
+        .map(|_| ())
 }
 
 pub fn play(root: &Path) -> io::Result<()> {

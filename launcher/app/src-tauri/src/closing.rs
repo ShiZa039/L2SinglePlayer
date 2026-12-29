@@ -40,7 +40,7 @@ pub fn stay(question: State<'_, Question>) {
     question.stay();
 }
 
-/// The answer "close": past the question. The server and the models live on in windows of their own.
+/// The answer "close": past the question. The server and the models live on without the launcher.
 #[tauri::command]
 pub fn close_launcher(window: Window) -> tauri::Result<()> {
     window.destroy()

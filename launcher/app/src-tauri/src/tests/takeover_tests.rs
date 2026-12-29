@@ -298,7 +298,7 @@ fn the_model_in_the_background() {
     assert_eq!((view.closed, job.kind, job.background, job.now.phase), (Some(Closed::Busy), JobKind::Llm, true, PhaseId::LlmModel));
     assert_eq!(state.llm.unwrap().locked, Some(crate::llm_switch::Lock::Updating));
     // The world wakes, and the next launcher will still know of the download.
-    assert_eq!(brief(&second.wake_world(false).unwrap()), (World::Starting, None));
+    assert_eq!(brief(&second.wake_world(false, true).unwrap()), (World::Starting, None));
     assert!(desk.record().exists());
     fs::remove_file(part).unwrap();
     sparse(desk.temp.path(), MODEL, 2_000_000_001);
@@ -506,7 +506,7 @@ fn until_nothing_is_left_of_it() {
     assert_eq!(setup(&desk.open("")).last, None);
 
     let (desk, second) = broken();
-    second.wake_world(true).unwrap();
+    second.wake_world(true, true).unwrap();
     assert_eq!((setup(&second).last, desk.record().exists(), desk.windows.starts()), (None, false, (1, 0)));
 
     // Only the model was left, and the server is of no matter then.

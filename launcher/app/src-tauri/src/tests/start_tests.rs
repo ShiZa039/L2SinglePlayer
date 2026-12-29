@@ -55,6 +55,11 @@ type FindStub = Box<dyn Fn(Identity) -> Sought + Send + Sync>;
 /// What git says to its arguments; true - it is asked about the project folder.
 type GitStub = Box<dyn Fn(bool, &[&str]) -> GitEnd + Send + Sync>;
 
+/// What Windows says to the start of one file without a window.
+type HiddenStub = Box<dyn Fn(&Path, &str) -> io::Result<()> + Send + Sync>;
+/// What happens while the launcher waits between the two servers. The time itself is not waited for.
+type PauseStub = Box<dyn Fn(Duration) + Send + Sync>;
+
 /// The folder the player shows when he is asked for one; the call lasts as long as the window is open.
 type PickStub = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 
@@ -125,6 +130,10 @@ pub struct FakeWindows {
     pub late: AtomicBool,
     pick: Mutex<Arc<PickStub>>,
     pub free: Mutex<Option<u64>>,
+    hide: Mutex<Arc<HiddenStub>>,
+    pause: Mutex<Arc<PauseStub>>,
+    /// The parts of a start without windows in their order: the files, the pauses and the steps of the setup.
+    pub parts: Mutex<Vec<String>>,
 }
 
 /// What Windows says when the player answers "no" to its question about the rights.
@@ -165,7 +174,22 @@ impl FakeWindows {
             late: AtomicBool::new(false),
             pick: Mutex::new(Arc::new(Box::new(|| panic!("no test asked for a folder")))),
             free: Mutex::new(Some(100 * GB)),
+            hide: Mutex::new(Arc::new(Box::new(|_, _| Ok(())))),
+            pause: Mutex::new(Arc::new(Box::new(|_| {}))),
+            parts: Mutex::default(),
         })
+    }
+
+    pub fn hidden_does(&self, what: impl Fn(&Path, &str) -> io::Result<()> + Send + Sync + 'static) {
+        *self.hide.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn pause_does(&self, what: impl Fn(Duration) + Send + Sync + 'static) {
+        *self.pause.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn parts(&self) -> Vec<String> {
+        self.parts.lock().unwrap().clone()
     }
 
     pub fn administrator_does(&self, what: impl Fn(&Path, &Step) -> io::Result<End> + Send + Sync + 'static) {
@@ -296,6 +320,18 @@ impl Outside for Arc<FakeWindows> {
         self.start(&self.wakes, root)
     }
 
+    fn start_hidden(&self, root: &Path, file: &str) -> io::Result<()> {
+        self.parts.lock().unwrap().push(file.to_string());
+        let stub = self.hide.lock().unwrap().clone();
+        stub(root, file)
+    }
+
+    fn pause(&self, time: Duration) {
+        self.parts.lock().unwrap().push(format!("{} s", time.as_secs()));
+        let stub = self.pause.lock().unwrap().clone();
+        stub(time);
+    }
+
     fn play(&self, root: &Path) -> io::Result<()> {
         self.start(&self.plays, root)
     }
@@ -316,6 +352,7 @@ impl Outside for Arc<FakeWindows> {
 
     fn run_step(&self, root: &Path, step: &Step) -> io::Result<End> {
         self.steps.lock().unwrap().push(step.clone());
+        self.parts.lock().unwrap().push(format!("{} {}", step.file, step.args.join(" ")));
         let stub = self.step.lock().unwrap().clone();
         stub(root, step)
     }
@@ -422,7 +459,7 @@ fn two_clicks_start_one_world() {
     let clicks: Vec<_> = (0..2)
         .map(|_| {
             let inspector = inspector.clone();
-            std::thread::spawn(move || inspector.wake_world(false).unwrap())
+            std::thread::spawn(move || inspector.wake_world(false, true).unwrap())
         })
         .collect();
     for click in clicks {
@@ -431,14 +468,14 @@ fn two_clicks_start_one_world() {
     assert_eq!(windows.starts(), (1, 0));
     assert_eq!(*windows.folder.lock().unwrap(), temp.path());
     // Not a process yet, and still the world is on its way: no second start, and the window asks before it closes.
-    assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None));
+    assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::Starting, None));
     assert!(inspector.world_lives());
     for scene in [Scene::LoginAlone, Scene::GameLoads] {
         windows.now(scene);
-        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None));
+        assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::Starting, None));
     }
     windows.now(Scene::Works);
-    assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Running, Some(Action::Play)));
+    assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::Running, Some(Action::Play)));
     assert_eq!(windows.starts(), (1, 0));
 }
 
@@ -447,7 +484,7 @@ fn the_world_did_not_wake() {
     let temp = project();
     let windows = FakeWindows::new(Scene::Nothing);
     let inspector = inspector(&temp, &windows);
-    inspector.wake_world(false).unwrap();
+    inspector.wake_world(false, true).unwrap();
     windows.now(Scene::GameLoads);
     assert!(!inspector.inspect().verdict.wake_failed);
     // The game server has closed, its neighbour stays.
@@ -459,7 +496,7 @@ fn the_world_did_not_wake() {
     assert_eq!((brief(&state), state.verdict.wake_failed), ((World::Ready, Some(Action::Wake)), true));
     assert!(!inspector.world_lives());
     // Once more.
-    let state = inspector.wake_world(false).unwrap();
+    let state = inspector.wake_world(false, true).unwrap();
     assert_eq!((brief(&state), state.verdict.wake_failed), ((World::Starting, None), false));
     assert_eq!(windows.starts(), (2, 0));
 }
@@ -477,7 +514,7 @@ fn nothing_starts_when_the_fresh_check_forbids_it() {
         assert_eq!(inspector.inspect().verdict.action, Some(Action::Wake));
         // Gone after the page was drawn.
         fs::remove_file(temp.path().join(file)).unwrap();
-        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (world, action));
+        assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (world, action));
         assert_eq!(brief(&inspector.play().unwrap()), (world, action));
     }
     // The other button than the one that is open.
@@ -485,7 +522,7 @@ fn nothing_starts_when_the_fresh_check_forbids_it() {
     let inspector = inspector(&temp, &windows);
     inspector.play().unwrap();
     windows.now(Scene::Works);
-    inspector.wake_world(false).unwrap();
+    inspector.wake_world(false, true).unwrap();
     assert_eq!(windows.starts(), (0, 0));
 }
 
@@ -500,7 +537,7 @@ fn the_world_wakes_without_the_game() {
         let windows = FakeWindows::new(Scene::Nothing);
         let inspector = inspector(&temp, &windows);
         assert_eq!(brief(&inspector.inspect()), (World::Ready, Some(Action::Wake)), "{file}");
-        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None), "{file}");
+        assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::Starting, None), "{file}");
         assert_eq!(windows.starts(), (1, 0), "{file}");
         windows.now(Scene::Works);
         assert_eq!(brief(&inspector.play().unwrap()), (World::Running, None), "{file}");
@@ -518,7 +555,7 @@ fn windows_refuses() {
     let windows = FakeWindows::new(Scene::Nothing);
     let inspector = inspector(&temp, &windows);
     windows.refuse.store(true, Ordering::SeqCst);
-    let error = inspector.wake_world(false).unwrap_err();
+    let error = inspector.wake_world(false, true).unwrap_err();
     assert!(error.contains("os error 2"), "{error}");
     // Nothing is remembered of a start that did not happen.
     let state = inspector.inspect();
@@ -577,7 +614,7 @@ fn the_last_look_before_the_start() {
     for (scene, world) in [(Scene::GameLoads, World::Starting), (Scene::LoginAlone, World::GameStopped)] {
         windows.now(Scene::Nothing);
         *windows.then.lock().unwrap() = Some(scene);
-        let state = inspector.wake_world(false).unwrap();
+        let state = inspector.wake_world(false, true).unwrap();
         assert_eq!((brief(&state), state.verdict.wake_failed), ((world, None), false));
     }
     // Nothing was remembered as a start of ours.
@@ -594,7 +631,7 @@ fn the_world_falls_asleep() {
     assert_eq!(brief(&inspector.inspect()), (World::Running, Some(Action::Play)));
     // The port is closed, the same process is still there.
     windows.now(Scene::GameLoads);
-    let state = inspector.wake_world(false).unwrap();
+    let state = inspector.wake_world(false, true).unwrap();
     assert_eq!((brief(&state), state.running.game_server.activity), ((World::Stopping, None), Activity::Stopping));
     assert!(inspector.world_lives());
     // It restarts itself: another process, a usual start.
@@ -621,7 +658,7 @@ fn no_start_during_an_update_or_a_build() {
     let inspector = inspector(&temp, &windows);
     for name in [UPDATE, BUILD] {
         let step = hold(&temp.file(name, ""));
-        assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Updating, None));
+        assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::Updating, None));
         // A world that works says so first.
         windows.now(Scene::Works);
         assert_eq!(brief(&inspector.inspect()), (World::Running, Some(Action::Play)));

@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { heightToAsk } from "./fit";
-import { initialLang, LangContext, saveLang, type Lang } from "./i18n";
+import { HiddenWindowsContext, initialLang, LangContext, saveLang, translate, type Lang } from "./i18n";
 import { asksAboutMemory, saveAsksAboutMemory } from "./memory";
 import { LAUNCHER, useProject, type Action, type Check, type Core } from "./project";
 import { isRepair } from "./repair";
@@ -22,6 +22,7 @@ import { SideMenu } from "./ui/SideMenu";
 import { SleepAndClose, StuckQuestion } from "./ui/SleepWorld";
 import { TitleBar } from "./ui/TitleBar";
 import { WebPage } from "./ui/WebPage";
+import { minimizesToClock, saveMinimizesToClock, saveShowsServerWindows, showsServerWindows, trayWords, wakeOrder } from "./windows";
 import { useWorldState } from "./worldState";
 
 const SCREENS = ["home", "world", "mind", "settings", "setup", "diagnostics"] as const;
@@ -80,6 +81,15 @@ function useCloseQuestion(openAtStart: boolean): { open: boolean; stay: () => vo
 	return { open, stay };
 }
 
+/** Tells the core the words of the icon by the clock and whether the servers show their windows: at the start and after every change. */
+function useTray(lang: Lang, showServerWindows: boolean): void {
+	useEffect(() => {
+		if (isTauri()) {
+			void invoke("set_tray", { words: trayWords((key, args) => translate(lang, key, args)), showServerWindows });
+		}
+	}, [lang, showServerWindows]);
+}
+
 /**
  * "Do not close the launcher", said while it was about to close itself. The launcher does one thing at a time: a press that comes in
  * the middle of another one is kept and goes right after it.
@@ -107,6 +117,8 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const [lang, setLang] = useState<Lang>(initialLang);
 	const [screen, setScreen] = useState<Screen>(initialScreen);
 	const [asks, setAsks] = useState(asksAboutMemory);
+	const [toClock, setToClock] = useState(minimizesToClock);
+	const [serverWindows, setServerWindows] = useState(showsServerWindows);
 	const check = useProject(core);
 	const report = useReport(core);
 	const updates = useUpdates(core, check.data);
@@ -121,6 +133,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const { open, stay } = useCloseQuestion(closeQuestion);
 	const keepOpen = useKeepOpen(check);
 	useWindowFit();
+	useTray(lang, serverWindows);
 
 	useEffect(() => {
 		document.documentElement.lang = lang;
@@ -136,12 +149,22 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 		setAsks(next);
 	};
 
+	const chooseToClock = (next: boolean) => {
+		saveMinimizesToClock(next);
+		setToClock(next);
+	};
+
+	const chooseServerWindows = (next: boolean) => {
+		saveShowsServerWindows(next);
+		setServerWindows(next);
+	};
+
 	const start = (action: Action) => {
 		if (action === "install") {
 			const job = serverJob(check.data?.setup);
 			setScreen(job && isRepair(job.kind) ? "diagnostics" : "setup");
 		} else {
-			check.perform(action === "wake" ? { kind: "wake", anyway: !asks } : { kind: "play" });
+			check.perform(action === "wake" ? wakeOrder(!asks, serverWindows) : { kind: "play" });
 		}
 	};
 
@@ -162,14 +185,24 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 			chooseAsks(false);
 		}
 		check.closeQuestion();
-		check.perform({ kind: "wake", anyway: true });
+		check.perform(wakeOrder(true, serverWindows));
 	};
 
 	const pages: Record<Screen, ReactNode> = {
 		home: <Home check={check} news={updates.news} onStart={start} />,
 		world: <WebPage check={check} />,
 		mind: <Mind check={check} world={world} shown={screen === "mind"} tab={mindTab} onTab={setMindTab} onSetup={() => setScreen("setup")} />,
-		settings: <Settings check={check} asks={asks} onAsks={chooseAsks} updates={updates} onAuthor={setOnAuthorTab} world={world} />,
+		settings: (
+			<Settings
+				check={check}
+				asks={asks}
+				onAsks={chooseAsks}
+				windows={{ toClock, onToClock: chooseToClock, servers: serverWindows, onServers: chooseServerWindows }}
+				updates={updates}
+				onAuthor={setOnAuthorTab}
+				world={world}
+			/>
+		),
 		setup: <Setup check={check} updates={updates} onWake={wakeFromHome} onLocalAi={showLocalAi} />,
 		diagnostics: <Diagnostics check={check} report={report} onWake={wakeFromHome} />,
 	};
@@ -191,23 +224,25 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 
 	return (
 		<LangContext value={lang}>
-			<div className="app">
-				<TitleBar onLang={chooseLang} badge={badge} />
-				<SideMenu screen={screen} onScreen={setScreen} />
-				<main className="content">
-					{/* All are always here, so that the window is high enough for any and the way from one to another changes nothing. */}
-					{SCREENS.map((one) => (
-						<div key={one} className="page" inert={screen !== one}>
-							<PageGuard>{pages[one]}</PageGuard>
-						</div>
-					))}
-				</main>
-				<Footer check={check} />
-				{check.question && (
-					<MemoryQuestionDialog question={check.question} onCancel={check.closeQuestion} onAnyway={wakeAnyway} />
-				)}
-				{asked}
-			</div>
+			<HiddenWindowsContext value={!serverWindows}>
+				<div className="app">
+					<TitleBar onLang={chooseLang} toClock={toClock} badge={badge} />
+					<SideMenu screen={screen} onScreen={setScreen} />
+					<main className="content">
+						{/* All are always here, so that the window is high enough for any and the way from one to another changes nothing. */}
+						{SCREENS.map((one) => (
+							<div key={one} className="page" inert={screen !== one}>
+								<PageGuard>{pages[one]}</PageGuard>
+							</div>
+						))}
+					</main>
+					<Footer check={check} />
+					{check.question && (
+						<MemoryQuestionDialog question={check.question} onCancel={check.closeQuestion} onAnyway={wakeAnyway} />
+					)}
+					{asked}
+				</div>
+			</HiddenWindowsContext>
 		</LangContext>
 	);
 }

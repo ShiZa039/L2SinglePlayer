@@ -414,6 +414,11 @@ impl Alone {
     }
 }
 
+/// Starts the database of this folder and its keeper, and waits until it answers.
+pub fn start_step() -> Step {
+    Step { file: STEP, args: vec!["-Start".to_string()], limit: STEP_LIMIT }
+}
+
 pub fn stop_step() -> Step {
     Step { file: STEP, args: vec!["-Stop".to_string()], limit: STEP_LIMIT }
 }

@@ -7,6 +7,7 @@ import { repairEn } from "./repairEn";
 import { settingsEn } from "./settingsEn";
 import { setupEn } from "./setupEn";
 import { sleepEn } from "./sleepEn";
+import { windowsEn } from "./windowsEn";
 
 // The English words: exactly the keys of ru.ts, a missing or an extra one is an error of tsc.
 export const en: Record<WordKey, string> = {
@@ -18,6 +19,7 @@ export const en: Record<WordKey, string> = {
 	...llmEn,
 	...clientEn,
 	...repairEn,
+	...windowsEn,
 	"app.name": "L2 Single Player",
 	"app.later": "later",
 	"app.langLabel": "Language",

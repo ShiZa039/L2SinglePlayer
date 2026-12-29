@@ -6,6 +6,7 @@ import { repairRu } from "./repairRu";
 import { settingsRu } from "./settingsRu";
 import { setupRu } from "./setupRu";
 import { sleepRu } from "./sleepRu";
+import { windowsRu } from "./windowsRu";
 
 // The Russian words. The keys of this file are the keys of every dictionary (see en.ts); "msg.*" and "remark.*" are the keys of
 // the core (src-tauri\src\state\keys.rs), "step.*" - the steps of the setup wizard as it calls them, without the number.
@@ -18,6 +19,7 @@ export const ru = {
 	...llmRu,
 	...clientRu,
 	...repairRu,
+	...windowsRu,
 	"app.name": "L2 Single Player",
 	"app.later": "позже",
 	"app.langLabel": "Язык",

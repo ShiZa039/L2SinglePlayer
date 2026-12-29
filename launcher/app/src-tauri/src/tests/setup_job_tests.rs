@@ -364,7 +364,7 @@ fn the_logs_of_a_running_step_are_not_opened() {
     let held = [LOG_02, LOG_09].map(|log| closed_to_all(&temp, log));
     // The file of the version is replaced by the update.
     temp.file("VERSION", "new\n");
-    for state in [inspector.inspect(), inspector.wake_world(true).unwrap(), inspector.stop_database().unwrap()] {
+    for state in [inspector.inspect(), inspector.wake_world(true, true).unwrap(), inspector.stop_database().unwrap()] {
         assert_eq!((&state.components, &state.project_version), (&before.components, &before.project_version));
         assert_eq!(state.setup.unwrap().install, before.setup.as_ref().unwrap().install);
     }
@@ -505,7 +505,7 @@ fn two_presses_are_one_work() {
     assert_eq!(state.step_failure, Some(StepFailure::plain(FailureKind::Busy)));
     // And all the others are closed.
     let closed = Some(StepFailure::plain(FailureKind::Closed));
-    assert_eq!(brief(&inspector.wake_world(true).unwrap()), (World::Installing, None));
+    assert_eq!(brief(&inspector.wake_world(true, true).unwrap()), (World::Installing, None));
     inspector.play().unwrap();
     assert_eq!(inspector.stop_database().unwrap().step_failure, closed);
     assert_eq!(inspector.set_server_memory(1).unwrap().step_failure, closed);
@@ -519,7 +519,7 @@ fn two_presses_are_one_work() {
     // The words about it are over when the world is woken.
     fs::remove_file(temp.path().join(r"src\new.java")).unwrap();
     assert!(setup(&inspector).last.is_some());
-    assert_eq!(brief(&inspector.wake_world(true).unwrap()), (World::Starting, None));
+    assert_eq!(brief(&inspector.wake_world(true, true).unwrap()), (World::Starting, None));
     assert_eq!(setup(&inspector).last, None);
 }
 

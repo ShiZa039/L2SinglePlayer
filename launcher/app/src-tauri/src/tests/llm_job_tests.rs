@@ -139,7 +139,7 @@ fn the_game_goes_on_beside_the_download() {
     assert_eq!(now.stages.iter().map(|stage| stage.id).collect::<Vec<_>>(), [Bots, LlmCuda]);
     assert_eq!(now.stages[1].state, Waiting);
     assert!(inspector.world_lives() && inspector.check_update() == UpdateAnswer::closed());
-    assert_eq!(brief(&inspector.wake_world(true).unwrap()), (World::Installing, None));
+    assert_eq!(brief(&inspector.wake_world(true, true).unwrap()), (World::Installing, None));
 
     // The server is ready: the files are read again, and the world is as after an installation that has ended.
     open(&server);
@@ -163,7 +163,7 @@ fn the_game_goes_on_beside_the_download() {
     assert_eq!((job(&again).kind, again.step_failure), (JobKind::Install, None));
 
     // The world wakes and is played in; the work is not forgotten by it.
-    assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None));
+    assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::Starting, None));
     windows.now(Scene::Works);
     let state = inspector.play().unwrap();
     assert_eq!((brief(&state), windows.starts()), ((World::Running, Some(Action::Play)), (1, 1)));
@@ -358,7 +358,7 @@ fn step_08_of_somebody_else() {
     nothing(inspector.update_project(true, Some("main")).unwrap(), FailureKind::Busy);
     nothing(inspector.use_llm(false), FailureKind::Closed);
     assert!(numbers(&windows).is_empty() && windows.steps.lock().unwrap().is_empty());
-    assert_eq!(brief(&inspector.wake_world(false).unwrap()), (World::Starting, None));
+    assert_eq!(brief(&inspector.wake_world(false, true).unwrap()), (World::Starting, None));
     drop(step);
     assert_eq!(inspector.inspect().llm.unwrap().locked, None);
 
