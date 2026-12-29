@@ -95,6 +95,12 @@ final class AiTextbook
 	private static final Map<String, Integer> RELEASED = new LinkedHashMap<>();
 	private static final Map<Integer, Raid> RAID_DRAFT = new TreeMap<>();
 	private static final Map<Integer, Raid> RAID_RELEASED = new TreeMap<>();
+	/**
+	 * Owner 29.12 (third look: "the plans the clans won with are the main ones; when every such plan fails for a crew, it takes the
+	 * plan written by hand"): the plans the owner wrote on the page - a win of a clan never replaces one of them.
+	 */
+	private static final Map<Integer, Raid> HAND_DRAFT = new TreeMap<>();
+	private static final Map<Integer, Raid> HAND_RELEASED = new TreeMap<>();
 	private static volatile Rules _lab = new Rules(Map.of());
 	private static volatile Rules _live = new Rules(Map.of());
 
@@ -133,7 +139,12 @@ final class AiTextbook
 	static synchronized boolean pending()
 	{
 		load();
-		return !DRAFT.equals(RELEASED) || !RAID_DRAFT.equals(RAID_RELEASED);
+		return differs();
+	}
+
+	private static boolean differs()
+	{
+		return !DRAFT.equals(RELEASED) || !RAID_DRAFT.equals(RAID_RELEASED) || !HAND_DRAFT.equals(HAND_RELEASED);
 	}
 
 	/**
@@ -203,14 +214,50 @@ final class AiTextbook
 	static synchronized Raid raid(int bossId)
 	{
 		load();
+		final Raid won = RAID_RELEASED.get(bossId);
+		return won != null ? won : HAND_RELEASED.get(bossId); // Owner 29.12: a plan a clan won with goes first; none - the owner's.
+	}
+
+	/** The released plan a clan won with ({@code null} - none). */
+	static synchronized Raid won(int bossId)
+	{
+		load();
 		return RAID_RELEASED.get(bossId);
 	}
 
+	/** The released plan the owner wrote by hand ({@code null} - none): a crew the won plan failed takes it (AiRaidReview.finish). */
+	static synchronized Raid hand(int bossId)
+	{
+		load();
+		return HAND_RELEASED.get(bossId);
+	}
+
+	/** The owner's plan in the draft ({@code null} - none). */
+	static synchronized Raid handDraft(int bossId)
+	{
+		load();
+		return HAND_DRAFT.get(bossId);
+	}
+
 	/**
-	 * A starting plan is put into the draft (a win of a clan, the page); {@code null} takes it out.
+	 * The owner's plan is put into the draft (the page); {@code null} takes it out.
+	 * @return {@code null}, or why not (English)
+	 */
+	static synchronized String setHand(int bossId, Raid plan)
+	{
+		return setPlan(HAND_DRAFT, bossId, plan);
+	}
+
+	/**
+	 * A plan a clan won with is put into the draft; {@code null} takes it out.
 	 * @return {@code null}, or why not (English)
 	 */
 	static synchronized String setRaid(int bossId, Raid plan)
+	{
+		return setPlan(RAID_DRAFT, bossId, plan);
+	}
+
+	private static String setPlan(Map<Integer, Raid> draft, int bossId, Raid plan)
 	{
 		load();
 		if (bossId <= 0)
@@ -219,7 +266,7 @@ final class AiTextbook
 		}
 		if (plan == null)
 		{
-			RAID_DRAFT.remove(bossId);
+			draft.remove(bossId);
 		}
 		else
 		{
@@ -227,7 +274,7 @@ final class AiTextbook
 			{
 				return raidBounds(bossId, plan);
 			}
-			RAID_DRAFT.put(bossId, new Raid(plan.healers(), plan.tanks(), plan.waitMs(), plan.manaPct(), plan.retreatDead(), plan.margin(), plan.bossFirst(), cut(plan.from())));
+			draft.put(bossId, new Raid(plan.healers(), plan.tanks(), plan.waitMs(), plan.manaPct(), plan.retreatDead(), plan.margin(), plan.bossFirst(), cut(plan.from())));
 		}
 		save();
 		return null;
@@ -240,19 +287,25 @@ final class AiTextbook
 	static synchronized int release(long now)
 	{
 		load();
-		if (DRAFT.equals(RELEASED) && RAID_DRAFT.equals(RAID_RELEASED))
+		if (!differs())
 		{
+			if (_unsaved)
+			{
+				save(); // The review of 29.12 (third look): the last release did not reach the disk - the button writes it again.
+			}
 			return _version;
 		}
 		RELEASED.clear();
 		RELEASED.putAll(DRAFT);
 		RAID_RELEASED.clear();
 		RAID_RELEASED.putAll(RAID_DRAFT);
+		HAND_RELEASED.clear();
+		HAND_RELEASED.putAll(HAND_DRAFT);
 		_version++;
 		_at = now;
 		publish();
 		save();
-		LOGGER.info("AiTextbook: version " + _version + " is released to the bots - " + RELEASED.size() + " dungeon number(s) set by the owner, " + RAID_RELEASED.size() + " raid plan(s).");
+		LOGGER.info("AiTextbook: version " + _version + " is released to the bots - " + RELEASED.size() + " dungeon number(s) set by the owner, " + RAID_RELEASED.size() + " raid plan(s) of the clans, " + HAND_RELEASED.size() + " of the owner.");
 		return _version;
 	}
 
@@ -264,6 +317,8 @@ final class AiTextbook
 		DRAFT.putAll(RELEASED);
 		RAID_DRAFT.clear();
 		RAID_DRAFT.putAll(RAID_RELEASED);
+		HAND_DRAFT.clear();
+		HAND_DRAFT.putAll(HAND_RELEASED);
 		publish();
 		save();
 	}
@@ -286,7 +341,7 @@ final class AiTextbook
 	static synchronized String json()
 	{
 		load();
-		final StringBuilder sb = new StringBuilder("{\"format\":1,\"version\":").append(_version).append(",\"at\":").append(_at).append(",\"pending\":").append(!DRAFT.equals(RELEASED) || !RAID_DRAFT.equals(RAID_RELEASED));
+		final StringBuilder sb = new StringBuilder("{\"format\":1,\"version\":").append(_version).append(",\"at\":").append(_at).append(",\"pending\":").append(differs());
 		sb.append(",\n\"keys\":[");
 		boolean first = true;
 		for (Map.Entry<String, Key> e : KEYS.entrySet())
@@ -297,7 +352,8 @@ final class AiTextbook
 			first = false;
 		}
 		sb.append("],\n\"dungeon\":{\"draft\":").append(numbers(DRAFT)).append(",\"released\":").append(numbers(RELEASED)).append('}');
-		sb.append(",\n\"raid\":{\"draft\":").append(raids(RAID_DRAFT)).append(",\"released\":").append(raids(RAID_RELEASED)).append("}}\n");
+		sb.append(",\n\"raid\":{\"draft\":").append(raids(RAID_DRAFT)).append(",\"released\":").append(raids(RAID_RELEASED)).append('}');
+		sb.append(",\n\"hand\":{\"draft\":").append(raids(HAND_DRAFT)).append(",\"released\":").append(raids(HAND_RELEASED)).append("}}\n");
 		return sb.toString();
 	}
 
@@ -381,22 +437,31 @@ final class AiTextbook
 					error.append(error.length() == 0 ? "" : "; ").append(why);
 				}
 			}
+			// The review of 29.12 (third look): a plan to take out is looked at before anything is changed, like the rest.
+			final int drop = m.get("raidDrop") instanceof Number n ? n.intValue() : m.containsKey("raidDrop") ? -1 : 0;
+			final int handDrop = m.get("handDrop") instanceof Number n ? n.intValue() : m.containsKey("handDrop") ? -1 : 0;
+			if ((drop != 0) && !RAID_DRAFT.containsKey(drop))
+			{
+				error.append(error.length() == 0 ? "" : "; ").append("no plan of a clan for the boss ").append(drop).append(" in the draft");
+			}
+			if ((handDrop != 0) && !HAND_DRAFT.containsKey(handDrop))
+			{
+				error.append(error.length() == 0 ? "" : "; ").append("no plan of the owner for the boss ").append(handDrop).append(" in the draft");
+			}
 			if (error.length() == 0)
 			{
-				_unsaved = false;
 				if (!changes.isEmpty())
 				{
 					DRAFT.putAll(changes);
 					publish();
 					save();
 				}
-				if (plan != null)
+				String why = plan == null ? null : setHand(boss, plan); // Owner 29.12: the page writes the owner's plan - the clans' won one stays.
+				why = (why == null) && (drop != 0) ? setRaid(drop, null) : why;
+				why = (why == null) && (handDrop != 0) ? setHand(handDrop, null) : why;
+				if (why != null)
 				{
-					setRaid(boss, plan);
-				}
-				if (m.get("raidDrop") instanceof Number drop)
-				{
-					setRaid(drop.intValue(), null);
+					error.append(why);
 				}
 				if (Boolean.TRUE.equals(m.get("revert")))
 				{
@@ -408,7 +473,11 @@ final class AiTextbook
 				}
 				if (_unsaved)
 				{
-					error.append("the textbook file was not written - the change lives until the server stops");
+					save(); // Third look: whatever was not written before is written now - the answer is by the result of the write.
+				}
+				if (_unsaved)
+				{
+					error.append(error.length() == 0 ? "" : "; ").append("the textbook file was not written - the change lives until the server stops");
 				}
 			}
 		}
@@ -431,6 +500,7 @@ final class AiTextbook
 			final Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
 			Files.writeString(tmp, json(), StandardCharsets.UTF_8);
 			Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+			_unsaved = false;
 		}
 		catch (IOException e)
 		{
@@ -452,6 +522,9 @@ final class AiTextbook
 		RELEASED.clear();
 		RAID_DRAFT.clear();
 		RAID_RELEASED.clear();
+		HAND_DRAFT.clear();
+		HAND_RELEASED.clear();
+		_unsaved = false;
 		final Path file = _file;
 		if (Files.exists(file))
 		{
@@ -471,15 +544,22 @@ final class AiTextbook
 						readRaids(r.get("draft"), RAID_DRAFT);
 						readRaids(r.get("released"), RAID_RELEASED);
 					}
+					if (root.get("hand") instanceof Map<?, ?> h)
+					{
+						readRaids(h.get("draft"), HAND_DRAFT);
+						readRaids(h.get("released"), HAND_RELEASED);
+					}
 				}
 				else
 				{
-					LOGGER.warning("AiTextbook: " + file + " is not a textbook - it is left alone, the defaults are used.");
+					LOGGER.warning("AiTextbook: " + file + " is not a textbook - the defaults are used.");
+					AiLateWrite.aside(file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 				}
 			}
 			catch (Exception e)
 			{
 				LOGGER.log(Level.WARNING, "AiTextbook: " + file + " was not read - the defaults are used", e);
+				AiLateWrite.aside(file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 			}
 		}
 		publish();

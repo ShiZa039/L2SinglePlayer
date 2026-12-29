@@ -28,6 +28,7 @@ import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.templates.NpcTemplate;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
 import org.l2jmobius.gameserver.entity.spawns.Spawn;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
@@ -93,6 +94,7 @@ public final class AiBufferBody
 	private static final List<Npc> OURS = new ArrayList<>();
 	private static volatile Boolean _applied;
 	private static volatile Boolean _hours;
+	private static volatile boolean _noTemplate;
 	private static volatile String _catalog;
 
 	private AiBufferBody()
@@ -107,11 +109,38 @@ public final class AiBufferBody
 	/** AiLife after every reading of life.ini (under its lock): the work in the world goes to the thread pool, only when needed. */
 	static void settingRead()
 	{
+		if (_hours == null)
+		{
+			first(AiLife.buffs2Hours());
+		}
 		if ((_applied == null) || (_applied != open()) || (_hours == null) || (_hours != AiLife.buffs2Hours()))
 		{
 			// The review of 29.12 (second look): the setting is read when the task runs, not when it was queued - switched on and off
 			// at once, the first task sees "off" and puts no NPC into the world.
 			ThreadPool.execute(() -> sync(open(), AiLife.buffs2Hours()));
+		}
+	}
+
+	/**
+	 * The review of 29.12 (third look): the first reading of life.ini is the server's start (AiBotManager.init - AiLife.init), before a
+	 * bot enters the world - the skills are loaded again here and now. From the thread pool the reload ran while the bots were
+	 * entering: the core clears its skill tables first, a bot that enters at that moment "has no such skill" and the core's skill
+	 * check takes the skill away from it for good. A switch of the key while the server runs still goes through the pool (sync).
+	 */
+	private static synchronized void first(boolean hours)
+	{
+		if (_hours != null)
+		{
+			return;
+		}
+		try
+		{
+			durations(hours);
+			_hours = hours;
+		}
+		catch (RuntimeException | LinkageError e)
+		{
+			LOGGER.log(Level.WARNING, "AiBuffer: cannot bring the time of the buffs to life.ini Buffs2Hours at the start", e);
 		}
 	}
 
@@ -126,6 +155,18 @@ public final class AiBufferBody
 			}
 			if ((_applied == null) || (_applied != open))
 			{
+				if (open && (NpcData.getInstance().getTemplate(NPC_ID) == null))
+				{
+					// Third look: setup step 10 has not copied the datapack yet - the buffer is not "put", the next reading of
+					// life.ini tries again (the warning - once).
+					if (!_noTemplate)
+					{
+						_noTemplate = true;
+						LOGGER.warning("AiBuffer: no NPC template " + NPC_ID + " on the server - run setup step 10 (it copies src\\datapack) and restart; no NPC buffer until then.");
+					}
+					return;
+				}
+				_noTemplate = false;
 				if (open)
 				{
 					LOGGER.info("AiBuffer: life.ini NpcBuffer = true - " + spawn() + " NPC buffer(s) put beside the GM shop places, " + AiBufferStock.sold(AiBufferStock.stock()).size() + " buff(s) given (" + (AiBufferStock.custom() ? "the owner's stock" : "the default set") + ").");
@@ -746,17 +787,38 @@ public final class AiBufferBody
 
 	/**
 	 * What a bot spends at the buffer now: in adena - the part of its buff budget its money and its greed allow
-	 * (AiBufferStock.botAllowance; the rest it looks for at the players' shops), of another currency - all it has.
+	 * (AiBufferStock.botAllowance; the rest it looks for at the players' shops); of another currency - what the guards leave it,
+	 * one full set an hour at most (AiBufferStock.otherAllowance; the review of 29.12, third look).
 	 */
 	private static long purse(AiBot bot, Player p, int currency)
 	{
+		final long now = System.currentTimeMillis();
 		if (currency != AiBufferStock.ADENA)
 		{
-			return has(p, currency);
+			final AiBufferStock.Stock stock = AiBufferStock.stock();
+			return AiBufferStock.left(AiBufferStock.otherAllowance(has(p, currency), kept(p, currency), stock.set(stock.tier())), paid(p, now)[1]);
 		}
-		final long now = System.currentTimeMillis();
 		final int roll = Math.floorMod((p.getObjectId() * 31) + (int) (now / 3_600_000L), 100);
 		return AiBufferStock.left(AiBufferStock.botAllowance(p.getAdena(), AiBuffs.budget(p), AiBuffs.greedOf(bot), roll), paid(p, now)[1]); // One limit for the hour, not a new one at every visit.
+	}
+
+	/**
+	 * Third look: how many pieces of the currency in the bot's bag are not its own to spend - a live player's order and the
+	 * crystals owed to him (AiCrystal), the crystals kept for the Luxury Shop (AiMarket.luxuryKept), a thing of the clan
+	 * (AiClanStock.heldForClan), the reserve of ancient adena (AiSignsMammon.AA_RESERVE).
+	 */
+	private static long kept(Player p, int currency)
+	{
+		long kept = AiCrystal.owes(p.getName(), currency) + AiMarket.luxuryKept(p).getOrDefault(currency, 0) + (currency == AiSignsRules.ANCIENT_ADENA ? AiSignsMammon.AA_RESERVE : 0);
+		final java.util.Set<Integer> clan = AiClanStock.heldForClan(p);
+		for (Item item : p.getInventory().getItems())
+		{
+			if ((item.getId() == currency) && (AiCrystal.held(item.getObjectId()) || clan.contains(item.getObjectId())))
+			{
+				kept += item.getCount();
+			}
+		}
+		return kept;
 	}
 
 	private static Npc near(Player p)
@@ -841,9 +903,9 @@ public final class AiBufferBody
 			purse -= s.price();
 			paid += s.price();
 		}
-		if ((paid > 0) && (stock.currency() == AiBufferStock.ADENA))
+		if (paid > 0)
 		{
-			paid(p, now)[1] += paid;
+			paid(p, now)[1] += paid; // Third look: the hour's limit counts whatever the currency is.
 		}
 		if (AiDebugLog.on(bot.getName()))
 		{

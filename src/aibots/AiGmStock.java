@@ -352,6 +352,19 @@ public final class AiGmStock
 		return sold(stock, line) && (line.currency() == ADENA) ? line.price() : -1;
 	}
 
+	/**
+	 * Owner 29.12 (third look: "what is free in the GM shop is sold to the GM shop or an NPC for 0 too, by a human and by a bot; a
+	 * price below what the core counts - for 0 too, a price of 1 - for 0 too, a higher one - by the usual rules; so that nobody
+	 * turns free or cheap goods of the GM shop into adena"): what an NPC pays for a piece of the item.
+	 * @param core what the core pays (half of the reference price)
+	 * @return {@code core} - the item is not sold by the shop for adena, or its price is above 1 and not below {@code core}; else 0
+	 */
+	static long sellPrice(Stock stock, int itemId, long core)
+	{
+		final long p = price(stock, itemId);
+		return (p < 0) || ((p > 1) && (p >= core)) ? core : 0;
+	}
+
 	/** @return adena a piece the shop sells the item for to a bot, -1 - not sold to the bots (off, "players only", another currency) */
 	static long botPrice(Stock stock, int itemId)
 	{
@@ -369,11 +382,18 @@ public final class AiGmStock
 			{
 				return null;
 			}
-			return parse(Files.readString(file, StandardCharsets.UTF_8));
+			final Stock read = parse(Files.readString(file, StandardCharsets.UTF_8));
+			if (read == null)
+			{
+				LOGGER.warning("AiGmStock: " + file + " is not a GM shop's stock - the GM shop of the datapack is used.");
+				AiLateWrite.aside(file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
+			}
+			return read;
 		}
 		catch (Exception e)
 		{
 			LOGGER.log(Level.WARNING, "AiGmStock: cannot read " + file + " - the GM shop of the datapack is used", e);
+			AiLateWrite.aside(file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 			return null;
 		}
 	}
@@ -699,7 +719,10 @@ public final class AiGmStock
 		return (listXml != null) && listXml.contains(MADE_MARK);
 	}
 
-	/** The multisell file of a list (the core's data\multisell\custom\&lt;id&gt;.xml). */
+	/**
+	 * The multisell file of a list (the core's data\multisell\custom\&lt;id&gt;.xml). Third look (owner 29.12): a price of 0 is
+	 * written as 1 - the core's schema takes no "count 0", the window of the player shows 1 adena; a bot takes the item for 0.
+	 */
 	static String multisellXml(Sheet sheet, int npcId)
 	{
 		final StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n");
@@ -707,7 +730,7 @@ public final class AiGmStock
 		sb.append("<list xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"../../xsd/multisell.xsd\">\r\n\t<npcs>\r\n\t\t<npc>").append(npcId).append("</npc>\r\n\t</npcs>\r\n");
 		for (Line l : sheet.lines())
 		{
-			sb.append("\t<item>\r\n\t\t<ingredient id=\"").append(l.currency()).append("\" count=\"").append(l.price()).append("\" />\r\n\t\t<production id=\"").append(l.id()).append("\" count=\"1\" /> <!-- ").append(xml(l.name()).replace("--", "- -")).append(" -->\r\n\t</item>\r\n");
+			sb.append("\t<item>\r\n\t\t<ingredient id=\"").append(l.currency()).append("\" count=\"").append(Math.max(1, l.price())).append("\" />\r\n\t\t<production id=\"").append(l.id()).append("\" count=\"1\" /> <!-- ").append(xml(l.name()).replace("--", "- -")).append(" -->\r\n\t</item>\r\n");
 		}
 		return sb.append("</list>\r\n").toString();
 	}
@@ -838,7 +861,7 @@ public final class AiGmStock
 		sb.append("</table>\r\n");
 		if (!title.isEmpty())
 		{
-			sb.append("<br><button value=\"Back\" action=\"bypass -h npc_%objectId%_Chat 0\" width=65 height=20 back=\"L2UI_ch3.smallbutton2_over\" fore=\"L2UI_ch3.smallbutton2\">\r\n");
+			sb.append("<br><button value=\"Back\" action=\"bypass -h npc_%objectId%_Chat 0\" width=66 height=21 back=\"L2UI_ch3.smallbutton2_over\" fore=\"L2UI_ch3.smallbutton2\">\r\n");
 		}
 		return sb.append("</center></body></html>\r\n").toString();
 	}

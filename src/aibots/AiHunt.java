@@ -3148,6 +3148,7 @@ final class AiHunt
 		_dungeonWalk = false;
 		_dungeonEmpty = false;
 		_dungeonUntil = until;
+		AiCrewMemory.entered(_bot.getName(), (_bot.getPlayer() != null) && _bot.getPlayer().isInParty(), System.currentTimeMillis()); // Third look: a crew's run is counted from the entrance.
 		_townReplanUntil = 0;
 		_badZones.remove(zone.id());
 		_zone = null;
@@ -3331,13 +3332,13 @@ final class AiHunt
 		}
 	}
 
-	/** Core 01.12b: every spot of the outing's zone was empty or unreachable for this bot (AiSignsDungeon: "empty everywhere"). */
 	/** ADR-1005 (AiSignsWalk): no room of the group's level is left - the outing ends "empty". */
 	void dungeonCleared()
 	{
 		_dungeonEmpty = true;
 	}
 
+	/** Core 01.12b: every spot of the outing's zone was empty or unreachable for this bot (AiSignsDungeon: "empty everywhere"). */
 	boolean dungeonEmpty()
 	{
 		return _dungeonEmpty;
@@ -5745,7 +5746,7 @@ final class AiHunt
 		if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))
 		{
 			AiPull.lightest(_bot, player, found); // Owner 29.12: no monster that comes alone - the lightest one is let through the rule.
-			found.removeIf(m -> AiPull.crewCrowded(_bot, player, m)); // ADR-0101 (owner 23.12): a party under the ground takes 1-2, never the crowd of a room; ADR-1005: the lab's pack, level and rest, a bot alone too.
+			found.removeIf(m -> AiPull.crewCrowded(_bot, player, m)); AiPull.looked(); // ADR-0101 (owner 23.12): a party under the ground takes 1-2, never the crowd of a room; ADR-1005: the lab's pack, level and rest, a bot alone too.
 		}
 		// The wishes of the bot and the crowd around the monster, on top of the distance.
 		final ToDoubleFunction<Monster> extra = m -> (crowd.getOrDefault(m, 0) >= 2 ? CROWD_PENALTY : 0) - (spoils && AiData.isSpoilable(m.getId()) ? SPOIL_TARGET_BONUS : 0) - (questMobs.contains(m.getId()) ? QUEST_TARGET_BONUS : 0) - (farmMobs.contains(m.getId()) ? FARM_TARGET_BONUS : 0) - (fat.test(m) ? AiFatMobs.TARGET_BONUS : 0); // ADR-0116: the x2-x4 monsters of a melee fighter.

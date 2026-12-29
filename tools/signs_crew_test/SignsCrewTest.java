@@ -149,6 +149,10 @@ public class SignsCrewTest
 		check(AiCrewMemory.verdict(k) == AiCrewMemory.Verdict.NEW, "an empty memory - every make-up is new");
 		final long t0 = 1_000_000_000L;
 		AiCrewMemory.started(List.of("A", "B", "C", "D", "E", "F"), k, t0);
+		for (String n : List.of("A", "B", "C", "D", "E", "F"))
+		{
+			AiCrewMemory.entered(n, true, t0); // The review of 29.12 (third look): the run is counted from the entrance with the party.
+		}
 		for (String n : List.of("a", "B", "C", "D", "E"))
 		{
 			AiCrewMemory.ended(n, "death", t0 + 120_000);
@@ -158,8 +162,16 @@ public class SignsCrewTest
 		check(AiCrewMemory.verdict(k) == AiCrewMemory.Verdict.NEW, "a member thrown out gives no sample");
 		AiCrewMemory.ended("F", "death", t0 + 120_000);
 		check(AiCrewMemory.verdict(k) == AiCrewMemory.Verdict.NEW, "a member's second end is not counted");
+		AiCrewMemory.started(List.of("H", "I", "J"), k, t0);
+		AiCrewMemory.ended("H", "death", t0 + 60_000);
+		AiCrewMemory.entered("I", false, t0 + 60_000);
+		AiCrewMemory.ended("I", "death", t0 + 120_000);
+		AiCrewMemory.entered("J", true, t0 + AiCrewMemory.ENTER_MS + 1);
+		AiCrewMemory.ended("J", "death", t0 + AiCrewMemory.ENTER_MS + 60_000);
+		check(AiCrewMemory.verdict(k) == AiCrewMemory.Verdict.NEW, "review 29.12 (3): ordered but never inside, inside alone, inside too late - no sample of the make-up");
 		AiCrewMemory.started(List.of("G"), k, t0);
-		AiCrewMemory.ended("G", "panic", t0 + 60_000);
+		AiCrewMemory.entered("G", true, t0 + 600_000);
+		AiCrewMemory.ended("G", "panic", t0 + 660_000);
 		check(AiCrewMemory.verdict(k) == AiCrewMemory.Verdict.BAD, "the sixth death - the make-up is bad");
 		AiCrewMemory.ended("Stranger", "death", t0);
 		AiCrewMemory.reset();
@@ -264,10 +276,9 @@ public class SignsCrewTest
 	static void pull()
 	{
 		System.out.println("P the pull under the ground: 1-2 monsters, a crowd - wait");
-		check(!AiSignsCrew.crowded(0), "a lone monster - taken");
-		check(!AiSignsCrew.crowded(1), "a monster and one neighbour (two at most come) - taken");
-		check(AiSignsCrew.crowded(2), "a monster with two free aggressive neighbours (three) - the crowd of a room, wait");
-		check(AiSignsCrew.crowded(7), "a room of eight - wait");
+		// The review of 29.12 (third look): the old rule "two at most" (AiSignsCrew.crowded) is gone - the pack is the textbook's.
+		check(!AiSignsTactic.crowded(0, 1) && AiSignsTactic.crowded(1, 1), "alone: one at a time");
+		check(!AiSignsTactic.crowded(1, 2) && AiSignsTactic.crowded(2, 2), "two: a monster with one neighbour is taken, with two - wait");
 		check(AiSignsCrew.PULL_MAX == 2, "the owner's number: pull 1-2");
 		check(AiSignsCrew.careful(true, true), "the leader of a party inside a dungeon pulls carefully");
 		check(!AiSignsCrew.careful(false, true) && !AiSignsCrew.careful(true, false) && !AiSignsCrew.careful(false, false), "a solo bot inside, a party outside - the usual target choice");
@@ -477,7 +488,7 @@ public class SignsCrewTest
 			fails.add("C10b AiHunt.autoPlayTarget: no crowd for the autoplay of the leader inside");
 		}
 		final String crowd = body(pull, "static boolean crewCrowded(AiBot bot, Player me, Monster m)");
-		final String look = body(pull, "private static int[] crewLook(AiBot bot, Player me, Monster m)"); // Owner 29.12: the crowd is who would come with the monster.
+		final String look = body(pull, "private static int[] crewLookNow(AiBot bot, Player me, Monster m)"); // Owner 29.12: the crowd is who would come with the monster.
 		if (!look.contains("AiSignsCrew.careful(") || !crowd.contains("AiSignsTactic.crowded(") || !look.contains("joiners(me, m, reach(me))") || !look.contains("AiBot.onMe(m, me)") || !look.contains("bot.getHunt().dungeonUntil() > 0"))
 		{
 			fails.add("C11 AiPull.crewCrowded: the crew's rule, only inside, a monster on the bot is no crowd");

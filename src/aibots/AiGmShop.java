@@ -52,6 +52,23 @@ public final class AiGmShop
 		return open() ? AiGmStock.botPrice(AiGmStock.stock(), itemId) : -1;
 	}
 
+	/**
+	 * Core hooks H23a, H23b (RequestSellItem, SellList) and the bots' own sale (AiSocial.sellToNpc): what an NPC pays for a piece -
+	 * {@link AiGmStock#sellPrice} by the owner's stock (whether the shop is open or not: what was taken free is not sold after the
+	 * switch either). No stock saved - the core's price. Never throws.
+	 */
+	public static int sellPrice(int itemId, int core)
+	{
+		try
+		{
+			return (core <= 0) || !AiGmStock.custom() ? core : (int) AiGmStock.sellPrice(AiGmStock.stock(), itemId, core);
+		}
+		catch (RuntimeException e)
+		{
+			return core;
+		}
+	}
+
 	/** @return the sellers of a supply (kb\supplies.json) a bot can buy from now: the GM shop left out while it is closed */
 	static List<Integer> sellers(Collection<Integer> sellers)
 	{

@@ -25,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * time there"): every bot has minutes for the day ({@link #quota}); an outing lasts a part of them, then a pause
  * ({@link #goes}, {@link #outingMs}).</li>
  * </ul>
- * Not taken from the lab yet (ADR-1005): the pull to a corridor point, the choice of the one who pulls, the walk room by room.
+ * The pull to a corridor point, the choice of the one who pulls and the walk room by room are the lab's own code led over the
+ * live groups (AiSignsWalk - AiDungeonLabDrive).
  * <p>
  * Logic file (CLAUDE.md 2.3): JDK only. The world around a bot - AiPull.dungeonSkips, AiCoach.soloFit, AiSignsDungeon.
  */
@@ -236,7 +237,7 @@ final class AiSignsTactic
 	/** A friend is one the bot likes at least this much (AiPersona.affinity; the same number as AiCombat's friend). */
 	static final int STAY_FRIEND = 25;
 	/** The pay for staying: adena for a minute for every level of the bot, before its greed. */
-	static final int STAY_ADENA = 40;
+	static final int STAY_ADENA = 100; // Owner 29.12 (third look): "a good pay".
 	/** The leader pays when it keeps at least this many times the pay. */
 	static final int STAY_PURSE = 3;
 

@@ -378,7 +378,7 @@ final class AiSignsDungeon
 		final Outing st = outing(bot);
 		if (bot.getHunt().dungeonUntil() > 0)
 		{
-			if (!me.isDead() && !me.isTeleporting() && !bot.isEscaping())
+			if (!me.isDead() && !me.isTeleporting() && !bot.isEscaping() && !AiSignsWalk.asks(bot))
 			{
 				outingTick(bot, me);
 			}

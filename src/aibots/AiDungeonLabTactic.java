@@ -93,9 +93,11 @@ final class AiDungeonLabTactic
 	 * ADR-1005: the same rules lead a group of the lab and a group of the world's bots (AiSignsWalk) - the lab by the draft of the
 	 * textbook, the world's bots by what is released to them. AiSignsWalk switches it on for its own calls of the driver and off after.
 	 */
-	static void live(boolean on)
+	static boolean live(boolean on)
 	{
+		final boolean was = LIVE.get();
 		LIVE.set(on);
+		return was; // The review of 29.12 (third look): the caller puts it back - a nested call does not switch the outer one off.
 	}
 
 	private static AiTextbook.Rules rules()

@@ -792,9 +792,10 @@ final class AiDungeonLabDrive
 	private static boolean anyTakeable(AiDungeonLabState.Group g, AiDungeonLabState.Room room, Player puller)
 	{
 		final boolean caster = pullsFromAfar(puller) && !((AiTactics.role(puller) == AiTactics.Role.SUMMONER) && (puller.getSummon() != null) && !puller.getSummon().isDead());
+		final java.util.Set<Integer> skip = walkOf(g.id).skip; // The review of 29.12 (third look): the spell was refused on these - they are not "something to take".
 		for (Monster m : World.getVisibleObjectsInRange(puller, Monster.class, 3000))
 		{
-			if (takeable(g, room, puller, m) && (!caster || (AiBot.victimOf(m) != null) || (pullSpell(puller, m, true) != null)))
+			if (takeable(g, room, puller, m) && (!caster || (AiBot.victimOf(m) != null) || (!skip.contains(m.getObjectId()) && (pullSpell(puller, m, true) != null))))
 			{
 				return true;
 			}
@@ -812,6 +813,8 @@ final class AiDungeonLabDrive
 	{
 		Monster best = null;
 		Monster kept = null;
+		boolean bestReady = false;
+		boolean keptReady = false;
 		int least = Integer.MAX_VALUE;
 		double near = Double.MAX_VALUE;
 		for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, 3000))
@@ -825,20 +828,25 @@ final class AiDungeonLabDrive
 			{
 				continue;
 			}
+			// The review of 29.12 (third look): the choice is by "has a spell for it at all", the hit is by the spell ready now - a
+			// monster a spell is ready for this moment goes before one whose spell is still cooling down.
+			final boolean ready = !spells || (pullSpell(me, m, false) != null);
 			if (m.getObjectId() == w.pick)
 			{
 				kept = m;
+				keptReady = ready;
 			}
 			final int with = AiPull.joiners(from, m, s != null ? Math.max(0, s.getCastRange() - 60) : from == me ? AiPull.reach(me) : 0);
 			final double d = from.calculateDistance2D(m);
-			if ((with < least) || ((with == least) && (d < near)))
+			if ((ready && !bestReady) || ((ready == bestReady) && ((with < least) || ((with == least) && (d < near)))))
 			{
 				least = with;
 				near = d;
 				best = m;
+				bestReady = ready;
 			}
 		}
-		if (kept != null)
+		if ((kept != null) && (keptReady || !bestReady))
 		{
 			return kept;
 		}
@@ -942,8 +950,10 @@ final class AiDungeonLabDrive
 		final java.util.Set<Integer> skip = ConcurrentHashMap.newKeySet();
 		volatile int fails;
 		/** How many were alive when the puller and the way of the walk were chosen last: a change of it makes them chosen anew. */
-		volatile int members;
-		volatile int pulls;
+		volatile String members = "";
+		volatile String pulls = "";
+		/** The review of 29.12 (third look): when the group turned to its room - a live group does not stand in one for ever. */
+		volatile long roomSince;
 		/** Owner 29.12: a bot alone with a polearm takes the room - it gathers it and fights from a corner. */
 		volatile boolean pole;
 		volatile boolean cornering;
@@ -1110,6 +1120,7 @@ final class AiDungeonLabDrive
 				next = m;
 			}
 		}
+		final boolean reach = (next != null) && (best <= 600) && GeoEngine.getInstance().canMoveToTarget(me.getX(), me.getY(), me.getZ(), next.getX(), next.getY(), next.getZ(), me.getInstanceId());
 		if (on == 0)
 		{
 			w.cornering = false;
@@ -1117,8 +1128,19 @@ final class AiDungeonLabDrive
 			{
 				return false;
 			}
+			// The review of 29.12 (third look): before a new gathering - the same rest as before a pull (the textbook's puller HP).
+			final int hp = AiDungeonLab.percent(me.getCurrentHp(), me.getMaxHp());
+			if (hp < AiDungeonLabTactic.pullerHp())
+			{
+				if (me.isAutoPlaying())
+				{
+					bot.stopHunting();
+				}
+				note(bot, live, "rests before it gathers the room " + r.id() + ": HP " + hp + "% of " + AiDungeonLabTactic.pullerHp() + "%");
+				return true;
+			}
 		}
-		else if (!w.cornering && ((next == null) || (on >= POLE_PACK) || (AiDungeonLab.percent(me.getCurrentHp(), me.getMaxHp()) < POLE_HP)))
+		else if (!w.cornering && ((next == null) || !reach || (on >= POLE_PACK) || (AiDungeonLab.percent(me.getCurrentHp(), me.getMaxHp()) < POLE_HP))) // Third look: the next one is out of reach and some are on it - it fights them, it does not walk on.
 		{
 			w.cornering = true;
 			if ((w.corner == null) || !r.id().equals(w.cornerRoom))
@@ -1130,7 +1152,7 @@ final class AiDungeonLabDrive
 		bot.getHunt().labRoom(r.name(), me.getX(), me.getY(), me.getZ(), 1, false);
 		if (!w.cornering)
 		{
-			if ((best > 600) || !GeoEngine.getInstance().canMoveToTarget(me.getX(), me.getY(), me.getZ(), next.getX(), next.getY(), next.getZ(), me.getInstanceId()))
+			if (!reach)
 			{
 				walk(bot, me, live, next.getX(), next.getY(), next.getZ(), "to gather the room " + r.id() + " (" + on + " on it)");
 				return true;
@@ -1352,7 +1374,8 @@ final class AiDungeonLabDrive
 					};
 					w.campAt = now;
 					AiDungeonLabState.setFound(campKey(g, to), w.camp); // ADR-1001: shown on the map; the owner may move it and fix it there.
-					b.getMove().go(w.camp[0], w.camp[1], w.camp[2], 40, "dungeon lab: to the pull point of the room " + to.id()); // It stops here, not a tick later inside the room.
+					final int[] stop = w.camp;
+					order(() -> b.getMove().go(stop[0], stop[1], stop[2], 40, "dungeon lab: to the pull point of the room " + to.id())); // It stops here, not a tick later inside the room.
 					say(g, "AUTO: the pull point of the room " + to.id() + " - where " + b.getName() + " came within " + AiDungeonLabTactic.CAMP_GAP + " of its edge", p.getX(), p.getY(), p.getZ());
 					break;
 				}
@@ -1393,9 +1416,21 @@ final class AiDungeonLabDrive
 	 * of the world alone with a polearm, dressed by the grade and buffed, does not pull one by one - it takes the room. Only a bot
 	 * of the world: in the lab the way is the owner's number on the page.
 	 */
+	/** The review of 29.12 (third look): who is in the group now, by name - one left and another came is a change too. */
+	private static String crew(List<AiBot> bots)
+	{
+		final List<String> names = new ArrayList<>();
+		for (AiBot b : bots)
+		{
+			names.add(b.getName().toLowerCase(java.util.Locale.ROOT));
+		}
+		java.util.Collections.sort(names);
+		return String.join(",", names);
+	}
+
 	private static void way(AiDungeonLabState.Group g, Walk w, List<AiBot> bots)
 	{
-		w.members = bots.size();
+		w.members = crew(bots);
 		w.pole = (g.liveRooms != null) && (bots.size() == 1) && AiPull.pole(bots.get(0).getPlayer());
 		w.corridor = AiDungeonLabTactic.corridor(bots.size()) && !w.pole;
 	}
@@ -1407,7 +1442,7 @@ final class AiDungeonLabDrive
 		// The review of 29.12 (second look): between two rooms is the safe moment - the way of the walk follows who is in the group now
 		// (a second bot joined the one with the polearm; a member left).
 		final List<AiBot> now0 = alive(g);
-		if (!now0.isEmpty() && (now0.size() != w.members))
+		if (!now0.isEmpty() && !crew(now0).equals(w.members))
 		{
 			final boolean was = w.corridor;
 			way(g, w, now0);
@@ -1419,6 +1454,7 @@ final class AiDungeonLabDrive
 		w.skip.clear();
 		w.fails = 0;
 		w.cornering = false;
+		w.roomSince = now;
 		final int[] mark = (r == null) || !w.corridor ? null : AiDungeonLabState.camp(campKey(g, r));
 		w.camp = mark;
 		w.busyAt = 0;
@@ -1617,6 +1653,71 @@ final class AiDungeonLabDrive
 	}
 
 	/** AiSignsWalk: one step of a member of a group of the world. */
+	/**
+	 * The review of 29.12 (third look), the blocker: under the lock of a live group (AiSignsWalk) the driver only decides. An order to
+	 * a bot of the group other than the one whose thread runs (stop the hunt, walk) may take that bot's own locks (AiHunt.stopHunting
+	 * writes the debug line through AiGoals.describe), while that bot's goals tick, holding them, waits for the group's lock - two
+	 * threads stand for ever. So such an order is kept here and given after the lock is left - and by a thread of the pool, which
+	 * holds no lock at all (the thread of the walk came here from its own bot's goals tick and still holds that bot's goals). The
+	 * lab has no such lock: there {@link #order} runs at once. The order of the locks of the walk: a bot's goals - the group; a
+	 * thread that holds the group takes nobody's goals.
+	 */
+	private static final ThreadLocal<List<Runnable>> HELD = new ThreadLocal<>();
+	/** Who gives the kept orders: the server's thread pool (the harness puts its own). */
+	static volatile java.util.concurrent.Executor _orders = r -> org.l2jmobius.commons.threads.ThreadPool.execute(r);
+
+	/** AiSignsWalk, before the group's lock: the orders to the other bots are kept from here on. */
+	static void ordersHold()
+	{
+		HELD.set(new ArrayList<>());
+	}
+
+	/** AiSignsWalk, after the group's lock: the kept orders, in their order. */
+	static void ordersGo()
+	{
+		final List<Runnable> held = HELD.get();
+		HELD.remove();
+		if ((held == null) || held.isEmpty())
+		{
+			return;
+		}
+		_orders.execute(() ->
+		{
+			for (Runnable r : held)
+			{
+				try
+				{
+					r.run();
+				}
+				catch (RuntimeException e)
+				{
+					java.util.logging.Logger.getLogger(AiDungeonLabDrive.class.getName()).log(java.util.logging.Level.WARNING, "AiDungeonLabDrive: an order kept for after the lock failed", e);
+				}
+			}
+		});
+	}
+
+	/** An order of the group's pulse to a bot that may be another thread's: at once in the lab, after the lock for a live group. */
+	static void order(Runnable r)
+	{
+		final List<Runnable> held = HELD.get();
+		if (held == null)
+		{
+			r.run();
+		}
+		else
+		{
+			held.add(r);
+		}
+	}
+
+	/** How many orders wait for the lock to be left (the harness). */
+	static int ordersHeld()
+	{
+		final List<Runnable> held = HELD.get();
+		return held == null ? -1 : held.size();
+	}
+
 	static void liveBot(AiBot bot, Player me, AiDungeonLabState.Group g)
 	{
 		auto(bot, me, AiDungeonLab.live(bot.getName()), g);
@@ -1727,6 +1828,9 @@ final class AiDungeonLabDrive
 		}
 	}
 
+	/** The review of 29.12 (third look): a live group that clears a room where it stands leaves it after this long, done or not. */
+	static final long ROOM_MAX_MS = 15 * 60_000L;
+
 	private static void sweep(AiDungeonLabState.Group g, List<AiBot> bots, long now)
 	{
 		final boolean auto = g.mode == AiDungeonLabState.Mode.AUTO;
@@ -1746,14 +1850,22 @@ final class AiDungeonLabDrive
 		{
 			for (Monster m : World.getVisibleObjectsInRange(bots.get(0).getPlayer(), Monster.class, 5000))
 			{
-				if (!m.isAlikeDead() && !m.isRaid() && (Math.abs(m.getZ() - r.z()) < 400) && holds(r, leash, m.getX(), m.getY()))
+				// The review of 29.12 (third look): a live group counts only what it may take - a stranger's monster or one too strong
+				// for it by the textbook is nobody's to wait for (the lab counts every monster, as before).
+				if (!m.isAlikeDead() && !m.isRaid() && (Math.abs(m.getZ() - r.z()) < 400) && holds(r, leash, m.getX(), m.getY()) && ((g.liveRooms == null) || takeable(g, r, bots.get(0).getPlayer(), m)))
 				{
 					there = false;
 					break;
 				}
 			}
 		}
-		if (!there || !idle(bots))
+		final Walk walk = walkOf(g.id);
+		final boolean late = auto && (g.liveRooms != null) && (walk.roomSince > 0) && ((now - walk.roomSince) >= ROOM_MAX_MS) && idle(bots);
+		if (late)
+		{
+			say(g, "AUTO: " + (ROOM_MAX_MS / 60_000) + " min in the room " + r.id() + " and it is not done - the next room", r.x(), r.y(), r.z());
+		}
+		else if (!there || !idle(bots))
 		{
 			if (g.emptySince != 0)
 			{
@@ -1761,12 +1873,12 @@ final class AiDungeonLabDrive
 			}
 			return;
 		}
-		if (g.emptySince == 0)
+		if (!late && (g.emptySince == 0))
 		{
 			progress(g, g.roomAt, now, g.phase, g.phaseSince);
 			return;
 		}
-		if (auto && ((now - g.emptySince) >= (g.param("emptySec") * 1000L)))
+		if (auto && (late || ((now - g.emptySince) >= (g.param("emptySec") * 1000L))))
 		{
 			// ADR-1001 (owner 26.12): forward only, to the end of the dungeon, and only the rooms of the group's level.
 			final Walk w = walkOf(g.id);
@@ -1779,8 +1891,8 @@ final class AiDungeonLabDrive
 				finish(g, w, bots, AiDungeonLabTactic.end(levels, g.roomAt + 1, level(bots), bots.size()), now);
 				return;
 			}
-			progress(g, next, 0, g.phase, g.phaseSince);
-			say(g, "AUTO: the room " + r.id() + " is idle for " + g.param("emptySec") + " s - to the room " + g.rooms.get(next) + levelText(levels[next]), r.x(), r.y(), r.z());
+			say(g, "AUTO: the room " + r.id() + " is " + (late ? "left" : "idle for " + g.param("emptySec") + " s") + " - to the room " + g.rooms.get(next) + levelText(levels[next]), r.x(), r.y(), r.z());
+			enter(g, w, next, levels[next], now, bots.get(0).getPlayer()); // The review of 29.12 (third look): the same door as the pull's walk - who is in the group now decides the way.
 			return;
 		}
 		if ((now - g.emptySince) >= (g.param("emptySec") * 1000L))
@@ -1815,12 +1927,12 @@ final class AiDungeonLabDrive
 			}
 		}
 		// The review of 29.12 (second look): the group changed while it rests (a fighter joined a mage) - the puller is chosen anew.
-		final boolean changed = auto && (puller != null) && "REST".equals(g.phase) && (bots.size() != w.pulls);
+		final boolean changed = auto && (puller != null) && "REST".equals(g.phase) && !crew(bots).equals(w.pulls);
 		if (auto && ((puller == null) || changed))
 		{
 			// Instruction 4: the melee fighter pulls; no fighter, or the bot is alone - it pulls itself. The code chooses, not the page.
 			final String old = changed ? "" : w.puller;
-			w.pulls = bots.size();
+			w.pulls = crew(bots);
 			final List<String> roles = new ArrayList<>();
 			int leader = -1;
 			for (AiBot b : bots)
@@ -1937,8 +2049,12 @@ final class AiDungeonLabDrive
 				// (its pet goes, or its spell flies from where it stands) gets no order to walk into the room.
 				if ((to != null) && !pullsFromAfar(pp))
 				{
-					puller.stopHunting();
-					puller.getMove().go(to.x(), to.y(), to.z(), ARRIVE, "dungeon lab: to pull the room " + to.id());
+					final AiBot goes = puller;
+					order(() ->
+					{
+						goes.stopHunting();
+						goes.getMove().go(to.x(), to.y(), to.z(), ARRIVE, "dungeon lab: to pull the room " + to.id());
+					});
 				}
 			}
 			case "PULL" ->
@@ -1966,8 +2082,12 @@ final class AiDungeonLabDrive
 				if (why != null)
 				{
 					phase(g, g.roomAt, "BACK", now, why, pp);
-					puller.stopHunting();
-					puller.getMove().go(camp.x(), camp.y(), camp.z(), ARRIVE, "dungeon lab: back to the group with the train");
+					final AiBot back = puller;
+					order(() ->
+					{
+						back.stopHunting();
+						back.getMove().go(camp.x(), camp.y(), camp.z(), ARRIVE, "dungeon lab: back to the group with the train");
+					});
 				}
 			}
 			case "BACK" ->

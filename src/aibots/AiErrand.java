@@ -407,7 +407,7 @@ final class AiErrand
 		final boolean luxury = !gm && AiTraders.luxuryAt(seller.getId()) && (counter > 0);
 		final int price = gm || luxury ? counter : AiBrain.botPrice(_itemId, Math.max(1, AiKb.shopPrice(seller.getId(), _itemId))); // Core 05.12: the GM shop's reference price or the merchant's - no bot discount; T1: the Luxury Shop's price.
 		final int want = Math.max(1, _count);
-		final int n = Math.min(luxury ? Math.min(want, AiTraders.MAX_COUNT) : want, me.getAdena() / price);
+		final int n = Math.min(luxury ? Math.min(want, AiTraders.MAX_COUNT) : want, price <= 0 ? Integer.MAX_VALUE : me.getAdena() / price); // Third look: 0 is a price - the free item is taken whole, nothing is divided by it.
 		if (n <= 0)
 		{
 			return failed("не купил " + name + " у " + seller.getName() + ": не хватает адены (стоит " + price + ", у меня " + me.getAdena() + ")");

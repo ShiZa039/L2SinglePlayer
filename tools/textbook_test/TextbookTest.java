@@ -90,7 +90,15 @@ public final class TextbookTest
 		Files.writeString(file, "broken", StandardCharsets.UTF_8);
 		AiTextbook.use(file);
 		check((AiTextbook.version() == 1) && (AiTextbook.live().of("pack2") == 2), "a broken file: the defaults, nothing is thrown");
-		Files.delete(file);
+		// The review of 29.12 (third look): the unread file is set aside, the next write does not wipe it.
+		final Path bad = file.resolveSibling(file.getFileName() + ".bad");
+		check(Files.exists(bad) && "broken".equals(Files.readString(bad, StandardCharsets.UTF_8)) && !Files.exists(file), "review 29.12 (3): a broken file is set aside as .bad with what was in it");
+		check((AiTextbook.set("pack2", 3) == null) && Files.exists(file) && "broken".equals(Files.readString(bad, StandardCharsets.UTF_8)), "review 29.12 (3): the next write makes a new file, the .bad one stays");
+		Files.writeString(file, "[1, 2]", StandardCharsets.UTF_8);
+		AiTextbook.use(file);
+		check((AiTextbook.version() == 1) && Files.exists(bad) && "[1, 2]".equals(Files.readString(bad, StandardCharsets.UTF_8)) && !Files.exists(file), "review 29.12 (3): a file that is no textbook is set aside too");
+		Files.deleteIfExists(bad);
+		Files.deleteIfExists(file);
 		AiTextbook.use(file);
 	}
 
@@ -290,14 +298,27 @@ public final class TextbookTest
 		final String bad = AiTextbook.post(AiData.parseJson("{\"set\":{\"gapMin\":1,\"junk\":3},\"release\":true}"), 100);
 		check(bad.startsWith("{\"ok\":false") && bad.contains("gapMin is 5..240") && (AiTextbook.version() == before), "a refused number: an error, and nothing is released with it");
 		final String raid = AiTextbook.post(AiData.parseJson("{\"raid\":{\"boss\":25010,\"healers\":3,\"tanks\":2,\"waitSec\":7,\"manaPct\":80,\"retreatDead\":5,\"margin\":2,\"bossFirst\":true}}"), 100);
-		check(raid.startsWith("{\"ok\":true") && (AiTextbook.raidDraft(25010) != null) && (AiTextbook.raidDraft(25010).waitMs() == 7000) && "the page".equals(AiTextbook.raidDraft(25010).from()), "the page writes a starting plan into the draft");
+		check(raid.startsWith("{\"ok\":true") && (AiTextbook.handDraft(25010) != null) && (AiTextbook.handDraft(25010).waitMs() == 7000) && "the page".equals(AiTextbook.handDraft(25010).from()) && (AiTextbook.raidDraft(25010) == null), "the page writes the owner's plan into the draft (not among the clans' won ones)");
 		final String release = AiTextbook.post(AiData.parseJson("{\"release\":true}"), 200);
 		check(release.startsWith("{\"ok\":true") && (AiTextbook.version() == (before + 1)) && (AiTextbook.live().of("gapMin") == 45) && (AiTextbook.raid(25010) != null) && release.contains("\"pending\":false") && release.contains("\"at\":200"), "the button of the page releases the draft");
 		AiTextbook.post(AiData.parseJson("{\"set\":{\"gapMin\":60}}"), 300);
 		final String revert = AiTextbook.post(AiData.parseJson("{\"revert\":true}"), 300);
 		check(revert.startsWith("{\"ok\":true") && (AiTextbook.lab().of("gapMin") == 45), "the page takes the draft back to what the bots have");
-		AiTextbook.post(AiData.parseJson("{\"raidDrop\":25010}"), 300);
-		check(AiTextbook.raidDraft(25010) == null, "the page takes a plan out of the draft");
+		// Owner 29.12 (third look): a clan's win does not replace the owner's plan; the won plan goes first, the owner's is the spare one.
+		final AiRaidReview.Plan won = new AiRaidReview.Plan(2, 1, 5000, 90, 0, 0, false);
+		AiRaidReview.learned(25010, won, "the win of a clan, 12 in the raid");
+		check((AiTextbook.handDraft(25010) != null) && (AiTextbook.handDraft(25010).healers() == 3) && (AiTextbook.raidDraft(25010) != null), "owner 29.12: a clan's win leaves the owner's plan of the boss as it was");
+		AiTextbook.post(AiData.parseJson("{\"release\":true}"), 250);
+		check(AiRaidReview.start(25010).equals(won) && (AiTextbook.won(25010) != null) && (AiTextbook.hand(25010) != null) && (AiTextbook.hand(25010).healers() == 3), "owner 29.12: a clan starts from the plan a clan won with; the owner's plan waits as the spare one");
+		final String noPlan = AiTextbook.post(AiData.parseJson("{\"set\":{\"gapMin\":50},\"raidDrop\":25999}"), 260);
+		check(noPlan.startsWith("{\"ok\":false") && noPlan.contains("no plan of a clan for the boss 25999") && (AiTextbook.lab().of("gapMin") == 45), "review 29.12 (3): a plan that is not there is refused before anything is changed");
+		check(AiTextbook.post(AiData.parseJson("{\"raidDrop\":\"x\"}"), 260).startsWith("{\"ok\":false"), "review 29.12 (3): a boss id that is no number - refused");
+		check(AiTextbook.post(AiData.parseJson("{\"raidDrop\":25010}"), 300).startsWith("{\"ok\":true") && (AiTextbook.raidDraft(25010) == null) && (AiTextbook.handDraft(25010) != null), "the page takes a clan's plan out of the draft");
+		AiTextbook.post(AiData.parseJson("{\"release\":true}"), 300);
+		check((AiTextbook.won(25010) == null) && AiRaidReview.start(25010).equals(new AiRaidReview.Plan(3, 2, 7000, 80, 5, 2, true)), "owner 29.12: no won plan - the clans start from the owner's");
+		check(AiTextbook.post(AiData.parseJson("{\"handDrop\":25010}"), 300).startsWith("{\"ok\":true") && (AiTextbook.handDraft(25010) == null), "the page takes the owner's plan out of the draft");
+		AiTextbook.post(AiData.parseJson("{\"release\":true}"), 300);
+		unwritten();
 		check(AiTextbook.post("nothing", 1).startsWith("{\"ok\":false"), "a request that is no object - an error");
 		// The review of 29.12 (second look): a refused request changes nothing, whatever the order of its fields.
 		final int qMin = AiTextbook.lab().of("quotaMin");
@@ -313,6 +334,34 @@ public final class TextbookTest
 		check(cross.startsWith("{\"ok\":false") && cross.contains("the least is over the most") && (AiTextbook.lab().of("quotaMin") == qMin), "review 29.12 (2): the least over the most - refused");
 		final Object state = AiData.parseJson(AiTextbook.json());
 		check((state instanceof Map<?, ?> m) && (m.get("keys") instanceof java.util.List<?> keys) && (keys.size() == AiTextbook.KEYS.size()) && (m.get("raid") instanceof Map<?, ?>), "the state of the page is a JSON with every rule and the plans");
+	}
+
+	/** The review of 29.12 (third look): the answer of the button is by the result of the write; the next press writes again. */
+	private static void unwritten()
+	{
+		try
+		{
+			final Path block = Files.createTempFile("textbook-block", ".tmp"); // A file where the folder of the textbook should be: no write gets through.
+			final Path file = block.resolve("textbook.json");
+			AiTextbook.use(file);
+			final int v = AiTextbook.version();
+			final String first = AiTextbook.post(AiData.parseJson("{\"set\":{\"gapMin\":55},\"release\":true}"), 500);
+			check(first.startsWith("{\"ok\":false") && first.contains("was not written") && (AiTextbook.version() == (v + 1)), "review 29.12 (3): the file is not written - the answer says so (the release lives in memory)");
+			final String again = AiTextbook.post(AiData.parseJson("{\"release\":true}"), 501);
+			check(again.startsWith("{\"ok\":false") && again.contains("was not written") && (AiTextbook.version() == (v + 1)), "review 29.12 (3): the second press with nothing new - still \"not written\", not \"released\"");
+			Files.delete(block);
+			Files.createDirectories(block);
+			final String third = AiTextbook.post(AiData.parseJson("{\"release\":true}"), 502);
+			check(third.startsWith("{\"ok\":true") && Files.exists(file) && (AiTextbook.version() == (v + 1)), "review 29.12 (3): the disk is back - the same press writes the file, no new version");
+			AiTextbook.use(file);
+			check((AiTextbook.version() == (v + 1)) && (AiTextbook.live().of("gapMin") == 55), "review 29.12 (3): and the release is there after a restart");
+			Files.deleteIfExists(file);
+			Files.deleteIfExists(block);
+		}
+		catch (java.io.IOException e)
+		{
+			check(false, "review 29.12 (3): the unwritten textbook - " + e);
+		}
 	}
 
 	private static String read(Path root, String file) throws Exception
@@ -346,7 +395,12 @@ public final class TextbookTest
 		final String signsWalk = read(root, "src/aibots/AiSignsWalk.java");
 		final String signsDungeon = read(root, "src/aibots/AiSignsDungeon.java");
 		final String signsParty = read(root, "src/aibots/AiSignsParty.java");
-		check(signsWalk.contains("else if (!me.getParty().isLeader(me) && (System.currentTimeMillis() > bot.getHunt().dungeonUntil()) && !stays(bot, me, System.currentTimeMillis()))") && signsWalk.contains("AiSignsDungeon.outingTick(bot, me);") && signsWalk.contains("AiSocial.giveAdena(lead, me,") && signsWalk.contains("bot.getHunt().dungeonStay(until);"), "review 29.12 (2): a party member looks at its own time; it stays for free, for pay through a real trade, or leaves");
+		check(signsWalk.contains("else if (!me.getParty().isLeader(me) && !((System.currentTimeMillis() > bot.getHunt().dungeonUntil()) && stays(bot, me, System.currentTimeMillis())))") && signsWalk.contains("AiSignsDungeon.outingTick(bot, me);") && signsWalk.contains("AiSocial.giveAdena(payer, me,") && signsWalk.contains("bot.getHunt().dungeonStay(more);"), "review 29.12 (2): a party member looks at its own time; it stays for free, for pay through a real trade, or leaves");
+		// The review of 29.12 (third look), by the text only (the game is needed for the behaviour): a live player is asked too, the pay is waited for 2 minutes and buys 20, the one that leaves says so and leaves the party.
+		check(signsWalk.contains("final Player human = AiGroup.humanIn(me.getParty());") && signsWalk.contains("paid = me.getAdena() >= (asked[2] + asked[1]);") && (AiSignsWalk.STAY_PAY_MS == 120_000) && (AiSignsWalk.STAY_MORE_MS == 20 * 60_000L), "review 29.12 (3): a bot asks a live player for pay to stay - 2 minutes to pay, 20 minutes more");
+		check(signsWalk.contains("!AiSignsTactic.paysStay(payer.getAdena(), asked[1])") && signsWalk.contains("human != null ? 0 : payer.getObjectId()"), "review 29.12 (3): the purse is looked at again at the payment; the request remembers whom it asked");
+		check(signsWalk.contains("parts(bot, me);") && signsWalk.contains("bot.leaveParty();") && read(root, "src/aibots/AiSignsDungeon.java").contains("!bot.isEscaping() && !AiSignsWalk.asks(bot))"), "review 29.12 (3): the one whose outing is over leaves the party; the outing does not end by time while the pay is waited for");
+		check(signsWalk.contains("bot.getQuest().professionFocus()") && signsWalk.contains("other.getQuest().professionFocus()"), "review 29.12 (3): a bot on its profession quest joins nobody inside, and nobody joins it");
 		check(signsParty.contains("AiSignsDungeon.rested(b, now) && AiSignsTactic.goes(m.getName(), now)") && signsDungeon.contains("!AiSignsTactic.hasLeft(bot.getName(), System.currentTimeMillis()) ? \"the day's minutes are spent\" : AiAct.choose(bot, label)"), "review 29.12 (2): the day's minutes of every member are asked before the order, and of everyone at the way in");
 		{
 			final long day = 1_800_000_000_000L;
@@ -358,7 +412,7 @@ public final class TextbookTest
 		check(read(root, "src/aibots/AiHunt.java").contains("_manualByPlayer = false; // The review of 29.12 (second look)"), "review 29.12 (2): the end of an outing clears the walk's mark of a zone set by hand");
 		check((AiSignsTactic.lightest(new int[] {3, 1, 2}, 1) == 1) && (AiSignsTactic.lightest(new int[] {3, 0, 2}, 1) == -1) && (AiSignsTactic.lightest(new int[] {2, 2}, 1) == 0) && (AiSignsTactic.lightest(new int[0], 1) == -1), "owner 29.12: no monster that comes alone - the one with the fewest, the nearest of equals; one that fits - the rule chooses");
 		check(AiSignsTactic.poleCrowd("DESTROYER", true, 2, 2, 2, 8) && AiSignsTactic.poleCrowd("POLEARM", true, 2, 2, 2, 12) && AiSignsTactic.poleCrowd("DWARF_HEAVY", true, 1, 1, 1, 8) && !AiSignsTactic.poleCrowd("DESTROYER", false, 2, 2, 2, 8) && !AiSignsTactic.poleCrowd("DESTROYER", true, 1, 2, 2, 8) && !AiSignsTactic.poleCrowd("DESTROYER", true, 2, 1, 2, 8) && !AiSignsTactic.poleCrowd("DESTROYER", true, 2, 2, 2, 7) && !AiSignsTactic.poleCrowd("TANK", true, 2, 2, 2, 8) && !AiSignsTactic.poleCrowd(null, true, 2, 2, 2, 8), "owner 29.12: the crowd is for a destroyer, a warlord, a dwarf - with a polearm, dressed by the grade, buffed");
-		check(pull.contains("AiSignsCrew.careful(alone || bot.getGroup().leadsHunt(), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null)"), "only under the ground, for the one who chooses; a monster on somebody is fought anyway");
+		check(pull.contains("AiSignsCrew.careful(alone || bot.getGroup().leadsHunt() || AiSignsWalk.walks(me), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null)"), "only under the ground, for the one who chooses (review 29.12 (3): a member of a group of the live walk too); a monster on somebody is fought anyway");
 		check(read(root, "src/aibots/AiHunt.java").contains("if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))\n\t\t{\n\t\t\tAiPull.lightest(_bot, player, found); // Owner 29.12: no monster that comes alone - the lightest one is let through the rule.\n\t\t\tfound.removeIf(m -> AiPull.crewCrowded(_bot, player, m));"), "AiHunt.findTarget asks the rule for a bot alone too; the lightest one first");
 		final String dungeon = read(root, "src/aibots/AiSignsDungeon.java");
 		check(dungeon.contains("!(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0))") && dungeon.contains("o.nextOuting = now + AiSignsTactic.LOOK_MS;") && !dungeon.contains("(Rnd.get(3) != 0) && !AiSignsCrew.joins"), "an outing is picked by the day's minutes of the bot, not by the roll of three");
@@ -388,7 +442,7 @@ public final class TextbookTest
 		check(drive.contains("return victim != null ? ours(me, victim) : (g.liveRooms == null) || !AiPull.tooStrong(me, m);") && drive.contains("if (!takeable(g, room, me, m) || (AiBot.victimOf(m) != null) || w.skip.contains(m.getObjectId()))") && drive.contains("if (!takeable(g, to, me, m) || (AiBot.victimOf(m) != null) || (me.calculateDistance2D(m) >= best))"), "review 29.12 (2): the puller never takes somebody else's monster, nor one outside the room; a monster too strong by the textbook is not taken by the walk either");
 		check(drive.contains("!AiTactics.fitsRace(s, m)") && drive.contains("!s.checkCondition(me, m, false)") && drive.contains("w.skip.add(far.getObjectId());"), "review 29.12 (2): the spell is one for this very monster (its race, the skill's conditions); a cast refused three times - another monster");
 		check(drive.contains("final Monster take = choose(bot, g, w, petRoom, me, pet, false);"), "review 29.12 (2): the pet's monster is chosen with the same care, by the pet's way");
-		check(drive.contains("if (!now0.isEmpty() && (now0.size() != w.members))") && drive.contains("final boolean changed = auto && (puller != null) && \"REST\".equals(g.phase) && (bots.size() != w.pulls);"), "review 29.12 (2): the way of the walk and the puller follow the group as it is now - between rooms and at the rest");
+		check(drive.contains("if (!now0.isEmpty() && !crew(now0).equals(w.members))") && drive.contains("final boolean changed = auto && (puller != null) && \"REST\".equals(g.phase) && !crew(bots).equals(w.pulls);"), "review 29.12 (2): the way of the walk and the puller follow the group as it is now - between rooms and at the rest");
 		check(drive.contains("|| taken(g, r, p)) // The review of 29.12 (second look)") && drive.contains("final boolean none = (room != null) && (g.liveRooms != null) && live(pp, room, leashOf(g, room) + 200) && !anyTakeable(g, room, pp);"), "review 29.12 (2): a room strangers stand in is not taken on the way; a room with nothing to take is left");
 		// The review of 29.12: the state files of the walk are written off the bot's thread.
 		check(read(root, "src/aibots/AiDungeonLabState.java").contains("AiLateWrite.later(roomsFile, AiDungeonLabState::roomsJson);") && read(root, "src/aibots/AiCrewMemory.java").contains("AiLateWrite.later(_file, AiCrewMemory::text);") && read(root, "src/aibots/AiDungeonLab.java").contains("AiLateWrite.start();") && !read(root, "src/aibots/AiLateWrite.java").contains("import org.l2jmobius"), "review 29.12: the rooms file and the crews' memory go through the deferred write, started with the server");
@@ -396,6 +450,9 @@ public final class TextbookTest
 		{
 			final java.nio.file.Path late = java.nio.file.Path.of("late_write.txt");
 			java.nio.file.Files.deleteIfExists(late);
+			// The review of 29.12 (third look): a disk that refuses - one warning a file in ten minutes, not one every round.
+			final java.nio.file.Path deaf = java.nio.file.Path.of("no-such-disk-file");
+			check(AiLateWrite.warn(deaf, "x") && !AiLateWrite.warn(deaf, "x") && !AiLateWrite.warn(deaf, "y") && AiLateWrite.warn(java.nio.file.Path.of("another-file"), "x") && (AiLateWrite.SAY_MS == 600_000), "review 29.12 (3): the warning about a file that is not written - once in ten minutes a file");
 			AiLateWrite.later(late, () -> "one");
 			final boolean atOnce = java.nio.file.Files.exists(late) && "one".equals(java.nio.file.Files.readString(late));
 			AiLateWrite.start();
@@ -453,7 +510,24 @@ public final class TextbookTest
 		{
 			check(false, "the deferred write: " + e);
 		}
-		check(walk.contains("AiDungeonLabDrive.liveGroup(g, now);") && walk.contains("AiDungeonLabDrive.liveBot(bot, me, g);") && walk.contains("AiDungeonLabTactic.live(true);") && walk.contains("AiDungeonLabTactic.live(false);"), "the walk of the world's bots is the lab's own driver, by the released rules");
+		check(walk.contains("AiDungeonLabDrive.liveGroup(g, now);") && walk.contains("AiDungeonLabDrive.liveBot(bot, me, g);") && walk.contains("final boolean was = AiDungeonLabTactic.live(true);") && walk.contains("AiDungeonLabTactic.live(was);") && !walk.contains("AiDungeonLabTactic.live(false);"), "the walk of the world's bots is the lab's own driver, by the released rules");
+		// The review of 29.12 (third look), by the text only - the behaviour needs the game (the list for the game is in the PR's file).
+		check(drive.contains("&& ((g.liveRooms == null) || takeable(g, r, bots.get(0).getPlayer(), m)))") && drive.contains("final boolean late = auto && (g.liveRooms != null) && (walk.roomSince > 0) && ((now - walk.roomSince) >= ROOM_MAX_MS) && idle(bots);") && (AiDungeonLabDrive.ROOM_MAX_MS == 15 * 60_000L), "review 29.12 (3), text only: a live group that clears a room counts what it may take, and leaves the room after 15 min");
+		check(drive.contains("enter(g, w, next, levels[next], now, bots.get(0).getPlayer());"), "review 29.12 (3), text only: the next room of a clearing group - through enter, the way is looked at again");
+		check(drive.contains("if (hp < AiDungeonLabTactic.pullerHp())") && drive.contains("else if (!w.cornering && ((next == null) || !reach || (on >= POLE_PACK)"), "review 29.12 (3), text only: the polearm rests before a new gathering and fights when the next monster is out of reach");
+		check(drive.contains("(!skip.contains(m.getObjectId()) && (pullSpell(puller, m, true) != null))") && drive.contains("final boolean ready = !spells || (pullSpell(me, m, false) != null);") && drive.contains("if ((kept != null) && (keptReady || !bestReady))"), "review 29.12 (3), text only: a monster the spell was refused on is no \"something to take\"; the one a spell is ready for goes first");
+		check(drive.contains("w.members = crew(bots);") && drive.contains("w.pulls = crew(bots);"), "review 29.12 (3), text only: the group is compared by the names, not by the count");
+		final String moveSrc = read(root, "src/aibots/AiMove.java");
+		check(moveSrc.contains("(walker.calculateDistance3D(npc) <= OWN_LOOK) && !walkStraight(GeoEngine.getInstance(), walker.getX(), walker.getY(), walker.getZ(), own[0], own[1], own[2], walker.getInstanceId())") && moveSrc.contains("if ((_npcId > 0) && !_ownGoal && !AiGoalRoads.has(_gx, _gy, _gz))") && moveSrc.contains("result = go(npc.getX(), npc.getY(), npc.getZ(), arrive, why, npc);"), "review 29.12 (3), text only: the own place by an NPC is looked at from the bot; refused - to the NPC as before, and no ban for every bot");
+		check(read(root, "src/aibots/AiErrand.java").contains("price <= 0 ? Integer.MAX_VALUE : me.getAdena() / price") && read(root, "src/aibots/AiTrip.java").contains("price <= 0 ? Integer.MAX_VALUE : spendable(me) / price") && read(root, "src/aibots/AiTrip.java").contains("unit <= 0 ? want : Math.min(want, spendable(me) / unit)"), "review 29.12 (3), text only: nothing is divided by a price of 0 - the free item is taken whole");
+		check(read(root, "src/aibots/AiSocial.java").contains("AiGmShop.sellPrice(item.getId(), item.getTemplate().getReferencePrice() / 2)") && read(root, "setup/09_build_bots.ps1").contains("AIBOTS-HOOK H23a") && read(root, "setup/09_build_bots.ps1").contains("AIBOTS-HOOK H23b"), "owner 29.12: the sale to an NPC goes through AiGmShop.sellPrice - the bot's own, and the player's by the hooks H23a / H23b");
+		final String buf = read(root, "src/aibots/AiBufferBody.java");
+		check(buf.contains("if (_hours == null)\n\t\t{\n\t\t\tfirst(AiLife.buffs2Hours());") && buf.contains("if (open && (NpcData.getInstance().getTemplate(NPC_ID) == null))"), "review 29.12 (3), text only: the skills are loaded again at the first reading (before a bot enters); no NPC template - not \"put\", asked again");
+		final boolean outer = AiDungeonLabTactic.live(true);
+		final boolean inner = AiDungeonLabTactic.live(true);
+		AiDungeonLabTactic.live(inner);
+		final boolean kept = AiDungeonLabTactic.live(outer);
+		check(!outer && inner && kept && !AiDungeonLabTactic.live(false), "review 29.12 (3): a nested \"live\" gives back what was - the outer one is not switched off");
 		check(walk.contains("!AiBotManager.getInstance().isBot(lead)") && walk.contains("bot.getHunt().dungeonCleared();"), "a party led by a player is not led by the walk; no room left - the outing ends empty");
 		check(dungeon.contains("AiSignsWalk.hunt(bot, me);") && read(root, "src/aibots/AiBot.java").contains("!p.getParty().isLeader(p) && (_hunt.dungeonUntil() > 0) && AiSignsWalk.tick(this, p)"), "the outing's hunt goes by the walk: the leader and a bot alone from AiSignsDungeon.tick, a member from AiBot.tick");
 		check(drive.contains("if (g.liveRooms == null)\n\t\t{\n\t\t\tAiSocial.setLeader(pp.getParty(), pp);") && drive.contains("if (g.liveRooms == null)\n\t\t{\n\t\t\tAiDungeonLab.stop(g.id);"), "a group of the world: the party's leader is not changed, the lab's stop is not called");

@@ -152,4 +152,7 @@
 | 18zzzzd | [18zzzzd-sapport-chya-gruppa-daleko.md](architecture/18zzzzd-sapport-chya-gruppa-daleko.md) | Саппорт, чья группа далеко (26.12, ADR-0133) |
 | 18zzzzf | [18zzzzf-laboratoriya-rejdov.md](architecture/18zzzzf-laboratoriya-rejdov.md) | Лаборатория рейдов (27.12, ADR-0144) |
 | 18zzzzg | [18zzzzg-laboratoriya-podzemelij.md](architecture/18zzzzg-laboratoriya-podzemelij.md) | Лаборатория подземелий (25.12, ADR-0143) |
+| 18zzzzh | [18zzzzh-npc-bafer.md](architecture/18zzzzh-npc-bafer.md) | NPC-бафер со своей страницей (28.12, ADR-1004) |
+| 18zzzzi | [18zzzzi-uchebnik-i-obhod-katakomb.md](architecture/18zzzzi-uchebnik-i-obhod-katakomb.md) | Учебник ботов и обход катакомб живыми ботами (28.12, ADR-1005) |
+| 18zzzzj | [18zzzzj-otlozhennaya-zapis-pamyat-sostavov.md](architecture/18zzzzj-otlozhennaya-zapis-pamyat-sostavov.md) | Отложенная запись файлов, память составов, последний хил мага (28.12, ADR-1003, ADR-1005) |
 <!-- dev-docs:toc end -->

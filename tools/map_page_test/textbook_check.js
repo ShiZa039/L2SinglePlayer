@@ -53,6 +53,13 @@ const ids = new Set(Array.from(js.matchAll(/\$\('([A-Za-z0-9]+)'\)/g)).map(m => 
 Array.from(js.matchAll(/n\('([A-Za-z0-9]+)'\)/g)).forEach(m => ids.add(m[1]));
 check(ids.size >= 15, 'textbook.js asks for its elements by id (' + ids.size + ')');
 for (const id of ids) check(new RegExp('id="' + id + '"').test(html), 'textbook.html has the element #' + id);
+// The review of 29.12 (third look), owner 29.12: the plans the clans won with and the owner's own - two kinds, the won one first.
+const rows = T.planRows({ draft: { 25010: plan }, released: { 25010: plan, 25020: plan } }, { draft: { 25010: plan, 25005: plan }, released: {} });
+check(rows.length === 4 && rows.map(r => r.id + (r.hand ? 'h' : 'c')).join(' ') === '25005h 25010c 25010h 25020c', 'the table of raid plans: by the boss, a clan\'s plan before the owner\'s (' + rows.map(r => r.id + (r.hand ? 'h' : 'c')).join(' ') + ')');
+check(rows[3].draft === undefined && rows[3].released === plan && rows[0].released === undefined, 'a row knows its draft and what the bots have');
+check(T.planRows({ draft: {}, released: {} }, undefined).length === 0 && T.planRows(undefined, undefined).length === 0, 'no plans, an older server without the owner\'s plans - no rows, nothing is thrown');
+check(/handDrop: Number\(id\)/.test(js) && /raidDrop: Number\(id\)/.test(js), 'the button of a row takes out the plan of its kind');
+check(/send\(row\.hand \? \{ handDrop: Number\(id\) \} : \{ raidDrop: Number\(id\) \}, 'план убран из черновика', true\)/.test(js) && /'план записан в черновик', true\)/.test(js) && /show\(st, keepForm === true\)/.test(js), 'review 29.12 (3): the buttons of the raid plans keep the numbers typed into the rules and not saved yet');
 check(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'textbook.html: no inline script');
 check(/id="releaseBtn"[^>]*>Выпустить ботам</.test(html) && /id="saveBtn"/.test(html) && /id="revertBtn"/.test(html), 'the three buttons: save the draft, take it back, release to the bots');
 check(/'X-AiMap': '1'/.test(js) && /fetch\('\/api\/textbook'/.test(js), 'the page posts to /api/textbook with the header of the map pages');

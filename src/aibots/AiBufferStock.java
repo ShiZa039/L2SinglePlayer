@@ -260,11 +260,18 @@ final class AiBufferStock
 	{
 		try
 		{
-			return Files.exists(_file) ? parse(Files.readString(_file, StandardCharsets.UTF_8)) : null;
+			final Stock read = Files.exists(_file) ? parse(Files.readString(_file, StandardCharsets.UTF_8)) : null;
+			if ((read == null) && Files.exists(_file))
+			{
+				LOGGER.warning("AiBufferStock: " + _file + " is not a buffer's stock - the buffer gives its default set.");
+				AiLateWrite.aside(_file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
+			}
+			return read;
 		}
 		catch (IOException | RuntimeException e)
 		{
 			LOGGER.log(Level.WARNING, "AiBufferStock: cannot read " + _file + " - the buffer gives its default set: " + e.getMessage());
+			AiLateWrite.aside(_file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 			return null;
 		}
 	}
@@ -588,17 +595,17 @@ final class AiBufferStock
 			final List<Sold> set = fullSet(stock, g == 1);
 			if (!set.isEmpty())
 			{
-				sb.append("<button value=\"").append(g == 1 ? "Mage set" : "Fighter set").append("\" action=\"").append(BYPASS).append("set ").append(g == 1 ? "m" : "f").append("\" width=120 height=21 back=\"L2UI_ch3.bigbutton_down\" fore=\"L2UI_ch3.bigbutton\">");
+				sb.append("<button value=\"").append(g == 1 ? "Mage set" : "Fighter set").append("\" action=\"").append(BYPASS).append("set ").append(g == 1 ? "m" : "f").append("\" width=96 height=23 back=\"L2UI_ch3.bigbutton_down\" fore=\"L2UI_ch3.bigbutton\">");
 				sb.append(set.size()).append(" buffs, ").append(money(total(set))).append("<br>");
 			}
 		}
-		sb.append("<button value=\"My schemes\" action=\"").append(BYPASS).append("schemes\" width=120 height=21 back=\"L2UI_ch3.bigbutton_down\" fore=\"L2UI_ch3.bigbutton\">");
+		sb.append("<button value=\"My schemes\" action=\"").append(BYPASS).append("schemes\" width=96 height=23 back=\"L2UI_ch3.bigbutton_down\" fore=\"L2UI_ch3.bigbutton\">");
 		sb.append("<br>One buff at a time:<br>");
 		for (Category c : CATEGORIES)
 		{
 			if (sold.stream().anyMatch(x -> x.type().equals(c.type())))
 			{
-				sb.append("<button value=\"").append(c.type()).append("\" action=\"").append(BYPASS).append("cat ").append(c.id()).append("\" width=120 height=21 back=\"L2UI_ch3.bigbutton_down\" fore=\"L2UI_ch3.bigbutton\">");
+				sb.append("<button value=\"").append(c.type()).append("\" action=\"").append(BYPASS).append("cat ").append(c.id()).append("\" width=96 height=23 back=\"L2UI_ch3.bigbutton_down\" fore=\"L2UI_ch3.bigbutton\">");
 			}
 		}
 		return wrap(sb.toString());
@@ -684,6 +691,16 @@ final class AiBufferStock
 	 * the same buffer"): the allowance is one for the whole hour of the roll - what is left of it after what the bot already paid
 	 * the buffer in this hour.
 	 */
+	/**
+	 * The review of 29.12 (third look; owner: "they pay, but with a limit and the guards"): what a bot may give the buffer in an hour
+	 * of a currency that is not adena - what it has less what is not its own to spend (the crystals it owes a live player, the ones
+	 * it keeps for its next piece of the Luxury Shop, the reserve of ancient adena), and not more than one full set costs.
+	 */
+	static long otherAllowance(long has, long kept, long setPrice)
+	{
+		return Math.max(0, Math.min(has - Math.max(0, kept), Math.max(0, setPrice)));
+	}
+
 	static long left(long allowance, long spentThisHour)
 	{
 		return Math.max(0, allowance - Math.max(0, spentThisHour));
@@ -744,7 +761,7 @@ final class AiBufferStock
 		if (schemes.size() < SCHEMES_MAX)
 		{
 			sb.append("New scheme (letters and digits):<br1><edit var=\"name\" width=120><br1>");
-			sb.append("<button value=\"Create\" action=\"").append(BYPASS).append("new $name\" width=65 height=21 back=\"L2UI_ch3.smallbutton2_down\" fore=\"L2UI_ch3.smallbutton2\"><br>");
+			sb.append("<button value=\"Create\" action=\"").append(BYPASS).append("new $name\" width=66 height=21 back=\"L2UI_ch3.smallbutton2_down\" fore=\"L2UI_ch3.smallbutton2\"><br>");
 		}
 		sb.append("<a action=\"").append(BYPASS).append("main\">Back</a>");
 		return wrap(sb.toString());

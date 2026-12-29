@@ -199,6 +199,12 @@ public final class BufferTest
 		Files.writeString(f, "{ broken", StandardCharsets.UTF_8);
 		AiBufferStock.reset();
 		check(!AiBufferStock.custom() && AiBufferStock.forBot(AiBufferStock.stock(), 1068) != null, "a broken file - the default set");
+		final Path bad = f.resolveSibling(f.getFileName() + ".bad");
+		check(Files.exists(bad) && "{ broken".equals(Files.readString(bad, StandardCharsets.UTF_8)) && !Files.exists(f), "review 29.12 (3): the broken file is set aside as .bad, not left to be written over");
+		Files.writeString(f, "[1]", StandardCharsets.UTF_8);
+		AiBufferStock.reset();
+		check(!AiBufferStock.custom() && "[1]".equals(Files.readString(bad, StandardCharsets.UTF_8)) && !Files.exists(f), "review 29.12 (3): a file that is no stock is set aside too");
+		Files.deleteIfExists(bad);
 		check(AiBufferStock.parse("[1]") == null && AiBufferStock.parse("{}") != null && (AiBufferStock.parse("{}").tier() == AiBufferStock.TIER_MAX) && (AiBufferStock.parse("{\"tier\":9}").set(1) == 100_000), "not an object - no stock; an empty object - the defaults, the highest level");
 		Files.deleteIfExists(f);
 		AiBufferStock.reset();
@@ -351,6 +357,12 @@ public final class BufferTest
 			Files.writeString(file, "not a json at all", StandardCharsets.UTF_8);
 			AiBufferSchemes.use(file);
 			check(AiBufferSchemes.schemes(7).isEmpty(), "schemes file: a broken file - the schemes start empty, nothing is thrown");
+			final Path bad = file.resolveSibling(file.getFileName() + ".bad");
+			check(Files.exists(bad) && "not a json at all".equals(Files.readString(bad, StandardCharsets.UTF_8)) && !Files.exists(file), "review 29.12 (3): the broken file of schemes is set aside as .bad");
+			AiBufferSchemes.set(7, "new", List.of(1068));
+			AiLateWrite.flush();
+			check("not a json at all".equals(Files.readString(bad, StandardCharsets.UTF_8)), "review 29.12 (3): the next write does not touch the .bad file");
+			Files.deleteIfExists(bad);
 		}
 		finally
 		{
@@ -364,6 +376,11 @@ public final class BufferTest
 
 	private static void thrift(Path root) throws Exception
 	{
+		// The review of 29.12 (third look), owner: "they pay, but with a limit and the guards".
+		check(AiBufferStock.otherAllowance(500, 0, 120) == 120, "another currency: one full set an hour at most");
+		check(AiBufferStock.otherAllowance(500, 450, 120) == 50, "another currency: what is owed or kept is not spent (500 in the bag, 450 kept)");
+		check((AiBufferStock.otherAllowance(100, 100, 120) == 0) && (AiBufferStock.otherAllowance(100, 300, 120) == 0), "another currency: all of it kept - nothing for the buffer");
+		check(AiBufferStock.left(AiBufferStock.otherAllowance(500, 0, 120), 120) == 0, "another currency: the hour's limit is spent - nothing more this hour");
 		check(AiBufferStock.botAllowance(3_000_000, 800_000, 0.9, 99) == 800_000, "a rich bot (2 000 000+) buys at the buffer whatever its greed");
 		check(AiBufferStock.botAllowance(AiBufferStock.RICH_ADENA, 500_000, 1.0, 99) == 500_000, "exactly 2 000 000 is rich");
 		check(AiBufferStock.botAllowance(1_500_000, 400_000, 0.4, 99) == 400_000, "a well-off bot (1 000 000+) that is not greedy buys at the buffer");
@@ -425,7 +442,7 @@ public final class BufferTest
 		check(!body.contains("offer(p)") && body.contains("for (AiBufferStock.Sold s : offer(p, stock).values())") && body.contains("ThreadPool.execute(() -> sync(open(), AiLife.buffs2Hours()));"), "review 29.12 (2): the prices and the currency of a visit come from one reading of the stock; the setting is read when the task runs");
 		final String pageNow = read(root, "web/buffer.js");
 		check(pageNow.contains("make('span', 'muted', curText())") && !pageNow.contains("make('span', 'muted', '\u0430\u0434\u0435\u043d')"), "review 29.12 (2): the page names the buffer's currency beside a price");
-		check(body.contains("!pay(p, npc, s.price(), stock.currency())") && body.contains("AiBufferStock.forBot(stock, id)") && body.contains("AiBuffs.budget(p)") && body.contains("AiBufferStock.botAllowance(p.getAdena(), AiBuffs.budget(p), AiBuffs.greedOf(bot), roll)") && body.contains("if (currency != AiBufferStock.ADENA)\n\t\t{\n\t\t\treturn has(p, currency);"), "a bot pays the same price in the same currency - from its buff budget in adena - and takes only what is for the bots");
+		check(body.contains("!pay(p, npc, s.price(), stock.currency())") && body.contains("AiBufferStock.forBot(stock, id)") && body.contains("AiBuffs.budget(p)") && body.contains("AiBufferStock.botAllowance(p.getAdena(), AiBuffs.budget(p), AiBuffs.greedOf(bot), roll)") && body.contains("AiBufferStock.otherAllowance(has(p, currency), kept(p, currency), stock.set(stock.tier()))") && body.contains("AiCrystal.owes(p.getName(), currency) + AiMarket.luxuryKept(p).getOrDefault(currency, 0) + (currency == AiSignsRules.ANCIENT_ADENA ? AiSignsMammon.AA_RESERVE : 0)") && body.contains("AiCrystal.held(item.getObjectId()) || clan.contains(item.getObjectId())") && !body.contains("return has(p, currency);"), "a bot pays the same price in the same currency - from its buff budget in adena - and takes only what is for the bots");
 		check(body.contains("player.calculateDistance3D(npc) > (TALK * 2)") && body.contains("npc.getId() != NPC_ID"), "a click from afar or on another NPC gives no buff");
 		final String script = Files.readString(root.resolve("src").resolve("datapack").resolve("scripts").resolve("custom").resolve("LiveServer").resolve("LiveServer.java"), StandardCharsets.UTF_8).replace("\r\n", "\n");
 		check(script.contains("addFirstTalkId(AiBufferBody.NPC_ID);") && script.contains("addTalkId(AiBufferBody.NPC_ID);") && script.contains("return AiBufferBody.talk(player, npc, \"main\");") && script.contains("return AiBufferBody.talk(player, npc, event.startsWith(\"buffer\") ? event.substring(6).trim() : \"main\");"), "the script LiveServer hands the buffer's window and clicks to the module");

@@ -255,6 +255,18 @@ public class DungeonLabTest
 		check(AiDungeonLabState.roomId("Hall 1", Set.of()).equals("hall_1"), "an id from a name");
 		check(AiDungeonLabState.roomId("Зал у входа", Set.of()).equals("room"), "a Russian name gives the word room");
 		check(AiDungeonLabState.roomId("Hall 1", Set.of("hall_1", "hall_1_2")).equals("hall_1_3"), "a taken id gets a number");
+		// The review of 29.12 (third look), owner: the rooms the live walk makes for itself live in memory, the file is the owner's.
+		AiDungeonLabState.memoryOnly(true);
+		final String mem = AiDungeonLabState.putRoom("", "Catacomb", "Walk room", 900, 900, -5000, 300, "from the core's spawns", "");
+		AiDungeonLabState.memoryOnly(false);
+		AiLateWrite.flush();
+		check(!mem.startsWith("!") && AiDungeonLabState.inMemoryOnly(mem) && AiDungeonLabState.rooms().stream().anyMatch(r -> r.id().equals(mem)), "a room of the live walk is known to the driver");
+		check(!AiDungeonLabState.roomsJson().contains(mem) && !Files.exists(AiDungeonLabState.roomsFile), "review 29.12 (3): a room of the live walk is not in the lab's file nor on its page, and the file is not written for it");
+		AiDungeonLabState.putRoom(mem, "", "Walk room (mine)", 0, 0, 0, 0, "", "");
+		AiLateWrite.flush();
+		check(!AiDungeonLabState.inMemoryOnly(mem) && AiDungeonLabState.roomsJson().contains(mem), "review 29.12 (3): the owner changes it on the page - it is his now, and in the file");
+		AiDungeonLabState.dropRoom(mem);
+		Files.deleteIfExists(AiDungeonLabState.roomsFile);
 		final String id = AiDungeonLabState.putRoom("", "Catacomb", "Hall 1", 100, 200, -5000, 0, "note", "mobs");
 		AiDungeonLabState.Room r = AiDungeonLabState.room(id);
 		check(id.equals("hall_1") && (r.radius() == 700) && (r.x() == 100) && r.note().equals("note"), "a new room, the default radius");

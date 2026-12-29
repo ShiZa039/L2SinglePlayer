@@ -2047,7 +2047,7 @@ public final class AiSocial
 		return true;
 	}
 
-	/** Sells an item to an NPC merchant for half of its reference price (the Interlude shop rule). */
+	/** Sells an item to an NPC merchant for half of its reference price (the Interlude shop rule); what the GM shop gives free or below that - for 0 (AiGmShop.sellPrice). */
 	public static int sellToNpc(Player player, Item item, WorldObject npc)
 	{
 		if (AiCompanion.keeps(player, item))
@@ -2058,7 +2058,7 @@ public final class AiSocial
 		{
 			return 0;
 		}
-		final int price = (int) Math.min(Integer.MAX_VALUE / 2, ((long) item.getTemplate().getReferencePrice() / 2) * item.getCount());
+		final int price = (int) Math.min(Integer.MAX_VALUE / 2, ((long) AiGmShop.sellPrice(item.getId(), item.getTemplate().getReferencePrice() / 2)) * item.getCount());
 		final int sellCount = item.getCount();
 		if (!player.destroyItem(ItemProcessType.SELL, item, npc, false))
 		{

@@ -398,7 +398,7 @@ public final class AiTraders
 		return (g == null) || !g.on() ? -1 : live(g, _adenaRate);
 	}
 
-	/** @return the goods on sale now with their price (empty while the GM shop is open) - the window of the live player */
+	/** @return the ids of the goods on sale now (empty while the GM shop is open) - the window of the live player */
 	private static List<Integer> offerIds()
 	{
 		final List<Integer> out = new ArrayList<>();

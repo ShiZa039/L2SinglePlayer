@@ -76,6 +76,28 @@ final class AiLateWrite
 	 * The file is to be written with the text {@code text} gives at the moment of the write (the newest state, however many
 	 * times it was asked for meanwhile).
 	 */
+	/**
+	 * The review of 29.12 (third look; the owner's choice: "aside as .bad, then write" - as cloud_usage.json does): a data file that
+	 * was not read (broken, not our format) is moved to {@code <name>.bad} beside it, so the first write of the empty or default
+	 * state does not wipe it. The older .bad is replaced. Never throws.
+	 */
+	static void aside(Path file)
+	{
+		try
+		{
+			if ((file != null) && Files.exists(file))
+			{
+				final Path bad = file.resolveSibling(file.getFileName() + ".bad");
+				Files.move(file, bad, StandardCopyOption.REPLACE_EXISTING);
+				LOGGER.warning("AiLateWrite: the unread " + file + " is set aside as " + bad.getFileName() + " - mend it and put it back, or delete it.");
+			}
+		}
+		catch (IOException | RuntimeException e)
+		{
+			LOGGER.log(Level.WARNING, "AiLateWrite: cannot move the unread " + file + " aside: " + e.getMessage());
+		}
+	}
+
 	static void later(Path file, Supplier<String> text)
 	{
 		synchronized (AiLateWrite.class)
@@ -109,7 +131,7 @@ final class AiLateWrite
 				}
 				catch (RuntimeException ex)
 				{
-					LOGGER.log(Level.WARNING, "AiLateWrite: cannot write " + e.getKey() + ": " + ex);
+					warn(e.getKey(), String.valueOf(ex));
 				}
 				if (!written)
 				{
@@ -139,12 +161,31 @@ final class AiLateWrite
 			final Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
 			Files.writeString(tmp, text, StandardCharsets.UTF_8);
 			Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+			SAID.remove(file);
 			return true;
 		}
 		catch (IOException e)
 		{
-			LOGGER.log(Level.WARNING, "AiLateWrite: cannot write " + file + ": " + e.getMessage());
+			warn(file, e.getMessage());
 			return false;
 		}
+	}
+
+	/** The review of 29.12 (third look): a disk that refuses for hours gives one warning a file in {@value #SAY_MS} ms, not one every round. */
+	static final long SAY_MS = 600_000;
+	private static final Map<Path, Long> SAID = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** @return was the warning written (not said about this file in the last {@value #SAY_MS} ms) */
+	static boolean warn(Path file, String why)
+	{
+		final long now = System.currentTimeMillis();
+		final Long last = SAID.get(file);
+		if ((last != null) && ((now - last) < SAY_MS))
+		{
+			return false;
+		}
+		SAID.put(file, now);
+		LOGGER.log(Level.WARNING, "AiLateWrite: cannot write " + file + ": " + why + " (tried again every round; the next warning about this file not before " + (SAY_MS / 60_000) + " min)");
+		return true;
 	}
 }

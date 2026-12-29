@@ -530,6 +530,7 @@ final class AiRaidReview
 		final Plan was;
 		final Plan now;
 		final boolean back;
+		final boolean toHand;
 		synchronized (LESSONS)
 		{
 			load();
@@ -542,8 +543,13 @@ final class AiRaidReview
 			was = e.plan;
 			back = !won && (e.before != null) && worse(e.lastPct, f.bossPct());
 			final Plan from = back ? e.before : e.plan;
+			// Owner 29.12 (third look): the first try went by the plan a clan won with and it failed this crew - it takes the plan
+			// the owner wrote by hand (when there is one, and another one); after that - its own lessons, as before.
+			final AiTextbook.Raid hand = !won && (e.tries == 0) && (AiTextbook.won(r.bossId) != null) ? AiTextbook.hand(r.bossId) : null;
+			final Plan byHand = hand == null ? null : new Plan(hand.healers(), hand.tanks(), hand.waitMs(), hand.manaPct(), hand.retreatDead(), hand.margin(), hand.bossFirst());
+			toHand = (byHand != null) && !byHand.equals(e.plan);
 			e.before = won ? null : from;
-			e.plan = won ? e.plan : change(from, own, r.roles.size());
+			e.plan = won ? e.plan : toHand ? byHand : change(from, own, r.roles.size());
 			e.tries++;
 			e.wins += won ? 1 : 0;
 			e.lastPct = f.bossPct();
@@ -557,7 +563,7 @@ final class AiRaidReview
 		{
 			learned(r.bossId, was, "the win of a clan, " + r.roles.size() + " in the raid"); // ADR-1005: into the draft; nothing reaches the other clans before the owner's button.
 		}
-		dbg(r, (won ? "WON " : "LOST ") + f + ", causes " + causes + ", changes " + own + (back ? ", the last changes made it worse - taken back" : "") + ", plan " + was + " -> " + now);
+		dbg(r, (won ? "WON " : "LOST ") + f + ", causes " + causes + ", changes " + own + (back ? ", the last changes made it worse - taken back" : "") + (toHand ? ", the plan a clan won with failed - the owner's plan of the textbook is taken" : "") + ", plan " + was + " -> " + now);
 		final List<AiBot> talkers = won ? List.of() : talkers(r, speaker);
 		if (talkers.isEmpty())
 		{

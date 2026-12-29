@@ -8,8 +8,8 @@
  * board of "looking for group": AiGroup.crewTick joins the signed bots to the crew post, {@link #mayJoin} says who fits). The leader of the
  * crew party waits for {@value #MIN_CREW} with a healer and a tank ({@link #readiness}), then the buffs (the party's own support, the
  * missing ones bought - AiBuffs.shopForFight, {@link #buffStep}), then the old party order (AiSignsParty.order: the guide, the members
- * first, the leader last; the leader's end ends the outing of all). Inside, the leader takes 1-2 monsters ({@link #crowded}: AiPull.crewCrowded
- * in AiHunt's target choice). The Dimensional Rift stays closed; the bots of the labs never sign up.
+ * first, the leader last; the leader's end ends the outing of all). Inside, the bot that chooses takes what the textbook lets its group take (AiPull.crewCrowded
+ * in AiHunt's target choice, AiSignsTactic.crowded). The Dimensional Rift stays closed; the bots of the labs never sign up.
  * Logic file (CLAUDE.md 2.3): no core calls - Player / Npc getters, the methods of AiSignsParty, AiSignsDungeon, AiGroup, AiBuffs, AiBot.
  */
 package org.l2jmobius.gameserver.aibots;
@@ -249,12 +249,6 @@ final class AiSignsCrew
 	static boolean careful(boolean leadsParty, boolean inDungeon)
 	{
 		return leadsParty && inDungeon;
-	}
-
-	/** Owner 23.12: a monster with more than {@value #PULL_MAX} - 1 free aggressive neighbours is the crowd of a room - not taken, wait. */
-	static boolean crowded(int neighbours)
-	{
-		return neighbours > (PULL_MAX - 1);
 	}
 
 	// ---------------------------------------------------------------- the registry (no core: the harness runs it on its own clock)

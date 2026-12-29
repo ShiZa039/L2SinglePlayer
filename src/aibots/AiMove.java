@@ -204,6 +204,9 @@ final class AiMove
 	private long _retreatUntil;
 	// R4-fix3: the walk is continued between the 3 s ticks (pump), and a bot bouncing in one place is noticed.
 	private int _arrive = 100;
+	/** Third look: the walk now leads to the bot's own place by an NPC; the NPC (object id) where such a walk was refused. */
+	private boolean _ownGoal;
+	private int _noOwnNpc;
 	private long _lastCallerCall; // Last go() by a caller (not by the pump): the pump only continues a walk somebody still wants.
 	private int _anchorX;
 	private int _anchorY;
@@ -399,8 +402,27 @@ final class AiMove
 		// Owner 28.12: a walk up to an NPC ends on the bot's own place around it, not on the one spot of everybody (the step aside is
 		// not made at an NPC - user quiz 25.12); the place is never farther from the NPC than the caller's arrive. An exact walk (arrive under CROWD_EXACT_ARRIVE) and an NPC with no free place: as before.
 		final Player walker = _bot.getPlayer();
-		final int[] own = (walker != null) && stepsAsideAt(arrive) ? ownSpot(npc.getX(), npc.getY(), npc.getZ(), npcPlace(npc), NPC_SPOT_MIN, Math.min(NPC_SPOT_MAX, arrive - OWN_ARRIVE - 5), walker.getInstanceId()) : null;
-		final Result result = own == null ? go(npc.getX(), npc.getY(), npc.getZ(), arrive, why, npc) : go(own[0], own[1], own[2], OWN_ARRIVE, why, npc);
+		int[] own = (walker != null) && stepsAsideAt(arrive) && (_noOwnNpc != npc.getObjectId()) ? ownSpot(npc.getX(), npc.getY(), npc.getZ(), npcPlace(npc), NPC_SPOT_MIN, Math.min(NPC_SPOT_MAX, arrive - OWN_ARRIVE - 5), walker.getInstanceId()) : null;
+		// The review of 29.12 (third look; owner: "check from the bot, no shared ban"): ownSpot looks from the NPC - behind a counter
+		// its place may be on the NPC's side. Near the NPC the bot looks itself: no straight walk from where it stands to the place -
+		// to the NPC as before; and a walk to the place that failed once is not tried again at this NPC.
+		if ((own != null) && ((_ownGoal && (_failures > 0)) || ((walker.calculateDistance3D(npc) <= OWN_LOOK) && !walkStraight(GeoEngine.getInstance(), walker.getX(), walker.getY(), walker.getZ(), own[0], own[1], own[2], walker.getInstanceId()))))
+		{
+			if (dbg())
+			{
+				dbg("MOVE", why + ": the own place at " + npc.getName() + " is not walked to from here (" + (_failures > 0 ? "the walk failed" : "no straight walk") + ") - to the NPC itself, as before");
+			}
+			_noOwnNpc = npc.getObjectId();
+			own = null;
+		}
+		_ownGoal = own != null;
+		Result result = own == null ? go(npc.getX(), npc.getY(), npc.getZ(), arrive, why, npc) : go(own[0], own[1], own[2], OWN_ARRIVE, why, npc);
+		if ((own != null) && (result == Result.BLOCKED))
+		{
+			_noOwnNpc = npc.getObjectId();
+			_ownGoal = false;
+			result = go(npc.getX(), npc.getY(), npc.getZ(), arrive, why, npc);
+		}
 		if (newGoal && (result == Result.MOVING))
 		{
 			_npc = npc;
@@ -2125,7 +2147,7 @@ final class AiMove
 		_retreat = null;
 		final Effort effort = _curEffort;
 		AiGoalRoads.request(_gx, _gy, _gz, _npcId, _npcName, null, _bot.getName(), "given up: " + _why, effort == null ? null : effort.trail, true); // E10: no road - the server pierces one.
-		if ((_npcId > 0) && !AiGoalRoads.has(_gx, _gy, _gz)) // E10: no ban for every bot at a goal with a verified road.
+		if ((_npcId > 0) && !_ownGoal && !AiGoalRoads.has(_gx, _gy, _gz)) // E10: no ban for every bot at a goal with a verified road. Third look: nor when the goal was the bot's own place by the NPC - the NPC itself was not tried.
 		{
 			AiLearned.ban("npc:" + _npcId, "NPC " + _npcName, _bot.getName(), _gx, _gy);
 		}
@@ -3112,6 +3134,8 @@ final class AiMove
 	static final int NPC_SPOT_MAX = 90;
 	/** Game units: a bot has reached its own place within this. */
 	static final int OWN_ARRIVE = 35;
+	/** The review of 29.12 (third look): from this near the bot itself looks whether it walks straight to its own place by an NPC. */
+	static final int OWN_LOOK = 600;
 	/** Owner 28.12: a walk with an arrive distance from this on stops where it arrived ({@link #settle}). */
 	static final int STOP_ARRIVE = 60;
 	/** Game units: the own places of one ring lie about this far from each other. */

@@ -55,7 +55,26 @@
 		return ['healers', 'tanks', 'waitMs', 'manaPct', 'retreatDead', 'margin', 'bossFirst'].every(f => a[f] === b[f]);
 	}
 
-	const TextbookLogic = { LABELS, label, changed, valid, pendingKey, samePlan };
+	/**
+	 * The rows of the table of raid plans: for every boss the plan a clan won with, then the owner's own.
+	 * raid, hand - {draft: {id: plan}, released: {id: plan}}; hand may be missing (an older server).
+	 */
+	function planRows(raid, hand) {
+		const out = [];
+		const kinds = [[raid || {}, false], [hand || {}, true]];
+		const ids = new Set();
+		for (const [k] of kinds) for (const id of Object.keys(k.draft || {}).concat(Object.keys(k.released || {}))) ids.add(id);
+		for (const id of Array.from(ids).sort((a, b) => Number(a) - Number(b))) {
+			for (const [k, isHand] of kinds) {
+				const d = (k.draft || {})[id];
+				const rel = (k.released || {})[id];
+				if (d || rel) out.push({ id, hand: isHand, draft: d, released: rel });
+			}
+		}
+		return out;
+	}
+
+	const TextbookLogic = { LABELS, label, changed, valid, pendingKey, samePlan, planRows };
 	if (typeof module !== 'undefined' && module.exports) {
 		module.exports = TextbookLogic;
 		return;
@@ -114,8 +133,10 @@
 	function raids(st) {
 		const body = $('raids');
 		body.replaceChildren();
-		const ids = Array.from(new Set(Object.keys(st.raid.draft).concat(Object.keys(st.raid.released)))).sort((a, b) => Number(a) - Number(b));
-		if (!ids.length) {
+		// Owner 29.12: two kinds of plans - the ones the clans won with (they go first) and the owner's own (a crew the won plan
+		// failed takes it; with no won plan the clans start from it).
+		const rows = planRows(st.raid, st.hand);
+		if (!rows.length) {
 			const tr = make('tr');
 			const td = make('td', 'hint', 'Планов пока нет: появятся после первой победы клана над боссом или запишите план ниже.');
 			td.colSpan = 11;
@@ -123,19 +144,20 @@
 			body.append(tr);
 			return;
 		}
-		for (const id of ids) {
-			const d = st.raid.draft[id];
-			const rel = st.raid.released[id];
+		for (const row of rows) {
+			const id = row.id;
+			const d = row.draft;
+			const rel = row.released;
 			const p = d || rel;
 			const tr = make('tr', samePlan(d, rel) ? '' : 'changed');
 			tr.append(make('td', '', id), make('td', 'num', String(p.healers)), make('td', 'num', String(p.tanks)), make('td', 'num', String(p.waitMs / 1000)), make('td', 'num', String(p.manaPct)));
-			tr.append(make('td', 'num', p.retreatDead ? String(p.retreatDead) : 'половина'), make('td', 'num', String(p.margin)), make('td', '', p.bossFirst ? 'босса' : 'свиту'), make('td', 'hint', p.from || ''));
+			tr.append(make('td', 'num', p.retreatDead ? String(p.retreatDead) : 'половина'), make('td', 'num', String(p.margin)), make('td', '', p.bossFirst ? 'босса' : 'свиту'), make('td', 'hint', row.hand ? 'записан вручную — запасной, когда план клана не сработал' : 'победа клана — основной'));
 			tr.append(make('td', '', !d ? 'есть, из черновика убран' : samePlan(d, rel) ? 'тот же' : rel ? 'другой' : 'нет'));
 			const act = make('td');
 			if (d) {
 				const del = make('button', '', 'Убрать из черновика');
 				del.type = 'button';
-				del.addEventListener('click', () => send({ raidDrop: Number(id) }, 'план убран из черновика'));
+				del.addEventListener('click', () => send(row.hand ? { handDrop: Number(id) } : { raidDrop: Number(id) }, 'план убран из черновика', true));
 				act.append(del);
 			}
 			tr.append(act);
@@ -150,10 +172,11 @@
 		$('res').textContent = bad.length ? 'Число вне границ: ' + label(bad[0].key) + ' (от ' + bad[0].min + ' до ' + bad[0].max + ')' : Object.keys(diff).length ? 'Изменено чисел: ' + Object.keys(diff).length + ' — не сохранено' : '';
 	}
 
-	async function send(body, done) {
+	/** keepForm - the numbers typed into the rules and not saved yet stay (the buttons of the raid plans do not touch them). */
+	async function send(body, done, keepForm) {
 		try {
 			const st = await api(body);
-			show(st, false);
+			show(st, keepForm === true);
 			$('res').textContent = st.ok ? done : 'Сервер отказал: ' + st.error;
 		} catch (e) {
 			$('res').textContent = 'Не получилось: ' + e.message;
@@ -174,7 +197,7 @@
 			$('res').textContent = 'Укажите id босса';
 			return;
 		}
-		send({ raid: { boss: n('rBoss'), healers: n('rHealers'), tanks: n('rTanks'), waitSec: n('rWait'), manaPct: n('rMana'), retreatDead: n('rRetreat'), margin: n('rMargin'), bossFirst: $('rBossFirst').checked } }, 'план записан в черновик');
+		send({ raid: { boss: n('rBoss'), healers: n('rHealers'), tanks: n('rTanks'), waitSec: n('rWait'), manaPct: n('rMana'), retreatDead: n('rRetreat'), margin: n('rMargin'), bossFirst: $('rBossFirst').checked } }, 'план записан в черновик', true);
 	});
 
 	api().then(st => show(st, false)).catch(e => {

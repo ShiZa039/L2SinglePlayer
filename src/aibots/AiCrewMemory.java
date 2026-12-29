@@ -58,9 +58,12 @@ final class AiCrewMemory
 	}
 
 	/** One member on its outing: the make-up it went with and when. */
-	record Run(String key, long since)
+	record Run(String key, long since, boolean entered)
 	{
 	}
+
+	/** The review of 29.12 (third look): a member that has not entered the dungeon this long after the order is not on the crew's run. */
+	static final long ENTER_MS = 20 * 60_000L;
 
 	private static final Map<String, int[]> MIXES = new ConcurrentHashMap<>();
 	private static final Map<String, Run> RUNS = new ConcurrentHashMap<>();
@@ -134,12 +137,35 @@ final class AiCrewMemory
 		return m == null ? "never tried" : m[0] + " good, " + m[1] + " bad";
 	}
 
-	/** The crew goes: every member is on a run of this make-up. */
+	/** The crew goes: every member is ordered on a run of this make-up - the run itself begins at the entrance ({@link #entered}). */
 	static void started(List<String> names, String key, long now)
 	{
 		for (String n : names)
 		{
-			RUNS.put(n.toLowerCase(Locale.ROOT), new Run(key, now));
+			RUNS.put(n.toLowerCase(Locale.ROOT), new Run(key, now, false));
+		}
+	}
+
+	/**
+	 * The review of 29.12 (third look): the bot enters a dungeon (AiHunt.dungeonAt). With its party and soon after the order - its
+	 * run of the make-up begins now; alone or late - it did not come with the crew, the mark is dropped (its own outing alone is
+	 * no sample of the make-up).
+	 */
+	static void entered(String name, boolean inParty, long now)
+	{
+		final String k = name.toLowerCase(Locale.ROOT);
+		final Run run = RUNS.get(k);
+		if ((run == null) || run.entered())
+		{
+			return;
+		}
+		if (inParty && ((now - run.since()) <= ENTER_MS))
+		{
+			RUNS.put(k, new Run(run.key(), now, true));
+		}
+		else
+		{
+			RUNS.remove(k);
 		}
 	}
 
@@ -147,9 +173,9 @@ final class AiCrewMemory
 	static void ended(String name, String end, long now)
 	{
 		final Run run = RUNS.remove(name.toLowerCase(Locale.ROOT));
-		if (run == null)
+		if ((run == null) || !run.entered())
 		{
-			return;
+			return; // Third look: ordered but never inside with its crew - no sample.
 		}
 		final Boolean good = sample(end, (now - run.since()) / 60_000);
 		if (good != null)
@@ -208,6 +234,7 @@ final class AiCrewMemory
 			catch (IOException | NumberFormatException e)
 			{
 				LOGGER.log(Level.WARNING, "AiCrewMemory: cannot read " + _file + " - the crews start with no memory: " + e.getMessage());
+				AiLateWrite.aside(_file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 			}
 			_loaded = true;
 		}

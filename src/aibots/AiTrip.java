@@ -1696,7 +1696,7 @@ final class AiTrip
 				continue; // Bought from another NPC of this town (cheaper / the only one) - the next visit.
 			}
 			final int price = (npcId == AiTraders.counterNpc()) && (AiTraders.counterPrice(e.getKey()) >= 0) ? AiTraders.counterPrice(e.getKey()) : AiBrain.botPrice(e.getKey(), AiKb.shopPrice(npcId, e.getKey()));
-			final int n = Math.min(Math.min(e.getValue(), AiTraders.luxuryAt(npcId) ? AiTraders.MAX_COUNT : Integer.MAX_VALUE), spendable(me) / Math.max(1, price));
+			final int n = Math.min(Math.min(e.getValue(), AiTraders.luxuryAt(npcId) ? AiTraders.MAX_COUNT : Integer.MAX_VALUE), price <= 0 ? Integer.MAX_VALUE : spendable(me) / price); // Third look: a free item is taken with an empty purse too.
 			if (dbg() && (n < e.getValue()))
 			{
 				dbg("SHOP", "wants " + AiSupply.name(e.getKey()) + " x" + e.getValue() + " at " + price + " but can afford " + n + " (adena " + me.getAdena() + ")");
@@ -2017,7 +2017,7 @@ final class AiTrip
 					return; // Back to the merchant next tick.
 				}
 			}
-			final int n = Math.min(want, spendable(me) / Math.max(1, unit));
+			final int n = unit <= 0 ? want : Math.min(want, spendable(me) / unit); // Third look: a free item is taken with an empty purse too.
 			if ((n > 0) && AiSocial.buyFromNpc(me, id, n, AiShotKit.priceAt(sup, seller.getId()), seller))
 			{
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + sup.name() + " x" + n + " (death penalty " + penalty + ").");

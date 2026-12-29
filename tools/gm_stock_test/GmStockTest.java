@@ -328,6 +328,28 @@ public final class GmStockTest
 		check(sheets.stream().noneMatch(s -> s.lines().stream().anyMatch(l -> (l.id() == 5) || (l.id() == 9))), "lists: a line switched off and a category switched off are on no list");
 		check(sheets.stream().anyMatch(s -> s.title().equals("S grade - Bows")), "lists: a graded list is named by the grade and the part");
 		check(AiGmStock.sheets(null).isEmpty(), "lists: no stock - no lists");
+		// The review of 29.12 (third look), owner 29.12: a price of 0 - "1 adena" in the window; what the shop gives free or below the core's price is sold to an NPC for 0.
+		final Map<Integer, AiGmStock.Line> free = new TreeMap<>();
+		free.put(20, new AiGmStock.Line(20, true, true, 57, 0, "material", "all", "NONE", "Free Ore"));
+		free.put(21, new AiGmStock.Line(21, true, true, 57, 1, "material", "all", "NONE", "Ore for 1"));
+		free.put(22, new AiGmStock.Line(22, true, true, 57, 40, "material", "all", "NONE", "Cheap Ore"));
+		free.put(23, new AiGmStock.Line(23, true, true, 57, 500, "material", "all", "NONE", "Usual Ore"));
+		free.put(24, new AiGmStock.Line(24, true, true, 5575, 1, "material", "all", "NONE", "Ore for ancient adena"));
+		free.put(25, new AiGmStock.Line(25, false, true, 57, 0, "material", "all", "NONE", "Ore not sold"));
+		final AiGmStock.Stock gifts = new AiGmStock.Stock(new HashMap<>(), free);
+		final String freeXml = AiGmStock.multisellXml(AiGmStock.sheets(gifts).get(0), AiGmShop.NPC_ID);
+		check(freeXml.contains("<ingredient id=\"57\" count=\"1\" />\r\n\t\t<production id=\"20\" count=\"1\" />") && !freeXml.contains("count=\"0\""), "price 0: the list of the core gets \"1 adena\", never count 0");
+		check(AiGmStock.botPrice(gifts, 20) == 0, "price 0: a bot takes the item for 0");
+		check(AiGmStock.sellPrice(gifts, 20, 250) == 0, "sale: what the shop gives free is sold to an NPC for 0");
+		check(AiGmStock.sellPrice(gifts, 21, 250) == 0, "sale: a price of 1 - sold for 0");
+		check(AiGmStock.sellPrice(gifts, 22, 250) == 0, "sale: a price below what the core pays (40 against 250) - sold for 0");
+		check((AiGmStock.sellPrice(gifts, 23, 250) == 250) && (AiGmStock.sellPrice(gifts, 23, 500) == 500) && (AiGmStock.sellPrice(gifts, 23, 501) == 0), "sale: a price not below the core's - the usual rules; one adena below - for 0");
+		check((AiGmStock.sellPrice(gifts, 24, 250) == 250) && (AiGmStock.sellPrice(gifts, 25, 250) == 250) && (AiGmStock.sellPrice(gifts, 999, 250) == 250) && (AiGmStock.sellPrice(null, 20, 250) == 250), "sale: another currency, a line not sold, an item not in the shop, no stock - the core's price");
+		for (int id = 20; id <= 23; id++)
+		{
+			final long buy = Math.max(1, AiGmStock.price(gifts, id));
+			check(AiGmStock.sellPrice(gifts, id, 250) <= buy, "sale: item " + id + " bought in the shop and sold to an NPC gives no adena (bought " + buy + ")");
+		}
 		final Set<Integer> ids = new HashSet<>();
 		for (AiGmStock.Sheet s : sheets)
 		{

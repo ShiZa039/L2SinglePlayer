@@ -204,7 +204,8 @@ final class AiBufferSchemes
 			final Object root = AiData.parseJson(Files.readString(file, StandardCharsets.UTF_8));
 			if (!(root instanceof Map<?, ?> m) || !(m.get("players") instanceof Map<?, ?> players))
 			{
-				LOGGER.warning("AiBufferSchemes: " + file + " is not a file of schemes - it is left alone, the schemes start empty.");
+				LOGGER.warning("AiBufferSchemes: " + file + " is not a file of schemes - the schemes start empty.");
+				AiLateWrite.aside(file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 				return;
 			}
 			for (Map.Entry<?, ?> p : players.entrySet())
@@ -243,6 +244,8 @@ final class AiBufferSchemes
 		catch (Exception e)
 		{
 			LOGGER.log(Level.WARNING, "AiBufferSchemes: " + file + " was not read - the schemes start empty", e);
+			PLAYERS.clear();
+			AiLateWrite.aside(file); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 		}
 	}
 }

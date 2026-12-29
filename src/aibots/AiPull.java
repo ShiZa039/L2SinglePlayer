@@ -171,10 +171,12 @@ final class AiPull
 	}
 
 	/**
-	 * ADR-0101 (owner 23.12: "inside they pull 1-2, they never walk into the crowd of a room"): the leader of a party in a Seven Signs
-	 * dungeon ({@code AiSignsCrew.careful}) does not take a monster with more free aggressive neighbours within {@code AiSignsCrew.CROWD_RANGE}
-	 * than {@code AiSignsCrew.crowded} allows; a monster on the bot or on anybody already is never "a crowd" - it is fought anyway.
-	 * AiHunt's target choice (findTarget, autoPlayTarget) asks it.
+	 * ADR-0101 (owner 23.12: "inside they pull 1-2, they never walk into the crowd of a room"), ADR-1005 (the rules of the textbook):
+	 * a bot that chooses for itself in a Seven Signs dungeon - alone, the leader of a party's hunt, a member of a group of the live
+	 * walk ({@code AiSignsCrew.careful}) - does not take a monster that brings more with it than the group may take
+	 * ({@code AiSignsTactic.crowded}: the pack by the size of the group; who would come - {@link #joiners}), one too strong for it,
+	 * or any while the group rests; a monster on the bot or on anybody already is never "a crowd" - it is fought anyway. No monster
+	 * fits - the lightest one is let through ({@link #lightest}). AiHunt's target choice (findTarget, autoPlayTarget) asks it.
 	 */
 	static boolean crewCrowded(AiBot bot, Player me, Monster m)
 	{
@@ -289,8 +291,22 @@ final class AiPull
 		final List<Monster> free = new ArrayList<>();
 		final List<Integer> counts = new ArrayList<>();
 		int near = 1;
+		// The review of 29.12 (third look): the distances are taken once, then sorted by - a comparator over walking monsters breaks
+		// its own contract; and what the rule sees of every monster is kept for crewCrowded right after (one walk over the
+		// neighbours a monster, not two).
+		final Map<Monster, Double> way = new java.util.HashMap<>();
+		for (Monster m : found)
+		{
+			way.put(m, me.calculateDistance2D(m));
+		}
 		final List<Monster> byWay = new ArrayList<>(found);
-		byWay.sort(java.util.Comparator.comparingDouble(me::calculateDistance2D));
+		byWay.sort(java.util.Comparator.comparingDouble(way::get));
+		final Map<Integer, int[]> looks = new java.util.HashMap<>();
+		LOOKS.set(new Object[]
+		{
+			bot.getName(),
+			looks
+		});
 		for (Monster m : byWay)
 		{
 			if (!AiBot.onMe(m, me) && (AiBot.victimOf(m) != null))
@@ -338,10 +354,31 @@ final class AiPull
 	 */
 	private static int[] crewLook(AiBot bot, Player me, Monster m)
 	{
+		final Object[] kept = LOOKS.get();
+		if ((kept == null) || !bot.getName().equals(kept[0]))
+		{
+			return crewLookNow(bot, me, m);
+		}
+		@SuppressWarnings("unchecked")
+		final Map<Integer, int[]> looks = (Map<Integer, int[]>) kept[1];
+		return looks.computeIfAbsent(m.getObjectId(), k -> crewLookNow(bot, me, m));
+	}
+
+	/** The looks of one choice of a target ({@link #lightest} opens it, {@link #looked} closes it): {the bot's name, object id - look}. */
+	private static final ThreadLocal<Object[]> LOOKS = new ThreadLocal<>();
+
+	/** AiHunt.findTarget, after the rule was asked about every candidate: the looks of this choice are dropped. */
+	static void looked()
+	{
+		LOOKS.remove();
+	}
+
+	private static int[] crewLookNow(AiBot bot, Player me, Monster m)
+	{
 		// ADR-1005 (owner 28.12: "teach the usual bots what the lab learned"): a bot alone under the ground chooses for itself -
 		// the rules hold for it too; in a party - for the one that leads the hunt, as before.
 		final boolean alone = !me.isInParty();
-		if (!AiSignsCrew.careful(alone || bot.getGroup().leadsHunt(), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null))
+		if (!AiSignsCrew.careful(alone || bot.getGroup().leadsHunt() || AiSignsWalk.walks(me), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null))
 		{
 			return new int[]
 			{
