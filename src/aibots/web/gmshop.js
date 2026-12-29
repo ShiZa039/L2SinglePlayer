@@ -49,7 +49,7 @@ const GmShopPage = (function () {
 
 	/** The review of 29.12: a price of this item as the server will keep it - inside the item's bounds (the least one is for adena only). */
 	function bound(item, price, cur) {
-		const lo = cur === ADENA ? item.lo || 0 : 0;
+		const lo = cur === ADENA ? item.lo || 0 : 1; // Another currency: one piece at least; "free" is adena 0 only.
 		const hi = item.hi === undefined ? PRICE_MAX : item.hi;
 		return Math.min(hi, Math.max(lo, priceOf(price)));
 	}

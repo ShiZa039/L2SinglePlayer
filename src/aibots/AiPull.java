@@ -207,7 +207,7 @@ final class AiPull
 	 * within the clan's help range of it, and the aggressive ones that see the bot on its straight way to the place it strikes from.
 	 * @param reach how far from the monster the bot strikes (0 - hand to hand; the range of a bow or a spell)
 	 */
-	static int joiners(Player me, Monster m, int reach)
+	static int joiners(Creature me, Monster m, int reach)
 	{
 		final double d = Math.max(1, me.calculateDistance2D(m));
 		final double k = d <= reach ? 0 : (d - reach) / d;
@@ -238,6 +238,28 @@ final class AiPull
 		final double len = (dx * dx) + (dy * dy);
 		final double t = len <= 0 ? 0 : Math.max(0, Math.min(1, (((px - ax) * dx) + ((py - ay) * dy)) / len));
 		return Math.hypot(px - (ax + (t * dx)), py - (ay + (t * dy)));
+	}
+
+	/**
+	 * The review of 29.12 (second look): this very monster is too strong for the bot and those of its party near it, by the
+	 * released textbook - above the group's level by more than its number; for a mage alone - by the mage's own, stricter number.
+	 * The same rule as the hunt's ({@link #crewLook}); the room walk asks it for the monster it is about to take.
+	 */
+	static boolean tooStrong(Player me, Monster m)
+	{
+		final boolean alone = !me.isInParty();
+		int near = 0;
+		int levels = 0;
+		for (Player p : alone ? List.of(me) : me.getParty().getMembers())
+		{
+			if (!p.isDead() && ((p == me) || (me.calculateDistance3D(p) <= CREW_NEAR)))
+			{
+				near++;
+				levels += p.getLevel();
+			}
+		}
+		final AiSignsTactic.Solo kind = alone ? AiSignsTactic.soloKind(AiData.roleOfClass(me.getPlayerClass().getId())) : AiSignsTactic.Solo.NO;
+		return AiSignsTactic.tooStrong(Math.round(levels / (float) Math.max(1, near)), m.getLevel(), near, kind == AiSignsTactic.Solo.STRONG) || ((kind == AiSignsTactic.Solo.MAGE) && AiSignsTactic.tooStrongForMage(me.getLevel(), m.getLevel()));
 	}
 
 	/** Where the bot strikes a monster from: a caster and a bow - from their range, the others hand to hand. */

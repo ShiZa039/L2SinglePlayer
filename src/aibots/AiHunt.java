@@ -3301,6 +3301,7 @@ final class AiHunt
 	{
 		AiSignsWalk.left(_bot); // Owner 29.12: a party made inside the dungeon ends with the outing.
 		_labRoom = false; // ADR-1005: the room the walk of the outing (AiSignsWalk) led it to.
+		_manualByPlayer = false; // The review of 29.12 (second look): the walk's rooms set it (labRoom) - the next hunt is the bot's own again.
 		_labShape = null;
 		_labStrict = false;
 		_labStay = false;
@@ -3319,6 +3320,15 @@ final class AiHunt
 	long dungeonUntil()
 	{
 		return _dungeonUntil;
+	}
+
+	/** Owner 29.12: the bot stays inside with its party longer than its own time (AiSignsWalk.stays). */
+	void dungeonStay(long until)
+	{
+		if (_dungeonUntil > 0)
+		{
+			_dungeonUntil = Math.max(_dungeonUntil, until);
+		}
 	}
 
 	/** Core 01.12b: every spot of the outing's zone was empty or unreachable for this bot (AiSignsDungeon: "empty everywhere"). */

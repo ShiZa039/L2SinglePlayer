@@ -195,6 +195,7 @@ public final class GmStockTest
 		check((AiGmStock.price(off, 1) == -1) && (AiGmStock.price(off, 1835) == 7), "save: a category switched off sells nothing, the others sell");
 		final AiGmStock.Stock other = AiGmStock.saved(next, null, List.of(map("id", 1, "cur", 1458, "price", 3)), places, refused);
 		check((AiGmStock.price(other, 1) == -1) && (AiGmStock.botPrice(other, 1) == -1) && AiGmStock.sold(other, other.lines().get(1)), "another currency: sold in the game, no adena price, not for the bots");
+		check(AiGmStock.saved(next, null, List.of(map("id", 1, "cur", 1458, "price", 0)), places, refused).lines().get(1).price() == 1, "review 29.12 (2): another currency - one piece at least; \"free\" is adena 0 only");
 		final AiGmStock.Stock gone = AiGmStock.saved(next, null, List.of(map("id", 1, "on", false)), places, refused);
 		check((AiGmStock.price(gone, 1) == -1) && (gone.lines().get(1).price() == 1000), "a line switched off is not sold and keeps its price");
 		final AiGmStock.Stock huge = AiGmStock.saved(next, null, List.of(map("id", 1, "price", 9_999_999_999_999L), map("id", 2, "price", -5)), places, refused);

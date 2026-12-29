@@ -380,7 +380,7 @@ final class AiSignsDungeon
 		{
 			if (!me.isDead() && !me.isTeleporting() && !bot.isEscaping())
 			{
-				outingTick(bot, me, st);
+				outingTick(bot, me);
 			}
 			if (bot.getHunt().dungeonUntil() == 0)
 			{
@@ -538,7 +538,7 @@ final class AiSignsDungeon
 	private static String enter(AiBot bot, Player me, AiSignsRules.Dungeon d, AiData.Zone zone)
 	{
 		final String label = d.name() + " (Lv " + d.minLevel() + "-" + d.maxLevel() + ")";
-		final String result = AiAct.choose(bot, label);
+		final String result = !AiSignsTactic.hasLeft(bot.getName(), System.currentTimeMillis()) ? "the day's minutes are spent" : AiAct.choose(bot, label); // The review of 29.12 (second look): asked at the way in too.
 		if (Math.hypot(me.getX() - d.x(), me.getY() - d.y()) > 1500)
 		{
 			return "не попал в " + d.name() + ": " + result;
@@ -620,8 +620,9 @@ final class AiSignsDungeon
 	}
 
 	/** Inside a dungeon: out when the time is over / outgrown / closed / empty / switched off - SoE, else /unstuck, in a quiet moment; found outside - over. */
-	private static void outingTick(AiBot bot, Player me, Outing st)
+	static void outingTick(AiBot bot, Player me)
 	{
+		final Outing st = outing(bot);
 		final AiSignsRules.Dungeon d = st.dungeon;
 		if ((d == null) || (Math.hypot(me.getX() - d.x(), me.getY() - d.y()) > OUT_OF_DUNGEON))
 		{

@@ -366,15 +366,15 @@ final class AiErrand
 		// Core 27.11f: an item of the bots' GM shop (the mana potions before a siege) - the GM shop NPC at the bots' price.
 		// T1 (owner 14.12): the counter - while the GM shop is closed the Luxury Shop of Giran sells its goods next to the merchants.
 		final int counter = AiTraders.counterPrice(_itemId);
-		final boolean gm = (counter > 0) && AiGmShop.open();
+		final boolean gm = (counter >= 0) && AiGmShop.open(); // The review of 29.12 (second look): 0 is a price (given free), -1 - no offer.
 		final AiKb.Item item = AiKb.getItem(_itemId);
-		if ((item == null) && (counter <= 0))
+		if ((item == null) && (counter < 0))
 		{
 			return failed("не понял, что купить");
 		}
 		final String name = item != null ? item.name() : AiBrain.itemName(_itemId);
 		final Set<Integer> sellers = gm ? Set.of(AiBrain.GM_SHOP_NPC) : new HashSet<>(AiGmShop.sellers(_itemId, AiKb.sellersOf(_itemId)));
-		if (!gm && (counter > 0))
+		if (!gm && (counter >= 0))
 		{
 			sellers.add(AiTraders.LUXURY_NPC);
 		}

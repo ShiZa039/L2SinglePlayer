@@ -1505,7 +1505,7 @@ final class AiTrip
 		{
 			return mp;
 		}
-		return (gm > 0) && (find(me, npc -> npc.getId() == AiTraders.counterNpc()) != null) ? gm : mp;
+		return (gm >= 0) && (find(me, npc -> npc.getId() == AiTraders.counterNpc()) != null) ? gm : mp; // The review of 29.12 (second look): 0 is a price (given free), -1 - no offer.
 	}
 
 	/** The merchant in reach that sells the item cheapest (KB buylists), or null. */
@@ -1537,7 +1537,7 @@ final class AiTrip
 	{
 		final int gm = AiTraders.counterPrice(itemId); // T1: the counter (the GM shop / the Luxury Shop while it is closed).
 		final Npc m = cheapestMerchant(me, itemId);
-		final Npc gmShop = gm > 0 ? find(me, npc -> npc.getId() == AiTraders.counterNpc()) : null;
+		final Npc gmShop = gm >= 0 ? find(me, npc -> npc.getId() == AiTraders.counterNpc()) : null; // The review of 29.12 (second look): 0 is a price, -1 - no offer.
 		if (m == null)
 		{
 			return gmShop;
@@ -1695,7 +1695,7 @@ final class AiTrip
 			{
 				continue; // Bought from another NPC of this town (cheaper / the only one) - the next visit.
 			}
-			final int price = (npcId == AiTraders.counterNpc()) && (AiTraders.counterPrice(e.getKey()) > 0) ? AiTraders.counterPrice(e.getKey()) : AiBrain.botPrice(e.getKey(), AiKb.shopPrice(npcId, e.getKey()));
+			final int price = (npcId == AiTraders.counterNpc()) && (AiTraders.counterPrice(e.getKey()) >= 0) ? AiTraders.counterPrice(e.getKey()) : AiBrain.botPrice(e.getKey(), AiKb.shopPrice(npcId, e.getKey()));
 			final int n = Math.min(Math.min(e.getValue(), AiTraders.luxuryAt(npcId) ? AiTraders.MAX_COUNT : Integer.MAX_VALUE), spendable(me) / Math.max(1, price));
 			if (dbg() && (n < e.getValue()))
 			{
@@ -1810,7 +1810,7 @@ final class AiTrip
 	{
 		final Map<Integer, Integer> out = new HashMap<>();
 		final int gm = AiTraders.counterPrice(itemId); // T1: the counter's price (gmTowns - the towns of the counter NPC).
-		if (gm > 0)
+		if (gm >= 0)
 		{
 			for (int town : gmTowns)
 			{
@@ -1994,14 +1994,15 @@ final class AiTrip
 		}
 		final int planned = _trip.supplies().getOrDefault(id, 0);
 		final int want = Math.min(penalty, Math.max(1, planned));
-		final Npc seller = find(me, n -> sup.sellers().contains(n.getId()));
-		if (seller != null)
+		final Npc seller = find(me, n -> AiShotKit.sellsAt(sup, n.getId())); // The review of 29.12 (second look): the GM shop only while it sells it to the bots, at its price.
+		final int unit = seller == null ? -1 : AiShotKit.priceAt(sup, seller.getId());
+		if ((seller != null) && (unit >= 0))
 		{
 			if (!walkTo(me, seller))
 			{
 				return;
 			}
-			if (spendable(me) < sup.price())
+			if (spendable(me) < unit)
 			{
 				final Npc keeper = find(me, Npc::isWarehouse);
 				final long bank = me.getWarehouse().getInventoryItemCount(57, -1);
@@ -2011,13 +2012,13 @@ final class AiTrip
 					{
 						return;
 					}
-					AiSocial.withdraw(me, 57, (int) Math.min(bank, ((long) sup.price() * want) - spendable(me)), keeper);
+					AiSocial.withdraw(me, 57, (int) Math.min(bank, ((long) unit * want) - spendable(me)), keeper);
 					_stepStarted = now;
 					return; // Back to the merchant next tick.
 				}
 			}
-			final int n = Math.min(want, spendable(me) / Math.max(1, sup.price()));
-			if ((n > 0) && AiSocial.buyFromNpc(me, id, n, sup.price(), seller))
+			final int n = Math.min(want, spendable(me) / Math.max(1, unit));
+			if ((n > 0) && AiSocial.buyFromNpc(me, id, n, AiShotKit.priceAt(sup, seller.getId()), seller))
 			{
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + sup.name() + " x" + n + " (death penalty " + penalty + ").");
 				_bot.event("buy", "купил" + _bot.getPersona().g("", "а") + " " + sup.name() + " x" + n + " у " + seller.getName() + " - снимаю штраф смерти " + penalty);
@@ -2576,7 +2577,7 @@ final class AiTrip
 				final AiData.Supply bs = AiData.getSupply(b.getKey());
 				if (AiShotKit.sellsAt(bs, seller.getId()))
 				{
-					if (AiTraders.luxuryAt(seller.getId()) ? AiTraders.buy(me, seller, b.getKey(), b.getValue()) == null : AiSocial.buyFromNpc(me, b.getKey(), b.getValue(), AiBrain.botPrice(b.getKey(), bs.price()), seller)) // S: the Luxury Shop goods only by AiTraders.buy.
+					if (AiTraders.luxuryAt(seller.getId()) ? AiTraders.buy(me, seller, b.getKey(), b.getValue()) == null : AiSocial.buyFromNpc(me, b.getKey(), b.getValue(), AiShotKit.priceAt(bs, seller.getId()), seller)) // S: the Luxury Shop goods only by AiTraders.buy. The review of 29.12 (second look): the price of this very seller, asked again here.
 					{
 						_bot.event("buy", "купил " + bs.name() + " x" + b.getValue() + " у " + seller.getName() + " на " + String.join(", ", _wish.targets()));
 					}
@@ -2666,7 +2667,7 @@ final class AiTrip
 				continue;
 			}
 			final AiData.Supply sup = AiData.getSupply(e.getKey());
-			final Npc seller = sup == null ? null : find(me, n -> sup.sellers().contains(n.getId()));
+			final Npc seller = sup == null ? null : find(me, n -> AiShotKit.priceAt(sup, n.getId()) >= 0); // The review of 29.12 (second look): who sells it to a bot now.
 			if (seller == null)
 			{
 				if (dbg())
@@ -2676,7 +2677,7 @@ final class AiTrip
 				_smithJobs.remove(0);
 				return;
 			}
-			final long need = ((long) AiBrain.botPrice(e.getKey(), sup.price()) * lack) + job.adena();
+			final long need = ((long) AiShotKit.priceAt(sup, seller.getId()) * lack) + job.adena();
 			if (me.getAdena() < need)
 			{
 				final Npc keeper = find(me, Npc::isWarehouse);
@@ -2707,7 +2708,7 @@ final class AiTrip
 			{
 				return;
 			}
-			if (AiSocial.buyFromNpc(me, e.getKey(), lack, AiBrain.botPrice(e.getKey(), sup.price()), seller))
+			if (AiSocial.buyFromNpc(me, e.getKey(), lack, AiShotKit.priceAt(sup, seller.getId()), seller))
 			{
 				_bot.event("buy", "купил " + sup.name() + " x" + lack + " у " + seller.getName() + " (" + job.what() + ")");
 			}

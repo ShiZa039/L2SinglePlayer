@@ -21,6 +21,11 @@ import java.util.logging.Logger;
  * thread writes every file asked for at most once in {@value #EVERY_MS} ms, through a temporary file, and a shutdown hook writes
  * what is still waiting when the server stops. Before {@link #start} (a harness) the file is written at once, as it was.
  * <p>
+ * The review of 29.12 (second look): one write at a time - the whole round (taking the queue, asking for the texts, writing) runs
+ * under {@link #WRITE}, so the writer thread and the shutdown hook cannot write one file in the wrong order, and the hook waits
+ * for a round in progress. The queue's own lock is never held while a text is asked for (the one who gives the text takes its
+ * own lock, and it calls {@link #later} under that lock). A write that failed stays in the queue for the next round.
+ * <p>
  * Logic file (CLAUDE.md 2.3): JDK only.
  */
 final class AiLateWrite
@@ -28,6 +33,8 @@ final class AiLateWrite
 	private static final Logger LOGGER = Logger.getLogger(AiLateWrite.class.getName());
 	static final long EVERY_MS = 5_000;
 	private static final Map<Path, Supplier<String>> WAITING = new LinkedHashMap<>();
+	/** One round of writing at a time. */
+	private static final Object WRITE = new Object();
 	private static Thread _writer;
 
 	private AiLateWrite()
@@ -85,21 +92,32 @@ final class AiLateWrite
 	/** Writes everything that waits (the writer thread, the shutdown hook, a harness). */
 	static void flush()
 	{
-		final Map<Path, Supplier<String>> due;
-		synchronized (AiLateWrite.class)
+		synchronized (WRITE)
 		{
-			due = new LinkedHashMap<>(WAITING);
-			WAITING.clear();
-		}
-		for (Map.Entry<Path, Supplier<String>> e : due.entrySet())
-		{
-			try
+			final Map<Path, Supplier<String>> due;
+			synchronized (AiLateWrite.class)
 			{
-				write(e.getKey(), e.getValue().get());
+				due = new LinkedHashMap<>(WAITING);
+				WAITING.clear();
 			}
-			catch (RuntimeException ex)
+			for (Map.Entry<Path, Supplier<String>> e : due.entrySet())
 			{
-				LOGGER.log(Level.WARNING, "AiLateWrite: cannot write " + e.getKey() + ": " + ex);
+				boolean written = false;
+				try
+				{
+					written = write(e.getKey(), e.getValue().get());
+				}
+				catch (RuntimeException ex)
+				{
+					LOGGER.log(Level.WARNING, "AiLateWrite: cannot write " + e.getKey() + ": " + ex);
+				}
+				if (!written)
+				{
+					synchronized (AiLateWrite.class)
+					{
+						WAITING.putIfAbsent(e.getKey(), e.getValue()); // Tried again in the next round; a newer request, if any, stays.
+					}
+				}
 			}
 		}
 	}
@@ -110,7 +128,7 @@ final class AiLateWrite
 		return WAITING.size();
 	}
 
-	private static void write(Path file, String text)
+	private static boolean write(Path file, String text)
 	{
 		try
 		{
@@ -121,10 +139,12 @@ final class AiLateWrite
 			final Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
 			Files.writeString(tmp, text, StandardCharsets.UTF_8);
 			Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+			return true;
 		}
 		catch (IOException e)
 		{
 			LOGGER.log(Level.WARNING, "AiLateWrite: cannot write " + file + ": " + e.getMessage());
+			return false;
 		}
 	}
 }

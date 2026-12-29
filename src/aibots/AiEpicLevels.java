@@ -86,10 +86,9 @@ final class AiEpicLevels
 	/** AiLife after every reading of life.ini (under its lock): the templates are changed in the thread pool, only when needed. */
 	static void settingRead()
 	{
-		final boolean raised = AiLife.epicsLevel80();
-		if (due(_applied, raised))
+		if (due(_applied, AiLife.epicsLevel80()))
 		{
-			ThreadPool.execute(() -> apply(raised));
+			ThreadPool.execute(() -> apply(AiLife.epicsLevel80())); // The review of 29.12 (second look): the setting as it is when the task runs.
 		}
 	}
 

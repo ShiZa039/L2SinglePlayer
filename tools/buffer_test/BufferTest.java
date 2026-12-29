@@ -263,6 +263,17 @@ public final class BufferTest
 		final List<AiBufferStock.Sold> set = AiBufferStock.schemeSet(s, List.of(1068, 264, 1204, 395, 1068, 99999));
 		check((set.size() == 2) && (set.get(0).id() == 1068) && (set.get(1).id() == 1204), "a scheme gives what the buffer gives now, in its own order: no song (off), no hero buff, no unknown skill, nothing twice");
 		check(AiBufferStock.total(set) == (700 + AiBufferStock.unit(s.set(AiBufferStock.TIER_MAX))), "the price of a scheme - the sum of the buffs it gives now");
+		final List<Integer> long24 = new ArrayList<>();
+		for (AiBufferStock.Sold x : AiBufferStock.sold(AiBufferStock.defaults()))
+		{
+			if (long24.size() < (AiBufferStock.SLOTS + 4))
+			{
+				long24.add(x.id());
+			}
+		}
+		final List<AiBufferStock.Sold> cut = AiBufferStock.schemeSet(AiBufferStock.defaults(), long24);
+		check((long24.size() == (AiBufferStock.SLOTS + 4)) && (cut.size() == AiBufferStock.SLOTS) && (cut.get(0).id() == long24.get(0)) && (AiBufferStock.total(cut) == AiBufferStock.total(cut.subList(0, AiBufferStock.SLOTS))), "review 29.12 (2): an old scheme of " + (AiBufferStock.SLOTS + 4) + " buffs gives, and is paid as, its first " + AiBufferStock.SLOTS);
+
 		check(AiBufferStock.fits(s, List.of(1068), 1204) && !AiBufferStock.fits(s, List.of(1068), 1068) && !AiBufferStock.fits(s, List.of(), 264) && !AiBufferStock.fits(s, List.of(), 395), "into a scheme: a buff the buffer gives, once");
 		final List<Integer> full = new ArrayList<>();
 		for (int i = 0; i < AiBufferStock.SLOTS; i++)
@@ -411,6 +422,9 @@ public final class BufferTest
 		check(body.contains("if (set.isEmpty() || !pay(player, npc, price, stock.currency()))") && body.contains("if (!pay(player, npc, sold.price(), stock.currency()))"), "a player pays before the cast - for a full set and for a single buff (owner 28.12: the price works everywhere)");
 		check(body.contains("(has(p, currency) < amount)") && body.contains("p.reduceAdena(ItemProcessType.FEE, (int) amount, npc, true)") && body.contains("p.destroyItemByItemId(ItemProcessType.FEE, currency, (int) amount, npc, true)"), "the payment: adena, or the item of the page; too little - nothing is taken");
 		check(body.contains("ItemData.getInstance().getTemplate(n.intValue()) == null"), "a currency the server has no item for is refused, nothing is saved");
+		check(!body.contains("offer(p)") && body.contains("for (AiBufferStock.Sold s : offer(p, stock).values())") && body.contains("ThreadPool.execute(() -> sync(open(), AiLife.buffs2Hours()));"), "review 29.12 (2): the prices and the currency of a visit come from one reading of the stock; the setting is read when the task runs");
+		final String pageNow = read(root, "web/buffer.js");
+		check(pageNow.contains("make('span', 'muted', curText())") && !pageNow.contains("make('span', 'muted', '\u0430\u0434\u0435\u043d')"), "review 29.12 (2): the page names the buffer's currency beside a price");
 		check(body.contains("!pay(p, npc, s.price(), stock.currency())") && body.contains("AiBufferStock.forBot(stock, id)") && body.contains("AiBuffs.budget(p)") && body.contains("AiBufferStock.botAllowance(p.getAdena(), AiBuffs.budget(p), AiBuffs.greedOf(bot), roll)") && body.contains("if (currency != AiBufferStock.ADENA)\n\t\t{\n\t\t\treturn has(p, currency);"), "a bot pays the same price in the same currency - from its buff budget in adena - and takes only what is for the bots");
 		check(body.contains("player.calculateDistance3D(npc) > (TALK * 2)") && body.contains("npc.getId() != NPC_ID"), "a click from afar or on another NPC gives no buff");
 		final String script = Files.readString(root.resolve("src").resolve("datapack").resolve("scripts").resolve("custom").resolve("LiveServer").resolve("LiveServer.java"), StandardCharsets.UTF_8).replace("\r\n", "\n");

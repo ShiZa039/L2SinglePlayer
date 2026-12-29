@@ -681,7 +681,7 @@ public final class AiGmStock
 		for (Line l : stock.lines().values())
 		{
 			final long[] b = bounds(places.get(l.id()));
-			final long min = l.currency() == ADENA ? b[0] : 0;
+			final long min = l.currency() == ADENA ? b[0] : 1; // The review of 29.12 (second look): another currency - one piece at least (the core asks for one in the bag anyway); free is adena 0 only.
 			final boolean on = l.on() && (min <= b[1]);
 			if (l.on() && !on && (refused != null))
 			{

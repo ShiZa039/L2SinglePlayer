@@ -696,7 +696,11 @@ final class AiBufferStock
 		return n.matches("[\\p{L}\\p{Nd}]{1," + SCHEME_NAME_MAX + "}") ? n : null;
 	}
 
-	/** The buffs of a scheme the buffer gives now, in the scheme's order (a buff switched off since is left out, and not paid). */
+	/**
+	 * The buffs of a scheme the buffer gives now, in the scheme's order (a buff switched off since is left out, and not paid).
+	 * The review of 29.12 (second look): no more than {@value #SLOTS} of them - a scheme that came over from the core's table may
+	 * be longer (its ids are kept for the editor); the same cut set is shown, paid and cast.
+	 */
 	static List<Sold> schemeSet(Stock stock, List<Integer> ids)
 	{
 		final Map<Integer, Sold> byId = new LinkedHashMap<>();
@@ -707,7 +711,7 @@ final class AiBufferStock
 		final List<Sold> out = new ArrayList<>();
 		for (int id : ids)
 		{
-			if (byId.containsKey(id) && out.stream().noneMatch(x -> x.id() == id))
+			if ((out.size() < SLOTS) && byId.containsKey(id) && out.stream().noneMatch(x -> x.id() == id))
 			{
 				out.add(byId.get(id));
 			}

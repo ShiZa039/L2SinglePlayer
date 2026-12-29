@@ -218,6 +218,53 @@ final class AiSignsTactic
 		return goes(d.spent, quota(name, d.day), d.lastEnd == 0 ? Long.MAX_VALUE : now - d.lastEnd);
 	}
 
+	/** The review of 29.12 (second look): has the bot any of its day's minutes left (a member of a party is asked before the way in too). */
+	static boolean hasLeft(String name, long now)
+	{
+		final Days d = days(name, now);
+		return d.spent < quota(name, d.day);
+	}
+
+	/** Owner 29.12: what a member whose own time is up does while its party goes on. */
+	enum Stay
+	{
+		FREE,
+		PAY,
+		LEAVE
+	}
+
+	/** A friend is one the bot likes at least this much (AiPersona.affinity; the same number as AiCombat's friend). */
+	static final int STAY_FRIEND = 25;
+	/** The pay for staying: adena for a minute for every level of the bot, before its greed. */
+	static final int STAY_ADENA = 40;
+	/** The leader pays when it keeps at least this many times the pay. */
+	static final int STAY_PURSE = 3;
+
+	/**
+	 * Owner 29.12 ("it goes for the least outing, and may sit there longer if the others of the group still need it - but it may
+	 * ask for extra pay; if they are its friends or clan mates it may stay for free too, by its character"): the own time of a
+	 * party member is up and its party goes on.
+	 * @param kin the leader is of its clan or a friend
+	 * @param greed its greed 0..1, {@code sociability} 0..1
+	 * @return for kin - free, unless it is greedy (then for pay); for a stranger - for pay, unless it is generous and sociable (free)
+	 */
+	static Stay stay(boolean kin, double greed, double sociability)
+	{
+		return kin ? greed >= 0.7 ? Stay.PAY : Stay.FREE : (greed <= 0.3) && (sociability >= 0.5) ? Stay.FREE : Stay.PAY;
+	}
+
+	/** The pay it asks for {@code minutes} more: by its level and its greed. */
+	static long stayPrice(int level, int minutes, double greed)
+	{
+		return Math.round(Math.max(1, level) * (double) STAY_ADENA * Math.max(1, minutes) * (0.5 + Math.max(0, Math.min(1, greed))));
+	}
+
+	/** The leader pays for it: it keeps {@value #STAY_PURSE} times the pay at least. */
+	static boolean paysStay(long leaderAdena, long price)
+	{
+		return leaderAdena >= (price * STAY_PURSE);
+	}
+
 	/** The pause after an outing (ms). */
 	static long gapMs()
 	{

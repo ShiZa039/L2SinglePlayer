@@ -143,14 +143,10 @@ final class AiTextbook
 	static synchronized String set(String key, int value)
 	{
 		load();
-		final Key k = KEYS.get(key);
-		if (k == null)
+		final String out = bounds(key, value);
+		if (out != null)
 		{
-			return "no such rule: " + key;
-		}
-		if ((value < k.min()) || (value > k.max()))
-		{
-			return key + " is " + k.min() + ".." + k.max();
+			return out;
 		}
 		if (pairBroken(key, value, "quotaMin", "quotaMax") || pairBroken(key, value, "outingMin", "outingMax"))
 		{
@@ -160,6 +156,33 @@ final class AiTextbook
 		publish();
 		save();
 		return null;
+	}
+
+	/** The pairs "the least - the most" of the rules. */
+	private static final String[][] PAIRS =
+	{
+		{
+			"quotaMin",
+			"quotaMax"
+		},
+		{
+			"outingMin",
+			"outingMax"
+		}
+	};
+	/** The last write of the file failed (the page is told). */
+	private static boolean _unsaved;
+
+	/** Is the number a rule and within its bounds: {@code null}, or why not. */
+	private static String bounds(String key, int value)
+	{
+		final Key k = KEYS.get(key);
+		return k == null ? "no such rule: " + key : (value < k.min()) || (value > k.max()) ? key + " is " + k.min() + ".." + k.max() : null;
+	}
+
+	private static String raidBounds(int bossId, Raid plan)
+	{
+		return bossId <= 0 ? "no boss" : (plan.healers() < 1) || (plan.healers() > 3) || (plan.tanks() < 1) || (plan.tanks() > 2) || (plan.waitMs() < 4000) || (plan.waitMs() > 13_000) || (plan.manaPct() < 0) || (plan.manaPct() > 100) || (plan.retreatDead() < 0) || (plan.retreatDead() > 40) || (plan.margin() < 0) || (plan.margin() > 4) ? "the plan is out of the bounds of a raid plan" : null;
 	}
 
 	private static boolean pairBroken(String key, int value, String least, String most)
@@ -200,9 +223,9 @@ final class AiTextbook
 		}
 		else
 		{
-			if ((plan.healers() < 1) || (plan.healers() > 3) || (plan.tanks() < 1) || (plan.tanks() > 2) || (plan.waitMs() < 4000) || (plan.waitMs() > 13_000) || (plan.manaPct() < 0) || (plan.manaPct() > 100) || (plan.retreatDead() < 0) || (plan.retreatDead() > 40) || (plan.margin() < 0) || (plan.margin() > 4))
+			if (raidBounds(bossId, plan) != null)
 			{
-				return "the plan is out of the bounds of a raid plan";
+				return raidBounds(bossId, plan);
 			}
 			RAID_DRAFT.put(bossId, new Raid(plan.healers(), plan.tanks(), plan.waitMs(), plan.manaPct(), plan.retreatDead(), plan.margin(), plan.bossFirst(), cut(plan.from())));
 		}
@@ -316,36 +339,77 @@ final class AiTextbook
 		final StringBuilder error = new StringBuilder();
 		if (body instanceof Map<?, ?> m)
 		{
+			// The review of 29.12 (second look: "a refused request changed a part of the draft, the order of the fields changed the
+			// result"): the whole request is checked first, on the numbers as they would be after it; one thing refused - nothing of
+			// the request is done.
+			load();
+			final Map<String, Integer> changes = new LinkedHashMap<>();
 			if (m.get("set") instanceof Map<?, ?> set)
 			{
 				for (Map.Entry<?, ?> e : set.entrySet())
 				{
-					final String why = e.getValue() instanceof Number n ? set(String.valueOf(e.getKey()), n.intValue()) : e.getKey() + " is not a number";
+					final String key = String.valueOf(e.getKey());
+					final String why = e.getValue() instanceof Number n ? bounds(key, n.intValue()) : key + " is not a number";
 					if (why != null)
 					{
 						error.append(error.length() == 0 ? "" : "; ").append(why);
 					}
+					else
+					{
+						changes.put(key, ((Number) e.getValue()).intValue());
+					}
+				}
+				for (String[] pair : PAIRS)
+				{
+					final int lo = changes.getOrDefault(pair[0], DRAFT.getOrDefault(pair[0], KEYS.get(pair[0]).def()));
+					final int hi = changes.getOrDefault(pair[1], DRAFT.getOrDefault(pair[1], KEYS.get(pair[1]).def()));
+					if ((changes.containsKey(pair[0]) || changes.containsKey(pair[1])) && (lo > hi))
+					{
+						error.append(error.length() == 0 ? "" : "; ").append(pair[0]).append(": the least is over the most");
+					}
 				}
 			}
+			int boss = 0;
+			Raid plan = null;
 			if (m.get("raid") instanceof Map<?, ?> r)
 			{
-				final String why = setRaid(num(r.get("boss"), 0), new Raid(num(r.get("healers"), 2), num(r.get("tanks"), 1), num(r.get("waitSec"), 4) * 1000, num(r.get("manaPct"), 90), num(r.get("retreatDead"), 0), num(r.get("margin"), 0), Boolean.TRUE.equals(r.get("bossFirst")), "the page"));
+				boss = num(r.get("boss"), 0);
+				plan = new Raid(num(r.get("healers"), 2), num(r.get("tanks"), 1), num(r.get("waitSec"), 4) * 1000, num(r.get("manaPct"), 90), num(r.get("retreatDead"), 0), num(r.get("margin"), 0), Boolean.TRUE.equals(r.get("bossFirst")), "the page");
+				final String why = raidBounds(boss, plan);
 				if (why != null)
 				{
 					error.append(error.length() == 0 ? "" : "; ").append(why);
 				}
 			}
-			if (m.get("raidDrop") instanceof Number drop)
+			if (error.length() == 0)
 			{
-				setRaid(drop.intValue(), null);
-			}
-			if (Boolean.TRUE.equals(m.get("revert")))
-			{
-				revert();
-			}
-			if (Boolean.TRUE.equals(m.get("release")) && (error.length() == 0))
-			{
-				release(now);
+				_unsaved = false;
+				if (!changes.isEmpty())
+				{
+					DRAFT.putAll(changes);
+					publish();
+					save();
+				}
+				if (plan != null)
+				{
+					setRaid(boss, plan);
+				}
+				if (m.get("raidDrop") instanceof Number drop)
+				{
+					setRaid(drop.intValue(), null);
+				}
+				if (Boolean.TRUE.equals(m.get("revert")))
+				{
+					revert();
+				}
+				if (Boolean.TRUE.equals(m.get("release")))
+				{
+					release(now);
+				}
+				if (_unsaved)
+				{
+					error.append("the textbook file was not written - the change lives until the server stops");
+				}
 			}
 		}
 		else
@@ -370,6 +434,7 @@ final class AiTextbook
 		}
 		catch (IOException e)
 		{
+			_unsaved = true;
 			LOGGER.log(Level.WARNING, "AiTextbook: " + file + " was not written - the textbook lives in memory until the next change", e);
 		}
 	}

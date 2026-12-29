@@ -468,7 +468,7 @@ const BufferPage = (function () {
 				price.inputMode = 'numeric';
 				price.value = line.price >= 0 ? money(line.price) : '';
 				price.placeholder = 'по уровню: ' + money(priceFor(line, tierNow(), setsNow(), slots));
-				price.title = 'Своя цена в адене (0 — бесплатно). Пусто — цена по уровню: цена полного бафа, делённая на ' + slots;
+				price.title = 'Своя цена в валюте бафера: ' + curText() + ' (0 — бесплатно). Пусто — цена по уровню: цена полного бафа, делённая на ' + slots;
 				price.setAttribute('aria-label', 'Цена «' + b.n + '» в валюте бафера');
 				price.addEventListener('change', () => {
 					const n = price.value.trim() === '' ? AUTO : priceOf(price.value);
@@ -495,7 +495,7 @@ const BufferPage = (function () {
 					pending = edit(pending, lines, b.id, { level: Number(level.value) });
 					render();
 				});
-				ctl.append(bots, price, make('span', 'muted', 'аден'), level);
+				ctl.append(bots, price, make('span', 'muted', curText()), level);
 				tile.append(ctl);
 				box.append(tile);
 			}

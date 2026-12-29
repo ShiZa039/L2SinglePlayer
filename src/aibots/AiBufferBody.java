@@ -107,11 +107,11 @@ public final class AiBufferBody
 	/** AiLife after every reading of life.ini (under its lock): the work in the world goes to the thread pool, only when needed. */
 	static void settingRead()
 	{
-		final boolean open = open();
-		final boolean hours = AiLife.buffs2Hours();
-		if ((_applied == null) || (_applied != open) || (_hours == null) || (_hours != hours))
+		if ((_applied == null) || (_applied != open()) || (_hours == null) || (_hours != AiLife.buffs2Hours()))
 		{
-			ThreadPool.execute(() -> sync(open, hours));
+			// The review of 29.12 (second look): the setting is read when the task runs, not when it was queued - switched on and off
+			// at once, the first task sees "off" and puts no NPC into the world.
+			ThreadPool.execute(() -> sync(open(), AiLife.buffs2Hours()));
 		}
 	}
 
@@ -679,10 +679,9 @@ public final class AiBufferBody
 	// ---------------------------------------------------------------- a bot at the buffer
 
 	/** The buffs of its profession the bot lacks that the buffer gives to bots: slot - the skill. */
-	private static Map<AiBuffs.Slot, AiBufferStock.Sold> offer(Player p)
+	private static Map<AiBuffs.Slot, AiBufferStock.Sold> offer(Player p, AiBufferStock.Stock stock)
 	{
-		final Map<AiBuffs.Slot, AiBufferStock.Sold> out = new LinkedHashMap<>();
-		final AiBufferStock.Stock stock = AiBufferStock.stock();
+		final Map<AiBuffs.Slot, AiBufferStock.Sold> out = new LinkedHashMap<>(); // The review of 29.12 (second look): the caller's one reading of the stock - its prices go with its currency.
 		final AiBuffs.Profile pr = AiBuffs.profileOf(p);
 		final boolean longBuffs = AiLife.buffs2Hours();
 		final int room = AiBufferStock.room(Integer.MAX_VALUE, p.getStat().getMaxBuffCount(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount());
@@ -772,8 +771,9 @@ public final class AiBufferBody
 		{
 			return null;
 		}
-		final long money = purse(bot, p, AiBufferStock.stock().currency());
-		for (AiBufferStock.Sold s : offer(p).values())
+		final AiBufferStock.Stock stock = AiBufferStock.stock();
+		final long money = purse(bot, p, stock.currency());
+		for (AiBufferStock.Sold s : offer(p, stock).values())
 		{
 			if (s.price() <= money)
 			{
@@ -821,7 +821,7 @@ public final class AiBufferBody
 		// Owner 28.12: the whole set at once when most of it is missing; then (and otherwise) the buffs it still lacks, one by one.
 		final List<AiBufferStock.Sold> set = setFor(p, AiBufferStock.botSet(stock, AiGroup.isMystic(p)));
 		final long setPrice = AiBufferStock.total(set);
-		if (AiBufferStock.takesSet(offer(p).size(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount(), set.size(), setPrice, purse) && pay(p, npc, setPrice, stock.currency()))
+		if (AiBufferStock.takesSet(offer(p, stock).size(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount(), set.size(), setPrice, purse) && pay(p, npc, setPrice, stock.currency()))
 		{
 			taken += cast(npc, p, stock, set);
 			purse -= setPrice;
@@ -831,7 +831,7 @@ public final class AiBufferBody
 				AiDebugLog.log(bot.getName(), "BUFFS", "NPC BUFFER the full set of " + set.size() + " for " + setPrice);
 			}
 		}
-		for (AiBufferStock.Sold s : offer(p).values())
+		for (AiBufferStock.Sold s : offer(p, stock).values())
 		{
 			if ((s.price() > purse) || !pay(p, npc, s.price(), stock.currency()))
 			{

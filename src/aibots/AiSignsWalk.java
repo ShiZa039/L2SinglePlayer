@@ -84,6 +84,16 @@ final class AiSignsWalk
 			{
 				joins(bot, me);
 			}
+			else if (!me.getParty().isLeader(me) && (System.currentTimeMillis() > bot.getHunt().dungeonUntil()) && !stays(bot, me, System.currentTimeMillis()))
+			{
+				// The review of 29.12 (second look): its own time is up and it does not stay - its outing ends here (this tick never
+				// reaches AiSignsDungeon's own look); with monsters on it the walk goes on till a quiet moment.
+				AiSignsDungeon.outingTick(bot, me);
+				if (bot.getHunt().dungeonUntil() <= 0)
+				{
+					return true;
+				}
+			}
 			final AiDungeonLabState.Group g = groupOf(me, true);
 			if ((g == null) || g.liveRooms.isEmpty())
 			{
@@ -216,9 +226,93 @@ final class AiSignsWalk
 		}
 	}
 
+	/** Who asked for pay to stay: {the moment it gives up waiting for the pay, the pay}. */
+	private static final Map<String, long[]> STAYS = new ConcurrentHashMap<>();
+	/** The pay is waited for this long (the trade needs the two side by side, not in a fight). */
+	static final long STAY_PAY_MS = 90_000;
+	private static final long[] GOES =
+	{
+		0,
+		-1
+	};
+
+	/**
+	 * Owner 29.12 ("it may sit there longer if the others of the group still need it - but it may ask for extra pay; for friends
+	 * or clan mates it may stay for free, by its character"): the own time of a party member is up while its leader goes on.
+	 * @return {@code true} - it stays (its time is moved to the leader's), or still waits for the pay; {@code false} - it leaves
+	 */
+	private static boolean stays(AiBot bot, Player me, long now)
+	{
+		final Player lead = leadOf(me);
+		final AiBot leader = lead == null ? null : AiBotManager.getInstance().getBot(lead.getName());
+		final long until = leader == null ? 0 : leader.getHunt().dungeonUntil();
+		final String key = bot.getName().toLowerCase(Locale.ROOT);
+		if ((leader == null) || (until < (now + 120_000)))
+		{
+			STAYS.put(key, GOES);
+			return false; // The party itself is about to leave: nothing to stay for.
+		}
+		final int minutes = (int) Math.max(1, (until - now) / 60_000);
+		final long[] asked = STAYS.get(key);
+		if ((asked != null) && (asked[1] < 0))
+		{
+			return false; // It has said it leaves.
+		}
+		if (asked == null)
+		{
+			final AiPersona.Traits t = bot.getPersona().traits();
+			final boolean kin = ((me.getClanId() > 0) && (me.getClanId() == lead.getClanId())) || (bot.getPersona().affinity(lead.getName()) >= AiSignsTactic.STAY_FRIEND);
+			final AiSignsTactic.Stay stay = AiSignsTactic.stay(kin, t == null ? 0.5 : t.greed(), t == null ? 0.5 : t.sociability());
+			if (stay == AiSignsTactic.Stay.FREE)
+			{
+				bot.getHunt().dungeonStay(until);
+				say(bot, "its own time is up - stays " + minutes + " min more with " + lead.getName() + " for free (" + (kin ? "a friend or a clan mate" : "generous") + ")");
+				bot.event("signs", "моё время вышло, но остаюсь с группой ещё на " + minutes + " мин - бесплатно");
+				return true;
+			}
+			final long price = AiSignsTactic.stayPrice(me.getLevel(), minutes, t == null ? 0.5 : t.greed());
+			if (!AiSignsTactic.paysStay(lead.getAdena(), price))
+			{
+				say(bot, "its own time is up - asks " + price + " adena for " + minutes + " min more, " + lead.getName() + " cannot pay: leaves");
+				STAYS.put(key, GOES);
+				return false;
+			}
+			STAYS.put(key, new long[]
+			{
+				now + STAY_PAY_MS,
+				price
+			});
+			say(bot, "its own time is up - asks " + lead.getName() + " for " + price + " adena to stay " + minutes + " min more");
+			return true;
+		}
+		if (now > asked[0])
+		{
+			STAYS.put(key, GOES);
+			say(bot, "the pay for staying did not come in " + (STAY_PAY_MS / 1000) + " s: leaves");
+			return false;
+		}
+		if (!bot.isUnderAttack() && !me.isInCombat() && !lead.isInCombat() && (AiSocial.giveAdena(lead, me, (int) Math.min(Integer.MAX_VALUE, asked[1])) > 0))
+		{
+			STAYS.remove(key);
+			bot.getHunt().dungeonStay(until);
+			say(bot, "got " + asked[1] + " adena from " + lead.getName() + " - stays " + minutes + " min more");
+			bot.event("signs", "моё время вышло, остаюсь с группой ещё на " + minutes + " мин - за " + asked[1] + " аден");
+		}
+		return true;
+	}
+
+	private static void say(AiBot bot, String text)
+	{
+		if (AiDebugLog.on(bot.getName()))
+		{
+			AiDebugLog.log(bot.getName(), "SIGNS", "STAY " + text);
+		}
+	}
+
 	/** AiHunt.leaveDungeon: the outing of the bot is over - a party made inside the dungeon does not go on outside it. */
 	static void left(AiBot bot)
 	{
+		STAYS.remove(bot.getName().toLowerCase(Locale.ROOT));
 		final Player me = bot.getPlayer();
 		final boolean joined = JOINED.remove(bot.getName().toLowerCase(Locale.ROOT));
 		LOOKED.remove(bot.getName());

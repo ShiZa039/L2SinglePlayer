@@ -393,7 +393,7 @@ public class SignsPartyTest
 			fails.add("O2d busy: the buffs before an outing are dropped");
 		}
 		// O3: the bots inside leave by the ordinary end; the end itself does not ask the key.
-		if (!body(dungeon, "private static void outingTick(").contains("!on() ? OutingEnd.OFF : outingEnd("))
+		if (!body(dungeon, "static void outingTick(").contains("!on() ? OutingEnd.OFF : outingEnd("))
 		{
 			fails.add("O3 outingTick: off ends the outing");
 		}
