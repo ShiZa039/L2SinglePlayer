@@ -111,6 +111,43 @@ final class AiSignsTactic
 		return (pullerHp < r.of("pullerHp")) || ((healerMp >= 0) && ((fighters * 2) >= members) && (healerMp < r.of("healerMp")));
 	}
 
+	/**
+	 * Owner 29.12 ("no clean monster - take the lightest one"): which of the free monsters is taken when none fits the pack.
+	 * @param joiners for every candidate, nearest first: how many free monsters would come with it
+	 * @return the index of the one with the fewest (the nearest of equals); -1 - one of them fits the pack (the rule chooses), or none
+	 */
+	static int lightest(int[] joiners, int members)
+	{
+		int best = -1;
+		for (int i = 0; i < joiners.length; i++)
+		{
+			if (!crowded(joiners[i], members))
+			{
+				return -1;
+			}
+			if ((best < 0) || (joiners[i] < joiners[best]))
+			{
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	/** Owner 29.12: the classes that may take the crowd of a room alone - with a polearm, dressed by the grade, buffed. */
+	static final Set<String> POLE_ROLES = Set.of("POLEARM", "DESTROYER", "DWARF_HEAVY", "DWARF_LIGHT");
+	/** That many buffs on it at least. */
+	static final int POLE_BUFFS = 8;
+
+	/**
+	 * Owner 29.12 ("one at a time under the ground; the exceptions - a destroyer, a warlord, a dwarf with a polearm, well dressed
+	 * by the grade and buffed"): this bot alone is not held by the rule of the pack.
+	 * @param need the grade asked of its level (AiCoach.dungeonReady's rule for a strong class)
+	 */
+	static boolean poleCrowd(String role, boolean polearm, int weaponGrade, int armorGrade, int need, int buffs)
+	{
+		return (role != null) && POLE_ROLES.contains(role) && polearm && (weaponGrade >= need) && (armorGrade >= need) && (buffs >= POLE_BUFFS);
+	}
+
 	// ---------------------------------------------------------------- alone or with a crew
 
 	static Solo soloKind(String role)

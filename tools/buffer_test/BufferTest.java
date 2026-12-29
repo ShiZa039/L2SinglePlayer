@@ -435,6 +435,10 @@ public final class BufferTest
 		check(life.contains("\"NpcBuffer = false\", //") && life.contains("\"Buffs2Hours = true\", //"), "life.ini: NpcBuffer off and Buffs2Hours on by default");
 		check(life.contains("case \"npcbuffer\" -> npcBuffer = value.equalsIgnoreCase(\"true\");") && life.contains("case \"buffs2hours\" -> buffs2Hours = !value.equalsIgnoreCase(\"false\");") && life.contains("AiBufferBody.settingRead();"), "AiLife reads both keys and tells the body");
 		final String buffs = read(root, "AiBuffs.java");
+		// The review of 29.12.
+		check(buffs.contains("if (!hasSlot(p, slot) && (wornSlot(p, slot) || (fresh++ < room)))") && body.contains("if ((fresh >= room) && !AiBuffs.wornSlot(p, slot))") && buffs.contains("(!timeLeft || (info.getTime() >= refreshLeft(k)))"), "review 29.12: the limit of 20 is for the new buffs - one that runs out is renewed in its own place");
+		check(body.contains("bot.getBuffs().boughtAtNpc();") && buffs.contains("void boughtAtNpc()"), "review 29.12: buffs taken at the NPC count as a purchase (the outing is not put off)");
+		check(body.contains("final List<AiBufferStock.Sold> set = setFor(p, AiBufferStock.botSet(stock, AiGroup.isMystic(p)));") && body.contains("(b.songOrDance() && !longBuffs) || (b.consent() && !AiBuffs.botConsents(p)) || !AiBuffs.allowed(pr, slot, p)))"), "review 29.12: the full set goes by the rules of one buff - no songs and dances of two minutes, no Berserker Spirit for a tank");
 		check(buffs.contains("_npcVisit = AiBufferBody.visitFor(_bot, p);") && buffs.contains("AiBufferBody.visitTick(_bot, p, visit)") && buffs.contains("|| (_npcVisit != null)"), "AiBuffs: the NPC buffer first, the visit is driven every tick and counts as a deal");
 		final String map = read(root, "AiMap.java");
 		check(map.contains("case \"/api/buffer\" -> post ? AiBufferBody.save(body) : AiBufferBody.stateJson();") && map.contains("case \"/api/buffer/catalog\" -> AiBufferBody.catalogJson();"), "the page server answers /api/buffer and /api/buffer/catalog");

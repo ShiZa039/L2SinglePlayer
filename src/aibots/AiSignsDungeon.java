@@ -409,7 +409,7 @@ final class AiSignsDungeon
 			return null;
 		}
 		o.nextOuting = now + AiSignsTactic.LOOK_MS; // ADR-1005 (owner 28.12): the day's minutes of the bot, not a roll of three once in 40 min.
-		if ((!o.buffsDue || me.isInParty()) && !(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0)) && !AiSignsCrew.joins(bot, me, now)) // ADR-0101: an open crew takes it without the roll.
+		if (!AiSignsTactic.goes(bot.getName(), now) || ((!o.buffsDue || me.isInParty()) && !(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0)) && !AiSignsCrew.joins(bot, me, now))) // ADR-0101: an open crew takes it without the roll; the review of 29.12: but never a bot whose day's minutes are spent.
 		{
 			return null;
 		}
@@ -587,6 +587,7 @@ final class AiSignsDungeon
 		final AiSignsRules.Dungeon d;
 		final long now = System.currentTimeMillis();
 		final long minutes;
+		final boolean alone = (me == null) || !me.isInParty(); // The review of 29.12: asked before leaveDungeon takes it out of a party made inside.
 		synchronized (st)
 		{
 			// Core 01.12b (invariant review): the core's death listener and the bot's tick may both end it - the second call is quiet.
@@ -613,7 +614,7 @@ final class AiSignsDungeon
 			dbg(bot, "OUTING END " + end.key + (detail == null ? "" : " (" + detail + ")") + ": " + name + ", " + minutes + " min inside");
 		}
 		bot.event("signs", "выхожу из " + (d == null ? "подземелья" : d.name()) + " - " + end.words + ", был там " + minutes + " мин");
-		AiSignsTactic.ended(bot.getName(), end.key, (int) minutes, (me == null) || !me.isInParty(), now); // ADR-1005: the day's minutes; a quick death alone - help next time.
+		AiSignsTactic.ended(bot.getName(), end.key, (int) minutes, alone, now); // ADR-1005: the day's minutes; a quick death alone - help next time.
 		AiTutor.dungeon(bot, name, end, minutes, detail); // ADR-0091: a death or a flight - the cloud tutor looks at it, off this thread.
 		AiSignsParty.ended(bot, end); // 14.12: the party leader's end ends its members' outings too; a member's - only its seat.
 	}

@@ -39,8 +39,24 @@ const GmShopPage = (function () {
 		return {
 			id, name: r.n, icon: typeof r.i === 'string' ? r.i : '', cat: typeof r.c === 'string' ? r.c : 'other', sub: typeof r.s === 'string' ? r.s : 'all',
 			grade: GRADE_WORDS[r.g] ? r.g : 'NONE', ref: Number.isFinite(Number(r.p)) && Number(r.p) > 0 ? Math.floor(Number(r.p)) : 0,
-			desc: typeof r.d === 'string' ? r.d : '', stats, low: r.n.toLowerCase()
+			desc: typeof r.d === 'string' ? r.d : '', stats, low: r.n.toLowerCase(),
+			// The review of 29.12: the least adena price (the core raises a lower one to half of the reference price) and the greatest
+			// price (a stackable item: price x amount must fit the core's number).
+			lo: Number.isFinite(Number(r.lo)) && Number(r.lo) > 0 ? Math.floor(Number(r.lo)) : 0,
+			hi: Number.isFinite(Number(r.hi)) && Number(r.hi) >= 0 && r.hi !== undefined && r.hi !== null ? Math.min(PRICE_MAX, Math.floor(Number(r.hi))) : PRICE_MAX
 		};
+	}
+
+	/** The review of 29.12: a price of this item as the server will keep it - inside the item's bounds (the least one is for adena only). */
+	function bound(item, price, cur) {
+		const lo = cur === ADENA ? item.lo || 0 : 0;
+		const hi = item.hi === undefined ? PRICE_MAX : item.hi;
+		return Math.min(hi, Math.max(lo, priceOf(price)));
+	}
+
+	/** An item nobody saved: "not sold" at the reference price. */
+	function blank(item) {
+		return { id: item.id, on: false, bots: false, cur: ADENA, price: bound(item, item.ref, ADENA) };
 	}
 
 	function itemsOf(rows) {
@@ -73,7 +89,7 @@ const GmShopPage = (function () {
 
 	/** The line of an item as the page shows it now: the owner's unsaved one, else the saved one, else "not sold" at the reference price. */
 	function lineFor(item, saved, pending) {
-		return pending.get(item.id) || saved.get(item.id) || { id: item.id, on: false, bots: false, cur: ADENA, price: item.ref };
+		return pending.get(item.id) || saved.get(item.id) || blank(item);
 	}
 
 	function sameLine(a, b) {
@@ -87,8 +103,8 @@ const GmShopPage = (function () {
 	function edit(item, saved, pending, patch) {
 		const next = new Map(pending);
 		const now = Object.assign({}, lineFor(item, saved, pending), patch, { id: item.id });
-		now.price = priceOf(now.price);
-		const base = saved.get(item.id) || { id: item.id, on: false, bots: false, cur: ADENA, price: item.ref };
+		now.price = bound(item, now.price, now.cur);
+		const base = saved.get(item.id) || blank(item);
 		if (sameLine(now, base)) next.delete(item.id);
 		else next.set(item.id, now);
 		return next;
@@ -195,7 +211,7 @@ const GmShopPage = (function () {
 		return out;
 	}
 
-	const api = { ADENA, PRICE_MAX, PAGE, GRADE_WORDS, itemOf, itemsOf, lineOf, linesOf, priceOf, lineFor, edit, flagFor, editCat, matches, view, counts, saveBody, money, statLines, iconSrc, dirtyText, currencies };
+	const api = { ADENA, PRICE_MAX, PAGE, GRADE_WORDS, itemOf, itemsOf, lineOf, linesOf, priceOf, bound, lineFor, edit, flagFor, editCat, matches, view, counts, saveBody, money, statLines, iconSrc, dirtyText, currencies };
 
 	// ---------------------------------------------------------------- the page part
 
@@ -372,7 +388,7 @@ const GmShopPage = (function () {
 			const nm = make('div', 'nm', it.name);
 			if (it.grade !== 'NONE') nm.appendChild(make('span', 'grade', it.grade));
 			what.appendChild(nm);
-			what.appendChild(make('div', 'id', 'id ' + it.id + (c ? ' · ' + c.ru : '') + (it.ref ? ' · базовая цена ' + money(it.ref) : '')));
+			what.appendChild(make('div', 'id', 'id ' + it.id + (c ? ' · ' + c.ru : '') + (it.ref ? ' · базовая цена ' + money(it.ref) : '') + (it.lo > 0 ? ' · за адену не ниже ' + money(it.lo) : '') + (it.hi < PRICE_MAX ? ' · не выше ' + money(it.hi) : '')));
 			head.appendChild(what);
 			const sw = make('input', 'switch');
 			sw.type = 'checkbox';
@@ -446,6 +462,8 @@ const GmShopPage = (function () {
 			el.appendChild(ctl);
 			if (line.on && !catOn) el.appendChild(make('div', 'warn', 'Категория выключена — не продаётся'));
 			else if (line.on && line.price === 0) el.appendChild(make('div', 'warn', 'Цена 0 — отдаётся даром'));
+			if (line.cur === ADENA && it.lo > 0) price.title = 'Не ниже ' + money(it.lo) + ' — половина базовой цены: дешевле сервер не продаёт';
+			if (it.hi < PRICE_MAX) price.title = (price.title ? price.title + '. ' : '') + 'Не выше ' + money(it.hi) + ' — предмет покупают пачкой';
 			return el;
 		}
 

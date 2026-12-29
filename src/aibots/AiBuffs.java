@@ -655,6 +655,20 @@ final class AiBuffs
 	/** Core 15.11c: the player has a buff of the slot from someone (not his own aura / Sprint) with time left. */
 	static boolean hasSlot(Player p, Slot slot)
 	{
+		return slotOn(p, slot, true);
+	}
+
+	/**
+	 * The review of 29.12 ("with 20 buffs the bot does not renew the ones that run out"): a buff of the slot is on the player,
+	 * however little time it has left - its renewal takes no new buff place, the core puts the new one in the place of the old.
+	 */
+	static boolean wornSlot(Player p, Slot slot)
+	{
+		return slotOn(p, slot, false);
+	}
+
+	private static boolean slotOn(Player p, Slot slot, boolean timeLeft)
+	{
 		final AbnormalType type = abnormalOf(slot.ids[0]);
 		for (BuffInfo info : p.getEffectList().getEffects())
 		{
@@ -663,7 +677,7 @@ final class AiBuffs
 			{
 				continue;
 			}
-			if (((k.getId() == slot.ids[0]) || (!type.isNone() && (k.getAbnormalType() == type))) && (info.getTime() >= refreshLeft(k)))
+			if (((k.getId() == slot.ids[0]) || (!type.isNone() && (k.getAbnormalType() == type))) && (!timeLeft || (info.getTime() >= refreshLeft(k))))
 			{
 				return true;
 			}
@@ -1408,6 +1422,11 @@ final class AiBuffs
 	{
 		final Profile pr = profileOf(p);
 		final List<Buff> list = new ArrayList<>();
+		// The review of 28.12: a profession wants 22-26 buffs and a character holds 20 with the songs and dances - the buff over
+		// the limit pushed the oldest out and the bot bought that one again, in a circle. It wants only what still fits.
+		// The review of 29.12: that limit is for the new buffs only - one that is on the bot and runs out is renewed in its own place.
+		final int room = AiBufferStock.room(Integer.MAX_VALUE, p.getStat().getMaxBuffCount(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount());
+		int fresh = 0;
 		for (Slot slot : pr.wants())
 		{
 			final Buff b = slot.buff();
@@ -1415,15 +1434,12 @@ final class AiBuffs
 			{
 				continue; // Core 07.12b: a summon buff comes with a deal, it does not make the bot look for a seller.
 			}
-			if (!hasSlot(p, slot))
+			if (!hasSlot(p, slot) && (wornSlot(p, slot) || (fresh++ < room)))
 			{
 				list.add(b);
 			}
 		}
-		// The review of 28.12: a profession wants 22-26 buffs and a character holds 20 with the songs and dances - the buff over
-		// the limit pushed the oldest out and the bot bought that one again, in a circle. It wants only what still fits.
-		final int room = AiBufferStock.room(list.size(), p.getStat().getMaxBuffCount(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount());
-		return room < list.size() ? new ArrayList<>(list.subList(0, room)) : list;
+		return list;
 	}
 
 	/** What the seller can cast on the buyer now (old callers: no consent buffs, no songs / dances). */
@@ -2277,6 +2293,12 @@ final class AiBuffs
 	int boughtCount()
 	{
 		return _bought;
+	}
+
+	/** The review of 29.12: buffs taken from the NPC buffer are a purchase too (AiSignsDungeon: "anything bought - to the guide"). */
+	void boughtAtNpc()
+	{
+		_bought++;
 	}
 
 	/** The seller bot near that adds most of what this bot lacks, the haggle, the deal; {@code outing} - see {@link #shopNow}. */

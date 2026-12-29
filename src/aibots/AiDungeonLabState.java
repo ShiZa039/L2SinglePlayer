@@ -781,9 +781,13 @@ final class AiDungeonLabState
 		write(labFile, labJson());
 	}
 
+	/**
+	 * The review of 29.12: the rooms file is changed by the groups of the world's bots from their ticks (a pull point found, the
+	 * rooms of a dungeon made from its plan) - it is written by AiLateWrite's thread, not by the bot's.
+	 */
 	private static void saveRooms()
 	{
-		write(roomsFile, roomsJson());
+		AiLateWrite.later(roomsFile, AiDungeonLabState::roomsJson);
 	}
 
 	private static int num(Object o, String key, int def)

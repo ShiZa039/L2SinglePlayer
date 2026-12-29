@@ -14,6 +14,8 @@ import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
+import org.l2jmobius.gameserver.entity.item.Weapon;
+import org.l2jmobius.gameserver.entity.item.type.WeaponType;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
 
 /**
@@ -176,12 +178,154 @@ final class AiPull
 	 */
 	static boolean crewCrowded(AiBot bot, Player me, Monster m)
 	{
+		final int[] look = crewLook(bot, me, m);
+		if (look[0] < 0)
+		{
+			return look[0] == BARRED;
+		}
+		// Owner 29.12: no monster fits the pack - the lightest one (AiHunt.findTarget asked lightest) is taken, the bot does not stand idle.
+		final long[] light = LIGHT.get(bot.getName());
+		if ((light != null) && (light[0] == m.getObjectId()) && (System.currentTimeMillis() < light[1]))
+		{
+			return false;
+		}
+		return AiSignsTactic.crowded(look[0], look[1]);
+	}
+
+	/** {@link #crewLook}: the rule does not ask about this monster (it is fought anyway) / it is not taken for its level or the group's rest. */
+	private static final int FREE = -1;
+	private static final int BARRED = -2;
+	/** The lightest monster a bot was let to take: {its object id, until when}. */
+	private static final Map<String, long[]> LIGHT = new ConcurrentHashMap<>();
+	private static final long LIGHT_MS = 20_000;
+	/** Owner 29.12: the monsters that could come with the one struck are looked for this far around it. */
+	static final int JOIN_LOOK = 1500;
+
+	/**
+	 * Owner 29.12 ("alone - one monster at a time and carefully, so that its group and the aggressive ones do not come on the
+	 * way or at the hit"): how many free monsters would come with {@code m} when {@code me} strikes it - the monsters of its clan
+	 * within the clan's help range of it, and the aggressive ones that see the bot on its straight way to the place it strikes from.
+	 * @param reach how far from the monster the bot strikes (0 - hand to hand; the range of a bow or a spell)
+	 */
+	static int joiners(Player me, Monster m, int reach)
+	{
+		final double d = Math.max(1, me.calculateDistance2D(m));
+		final double k = d <= reach ? 0 : (d - reach) / d;
+		final double sx = me.getX() + ((m.getX() - me.getX()) * k);
+		final double sy = me.getY() + ((m.getY() - me.getY()) * k);
+		final int help = m.getTemplate().getClanHelpRange();
+		int n = 0;
+		for (Monster o : World.getVisibleObjectsInRange(m, Monster.class, (int) Math.max(JOIN_LOOK, Math.min(3000, d + 600))))
+		{
+			if ((o == m) || o.isAlikeDead() || (AiBot.victimOf(o) != null) || (Math.abs(o.getZ() - m.getZ()) > 300))
+			{
+				continue;
+			}
+			final boolean clan = o.isInMyClan(m) && (o.calculateDistance2D(m) <= Math.max(help, o.getTemplate().getClanHelpRange()));
+			if (clan || (o.isAggressive() && (segment(o.getX(), o.getY(), me.getX(), me.getY(), sx, sy) <= o.getAggroRange())))
+			{
+				n++;
+			}
+		}
+		return n;
+	}
+
+	/** The distance from the point to the segment a - b. */
+	static double segment(double px, double py, double ax, double ay, double bx, double by)
+	{
+		final double dx = bx - ax;
+		final double dy = by - ay;
+		final double len = (dx * dx) + (dy * dy);
+		final double t = len <= 0 ? 0 : Math.max(0, Math.min(1, (((px - ax) * dx) + ((py - ay) * dy)) / len));
+		return Math.hypot(px - (ax + (t * dx)), py - (ay + (t * dy)));
+	}
+
+	/** Where the bot strikes a monster from: a caster and a bow - from their range, the others hand to hand. */
+	static int reach(Player me)
+	{
+		final AiTactics.Role role = AiTactics.role(me);
+		return (role == AiTactics.Role.NUKER) || (role == AiTactics.Role.SUMMONER) || (role == AiTactics.Role.HEALER) || (role == AiTactics.Role.BUFFER) ? 600 : Math.max(0, me.getPhysicalAttackRange() - 40);
+	}
+
+	/** Owner 29.12: a destroyer, a warlord or a dwarf with a polearm, dressed by the grade and buffed (AiSignsTactic.poleCrowd). */
+	static boolean pole(Player me)
+	{
+		final Weapon w = me.getActiveWeaponItem();
+		final int need = Math.min(2, AiBrain.gradeForLevel(Math.max(1, me.getLevel() - AiCoach.STRONG_GRADE_LAG)));
+		return AiSignsTactic.poleCrowd(AiData.roleOfClass(me.getPlayerClass().getId()), (w != null) && (w.getItemType() == WeaponType.POLE), AiSocial.weaponGrade(me), AiSocial.armorGrade(me), need, me.getEffectList().getBuffCount());
+	}
+
+	/**
+	 * Owner 29.12 ("no clean monster - take the lightest"): AiHunt.findTarget asks it before the rule. No free monster of the list
+	 * fits the pack - the one with the fewest that would come with it is let through {@link #crewCrowded} for a while.
+	 * @param found the candidates of the search
+	 */
+	static void lightest(AiBot bot, Player me, List<Monster> found)
+	{
+		final long now = System.currentTimeMillis();
+		final long[] kept = LIGHT.get(bot.getName());
+		final List<Monster> free = new ArrayList<>();
+		final List<Integer> counts = new ArrayList<>();
+		int near = 1;
+		final List<Monster> byWay = new ArrayList<>(found);
+		byWay.sort(java.util.Comparator.comparingDouble(me::calculateDistance2D));
+		for (Monster m : byWay)
+		{
+			if (!AiBot.onMe(m, me) && (AiBot.victimOf(m) != null))
+			{
+				continue; // Somebody else's fight: it is neither a choice nor a reason not to choose.
+			}
+			final int[] look = crewLook(bot, me, m);
+			if (look[0] == FREE)
+			{
+				LIGHT.remove(bot.getName()); // The rule does not ask here, or a monster is on somebody already: that one is fought.
+				return;
+			}
+			if (look[0] == BARRED)
+			{
+				continue;
+			}
+			if ((kept != null) && (kept[0] == m.getObjectId()) && (now < kept[1]))
+			{
+				return; // The one chosen a moment ago is still there: no new choice every tick.
+			}
+			near = look[1];
+			free.add(m);
+			counts.add(look[0]);
+		}
+		final int at = AiSignsTactic.lightest(counts.stream().mapToInt(Integer::intValue).toArray(), near);
+		if (at < 0)
+		{
+			LIGHT.remove(bot.getName());
+			return;
+		}
+		LIGHT.put(bot.getName(), new long[]
+		{
+			free.get(at).getObjectId(),
+			now + LIGHT_MS
+		});
+		if (AiDebugLog.on(bot.getName()))
+		{
+			AiDebugLog.log(bot.getName(), "SIGNS", "CAREFUL no monster here comes alone - the lightest one is taken: " + free.get(at).getName() + "#" + free.get(at).getObjectId() + ", " + counts.get(at) + " would come with it");
+		}
+	}
+
+	/**
+	 * What the crew's rule sees of the monster.
+	 * @return {how many would come with it, the members near}; the first below 0 - {@link #FREE} or {@link #BARRED}
+	 */
+	private static int[] crewLook(AiBot bot, Player me, Monster m)
+	{
 		// ADR-1005 (owner 28.12: "teach the usual bots what the lab learned"): a bot alone under the ground chooses for itself -
 		// the rules hold for it too; in a party - for the one that leads the hunt, as before.
 		final boolean alone = !me.isInParty();
 		if (!AiSignsCrew.careful(alone || bot.getGroup().leadsHunt(), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null))
 		{
-			return false;
+			return new int[]
+			{
+				FREE,
+				1
+			};
 		}
 		int near = 0;
 		int levels = 0;
@@ -206,9 +350,19 @@ final class AiPull
 		// The lab's rules by the released textbook: not above the group's level, no new pull while the puller or the healer is low.
 		if (AiSignsTactic.tooStrong(level, m.getLevel(), near, kind == AiSignsTactic.Solo.STRONG) || ((kind == AiSignsTactic.Solo.MAGE) && AiSignsTactic.tooStrongForMage(me.getLevel(), m.getLevel())) || AiSignsTactic.rests((int) me.getCurrentHpPercent(), healerMp, fighters, near))
 		{
-			return true;
+			return new int[]
+			{
+				BARRED,
+				near
+			};
 		}
-		return AiSignsTactic.crowded(World.getVisibleObjectsInRange(m, Monster.class, AiSignsCrew.CROWD_RANGE, o -> (o != m) && !o.isAlikeDead() && o.isAggressive() && (AiBot.victimOf(o) == null)).size(), near);
+		// Owner 29.12: the crowd is who would really come - the monster's clan and the aggressive ones on the way; a bot alone with a
+		// polearm, dressed and buffed, takes the crowd.
+		return new int[]
+		{
+			alone && pole(me) ? FREE : joiners(me, m, reach(me)),
+			near
+		};
 	}
 
 	/** A party member farther than this is not in the fight of the one that pulls (the group's size and level are of those near). */

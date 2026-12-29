@@ -222,6 +222,15 @@ final class AiSignsWalk
 		final Player me = bot.getPlayer();
 		final boolean joined = JOINED.remove(bot.getName().toLowerCase(Locale.ROOT));
 		LOOKED.remove(bot.getName());
+		if (me != null)
+		{
+			// The review of 29.12 ("a new outing gets the walk of the last one"): the walk named after this bot ends with its outing -
+			// the next outing begins a new one, in the dungeon it enters then.
+			final int id = AiSignsTactic.walkKey(me.getObjectId());
+			GROUPS.remove(id);
+			TIMES.remove(id);
+			AiDungeonLabDrive.liveCloses(id);
+		}
 		if ((me == null) || !me.isInParty())
 		{
 			return;
@@ -269,7 +278,16 @@ final class AiSignsWalk
 			return null;
 		}
 		final int id = AiSignsTactic.walkKey(lead.getObjectId());
-		final AiDungeonLabState.Group g = GROUPS.get(id);
+		AiDungeonLabState.Group g = GROUPS.get(id);
+		final long[] t = TIMES.get(id);
+		if ((g != null) && make && (t != null) && ((System.currentTimeMillis() - t[1]) > GONE_MS))
+		{
+			// The review of 29.12: a walk nobody stepped for GONE_MS is an old one (its end was missed) - it is not gone on with.
+			GROUPS.remove(id);
+			TIMES.remove(id);
+			AiDungeonLabDrive.liveCloses(id);
+			g = null;
+		}
 		return (g != null) || !make ? g : GROUPS.computeIfAbsent(id, k -> build(k, lead));
 	}
 

@@ -166,10 +166,9 @@ public final class AiGmShop
 		{
 			AiGmShopBody.syncSoon();
 		}
-		if (AiGmStock.custom())
-		{
-			AiGmStockBody.startSoon(); // ADR-1002: once - the owner's stock over the datapack's GM shop files.
-		}
+		// ADR-1002: once - the owner's stock over the datapack's GM shop files. The review of 29.12: asked without a condition - with no
+		// stock file it is this call that deletes the lists the page left behind (it chooses between the two itself).
+		AiGmStockBody.startSoon();
 	}
 
 	/** //aibot reload: brings the world to the setting now, in the GM's thread (idempotent). */

@@ -16,6 +16,8 @@ import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
+import org.l2jmobius.gameserver.mechanics.skill.Skill;
+import org.l2jmobius.gameserver.mechanics.skill.targets.TargetType;
 
 /**
  * The driver (ARCHITECTURE 18zzzzg; family {@link AiDungeonLab}). The fight itself is the bot's usual one (AiHunt: the search, the
@@ -593,6 +595,12 @@ final class AiDungeonLabDrive
 					pet.setTarget(take);
 					pet.getAI().setIntentionAttack(take);
 				}
+				// The review of 29.12: the owner is not at the pull point yet - it walks to it while the pet goes, never after the pet.
+				if (Math.hypot(me.getX() - camp.x(), me.getY() - camp.y()) > 150)
+				{
+					walk(bot, me, live, camp.x(), camp.y(), camp.z(), "to the pull point, the pet goes for the room " + petRoom.id());
+					return;
+				}
 				note(bot, live, take == null ? "no monster of the room " + petRoom.id() + " in sight for the pet" : "sends its pet for a monster of the room " + petRoom.id());
 				return;
 			}
@@ -617,6 +625,23 @@ final class AiDungeonLabDrive
 		if (puller && ("PULL".equals(g.phase) || "BACK".equals(g.phase)) && (camp != null))
 		{
 			final AiDungeonLabState.Room to = "PULL".equals(g.phase) ? roomOf(g, g.roomAt) : camp;
+			// Owner 29.12 ("mages, supports and summoners do not take a monster by the weapon at all"): a caster pulls by a spell from
+			// its range; without a spell to pull with it does not pull.
+			final boolean caster = pullsFromAfar(me);
+			final Skill spell = caster ? pullSpell(me) : null;
+			if (caster && (spell == null) && "PULL".equals(g.phase))
+			{
+				bot.getHunt().labRoom(camp.name(), camp.x(), camp.y(), camp.z(), campLeash(g, camp), true);
+				if (Math.hypot(me.getX() - camp.x(), me.getY() - camp.y()) > 150)
+				{
+					walk(bot, me, live, camp.x(), camp.y(), camp.z(), "back to the pull point: no spell to pull with");
+				}
+				else
+				{
+					note(bot, live, "has no spell to pull with and does not pull by hand - holds the pull point");
+				}
+				return;
+			}
 			if (to != null)
 			{
 				boolean near = false;
@@ -625,18 +650,50 @@ final class AiDungeonLabDrive
 				{
 					// Owner 26.12 ("it takes the centre and the left side only"): the puller goes to the nearest live monster of the room, not to
 					// the room's centre - a monster in a far corner is not within a hit's reach of the centre.
+						// Owner 29.12 ("carefully: so that its group and the aggressive ones do not come with it; no clean one - the lightest"):
+					// with nothing on it yet the puller takes the monster the fewest would come with, the nearest of equals, and keeps
+					// to that choice; with one on it already - the nearest, as before.
+					final Walk w = walkOf(g.id);
+					final boolean first = onIt(me) == 0;
+					final int reach = spell != null ? Math.max(0, spell.getCastRange() - 60) : AiPull.reach(me);
 					double best = Double.MAX_VALUE;
+					int least = Integer.MAX_VALUE;
+					Monster kept = null;
 					for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, 3000))
 					{
-						if (!m.isAlikeDead() && !m.isRaid() && (Math.abs(m.getZ() - me.getZ()) < 300) && holds(to, leashOf(g, to) + 200, m.getX(), m.getY()) && (me.calculateDistance2D(m) < best))
+						if (m.isAlikeDead() || m.isRaid() || (Math.abs(m.getZ() - me.getZ()) >= 300) || !holds(to, leashOf(g, to) + 200, m.getX(), m.getY()))
 						{
+							continue;
+						}
+						// A monster somebody fights already is the last choice: it is theirs.
+						final int with = !first ? 0 : AiBot.victimOf(m) == null ? AiPull.joiners(me, m, reach) : 1000;
+						if (first && (m.getObjectId() == w.pick))
+						{
+							kept = m;
+						}
+						if ((with < least) || ((with == least) && (me.calculateDistance2D(m) < best)))
+						{
+							least = with;
 							best = me.calculateDistance2D(m);
 							far = m;
 						}
 					}
+					if (kept != null)
+					{
+						far = kept;
+						best = me.calculateDistance2D(kept);
+					}
+					else if (first && (far != null))
+					{
+						w.pick = far.getObjectId();
+						if (AiDebugLog.on(bot.getName()))
+						{
+							AiDebugLog.log(bot.getName(), "SIGNS", "CAREFUL pulls " + far.getName() + "#" + far.getObjectId() + " of the room " + to.id() + ": " + least + " would come with it");
+						}
+					}
 					// A monster behind a wall is near by the ruler only: the hit is ordered when the straight way to it is free, until then the
-					// puller walks by the path (the order to attack walks straight and stood at the wall).
-					near = (far != null) && (best <= 600) && org.l2jmobius.gameserver.geoengine.GeoEngine.getInstance().canMoveToTarget(me.getX(), me.getY(), me.getZ(), far.getX(), far.getY(), far.getZ(), me.getInstanceId());
+					// puller walks by the path (the order to attack walks straight and stood at the wall). A spell needs the monster in sight.
+					near = (far != null) && (spell != null ? (best <= (spell.getCastRange() - 20)) && org.l2jmobius.gameserver.geoengine.GeoEngine.getInstance().canSeeTarget(me, far) : (best <= 600) && org.l2jmobius.gameserver.geoengine.GeoEngine.getInstance().canMoveToTarget(me.getX(), me.getY(), me.getZ(), far.getX(), far.getY(), far.getZ(), me.getInstanceId()));
 				}
 				if (!near && (far != null))
 				{
@@ -654,11 +711,14 @@ final class AiDungeonLabDrive
 					{
 						// Owner 26.12 ("two or three on it, no more"): with one on it and fewer than trainSize the puller hits one more monster that
 						// stands near and is not on it yet; nobody near - it turns back with what it has, it does not fight in the room.
+							// Owner 29.12 ("two with care: not to bring many with them"): one more is taken only when it and those that would
+						// come with it still fit the pull.
 						Monster more = null;
-						double best = 500;
-						for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, 500))
+						final int span = spell != null ? spell.getCastRange() - 20 : 500;
+						double best = span;
+						for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, span))
 						{
-							if (!m.isAlikeDead() && !m.isRaid() && (Math.abs(m.getZ() - me.getZ()) < 300) && !AiBot.onMe(m, me) && (me.calculateDistance2D(m) < best) && org.l2jmobius.gameserver.geoengine.GeoEngine.getInstance().canMoveToTarget(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId()))
+							if (!m.isAlikeDead() && !m.isRaid() && (Math.abs(m.getZ() - me.getZ()) < 300) && !AiBot.onMe(m, me) && (me.calculateDistance2D(m) < best) && (spell != null ? org.l2jmobius.gameserver.geoengine.GeoEngine.getInstance().canSeeTarget(me, m) : org.l2jmobius.gameserver.geoengine.GeoEngine.getInstance().canMoveToTarget(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId())) && ((on + 1 + AiPull.joiners(me, m, spell != null ? span : AiPull.reach(me))) <= packOf(g)))
 							{
 								best = me.calculateDistance2D(m);
 								more = m;
@@ -670,29 +730,14 @@ final class AiDungeonLabDrive
 							walk(bot, me, live, camp.x(), camp.y(), camp.z(), "back to the group with the train");
 							return;
 						}
-						if (me.isAutoPlaying())
-						{
-							bot.stopHunting();
-						}
-						bot.attack(more);
+							hit(bot, me, more, spell);
 						note(bot, live, "takes one more monster of the room " + to.id() + " (" + on + " on it)");
 						return;
 					}
 					// The first hit is the puller's own order, not the hunt's choice: the hunt has its reasons to pass a monster by (somebody's
 					// claim, its level, its place) and the puller then stood before it for the whole trainSec.
-					if (me.isAutoPlaying())
-					{
-						bot.stopHunting();
-					}
-					if (me.getTarget() != far)
-					{
-						bot.attack(far);
-					}
-					else
-					{
-						me.getAI().setIntentionAttack(far);
-					}
-					note(bot, live, "takes a monster of the room " + to.id() + " by a hit");
+					hit(bot, me, far, spell);
+					note(bot, live, "takes a monster of the room " + to.id() + (spell != null ? " by the spell " + spell.getName() : " by a hit"));
 					return;
 				}
 				bot.getHunt().labRoom(camp.name(), camp.x(), camp.y(), camp.z(), campLeash(g, camp), true);
@@ -719,6 +764,68 @@ final class AiDungeonLabDrive
 		room(bot, me, live, g, camp, !"FIGHT".equals(g.phase)); // The fight at the camp: whatever came on the party, a caster that stopped short too.
 	}
 
+	/** Owner 29.12: a mage, a support, a summoner - it never takes a monster by its weapon (its pet goes, or its spell flies). */
+	private static boolean pullsFromAfar(Player p)
+	{
+		final AiTactics.Role role = AiTactics.role(p);
+		return (role == AiTactics.Role.NUKER) || (role == AiTactics.Role.SUMMONER) || (role == AiTactics.Role.HEALER) || (role == AiTactics.Role.BUFFER);
+	}
+
+	/** A spell shorter than this is no way to pull from afar. */
+	private static final int PULL_SPELL_RANGE = 400;
+
+	/**
+	 * Owner 29.12: the spell a caster takes a monster with - one it knows and can cast now, on one enemy, from {@value #PULL_SPELL_RANGE}
+	 * or farther; a spell that deals damage before one that only harms, the cheapest of them. {@code null} - it has none.
+	 */
+	private static Skill pullSpell(Player me)
+	{
+		Skill best = null;
+		for (Skill s : me.getAllSkills())
+		{
+			if ((s == null) || !s.isActive() || s.isToggle() || (s.getTargetType() != TargetType.ONE) || !(s.isDamage() || s.isDebuff()) || (s.getCastRange() < PULL_SPELL_RANGE) || me.isSkillDisabled(s) || ((s.getMpConsume() + s.getMpInitialConsume()) > me.getCurrentMp()) || !AiBuffs.hasReagents(me, s) || !AiTactics.fitsWeapon(me, s))
+			{
+				continue;
+			}
+			if ((best == null) || (s.isDamage() && !best.isDamage()) || ((s.isDamage() == best.isDamage()) && ((s.getMpConsume() + s.getMpInitialConsume()) < (best.getMpConsume() + best.getMpInitialConsume()))))
+			{
+				best = s;
+			}
+		}
+		return best;
+	}
+
+	/** The puller takes the monster: a fighter by a hit, a caster by its spell (never by hand). */
+	private static void hit(AiBot bot, Player me, Monster m, Skill spell)
+	{
+		if (me.isAutoPlaying())
+		{
+			bot.stopHunting();
+		}
+		if (spell == null)
+		{
+			if (me.getTarget() != m)
+			{
+				bot.attack(m);
+			}
+			else
+			{
+				me.getAI().setIntentionAttack(m);
+			}
+			return;
+		}
+		if (me.isCastingNow())
+		{
+			return;
+		}
+		if (me.isSitting())
+		{
+			me.standUp();
+		}
+		me.setTarget(m);
+		me.useMagic(spell, false, false);
+	}
+
 	// ---------------------------------------------------------------- ADR-1001: the walk by the group itself (AUTO)
 
 	/** What a started group remembers of its walk; in memory only, a new "start" begins it anew. */
@@ -730,6 +837,8 @@ final class AiDungeonLabDrive
 		/** The pull point of the room the group works now {x, y, z}; {@code null} - not found yet, the group walks up to the room. */
 		volatile int[] camp;
 		long campAt;
+		/** Owner 29.12: the monster the puller chose for this pull (its object id) - the choice is kept, not made anew every tick. */
+		volatile int pick;
 		/** Owner 29.12: the last moment somebody of the group fought on the way to the room - that time is not the way's. */
 		long busyAt;
 		/** Owner 29.12: the rooms of the world the group has left behind - the next one is the nearest of the others. */
@@ -956,7 +1065,8 @@ final class AiDungeonLabDrive
 		if (!w.opened)
 		{
 			w.opened = true;
-			w.corridor = AiDungeonLabTactic.corridor(bots.size());
+			// Owner 29.12: a bot alone with a polearm, dressed by the grade and buffed, does not pull one by one - it takes the room.
+			w.corridor = AiDungeonLabTactic.corridor(bots.size()) && !((bots.size() == 1) && AiPull.pole(first));
 			w.levelAtStart = level(bots);
 			final int[] levels = levels(g);
 			say(g, "AUTO: " + bots.size() + " alive, level " + w.levelAtStart + " - " + (w.corridor ? "pulls " + AiDungeonLabTactic.packSize(bots.size()) + " at a time to a point before the room" : "clears the rooms where it stands") + (g.liveRooms != null ? "; the nearest room first, none above level " : "; rooms of level " + (w.levelAtStart - AiDungeonLabTactic.LEVEL_BELOW) + "..") + (w.levelAtStart + (w.corridor ? AiDungeonLabTactic.LEVEL_ABOVE : AiDungeonLabTactic.LEVEL_ABOVE_BIG)), first.getX(), first.getY(), first.getZ());
@@ -990,10 +1100,9 @@ final class AiDungeonLabDrive
 			{
 				w.busyAt = now;
 			}
-			if ((g.liveRooms != null) && nearerRoom(g, w, bots, now))
-			{
-				return;
-			}
+			// The review of 29.12 ("the group is stuck between two rooms next to each other"): the pull point of the room the group goes
+			// to is looked for first; another room on the way is taken only while nobody stands at the edge of this one - else a bot at
+			// the edges of two rooms turned the group from one to the other every second and nothing was pulled.
 			for (AiBot b : bots)
 			{
 				final Player p = b.getPlayer();
@@ -1011,6 +1120,10 @@ final class AiDungeonLabDrive
 					say(g, "AUTO: the pull point of the room " + to.id() + " - where " + b.getName() + " came within " + AiDungeonLabTactic.CAMP_GAP + " of its edge", p.getX(), p.getY(), p.getZ());
 					break;
 				}
+			}
+			if ((w.camp == null) && (g.liveRooms != null) && nearerRoom(g, w, bots, now))
+			{
+				return;
 			}
 			if ((w.camp == null) && ((now - Math.max(g.phaseSince, w.busyAt)) > MOVE_MAX_MS) && idle(bots))
 			{
@@ -1541,8 +1654,11 @@ final class AiDungeonLabDrive
 				}
 				final int next = auto ? g.roomAt : g.roomAt <= 0 ? 1 : (g.roomAt % (g.rooms.size() - 1)) + 1;
 				final AiDungeonLabState.Room to = roomOf(g, next);
+				w.pick = 0;
 				phase(g, next, "PULL", now, "everybody is ready - " + puller.getName() + " goes for the room " + (to == null ? "?" : to.id()), pp);
-				if (to != null)
+				// The review of 29.12 ("the summoner walks into the room with its pet"): a puller that does not go for the monster itself
+				// (its pet goes, or its spell flies from where it stands) gets no order to walk into the room.
+				if ((to != null) && !pullsFromAfar(pp))
 				{
 					puller.stopHunting();
 					puller.getMove().go(to.x(), to.y(), to.z(), ARRIVE, "dungeon lab: to pull the room " + to.id());

@@ -477,7 +477,8 @@ public class SignsCrewTest
 			fails.add("C10b AiHunt.autoPlayTarget: no crowd for the autoplay of the leader inside");
 		}
 		final String crowd = body(pull, "static boolean crewCrowded(AiBot bot, Player me, Monster m)");
-		if (!crowd.contains("AiSignsCrew.careful(") || !crowd.contains("AiSignsTactic.crowded(") || !crowd.contains("AiSignsCrew.CROWD_RANGE") || !crowd.contains("AiBot.onMe(m, me)") || !crowd.contains("bot.getHunt().dungeonUntil() > 0"))
+		final String look = body(pull, "private static int[] crewLook(AiBot bot, Player me, Monster m)"); // Owner 29.12: the crowd is who would come with the monster.
+		if (!look.contains("AiSignsCrew.careful(") || !crowd.contains("AiSignsTactic.crowded(") || !look.contains("joiners(me, m, reach(me))") || !look.contains("AiBot.onMe(m, me)") || !look.contains("bot.getHunt().dungeonUntil() > 0"))
 		{
 			fails.add("C11 AiPull.crewCrowded: the crew's rule, only inside, a monster on the bot is no crowd");
 		}

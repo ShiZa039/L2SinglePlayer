@@ -93,6 +93,7 @@ final class AiDungeonLab
 	static void init()
 	{
 		AiDungeonLabState.load();
+		AiLateWrite.start(); // The review of 29.12: the state files changed from a bot's tick are written by a background thread.
 		if (_task == null)
 		{
 			_task = ThreadPool.scheduleAtFixedRate(AiDungeonLab::pulse, 5_000, TICK_MS);

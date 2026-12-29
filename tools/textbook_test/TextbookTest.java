@@ -324,13 +324,17 @@ public final class TextbookTest
 		check(tactic.contains("return corridor(rules(), members);") && tactic.contains("return packSize(rules(), members);") && tactic.contains("return LIVE.get() ? AiTextbook.live() : AiTextbook.lab();"), "the lab's rules read the draft of the textbook, the same rules for the world's bots - the released copy");
 		check(read(root, "src/aibots/AiSignsTactic.java").contains("return AiTextbook.live();") && !read(root, "src/aibots/AiSignsTactic.java").contains("AiTextbook.lab()"), "the live rules read only the released copy");
 		final String pull = read(root, "src/aibots/AiPull.java");
-		check(pull.contains("AiSignsTactic.tooStrong(level, m.getLevel(), near, kind == AiSignsTactic.Solo.STRONG)") && pull.contains("AiSignsTactic.rests((int) me.getCurrentHpPercent(), healerMp, fighters, near)") && pull.contains("AiSignsTactic.crowded(World.getVisibleObjectsInRange("), "AiPull.crewCrowded: the pack, the level and the rest of the textbook");
+		check(pull.contains("AiSignsTactic.tooStrong(level, m.getLevel(), near, kind == AiSignsTactic.Solo.STRONG)") && pull.contains("AiSignsTactic.rests((int) me.getCurrentHpPercent(), healerMp, fighters, near)") && pull.contains("return AiSignsTactic.crowded(look[0], look[1]);") && pull.contains("alone && pole(me) ? FREE : joiners(me, m, reach(me)),"), "AiPull.crewCrowded: the pack, the level and the rest of the textbook; the crowd is who would come with the monster (owner 29.12)");
+		check(pull.contains("o.isInMyClan(m)") && pull.contains("o.isAggressive() && (segment(o.getX(), o.getY(), me.getX(), me.getY(), sx, sy) <= o.getAggroRange())"), "owner 29.12: who would come - the monster's clan in its help range and the aggressive ones on the way");
+		check((AiSignsTactic.lightest(new int[] {3, 1, 2}, 1) == 1) && (AiSignsTactic.lightest(new int[] {3, 0, 2}, 1) == -1) && (AiSignsTactic.lightest(new int[] {2, 2}, 1) == 0) && (AiSignsTactic.lightest(new int[0], 1) == -1), "owner 29.12: no monster that comes alone - the one with the fewest, the nearest of equals; one that fits - the rule chooses");
+		check(AiSignsTactic.poleCrowd("DESTROYER", true, 2, 2, 2, 8) && AiSignsTactic.poleCrowd("POLEARM", true, 2, 2, 2, 12) && AiSignsTactic.poleCrowd("DWARF_HEAVY", true, 1, 1, 1, 8) && !AiSignsTactic.poleCrowd("DESTROYER", false, 2, 2, 2, 8) && !AiSignsTactic.poleCrowd("DESTROYER", true, 1, 2, 2, 8) && !AiSignsTactic.poleCrowd("DESTROYER", true, 2, 1, 2, 8) && !AiSignsTactic.poleCrowd("DESTROYER", true, 2, 2, 2, 7) && !AiSignsTactic.poleCrowd("TANK", true, 2, 2, 2, 8) && !AiSignsTactic.poleCrowd(null, true, 2, 2, 2, 8), "owner 29.12: the crowd is for a destroyer, a warlord, a dwarf - with a polearm, dressed by the grade, buffed");
 		check(pull.contains("AiSignsCrew.careful(alone || bot.getGroup().leadsHunt(), bot.getHunt().dungeonUntil() > 0) || AiBot.onMe(m, me) || (AiBot.victimOf(m) != null)"), "only under the ground, for the one who chooses; a monster on somebody is fought anyway");
-		check(read(root, "src/aibots/AiHunt.java").contains("if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))\n\t\t{\n\t\t\tfound.removeIf(m -> AiPull.crewCrowded(_bot, player, m));"), "AiHunt.findTarget asks the rule for a bot alone too");
+		check(read(root, "src/aibots/AiHunt.java").contains("if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))\n\t\t{\n\t\t\tAiPull.lightest(_bot, player, found); // Owner 29.12: no monster that comes alone - the lightest one is let through the rule.\n\t\t\tfound.removeIf(m -> AiPull.crewCrowded(_bot, player, m));"), "AiHunt.findTarget asks the rule for a bot alone too; the lightest one first");
 		final String dungeon = read(root, "src/aibots/AiSignsDungeon.java");
 		check(dungeon.contains("!(AiSignsTactic.goes(bot.getName(), now) && (Rnd.get(2) == 0))") && dungeon.contains("o.nextOuting = now + AiSignsTactic.LOOK_MS;") && !dungeon.contains("(Rnd.get(3) != 0) && !AiSignsCrew.joins"), "an outing is picked by the day's minutes of the bot, not by the roll of three");
 		check(dungeon.contains("AiSignsTactic.outingMs(bot.getName(), System.currentTimeMillis(), Rnd.get(0, 1000))") && dungeon.contains("st.restUntil = now + AiSignsTactic.gapMs();") && !dungeon.contains("OUTING_GAP_MS"), "the length of an outing and the pause after it are the textbook's");
-		check(dungeon.contains("AiSignsTactic.ended(bot.getName(), end.key, (int) minutes, (me == null) || !me.isInParty(), now);"), "the end of an outing counts the minutes and notes a quick death alone");
+		check(dungeon.contains("AiSignsTactic.ended(bot.getName(), end.key, (int) minutes, alone, now);") && (dungeon.indexOf("final boolean alone = (me == null) || !me.isInParty();") > 0) && (dungeon.indexOf("final boolean alone = (me == null) || !me.isInParty();") < dungeon.indexOf("bot.getHunt().leaveDungeon();")), "the end of an outing counts the minutes and notes a quick death alone - asked before the party made inside is left (the review of 29.12)");
+		check(dungeon.contains("if (!AiSignsTactic.goes(bot.getName(), now) || ((!o.buffsDue || me.isInParty())"), "the review of 29.12: a bot whose day's minutes are spent joins no open crew either");
 		check(dungeon.split("\n").length < 849, "AiSignsDungeon.java stays under its size guard (" + dungeon.split("\n").length + " lines)");
 		final String coach = read(root, "src/aibots/AiCoach.java");
 		check(coach.contains("geared && AiSignsTactic.solo(kind, grade, armor, need, help,") && coach.contains("AiSignsTactic.help(bot.getName(), now)") && coach.contains("AiSocial.armorGrade(me)"), "AiCoach.dungeonReady: alone only by the textbook's rule on top of the gear");
@@ -340,6 +344,39 @@ public final class TextbookTest
 		check(read(root, "src/aibots/AiBuffs.java").contains("return (_deal != null) || (_npcVisit != null);"), "the outing waits for the visit to the NPC buffer");
 		final String drive = read(root, "src/aibots/AiDungeonLabDrive.java");
 		final String walk = read(root, "src/aibots/AiSignsWalk.java");
+		// The review of 29.12.
+		check((drive.indexOf("if ((w.camp == null) && (g.liveRooms != null) && nearerRoom(g, w, bots, now))") > drive.indexOf("AiDungeonLabState.setFound(campKey(g, to), w.camp);")) && !drive.contains("if ((g.liveRooms != null) && nearerRoom(g, w, bots, now))"), "review 29.12: the pull point of the room the group goes to is looked for before another room on the way - no turning between two rooms");
+		final int leftAt = walk.indexOf("static void left(AiBot bot)");
+		check((leftAt > 0) && (walk.indexOf("AiDungeonLabDrive.liveCloses(id);", leftAt) > leftAt) && (walk.indexOf("AiDungeonLabDrive.liveCloses(id);", leftAt) < walk.indexOf("if ((me == null) || !me.isInParty())", leftAt)) && walk.contains("((System.currentTimeMillis() - t[1]) > GONE_MS)"), "review 29.12: the walk ends with the outing of its bot; an old walk is not gone on with");
+		check(drive.contains("if ((to != null) && !pullsFromAfar(pp))") && drive.contains("\"to the pull point, the pet goes for the room \""), "review 29.12: a summoner gets no order to walk into the room; it walks to the pull point while the pet goes");
+		// Owner 29.12: carefully, and never by the weapon of a caster.
+		check(drive.contains("hit(bot, me, far, spell);") && drive.contains("hit(bot, me, more, spell);") && drive.contains("me.useMagic(spell, false, false);") && drive.contains("\"has no spell to pull with and does not pull by hand - holds the pull point\"") && (drive.split("bot\\.attack\\(", -1).length == 2), "owner 29.12: a mage, a support, a summoner takes a monster by a spell; without one it does not pull; the only hit by hand is the fighter's");
+		check(drive.contains("AiPull.joiners(me, m, reach)") && drive.contains("((on + 1 + AiPull.joiners(me, m, spell != null ? span : AiPull.reach(me))) <= packOf(g))") && drive.contains("w.pick = far.getObjectId();"), "owner 29.12: the puller takes the monster the fewest would come with and keeps to it; one more only when it fits the pull");
+		check(drive.contains("w.corridor = AiDungeonLabTactic.corridor(bots.size()) && !((bots.size() == 1) && AiPull.pole(first));"), "owner 29.12: a bot alone with a polearm, dressed and buffed, takes the room");
+		// The review of 29.12: the state files of the walk are written off the bot's thread.
+		check(read(root, "src/aibots/AiDungeonLabState.java").contains("AiLateWrite.later(roomsFile, AiDungeonLabState::roomsJson);") && read(root, "src/aibots/AiCrewMemory.java").contains("AiLateWrite.later(_file, AiCrewMemory::text);") && read(root, "src/aibots/AiDungeonLab.java").contains("AiLateWrite.start();") && !read(root, "src/aibots/AiLateWrite.java").contains("import org.l2jmobius"), "review 29.12: the rooms file and the crews' memory go through the deferred write, started with the server");
+		try
+		{
+			final java.nio.file.Path late = java.nio.file.Path.of("late_write.txt");
+			java.nio.file.Files.deleteIfExists(late);
+			AiLateWrite.later(late, () -> "one");
+			final boolean atOnce = java.nio.file.Files.exists(late) && "one".equals(java.nio.file.Files.readString(late));
+			AiLateWrite.start();
+			final String[] text =
+			{
+				"two"
+			};
+			AiLateWrite.later(late, () -> text[0]);
+			AiLateWrite.later(late, () -> text[0]);
+			final boolean waits = "one".equals(java.nio.file.Files.readString(late)) && (AiLateWrite.waiting() == 1);
+			text[0] = "three";
+			AiLateWrite.flush();
+			check(atOnce && waits && "three".equals(java.nio.file.Files.readString(late)) && (AiLateWrite.waiting() == 0), "the deferred write: at once before the start (a harness); after it the file waits for the writer and gets the newest text once");
+		}
+		catch (java.io.IOException e)
+		{
+			check(false, "the deferred write: " + e);
+		}
 		check(walk.contains("AiDungeonLabDrive.liveGroup(g, now);") && walk.contains("AiDungeonLabDrive.liveBot(bot, me, g);") && walk.contains("AiDungeonLabTactic.live(true);") && walk.contains("AiDungeonLabTactic.live(false);"), "the walk of the world's bots is the lab's own driver, by the released rules");
 		check(walk.contains("!AiBotManager.getInstance().isBot(lead)") && walk.contains("bot.getHunt().dungeonCleared();"), "a party led by a player is not led by the walk; no room left - the outing ends empty");
 		check(dungeon.contains("AiSignsWalk.hunt(bot, me);") && read(root, "src/aibots/AiBot.java").contains("!p.getParty().isLeader(p) && (_hunt.dungeonUntil() > 0) && AiSignsWalk.tick(this, p)"), "the outing's hunt goes by the walk: the leader and a bot alone from AiSignsDungeon.tick, a member from AiBot.tick");

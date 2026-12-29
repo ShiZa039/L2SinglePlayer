@@ -199,6 +199,37 @@ public final class GmStockTest
 		check((AiGmStock.price(gone, 1) == -1) && (gone.lines().get(1).price() == 1000), "a line switched off is not sold and keeps its price");
 		final AiGmStock.Stock huge = AiGmStock.saved(next, null, List.of(map("id", 1, "price", 9_999_999_999_999L), map("id", 2, "price", -5)), places, refused);
 		check((huge.lines().get(1).price() == AiGmStock.PRICE_MAX) && (huge.lines().get(2).price() == 0), "a price is kept within 0 .. 2 147 483 647");
+		// The review of 29.12: the bounds of the core. Item 1835 here: stackable (at most 214 748 a piece), reference price 14 (at least 7 adena).
+		final Map<Integer, String[]> bound = new HashMap<>(places);
+		final String[] shot = places.get(1835);
+		bound.put(1835, new String[]
+		{
+			shot[0],
+			shot[1],
+			shot[2],
+			shot[3],
+			"7",
+			"214748"
+		});
+		final List<Integer> out = new ArrayList<>();
+		final AiGmStock.Stock dear = AiGmStock.saved(next, null, List.of(map("id", 1835, "on", true, "price", 1_000_000)), bound, out);
+		check((dear.lines().get(1835).price() == 214_748) && out.isEmpty() && ((214_748L * 10_000) <= Integer.MAX_VALUE), "review 29.12: a stackable item is never dearer than price x amount can hold (no adena out of nothing)");
+		final AiGmStock.Stock cheap = AiGmStock.saved(next, null, List.of(map("id", 1835, "on", true, "price", 1)), bound, out);
+		check((cheap.lines().get(1835).price() == 7) && (AiGmStock.price(cheap, 1835) == 7), "review 29.12: an adena price below half of the reference one is raised to it - the bots pay what the player pays");
+		final AiGmStock.Stock crystal = AiGmStock.saved(next, null, List.of(map("id", 1835, "on", true, "cur", 1458, "price", 1)), bound, out);
+		check(crystal.lines().get(1835).price() == 1, "review 29.12: the least price is for adena only");
+		bound.put(1835, new String[]
+		{
+			shot[0],
+			shot[1],
+			shot[2],
+			shot[3],
+			"500000",
+			"214748"
+		});
+		final AiGmStock.Stock never = AiGmStock.saved(next, null, List.of(map("id", 1835, "on", true, "price", 600_000)), bound, out);
+		check(!never.lines().get(1835).on() && out.contains(1835) && (AiGmStock.price(never, 1835) == -1), "review 29.12: a stackable item whose least adena price cannot be held is not sold, the page is told");
+		check((AiGmStock.bounds(places.get(1))[0] == 0) && (AiGmStock.bounds(places.get(1))[1] == AiGmStock.PRICE_MAX) && (AiGmStock.bounds(null)[1] == AiGmStock.PRICE_MAX), "a place without the bounds - none");
 
 		// The file.
 		final String json = AiGmStock.json(next);
@@ -383,6 +414,9 @@ public final class GmStockTest
 		check(body.contains("\"<npc>\" + AiGmShop.NPC_ID + \"</npc>\""), "source: only a list of the GM shop's NPC is ever deleted or overwritten");
 		check(shop.contains("AiGmStock.custom() ? botPrice(g.id()) >= 0 : g.gmShop()"), "source: the gear of the GM shop for a bot - by the stock once it is saved");
 		check(shop.contains("AiGmStockBody.startSoon()"), "source: the stock is brought into the game at the server start");
+		// The review of 29.12: the call is not under "a stock file exists" - with no file it is what deletes the lists the page left.
+		check(!shop.replace("\r\n", "\n").contains("if (AiGmStock.custom())\n\t\t{\n\t\t\tAiGmStockBody.startSoon();"), "review 29.12: the start call is asked without a condition (back to the shipped shop works)");
+		check(body.contains("GeneralConfig.CORRECT_PRICES ? Math.max(0, t.getReferencePrice() / 2) : 0") && body.contains("t.isStackable() ? Integer.MAX_VALUE / Math.max(1, GeneralConfig.MULTISELL_AMOUNT_LIMIT) : AiGmStock.PRICE_MAX") && body.contains("AiGmStock.bounded(read, places(), off)"), "review 29.12: the catalog gives the bounds of a price by the core's own numbers; a saved file is brought inside them at the start");
 		// The review of 28.12: back to the shipped shop - the lists the page wrote do not stay behind.
 		check(stock.contains("append(MADE_MARK)") && AiGmStock.madeByPage("<!-- L2_Bot_Build GM shop: Bows (" + AiGmStock.MADE_MARK + " from data, do not edit by hand) -->") && !AiGmStock.madeByPage("<?xml version=\"1.0\"?>\r\n<list>\r\n\t<npcs>\r\n\t\t<npc>" + AiGmShop.NPC_ID + "</npc>\r\n\t</npcs>\r\n</list>") && !AiGmStock.madeByPage(null), "a list the page wrote carries its mark; a list of the datapack does not");
 		check(body.replace("\r\n", "\n").contains("else\n\t\t\t\t{\n\t\t\t\t\tshipped();") && body.replace("\r\n", "\n").contains("if (AiGmStock.madeByPage(Files.readString(p, StandardCharsets.UTF_8)))\n\t\t\t{\n\t\t\t\tFiles.delete(p);"), "source: no stock file at the start - the lists left by the page are deleted, the datapack's stay");

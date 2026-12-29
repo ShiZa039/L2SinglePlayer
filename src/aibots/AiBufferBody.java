@@ -686,11 +686,14 @@ public final class AiBufferBody
 		final AiBuffs.Profile pr = AiBuffs.profileOf(p);
 		final boolean longBuffs = AiLife.buffs2Hours();
 		final int room = AiBufferStock.room(Integer.MAX_VALUE, p.getStat().getMaxBuffCount(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount());
+		int fresh = 0;
 		for (AiBuffs.Slot slot : pr.wants())
 		{
-			if (out.size() >= room)
+			// The review of 28.12: no buff over the free places - it would push the oldest one out. The review of 29.12: a buff that is
+			// on the bot and runs out is renewed in its own place - it needs no free one.
+			if ((fresh >= room) && !AiBuffs.wornSlot(p, slot))
 			{
-				break; // The review of 28.12: no buff over the free places - it would push the oldest one out.
+				continue;
 			}
 			final AiBuffs.Buff b = slot.buff();
 			// Owner 28.12: with the official times a bot does not run for the dances and songs of two minutes.
@@ -704,9 +707,40 @@ public final class AiBufferBody
 				if ((s != null) && (SkillData.getInstance().getMaxLevel(id) > 0))
 				{
 					out.put(slot, s);
+					fresh += AiBuffs.wornSlot(p, slot) ? 0 : 1;
 					break;
 				}
 			}
+		}
+		return out;
+	}
+
+	/**
+	 * The review of 29.12 ("the full set is bought past the rules"): the set as this bot takes it - by the same rules as one buff
+	 * ({@link #offer}): no songs and dances of two minutes with the official times, no Berserker Spirit for a tank, nothing its
+	 * profession does not take. The price is counted by what is left.
+	 */
+	private static List<AiBufferStock.Sold> setFor(Player p, List<AiBufferStock.Sold> set)
+	{
+		final AiBuffs.Profile pr = AiBuffs.profileOf(p);
+		final boolean longBuffs = AiLife.buffs2Hours();
+		final List<AiBufferStock.Sold> out = new ArrayList<>();
+		for (AiBufferStock.Sold s : set)
+		{
+			AiBuffs.Slot slot = null;
+			for (AiBuffs.Slot k : AiBuffs.Slot.values())
+			{
+				for (int id : k.ids)
+				{
+					slot = id == s.id() ? k : slot;
+				}
+			}
+			final AiBuffs.Buff b = slot == null ? null : slot.buff();
+			if ((b != null) && ((b.songOrDance() && !longBuffs) || (b.consent() && !AiBuffs.botConsents(p)) || !AiBuffs.allowed(pr, slot, p)))
+			{
+				continue;
+			}
+			out.add(s);
 		}
 		return out;
 	}
@@ -785,7 +819,7 @@ public final class AiBufferBody
 		long paid = 0;
 		int taken = 0;
 		// Owner 28.12: the whole set at once when most of it is missing; then (and otherwise) the buffs it still lacks, one by one.
-		final List<AiBufferStock.Sold> set = AiBufferStock.botSet(stock, AiGroup.isMystic(p));
+		final List<AiBufferStock.Sold> set = setFor(p, AiBufferStock.botSet(stock, AiGroup.isMystic(p)));
 		final long setPrice = AiBufferStock.total(set);
 		if (AiBufferStock.takesSet(offer(p).size(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount(), set.size(), setPrice, purse) && pay(p, npc, setPrice, stock.currency()))
 		{
@@ -817,6 +851,7 @@ public final class AiBufferBody
 		}
 		if (taken > 0)
 		{
+			bot.getBuffs().boughtAtNpc(); // The review of 29.12: counted as a purchase - the outing is not put off as "no buffs got".
 			bot.event("buffs", "взял" + bot.getPersona().g("", "а") + " у бафера бафов: " + taken + (paid > 0 ? ", за " + paid + " (" + currencyName(stock.currency()) + ")" : ", бесплатно"));
 		}
 		return false;

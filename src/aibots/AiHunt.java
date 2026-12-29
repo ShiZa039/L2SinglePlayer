@@ -5734,6 +5734,7 @@ final class AiHunt
 		}
 		if ((_dungeonUntil > 0) && (leadsParty || !player.isInParty()))
 		{
+			AiPull.lightest(_bot, player, found); // Owner 29.12: no monster that comes alone - the lightest one is let through the rule.
 			found.removeIf(m -> AiPull.crewCrowded(_bot, player, m)); // ADR-0101 (owner 23.12): a party under the ground takes 1-2, never the crowd of a room; ADR-1005: the lab's pack, level and rest, a bot alone too.
 		}
 		// The wishes of the bot and the crowd around the monster, on top of the distance.

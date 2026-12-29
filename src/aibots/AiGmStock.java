@@ -578,7 +578,7 @@ public final class AiGmStock
 				lines.put(line.id(), line);
 			}
 		}
-		return new Stock(Map.copyOf(flags), java.util.Collections.unmodifiableMap(lines));
+		return bounded(new Stock(Map.copyOf(flags), java.util.Collections.unmodifiableMap(lines)), places, refused);
 	}
 
 	// ---------------------------------------------------------------- the multisell lists and the NPC windows
@@ -636,6 +636,62 @@ public final class AiGmStock
 
 	/** Every multisell list the page writes carries these words: a list with them and no stock file is a leftover of the editor. */
 	static final String MADE_MARK = "made by the page \"GM shop\"";
+
+	/**
+	 * The review of 29.12: the bounds of an item's price - {the least adena price, the greatest price in any currency}. The catalog
+	 * gives them as the 5th and 6th word of the item's place (AiGmStockBody.build); a place without them - no bounds.
+	 * <ul>
+	 * <li>The least: the core raises an adena price to half of the reference price when it loads the list (CorrectPrices), so a
+	 * lower number of the file was paid by the bots only - the player paid the core's one.</li>
+	 * <li>The greatest: the core multiplies the price by the amount in an int, a stackable item is bought up to MultisellAmountLimit
+	 * at once - a price above Integer.MAX_VALUE / the limit overflows, the player gets the items and adena on top.</li>
+	 * </ul>
+	 */
+	static long[] bounds(String[] place)
+	{
+		long min = 0;
+		long max = PRICE_MAX;
+		if ((place != null) && (place.length >= 6))
+		{
+			try
+			{
+				min = Math.max(0, Long.parseLong(place[4]));
+				max = Math.max(0, Math.min(PRICE_MAX, Long.parseLong(place[5])));
+			}
+			catch (NumberFormatException e)
+			{
+				min = 0;
+				max = PRICE_MAX;
+			}
+		}
+		return new long[]
+		{
+			min,
+			max
+		};
+	}
+
+	/**
+	 * The review of 29.12: the stock with every price inside {@link #bounds}. A sold line that cannot be (the least adena price is
+	 * above the greatest one) is switched off and its id goes to {@code refused}.
+	 */
+	static Stock bounded(Stock stock, Map<Integer, String[]> places, List<Integer> refused)
+	{
+		final Map<Integer, Line> lines = new TreeMap<>();
+		for (Line l : stock.lines().values())
+		{
+			final long[] b = bounds(places.get(l.id()));
+			final long min = l.currency() == ADENA ? b[0] : 0;
+			final boolean on = l.on() && (min <= b[1]);
+			if (l.on() && !on && (refused != null))
+			{
+				refused.add(l.id());
+			}
+			final long price = Math.min(b[1], Math.max(min, l.price()));
+			lines.put(l.id(), (on == l.on()) && (price == l.price()) ? l : new Line(l.id(), on, on && l.bots(), l.currency(), price, l.cat(), l.sub(), l.grade(), l.name()));
+		}
+		return new Stock(stock.cats(), java.util.Collections.unmodifiableMap(lines));
+	}
 
 	/** The review of 28.12: is this multisell list one the page wrote (not a list of the datapack)? */
 	static boolean madeByPage(String listXml)

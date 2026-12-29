@@ -257,7 +257,8 @@ final class AiDungeonLabTactic
 	 */
 	static int puller(List<String> roles, int leader)
 	{
-		for (String want : List.of("TANK", "WARRIOR", "DAGGER"))
+		// Owner 29.12: a fighter pulls, not a caster - a caster only when the group has no fighter (it pulls by a spell, never by hand).
+		for (String want : List.of("TANK", "WARRIOR", "DAGGER", "ARCHER", "NUKER", "SUMMONER"))
 		{
 			final int i = roles.indexOf(want);
 			if (i >= 0)

@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 
 import org.l2jmobius.commons.threads.ThreadPool;
 import org.l2jmobius.gameserver.cache.HtmCache;
+import org.l2jmobius.gameserver.config.GeneralConfig;
 import org.l2jmobius.gameserver.data.xml.ItemData;
 import org.l2jmobius.gameserver.data.xml.MultisellData;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
@@ -108,14 +109,20 @@ final class AiGmStockBody
 				{
 					grade = "NONE";
 				}
+				// The review of 29.12 (AiGmStock.bounds): the least adena price the core lets a list keep, the greatest price that cannot
+				// overflow price x amount.
+				final long lo = GeneralConfig.CORRECT_PRICES ? Math.max(0, t.getReferencePrice() / 2) : 0;
+				final long hi = t.isStackable() ? Integer.MAX_VALUE / Math.max(1, GeneralConfig.MULTISELL_AMOUNT_LIMIT) : AiGmStock.PRICE_MAX;
 				places.put(id, new String[]
 				{
 					slot.cat(),
 					slot.sub(),
 					grade,
-					name
+					name,
+					String.valueOf(lo),
+					String.valueOf(hi)
 				});
-				sb.append(first ? "" : ",").append("{\"id\":").append(id).append(",\"n\":").append(AiGmStock.quote(name)).append(",\"i\":").append(AiGmStock.quote(AiMapRank.icon(t.getIcon()))).append(",\"c\":\"").append(slot.cat()).append("\",\"s\":\"").append(slot.sub()).append("\",\"g\":\"").append(grade).append("\",\"p\":").append(Math.max(0, AiData.getInt(o, "price")));
+				sb.append(first ? "" : ",").append("{\"id\":").append(id).append(",\"n\":").append(AiGmStock.quote(name)).append(",\"i\":").append(AiGmStock.quote(AiMapRank.icon(t.getIcon()))).append(",\"c\":\"").append(slot.cat()).append("\",\"s\":\"").append(slot.sub()).append("\",\"g\":\"").append(grade).append("\",\"p\":").append(Math.max(0, AiData.getInt(o, "price"))).append(lo > 0 ? ",\"lo\":" + lo : "").append(hi < AiGmStock.PRICE_MAX ? ",\"hi\":" + hi : "");
 				final String desc = AiData.getString(o, "desc", "");
 				if (!desc.isEmpty())
 				{
@@ -262,9 +269,17 @@ final class AiGmStockBody
 		{
 			try
 			{
-				final AiGmStock.Stock stock = AiGmStock.stock();
-				if (stock != null)
+				final AiGmStock.Stock read = AiGmStock.stock();
+				if (read != null)
 				{
+					// The review of 29.12: a file saved before the price bounds (or edited by hand) is brought inside them.
+					final List<Integer> off = new ArrayList<>();
+					final AiGmStock.Stock stock = AiGmStock.bounded(read, places(), off);
+					if (!stock.lines().equals(read.lines()))
+					{
+						AiGmStock.set(stock);
+						LOGGER.warning("AiGmStock: " + AiGmStock.FILE + " - prices outside the bounds of the core (below half of the reference price, or a stackable item dear enough to overflow price x amount) are brought inside; switched off: " + off);
+					}
 					apply(stock);
 				}
 				else

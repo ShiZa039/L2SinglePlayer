@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -225,27 +224,23 @@ final class AiCrewMemory
 		}
 	}
 
+	/** The review of 29.12: an outing ends in a bot's tick - the file is written by AiLateWrite's thread, not by the bot's. */
 	private static void save()
+	{
+		AiLateWrite.later(_file, AiCrewMemory::text);
+	}
+
+	private static String text()
 	{
 		final List<String> lines = new ArrayList<>();
 		lines.add("# The make-ups of the Seven Signs crews: make-up | good | bad (T tank, H healer, N nuker, F fighter, C charger, B buffer).");
-		for (Map.Entry<String, int[]> e : new TreeMap<>(MIXES).entrySet())
+		synchronized (MIXES)
 		{
-			lines.add(e.getKey() + " | " + e.getValue()[0] + " | " + e.getValue()[1]);
-		}
-		try
-		{
-			if (_file.getParent() != null)
+			for (Map.Entry<String, int[]> e : new TreeMap<>(MIXES).entrySet())
 			{
-				Files.createDirectories(_file.getParent());
+				lines.add(e.getKey() + " | " + e.getValue()[0] + " | " + e.getValue()[1]);
 			}
-			final Path tmp = _file.resolveSibling(_file.getFileName() + ".tmp");
-			Files.write(tmp, lines, StandardCharsets.UTF_8);
-			Files.move(tmp, _file, StandardCopyOption.REPLACE_EXISTING);
 		}
-		catch (IOException e)
-		{
-			LOGGER.log(Level.WARNING, "AiCrewMemory: cannot write " + _file + ": " + e.getMessage());
-		}
+		return String.join(System.lineSeparator(), lines) + System.lineSeparator();
 	}
 }

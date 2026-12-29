@@ -325,7 +325,8 @@ public class DungeonLabTest
 		check(AiDungeonLabTactic.puller(List.of("HEALER", "WARRIOR", "TANK"), 0) == 2, "a tank pulls first");
 		check(AiDungeonLabTactic.puller(List.of("NUKER", "DAGGER", "WARRIOR"), 0) == 2, "then a warrior");
 		check(AiDungeonLabTactic.puller(List.of("NUKER", "DAGGER", "HEALER"), 0) == 1, "then a dagger");
-		check((AiDungeonLabTactic.puller(List.of("NUKER", "HEALER"), 1) == 1) && (AiDungeonLabTactic.puller(List.of("NUKER", "HEALER"), -1) == 0) && (AiDungeonLabTactic.puller(List.of("ARCHER"), 5) == 0), "no melee fighter - the leader, else the first");
+		check((AiDungeonLabTactic.puller(List.of("BUFFER", "HEALER"), 1) == 1) && (AiDungeonLabTactic.puller(List.of("BUFFER", "HEALER"), -1) == 0) && (AiDungeonLabTactic.puller(List.of("ARCHER"), 5) == 0), "no fighter and no mage - the leader, else the first");
+		check((AiDungeonLabTactic.puller(List.of("HEALER", "NUKER", "ARCHER"), 0) == 2) && (AiDungeonLabTactic.puller(List.of("HEALER", "SUMMONER", "NUKER"), 0) == 2) && (AiDungeonLabTactic.puller(List.of("HEALER", "SUMMONER"), 0) == 1), "owner 29.12: an archer before a caster; with no fighter - a mage, then a summoner, a support last");
 		check(AiDungeonLabTactic.puller(List.of(), 0) == -1, "nobody alive - nobody pulls");
 		// Owner 26.12, 27.12: "to the start" as a fan - nobody inside another.
 		final Set<String> places = new java.util.HashSet<>();
