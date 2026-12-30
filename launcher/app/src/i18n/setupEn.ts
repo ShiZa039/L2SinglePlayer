@@ -228,6 +228,6 @@ export const setupEn: Record<keyof typeof setupRu, string> = {
 
 	"updates.title": "Updates",
 	"updates.switch": "Check at the start",
-	"updates.on": "At its start, not more often than every six hours, the launcher asks GitHub only for the number of the latest version. It downloads nothing by itself.",
-	"updates.off": "The check is off. You can check on the page Setup.",
+	"updates.on": "At its start, not more often than every six hours, the launcher asks GitHub only for the numbers of the latest versions, of the project and of the launcher. It downloads nothing by itself.",
+	"updates.off": "The launcher does not check by itself. You can check with the button.",
 };

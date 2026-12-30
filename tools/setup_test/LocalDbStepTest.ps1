@@ -17,7 +17,10 @@
 #    DROP USER / DROP DATABASE IF EXISTS; in --skip-grant-tables mode ALTER USER only after FLUSH PRIVILEGES (as the real server).
 #  - Fake archives (System.IO.Compression): the tree mariadb-12.3.4-winx64/ with the fakes in bin\, a .pdb and include\ (they must be
 #    left out) - good, another version, zip-slip ('../'), an entry outside the folder; a wrong size and SHA-256 by the parameters.
-#  - Every run of step 32 gets -ArchiveUrl (a local path - http / https / ftp is refused here) and a port range from 47400 up.
+#  - The download (30.12, setup\36_download_lib.ps1) breaks off, stands still, answers nothing at a small file server on 127.0.0.1 - the
+#    one of ClientGeodataStepTest.ps1, taken out of it by its text. In the copies of the library a new try waits 0 s, not 5.
+#  - Every run of step 32 gets -ArchiveUrl (a local path or that server - any other http / https / ftp is refused here) and a port range
+#    from 47400 up.
 #  - A fix is proven by a "mutant": a copy with that fix taken back - the check that passes on the step must fail on it.
 #  - Processes: only those this harness started are ever stopped - fakes and real mariadbd of the temporary folders, keepers whose
 #    command line names a temporary folder; at the end nothing of them may be left.
@@ -39,6 +42,7 @@ $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $StepSrc = Join-Path $Root 'setup\32_local_db.ps1'
 $LibSrc = Join-Path $Root 'setup\32_local_db_lib.ps1'
 $RunSrc = Join-Path $Root 'setup\32_local_db_run.ps1'
+$GetSrc = Join-Path $Root 'setup\36_download_lib.ps1'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $PsExe = Join-Path $PSHOME 'powershell.exe'
 $Watch = [Diagnostics.Stopwatch]::StartNew()
@@ -461,8 +465,9 @@ $OtherBin = Join-Path $Fx 'other\bin'
 Copy-Item -LiteralPath $FakeExe -Destination (Join-Path $OtherBin 'mariadbd.exe')
 
 # A fake archive of MariaDB: the tree mariadb-12.3.4-winx64/ (the fakes in bin\, a .pdb, include\, share\, lib\plugin), then $More names.
+# $NoiseBytes - a file of noise in share\, so that the archive is big enough to be broken off in the middle.
 function New-FakeArchive {
-  param([string]$ZipPath, [string]$Version = '', [string[]]$More = @())
+  param([string]$ZipPath, [string]$Version = '', [string[]]$More = @(), [int]$NoiseBytes = 0)
   [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ZipPath))
   $zipStream = [IO.File]::Open($ZipPath, [IO.FileMode]::Create)
   $zip = New-Object IO.Compression.ZipArchive($zipStream, [IO.Compression.ZipArchiveMode]::Create)
@@ -476,6 +481,7 @@ function New-FakeArchive {
     $parts['mariadb-12.3.4-winx64/include/mysql/plugin.h'] = $Utf8.GetBytes('header')
     $parts['mariadb-12.3.4-winx64/share/english/errmsg.sys'] = $Utf8.GetBytes('errmsg')
     $parts['mariadb-12.3.4-winx64/lib/plugin/readme.txt'] = $Utf8.GetBytes('plugins')
+    if ($NoiseBytes -gt 0) { $noise = New-Object byte[] $NoiseBytes; (New-Object Random(32)).NextBytes($noise); $parts['mariadb-12.3.4-winx64/share/noise.bin'] = $noise }
     foreach ($dirName in 'mariadb-12.3.4-winx64/', 'mariadb-12.3.4-winx64/bin/', 'mariadb-12.3.4-winx64/include/', 'mariadb-12.3.4-winx64/data/') { [void]$zip.CreateEntry($dirName) }
     foreach ($partName in @($parts.Keys) + @($More)) {
       $partBytes = if ($parts.Contains($partName)) { $parts[$partName] } else { $Utf8.GetBytes('escaped') }
@@ -491,12 +497,26 @@ $OldZip = New-FakeArchive (Join-Path $Arc 'v1233.zip') '12.3.3'
 $SlipZip = New-FakeArchive (Join-Path $Arc 'slip.zip') '' @('../escape.txt')
 $OutZip = New-FakeArchive (Join-Path $Arc 'outside.zip') '' @('other/readme.txt')
 $UpZip = New-FakeArchive (Join-Path $Arc 'updot.zip') '' @('mariadb-12.3.4-winx64/../../x')
+$BigZip = New-FakeArchive (Join-Path $Arc 'big.zip') '' @() 400000
+$BigSha = Get-Sha $BigZip
+$BigData = [IO.File]::ReadAllBytes($BigZip)
 $GoodSha = Get-Sha $GoodZip
 $GoodBytes = (New-Object IO.FileInfo($GoodZip)).Length
 "== Fakes: fake.exe as $($FakeNames -join ', '), java.exe; good.zip $GoodBytes bytes, SHA-256 $GoodSha; L2LDT_FX=$Fx"
+$pauseLine = '$RetryPauseSec = 5 '
+$GetText = Read-Crlf $GetSrc
+if ($GetText.Split([string[]]@($pauseLine), 'None').Count -ne 2) { "FAILED - the pause between two tries is not in 36_download_lib.ps1 as this harness knows it"; exit 1 }
+$GetText = $GetText.Replace($pauseLine, '$RetryPauseSec = 0 ')
+# The file server: http://127.0.0.1:<port>/<key> gives $FileServer.Files[<key>], what goes wrong is in $FileServer.Modes[<key>].
+$serverTree = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'ClientGeodataStepTest.ps1'), [ref]$null, [ref]$null)
+$serverNode = $serverTree.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$FileServerCode') }, $true)
+Add-Type -TypeDefinition $serverNode.Right.Find({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true).Value
+$FileServer = New-Object L2DriveServer
+$FileServer.Start()
 
 # ---- cases ----
-# A case: a game folder with copies of the step, the library and the keeper in setup\ ($Texts - file name -> text of a mutant copy).
+# A case: a game folder with copies of the step, its library, the keeper and the library of the download in setup\ ($Texts - file name ->
+# text of a mutant copy).
 function New-Case {
   param([string]$Name, [string]$ProjName = 'p', [hashtable]$Texts = @{})
   $projDir = Join-Path (Join-Path $Cases $Name) $ProjName
@@ -507,6 +527,8 @@ function New-Case {
     $copyText = if ($Texts.ContainsKey($leaf)) { $Texts[$leaf] } else { Read-Crlf $copyFrom }
     [IO.File]::WriteAllText((Join-Path $setupDir $leaf), $copyText, $Utf8)
   }
+  $getName = '36_download_lib.ps1'
+  [IO.File]::WriteAllText((Join-Path $setupDir $getName), $(if ($Texts.ContainsKey($getName)) { $Texts[$getName] } else { $GetText }), $Utf8)
   return [pscustomobject]@{ Name = $Name; Proj = $projDir; Setup = $setupDir; Step = (Join-Path $setupDir '32_local_db.ps1'); Run = (Join-Path $setupDir '32_local_db_run.ps1')
     Log = (Join-Path $setupDir 'logs\32_local_db.log'); RunLog = (Join-Path $setupDir 'logs\32_local_db_run.log'); Lock = (Join-Path $setupDir 'logs\32_local_db.lock')
     State = (Join-Path $setupDir 'logs\32_local_db_state.json'); Program = (Join-Path $projDir 'tools\mariadb'); Daemon = (Join-Path $projDir 'tools\mariadb\bin\mariadbd.exe')
@@ -515,7 +537,7 @@ function New-Case {
 }
 function Assert-LocalUrl {
   param([string]$Url)
-  if ($Url -match '^\s*(?i)(https?|ftp)://') { throw "REFUSED: the harness never starts step 32 with the address $Url (a real download)" }
+  if (($Url -match '^\s*(?i)(https?|ftp)://') -and (-not $Url.StartsWith("http://127.0.0.1:$($FileServer.Port)/"))) { throw "REFUSED: the harness never starts step 32 with the address $Url (a real download)" }
   if (-not $Url) { throw 'REFUSED: no -ArchiveUrl - step 32 would take the address of archive.mariadb.org' }
 }
 function Get-StepArgs {
@@ -532,6 +554,44 @@ function Invoke-Step32 {
   $logText = Read-Text $Case.Log
   $endLine = @($logText.Split("`n") | Where-Object { $_ -match '^SETUP 32 ' }) | Select-Object -Last 1
   return @{ Code = $run.Code; End = "$endLine"; Log = $logText; Out = $run.Out }
+}
+# The arguments of a run of step 32 that downloads big.zip from the server; $Mode - what goes wrong there.
+function Get-DownloadArgs {
+  param([string]$Key, [string]$Mode)
+  $FileServer.Files[$Key] = $BigData
+  $FileServer.Modes[$Key] = $Mode
+  $FileServer.Forget($Key)
+  return @{ Url = "http://127.0.0.1:$($FileServer.Port)/$Key/mariadb-12.3.4-winx64.zip"; Sha = $BigSha; ZipBytes = $BigData.Length }
+}
+function Get-PartBytes {
+  param($Case)
+  $partInfo = New-Object IO.FileInfo((Join-Path $Case.ArcDir 'mariadb-12.3.4-winx64.zip.part'))
+  if ($partInfo.Exists) { return $partInfo.Length }
+  return 0
+}
+# Such a run; Asked - the first byte of every request, Part - the bytes of the .part after it.
+function Invoke-Download {
+  param($Case, [string]$Key, [string]$Mode)
+  $getArgs = Get-DownloadArgs $Key $Mode
+  $getRun = Invoke-Step32 $Case @() @getArgs
+  $getRun.Asked = @($FileServer.Asked($Key))
+  $getRun.Part = Get-PartBytes $Case
+  return $getRun
+}
+# Kills the step alone when its curl has written something of the archive, and looks for 3 s whether that curl ends with it; one that stays
+# is stopped here. @{ Curls; Alive }.
+function Stop-DownloadingStep {
+  param($Case, [string]$Key)
+  $getArgs = Get-DownloadArgs $Key 'slow'
+  $slowStep = Start-Hidden $PsExe (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Case.Step) + (Get-StepArgs $getArgs.Url $getArgs.Sha $getArgs.ZipBytes $false 47400 47409 @()))
+  $partPath = Join-Path $Case.ArcDir 'mariadb-12.3.4-winx64.zip.part'
+  [void](Wait-Until { [IO.File]::Exists($partPath) -and ($(try { $live = [IO.File]::Open($partPath, 'Open', 'Read', 'ReadWrite, Delete'); $live.Length; $live.Dispose() } catch { 0 }) -gt 1000) } 60)
+  $curls = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($slowStep.Id) AND Name = 'curl.exe'" | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+  Stop-Own $slowStep
+  [void](Wait-Until { @($curls | Where-Object { -not $_.HasExited }).Count -eq 0 } 3)
+  $aliveCurls = @($curls | Where-Object { -not $_.HasExited })
+  foreach ($orphan in $aliveCurls) { try { $orphan.Kill() } catch { } }
+  return @{ Curls = $curls.Count; Alive = $aliveCurls.Count }
 }
 function Invoke-Run {
   param($Case, [string[]]$RunArgs, [int]$TimeoutMs = 120000)
@@ -700,6 +760,14 @@ try {
   }
   $clashStep = Get-NameClashes @($StepSrc, $LibSrc)
   Check "step + library: no case-blind name clashes$(if ($clashStep) { ': ' + ($clashStep -join '; ') })" ($clashStep.Count -eq 0)
+  # The library of the download is dot-sourced into this one function: nothing it sets there may be a name of the function.
+  $getFnNode = ([System.Management.Automation.Language.Parser]::ParseFile($StepSrc, [ref]$null, [ref]$null)).Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Get-L2LocalDbArchive') }, $true)
+  $getFnFile = Join-Path $Cases 'get_archive_fn.ps1'
+  [IO.File]::WriteAllText($getFnFile, $getFnNode.Extent.Text, $Utf8)
+  $getFnNames = @($getFnNode.FindAll({ param($node) $node -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | ForEach-Object { $_.VariablePath.UserPath })
+  $getSets = @(([System.Management.Automation.Language.Parser]::ParseFile($GetSrc, [ref]$null, [ref]$null)).EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] } | ForEach-Object { ($_.Left.Extent.Text -replace '^\$(script:)?', '') })
+  $clashGet = @(Get-NameClashes @($getFnFile, $GetSrc)) + @($getSets | Where-Object { $getFnNames -contains $_ })
+  Check "Get-L2LocalDbArchive + 36_download_lib.ps1: no case-blind name clashes, none of the $($getSets.Count) names the library sets is one of the function$(if ($clashGet) { ': ' + ($clashGet -join '; ') })" (($getSets.Count -gt 8) -and ($getFnNames.Count -gt 5) -and ($clashGet.Count -eq 0))
   $clashRun = Get-NameClashes @($RunSrc, $LibSrc)
   Check "keeper + library: no case-blind name clashes$(if ($clashRun) { ': ' + ($clashRun -join '; ') })" ($clashRun.Count -eq 0)
   $clashSelf = Get-NameClashes @($PSCommandPath, $LibSrc)
@@ -1733,6 +1801,17 @@ try {
   Check "  keeper -Stop without Database.ini: exit 0, the own PID stopped hard (code $($r.Code))" (($r.Code -eq 0) -and $r.Log.Contains('stopped hard') -and ((Get-OwnCount $c4) -eq 0))
   $r = Invoke-Step32 $c4
   Check "  again: FINISHED, ready (end '$($r.End)')" (($r.Code -eq 0) -and ((Read-Mark $c4).state -eq 'ready') -and ((Get-OwnCount $c4) -eq 0))
+  # 30.12: the database outlives the killed step because the step stays out of the job of its downloads; in the way of the other steps it
+  # would end in the middle of its writing.
+  $c4m = New-Case 'mut_one_job' 'p' @{ '32_local_db.ps1' = (Get-Mutant $StepSrc 'the step in the job of its downloads' @('  Initialize-Children -stepStays', '  Initialize-Children')) }
+  Set-Ctl 'mariadb' 'hang'
+  $asyncStep = Start-Hidden $PsExe (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $c4m.Step) + (Get-StepArgs $GoodZip $GoodSha $GoodBytes $false 47400 47409 @()))
+  $hung = Wait-Until { @(Get-Calls $c4m.Proj | Where-Object { $_.Name -eq 'mariadb' }).Count -ge 1 } 90
+  $ownBefore = Get-OwnCount $c4m
+  Stop-Own $asyncStep
+  Set-Ctl 'mariadb' ''
+  [void](Wait-Until { (Get-OwnCount $c4m) -eq 0 } 5)
+  Check "mutant 'the step in the job of its downloads' caught: the database ends with the killed step (own: $ownBefore, then $(Get-OwnCount $c4m))" ($hung -and ($ownBefore -eq 1) -and ((Get-OwnCount $c4m) -eq 0))
   # The shutdown over the pipe fails: the step stops its own database hard and fails; again - ready.
   $c5 = New-Case 'shutdown_fails'
   Set-Ctl 'mariadb-admin' 'failshutdown'
@@ -1918,7 +1997,7 @@ try {
     return (Invoke-Step32 $Case)
   }
   $r = & $leftRun $cl2
-  Check "a .part and an .unpack left by a run stopped while downloading / unpacking / moving: removed by the next run, FINISHED, backup\mariadb empty (end '$($r.End)')" (($r.Code -eq 0) -and $r.Log.Contains('.unpack is there - left by a run that was stopped') -and (@(Get-ChildItem -LiteralPath $cl2.ArcDir -Force -ErrorAction SilentlyContinue).Count -eq 0) -and ((Read-Mark $cl2).state -eq 'ready'))
+  Check "a .part (no beginning of an archive) and an .unpack left by a run stopped while downloading / unpacking / moving: removed by the next run, FINISHED, backup\mariadb empty (end '$($r.End)')" (($r.Code -eq 0) -and $r.Log.Contains('.part is not the beginning of an archive - deleted.') -and $r.Log.Contains('.unpack is there - left by a run that was stopped') -and (@(Get-ChildItem -LiteralPath $cl2.ArcDir -Force -ErrorAction SilentlyContinue).Count -eq 0) -and ((Read-Mark $cl2).state -eq 'ready'))
   $mutUnpack = Get-Mutant $StepSrc 'the .unpack of a stopped run not removed' @("    Remove-L2LocalDbOwnDir `$Staging`r`n  }`r`n  `$unpackWatch", "  }`r`n  `$unpackWatch")
   $cl2m = New-Case 'mut_unpack' 'p' @{ '32_local_db.ps1' = $mutUnpack }
   $r = & $leftRun $cl2m
@@ -1982,8 +2061,19 @@ try {
     Write-Host (Check "${Name}: exit 1, FAILED ($Want), no tools\mariadb, $(if ($ZipStays) { 'only the checked archive' } else { 'nothing' }) left in backup\mariadb, database\ not made (end '$($ar.End)')" (($ar.Code -eq 1) -and ($ar.End -like "SETUP 32 FAILED*$Want*") -and (-not [IO.Directory]::Exists($ac.Program)) -and ($leftovers.Count -eq 0) -and (-not [IO.Directory]::Exists($ac.DbDir))))
     return $ac
   }
-  [void](& $archiveCase 'arc_size' $GoodZip $GoodSha ($GoodBytes + 1) 'not the pinned' $false)
-  [void](& $archiveCase 'arc_sha' $GoodZip ('ab' * 32) $GoodBytes 'not the pinned' $false)
+  [void](& $archiveCase 'arc_size' $GoodZip $GoodSha ($GoodBytes - 1) 'cannot download mariadb-12.3.4-winx64.zip*the server gives another file' $false)
+  [void](& $archiveCase 'arc_sha' $GoodZip ('ab' * 32) $GoodBytes 'is not the pinned file twice in a row' $false)
+  # A wrong archive that is there already: deleted, downloaded anew in the same run.
+  $ach = New-Case 'arc_wrong_there'
+  Write-Text (Join-Path $ach.ArcDir 'mariadb-12.3.4-winx64.zip') 'not an archive'
+  $r = Invoke-Step32 $ach
+  Check "arc_wrong_there: the wrong archive deleted, the right one downloaded in the same run, FINISHED (end '$($r.End)')" (($r.Code -eq 0) -and $r.Log.Contains('Downloading mariadb-12.3.4-winx64.zip') -and ((Read-Mark $ach).state -eq 'ready'))
+  # The right one that is there (a run stopped while unpacking): nothing is asked.
+  $aco = New-Case 'arc_good_there'
+  [void][IO.Directory]::CreateDirectory($aco.ArcDir)
+  Copy-Item -LiteralPath $BigZip -Destination (Join-Path $aco.ArcDir 'mariadb-12.3.4-winx64.zip')
+  $r = Invoke-Download $aco 'there' 'drop'
+  Check "arc_good_there: the right archive is there - nothing is asked, FINISHED (asked: $($r.Asked.Count); end '$($r.End)')" (($r.Code -eq 0) -and ($r.Asked.Count -eq 0) -and $r.Log.Contains('is downloaded already'))
   $slipCase = & $archiveCase 'arc_slip' $SlipZip (Get-Sha $SlipZip) ((New-Object IO.FileInfo($SlipZip)).Length) 'leads outside' $true
   Check 'arc_slip: no escape.txt written anywhere near' (@(Get-ChildItem -LiteralPath (Split-Path -Parent $slipCase.Proj) -Recurse -Filter 'escape.txt' -ErrorAction SilentlyContinue).Count -eq 0)
   [void](& $archiveCase 'arc_outside' $OutZip (Get-Sha $OutZip) ((New-Object IO.FileInfo($OutZip)).Length) 'outside its folder' $true)
@@ -1996,7 +2086,41 @@ try {
   [void](Invoke-Step32 $cum2 @() $UpZip (Get-Sha $UpZip) ((New-Object IO.FileInfo($UpZip)).Length))
   Check "mutant 'the names of the archive not checked' caught: x written outside the unpack folder" ([IO.File]::Exists((Join-Path $cum2.ArcDir 'x')))
   [void](& $archiveCase 'arc_version' $OldZip (Get-Sha $OldZip) ((New-Object IO.FileInfo($OldZip)).Length) "answers '12.3.3'" $true)
-  Check 'the harness never gives step 32 an http(s) address' ($(try { Assert-LocalUrl 'https://archive.mariadb.org/x.zip'; $false } catch { $true }))
+  Check 'the harness never gives step 32 a foreign http(s) address' ($(try { Assert-LocalUrl 'https://archive.mariadb.org/x.zip'; $false } catch { $true }))
+
+  "== The download is broken off, stands still, does not come (the file server of the harness, $($BigData.Length) bytes)"
+  # The piece an older version of the step left: the same file, so it is gone on with. No connection - the piece stays.
+  $setPiece = { param($Case) $piece = New-Object byte[] 100000; [Array]::Copy($BigData, $piece, $piece.Length); [void][IO.Directory]::CreateDirectory($Case.ArcDir); [IO.File]::WriteAllBytes((Join-Path $Case.ArcDir 'mariadb-12.3.4-winx64.zip.part'), $piece) }
+  $cg = New-Case 'get_pieces'
+  $r = Invoke-Download $cg 'pieces' 'pieces'
+  Check "broken off again and again - each time on from the same place, FINISHED, nothing left in backup\mariadb (asked from $($r.Asked -join ', '); end '$($r.End)')" (($r.Code -eq 0) -and ($r.Asked.Count -ge 4) -and (($r.Asked -join ',') -ceq (@($r.Asked | Sort-Object -Unique) -join ',')) -and ((Read-Mark $cg).state -eq 'ready') -and (@(Get-ChildItem -LiteralPath $cg.ArcDir -Force -ErrorAction SilentlyContinue).Count -eq 0))
+  $cgd = New-Case 'get_drop'
+  & $setPiece $cgd
+  $r = Invoke-Download $cgd 'drop' 'drop'
+  Check "no connection - FAILED cannot download, the .part stays as it was ($($r.Part) bytes), database\ not made (end '$($r.End)')" (($r.Code -eq 1) -and ($r.End -like 'SETUP 32 FAILED: cannot download mariadb-12.3.4-winx64.zip: 127.0.0.1 - *the part is kept). Nothing was unpacked.*') -and ($r.Part -eq 100000) -and (-not [IO.Directory]::Exists($cgd.DbDir)) -and (-not [IO.Directory]::Exists($cgd.Program)))
+  $r = Invoke-Download $cgd 'drop' ''
+  Check "  the next run goes on from it, FINISHED (asked from $($r.Asked -join ', '))" (($r.Code -eq 0) -and (($r.Asked -join ',') -eq '100000') -and ((Read-Mark $cgd).state -eq 'ready'))
+  $cgm = New-Case 'mut_part_gone' 'p' @{ '32_local_db.ps1' = (Get-Mutant $StepSrc 'the .part thrown away before the download' @("  `$readyFile = Find-Archive", "  [IO.File]::Delete(`$ArchiveFile + '.part')`r`n  `$readyFile = Find-Archive")) }
+  & $setPiece $cgm
+  $r = Invoke-Download $cgm 'partgone' ''
+  Check "mutant 'the .part thrown away before the download' caught: the file is asked from its beginning ($($r.Asked -join ', '))" (($r.Asked -join ',') -eq '0')
+  $cgk = New-Case 'get_killed'
+  $orphans = Stop-DownloadingStep $cgk 'killed'
+  Check "the step is killed while it downloads - its curl ends with it (curl: $($orphans.Curls), left $($orphans.Alive); .part $(Get-PartBytes $cgk) bytes)" (($orphans.Curls -eq 1) -and ($orphans.Alive -eq 0) -and ((Get-PartBytes $cgk) -gt 1000))
+  $r = Invoke-Download $cgk 'killed' ''
+  Check "  the next run goes on from what it has brought, FINISHED (asked from $($r.Asked -join ', '))" (($r.Code -eq 0) -and ($r.Asked.Count -eq 1) -and ($r.Asked[0] -gt 1000))
+  $cgo = New-Case 'mut_orphan' 'p' @{ '36_download_lib.ps1' = (Get-Mutant $GetSrc 'the job of a program does not die' @('(_eachDies && !Dies(job)) || ', '')) }
+  $orphans = Stop-DownloadingStep $cgo 'orphan'
+  Check "mutant 'the job of a program does not die' caught: the curl of the killed step goes on (left $($orphans.Alive))" (($orphans.Curls -eq 1) -and ($orphans.Alive -eq 1))
+  # The disk: the archive, what comes out of it and the reserve of the library, one byte short.
+  $diskText = Get-Mutant $GetSrc 'the disk is full (not a fix taken back)' @('return (New-Object IO.DriveInfo([IO.Path]::GetPathRoot($Root))).AvailableFreeSpace', 'return [long]($ArchiveBytes + $UnpackedBytes + $ReserveBytes - 1)')
+  $cgf = New-Case 'get_disk' 'p' @{ '36_download_lib.ps1' = $diskText }
+  $r = Invoke-Download $cgf 'disk' ''
+  Check "one byte less on the disk than needed - FAILED before anything is asked (end '$($r.End)')" (($r.Code -eq 1) -and ($r.End -like 'SETUP 32 FAILED: not enough space on the disk *Nothing was downloaded.*') -and ($r.Asked.Count -eq 0))
+  $cgn = New-Case 'get_no_lib'
+  [IO.File]::Delete((Join-Path $cgn.Setup '36_download_lib.ps1'))
+  $r = Invoke-Step32 $cgn
+  Check "no 36_download_lib.ps1 next to the step - FAILED naming it (end '$($r.End)')" (($r.Code -eq 1) -and ($r.End -like 'SETUP 32 FAILED: setup\36_download_lib.ps1 was not found*Nothing was downloaded.*') -and (-not [IO.Directory]::Exists($cgn.Program)))
 
   "== Mutants of the step"
   $mutantCase = {
@@ -2519,6 +2643,9 @@ if ($RealArchive) {
   try {
     $cr = New-Case 'real'
     $r = Invoke-Step32 $cr @() -Url ([IO.Path]::GetFullPath($RealArchive)) -Pinned -First 47410 -Last 47419 -TimeoutMs 900000
+    $realFiles = @(Get-ChildItem -LiteralPath $cr.Program -Recurse -Force -File)
+    $realUnpacked = [long]($realFiles | Measure-Object -Property Length -Sum).Sum
+    Check "real: the step knows how much comes out of the archive: $realUnpacked bytes in $($realFiles.Count) files" ($realUnpacked -eq [long][regex]::Match((Read-Crlf $StepSrc), '\$UnpackedBytes = (\d+)').Groups[1].Value)
     Check "real: exit 0, SETUP 32 FINISHED ($([Math]::Round($realWatch.Elapsed.TotalSeconds)) s; end '$($r.End)')" (($r.Code -eq 0) -and ($r.End -like 'SETUP 32 FINISHED*'))
     if ($r.Code -ne 0) { "  the end of the log:"; @($r.Log.Split("`n") | Select-Object -Last 15) | ForEach-Object { "    $_" } }
     $realPort = Get-L2LocalDbPort $cr.MyIni
@@ -2621,6 +2748,7 @@ if ($RealArchive) {
   "  SKIPPED the real archive (no -RealArchive) - not counted"
 }
 
+$FileServer.Stop()
 "== Nothing left behind"
 Start-Sleep -Milliseconds 500
 $leftDaemons = @(Get-CimInstance Win32_Process -Filter "Name='mariadbd.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith($TempRoot + '\', [StringComparison]::OrdinalIgnoreCase) })

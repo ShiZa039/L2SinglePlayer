@@ -1,9 +1,10 @@
 // Invented states of the page "Setup" for demo.ts (development only): ?demo=installing&screen=setup. The buttons work too: the work goes
-// by a clock of its own. &update=latest | newer | noGit | noAnswer | noBranch | closed - what GitHub answers.
+// by a clock of its own. &update=latest | newer | noGit | noAnswer | noBranch | closed - what GitHub answers of the project,
+// &launcher=latest | newer | trial | noPage | noCurl | noAnswer | refused - of the launcher.
 import type { AdminView } from "./admins";
 import { isAside, which, type Which } from "./aside";
 import type { ClientOffer, ClientView } from "./client";
-import type { InstallPlan, Job, JobEnd, JobKind, LlmOffer, LlmSwitch, PhaseId, ProjectState, RepairKind, RepairOffer, Repairs, RepairWork, Setup, StageId, StageView, StepFailure, UpdateAnswer, Verdict } from "./project";
+import type { Core, InstallPlan, Job, JobEnd, JobKind, LlmOffer, LlmSwitch, PhaseId, ProjectState, RepairKind, RepairOffer, Repairs, RepairWork, Setup, StageId, StageView, StepFailure, UpdateAnswer, Verdict } from "./project";
 import { isRepair } from "./repair";
 import type { PopulationView, Waves } from "./population";
 import type { VoiceOffer, VoiceView } from "./voice";
@@ -665,5 +666,33 @@ export function demoGitHub(asked: URLSearchParams): (state: ProjectState) => Upd
 			count: kind === "newer" && !latest ? 14 : null,
 			details: kind === "noAnswer" ? "fatal: unable to access the repository: Could not resolve host: github.com" : null,
 		};
+	};
+}
+
+const LAUNCHERS = ["latest", "newer", "trial", "noPage", "noCurl", "noAnswer", "refused"] as const;
+
+/** &launcher=newer brings the window about a new launcher, "trial" - about a trial version, which only the channel "stage" is told of, "noPage" - the
+ * one whose page does not open; the rest is what the settings say. */
+export function demoLauncher(asked: URLSearchParams): Pick<Core, "checkLauncher" | "openLauncherPage"> & { ofTrials: (state: ProjectState) => ProjectState } {
+	for (const key of ["l2sp.launcher", "l2sp.launcherTried", "l2sp.launcherSkipped"]) {
+		localStorage.removeItem(key);
+	}
+	const kind = LAUNCHERS.find((one) => one === asked.get("launcher")) ?? "latest";
+	const silent = kind === "noCurl" || kind === "noAnswer" || kind === "refused";
+	const details = { noCurl: null, noAnswer: "curl: (6) Could not resolve host: api.github.com", refused: "HTTP 403" };
+	return {
+		checkLauncher: async () => {
+			await new Promise((done) => setTimeout(done, 1200));
+			return silent
+				? { kind, release: null, trial: null, details: details[kind] }
+				: { kind: "answered", release: kind === "newer" || kind === "noPage" ? "0.2.0" : null, trial: kind === "trial" ? "0.2.0-beta.1" : null, details: null };
+		},
+		openLauncherPage: async () => {
+			if (kind === "noPage") {
+				throw new Error("os error 1155");
+			}
+		},
+		ofTrials: (state) =>
+			kind === "trial" && state.setup?.folder.kind === "git" ? { ...state, setup: { ...state.setup, folder: { ...state.setup.folder, branch: "stage" } } } : state,
 	};
 }

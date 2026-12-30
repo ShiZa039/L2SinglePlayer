@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "L2 Single Player",
   "mainBinaryName": "l2sp-launcher",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "identifier": "com.l2singleplayer.launcher",
   "build": {
     "devUrl": "http://localhost:1420",

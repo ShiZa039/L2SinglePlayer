@@ -287,3 +287,12 @@ export interface UpdateAnswer {
 	count: number | null;
 	details: string | null;
 }
+
+/** What GitHub said of the releases of the launcher (src-tauri\src\launcher_release.rs): the latest number of each kind. noCurl - nothing to
+ * ask with; refused - an answer without the list. */
+export interface LauncherAnswer {
+	kind: "answered" | "noCurl" | "noAnswer" | "refused";
+	release: string | null;
+	trial: string | null;
+	details: string | null;
+}

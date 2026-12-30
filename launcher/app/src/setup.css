@@ -231,6 +231,22 @@
 }
 
 /* The switch stands before its longer words. */
+.updates-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2px 16px;
+}
+
+.updates-row > * {
+	grid-column: 1;
+}
+
+/* The page of the new launcher, beside its line. */
+.updates-row > button {
+	grid-area: 1 / 2 / span 2;
+	align-self: center;
+}
+
 .updates-switch {
 	flex: none;
 }

@@ -1172,7 +1172,8 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
   при MinGit проекта и без Git в новом окне мастер и шаг 23 предупреждают. Проверка без установки и без сети:
   `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\GitStepTest.ps1 -TempRoot <пустая папка вне проекта>
   [-RealArchive <скачанный MinGit zip>]` — поддельные архивы (хороший, не тот размер / хэш, выход за папку, не та версия) и `git.exe`,
-  копии шагов 01 и 23; адреса http(s) харнесс не запускает; 29.12: ALL OK, 148 (с `-RealArchive` — 14.12: 149, ~1 мин).
+  копии шагов 01 и 23; адреса http(s) харнесс не запускает; 30.12: ALL OK, 169 (~1,5 мин). С 30.12 шаги 28 и 32 качают через `setup\36_download_lib.ps1`
+  (ADR-2012, дополнение 30.12): новый харнесс, который кладёт шаг 28 или 32 в копию проекта, кладёт рядом и этот файл.
 - MariaDB (12.12, ADR-0065; временно — до варианта со встроенной базой): нет подходящей MariaDB — кнопка «Установить MariaDB» в шаге мастера
   «База данных» запускает `setup\29_mariadb` (MSI 12.3.4 LTS службой Windows, права только у `msiexec`, пароль root — в окне шага, задаётся
   `ALTER USER` после установки; откат `29_mariadb_undo` — только своё, папка данных остаётся). На ПК с рабочей базой шаг 29 не запускать —
@@ -1189,8 +1190,12 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
   Правило «чья база» повторяет лаунчер (`launcher\app\src-tauri\src\local_db.rs`; его тесты читают тексты шага 32) — после правки
   `32_local_db*.ps1` гонять и `cargo test --offline` лаунчера. Шаг 32 на настоящей папке запускает только владелец; проверка без установки —
   `tools\setup_test\LocalDbStepTest.ps1 -TempRoot <папка> [-RealArchive <zip>]` (поддельные программы; с архивом — настоящая база на свободном
-  порту, служба 3306 не трогается); 29.12: с `-RealArchive` — ALL OK, 528 (~11 мин). Корень — с заглавной буквы диска (`D:\`):
+  порту, служба 3306 не трогается); 30.12: с `-RealArchive` — ALL OK, 549 (~11 мин). Корень — с заглавной буквы диска (`D:\`):
   со строчной три проверки падают ложно.
+- Установщик лаунчера `setup.exe` (30.12, ADR-2017, ARCHITECTURE 19d): сборка — `launcher\app\installer\build_setup.ps1` (чистое дерево, свежий
+  `l2sp-launcher.exe`, NSIS и WebView2 — в `launcher\prototype\.cache`, вне git); проверка без установки игры —
+  `powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test\SetupExeTest.ps1` (свои папки `C:\l2sp_se_*` и ключ реестра; 30.12: SETUP EXE
+  TEST ALL OK (78), 18 с). Гонять после правок `launcher\app\installer`. `.exe` в git не кладётся — только в выпуск GitHub.
 - План квестов `kb\quest_plan.json` (R3, ARCHITECTURE 17b; 07.11c `NOT_FOR_BOTS`, 07.11d `probe`): `python kb\tools\kb_quest_plan.py --kb kb --src kb\source\datapack.zip --out kb`
   (нужны quests.json, quest_journal.json, npcs.json, items.json). Пересобирать после пересборки KB или клиента.
   Шаги «убить» (26.12, ADR-0134) берутся из `onKill` скрипта — руками в плане не править. Проверка: `python tools\quest_kill_steps_test\check.py

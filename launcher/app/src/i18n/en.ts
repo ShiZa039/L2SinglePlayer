@@ -1,6 +1,7 @@
 import type { WordKey } from "./index";
 import { adminEn } from "./adminEn";
 import { clientEn } from "./clientEn";
+import { launcherEn } from "./launcherEn";
 import { llmEn } from "./llmEn";
 import { mindEn } from "./mindEn";
 import { populationEn } from "./populationEn";
@@ -20,6 +21,7 @@ export const en: Record<WordKey, string> = {
 	...mindEn,
 	...sleepEn,
 	...setupEn,
+	...launcherEn,
 	...llmEn,
 	...clientEn,
 	...repairEn,

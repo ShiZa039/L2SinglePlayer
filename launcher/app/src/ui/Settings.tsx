@@ -6,6 +6,7 @@ import type { WorldScreen } from "../worldState";
 import { AdminCard } from "./AdminCard";
 import { AuthorSettings } from "./AuthorSettings";
 import { Icon } from "./icons";
+import type { LauncherUpdates } from "./NewLauncher";
 import { PageHead } from "./PageHead";
 import { ServerMemoryCard } from "./ServerMemoryCard";
 import { Rates } from "./settings/Rates";
@@ -21,8 +22,10 @@ interface Props {
 	asks: boolean;
 	onAsks: (asks: boolean) => void;
 	windows: WindowsChoice;
-	/** Whether the launcher asks GitHub about a new version at its start. */
+	/** Whether the launcher asks GitHub about new versions at its start, and what it said of the project. */
 	updates: Updates;
+	/** What it said of the launcher itself. */
+	launcher: LauncherUpdates;
 	/** A tab that shows the live world is picked, or not: only then the server is asked. */
 	onAuthor: (picked: boolean) => void;
 	/** The live world with its parts and actions (useWorldState, App.tsx). */
@@ -60,7 +63,7 @@ function QuestionCard({ asks, onAsks }: Pick<Props, "asks" | "onAsks">) {
 	);
 }
 
-function LauncherTab({ check, asks, onAsks, windows, updates }: Pick<Props, "check" | "asks" | "onAsks" | "windows" | "updates">) {
+function LauncherTab({ check, asks, onAsks, windows, updates, launcher }: Pick<Props, "check" | "asks" | "onAsks" | "windows" | "updates" | "launcher">) {
 	const { data } = check;
 	const memory = data?.serverMemory;
 	return memory ? (
@@ -70,10 +73,14 @@ function LauncherTab({ check, asks, onAsks, windows, updates }: Pick<Props, "che
 			{data.admins && <AdminCard check={check} view={data.admins} />}
 			<QuestionCard asks={asks} onAsks={onAsks} />
 			<WindowsCard {...windows} />
-			<UpdatesCard updates={updates} />
+			<UpdatesCard state={data} updates={updates} launcher={launcher} />
 		</>
 	) : (
-		<Unready check={check} />
+		<>
+			<Unready check={check} />
+			{/* A new launcher may be the very thing that helps. */}
+			{data && <UpdatesCard state={data} updates={updates} launcher={launcher} />}
+		</>
 	);
 }
 
@@ -81,7 +88,7 @@ function LauncherTab({ check, asks, onAsks, windows, updates }: Pick<Props, "che
  * "Launcher" and "Rates" (ADR-2002) first, then the tabs of the author's page settings.html in his order (ADR-2001). The head and the tabs stay in place, a
  * tab longer than the window scrolls inside (styles.css ".section-fill"). All panels are always here: what is typed in them stays.
  */
-export function Settings({ check, asks, onAsks, windows, updates, onAuthor, world }: Props) {
+export function Settings({ check, asks, onAsks, windows, updates, launcher, onAuthor, world }: Props) {
 	const { t } = useWords();
 	const id = useId();
 	const [picked, setPicked] = useState(firstTab);
@@ -134,7 +141,7 @@ export function Settings({ check, asks, onAsks, windows, updates, onAuthor, worl
 						inert={one !== tab}
 					>
 						{one === LAUNCHER ? (
-							<LauncherTab check={check} asks={asks} onAsks={onAsks} windows={windows} updates={updates} />
+							<LauncherTab check={check} asks={asks} onAsks={onAsks} windows={windows} updates={updates} launcher={launcher} />
 						) : one === RATES ? (
 							<Rates check={check} />
 						) : (

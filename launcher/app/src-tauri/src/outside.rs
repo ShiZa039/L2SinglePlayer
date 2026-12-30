@@ -12,13 +12,14 @@ use crate::guard;
 use crate::health::{self, Health};
 use crate::hidden_step::{self, End, Going, Identity, Sought, Step};
 use crate::launch;
+use crate::launcher_release;
 use crate::local_http::{self, Answer, HttpError, Request};
 use crate::memory::Program;
 use crate::running::{self, Observed};
 use crate::setup_plan::Run;
 use crate::state::Places;
 use crate::step_tree::{OfWindows, Processes, Tree};
-use crate::update_check::{self, GitEnd};
+use crate::update_check::{self, ProgramEnd};
 use crate::video_card::{self, Card};
 use crate::win;
 use crate::win_memory::{self, Memory};
@@ -58,7 +59,9 @@ pub trait Outside: Send + Sync {
     /// The command lines of the powershell.exe at work; those closed to us are left out: a step runs under the same user.
     fn powershells(&self) -> io::Result<Vec<String>>;
     /// `inside` - about the project folder; else the folder is only where a Git may be.
-    fn git(&self, root: &Path, inside: bool, args: &[&str]) -> GitEnd;
+    fn git(&self, root: &Path, inside: bool, args: &[&str]) -> ProgramEnd;
+    /// The curl.exe of Windows itself. The only one who asks the network by it is launcher_release.rs.
+    fn curl(&self, args: &[&str]) -> ProgramEnd;
     /// An address in the browser or a folder in Explorer.
     fn open(&self, target: &OsStr) -> io::Result<()>;
     /// One request to the web server of the game server on 127.0.0.1 (module_api.rs builds it).
@@ -154,8 +157,12 @@ impl Outside for Windows {
         Ok(ours.filter_map(|process| win::command_line(process.pid).ok().flatten()).collect())
     }
 
-    fn git(&self, root: &Path, inside: bool, args: &[&str]) -> GitEnd {
+    fn git(&self, root: &Path, inside: bool, args: &[&str]) -> ProgramEnd {
         update_check::git(root, inside, args)
+    }
+
+    fn curl(&self, args: &[&str]) -> ProgramEnd {
+        launcher_release::curl(args)
     }
 
     fn open(&self, target: &OsStr) -> io::Result<()> {

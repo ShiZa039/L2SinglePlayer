@@ -27,7 +27,8 @@
 #      local_db.json.tmp - the rest of a run stopped while writing the mark - is deleted, and the step goes on); a mark that cannot be
 #      read; a mark that is not ready and an own mariadbd of this folder runs (a run that was stopped - 32_local_db_stop.bat stops it); a
 #      mark creating and database\data holds the database of the game (l2jmobiusinterlude) - nothing is deleted then, ever.
-#   2. The program, unless the record and the print say it is there: the pinned archive into backup\mariadb\*.part, its size and SHA-256,
+#   2. The program, unless the record and the print say it is there: the pinned archive into backup\mariadb\*.part (30.12: by curl.exe of
+#      Windows, setup\36_download_lib.ps1; a .part that is there is gone on with, a failed download keeps it), its size and SHA-256,
 #      every name checked (one folder mariadb-12.3.4-winx64/, nothing leads outside), unpacked without *.pdb and include\ into
 #      backup\mariadb\*.unpack, bin\mariadbd.exe --version must say "Ver 12.3.4-MariaDB", the folder renamed to tools\mariadb, the record
 #      written, the archive deleted. tools\mariadb that answers the pinned version without a record (a run stopped after the move) is
@@ -158,16 +159,6 @@ function Get-L2LocalDbShown {
   return $FullPath
 }
 
-function Get-L2LocalDbFileSha {
-  param([string]$FilePath)
-  $hasher = [Security.Cryptography.SHA256]::Create()
-  try {
-    $stream = [IO.File]::OpenRead($FilePath)
-    try { $digest = $hasher.ComputeHash($stream) } finally { $stream.Dispose() }
-  } finally { $hasher.Dispose() }
-  return (-join ($digest | ForEach-Object { $_.ToString('x2') }))
-}
-
 # The print of a file: "<length>|<LastWriteTimeUtc ticks>"; '' - no file. No creation time (unlike step 28): a copy of the game folder
 # (Explorer, robocopy, another drive) gets new creation times and keeps the times of writing.
 function Get-L2LocalDbFilePrint {
@@ -242,44 +233,25 @@ function Test-L2LocalDbOurs {
   return ((Get-L2LocalDbFilePrint $DbPaths.Daemon) -ceq [string]$RecordRead.Data.daemon_print)
 }
 
-function Get-L2LocalDbMismatchText {
-  param([string]$HaveSha, [long]$HaveBytes)
-  return "the downloaded file is not the pinned $ArchiveName (SHA-256 $HaveSha, expected $($ArchiveSha256.ToLowerInvariant()); $HaveBytes bytes, expected $ArchiveBytes). The file was deleted, nothing was unpacked. If a second run says the same - tell the developers and do not use that file."
-}
-
-# The archive at $ArchiveFile, checked (SHA-256, size); a file there is checked again, a wrong one deleted. The download goes to
-# <file>.part and is renamed after the check.
+# The archive at $ArchiveFile, checked (its size and SHA-256): the one that is there, else it is downloaded to <file>.part and renamed after
+# the check; a wrong one is deleted and downloaded anew. Everything of the library stays inside this function; it writes to the log of
+# this step.
 function Get-L2LocalDbArchive {
   param()
-  $wantSha = $ArchiveSha256.ToLowerInvariant()
+  $downloadLib = Join-Path $PSScriptRoot '36_download_lib.ps1'
+  if (-not [IO.File]::Exists($downloadLib)) { throw 'setup\36_download_lib.ps1 was not found - the setup folder is not whole, update the project. Nothing was downloaded.' }
+  . $downloadLib
+  # Without it a killed step would take the mariadbd it has started along (Set-L2LocalDbRootLocked), in the middle of its writing.
+  Initialize-Children -stepStays
+  $archivePin = @{ Name = $ArchiveName; Urls = @(([Uri]$ArchiveUrl).AbsoluteUri); Size = $ArchiveBytes; Sha = $ArchiveSha256.ToLowerInvariant() }
   [void][IO.Directory]::CreateDirectory($ArchiveDir)
-  if ([IO.File]::Exists($ArchiveFile)) {
-    $gotSha = Get-L2LocalDbFileSha $ArchiveFile
-    $gotBytes = (New-Object IO.FileInfo($ArchiveFile)).Length
-    if (($gotSha -eq $wantSha) -and ($gotBytes -eq $ArchiveBytes)) { Log "Archive: $(Get-L2LocalDbShown $ArchiveFile) is there, SHA-256 $gotSha matches"; return }
-    [IO.File]::Delete($ArchiveFile)
-    throw (Get-L2LocalDbMismatchText $gotSha $gotBytes)
+  $readyFile = Find-Archive $archivePin '' '' $ArchiveFile
+  $toGet = if ($readyFile) { [long]0 } else { Get-DownloadLeft $archivePin $ArchiveFile }
+  Assert-Space ($toGet + $UnpackedBytes)
+  if (-not $readyFile) {
+    try { Get-PinnedFile $archivePin $ArchiveFile '' } catch { throw "$($_.Exception.Message) Nothing was unpacked." }
   }
-  $part = $ArchiveFile + '.part'
-  if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
-  Log "Downloading $ArchiveUrl -> $(Get-L2LocalDbShown $part) (about $([Math]::Round($ArchiveBytes / 1MB)) MB)"
-  try {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $client = New-Object System.Net.WebClient
-    try { $client.DownloadFile($ArchiveUrl, $part) } finally { $client.Dispose() }
-  } catch {
-    $netError = $_.Exception.GetBaseException().Message.Trim().TrimEnd('.')
-    if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
-    throw "cannot download ${ArchiveUrl}: $netError. Nothing was unpacked. Check the internet connection and run this step again."
-  }
-  $gotSha = Get-L2LocalDbFileSha $part
-  $gotBytes = (New-Object IO.FileInfo($part)).Length
-  if (($gotSha -ne $wantSha) -or ($gotBytes -ne $ArchiveBytes)) {
-    [IO.File]::Delete($part)
-    throw (Get-L2LocalDbMismatchText $gotSha $gotBytes)
-  }
-  [IO.File]::Move($part, $ArchiveFile)
-  Log "Archive: $(Get-L2LocalDbShown $ArchiveFile), $gotBytes bytes, SHA-256 $gotSha (pinned)"
+  Log "Archive: $(Get-L2LocalDbShown $ArchiveFile), $ArchiveBytes bytes, SHA-256 $($archivePin.Sha) (pinned)"
 }
 
 # The archive unpacked into $Staging: every name checked first (inside the one folder $TopName/, a relative path without a drive and
@@ -777,6 +749,7 @@ try {
   $PinnedVersion = '12.3.4'
   $ArchiveName = 'mariadb-12.3.4-winx64.zip'
   $TopName = 'mariadb-12.3.4-winx64'
+  $UnpackedBytes = 245434949   # bytes, for the check of the disk: the files of the archive without *.pdb and include\ (30.12)
   $ProgramRel = 'tools\mariadb'
   $libScript = Join-Path $PSScriptRoot '32_local_db_lib.ps1'
   if (-not [IO.File]::Exists($libScript)) { throw "setup\32_local_db_lib.ps1 is not next to this step - the setup folder is incomplete; take the whole folder again (setup\23_update.bat). Nothing was changed." }

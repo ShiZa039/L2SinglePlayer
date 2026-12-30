@@ -108,6 +108,7 @@ function Read-Step { param([string]$StepName) return ([IO.File]::ReadAllText((Jo
 $TextWorld = Read-Step '23_world.ps1'
 $Text32 = Read-Step '32_local_db.ps1'
 $TextLib = Read-Step '32_local_db_lib.ps1'
+$TextDownload = Read-Step '36_download_lib.ps1'
 # A held file is waited for 10 s in the step - 1 s here.
 $Text35 = Edit-Text (Read-Step '35_world_reset.ps1') @('[int]$WaitSec = 10', '[int]$WaitSec = 1')
 $DieFn = "function Step-Die { `$script:dieNo++; if (`$env:L2WR_DIE -and (`$script:dieNo -eq [int]`$env:L2WR_DIE)) { [Diagnostics.Process]::GetCurrentProcess().Kill(); Start-Sleep -Seconds 60 } }`r`n"
@@ -143,7 +144,7 @@ function Set-Step02 { param([string]$Proj, [string]$Word) Start-Sleep -Milliseco
 function New-World {
   param([string]$Name, [bool]$Small = $false, [hashtable]$Texts = @{})
   $proj = Join-Path $TempRoot $Name
-  $stepTexts = @{ '35_world_reset.ps1' = $Text35; '23_world.ps1' = $TextWorld; '32_local_db.ps1' = $Text32; '32_local_db_lib.ps1' = $TextLib; 'world_format.txt' = "1`r`n" }
+  $stepTexts = @{ '35_world_reset.ps1' = $Text35; '23_world.ps1' = $TextWorld; '32_local_db.ps1' = $Text32; '32_local_db_lib.ps1' = $TextLib; '36_download_lib.ps1' = $TextDownload; 'world_format.txt' = "1`r`n" }
   foreach ($stepKey in $stepTexts.Keys) { Write-Text (Join-Path $proj "setup\$stepKey") $(if ($Texts.ContainsKey($stepKey)) { $Texts[$stepKey] } else { $stepTexts[$stepKey] }) }
   [void][IO.Directory]::CreateDirectory((Join-Path $proj 'setup\logs'))
   Write-Text (Join-Path $proj 'VERSION') "2026.12.28`r`n"

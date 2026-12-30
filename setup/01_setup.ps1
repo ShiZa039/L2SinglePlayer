@@ -101,6 +101,17 @@ function Remove-OldArchive([string]$oldName) {
     }
   } catch { "  NOTE: tools\$oldName could not be deleted: $(($_.Exception.GetBaseException().Message -replace '\s*[\r\n]+\s*', ' ').Trim())" }
 }
+# Why step 28 did not bring Git: the words after the last "SETUP 28 FAILED: " of its log, in one line. '' - nothing of a run that began at
+# $since is there: a step 28 that finds another one at work does not touch the log and says so on the screen only.
+function Get-L2GitStepReason([DateTime]$since) {
+  try {
+    $gitLog = Join-Path $PSScriptRoot 'logs\28_git.log'
+    # 2 s - the times of FAT.
+    if ([IO.File]::GetLastWriteTimeUtc($gitLog) -lt $since.AddSeconds(-2)) { return '' }
+    $said = [regex]::Match([IO.File]::ReadAllText($gitLog), '(?s).*SETUP 28 FAILED: (.+)$').Groups[1].Value
+    return ($said -replace '\s*[\r\n]+\s*', ' ').Trim()
+  } catch { return '' }
+}
 # After "<command> -version" ($said - its words). A folder of a program may be only a part of it: step 01 before 29.12 unpacked right into
 # $Tools. Then the command ends with an error, or one of another folder of the PATH answers; ant.bat without its lib only says so and
 # ends with 0.
@@ -135,13 +146,17 @@ if ($Root -match '(?i)\\Program Files') { $problems += "The project folder is in
 $gitFindFile = Join-Path $PSScriptRoot '28_git_find.ps1'
 $step28 = Join-Path $PSScriptRoot '28_git.ps1'
 $gitSeen = $null
+$gitWhy = ''
 if (Test-Path -LiteralPath $gitFindFile -PathType Leaf) {
   . $gitFindFile
   $gitSeen = Use-L2GitInPath -RegistryRoots $GitRegistryRoots -KnownDirs $GitKnownDirs -MachinePath $GitMachinePath -UserPath $GitUserPath
   if ((-not $gitSeen) -and ($problems.Count -eq 0) -and (Test-Path -LiteralPath $step28 -PathType Leaf)) {
     "  Git not found - running step 28 (setup\28_git.ps1: MinGit, about 50 MB, into tools\git; its log setup\logs\28_git.log)"
+    $step28Began = [DateTime]::UtcNow
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $step28
-    "  step 28 ended with code $LASTEXITCODE"
+    $step28Code = $LASTEXITCODE
+    "  step 28 ended with code $step28Code"
+    if ($step28Code -ne 0) { $gitWhy = Get-L2GitStepReason $step28Began }
     $gitSeen = Use-L2GitInPath -RegistryRoots $GitRegistryRoots -KnownDirs $GitKnownDirs -MachinePath $GitMachinePath -UserPath $GitUserPath
   }
   if ($gitSeen) { "  git found ($($gitSeen.Source)): $($gitSeen.Exe)$(if ($gitSeen.PathDir) { " - $($gitSeen.PathDir) put in front of PATH of this step" })" }
@@ -155,7 +170,7 @@ if (-not $gitSeen) {
 }
 if ($problems.Count -gt 0) {
   $problems | ForEach-Object { "  - $_" }
-  throw "the install cannot go on: $($problems.Count) problem(s) above - fix them and run this step again. JDK, Ant and the server core were not downloaded."
+  throw "the install cannot go on: $($problems.Count) problem(s) above - fix them and run this step again. JDK, Ant and the server core were not downloaded.$(if ($gitWhy) { " Step 28 said: $gitWhy" })"
 }
 "  git: " + (cmd /c "git --version 2>&1")
 "  folder: $Root"

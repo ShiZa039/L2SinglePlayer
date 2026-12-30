@@ -14,7 +14,9 @@ import { Footer } from "./ui/Footer";
 import { Home } from "./ui/Home";
 import { MemoryQuestionDialog } from "./ui/MemoryQuestionDialog";
 import { initialTab, Mind } from "./ui/Mind";
+import { NewLauncherWindow, useLauncherUpdates } from "./ui/NewLauncher";
 import { PageGuard } from "./ui/PageGuard";
+import { useQuestionOpen } from "./ui/Question";
 import { Settings } from "./ui/Settings";
 import { Setup } from "./ui/Setup";
 import { useUpdates } from "./ui/SetupUpdate";
@@ -122,6 +124,8 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const check = useProject(core);
 	const report = useReport(core);
 	const updates = useUpdates(core, check.data);
+	const launcher = useLauncherUpdates(core, check.data, updates.enabled);
+	const questionOpen = useQuestionOpen();
 	const [mindTab, setMindTab] = useState(initialTab);
 	const [onAuthorTab, setOnAuthorTab] = useState(false);
 	// One for all screens that show the live world: a screen adds itself to `shown` and takes what it needs.
@@ -199,6 +203,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 				onAsks={chooseAsks}
 				windows={{ toClock, onToClock: chooseToClock, servers: serverWindows, onServers: chooseServerWindows }}
 				updates={updates}
+				launcher={launcher}
 				onAuthor={setOnAuthorTab}
 				world={world}
 			/>
@@ -241,6 +246,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 						<MemoryQuestionDialog question={check.question} onCancel={check.closeQuestion} onAnyway={wakeAnyway} />
 					)}
 					{asked}
+					{launcher.offer && data && !questionOpen && <NewLauncherWindow offer={launcher.offer} own={data.version} launcher={launcher} />}
 				</div>
 			</HiddenWindowsContext>
 		</LangContext>

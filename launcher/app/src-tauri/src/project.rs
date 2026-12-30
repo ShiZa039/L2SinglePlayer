@@ -18,6 +18,7 @@ use crate::folder_processes::{self, Own};
 use crate::hidden_start::{HiddenStart, StartTrouble};
 use crate::hidden_step::{self, FailureKind, Step, StepFailure};
 use crate::launch;
+use crate::launcher_release::LauncherAnswer;
 use crate::llm_slots::{self, LlmSlots, LogMemo};
 use crate::llm_switch::{self, LlmSwitch, Lock};
 use crate::local_db;
@@ -143,8 +144,25 @@ pub struct Inspector {
     pub(crate) rights: Arc<RightsJob>,
     /// Held while the player looks for the folder of his game.
     pub(crate) picking: Mutex<()>,
-    /// Held while GitHub is asked for a new version; when the last answer came, and what it was.
-    update: Mutex<Option<(Instant, UpdateAnswer)>>,
+    /// About a new version of the project.
+    update: LastAnswer<UpdateAnswer>,
+    /// And of the launcher itself (launcher_release.rs).
+    pub(crate) launcher: LastAnswer<LauncherAnswer>,
+}
+
+/// Held while GitHub is asked; when it answered last, and what.
+type LastAnswer<T> = Mutex<Option<(Instant, T)>>;
+
+/// A second question at the same time is not sent: it gets the answer of the first one.
+pub(crate) fn one_question<T: Clone>(last: &LastAnswer<T>, ask: impl FnOnce() -> T) -> T {
+    let asked = Instant::now();
+    let mut last = lock(last);
+    if let Some((_, answer)) = last.as_ref().filter(|(at, _)| *at > asked) {
+        return answer.clone();
+    }
+    let answer = ask();
+    *last = Some((Instant::now(), answer.clone()));
+    answer
 }
 
 /// What both locks keep stays usable after a panic: it is changed in one go.
@@ -175,6 +193,7 @@ impl Inspector {
             rights: Arc::default(),
             picking: Mutex::default(),
             update: Mutex::default(),
+            launcher: Mutex::default(),
         }
     }
 
@@ -408,22 +427,14 @@ impl Inspector {
         Ok(state)
     }
 
-    /// Asks GitHub whether there is a new version. Seconds, so no check waits for it. A second question at the same time is not sent:
-    /// it gets the answer of the first one.
+    /// Asks GitHub whether there is a new version. Seconds, so no check waits for it.
     pub fn check_update(&self) -> UpdateAnswer {
-        let asked = Instant::now();
-        let mut last = lock(&self.update);
-        if let Some((_, answer)) = last.as_ref().filter(|(at, _)| *at > asked) {
-            return answer.clone();
-        }
-        let answer = match self.root() {
+        one_question(&self.update, || match self.root() {
             ProjectRoot::Found { path } if !self.updating(&path) && !local_db::lock_is_held(&path) => {
                 update_check::check(&path, &project_git::look(&path), &*self.outside)
             }
             _ => UpdateAnswer::closed(),
-        };
-        *last = Some((Instant::now(), answer.clone()));
-        answer
+        })
     }
 
     pub(crate) fn open_of_project(&self, target: impl FnOnce(&Path) -> PathBuf) -> Result<ProjectState, String> {

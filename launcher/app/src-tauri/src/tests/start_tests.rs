@@ -27,7 +27,7 @@ use crate::running::{Activity, Java, Observed};
 use crate::setup_plan::Run;
 use crate::state::Places;
 use crate::step_tree::Tree;
-use crate::update_check::GitEnd;
+use crate::update_check::ProgramEnd;
 use crate::verdict::{Action, World};
 use crate::video_card::Card;
 use crate::win_memory::Memory;
@@ -54,7 +54,8 @@ type GoStub = Box<dyn Fn(&Path, &Run, &Path) -> io::Result<Box<dyn Going>> + Sen
 /// A step another launcher has started; None - it works no more.
 type FindStub = Box<dyn Fn(Identity) -> Sought + Send + Sync>;
 /// What git says to its arguments; true - it is asked about the project folder.
-type GitStub = Box<dyn Fn(bool, &[&str]) -> GitEnd + Send + Sync>;
+type GitStub = Box<dyn Fn(bool, &[&str]) -> ProgramEnd + Send + Sync>;
+type CurlStub = Box<dyn Fn(&[&str]) -> ProgramEnd + Send + Sync>;
 
 /// What Windows says to the start of one file without a window.
 type HiddenStub = Box<dyn Fn(&Path, &str) -> io::Result<()> + Send + Sync>;
@@ -130,6 +131,7 @@ pub struct FakeWindows {
     pub powershells_asked: AtomicUsize,
     find: Mutex<Arc<FindStub>>,
     git: Mutex<Arc<GitStub>>,
+    curl: Mutex<Arc<CurlStub>>,
     /// None - Windows does not tell.
     pub cards: Mutex<Option<Vec<Card>>>,
     cards_asked: AtomicUsize,
@@ -185,6 +187,7 @@ impl FakeWindows {
             powershells_asked: AtomicUsize::new(0),
             find: Mutex::new(Arc::new(Box::new(|_| Sought::Gone))),
             git: Mutex::new(Arc::new(Box::new(|_, _| panic!("no test asked git")))),
+            curl: Mutex::new(Arc::new(Box::new(|_| panic!("no test asked curl")))),
             cards: Mutex::new(Some(vec![card("GeForce", NVIDIA, 8 * GB)])),
             cards_asked: AtomicUsize::new(0),
             administrator: Mutex::new(Arc::new(Box::new(|_, _| Err(no_rights())))),
@@ -243,8 +246,12 @@ impl FakeWindows {
         *self.find.lock().unwrap() = Arc::new(Box::new(what));
     }
 
-    pub fn git_says(&self, what: impl Fn(bool, &[&str]) -> GitEnd + Send + Sync + 'static) {
+    pub fn git_says(&self, what: impl Fn(bool, &[&str]) -> ProgramEnd + Send + Sync + 'static) {
         *self.git.lock().unwrap() = Arc::new(Box::new(what));
+    }
+
+    pub fn curl_says(&self, what: impl Fn(&[&str]) -> ProgramEnd + Send + Sync + 'static) {
+        *self.curl.lock().unwrap() = Arc::new(Box::new(what));
     }
 
     pub fn also_tells(&self, what: impl Fn(&mut Observed) + Send + Sync + 'static) {
@@ -428,9 +435,14 @@ impl Outside for Arc<FakeWindows> {
         self.powershells.lock().unwrap().clone().ok_or_else(|| io::Error::from_raw_os_error(5))
     }
 
-    fn git(&self, _root: &Path, inside: bool, args: &[&str]) -> GitEnd {
+    fn git(&self, _root: &Path, inside: bool, args: &[&str]) -> ProgramEnd {
         let stub = self.git.lock().unwrap().clone();
         stub(inside, args)
+    }
+
+    fn curl(&self, args: &[&str]) -> ProgramEnd {
+        let stub = self.curl.lock().unwrap().clone();
+        stub(args)
     }
 
     fn open(&self, target: &OsStr) -> io::Result<()> {

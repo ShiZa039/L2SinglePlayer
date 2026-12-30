@@ -392,11 +392,21 @@ export function wasTried(kind: UpdateAnswer["kind"]): boolean {
 	return kind !== "closed";
 }
 
-/** Whether the launcher asks GitHub by itself at its start. `tried` - when it was asked last, whether it answered or not. */
-export function dueCheck(enabled: boolean, folder: Folder | null, tried: number | null, now: number): boolean {
+/** Whether the pause is over. `tried` - when GitHub was asked last, whether it answered or not. */
+export function askedLongAgo(tried: number | null, now: number): boolean {
 	const passed = tried === null ? Number.POSITIVE_INFINITY : now - tried;
 	// A time ahead of the clock: the clock was put back.
-	return enabled && folder !== null && updatedBy(folder) === "channel" && (passed < 0 || passed >= CHECK_PAUSE_MS);
+	return passed < 0 || passed >= CHECK_PAUSE_MS;
+}
+
+/** Whether the launcher asks GitHub about the project by itself at its start. */
+export function dueCheck(enabled: boolean, folder: Folder | null, tried: number | null, now: number): boolean {
+	return enabled && checksProject(folder) && askedLongAgo(tried, now);
+}
+
+/** Whether there is anything to ask GitHub about the project: only a folder on a channel is compared with it. */
+export function checksProject(folder: Folder | null): boolean {
+	return folder !== null && updatedBy(folder) === "channel";
 }
 
 const ANSWER_KEY = "l2sp.update";

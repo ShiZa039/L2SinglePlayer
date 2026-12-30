@@ -1,7 +1,7 @@
 // Whether the main repository on GitHub has a newer version of the branch of this folder, and, right before an update of a folder with a
-// database of its own, whether that version still knows such a database. The only requests of the launcher that leave this computer:
+// database of its own, whether that version still knows such a database. Two requests leave this computer:
 // "git ls-remote", which names one branch, and one "git fetch" of the names of its files, without what is in them, into a repository of
-// its own that is removed at once. The rest is asked of the project folder itself and only read. The keys and the environment of git are
+// its own that is removed at once; the third and last one of the launcher is in launcher_release.rs. The rest is asked of the project folder itself and only read. The keys and the environment of git are
 // those of Invoke-L2Git (setup\00_wizard_steps.ps1).
 
 use std::ffi::OsString;
@@ -64,16 +64,17 @@ impl UpdateAnswer {
     }
 }
 
-/// How a run of git has ended.
+/// How a run of git, or of another program without a window, has ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GitEnd {
-    NoGit,
+pub enum ProgramEnd {
+    /// There is no such program, or it does not start.
+    Absent,
     TimedOut,
     Code { code: i32, out: String, err: String },
 }
 
-/// The last word of git, "fatal: ...".
-fn last_line(text: &str) -> Option<String> {
+/// The last word of git, "fatal: ...", or of curl.
+pub fn last_line(text: &str) -> Option<String> {
     text.lines().map(str::trim).rfind(|line| !line.is_empty()).map(str::to_string)
 }
 
@@ -84,10 +85,10 @@ pub fn check(root: &Path, folder: &Folder, outside: &dyn Outside) -> UpdateAnswe
     let answer = |kind| UpdateAnswer { kind, branch: Some(branch.clone()), sha: Some(sha.clone()), ..UpdateAnswer::closed() };
     let name = format!("refs/heads/{branch}");
     let out = match outside.git(root, false, &["ls-remote", REPOSITORY, &name]) {
-        GitEnd::NoGit => return answer(AnswerKind::NoGit),
-        GitEnd::TimedOut => return answer(AnswerKind::NoAnswer),
-        GitEnd::Code { code: 0, out, .. } => out,
-        GitEnd::Code { err, .. } => return UpdateAnswer { details: last_line(&err), ..answer(AnswerKind::NoAnswer) },
+        ProgramEnd::Absent => return answer(AnswerKind::NoGit),
+        ProgramEnd::TimedOut => return answer(AnswerKind::NoAnswer),
+        ProgramEnd::Code { code: 0, out, .. } => out,
+        ProgramEnd::Code { err, .. } => return UpdateAnswer { details: last_line(&err), ..answer(AnswerKind::NoAnswer) },
     };
     let tip = out.lines().filter_map(|line| line.split_once('\t')).find(|(_, found)| found.trim() == name);
     let Some(tip) = tip.map(|(tip, _)| tip.trim().to_string()) else {
@@ -101,7 +102,7 @@ pub fn check(root: &Path, folder: &Folder, outside: &dyn Outside) -> UpdateAnswe
 /// None - the folder does not have this commit yet. 0 - it has it and has gone further by itself.
 fn new_commits(root: &Path, tip: &str, outside: &dyn Outside) -> Option<u64> {
     let ask = |args: &[&str]| match outside.git(root, true, args) {
-        GitEnd::Code { code: 0, out, .. } => Some(out),
+        ProgramEnd::Code { code: 0, out, .. } => Some(out),
         _ => None,
     };
     ask(&["cat-file", "-e", &format!("{tip}^{{commit}}")])?;
@@ -173,7 +174,7 @@ pub fn knows_local_database(root: &Path, branch: &str, outside: &dyn Outside) ->
     let repository = LookRepository::new(root)?;
     let folder = repository.0.to_string_lossy();
     let ask = |args: &[&str]| match outside.git(root, false, args) {
-        GitEnd::Code { code: 0, out, .. } => Some(out),
+        ProgramEnd::Code { code: 0, out, .. } => Some(out),
         _ => None,
     };
     let name = format!("refs/heads/{branch}");
@@ -197,12 +198,12 @@ pub fn candidates(root: &Path, variable: &dyn Fn(&str) -> Option<OsString>) -> V
 }
 
 /// `inside` - in the project folder; else git has nothing to do with it.
-pub fn git(root: &Path, inside: bool, args: &[&str]) -> GitEnd {
+pub fn git(root: &Path, inside: bool, args: &[&str]) -> ProgramEnd {
     // One that does not start is no Git: the next one may.
     candidates(root, &|name| std::env::var_os(name))
         .iter()
         .find_map(|exe| run(command(exe, inside.then_some(root), args), LIMIT).ok())
-        .unwrap_or(GitEnd::NoGit)
+        .unwrap_or(ProgramEnd::Absent)
 }
 
 fn command(exe: &Path, folder: Option<&Path>, args: &[&str]) -> Command {
@@ -243,7 +244,7 @@ fn end_tree(child: &mut Child) {
 }
 
 /// Err - it did not start.
-pub fn run(mut command: Command, limit: Duration) -> io::Result<GitEnd> {
+pub fn run(mut command: Command, limit: Duration) -> io::Result<ProgramEnd> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW.0);
     let mut child = command.spawn()?;
     let (out, err) = (child.stdout.take().map(words), child.stderr.take().map(words));
@@ -254,10 +255,10 @@ pub fn run(mut command: Command, limit: Duration) -> io::Result<GitEnd> {
         }
         if started.elapsed() >= limit {
             end_tree(&mut child);
-            return Ok(GitEnd::TimedOut);
+            return Ok(ProgramEnd::TimedOut);
         }
         std::thread::sleep(LOOK);
     };
     let text = |words: Option<Receiver<String>>| words.and_then(|words| words.recv_timeout(LAST_WORDS).ok()).unwrap_or_default();
-    Ok(GitEnd::Code { code: status.code().unwrap_or(-1), out: text(out), err: text(err) })
+    Ok(ProgramEnd::Code { code: status.code().unwrap_or(-1), out: text(out), err: text(err) })
 }

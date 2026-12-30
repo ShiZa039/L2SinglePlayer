@@ -1,5 +1,6 @@
 import { adminRu } from "./adminRu";
 import { clientRu } from "./clientRu";
+import { launcherRu } from "./launcherRu";
 import { llmRu } from "./llmRu";
 import { mindRu } from "./mindRu";
 import { populationRu } from "./populationRu";
@@ -20,6 +21,7 @@ export const ru = {
 	...mindRu,
 	...sleepRu,
 	...setupRu,
+	...launcherRu,
 	...llmRu,
 	...clientRu,
 	...repairRu,

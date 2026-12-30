@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 
 interface Props {
@@ -16,12 +16,32 @@ interface Props {
 	form?: boolean;
 	/** The answers but the safe one are closed for a moment. */
 	waits?: boolean;
+	/** It opens by itself, so it must not cover the others: whoever shows it asks `useQuestionOpen`, and this one does not count there. */
+	givesWay?: boolean;
 	onClosed: () => void;
 	children: ReactNode;
 }
 
+let open = 0;
+const watchers = new Set<() => void>();
+
+function count(step: 1 | -1): void {
+	open += step;
+	watchers.forEach((tell) => tell());
+}
+
+function watch(tell: () => void): () => void {
+	watchers.add(tell);
+	return () => watchers.delete(tell);
+}
+
+/** Whether a question is open that the player or the world has brought. */
+export function useQuestionOpen(): boolean {
+	return useSyncExternalStore(watch, () => open > 0);
+}
+
 /** A question over the whole window: nothing else can be pressed until it is answered. */
-export function Question({ icon, title, stay, go, onGo, more = [], form = false, waits = false, onClosed, children }: Props) {
+export function Question({ icon, title, stay, go, onGo, more = [], form = false, waits = false, givesWay = false, onClosed, children }: Props) {
 	const id = useId();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const safe = useRef<HTMLButtonElement>(null);
@@ -33,6 +53,13 @@ export function Question({ icon, title, stay, go, onGo, more = [], form = false,
 		}
 		safe.current?.focus();
 	}, []);
+
+	useEffect(() => {
+		if (!givesWay) {
+			count(1);
+			return () => count(-1);
+		}
+	}, [givesWay]);
 
 	const close = () => dialog.current?.close();
 

@@ -1,9 +1,11 @@
 // The news from GitHub: the hook that asks for them, the card "Version" of the page "Setup" and the card "Updates" of the settings.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useWords } from "../i18n";
+import { launcherWord } from "../launcherRelease";
 import type { Check, Core, ProjectState, Setup } from "../project";
 import {
 	channelWord,
+	checksProject,
 	checksUpdates,
 	dueCheck,
 	lastTried,
@@ -24,6 +26,7 @@ import {
 } from "../setup";
 import { WIZARD_FILE } from "./files";
 import { Icon } from "./icons";
+import type { LauncherUpdates } from "./NewLauncher";
 
 export interface Updates {
 	/** Whether the launcher asks GitHub at its start. */
@@ -94,16 +97,19 @@ export function useUpdates({ checkUpdate }: Core, data: ProjectState | null): Up
 	return { enabled, setEnabled: choose, checking, news: newsOf(folder, stored), failure, check };
 }
 
-function NewsLines({ updates: { checking, news, failure }, unfinished }: { updates: Updates; unfinished: boolean }) {
+interface AnswerProps {
+	checking: boolean;
+	/** The words of the answer that is known; null - the failure says it all. */
+	word: string | null;
+	tone: "tone-attention" | "tone-ok" | undefined;
+	/** When it was given. */
+	at: number | null;
+	failure: { word: string; details: string | null } | null;
+}
+
+/** What GitHub said, of the project or of the launcher. */
+function AnswerLines({ checking, word, tone, at, failure }: AnswerProps) {
 	const { lang, t } = useWords();
-	const time = "at" in news ? new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(news.at) : null;
-	// "This is the latest version" next to "the last update broke off" would contradict it.
-	const half = unfinished && news.kind === "latest";
-	const word = half
-		? "setup.news.latestBroken"
-		: news.kind === "newer" && news.count !== null
-			? "setup.news.newerCount"
-			: (`setup.news.${news.kind}` as const);
 	return (
 		<div role="status" className="setup-lines">
 			{checking ? (
@@ -112,16 +118,20 @@ function NewsLines({ updates: { checking, news, failure }, unfinished }: { updat
 					<span>{t("setup.news.checking")}</span>
 				</p>
 			) : (
-				<p className="setup-news">
-					<span className={news.kind === "newer" ? "tone-attention" : news.kind === "latest" && !half ? "tone-ok" : undefined}>
-						{t(word, { count: "count" in news ? news.count : null, file: WIZARD_FILE })}
-					</span>
-					{time && <span className="tone-quiet">{t("setup.news.at", { time })}</span>}
-				</p>
+				word && (
+					<p className="setup-news">
+						<span className={tone}>{word}</span>
+						{at !== null && (
+							<span className="tone-quiet">
+								{t("setup.news.at", { time: new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(at) })}
+							</span>
+						)}
+					</p>
+				)
 			)}
 			{failure && !checking && (
 				<div className="step-failure">
-					<p className="tone-attention">{t(`setup.checkFailed.${failure.kind}`)}</p>
+					<p className="tone-attention">{failure.word}</p>
 					{failure.details && (
 						<details>
 							<summary>{t("diag.errorDetails")}</summary>
@@ -131,6 +141,26 @@ function NewsLines({ updates: { checking, news, failure }, unfinished }: { updat
 				</div>
 			)}
 		</div>
+	);
+}
+
+function NewsLines({ updates: { checking, news, failure }, unfinished }: { updates: Updates; unfinished: boolean }) {
+	const { t } = useWords();
+	// "This is the latest version" next to "the last update broke off" would contradict it.
+	const half = unfinished && news.kind === "latest";
+	const word = half
+		? "setup.news.latestBroken"
+		: news.kind === "newer" && news.count !== null
+			? "setup.news.newerCount"
+			: (`setup.news.${news.kind}` as const);
+	return (
+		<AnswerLines
+			checking={checking}
+			word={t(word, { count: "count" in news ? news.count : null, file: WIZARD_FILE })}
+			tone={news.kind === "newer" ? "tone-attention" : news.kind === "latest" && !half ? "tone-ok" : undefined}
+			at={"at" in news ? news.at : null}
+			failure={failure && { word: t(`setup.checkFailed.${failure.kind}`), details: failure.details }}
+		/>
 	);
 }
 
@@ -224,16 +254,58 @@ export function VersionCard({ check: { busy }, state, setup, updates, picked, ma
 	);
 }
 
-/** "Settings", the tab "Launcher". */
-export function UpdatesCard({ updates: { enabled, setEnabled } }: { updates: Updates }) {
+/** "Settings", the tab "Launcher": both the project and the launcher itself. A version the player has skipped is named here too. */
+export function UpdatesCard({ state, updates, launcher }: { state: ProjectState; updates: Updates; launcher: LauncherUpdates }) {
 	const { t } = useWords();
 	const id = useId();
+	const { enabled, setEnabled } = updates;
+	const { news, failure } = launcher;
+	const { setup } = state;
+	const ofProject = checksProject(setup?.folder ?? null);
+	const checking = launcher.checking || updates.checking;
+	const check = () => {
+		launcher.check();
+		if (ofProject) {
+			updates.check();
+		}
+	};
 	return (
 		<section className="panel card">
 			<h2>
 				<Icon name="again" size={28} />
 				<span>{t("updates.title")}</span>
 			</h2>
+			{setup && (
+				<div className="updates-row">
+					<h3>{t("updates.project", { version: state.projectVersion ?? t("diag.unknown") })}</h3>
+					{ofProject ? <NewsLines updates={updates} unfinished={setup.unfinished} /> : <p className="tone-quiet">{t("updates.notAsked")}</p>}
+				</div>
+			)}
+			<div className="updates-row">
+				<h3>{t("updates.launcher", { version: state.version })}</h3>
+				{news.kind === "newer" && (
+					<button type="button" className="secondary action" onClick={() => void launcher.open(news.version)}>
+						<span>{t("launcher.open")}</span>
+					</button>
+				)}
+				<AnswerLines
+					checking={launcher.checking}
+					word={news.kind === "unknown" && failure ? null : t(launcherWord(news), { version: news.kind === "newer" ? news.version : null })}
+					tone={news.kind === "newer" ? "tone-attention" : news.kind === "latest" ? "tone-ok" : undefined}
+					at={"at" in news ? news.at : null}
+					failure={failure && { word: t(`launcher.checkFailed.${failure.kind}`), details: failure.details }}
+				/>
+				{launcher.openFailed && (
+					<p className="tone-attention" role="alert">
+						{t("launcher.openFailed")}
+					</p>
+				)}
+			</div>
+			<div className="actions">
+				<button type="button" className="secondary action" aria-disabled={checking} onClick={() => checking || check()}>
+					<span>{t("setup.check")}</span>
+				</button>
+			</div>
 			<div className="actions">
 				<button
 					type="button"

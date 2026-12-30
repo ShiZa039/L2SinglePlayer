@@ -3,9 +3,10 @@
 // launcher_step.log (setup_job.rs), and the record of that work for the next launcher, launcher_job.json (setup_record.rs). Its
 // connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the
 // game server of this folder for the settings of the bots, the state of the world and the actions on it (local_http.rs, module_api.rs,
-// world_action.rs). Two questions leave this computer, both by git to the main repository on GitHub (update_check.rs): the last commit of
-// the branch of this folder, when the page asks for it, and the names of the files of that branch, before an update of a folder with a
-// database of its own. The second one keeps a repository in setup\tmp\launcher_look for its few seconds.
+// world_action.rs). Three questions leave this computer, all to the main repository on GitHub. Two by git (update_check.rs): the last
+// commit of the branch of this folder, when the page asks for it, and the names of the files of that branch, before an update of a folder
+// with a database of its own; the latter keeps a repository in setup\tmp\launcher_look for its few seconds. And one by the curl.exe of
+// Windows: the list of the releases, for a new version of the launcher itself (launcher_release.rs). It never downloads one.
 // It starts the world in one of two ways: the start file of the server with its windows (launch.rs), or the parts of that file one by one
 // without any window (hidden_start.rs) - the database of the game folder, the start files of the language models, of the login server and
 // of the game server; they do not depend on the launcher and live on without it.
@@ -53,6 +54,7 @@ mod hidden_step;
 mod job_end;
 mod job_lock;
 mod launch;
+mod launcher_release;
 mod llm_slots;
 mod llm_switch;
 mod local_db;
@@ -117,6 +119,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
 use crate::author_settings::{AuthorSettings, SettingAnswer};
 use crate::closing::{Question, QUESTION_EVENT};
 use crate::hidden_step::StepFailure;
+use crate::launcher_release::LauncherAnswer;
 use crate::outside::Windows;
 use crate::pages::Page;
 use crate::population::Waves;
@@ -448,6 +451,18 @@ async fn check_update(inspector: State<'_, Arc<Inspector>>) -> Result<UpdateAnsw
     aside(inspector, Inspector::check_update).await
 }
 
+/// Whether the launcher itself has a newer version (launcher_release.rs).
+#[tauri::command]
+async fn check_launcher(inspector: State<'_, Arc<Inspector>>) -> Result<LauncherAnswer, String> {
+    aside(inspector, Inspector::check_launcher).await
+}
+
+/// Its page on GitHub, in the browser. Err "notAVersion" - any word that is not the number of a version.
+#[tauri::command]
+async fn open_launcher_page(inspector: State<'_, Arc<Inspector>>, version: String) -> Result<(), String> {
+    aside(inspector, move |inspector| inspector.open_launcher_page(&version)).await?
+}
+
 #[tauri::command]
 async fn open_setup_log(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
     aside(inspector, Inspector::open_setup_log).await?
@@ -622,6 +637,8 @@ fn main() {
             repair_server,
             open_database_window,
             check_update,
+            check_launcher,
+            open_launcher_page,
             open_setup_log,
             open_geodata_folder,
             closing::stay,

@@ -17,17 +17,17 @@ use super::start_tests::{inspector, project, FakeWindows, Scene};
 use super::step_lock_tests::{hold, UPDATE};
 use super::TempDir;
 use crate::project_git::Folder;
-use crate::update_check::{candidates, check, knows_local_database, run, AnswerKind, GitEnd, UpdateAnswer, REPOSITORY};
+use crate::update_check::{candidates, check, knows_local_database, run, AnswerKind, ProgramEnd, UpdateAnswer, REPOSITORY};
 use crate::win;
 
 const SHA: &str = "1111111111111111111111111111111111111111";
 const TIP: &str = "2222222222222222222222222222222222222222";
 
-fn said(code: i32, out: &str, err: &str) -> GitEnd {
-    GitEnd::Code { code, out: out.into(), err: err.into() }
+fn said(code: i32, out: &str, err: &str) -> ProgramEnd {
+    ProgramEnd::Code { code, out: out.into(), err: err.into() }
 }
 
-fn ask(folder: &Folder, git: impl Fn(bool, &[&str]) -> GitEnd + Send + Sync + 'static) -> UpdateAnswer {
+fn ask(folder: &Folder, git: impl Fn(bool, &[&str]) -> ProgramEnd + Send + Sync + 'static) -> UpdateAnswer {
     let temp = TempDir::new();
     let windows = FakeWindows::new(Scene::Nothing);
     windows.git_says(git);
@@ -76,8 +76,8 @@ fn a_new_version() {
 
 #[test]
 fn no_answer() {
-    assert_eq!(brief(ask(&dev(), |_, _| GitEnd::NoGit)), (AnswerKind::NoGit, None, None));
-    assert_eq!(brief(ask(&dev(), |_, _| GitEnd::TimedOut)), (AnswerKind::NoAnswer, None, None));
+    assert_eq!(brief(ask(&dev(), |_, _| ProgramEnd::Absent)), (AnswerKind::NoGit, None, None));
+    assert_eq!(brief(ask(&dev(), |_, _| ProgramEnd::TimedOut)), (AnswerKind::NoAnswer, None, None));
     let words = "warning: x\nfatal: unable to access 'https://github.com/': Could not resolve host: github.com\n\n";
     let answer = ask(&dev(), move |_, _| said(128, "", words));
     assert_eq!(answer.details.as_deref(), words.lines().nth(1));
@@ -93,16 +93,16 @@ pub const LOOK_FOLDER: &str = r"setup\tmp\launcher_look";
 
 /// Git that makes the repository of the look, as the real one does: with a read-only file inside. It must be asked exactly so, in this
 /// order, about this branch and never about the project folder. `files` - how the last command ends.
-pub fn git_of(branch: &'static str, files: GitEnd) -> impl Fn(bool, &[&str]) -> GitEnd + Send + Sync + 'static {
+pub fn git_of(branch: &'static str, files: ProgramEnd) -> impl Fn(bool, &[&str]) -> ProgramEnd + Send + Sync + 'static {
     git_that_fails(branch, files, None)
 }
 
 /// `at` - this command ends otherwise.
 fn git_that_fails(
     branch: &'static str,
-    files: GitEnd,
-    at: Option<(&'static str, GitEnd)>,
-) -> impl Fn(bool, &[&str]) -> GitEnd + Send + Sync + 'static {
+    files: ProgramEnd,
+    at: Option<(&'static str, ProgramEnd)>,
+) -> impl Fn(bool, &[&str]) -> ProgramEnd + Send + Sync + 'static {
     move |inside, args| {
         assert!(!inside, "{args:?}");
         let (verb, folder, good) = match args {
@@ -138,7 +138,7 @@ fn git_that_fails(
 #[test]
 fn the_local_database_of_a_new_version() {
     let both = "setup/32_local_db.ps1\nsetup/32_local_db_run.ps1\n";
-    type Git = Box<dyn Fn(bool, &[&str]) -> GitEnd + Send + Sync>;
+    type Git = Box<dyn Fn(bool, &[&str]) -> ProgramEnd + Send + Sync>;
     let ask = |git: Git| {
         let temp = TempDir::new();
         // A look that was broken off left its repository, with a read-only file too.
@@ -165,12 +165,12 @@ fn the_local_database_of_a_new_version() {
         assert_eq!(ask(Box::new(git_of("dev", said(0, out, "")))), Some(answer), "{out:?}");
     }
     for verb in ["init", "fetch", "ls-tree"] {
-        for end in [GitEnd::NoGit, GitEnd::TimedOut, said(128, both, "fatal: couldn't find remote ref refs/heads/dev")] {
+        for end in [ProgramEnd::Absent, ProgramEnd::TimedOut, said(128, both, "fatal: couldn't find remote ref refs/heads/dev")] {
             assert_eq!(ask(Box::new(git_that_fails("dev", said(0, both, ""), Some((verb, end.clone()))))), None, "{verb}: {end:?}");
         }
     }
     // Nothing of it was made: there is no Git.
-    assert_eq!(ask(Box::new(|_, _| GitEnd::NoGit)), None);
+    assert_eq!(ask(Box::new(|_, _| ProgramEnd::Absent)), None);
 }
 
 #[test]
@@ -260,11 +260,11 @@ fn a_process_that_answers_or_not() {
     let enough = Duration::from_secs(20);
     assert_eq!(run(cmd("echo one& echo two>&2& exit 3"), enough).unwrap(), said(3, "one\r\n", "two\r\n"));
     // More than a pipe holds.
-    let GitEnd::Code { code: 0, out, .. } = run(cmd("for /l %i in (1,1,20000) do @echo 0123456789"), enough).unwrap() else { panic!() };
+    let ProgramEnd::Code { code: 0, out, .. } = run(cmd("for /l %i in (1,1,20000) do @echo 0123456789"), enough).unwrap() else { panic!() };
     assert_eq!(out.lines().count(), 20_000);
     // It hangs in a child of its own: both are ended.
     let started = Instant::now();
-    assert_eq!(run(cmd("ping -n 60 127.0.0.1"), Duration::from_millis(500)).unwrap(), GitEnd::TimedOut);
+    assert_eq!(run(cmd("ping -n 60 127.0.0.1"), Duration::from_millis(500)).unwrap(), ProgramEnd::TimedOut);
     assert!(started.elapsed() < Duration::from_secs(20));
     assert!(run(Command::new(system.join("no such program.exe")), enough).is_err());
 }

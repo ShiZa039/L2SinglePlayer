@@ -3,7 +3,7 @@
 # the same place, the check of the sum), new here: Google Drive that answers with a page, the unpacking, the file of the player.
 #  - The step sets before the dot-sourcing: $Root, $LogFile, $LockFile; the settings below are of this file.
 #  - A pin is a table of the step: Name, DriveId, Size (bytes), Sha (SHA-256) - the archive on the Google Drive of the author. Or, of the
-#    programs step 01 brings (29.12): Name and Urls, its https addresses. With Size and Sha they all have one and the same file: whatever
+#    programs steps 01, 28 and 32 bring (29.12, 30.12): Name and Urls, its https addresses. With Size and Sha they all have one and the same file: whatever
 #    is wrong with one, the next one is asked. Without the two it is "the newest one": nothing of an earlier run is gone on with, the
 #    archive is read through instead of the sum. Fallback = 'missing' - the next address has another file, a worse one: it is asked only
 #    when the one before answers that it has none (404, 410), never after a trouble that passes.
@@ -13,7 +13,8 @@
 #    is any answer that is not the archive: a page with code 200 (told by the first bytes, and by the type when the Drive answers a
 #    page to a request for the rest), or the codes 401, 403, 404, 429. A good part is never lost to it.
 #  - "cannot download <name>" - the same of any other trouble, and of the addresses of Urls when the last of them did not give the file.
-# Harness: tools\setup_test\ClientGeodataStepTest.ps1; of Urls - tools\setup_test\ToolsDownloadStepTest.ps1.
+# Harness: tools\setup_test\ClientGeodataStepTest.ps1; of Urls - tools\setup_test\ToolsDownloadStepTest.ps1; of -stepStays - GitStepTest.ps1 and
+# LocalDbStepTest.ps1 there.
 
 $DriveUrl      = 'https://drive.usercontent.google.com/download?id={0}&export=download&confirm=t'
 $DrivePage     = 'https://drive.google.com/file/d/{0}/view'
@@ -75,7 +76,9 @@ function Exit-StepLock { if ($script:LockStream) { $script:LockStream.Dispose();
 # ---------- programs ----------
 # No error windows of the programs started from here, and one job for all of them: when this process dies - closed, killed - Windows
 # stops them too. An orphan curl would write the .part together with the curl of the next run. And the real path of a folder.
-function Initialize-Children {
+# -stepStays (steps 28 and 32): this process stays out of the job, for whatever else it starts lives on its own - the mariadbd of step 32
+# must not be killed in the middle of its writing. Then each program of Invoke-Exe has a dying job of its own.
+function Initialize-Children([switch]$stepStays) {
   try {
     Add-Type -TypeDefinition @'
 using System;
@@ -107,24 +110,30 @@ public static class L2DownloadNative
 	[DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateJobObject(IntPtr job, uint code);
 	// The handle is never closed here: Windows closes it with the process.
 	static IntPtr _job;
+	static bool _eachDies;
 	public static void NoErrorWindows() { SetErrorMode(0x8003); }
 	// "" - done, else the error of Windows.
 	public static string DieTogether()
 	{
 		_job = CreateJobObject(IntPtr.Zero, null);
-		if (_job == IntPtr.Zero) return new Win32Exception(Marshal.GetLastWin32Error()).Message;
-		JobLimits limits = new JobLimits();
-		limits.Flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-		if (!SetInformationJobObject(_job, 9, ref limits, Marshal.SizeOf(typeof(JobLimits)))) return new Win32Exception(Marshal.GetLastWin32Error()).Message;
-		if (!AssignProcessToJobObject(_job, GetCurrentProcess())) return new Win32Exception(Marshal.GetLastWin32Error()).Message;
+		if ((_job == IntPtr.Zero) || !Dies(_job) || !AssignProcessToJobObject(_job, GetCurrentProcess())) return new Win32Exception(Marshal.GetLastWin32Error()).Message;
 		return "";
 	}
-	// A job of its own for one program (inside the job above), so that it can be stopped with everything it has started.
+	// The other way: this process stays out, every job of JobOf dies with it.
+	public static void EachDies() { _eachDies = true; }
+	// The job ends with its last handle, and everything in it too.
+	static bool Dies(IntPtr job)
+	{
+		JobLimits limits = new JobLimits();
+		limits.Flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		return SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(typeof(JobLimits)));
+	}
+	// A job of its own for one program (inside the job above, if there is one), so that it can be stopped with everything it has started.
 	// IntPtr.Zero - Windows gave none.
 	public static IntPtr JobOf(IntPtr process)
 	{
 		IntPtr job = CreateJobObject(IntPtr.Zero, null);
-		if ((job != IntPtr.Zero) && !AssignProcessToJobObject(job, process)) { CloseHandle(job); job = IntPtr.Zero; }
+		if ((job != IntPtr.Zero) && ((_eachDies && !Dies(job)) || !AssignProcessToJobObject(job, process))) { CloseHandle(job); job = IntPtr.Zero; }
 		return job;
 	}
 	public static void StopJob(IntPtr job) { TerminateJobObject(job, 1); }
@@ -149,7 +158,8 @@ public static class L2DownloadNative
 }
 '@
     [L2DownloadNative]::NoErrorWindows()
-    $jobError = [L2DownloadNative]::DieTogether()
+    $jobError = ''
+    if ($stepStays) { [L2DownloadNative]::EachDies() } else { $jobError = [L2DownloadNative]::DieTogether() }
   } catch { $jobError = $_.Exception.Message }
   if ($jobError) { Log "NOTE: Windows gave no job object ($(Get-OneLine $jobError)): if this step is killed, look for a curl.exe or tar.exe left behind." }
 }

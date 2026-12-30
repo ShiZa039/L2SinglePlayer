@@ -23,14 +23,14 @@ use crate::setup_job::{JobResult, Unfit};
 use crate::setup_plan::StageId::{Asleep, Bots, Core, Database, Download, Look, Replace, Schema};
 use crate::setup_plan::{JobKind, PhaseId, Run, StageId};
 use crate::setup_progress::StageState::{Done, Failed, Skipped, Waiting};
-use crate::update_check::GitEnd;
+use crate::update_check::ProgramEnd;
 use crate::verdict::Action;
 
 const BOTH: &str = "setup/32_local_db.ps1\nsetup/32_local_db_run.ps1\n";
 const LOG_02: &str = r"setup\logs\02_database.log";
 
 /// The world at work, with a database of its own, and git that waits for the gate before it names the files.
-fn world_with_a_database(files: GitEnd) -> (Test, Arc<AtomicBool>) {
+fn world_with_a_database(files: ProgramEnd) -> (Test, Arc<AtomicBool>) {
     let test = world_at_work();
     make_database(&test.temp);
     let gate = Arc::new(AtomicBool::new(false));
@@ -49,8 +49,8 @@ pub fn world_that_is_looked_at() -> (Test, Arc<AtomicBool>) {
     world_with_a_database(said(BOTH))
 }
 
-fn said(out: &str) -> GitEnd {
-    GitEnd::Code { code: 0, out: out.into(), err: String::new() }
+fn said(out: &str) -> ProgramEnd {
+    ProgramEnd::Code { code: 0, out: out.into(), err: String::new() }
 }
 
 /// The game goes on until it is known that the update will be.
@@ -84,8 +84,8 @@ fn a_version_that_is_not_taken() {
     for (files, why, word) in [
         (said(one), Unfit::NoLocalDb, "noLocalDb"),
         (said(""), Unfit::NoLocalDb, "noLocalDb"),
-        (GitEnd::NoGit, Unfit::Unknown, "unknown"),
-        (GitEnd::TimedOut, Unfit::Unknown, "unknown"),
+        (ProgramEnd::Absent, Unfit::Unknown, "unknown"),
+        (ProgramEnd::TimedOut, Unfit::Unknown, "unknown"),
     ] {
         let (test, gate) = world_with_a_database(files);
         gate.store(true, Ordering::SeqCst);

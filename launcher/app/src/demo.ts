@@ -32,7 +32,7 @@ import { which } from "./aside";
 import type { AuthorSettings, Bounds, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Tab, Unit } from "./authorSettings";
 import { CLIENT_DEMOS, CLOSED_GAME, clientPart, demoClient, GAME_HERE, gameOf, NO_GAME } from "./demoClient";
 import { demoModels, MODELS_DEMOS } from "./demoModels";
-import { demoGitHub, demoRepair, demoWork, NO_REPAIRS, SETUP_DEMOS, SETUP_NO_MODEL, SETUP_READY } from "./demoSetup";
+import { demoGitHub, demoLauncher, demoRepair, demoWork, NO_REPAIRS, SETUP_DEMOS, SETUP_NO_MODEL, SETUP_READY } from "./demoSetup";
 import { demoPopulation, POPULATION_DEMOS, populationOf } from "./demoPopulation";
 import { adminsOf, demoVoice, VOICE_DEMOS, voiceOf } from "./demoVoice";
 import { demoWorld } from "./demoWorld";
@@ -307,7 +307,7 @@ const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "s
 
 function answer({ verdict, running, ...rest }: Changes): Loader {
 	return async () => ({
-		version: "0.1.0",
+		version: "0.1.0-beta.1",
 		projectVersion: "2026.12.10.5",
 		checkedAt: Date.now(),
 		root: { state: "found", path: "C:\\L2SinglePlayer" },
@@ -1015,9 +1015,11 @@ export function demoFromAddress(): Demo | undefined {
 	};
 	const project = () => current!("project_state");
 	const gitHub = demoGitHub(asked);
+	const { ofTrials, ...launcher } = demoLauncher(asked);
 	const checkUpdate: Core["checkUpdate"] = async () => {
 		await pause(1200);
-		return gitHub(await project());
+		return gitHub(ofTrials(await project()));
 	};
-	return { core: { state, report, checkUpdate, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
+	const shown: Core["state"] = async (command, args) => ofTrials(await state(command, args));
+	return { core: { state: shown, report, checkUpdate, ...launcher, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
 }

@@ -9,7 +9,7 @@ import { failureAfter } from "./localDatabase";
 import { argsOf, type PopulationView, type Waves } from "./population";
 import type { RateValues } from "./rates";
 import { Answers, mayLook, pauseAfter, Rechecker } from "./schedule";
-import type { LlmSwitch, RepairWork, Setup, StepFailure, UpdateAnswer } from "./setupState";
+import type { LauncherAnswer, LlmSwitch, RepairWork, Setup, StepFailure, UpdateAnswer } from "./setupState";
 import { keepsFailure } from "./stopping";
 import type { VoiceView } from "./voice";
 
@@ -449,6 +449,9 @@ export interface Core extends SettingsCore {
 	report: () => Promise<StepFailure | null>;
 	/** Asks GitHub for the number of the last version, nothing more. */
 	checkUpdate: () => Promise<UpdateAnswer>;
+	checkLauncher: () => Promise<LauncherAnswer>;
+	/** The page of this version on GitHub, in the browser. */
+	openLauncherPage: (version: string) => Promise<void>;
 }
 
 class NoCoreError extends Error {}
@@ -460,6 +463,8 @@ export const LAUNCHER: Core = {
 	state: ask,
 	report: () => ask("make_report"),
 	checkUpdate: () => ask("check_update"),
+	checkLauncher: () => ask("check_launcher"),
+	openLauncherPage: (version) => ask("open_launcher_page", { version }),
 	settings: () => ask("author_settings"),
 	setSetting: (key, value) => ask("set_author_setting", { key, value }),
 	worldAction: (action) => ask("world_action", { action }),
