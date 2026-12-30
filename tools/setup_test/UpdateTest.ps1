@@ -363,8 +363,28 @@ Set-Content -Path $log -Value 'SETUP 09 FINISHED'
   "== switch to another branch and back"
   $log = Invoke-Step23 $p1 @('-Branch', 'stage')
   Check 'switch to stage: FINISHED, on stage at its tip, stage.txt there; the log says main -> stage' (((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Branch $p1) -eq 'stage') -and ((Get-Head $p1) -eq $stageSha) -and ((Read-TestFile $p1 'stage.txt') -eq 'stage') -and ($log -match "Updated: main $($v1.Substring(0, 7)) -> stage $($stageSha.Substring(0, 7))"))
+  $noDbLine = 'WARNING: branch stage does not know the database in the game folder (database\) - with it the server does not start until the way back (setup\23_update_undo.bat).'
+  Check '30.12 the switch says nothing of a database: this folder has none of its own' (-not $log.Contains('does not know the database in the game folder'))
   $log = Invoke-Step23 $p1 @('-Undo')
   Check 'undo of the switch: back on main at v1' (((Get-LastLine $log) -match '^SETUP 23 UNDO FINISHED') -and ((Get-Branch $p1) -eq 'main') -and ((Get-Head $p1) -eq $v1))
+  # 30.12 (owner's word): the same with a database in the folder - the branches here have no setup\32_local_db_run.ps1 and do not name
+  # /database/ in .gitignore, as main and stage of December 2026: said before the switch, and the database stays there and back.
+  Write-TestFile $p1 'database/local_db.json' '{"format": 1, "state": "ready"}'
+  Write-TestFile $p1 'database/data/ibdata1' 'the characters'
+  $dbHash = Get-TreeHash (Join-Path $p1 'database')
+  $log = Invoke-Step23 $p1 @('-Branch', 'stage')
+  Check '30.12 a switch with a database in the folder to a branch that does not know it: the WARNING after the line of the branch and before the switch, FINISHED, the database as it was' ($log.Contains($noDbLine) -and ($log.IndexOf($noDbLine) -gt $log.IndexOf('Branch stage of the main repository: ')) -and ($log.IndexOf($noDbLine) -lt $log.IndexOf('Updated: main')) -and ((Get-LastLine $log) -match '^SETUP 23 FINISHED') -and ((Get-Branch $p1) -eq 'stage') -and ((Get-TreeHash (Join-Path $p1 'database')) -eq $dbHash))
+  $log = Invoke-Step23 $p1 @('-Undo')
+  Check '30.12 the way back from it: UNDO FINISHED, on main at v1, the database as it was' (((Get-LastLine $log) -match '^SETUP 23 UNDO FINISHED') -and ((Get-Branch $p1) -eq 'main') -and ((Get-Head $p1) -eq $v1) -and ((Get-TreeHash (Join-Path $p1 'database')) -eq $dbHash))
+  $dbNotes = & {
+    $said = New-Object Collections.Generic.List[string]
+    function Log { param($line) $said.Add($line) }
+    function Invoke-L2Git { param($RepoDir, [string[]]$GitArgs) return $dbAnswer }
+    Set-Item function:Write-L2DbBranchNote (Get-Body $Step23 'Write-L2DbBranchNote')
+    foreach ($dbAnswer in @{ Code = 0; Out = '' }, @{ Code = 0; Out = "setup/32_local_db_run.ps1`n" }, @{ Code = 128; Out = '' }) { $before = $said.Count; Write-L2DbBranchNote $p1 'dev' 'tip'; $said.Count - $before }
+  }
+  Check "30.12 the note of the database: a branch without its start - said, with it - not, git without an answer - not ($($dbNotes -join ', '))" (($dbNotes -join ',') -eq '1,0,0')
+  Remove-Item -LiteralPath (Join-Path $p1 'database') -Recurse -Force
 
   "== a setup step rewrote its file, a new version"
   $q3 = New-Project 'q3' $v1

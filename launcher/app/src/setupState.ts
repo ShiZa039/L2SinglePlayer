@@ -135,7 +135,7 @@ export interface JobEnd {
 		/** The world did not fall asleep with everything saved for sure: the work was not begun. */
 		| { kind: "notAsleep"; why: "unknown" | "forced" | "left" | "cancelled" | "refused" }
 		/** The new version does not fit this folder, or it could not be found out: nothing was changed, and the world was not touched. */
-		| { kind: "notFit"; why: "noLocalDb" | "oldLauncher" | "unknown" };
+		| { kind: "notFit"; why: "noLocalDb" | "oldLauncher" | "older" | "unknown" };
 	/** The model, the game and the voice do not wait for the good end of each other: what else did not come out beside `result`. */
 	also: { stage: StageId; failure: StepFailure }[];
 	stages: StageView[];
@@ -286,7 +286,7 @@ export interface UpdateAnswer {
 	tip: string | null;
 	/** Changes in the new version; null - not known before the download. */
 	count: number | null;
-	/** Of a folder from an archive: the numbers of the channels; null in it - this channel has none. */
+	/** The numbers of the channels: for a folder from an archive, and before one goes to another channel; null in it - this channel has none. */
 	versions: { main: string | null; stage: string | null } | null;
 	details: string | null;
 }

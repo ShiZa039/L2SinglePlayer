@@ -266,7 +266,8 @@ test("Setup: the tick is there while the world has no bots, and Install takes th
 	assert.deepEqual(orderOf("install", TO_INSTALL, null, false, takes, ORDER), { kind: "install", sleep: false, ...takes, population: ORDER });
 	assert.deepEqual(argsOf(orderOf("install", TO_INSTALL, null, false, takes)), { sleep: false, ...takes, population: null });
 	const setup = page("Setup.tsx");
-	assert.equal(setup.match(/takes, population\.waves\)/g)?.length, 2);
+	const orders = setup.match(/ orderOf\([^)]*\)|\(orderOf\([^)]*\)/g) ?? [];
+	assert.ok(orders.length > 0 && orders.every((one) => one.endsWith("takes, population.waves)")), orders.join("; "));
 	assert.match(setup, /mayInstall\(setup, check\.busy\) && !bots\.wrong/);
 });
 

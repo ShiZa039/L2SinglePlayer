@@ -1,6 +1,7 @@
 // The page "Setup": the course of the installation or of the update with its end, what is missing on the server, the version.
 import { useId, useState, type ReactNode } from "react";
 import { comes, elsewhere, type Which } from "../aside";
+import { maySwitch } from "../channelSwitch";
 import { comesWithServer, needGb, offersEntry, roomFor, saveClientChoice, storedClientChoice, takesClient } from "../client";
 import { useWords, type WordKey } from "../i18n";
 import { saveChoice, storedChoice, takesLlm } from "../llm";
@@ -20,9 +21,11 @@ import {
 	repeatOf,
 	serverBeyondPlan,
 	wholeMinutes,
+	type Channel,
 	type SetupKind,
 } from "../setup";
 import { roomForVoice, saveVoiceChoice, storedVoiceChoice, takesVoice } from "../voice";
+import { ChannelSwitch } from "./ChannelSwitch";
 import { ClientCard, ClientTick, EntryBlock } from "./ClientCard";
 import { CourseCard, EndCard, LocalAiButton, NotBegun } from "./Course";
 import { FilePath } from "./FilePath";
@@ -177,7 +180,7 @@ function Refusal({ check: { refused, setupFailure } }: { check: Check }) {
 	const { t } = useWords();
 	const kind = refused?.order.kind;
 	const lines: ReactNode[] = [];
-	if (refused && (kind === "install" || kind === "update" || kind === "installLlm" || kind === "setupLog" || kind === "geodataFolder")) {
+	if (refused && (kind === "install" || kind === "update" || kind === "switch" || kind === "installLlm" || kind === "setupLog" || kind === "geodataFolder")) {
 		lines.push(
 			<p key="refused" className="tone-error">
 				{t("setup.refused", { details: refused.details })}
@@ -216,6 +219,8 @@ export function Setup({ check, updates, launcher, onWake, onLocalAi, onMemory }:
 	const [asked, setAsked] = useState<SetupKind | null>(null);
 	/** Whether the model comes with the server; null - the video card decides. */
 	const [choice, setChoice] = useState(storedChoice);
+	/** The window with the channels is open; `to` - the one a switch that did not come out was to. */
+	const [turning, setTurning] = useState<{ to: Channel | null } | null>(null);
 	const { data, perform } = check;
 	const { picked } = updates;
 	const [wantsClient, setWantsClient] = useState(storedClientChoice);
@@ -248,18 +253,27 @@ export function Setup({ check, updates, launcher, onWake, onLocalAi, onMemory }:
 		setWantsBots(takes);
 	};
 
+	const order = (kind: SetupKind, setup: SetupState, sleep: boolean) => {
+		if (kind === "update") {
+			updates.switchTo(null);
+		}
+		perform(orderOf(kind, setup, picked, sleep, takes, population.waves));
+	};
 	const begin = (kind: SetupKind) => {
 		if (setup?.needsSleep && (kind === "install" || kind === "update")) {
 			setAsked(kind);
 		} else if (setup) {
-			perform(orderOf(kind, setup, picked, false, takes, population.waves));
+			order(kind, setup, false);
 		}
 	};
 
 	const last = setup && lastSetup(setup);
 	const repeat = () => {
 		const kind = last && repeatOf(last, setup);
-		if (kind && !isRepair(kind)) {
+		if (kind === "update" && updates.switching) {
+			// Its window asks once more: the numbers may be others by now.
+			setTurning({ to: updates.switching });
+		} else if (kind && !isRepair(kind)) {
 			begin(kind);
 		}
 	};
@@ -327,6 +341,7 @@ export function Setup({ check, updates, launcher, onWake, onLocalAi, onMemory }:
 							updates={updates}
 							main={main === "version"}
 							onUpdate={() => begin("update")}
+							onSwitch={() => setTurning({ to: null })}
 						/>
 					</>
 				)}
@@ -338,7 +353,7 @@ export function Setup({ check, updates, launcher, onWake, onLocalAi, onMemory }:
 					stay={t("setup.ask.stay")}
 					go={t(consent.go)}
 					onGo={(close) => {
-						perform(orderOf(asked, setup, picked, true, takes, population.waves));
+						order(asked, setup, true);
 						close();
 					}}
 					onClosed={() => setAsked(null)}
@@ -347,6 +362,21 @@ export function Setup({ check, updates, launcher, onWake, onLocalAi, onMemory }:
 						<p key={line}>{t(line)}</p>
 					))}
 				</Question>
+			)}
+			{turning && setup?.folder.kind === "git" && (
+				<ChannelSwitch
+					checkChannels={updates.checkChannels}
+					branch={setup.folder.branch}
+					own={data?.projectVersion ?? null}
+					sleeps={setup.needsSleep}
+					closed={!maySwitch(setup, check.busy)}
+					wanted={turning.to}
+					onGo={(channel) => {
+						updates.switchTo(channel);
+						perform({ kind: "switch", sleep: setup.needsSleep, channel });
+					}}
+					onClosed={() => setTurning(null)}
+				/>
 			)}
 		</section>
 	);

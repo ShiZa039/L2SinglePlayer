@@ -164,7 +164,7 @@ foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2Updat
   'Get-L2StateWord', 'Get-L2StepHeading', 'Get-L2UpdStateText', 'Get-L2TitleTail', 'Get-L2CopyVersion', 'Get-L2CopyWhen', 'Get-L2CopyText', 'Get-L2SwitchAction',
   'New-L2RestoreAction', 'Get-L2CopyArg', 'Get-L2SwitchArgs', 'Get-L2RestoreArgs', 'New-L2Dialog', 'Add-L2DialogPart', 'New-L2WrapLabel', 'New-L2Choice', 'Get-L2PartHeight',
   'Set-L2DialogLayout', 'New-L2SwitchDialog', 'Read-L2SwitchDialog', 'New-L2RestoreDialog', 'Read-L2RestoreDialog', 'Add-L2TipFacts', 'Get-L2BranchAge', 'Test-L2CopyName',
-  'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs', 'Add-L2GitLost', 'Get-L2TipKnowsGit', 'Add-L2GitNote',
+  'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs', 'Add-L2GitLost', 'Get-L2TipKnowsGit', 'Add-L2GitNote', 'Add-L2DbLost', 'Get-L2TipKnowsDb', 'Add-L2DbNote',
   'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus', 'Get-L2VoiceState', 'Get-L2VoiceStep', 'Start-L2OpenAction', 'Get-L2VoiceWorstActs', 'Get-L2ClientRuPart',
   'Get-L2RamGb', 'Get-L2MemorySizes') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
@@ -1492,6 +1492,7 @@ try {
   $stateText = (Get-FunctionAst $Steps 'Get-L2State').Body.Extent.Text
   Check 'Get-L2State asks Use-L2GitInPath of 28_git_find.ps1 for Git and keeps what it found (GitUse; a Git outside PATH puts its cmd folder in front of PATH of the window)' ($stateText -match '(?m)^  \$st\.GitUse = Use-L2GitInPath\r?\n  \$st\.Git = \[bool\]\$st\.GitUse\r?$')
   Check 'Get-L2State asks Add-L2GitLost with the source of that Git right after Get-L2UpdateState (14.12)' ($stateText -match '\$st\.Upd = Get-L2UpdateState \$Root \$script:RemoteHeads\r?\n(    #[^\r\n]*\r?\n)?    Add-L2GitLost \$Root \$st\.Upd "\$\(\$st\.GitUse\.Source\)"\r?\n')
+  Check 'Get-L2State asks Add-L2DbLost with the database of the folder after that, still only with Git (30.12)' ($stateText -match '    Add-L2GitLost [^\r\n]+\r?\n(    #[^\r\n]*\r?\n)?    Add-L2DbLost \$Root \$st\.Upd \$st\.LocalDb\r?\n  \}')
   Check 'the window starts with an empty memo of the tips (TipGitMemo) and no answer about the Git of a new window' (($wizardNow -match '(?m)^\$script:TipGitMemo = @\{\}\r?$') -and ($wizardNow -match '(?m)^\$script:NewWindowGitMemo = \$null\r?$'))
   Check 'Get-L2State asks Get-L2PyView and Get-L2L2dbCount of kb\l2db_quests.json' ((Get-FunctionAst $Steps 'Get-L2State').Body.Extent.Text -match "\`$st\.Py = Get-L2PyView\r?\n  \`$st\.L2db = Get-L2L2dbCount \(Join-Path \`$Root 'kb\\l2db_quests\.json'\)")
   Remove-Item -LiteralPath function:Get-L2PythonState
@@ -2077,6 +2078,67 @@ public static class L2WizardFakePython {
   Remove-Item -LiteralPath function:Add-L2GitLostSpoiled, function:Get-L2SwitchActionSpoiled, function:Test-L2GitInNewWindow, function:Test-L2GitTipKnowsProject
   $script:NewWindowGitMemo = $null
   $script:TipGitMemo = $null
+
+  # 30.12 (owner's word): the database in the game folder and a branch whose downloaded tip has no setup\32_local_db_run.ps1 - the
+  # paragraph q_upd_nodb after the first line, before the other warnings; the switch stays allowed. The stand-in of Invoke-L2Git counts.
+  $script:DbProbe = @{ Code = 0; Out = ''; Calls = 0; Args = '' }
+  function Invoke-L2Git { param($RepoDir, [string[]]$GitArgs) $script:DbProbe.Calls++; $script:DbProbe.Args = $GitArgs -join ' '; return @{ Code = $script:DbProbe.Code; Out = $script:DbProbe.Out; Err = '' } }
+  function Get-DbLostBad {
+    param($lostFn = 'Add-L2DbLost', $switchFn = 'Get-L2SwitchAction')
+    $bad = @()
+    foreach ($localDb in $null, [pscustomobject]@{ State = 'ready' }, [pscustomobject]@{ State = '' }) {
+      foreach ($answer in @(@{ Code = 0; Out = '' }, @{ Code = 0; Out = "setup/32_local_db_run.ps1`n" }, @{ Code = 128; Out = '' })) {
+        $script:DbProbe = @{ Code = $answer.Code; Out = $answer.Out; Calls = 0; Args = '' }
+        $script:TipDbMemo = $null
+        $dbUpd = New-TestUpd @{ Latest = $true; GitLost = @('stage') }
+        & $lostFn 'R' $dbUpd $localDb
+        & $lostFn 'R' $dbUpd $localDb
+        $lost = $localDb -and ($answer.Code -eq 0) -and (-not $answer.Out)
+        $wantLost = $(if ($lost) { 'main,stage' } else { '' })
+        # Each of the 2 tips once while git answers, again when it did not.
+        $wantCalls = $(if (-not $localDb) { 0 } elseif ($answer.Code -eq 0) { 2 } else { 4 })
+        $caseName = "database $(if ($localDb) { "'$($localDb.State)'" } else { 'none' }), git $($answer.Code) '$("$($answer.Out)".Trim())'"
+        if ((($dbUpd.DbLost -join ',') -cne $wantLost) -or ($script:DbProbe.Calls -ne $wantCalls)) { $bad += "${caseName}: lost '$($dbUpd.DbLost -join ',')', asked $($script:DbProbe.Calls)" }
+        foreach ($kindFacts in @{ Age = @{ stage = 'forward' } }, @{ Age = @{ stage = 'older' }; Behind = @{ stage = 3 } }) {
+          $kindUpd = @{}
+          foreach ($key in $dbUpd.Keys) { $kindUpd[$key] = $dbUpd[$key] }
+          $kindUpd.Branch = 'main'
+          foreach ($key in $kindFacts.Keys) { $kindUpd[$key] = $kindFacts[$key] }
+          $dbAct = & $switchFn 'stage' 'TO' 'NOW' 'x.bat' $kindUpd $null
+          $wantText = "$(if ($kindFacts.Age.stage -eq 'older') { 'q_world_older|NOW|TO|3' } else { 'q_upd_switch|NOW|TO' })$(if ($lost) { "`n`nq_upd_nodb|TO" })`n`nq_upd_unstable|TO`n`nq_upd_nogit|TO"
+          if ("$($dbAct.Question)" -cne $wantText) { $bad += "${caseName}, $($dbAct.Kind): '$("$($dbAct.Question)" -replace "`n", '\n')'" }
+        }
+      }
+    }
+    $ready = [pscustomobject]@{ State = 'ready' }
+    foreach ($noTips in @(@{ Zip = $true; Branch = ''; Sha = '' }, @{ Broken = 'fatal: x'; Branch = ''; Sha = '' }, @{ Heads = $null }, @{ NoUpdater = @('main', 'stage') })) {
+      $script:DbProbe = @{ Code = 0; Out = ''; Calls = 0; Args = '' }
+      $script:TipDbMemo = @{}
+      $dbUpd = New-TestUpd $noTips
+      & $lostFn 'R' $dbUpd $ready
+      if (@($dbUpd.DbLost).Count -or $script:DbProbe.Calls) { $bad += "no tips ($(@($noTips.Keys) -join ',')): lost '$($dbUpd.DbLost -join ',')', asked $($script:DbProbe.Calls)" }
+    }
+    return @($bad)
+  }
+  $dbBad = @(Get-DbLostBad)
+  Check "the paragraph of a branch without the database of the folder: no database / one / one with an unreadable mark x the tip has the start of it no / yes / not known x confirm and window (main -> stage) - only a database + no: the paragraph first, before the two other warnings; each tip once (not known - again), nothing asked without a database, tips, or for the current branch and one without the updater (9 x 3 + 4 cases)$(if ($dbBad) { ': ' + ($dbBad -join '; ') })" ($dbBad.Count -eq 0)
+  $dbLostBody = (Get-FunctionAst $WorldUi 'Add-L2DbLost').Body.Extent.Text
+  $dbSwitchBody = (Get-FunctionAst $WorldUi 'Get-L2SwitchAction').Body.Extent.Text
+  $dbSpoils = [ordered]@{
+    'said without a database in the folder' = @('lost', '(-not $LocalDb) -or ', '')
+    'a tip not known taken for one without the database' = @('lost', 'if (($knows -is [bool]) -and (-not $knows))', 'if (-not $knows)')
+    'the window kinds without the paragraph' = @('switch', '  $act.Question = Add-L2DbNote $act.Question $BranchName $ToLabel $Upd', '')
+  }
+  foreach ($spoilName in $dbSpoils.Keys) {
+    $spoil = $dbSpoils[$spoilName]
+    $spoilBody = $(if ($spoil[0] -eq 'lost') { $dbLostBody } else { $dbSwitchBody })
+    Set-Item function:DbSpoiled (New-SpoiledBlock $spoilBody $spoil[1] $spoil[2])
+    $spoiledBad = @($(if ($spoil[0] -eq 'lost') { Get-DbLostBad 'DbSpoiled' } else { Get-DbLostBad 'Add-L2DbLost' 'DbSpoiled' }))
+    Check "spoil caught ($spoilName): $($spoiledBad.Count) case(s) wrong" ($spoilBody.Contains($spoil[1]) -and ($spoiledBad.Count -gt 0))
+  }
+  Remove-Item -LiteralPath function:DbSpoiled
+  Set-Item function:Invoke-L2Git (Get-Body (Find-WizardFile 'Invoke-L2Git') 'Invoke-L2Git')
+  $script:TipDbMemo = $null
 
   # The button of the return: there with a whole copy, not while step 23 runs, not when the step is blocked or to fix.
   $restoreActs = @((Get-WorldTestStep $unknownUpd @{} $realCopies).Actions | Where-Object { $_.Kind -eq 'restore' })
@@ -2914,20 +2976,20 @@ public static class L2WizardFakePython {
         if (-not $spoiledNote) {
           $notePattern = [regex]::Escape("$($texts.$code.q_upd_unstable)").Replace('\{0}', '.+')
           foreach ($worstWindow in @(Get-L2WorstDialogs)) {
-            if ($worstWindow.Name -like 'switch to dev*') { $worstNote = @("$($worstWindow.Dialog.Act.Question)".Split("`n"))[2] -match "^$notePattern$" }
+            if ($worstWindow.Name -like 'switch to dev*') { $worstNote = @("$($worstWindow.Dialog.Act.Question)".Split("`n"))[4] -match "^$notePattern$" }
             $worstWindow.Dialog.Form.Dispose()
           }
         }
         @{ Bad = $misplaced; Count = $pairs.Count; NoteOk = (($note.Contains($toText)) -and (-not $note.Contains('{'))); Worst = $worstNote }
       }
       if ($spoiledNote) { Check "spoil caught ($code): the warning at the end of the question - misplaced in $($placed.Bad.Count) of $($placed.Count)" ($placed.Bad.Count -eq $placed.Count) }
-      else { Check "the warning ($code): its own paragraph after the first line in $($placed.Count) kinds of the question (main -> dev), the label in it; the worst switch window of the smoke test has it as its 3rd line$(if ($placed.Bad) { ': ' + ($placed.Bad -join '; ') })" (($placed.Bad.Count -eq 0) -and $placed.NoteOk -and ($placed.Worst -eq $true)) }
+      else { Check "the warning ($code): its own paragraph after the first line in $($placed.Count) kinds of the question (main -> dev), the label in it; the worst switch window of the smoke test has it as its 5th line (after the paragraph of the database)$(if ($placed.Bad) { ': ' + ($placed.Bad -join '; ') })" (($placed.Bad.Count -eq 0) -and $placed.NoteOk -and ($placed.Worst -eq $true)) }
     }
   }
   Set-Item function:Add-L2UnstableNote (Get-Body $WorldUi 'Add-L2UnstableNote')
   # 14.12 (owner's quiz): the paragraph of an old branch (q_upd_nogit) with the real texts - its own paragraph after the first line in every
   # kind of the question; with the warning of a less stable branch (main -> dev) both are there: the first line, the warning, then it.
-  # The worst switch window of the smoke test has it as its 5th line.
+  # The worst switch window of the smoke test has it as its 7th line (30.12: the paragraph of the database is the 3rd).
   $gitNoteBody = (Get-FunctionAst $WorldUi 'Add-L2GitNote').Body.Extent.Text
   Check 'spoil: the line of Add-L2GitNote that puts the paragraph after the first line is there' $gitNoteBody.Contains($insertLine)
   foreach ($spoiledNote in $false, $true) {
@@ -2960,14 +3022,14 @@ public static class L2WizardFakePython {
         if (-not $spoiledNote) {
           $gitPattern = [regex]::Escape("$($texts.$code.q_upd_nogit)").Replace('\{0}', '.+')
           foreach ($worstWindow in @(Get-L2WorstDialogs)) {
-            if ($worstWindow.Name -like 'switch to dev*') { $worstNote = @("$($worstWindow.Dialog.Act.Question)".Split("`n"))[4] -match "^$gitPattern$" }
+            if ($worstWindow.Name -like 'switch to dev*') { $worstNote = @("$($worstWindow.Dialog.Act.Question)".Split("`n"))[6] -match "^$gitPattern$" }
             $worstWindow.Dialog.Form.Dispose()
           }
         }
         @{ Bad = $misplaced; Count = $cases.Count; NoteOk = (($noteText.Contains($devText)) -and (-not $noteText.Contains('{'))); Worst = $worstNote }
       }
       if ($spoiledNote) { Check "spoil caught ($code): the paragraph of an old branch at the end of the question - misplaced in $($placed.Bad.Count) of $($placed.Count)" ($placed.Bad.Count -eq $placed.Count) }
-      else { Check "the paragraph of an old branch ($code): after the first line (after the warning of a less stable branch when both) in $($placed.Count) questions of every kind, the label in it; the worst switch window of the smoke test has it as its 5th line$(if ($placed.Bad) { ': ' + ($placed.Bad -join '; ') })" (($placed.Bad.Count -eq 0) -and $placed.NoteOk -and ($placed.Worst -eq $true)) }
+      else { Check "the paragraph of an old branch ($code): after the first line (after the warning of a less stable branch when both) in $($placed.Count) questions of every kind, the label in it; the worst switch window of the smoke test has it as its 7th line$(if ($placed.Bad) { ': ' + ($placed.Bad -join '; ') })" (($placed.Bad.Count -eq 0) -and $placed.NoteOk -and ($placed.Worst -eq $true)) }
     }
   }
   Set-Item function:Add-L2GitNote (Get-Body $WorldUi 'Add-L2GitNote')

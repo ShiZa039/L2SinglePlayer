@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 
+use super::project_git_tests::on_branch;
 use super::start_tests::{inspector, project, FakeWindows, Scene};
 use super::update_check_tests::said;
 use super::TempDir;
 use crate::project_git::Folder;
-use crate::project_version::{number, Versions, MAIN, STAGE};
+use crate::project_version::{number, of_folder, takes_back, Versions, MAIN, STAGE};
 use crate::update_check::{check, AnswerKind, ProgramEnd, UpdateAnswer};
 
 fn ask(main: ProgramEnd, stage: ProgramEnd) -> UpdateAnswer {
@@ -129,6 +130,62 @@ fn the_folder_from_an_archive() {
     let inspector = inspector(&temp, &windows);
     assert_eq!(inspector.inspect().setup.unwrap().folder, Folder::Zip);
     assert_eq!(inspector.check_update(), versions("2026.12.29", "2026.12.29"));
+}
+
+/// A folder that knows its commit too: the player looks where he may go. The start-up question is another one, and it asks git.
+#[test]
+fn the_numbers_for_a_folder_on_a_channel() {
+    let temp = project();
+    on_branch(&temp, "main", &"a".repeat(40));
+    let windows = FakeWindows::new(Scene::Nothing);
+    windows.curl_says(|args| file(if *args.last().unwrap() == MAIN { "2026.12.24" } else { "2026.12.25.2" }));
+    assert_eq!(inspector(&temp, &windows).check_channels(), versions("2026.12.24", "2026.12.25.2"));
+    windows.curl_says(|_| said(6, "\n000", "curl: (6) Could not resolve host"));
+    assert_eq!(inspector(&temp, &windows).check_channels().kind, AnswerKind::NoAnswer);
+
+    // Not a folder of the game: nobody is asked.
+    let nowhere = TempDir::new();
+    windows.curl_says(|_| panic!("asked"));
+    assert_eq!(inspector(&nowhere, &windows).check_channels(), UpdateAnswer::closed());
+}
+
+#[test]
+fn the_number_of_the_folder() {
+    let temp = TempDir::new();
+    assert_eq!(of_folder(temp.path()), None);
+    for (text, expected) in [("2026.12.24\r\n", Some("2026.12.24")), (" x \nmore", Some("x")), ("\n2026.12.24", None), ("", None)] {
+        temp.file("VERSION", text);
+        assert_eq!(of_folder(temp.path()).as_deref(), expected, "{text:?}");
+    }
+}
+
+#[test]
+fn whether_a_channel_takes_back() {
+    let windows = FakeWindows::new(Scene::Nothing);
+    let ask = |here: &str, there: ProgramEnd| {
+        let temp = TempDir::new();
+        temp.file("VERSION", here);
+        windows.curl_says(move |args| if *args.last().unwrap() == STAGE { there.clone() } else { panic!("{args:?}") });
+        takes_back(temp.path(), "stage", &windows)
+    };
+    for (here, there, back) in [
+        ("2026.12.24", "2026.12.24", false),
+        ("2026.12.24", "2026.12.24.2", false),
+        ("2026.12.24.1", "2026.12.24", false),
+        ("2026.12.24.9", "2026.12.24.10", false),
+        ("2026.12.31.4", "2027.01.01", false),
+        ("2026.12.24.2", "2026.12.24", true),
+        ("2026.12.24.10", "2026.12.24.9", true),
+        ("2026.12.29", "2026.12.25.2", true),
+    ] {
+        assert_eq!(ask(&format!("{here}\r\n"), file(there)), Some(back), "{here} -> {there}");
+    }
+    // Not known is not "no": there is no number there, no answer, no number here.
+    for (here, there) in [("2026.12.24", code(404)), ("2026.12.24", ProgramEnd::TimedOut), ("mine", file("2026.12.24")), ("", file("2026.12.24"))] {
+        assert_eq!(ask(here, there), None, "{here}");
+    }
+    windows.curl_says(|_| panic!("asked"));
+    assert_eq!(takes_back(TempDir::new().path(), "dev", &windows), None);
 }
 
 #[test]

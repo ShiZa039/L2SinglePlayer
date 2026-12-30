@@ -7,7 +7,8 @@
 // commit of the branch of this folder, when the page asks for it, and the names of the files of that branch, before an update of a folder
 // with a database of its own; the latter keeps a repository in setup\tmp\launcher_look for its few seconds. And two by the curl.exe of
 // Windows (github.rs): the list of the releases, for a new version of the launcher itself (launcher_release.rs; it never downloads one), and
-// the file VERSION of the channels "main" and "stage", for a folder from an archive, which knows no commit (project_version.rs).
+// the file VERSION of the channels "main" and "stage", for a folder from an archive, which knows no commit, and for a folder that is to go
+// to another channel (project_version.rs).
 // It starts the world in one of two ways: the start file of the server with its windows (launch.rs), or the parts of that file one by one
 // without any window (hidden_start.rs) - the database of the game folder, the start files of the language models, of the login server and
 // of the game server; they do not depend on the launcher and live on without it.
@@ -438,6 +439,12 @@ async fn update_project(
     aside(inspector, move |inspector| inspector.update_project(sleep, channel.as_deref())).await?
 }
 
+/// The same for the way to another channel, "main" or "stage", of a folder that is on one. Err "notAChannel" - any other word.
+#[tauri::command]
+async fn switch_channel(inspector: State<'_, Arc<Inspector>>, sleep: bool, channel: String) -> Result<ProjectState, String> {
+    aside(inspector, move |inspector| inspector.switch_channel(sleep, &channel)).await?
+}
+
 /// "Repair": one work of the closed list, in the same way as the installation. The world has to sleep already.
 #[tauri::command]
 async fn repair_server(inspector: State<'_, Arc<Inspector>>, work: Work) -> Result<ProjectState, String> {
@@ -453,6 +460,12 @@ async fn open_database_window(inspector: State<'_, Arc<Inspector>>, window: Data
 #[tauri::command]
 async fn check_update(inspector: State<'_, Arc<Inspector>>) -> Result<UpdateAnswer, String> {
     aside(inspector, Inspector::check_update).await
+}
+
+/// The numbers of the channels, before the player goes to another one.
+#[tauri::command]
+async fn check_channels(inspector: State<'_, Arc<Inspector>>) -> Result<UpdateAnswer, String> {
+    aside(inspector, Inspector::check_channels).await
 }
 
 /// Whether the launcher itself has a newer version (launcher_release.rs).
@@ -638,9 +651,11 @@ fn main() {
             forget_client,
             allow_entry,
             update_project,
+            switch_channel,
             repair_server,
             open_database_window,
             check_update,
+            check_channels,
             check_launcher,
             open_launcher_page,
             open_setup_log,

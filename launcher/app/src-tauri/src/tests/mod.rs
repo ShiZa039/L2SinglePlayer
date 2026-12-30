@@ -4,6 +4,7 @@ mod admin_rights_tests;
 mod after_world_tests;
 mod author_pages_tests;
 mod author_settings_tests;
+mod channel_switch_tests;
 mod client_job_tests;
 mod client_tests;
 mod fit_tests;

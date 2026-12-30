@@ -384,9 +384,17 @@ fn when_it_is_closed() {
 }
 
 /// (the numbers of the steps, the arguments, the stages) of a press.
-fn pressed(order: Order) -> (Vec<&'static str>, Vec<String>, Vec<StageId>) {
+type Pressed = (Vec<&'static str>, Vec<String>, Vec<StageId>);
+
+fn pressed(order: Order) -> Pressed {
     let stages = order.stages();
     (order.runs.iter().map(|run| run.step.number).collect(), order.runs.into_iter().flat_map(|run| run.args).collect(), stages)
+}
+
+/// The world sleeps first, and step 23 takes this branch.
+fn to_branch(branch: &str) -> Result<Pressed, FailureKind> {
+    let stages = vec![StageId::Look, Asleep, Download, Replace, Bots];
+    Ok((vec!["23"], vec!["-Branch".to_string(), branch.to_string()], stages))
 }
 
 #[test]
@@ -408,14 +416,11 @@ fn what_a_press_comes_to() {
     for (picked, folder, branch) in [(None, &git("dev", true), "dev"), (Channel::of("stage"), &zip, "stage")] {
         for own_database in [true, false] {
             let done = order(Wish::Update(picked), true, None, true, own_database, &nothing, folder).unwrap();
-            assert_eq!(done.look, Some(NewVersion { branch: branch.into(), own_database }));
+            assert_eq!(done.look, Some(NewVersion { branch: branch.into(), own_database, other_channel: false }));
             assert_eq!((&done.runs[0].args[1][..], done.stages()), (branch, vec![StageId::Look, Asleep, Download, Replace, Bots]));
         }
     }
-    let to = |branch: &str| {
-        let stages = vec![StageId::Look, Asleep, Download, Replace, Bots];
-        Ok((vec!["23"], vec!["-Branch".to_string(), branch.to_string()], stages))
-    };
+    let to = to_branch;
     assert_eq!(update(None, &git("dev", true)), to("dev"));
     // Its own channel, whatever is picked.
     assert_eq!(update(Some("main"), &git("stage", true)), to("stage"));
@@ -424,6 +429,16 @@ fn what_a_press_comes_to() {
     assert_eq!(update(Some("main"), &git("feature/x", false)), shut.clone().map(pressed));
     assert_eq!(update(Some("main"), &Folder::Own), shut.clone().map(pressed));
     assert_eq!((Channel::of("dev"), Channel::of("main; calc")), (None, None));
+    // To another channel - only by its own order, and only from one: an archive has none to go from.
+    let switch = |to, folder: &Folder| order(Wish::Switch(to), true, None, true, true, &nothing, folder);
+    for (from, to, branch) in [("main", Channel::Stage, "stage"), ("stage", Channel::Main, "main"), ("dev", Channel::Main, "main")] {
+        let done = switch(to, &git(from, true)).unwrap();
+        assert_eq!((done.kind, &done.look), (JobKind::Update, &Some(NewVersion { branch: branch.into(), own_database: true, other_channel: true })));
+        assert_eq!(Ok(pressed(done)), to_branch(branch));
+    }
+    for folder in [git("main", true), git("feature/x", false), Folder::Zip, Folder::Own] {
+        assert_eq!(switch(Channel::Main, &folder), shut, "{folder:?}");
+    }
 
     // The world works, and the player was not asked.
     assert_eq!(order(Wish::Install { llm: false, client: false, voice: false, population: None }, false, None, true, false, &full, &zip), shut);
@@ -435,7 +450,8 @@ fn what_a_press_comes_to() {
         (Closed::Busy, FailureKind::Busy),
         (Closed::LlmElsewhere, FailureKind::Busy),
     ] {
-        for wish in [Wish::Install { llm: true, client: false, voice: false, population: None }, Wish::Update(None)] {
+        let install = Wish::Install { llm: true, client: false, voice: false, population: None };
+        for wish in [install, Wish::Update(None), Wish::Switch(Channel::Main)] {
             assert_eq!(order(wish, true, Some(reason), false, false, &full, &dev).unwrap_err(), kind);
         }
     }
@@ -449,6 +465,7 @@ fn what_a_press_comes_to() {
     let half = InstallPlan { closed: Some(InstallClosed::HalfWorld), ..full.clone() };
     assert_eq!(order(Wish::Update(None), true, None, false, false, &half, &dev), shut);
     assert_eq!(order(Wish::Update(Some(Channel::Main)), true, None, false, false, &half, &zip), shut);
+    assert_eq!(order(Wish::Switch(Channel::Main), true, None, false, false, &half, &dev), shut);
 }
 
 fn lacks(stages: &[StageId]) -> InstallPlan {

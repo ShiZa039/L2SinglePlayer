@@ -2,6 +2,7 @@
 // "Updates" of the settings.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useWords, type WordKey } from "../i18n";
+import { maySwitch, offersSwitch, switchLeft } from "../channelSwitch";
 import { launcherWord, likelyChannel } from "../launcherRelease";
 import type { Check, Core, ProjectState, Setup, UpdateAnswer } from "../project";
 import {
@@ -32,6 +33,16 @@ import type { LauncherUpdates } from "./NewLauncher";
 
 const FAILURES = ["noAnswer", "noGit", "noCurl", "refused", "closed"] as const satisfies UpdateAnswer["kind"][];
 
+export interface CheckFailure {
+	kind: (typeof FAILURES)[number] | "error";
+	details: string | null;
+}
+
+/** Of an answer without news. */
+export function failureOf({ kind, details }: UpdateAnswer): CheckFailure {
+	return { kind: FAILURES.find((one) => one === kind) ?? "error", details };
+}
+
 export interface Updates {
 	/** Whether the launcher asks GitHub at its start. */
 	enabled: boolean;
@@ -44,15 +55,22 @@ export interface Updates {
 	/** The numbers of the channels, for a folder from an archive. */
 	versions: StoredVersions | null;
 	/** The last check said nothing; what was known before it stays. */
-	failure: { kind: (typeof FAILURES)[number] | "error"; details: string | null } | null;
+	failure: CheckFailure | null;
 	check: () => void;
+	/** Past what is kept: only the window with the choice asks for them. */
+	checkChannels: Core["checkChannels"];
+	/** The channel the folder was told to go to and is not on yet; null - there is none. This run of the launcher only. */
+	switching: Channel | null;
+	/** null - an ordinary update is begun. */
+	switchTo: (channel: Channel | null) => void;
 }
 
 /** Past `perform`: GitHub may be slow, and the buttons of the world work meanwhile. */
-export function useUpdates({ checkUpdate }: Core, data: ProjectState | null): Updates {
+export function useUpdates({ checkUpdate, checkChannels }: Core, data: ProjectState | null): Updates {
 	const [enabled, setEnabled] = useState(checksUpdates);
 	const [stored, setStored] = useState(storedAnswer);
 	const [picked, setPicked] = useState<Channel | null>(null);
+	const [to, switchTo] = useState<Channel | null>(null);
 	const [checking, setChecking] = useState(false);
 	const [failure, setFailure] = useState<Updates["failure"]>(null);
 	/** Two quick clicks come before the page is drawn again. */
@@ -80,8 +98,7 @@ export function useUpdates({ checkUpdate }: Core, data: ProjectState | null): Up
 				saveAnswer(next);
 				setStored(next);
 			} else {
-				const { kind, details } = answer;
-				setFailure({ kind: FAILURES.find((one) => one === kind) ?? "error", details });
+				setFailure(failureOf(answer));
 			}
 		} catch (error) {
 			setFailure({ kind: "error", details: String(error) });
@@ -107,7 +124,7 @@ export function useUpdates({ checkUpdate }: Core, data: ProjectState | null): Up
 
 	const news = newsOf(folder, stored, data && { own: data.projectVersion, channel: picked ?? likelyChannel(data.version) });
 	const versions = archive && stored?.kind === "versions" ? stored : null;
-	return { enabled, setEnabled: choose, checking, news, picked, pick: setPicked, versions, failure, check };
+	return { enabled, setEnabled: choose, checking, news, picked, pick: setPicked, versions, failure, check, checkChannels, switching: switchLeft(folder, to), switchTo };
 }
 
 interface AnswerProps {
@@ -218,16 +235,18 @@ interface VersionProps {
 	/** Its button is the main one of the page. */
 	main: boolean;
 	onUpdate: () => void;
+	onSwitch: () => void;
 }
 
-export function VersionCard({ check: { busy }, state, setup, updates, main, onUpdate }: VersionProps) {
+export function VersionCard({ check: { busy }, state, setup, updates, main, onUpdate, onSwitch }: VersionProps) {
 	const { t } = useWords();
 	const id = useId();
 	const { folder, unfinished } = setup;
 	const closed = updateClosed(setup);
 	const by = updatedBy(folder);
 	const open = mayUpdate(setup, busy, updates.news, updates.picked);
-	const begins = busy === "update";
+	const switches = maySwitch(setup, busy);
+	const begins = busy === "update" || busy === "switch";
 	const version = t("setup.version.now", { version: state.projectVersion ?? t("diag.unknown") });
 	return (
 		<section className="panel card">
@@ -250,7 +269,7 @@ export function VersionCard({ check: { busy }, state, setup, updates, main, onUp
 							<span>{t("setup.broken")}</span>
 						</p>
 					)}
-					<div className="actions">
+					<div className="actions actions-wrap">
 						<button
 							type="button"
 							className={`${main ? "primary" : "secondary"} action`}
@@ -264,6 +283,12 @@ export function VersionCard({ check: { busy }, state, setup, updates, main, onUp
 						<button type="button" className="secondary action" aria-disabled={updates.checking} onClick={updates.check}>
 							<span>{t("setup.check")}</span>
 						</button>
+						{offersSwitch(setup) && (
+							<button type="button" className="secondary action" aria-disabled={!switches} aria-describedby={closed ? `${id}-note` : undefined} onClick={() => switches && onSwitch()}>
+								{closed && <Icon name="lock" size={20} />}
+								<span>{t("setup.switch")}</span>
+							</button>
+						)}
 						{closed && (
 							<p id={`${id}-note`} className="action-note">
 								{t(closed)}

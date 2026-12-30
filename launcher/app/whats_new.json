@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.0-beta.4",
+    "ru": [
+      "Канал обновлений меняется в самом лаунчере: «Установка» → «Версия» → «Сменить канал». Мир уснёт сам, персонажи и память ботов останутся.",
+      "Перейти можно только на версию не старше вашей. Если перейти нельзя, лаунчер говорит почему.",
+      "Мастер установки предупреждает, если на выбранной ветке ещё нет базы данных в папке игры."
+    ],
+    "en": [
+      "The update channel is changed in the launcher itself: “Setup” → “Version” → “Change the channel”. The world falls asleep by itself, the characters and the memory of the bots stay.",
+      "You can only go to a version that is not older than yours. When there is no way, the launcher says why.",
+      "The setup wizard warns when the chosen branch does not have the database in the game folder yet."
+    ]
+  },
+  {
     "version": "0.1.0-beta.3",
     "ru": [
       "Ботов можно прибавить в любой момент: «Главная» → «Прибавить ботов». Недостающие придут в мир, где вы уже играете.",

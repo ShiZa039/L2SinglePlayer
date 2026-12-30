@@ -32,7 +32,7 @@ import { which } from "./aside";
 import type { AuthorSettings, Bounds, Kind, Row, ScreenState, SettingAnswer, SettingsCore, Tab, Unit } from "./authorSettings";
 import { CLIENT_DEMOS, CLOSED_GAME, clientPart, demoClient, GAME_HERE, gameOf, NO_GAME } from "./demoClient";
 import { demoModels, MODELS_DEMOS } from "./demoModels";
-import { demoGitHub, demoLauncher, demoRepair, demoWork, NO_REPAIRS, SETUP_DEMOS, SETUP_NO_MODEL, SETUP_READY } from "./demoSetup";
+import { demoGitHub, demoLauncher, demoRepair, demoWork, NO_REPAIRS, ofArchive, SETUP_DEMOS, SETUP_NO_MODEL, SETUP_READY } from "./demoSetup";
 import { demoPopulation, POPULATION_DEMOS, populationOf } from "./demoPopulation";
 import { adminsOf, demoVoice, VOICE_DEMOS, voiceOf } from "./demoVoice";
 import { demoWorld } from "./demoWorld";
@@ -898,7 +898,7 @@ export interface Demo {
 	closeQuestion: boolean;
 }
 
-const WORKS: Partial<Record<Command, "install" | "llm" | "client" | "voice" | "update">> = { install_server: "install", install_llm: "llm", install_client: "client", install_voice: "voice", update_project: "update" };
+const WORKS: Partial<Record<Command, "install" | "llm" | "client" | "voice" | "update">> = { install_server: "install", install_llm: "llm", install_client: "client", install_voice: "voice", update_project: "update", switch_channel: "update" };
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -999,7 +999,8 @@ export function demoFromAddress(): Demo | undefined {
 		const kind = WORKS[command];
 		if (kind) {
 			await pause(300);
-			const work = demoWork(kind, args?.sleep === true, which((one) => args?.[one] === true), now, [], (args?.population as Waves | null) ?? null);
+			const to = command === "switch_channel" && now.setup?.folder.kind === "git" ? { ...now, setup: { ...now.setup, folder: { ...now.setup.folder, branch: String(args?.channel) } } } : now;
+			const work = demoWork(kind, args?.sleep === true, which((one) => args?.[one] === true), to, [], (args?.population as Waves | null) ?? null);
 			current = async () => work();
 			return work();
 		}
@@ -1031,6 +1032,11 @@ export function demoFromAddress(): Demo | undefined {
 		await pause(1200);
 		return gitHub(ofTrials(await project()));
 	};
+	// &channels=newer, older, latest, noBranch, unknown, noAnswer, refused, noCurl.
+	const checkChannels: Core["checkChannels"] = async () => {
+		await pause(1200);
+		return ofArchive(asked.get("channels"));
+	};
 	const shown: Core["state"] = async (command, args) => ofTrials(await state(command, args));
-	return { core: { state: shown, report, checkUpdate, ...launcher, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
+	return { core: { state: shown, report, checkUpdate, checkChannels, ...launcher, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
 }

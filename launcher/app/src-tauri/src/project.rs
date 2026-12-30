@@ -28,6 +28,7 @@ use crate::pages::{self, Page, Pages, PagesState};
 use crate::population::{self, PopulationView};
 use crate::project_git;
 use crate::project_models::{AfterWorld, ModelsLeft};
+use crate::project_version;
 use crate::repair_plan;
 use crate::report::{self, Report, ReportState};
 use crate::root::{find_root, ProjectRoot};
@@ -146,6 +147,7 @@ pub struct Inspector {
     pub(crate) picking: Mutex<()>,
     /// About a new version of the project.
     update: LastAnswer<UpdateAnswer>,
+    channels: LastAnswer<UpdateAnswer>,
     /// And of the launcher itself (launcher_release.rs).
     pub(crate) launcher: LastAnswer<LauncherAnswer>,
 }
@@ -193,6 +195,7 @@ impl Inspector {
             rights: Arc::default(),
             picking: Mutex::default(),
             update: Mutex::default(),
+            channels: Mutex::default(),
             launcher: Mutex::default(),
         }
     }
@@ -433,6 +436,14 @@ impl Inspector {
             ProjectRoot::Found { path } if !self.updating(&path) && !local_db::lock_is_held(&path) => {
                 update_check::check(&path, &project_git::look(&path), &*self.outside)
             }
+            _ => UpdateAnswer::closed(),
+        })
+    }
+
+    /// The numbers of the channels, whatever the folder is: the player looks where he may go. Seconds too.
+    pub fn check_channels(&self) -> UpdateAnswer {
+        one_question(&self.channels, || match self.root() {
+            ProjectRoot::Found { .. } => project_version::check(&*self.outside),
             _ => UpdateAnswer::closed(),
         })
     }

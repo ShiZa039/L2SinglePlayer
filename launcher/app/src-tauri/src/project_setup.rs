@@ -51,6 +51,12 @@ impl Inspector {
         Ok(self.set_up(Wish::Update(channel), sleep))
     }
 
+    /// The folder goes to the version of another channel, unless that one is older.
+    pub fn switch_channel(&self, sleep: bool, channel: &str) -> Result<ProjectState, String> {
+        let channel = Channel::of(channel).ok_or("notAChannel")?;
+        Ok(self.set_up(Wish::Switch(channel), sleep))
+    }
+
     fn set_up(&self, wish: Wish, sleep: bool) -> ProjectState {
         self.set_to_work(wish.kind(), |root, setup| {
             let Setup { closed, needs_sleep, install, folder, .. } = setup;

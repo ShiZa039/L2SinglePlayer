@@ -314,6 +314,8 @@ function Get-L2State {
     $st.Upd = Get-L2UpdateState $Root $script:RemoteHeads
     # 14.12 (owner's quiz): the branches that would not find this MinGit (Add-L2GitLost of 00_wizard_world.ps1 - the switch question says so).
     Add-L2GitLost $Root $st.Upd "$($st.GitUse.Source)"
+    # 30.12 (owner's word): the branches that do not know the database of this folder (Add-L2DbLost - the switch question says so).
+    Add-L2DbLost $Root $st.Upd $st.LocalDb
   }
   # 03.12 (owner's quiz): the copies of the bots' world for step 9 (Get-L2WorldState of setup\00_wizard_world.ps1).
   $worldSeen = Get-L2WorldState $Root

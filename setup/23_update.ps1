@@ -145,6 +145,17 @@ function Write-L2GitBranchNote {
   }
 }
 
+# 30.12 (owner's word): the branch $BranchName ($TipSha) cannot start the database of this folder (database\local_db.json, step 32) - said
+# before any change, the switch goes on (the launcher refuses it before it calls this step).
+function Write-L2DbBranchNote {
+  param($RootDir, $BranchName, $TipSha)
+  if (-not [IO.File]::Exists((Join-Path $RootDir 'database\local_db.json'))) { return }
+  $listed = Invoke-L2Git $RootDir @('ls-tree', '--name-only', "$TipSha", 'setup/32_local_db_run.ps1')
+  if (($listed.Code -eq 0) -and (-not "$($listed.Out)".Trim())) {
+    Log "WARNING: branch $BranchName does not know the database in the game folder (database\) - with it the server does not start until the way back (setup\23_update_undo.bat). The database itself stays as it is. The switch goes on."
+  }
+}
+
 # A .git that git cannot read stops the step before any change (git would otherwise fail in the middle).
 function Assert-L2GitDir {
   param($RepoDir)
@@ -344,6 +355,7 @@ function Update-L2Project {
     $lost = Get-L2Rewritten $RootDir $got.OldTip $tip
     if ($lost -gt 0) { Log "Branch $BranchName of the main repository was rewritten: $lost old commits are not in it any more (the last download had $(Get-L2Short $got.OldTip))." }
     Write-L2GitBranchNote $RootDir $BranchName $tip
+    Write-L2DbBranchNote $RootDir $BranchName $tip
     if (-not (Test-L2Updater $RootDir $BranchName)) {
       throw "Branch $BranchName of the main repository has no setup/23_update.ps1 - switching to it would remove the wizard's update."
     }

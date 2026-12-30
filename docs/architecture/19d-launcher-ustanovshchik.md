@@ -1,4 +1,4 @@
-## 19d. Лаунчер: установщик `setup.exe` и версии (30.12, ADR-2017, ADR-2018)
+## 19d. Лаунчер: установщик `setup.exe` и версии (30.12, ADR-2017, ADR-2018, ADR-2019)
 
 Дополняет разделы 19, 19b и 19c. Модуль ботов, ядро и шаги `setup` не менялись.
 
@@ -48,5 +48,12 @@ Windows отказали, 3 — папка не подходит или не н�
 **Новая версия проекта.** Папку из git сверяет `update_check.rs` по коммиту ветки (`git ls-remote`). Папку без git — `project_version.rs`: номера
 `VERSION` веток `main` и `stage`, сравнение и слова — `projectVersion.ts` и `setup.ts`. Запрос к GitHub у обоих новостей общий — `github.rs`. Правила
 номера записаны трижды (`setup\00_version.ps1`, `project_version.rs`, `projectVersion.ts`): менять вместе.
+
+**Смена канала** (ADR-2019). Приказ `Wish::Switch(канал)` (`setup_plan.rs`) — отдельный от обновления: то по-прежнему идёт только своей веткой. Работа та
+же — шаг 23 `-Branch <канал>`. Запреты держит ядро на этапе «Проверка новой версии», до сна мира (`Worker::unfit`, `setup_job.rs`): число совместимости,
+номер (`project_version::takes_back` — не старше своего, неизвестный — отказ), база в папке. Страница только объясняет: `channelSwitch.ts`
+(куда можно), `ChannelSwitch.tsx` (окно), команды `check_channels` и `switch_channel`. Новый путь лаунчера на другую ветку — только через этот
+приказ. У мастера свой ответ на базу в папке: предупреждение `q_upd_nodb` (`Add-L2DbLost`, `Add-L2DbNote` в `00_wizard_world.ps1`) и строка WARNING
+шага 23. Гонять после правок: `cargo test`, `npm test`, `UpdateWizardTest.ps1`, `UpdateTest.ps1`.
 
 **Гонять** `tools\setup_test\SetupExeTest.ps1` после правок `launcher\app\installer`; перед выпуском — ещё и сборку настоящего файла.

@@ -48,6 +48,8 @@ pub enum Unfit {
     NoLocalDb,
     /// It asks for a newer launcher (launcher_contract.rs).
     OldLauncher,
+    /// It is of another channel and older than the one that is here: the bots of a newer version may not fit it.
+    Older,
     /// There was nobody to ask or no answer.
     Unknown,
 }

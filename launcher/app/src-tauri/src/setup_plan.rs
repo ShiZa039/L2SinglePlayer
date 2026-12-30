@@ -119,6 +119,8 @@ pub struct NewVersion {
     pub branch: String,
     /// It has to know the database of this folder.
     pub own_database: bool,
+    /// The folder goes to another channel: its version must not be older than the one that is here.
+    pub other_channel: bool,
 }
 
 /// What a press of the button has come to: the core alone makes it.
@@ -202,7 +204,8 @@ pub fn only_aside<'a>(runs: impl IntoIterator<Item = &'a Run>) -> bool {
     runs.into_iter().flat_map(|run| &run.stages).all(|stage| stage.is_aside())
 }
 
-/// The channel of a folder from a ZIP, as the player has picked it. Only the two an archive is given out from.
+/// The channel the player has picked: for a folder from a ZIP, which has none, or to go to from the one the folder is on. Only the two
+/// that are given out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
     Main,
@@ -239,6 +242,8 @@ pub enum Wish {
     Voice,
     /// The channel counts only for a folder from a ZIP: any other has its own.
     Update(Option<Channel>),
+    /// The update of a folder on a channel to the version of another one.
+    Switch(Channel),
 }
 
 impl Wish {
@@ -248,7 +253,7 @@ impl Wish {
             Wish::Llm { .. } => JobKind::Llm,
             Wish::Client { .. } => JobKind::Client,
             Wish::Voice => JobKind::Voice,
-            Wish::Update(_) => JobKind::Update,
+            Wish::Update(_) | Wish::Switch(_) => JobKind::Update,
         }
     }
 }
@@ -569,14 +574,15 @@ pub fn order(
         Wish::Client { voice: with_voice } => aside(client, [voice.filter(|_| with_voice), None]),
         Wish::Voice => aside(voice, [None, None]),
         // Of two versions and in the middle of another world at once: the files come first, or neither could ever go on.
-        Wish::Update(_) if plan.closed == Some(InstallClosed::HalfWorld) => Err(FailureKind::Closed),
-        Wish::Update(picked) => {
-            let branch = match folder {
-                Folder::Git { branch, channel: true, .. } => branch.as_str(),
-                Folder::Zip => picked.map(Channel::branch).ok_or(FailureKind::Closed)?,
-                Folder::Git { .. } | Folder::Own => return Err(FailureKind::Closed),
+        Wish::Update(_) | Wish::Switch(_) if plan.closed == Some(InstallClosed::HalfWorld) => Err(FailureKind::Closed),
+        Wish::Update(_) | Wish::Switch(_) => {
+            let branch = match (wish, folder) {
+                (Wish::Switch(to), Folder::Git { branch, channel: true, .. }) if branch != to.branch() => to.branch(),
+                (Wish::Update(_), Folder::Git { branch, channel: true, .. }) => branch.as_str(),
+                (Wish::Update(Some(picked)), Folder::Zip) => picked.branch(),
+                _ => return Err(FailureKind::Closed),
             };
-            let look = Some(NewVersion { branch: branch.to_string(), own_database });
+            let look = Some(NewVersion { branch: branch.to_string(), own_database, other_channel: matches!(wish, Wish::Switch(_)) });
             Ok(Order { kind, look, asleep, population: None, runs: vec![update_to(branch)] })
         }
     }

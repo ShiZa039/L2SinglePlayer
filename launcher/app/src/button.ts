@@ -37,7 +37,7 @@ export function changesClient(busy: Busy | null): boolean {
 
 /** An installation, an update or a repair of the server is being begun. The bot AI model, the game and the voice do not touch the world (getsAside). */
 export function startsJob(busy: Busy | null): boolean {
-	return busy === "install" || busy === "update" || busy === "repair" || busy === "databaseWindow";
+	return busy === "install" || busy === "update" || busy === "switch" || busy === "repair" || busy === "databaseWindow";
 }
 
 /** A download beside the world is being begun. */

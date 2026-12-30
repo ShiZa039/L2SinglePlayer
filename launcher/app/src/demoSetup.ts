@@ -410,6 +410,13 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 		setup: { ...SETUP_READY, last: { kind: "update", also: [], population: null, result: { kind: "notFit", why: "noLocalDb" }, stages: LOOKED.filter(({ id }) => id !== "asleep"), seconds: 6 } },
 		verdict: ASLEEP,
 	},
+	/** The way to another channel would lead back; with &channels=older its window says so before. */
+	switchOlder: {
+		setup: { ...SETUP_READY, last: { kind: "update", also: [], population: null, result: { kind: "notFit", why: "older" }, stages: LOOKED.filter(({ id }) => id !== "asleep"), seconds: 6 } },
+		verdict: ASLEEP,
+	},
+	/** A folder of the channel "dev": there are two ways from it. */
+	onDev: { setup: { ...SETUP_READY, folder: { ...ON_MAIN, branch: "dev" } }, verdict: ASLEEP },
 	/** The new version asks for a newer launcher; with &launcher=newer there is one. */
 	updateOldLauncher: {
 		setup: { ...SETUP_READY, needsSleep: true, last: { kind: "update", also: [], population: null, result: { kind: "notFit", why: "oldLauncher" }, stages: LOOKED, seconds: 6 } },
@@ -662,7 +669,7 @@ const ARCHIVE: Record<string, [main: string | null, stage: string | null]> = {
 };
 
 /** The numbers of the channels against 2026.12.10.5 of the demo. */
-function ofArchive(asked: string | null): UpdateAnswer {
+export function ofArchive(asked: string | null): UpdateAnswer {
 	const nothing = { branch: null, sha: null, tip: null, count: null, versions: null, details: null };
 	switch (asked) {
 		case "noAnswer":

@@ -245,14 +245,15 @@ test("no file of the step, and the database of the wizard", () => {
 });
 
 test("the new version does not fit the folder: nothing to repeat; it is not known: once more", () => {
-	const end = (why: "noLocalDb" | "oldLauncher" | "unknown") => endOf(ended("update", { kind: "notFit", why }), state(READY));
-	for (const why of ["noLocalDb", "oldLauncher", "unknown"] as const) {
+	const end = (why: "noLocalDb" | "oldLauncher" | "older" | "unknown") => endOf(ended("update", { kind: "notFit", why }), state(READY));
+	for (const why of ["noLocalDb", "oldLauncher", "older", "unknown"] as const) {
 		assert.deepEqual([end(why).title, end(why).tone, end(why).stage, end(why).details], ["setup.notBegun.update", "attention", null, null]);
 		assert.deepEqual(words(end(why).lines), [`setup.notFit.${why}`]);
 		assert.ok(isWordKey(`setup.notFit.${why}`));
 	}
 	assert.equal(end("noLocalDb").retry, false);
 	assert.equal(end("oldLauncher").retry, false);
+	assert.equal(end("older").retry, false);
 	assert.equal(end("unknown").retry, true);
 });
 
@@ -861,7 +862,7 @@ test("every stage, state and phase of the core has words", () => {
 	assert.deepEqual(names("setup.phase."), Object.keys(phases).sort());
 	assert.deepEqual(names("setup.closed."), ["busy", "clientElsewhere", "llmElsewhere", "oldLauncher", "ownFolder", "unknown", "voiceElsewhere", "world"]);
 	assert.deepEqual(names("setup.installClosed."), ["noStep", "path", "unfinished"]);
-	assert.deepEqual(names("setup.notFit."), ["noLocalDb", "oldLauncher", "unknown"]);
+	assert.deepEqual(names("setup.notFit."), ["noLocalDb", "oldLauncher", "older", "unknown"]);
 	assert.deepEqual(Object.keys(setupEn).sort(), Object.keys(setupRu).sort());
 });
 

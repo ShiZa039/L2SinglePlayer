@@ -166,7 +166,8 @@
 }
 
 /* Up to four buttons: a narrow window has no room for them in a row. */
-.setup-end-actions {
+.setup-end-actions,
+.actions-wrap {
 	flex-wrap: wrap;
 }
 

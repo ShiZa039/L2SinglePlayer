@@ -332,6 +332,8 @@ export type Order =
 	| { kind: "stopLoading"; close: boolean }
 	/** channel - only for a folder from an archive. */
 	| { kind: "update"; sleep: boolean; channel: "main" | "stage" | null }
+	/** The update of a folder on a channel to the version of another one; never back. */
+	| { kind: "switch"; sleep: boolean; channel: "main" | "stage" }
 	/** A work of "Repair"; the world sleeps already. */
 	| { kind: "repair"; work: RepairWork }
 	/** A step of the wizard in a window of its own, for a database that is a service of Windows; password - it is lost. */
@@ -436,6 +438,7 @@ export type Command =
 	| "cancel_population"
 	| "use_llm"
 	| "update_project"
+	| "switch_channel"
 	| "repair_server"
 	| "open_database_window"
 	| "open_setup_log"
@@ -449,6 +452,8 @@ export interface Core extends SettingsCore {
 	report: () => Promise<StepFailure | null>;
 	/** Asks GitHub for the number of the last version, nothing more. */
 	checkUpdate: () => Promise<UpdateAnswer>;
+	/** The numbers of the channels, whatever the folder is. */
+	checkChannels: () => Promise<UpdateAnswer>;
 	checkLauncher: () => Promise<LauncherAnswer>;
 	/** The page of this version on GitHub, in the browser. */
 	openLauncherPage: (version: string) => Promise<void>;
@@ -463,6 +468,7 @@ export const LAUNCHER: Core = {
 	state: ask,
 	report: () => ask("make_report"),
 	checkUpdate: () => ask("check_update"),
+	checkChannels: () => ask("check_channels"),
 	checkLauncher: () => ask("check_launcher"),
 	openLauncherPage: (version) => ask("open_launcher_page", { version }),
 	settings: () => ask("author_settings"),
@@ -502,6 +508,7 @@ const COMMANDS: Record<Busy, Command> = {
 	cancelPopulation: "cancel_population",
 	useLlm: "use_llm",
 	update: "update_project",
+	switch: "switch_channel",
 	repair: "repair_server",
 	databaseWindow: "open_database_window",
 	setupLog: "open_setup_log",

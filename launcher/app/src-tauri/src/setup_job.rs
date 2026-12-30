@@ -29,6 +29,7 @@ use crate::outside::Outside;
 use crate::population::PopulationJob;
 use crate::project_client::FolderJob;
 use crate::project_git;
+use crate::project_version;
 use crate::repair_plan;
 use crate::server_memory;
 use crate::setup_plan::{
@@ -494,9 +495,16 @@ impl Worker {
     }
 
     /// The launcher first: whatever else a version that asks for a newer one lacks, it may only look so from here.
-    fn unfit(&self, NewVersion { branch, own_database }: &NewVersion) -> Option<Unfit> {
+    fn unfit(&self, NewVersion { branch, own_database, other_channel }: &NewVersion) -> Option<Unfit> {
         if launcher_contract::fits_branch(&*self.outside, branch) == Some(false) {
             return Some(Unfit::OldLauncher);
+        }
+        if *other_channel {
+            match project_version::takes_back(&self.root, branch, &*self.outside) {
+                Some(false) => {}
+                Some(true) => return Some(Unfit::Older),
+                None => return Some(Unfit::Unknown),
+            }
         }
         if !own_database {
             return None;

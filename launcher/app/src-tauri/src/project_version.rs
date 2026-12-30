@@ -1,11 +1,15 @@
-// Whether a folder from an archive has a newer version: it does not know its commit, so its number (the file VERSION) is compared with the
-// numbers of the channels on GitHub. The comparing is for the page (src\setup.ts), for only the player knows his channel. Not one word of
-// the answer goes there as it came - only a number, taken apart and put together anew.
+// The numbers of the project (the file VERSION): of this folder, and of the channels on GitHub. A folder from an archive does not know its
+// commit, so whether it has a newer version is told by them; the comparing is for the page (src\setup.ts), for only the player knows his
+// channel. And before a folder goes to another channel the core itself looks whether that would take it back. Not one word of the answer
+// goes to the page as it came - only a number, taken apart and put together anew.
+
+use std::path::Path;
 
 use serde::Serialize;
 
 use crate::github::{ask, code_word, Reply};
 use crate::outside::Outside;
+use crate::text::{read_text, FileText};
 use crate::update_check::{AnswerKind, UpdateAnswer};
 
 /// The channels an archive may be of.
@@ -51,6 +55,31 @@ fn days_of(year: u32, month: u32) -> u32 {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         _ => 0,
     }
+}
+
+/// The first line of the file of this folder, whatever it holds.
+pub fn of_folder(root: &Path) -> Option<String> {
+    match read_text(&root.join("VERSION")) {
+        FileText::Text(text) => text.lines().next().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string),
+        FileText::Absent | FileText::Unreadable => None,
+    }
+}
+
+/// Whether `a` goes before `b`. None - one of them is no number.
+fn is_older(a: &str, b: &str) -> Option<bool> {
+    let parts = |text: &str| Some(number(text)?.split('.').filter_map(|part| part.parse().ok()).collect::<Vec<u32>>());
+    // The first of the day has no fourth part, and a shorter list goes before a longer one.
+    Some(parts(a)? < parts(b)?)
+}
+
+/// Whether the version of this channel is older than the one of the folder. None - it is not known: no answer, no number there or here.
+pub fn takes_back(root: &Path, branch: &str, outside: &dyn Outside) -> Option<bool> {
+    let url = match branch {
+        "main" => MAIN,
+        "stage" => STAGE,
+        _ => return None,
+    };
+    is_older(&of_channel(outside, url).ok()??, &of_folder(root)?)
 }
 
 /// Why there is no answer, and the words for it.

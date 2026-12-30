@@ -10,12 +10,12 @@ use crate::job_end::JobEnd;
 use crate::launcher_contract;
 use crate::project_client::FolderView;
 use crate::project_git::{self, Folder};
+use crate::project_version;
 use crate::repair_plan::{self, Repairs};
 use crate::setup_plan::{install_plan, is_unfinished, Closed, InstallPlan, JobKind, StageId};
 use crate::setup_progress::{Job, StageState};
 use crate::state::build_record::HashMemo;
 use crate::state::{check_all, models, Component, Log, Models, Places};
-use crate::text::{read_text, FileText};
 use crate::video_card::Choice;
 
 /// The works of this launcher at the beginning of a check. There are never two of them.
@@ -53,14 +53,10 @@ pub struct Known {
 impl Known {
     pub fn look(places: &Places, hashes: &mut HashMemo, choice: &Choice, log: Log) -> Self {
         let root = &places.root;
-        let version = match read_text(&root.join("VERSION")) {
-            FileText::Text(text) => text.lines().next().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string),
-            FileText::Absent | FileText::Unreadable => None,
-        };
         let components = check_all(places, hashes, log);
         Self {
             root: root.clone(),
-            version,
+            version: project_version::of_folder(root),
             models: models(places),
             install: install_plan(root, &components, choice, log),
             repair: repair_plan::look(root, &components, log),
