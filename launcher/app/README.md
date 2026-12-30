@@ -79,7 +79,7 @@
 - **«Использовать нейросеть»** — тумблер там же (шаг 34, файл `llm\off.txt`). Действует со следующего «Оживить мир» («Перезапустить мир»
   нейросети не касается): файлы остаются, работающую модель не трогает. Выключенная не входит в память мира. Без неё боты играют и отвечают короткими готовыми фразами.
 - **Обновление** — там же: шаг 23 с пересборкой ботов, только из своего канала (ветка, на которой стоит папка). Папка из ZIP один раз спрашивает, откуда
-  архив: «Стабильная» или «Бета». Рабочую копию git и чужую ветку обновляет мастер; смена канала и возврат прошлой версии — тоже он. Вышла новая
+  архив: «Стабильная» или «Бета», у каждой — её номер на GitHub; версия старше папки не ставится. Рабочую копию git и чужую ветку обновляет мастер; смена канала и возврат прошлой версии — тоже он. Вышла новая
   версия — на «Главной» строка «Есть обновление». Папка со своей базой обновляется только на версию, в которой есть файлы этой базы (`setup\32_*`):
   лаунчер смотрит это раньше, чем усыпить мир; нет их — ничего не меняет и говорит почему.
 - **Новая версия самого лаунчера** (ADR-2017) — окно при запуске: «Открыть страницу» (выпуск на GitHub, `setup.exe` игрок качает сам), «Позже»,
@@ -299,6 +299,8 @@ src-tauri\target\release\l2sp-launcher.exe --root "C:\L2SinglePlayer"
 | `src-tauri\src\setup_progress.rs` | полоса: строки экрана шага, часы и размер загрузки → процент, этапы, «сейчас»; без чтения файлов |
 | `src-tauri\src\setup_job.rs` | работа на своём потоке: проверка новой версии, сон мира, шаги по одному, чем кончилось |
 | `src-tauri\src\launcher_release.rs` | новая версия самого лаунчера: запрос выпусков GitHub, разбор номеров, адрес страницы |
+| `src-tauri\src\github.rs` | вопрос к `api.github.com` через `curl.exe` Windows: код ответа, тело, слова о сбое |
+| `src-tauri\src\project_version.rs` | папка без git: номера `VERSION` веток `main` и `stage` |
 | `src-tauri\src\setup_record.rs` | запись о работе `setup\logs\launcher_job.json`: этапы, время, процесс шага; команд и путей в ней нет |
 | `src-tauri\src\takeover.rs` | лаунчер открыт снова: шаг из записи ещё идёт — ход восстановлен; кончился — чем |
 | `src-tauri\src\job_lock.rs` | одну папку ведёт один лаунчер: замок `setup\logs\launcher_job.lock` на время работы |
@@ -336,6 +338,7 @@ src-tauri\target\release\l2sp-launcher.exe --root "C:\L2SinglePlayer"
 | `src\sleep.ts`, `src\ui\SleepWorld.tsx` | усыпление и перезапуск в словах: кнопки «Главной», строка о ходе, вопрос о сервере, который не закрылся, исход |
 | `src\launcherRelease.ts`, `src\ui\NewLauncher.tsx` | какая версия лаунчера — новость для этой ветки, когда спрашивать, окно; слова — `launcher*.ts` |
 | `src\setup.ts`, `src\ui\Setup.tsx`, `SetupUpdate.tsx`, `setup.css` | установка и обновление в словах и кнопках: ход, чем кончилось, что осталось мастеру, новости о версии и когда спрашивать GitHub |
+| `src\projectVersion.ts` | номер проекта `ГГГГ.ММ.ДД.N`: годится ли и какой старше |
 | `src\setupState.ts` | вид ответа ядра об установке, починке и клиенте |
 | `src\aside.ts` | работы, которые сервера не касаются: нейросеть и клиент |
 | `src\client.ts`, `src\ui\ClientCard.tsx` | клиент игры в словах и кнопках: галочка, своя папка, вход, чего не хватает «Играть» |
@@ -399,7 +402,8 @@ cargo test --offline -- --ignored --nocapture print_real_project   # состо�
 `clientOwnOpen`, `clientOwnRefused`, `clientLost`, `clientClosed`, `clientAsking`, `clientRefused`, `clientEntryFailed`, `clientEntrySlow`, `clientTaking`, `clientReturning`, `clientLoads`,
 `clientLoadsWorld`, `clientWaits`, `clientElsewhere`, `clientInterrupted`, `clientFailed`, `clientBothFailed`, `clientCame`, `clientDone`, `geodataDrive`, `geodataGet`;
 починка — `repairReady`, `repairAwake`, `repairSystem`, `repairNoCopy`, `repairBadCopy`, `repairing`, `repairDone`, `repairFailed`, `repairBuildFailed`,
-`repairHalf`, `repairHalfCopy`, `repairNowHalf`, `repairNewCore`, `repairFreshCore`, `repairStrange`; установка и обновление — ключи `demoSetup.ts`; `&question` — с
+`repairHalf`, `repairHalfCopy`, `repairNowHalf`, `repairNewCore`, `repairFreshCore`, `repairStrange`; установка и обновление — ключи `demoSetup.ts`
+(у `updateZip` и `updateInterruptedZip` — ещё `&update=newer | latest | older | unknown | noBranch | noAnswer | noCurl | refused | closed`); `&question` — с
 вопросом перед закрытием, слова — по состоянию; `&settings=` — настройки ботов: `live`, `asleep`, `noFile`, `foreign`, `notServed`, `off`,
 `saving`, `refused`, `unknown`, `strange`, `own`, без него — по страницам демо; `&tab=` — вкладка «Настроек» или «Интеллекта»; `&world=empty` / `old` / `odd` —
 пустой мир, сервер старше лаунчера, данные непонятного вида; `&action=slow` / `refused` / `unknown` / `rejected` — ответ на действие; `&bots=1000` — толпа ботов; `&launcher=latest` / `newer` / `trial` / `noPage` / `noCurl` / `noAnswer` / `refused` — новая версия лаунчера). Кнопки там нажимаются, но ничего не запускают. На экране метка «ДЕМО»; в готовую программу эти данные не

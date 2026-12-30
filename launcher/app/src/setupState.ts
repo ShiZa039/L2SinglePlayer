@@ -279,12 +279,14 @@ export interface Setup {
 
 /** What GitHub says of the channel of the folder. */
 export interface UpdateAnswer {
-	kind: "latest" | "newer" | "noGit" | "noAnswer" | "noBranch" | "closed";
+	kind: "latest" | "newer" | "noGit" | "noAnswer" | "noBranch" | "versions" | "noCurl" | "refused" | "closed";
 	branch: string | null;
 	sha: string | null;
 	tip: string | null;
 	/** Changes in the new version; null - not known before the download. */
 	count: number | null;
+	/** Of a folder from an archive: the numbers of the channels; null in it - this channel has none. */
+	versions: { main: string | null; stage: string | null } | null;
 	details: string | null;
 }
 

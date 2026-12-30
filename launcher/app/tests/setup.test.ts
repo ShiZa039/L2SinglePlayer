@@ -23,6 +23,7 @@ const {
 	installClosed,
 	isRebuild,
 	jobTitle,
+	lastTried,
 	loadedOf,
 	mainButton,
 	mayInstall,
@@ -41,6 +42,7 @@ const {
 	repeatClosed,
 	repeatOf,
 	repeatWord,
+	saveTried,
 	serverBeyondPlan,
 	serverJob,
 	toStore,
@@ -51,6 +53,8 @@ const {
 	wholePercent,
 	worldWord,
 } = await import("../src/setup.ts");
+const { compareProjects, isProjectVersion } = await import("../src/projectVersion.ts");
+const { likelyChannel } = await import("../src/launcherRelease.ts");
 const { isWordKey, translate } = await import("../src/i18n/index.ts");
 const { llmRu } = await import("../src/i18n/llmRu.ts");
 const { llmEn } = await import("../src/i18n/llmEn.ts");
@@ -61,6 +65,13 @@ const { setupEn } = await import("../src/i18n/setupEn.ts");
 const { voiceRu } = await import("../src/i18n/voiceRu.ts");
 const { populationRu } = await import("../src/i18n/populationRu.ts");
 
+const kept = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", {
+	configurable: true,
+	value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) },
+});
+
+const ZIP: Setup["folder"] = { kind: "zip" };
 const SHA = "a".repeat(40);
 const TIP = "b".repeat(40);
 const ON_MAIN: Setup["folder"] = { kind: "git", branch: "main", sha: SHA, channel: true };
@@ -410,9 +421,9 @@ test("the kept answer is good for the same folder only", () => {
 });
 
 test("only an answer of GitHub is kept, and a spoiled one is no answer", () => {
-	const answer = (kind: UpdateAnswer["kind"]): UpdateAnswer => ({ kind, branch: "main", sha: SHA, tip: TIP, count: null, details: null });
+	const answer = (kind: UpdateAnswer["kind"]): UpdateAnswer => ({ kind, branch: "main", sha: SHA, tip: TIP, count: null, versions: null, details: null });
 	assert.deepEqual(toStore(answer("newer"), 5), { at: 5, branch: "main", sha: SHA, tip: TIP, kind: "newer", count: null });
-	for (const kind of ["noAnswer", "noGit", "closed"] as const) {
+	for (const kind of ["noAnswer", "noGit", "noCurl", "refused", "closed", "versions"] as const) {
 		assert.equal(toStore(answer(kind), 5), null, kind);
 	}
 	assert.equal(toStore({ ...answer("latest"), sha: null }, 5), null);
@@ -423,7 +434,7 @@ test("only an answer of GitHub is kept, and a spoiled one is no answer", () => {
 	}
 });
 
-test("GitHub is asked at the start: switched on, on a channel, six hours after the last try", () => {
+test("GitHub is asked at the start: switched on, a folder it updates, six hours after the last try", () => {
 	const tried = 1_000_000;
 	const now = tried + CHECK_PAUSE_MS;
 	assert.equal(CHECK_PAUSE_MS, 21_600_000);
@@ -432,7 +443,10 @@ test("GitHub is asked at the start: switched on, on a channel, six hours after t
 	assert.equal(dueCheck(true, ON_MAIN, tried, now - 1), false);
 	assert.equal(dueCheck(false, ON_MAIN, null, now), false);
 	assert.equal(dueCheck(false, ON_MAIN, tried, now), false);
-	assert.equal(dueCheck(true, { kind: "zip" }, null, now), false);
+	assert.equal(dueCheck(true, ZIP, null, now), true);
+	assert.equal(dueCheck(true, ZIP, tried, now - 1), false);
+	assert.equal(dueCheck(false, ZIP, null, now), false);
+	assert.equal(dueCheck(true, { kind: "own" }, null, now), false);
 	assert.equal(dueCheck(true, { ...ON_MAIN, channel: false }, null, now), false);
 	assert.equal(dueCheck(true, null, null, now), false);
 	// The clock was put back: the kept time says nothing.
@@ -442,7 +456,7 @@ test("GitHub is asked at the start: switched on, on a channel, six hours after t
 });
 
 test("a try without an answer counts and does not lose the last answer", () => {
-	for (const kind of ["latest", "newer", "noBranch", "noAnswer", "noGit"] as const) {
+	for (const kind of ["latest", "newer", "noBranch", "noAnswer", "noGit", "versions", "noCurl", "refused"] as const) {
 		assert.equal(wasTried(kind), true, kind);
 	}
 	// Nobody was asked.
@@ -450,8 +464,95 @@ test("a try without an answer counts and does not lose the last answer", () => {
 	assert.deepEqual([null, "", "x", "-5", "1.5", "0", "1782000000000"].map(readTried), [null, null, null, null, null, 0, 1_782_000_000_000]);
 	// The time and the answer are kept apart: an answer is written over only by an answer.
 	const hook = readFileSync(new URL("../src/ui/SetupUpdate.tsx", import.meta.url), "utf8");
-	assert.match(hook, /if \(wasTried\(answer\.kind\)\) \{\s*saveTried\(now\);\s*\}\s*const next = toStore\(answer, now\);\s*if \(next\) \{\s*saveAnswer\(next\);/);
-	assert.match(hook, /dueCheck\(enabled, folder, lastTried\(\), Date\.now\(\)\)/);
+	assert.match(hook, /if \(wasTried\(answer\.kind\)\) \{\s*saveTried\(archive, now\);\s*\}\s*const next = toStore\(answer, now\);\s*if \(next\) \{\s*saveAnswer\(next\);/);
+	assert.match(hook, /dueCheck\(enabled, folder, lastTried\(archive\), Date\.now\(\)\)/);
+});
+
+/** The numbers of "main" and "stage", as they are kept. */
+const channels = (main: string | null, stage: string | null): Stored => ({ at: 5, kind: "versions", main, stage });
+const OWN = "2026.12.24.2";
+
+test("the numbers of the project: their order, and what is none", () => {
+	const order = ["2025.12.31.999", "2026.12.24", "2026.12.24.2", "2026.12.24.10", "2026.12.25", "2027.01.01"];
+	for (const [at, version] of order.entries()) {
+		assert.deepEqual(order.map((other) => Math.sign(compareProjects(version, other)!)), order.map((_, other) => Math.sign(at - other)), version);
+	}
+	// The first of the day has no suffix, and is read with it.
+	assert.equal(compareProjects("2026.12.24", "2026.12.24.1"), 0);
+	assert.ok(isProjectVersion("2028.02.29"));
+	for (const wrong of ["", "2026.12", "2026.1.24", "2026.13.01", "2026.00.01", "2026.12.00", "2026.11.31", "2026.02.29", "0000.12.24", "2026.12.24.0", "2026.12.24.02", "2026.12.24.1000", "2026.12.24.2.3", "2026.12.24 ", "2026.12.24\n", "v2026.12.24", "<b>2026.12.24</b>", null, 7]) {
+		assert.equal(isProjectVersion(wrong), false, String(wrong));
+	}
+	assert.equal(compareProjects("2026.12.24", "junk"), null);
+	assert.equal(compareProjects("junk", "2026.12.24"), null);
+});
+
+test("an archive: its number against the one of the channel", () => {
+	const news = (stored: Stored | null, own: string | null = OWN, channel: "main" | "stage" = "main") => newsOf(ZIP, stored, { own, channel });
+	assert.deepEqual(news(channels("2026.12.24.10", null)), { kind: "newer", version: "2026.12.24.10", own: OWN, at: 5 });
+	assert.deepEqual(news(channels(OWN, "2026.12.29")), { kind: "latest", count: null, at: 5 });
+	assert.deepEqual(news(channels("2026.12.24", "2026.12.29")), { kind: "older", version: "2026.12.24", own: OWN, at: 5 });
+	assert.equal(news(channels("2026.12.24", "2026.12.29"), OWN, "stage").kind, "newer");
+	// This channel has no number, though the other one has; nobody was asked; the own number cannot be read.
+	for (const nothing of [news(channels(null, "2026.12.29")), news(null), news(channels("2026.12.29", null), null), news(channels("2026.12.29", null), "0.1.0"), newsOf(ZIP, channels("2026.12.29", null))]) {
+		assert.deepEqual(nothing, UNKNOWN);
+	}
+	// After the first update it is a folder on a channel, and the answer about the archive says nothing of it; and the other way round.
+	assert.deepEqual(newsOf(ON_MAIN, channels("2026.12.29", "2026.12.29"), { own: OWN, channel: "main" }), UNKNOWN);
+	assert.deepEqual(news(STORED), UNKNOWN);
+	assert.deepEqual(newsOf({ kind: "own" }, channels("2026.12.29", null), { own: OWN, channel: "main" }), UNKNOWN);
+});
+
+test("an archive: until the player picks a channel, the launcher itself tells which number is news, and picks nothing", () => {
+	assert.deepEqual(["0.1.0", "0.2.0-beta.1", "junk"].map(likelyChannel), ["main", "stage", "main"]);
+	const hook = readFileSync(new URL("../src/ui/SetupUpdate.tsx", import.meta.url), "utf8");
+	assert.ok(hook.includes("channel: picked ?? likelyChannel(data.version)"));
+	assert.ok(hook.includes("useState<Channel | null>(null)"));
+	assert.equal(hook.split("setPicked").length - 1, 2);
+	assert.ok(hook.includes("pick: setPicked"));
+});
+
+test("an archive: the numbers of both channels are kept, and nothing that is no number", () => {
+	const answer: UpdateAnswer = { kind: "versions", branch: null, sha: null, tip: null, count: null, versions: { main: "2026.12.24", stage: null }, details: null };
+	assert.deepEqual(toStore(answer, 5), channels("2026.12.24", null));
+	for (const stored of [channels("2026.12.24", null), channels(null, null)]) {
+		assert.deepEqual(readStored(JSON.stringify(stored)), stored);
+	}
+	for (const spoiled of [{ at: 5, kind: "versions" }, { ...channels(null, null), at: "now" }, channels("https://example.com", null), channels(null, "2026.13.01")]) {
+		assert.equal(readStored(JSON.stringify(spoiled)), null, JSON.stringify(spoiled));
+	}
+	kept.clear();
+	assert.deepEqual([lastTried(true), lastTried(false)], [null, null]);
+	saveTried(true, 7);
+	// The first update has made it a folder on a channel: that one was not asked about yet.
+	assert.deepEqual([lastTried(true), lastTried(false)], [7, null]);
+	saveTried(false, 0);
+	assert.deepEqual([lastTried(true), lastTried(false)], [7, 0]);
+});
+
+test("an archive: Update never goes back, and what broke off goes on whatever the numbers say", () => {
+	const older: News = { kind: "older", version: "2026.12.24", own: OWN, at: 5 };
+	const newer: News = { ...older, kind: "newer" };
+	const all = [older, LATEST, newer, UNKNOWN];
+	const zip = { ...READY, folder: ZIP };
+	const half = { ...zip, unfinished: true };
+	assert.deepEqual(all.map((news) => mayUpdate(zip, null, news, "main")), [false, true, true, true]);
+	assert.deepEqual(all.map((news) => mayUpdate(half, null, news, "main")), [true, true, true, true]);
+	for (const setup of [zip, half]) {
+		assert.deepEqual(all.map((news) => mayUpdate(setup, null, news, null)), [false, false, false, false]);
+	}
+	assert.deepEqual(all.map((news) => mayRepeat("update", zip, null, "main", news)), [false, true, true, true]);
+	assert.deepEqual(all.map((news) => mayRepeat("update", half, null, "main", news)), [true, true, true, true]);
+	assert.deepEqual(all.map((news) => mainButton(zip, news)), [null, "version", "version", "version"]);
+	assert.deepEqual(all.map((news) => mainButton(half, news)), ["version", "version", "version", "version"]);
+	assert.deepEqual(all.map((news) => offersUpdate(zip, news)), [false, false, true, false]);
+	assert.equal(offersUpdate({ ...zip, job: JOB }, newer), false);
+	const broken = ended("update", { kind: "broken", stage: "download" });
+	assert.deepEqual(all.map((news) => repeatClosed(broken, zip, "main", news)), ["setup.repeat.older", null, null, null]);
+	assert.deepEqual(all.map((news) => repeatClosed(broken, half, "main", news)), [null, null, null, null]);
+	assert.equal(repeatClosed(broken, zip, null, older), "setup.repeat.pick");
+	// Of a folder on a channel nothing has changed.
+	assert.deepEqual(all.map((news) => mayRepeat("update", READY, null, null, news)), [true, true, true, true]);
 });
 
 test("Update: open for news and for what broke off, closed for the latest version", () => {

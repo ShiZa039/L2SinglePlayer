@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 
 use super::start_tests::{FakeWindows, Scene};
 use super::TempDir;
-use crate::launcher_release::{check, curl, page_of, LauncherAnswer, Number, ReleaseAnswer, ARGS, RELEASES, SETUP_FILE};
+use crate::github::{args, curl};
+use crate::launcher_release::{check, page_of, LauncherAnswer, Number, ReleaseAnswer, ACCEPT, SETUP_FILE};
 use crate::project::Inspector;
 use crate::update_check::ProgramEnd;
 
@@ -149,12 +150,14 @@ fn no_answer() {
 /// The command letter by letter: SECURITY.md tells of it.
 #[test]
 fn what_is_asked() {
-    assert_eq!((ARGS[0], &ARGS[2..4]), ("-q", &["--proto", "=https"][..]));
-    assert!(!ARGS.iter().any(|arg| ["-L", "--location"].contains(arg)));
-    assert_eq!(RELEASES, "https://api.github.com/repos/ViacheslavNechyporenko/L2SinglePlayer/releases?per_page=30");
+    let expected = [
+        ["-q", "-sS", "--proto", "=https", "--connect-timeout", "10", "--max-time", "20"].as_slice(),
+        &["--user-agent", "L2SinglePlayer-launcher", "--header", "Accept: application/vnd.github+json"],
+        &["--write-out", "\\n%{http_code}", "https://api.github.com/repos/ViacheslavNechyporenko/L2SinglePlayer/releases?per_page=30"],
+    ];
     let windows = FakeWindows::new(Scene::Nothing);
-    windows.curl_says(|args| {
-        assert_eq!(args.split_last(), Some((&RELEASES, &ARGS[..])));
+    windows.curl_says(move |args| {
+        assert_eq!(args, expected.concat());
         said(0, "[]\n200", "")
     });
     assert_eq!(check(&windows).kind, ReleaseAnswer::Answered);
@@ -165,7 +168,7 @@ fn what_is_asked() {
 fn the_curl_of_windows() {
     let ProgramEnd::Code { code: 0, out, .. } = curl(&["-q", "--version"]) else { panic!() };
     assert!(out.starts_with("curl ") && out.contains("https"), "{out}");
-    let ProgramEnd::Code { code: 1, out, err } = curl(&[&ARGS[..], &["http://127.0.0.1:9/"]].concat()) else { panic!() };
+    let ProgramEnd::Code { code: 1, out, err } = curl(&args(ACCEPT, "http://127.0.0.1:9/")) else { panic!() };
     assert_eq!((out.trim(), err.starts_with("curl: (1) ")), ("000", true), "{err}");
 }
 

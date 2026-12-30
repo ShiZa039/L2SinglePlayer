@@ -38,4 +38,8 @@ Windows отказали, 3 — папка не подходит или не н�
 предрелиз. `launcherRelease.ts` выбирает по ветке папки, хранит ответ и пропущенный номер, решает, пора ли спрашивать; окно — `NewLauncher.tsx`.
 Выпуск обязан иметь тег `launcher-v<номер>` и файл `L2SinglePlayer-setup.exe` — переименовать их значит оставить всех без вестей. Правила — ADR-2017.
 
+**Новая версия проекта.** Папку из git сверяет `update_check.rs` по коммиту ветки (`git ls-remote`). Папку без git — `project_version.rs`: номера
+`VERSION` веток `main` и `stage`, сравнение и слова — `projectVersion.ts` и `setup.ts`. Запрос к GitHub у обоих новостей общий — `github.rs`. Правила
+номера записаны трижды (`setup\00_version.ps1`, `project_version.rs`, `projectVersion.ts`): менять вместе.
+
 **Гонять** `tools\setup_test\SetupExeTest.ps1` после правок `launcher\app\installer`; перед выпуском — ещё и сборку настоящего файла.

@@ -6,6 +6,7 @@ import { lackOf, serverReason } from "./client";
 import type { WordKey } from "./i18n";
 import { notPlaced, type Waves } from "./population";
 import type { Busy, ComponentId, Folder, InstallPlan, Job, JobEnd, JobKind, Order, ProjectState, RepairKind, Setup, StageId, UpdateAnswer, Verdict } from "./project";
+import { compareProjects, isProjectVersion } from "./projectVersion";
 import { closingRepair, isRepair, offersRepair, repairClosed, repairEnd } from "./repair";
 import type { Line } from "./sleep";
 
@@ -173,7 +174,7 @@ export function mainButton(setup: Setup, news: News): "end" | "server" | "client
 	if (install.client) {
 		return "client";
 	}
-	const calls = by === "pick" || news.kind === "newer";
+	const calls = by === "pick" ? news.kind !== "older" : news.kind === "newer";
 	return calls && (last === null || last.result.kind === "done") ? "version" : null;
 }
 
@@ -201,14 +202,15 @@ export function repeatOf(last: JobEnd, setup: Setup | null): JobKind {
 }
 
 /** Why it cannot be begun now, for the player to do something about it. */
-export function repeatClosed(last: JobEnd, setup: Setup, picked: Channel | null): WordKey | null {
+export function repeatClosed(last: JobEnd, setup: Setup, picked: Channel | null, news: News = { kind: "unknown" }): WordKey | null {
 	const kind = repeatOf(last, setup);
 	if (isRepair(kind)) {
 		return repairClosed(setup);
 	}
 	// The channel of an archive is known only to the launcher that was closed.
 	const asks = kind === "update" && updatedBy(setup.folder) === "pick" && picked === null;
-	return closedFor(kind, setup) ?? (asks ? "setup.repeat.pick" : null);
+	const back = kind === "update" && !setup.unfinished && news.kind === "older";
+	return closedFor(kind, setup) ?? (asks ? "setup.repeat.pick" : back ? "setup.repeat.older" : null);
 }
 
 /** How the last work ended: of this run of the launcher, or of the one before that was closed in the middle of it. `copy` - the date and
@@ -353,8 +355,10 @@ export function updatedBy(folder: Folder): "channel" | "pick" | "wizard" {
 	return folder.kind === "zip" ? "pick" : folder.kind === "git" && folder.channel ? "channel" : "wizard";
 }
 
-/** The last answer of GitHub, kept between the runs of the launcher. */
-export interface Stored {
+/** The last answer of GitHub, kept between the runs of the launcher: of a folder on a channel, or of one from an archive. */
+export type Stored = StoredCommit | StoredVersions;
+
+export interface StoredCommit {
 	/** Date.now() of it. */
 	at: number;
 	branch: string;
@@ -364,17 +368,39 @@ export interface Stored {
 	count: number | null;
 }
 
+/** Both numbers: the player may pick the other channel. null - it has none. */
+export interface StoredVersions extends Record<Channel, string | null> {
+	at: number;
+	kind: "versions";
+}
+
 /** null - GitHub said nothing: there is nothing to keep. */
-export function toStore({ kind, branch, sha, tip, count }: UpdateAnswer, at: number): Stored | null {
+export function toStore({ kind, branch, sha, tip, count, versions }: UpdateAnswer, at: number): Stored | null {
+	if (kind === "versions") {
+		return versions && { at, kind, main: versions.main, stage: versions.stage };
+	}
 	const answered = kind === "latest" || kind === "newer" || kind === "noBranch";
 	return answered && branch !== null && sha !== null ? { at, branch, sha, tip, kind, count } : null;
 }
 
-export type News = { kind: "unknown" } | { kind: "latest" | "newer" | "noBranch"; count: number | null; at: number };
+export type News =
+	| { kind: "unknown" }
+	| { kind: "latest" | "newer" | "noBranch"; count: number | null; at: number }
+	/** By the numbers, for a folder from an archive: `version` is the one of the channel. "older" - an update would take the player back. */
+	| { kind: "newer" | "older"; version: string; own: string; at: number };
+
+/** A folder from an archive: its number, and the channel it is compared with. */
+export interface Archive {
+	own: string | null;
+	channel: Channel;
+}
 
 /** What the kept answer says of the folder as it is now: it may have been updated since, or stand on another channel. */
-export function newsOf(folder: Folder | null, stored: Stored | null): News {
-	if (folder?.kind !== "git" || !stored || stored.branch !== folder.branch) {
+export function newsOf(folder: Folder | null, stored: Stored | null, archive: Archive | null = null): News {
+	if (folder?.kind === "zip") {
+		return archive && stored?.kind === "versions" ? archiveNews(archive, stored) : { kind: "unknown" };
+	}
+	if (folder?.kind !== "git" || !stored || stored.kind === "versions" || stored.branch !== folder.branch) {
 		return { kind: "unknown" };
 	}
 	const { at, count, kind } = stored;
@@ -382,6 +408,14 @@ export function newsOf(folder: Folder | null, stored: Stored | null): News {
 		return { kind: "latest", count: null, at };
 	}
 	return folder.sha === stored.sha ? { kind, count, at } : { kind: "unknown" };
+}
+
+function archiveNews({ own, channel }: Archive, { at, [channel]: version }: StoredVersions): News {
+	const order = own === null || version === null ? null : compareProjects(own, version);
+	if (own === null || version === null || order === null) {
+		return { kind: "unknown" };
+	}
+	return order === 0 ? { kind: "latest", count: null, at } : { kind: order < 0 ? "newer" : "older", version, own, at };
 }
 
 /** GitHub is asked at the start not more often than this. */
@@ -404,13 +438,15 @@ export function dueCheck(enabled: boolean, folder: Folder | null, tried: number 
 	return enabled && checksProject(folder) && askedLongAgo(tried, now);
 }
 
-/** Whether there is anything to ask GitHub about the project: only a folder on a channel is compared with it. */
+/** Whether there is anything to ask GitHub about the project: what the launcher does not update, it does not compare. */
 export function checksProject(folder: Folder | null): boolean {
-	return folder !== null && updatedBy(folder) === "channel";
+	return folder !== null && updatedBy(folder) !== "wizard";
 }
 
 const ANSWER_KEY = "l2sp.update";
 const TRIED_KEY = "l2sp.updateTried";
+/** Its own: an archive turned into a folder on a channel is asked about at the next start. */
+const TRIED_ARCHIVE_KEY = "l2sp.updateTriedArchive";
 const CHECKS_KEY = "l2sp.updateCheck";
 const OFF = "off";
 
@@ -419,13 +455,17 @@ const isNumber = (value: unknown): value is number => typeof value === "number" 
 
 /** null - there is none, or it is spoiled. */
 export function readStored(text: string | null): Stored | null {
-	let kept: Partial<Record<keyof Stored, unknown>> | null;
+	let kept: Partial<Record<keyof StoredCommit | keyof StoredVersions, unknown>> | null;
 	try {
 		kept = JSON.parse(text ?? "null");
 	} catch {
 		return null;
 	}
-	const { at, branch, sha, tip, kind, count } = kept ?? {};
+	const { at, branch, sha, tip, kind, count, main, stage } = kept ?? {};
+	if (kind === "versions") {
+		const isPart = (value: unknown): value is string | null => value === null || isProjectVersion(value);
+		return isNumber(at) && isPart(main) && isPart(stage) ? { at, kind, main, stage } : null;
+	}
 	const known = kind === "latest" || kind === "newer" || kind === "noBranch";
 	if (!isNumber(at) || !isText(branch) || !isText(sha) || !known) {
 		return null;
@@ -446,12 +486,12 @@ export function readTried(text: string | null): number | null {
 	return text !== null && /^\d+$/.test(text) ? Number(text) : null;
 }
 
-export function lastTried(): number | null {
-	return readTried(localStorage.getItem(TRIED_KEY));
+export function lastTried(archive: boolean): number | null {
+	return readTried(localStorage.getItem(archive ? TRIED_ARCHIVE_KEY : TRIED_KEY));
 }
 
-export function saveTried(at: number): void {
-	localStorage.setItem(TRIED_KEY, String(at));
+export function saveTried(archive: boolean, at: number): void {
+	localStorage.setItem(archive ? TRIED_ARCHIVE_KEY : TRIED_KEY, String(at));
 }
 
 export function checksUpdates(): boolean {
@@ -468,7 +508,7 @@ export function saveChecksUpdates(checks: boolean): void {
 
 /** "There is an update" on Home. */
 export function offersUpdate(setup: Setup | null, news: News): boolean {
-	return setup !== null && setup.job === null && elsewhere(setup) === null && updatedBy(setup.folder) === "channel" && news.kind === "newer";
+	return setup !== null && setup.job === null && elsewhere(setup) === null && checksProject(setup.folder) && news.kind === "newer";
 }
 
 /** Nothing stands in the way of any work. */
@@ -480,10 +520,11 @@ export function mayInstall(setup: Setup, busy: Busy | null): boolean {
 	return free(setup, busy) && setup.install.closed === null && setup.install.stages.length > 0;
 }
 
-/** Without news the button works too: the step looks for itself. */
+/** Without news the button works too: the step looks for itself. The channel of an archive is updated even when the number is the same, for
+ * so the folder learns of it, and never back; what broke off goes on whatever the numbers say. */
 export function mayUpdate(setup: Setup, busy: Busy | null, news: News, picked: Channel | null): boolean {
 	const by = updatedBy(setup.folder);
-	const wanted = by === "pick" ? picked !== null : by === "channel" && (setup.unfinished || (news.kind !== "latest" && news.kind !== "noBranch"));
+	const wanted = by === "pick" ? picked !== null && (setup.unfinished || news.kind !== "older") : by === "channel" && (setup.unfinished || (news.kind !== "latest" && news.kind !== "noBranch"));
 	return free(setup, busy) && updateClosed(setup) === null && wanted;
 }
 
@@ -517,8 +558,8 @@ export function closedFor(kind: JobKind, setup: Setup): WordKey | null {
 	return closed && !((kind === "llm" || kind === "client" || kind === "voice") && byTheWorld) ? `setup.closed.${closed}` : null;
 }
 
-/** Such a work once more (repeatOf). An update that broke off is repeated whatever GitHub says; a repair is offered only while it is open. */
-export function mayRepeat(kind: JobKind, setup: Setup, busy: Busy | null, picked: Channel | null): boolean {
+/** Such a work once more (repeatOf). An update is repeated whatever GitHub says, but not back; a repair is offered only while it is open. */
+export function mayRepeat(kind: JobKind, setup: Setup, busy: Busy | null, picked: Channel | null, news: News = { kind: "unknown" }): boolean {
 	if (isRepair(kind)) {
 		return free(setup, busy) && repairClosed(setup) === null;
 	}
@@ -532,7 +573,7 @@ export function mayRepeat(kind: JobKind, setup: Setup, busy: Busy | null, picked
 		case "install":
 			return mayInstall(setup, busy);
 		default:
-			return mayUpdate({ ...setup, unfinished: true }, busy, { kind: "unknown" }, picked);
+			return mayUpdate({ ...setup, unfinished: setup.unfinished || news.kind !== "older" }, busy, news, picked);
 	}
 }
 

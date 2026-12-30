@@ -19,7 +19,6 @@ import {
 	repeatOf,
 	serverBeyondPlan,
 	wholeMinutes,
-	type Channel,
 	type SetupKind,
 } from "../setup";
 import { roomForVoice, saveVoiceChoice, storedVoiceChoice, takesVoice } from "../voice";
@@ -206,13 +205,12 @@ interface Props {
 
 export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 	const { t } = useWords();
-	/** Where the archive of the project came from. */
-	const [picked, setPicked] = useState<Channel | null>(null);
 	/** The question whether the world may fall asleep. */
 	const [asked, setAsked] = useState<SetupKind | null>(null);
 	/** Whether the model comes with the server; null - the video card decides. */
 	const [choice, setChoice] = useState(storedChoice);
 	const { data, perform } = check;
+	const { picked } = updates;
 	const [wantsClient, setWantsClient] = useState(storedClientChoice);
 	const [wantsVoice, setWantsVoice] = useState(storedVoiceChoice);
 	const [wantsBots, setWantsBots] = useState(storedPopulationChoice);
@@ -289,6 +287,7 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 								setup={setup}
 								last={last}
 								picked={picked}
+								news={updates.news}
 								wrong={population.wrong && repeatOf(last, setup) === "install" ? "population.fix" : null}
 								main={main === "end"}
 								onRepeat={repeat}
@@ -317,9 +316,7 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 							state={data}
 							setup={setup}
 							updates={updates}
-							picked={picked}
 							main={main === "version"}
-							onPick={setPicked}
 							onUpdate={() => begin("update")}
 						/>
 					</>

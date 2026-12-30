@@ -26,6 +26,7 @@ mod pages_tests;
 mod population_job_tests;
 mod population_tests;
 mod project_git_tests;
+mod project_version_tests;
 mod project_tests;
 mod record_tests;
 mod repair_tests;

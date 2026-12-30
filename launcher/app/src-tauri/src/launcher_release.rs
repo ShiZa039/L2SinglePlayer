@@ -1,19 +1,16 @@
-// Whether the launcher itself has a newer version: the list of the releases of the main repository on GitHub, asked for by the curl.exe
-// of Windows. It is the only request here, nothing of this computer goes with it, and no release is downloaded: the player does it in the
-// browser. Not one word of the answer is shown or opened as it came - only the numbers of the versions, taken apart and put together anew.
-// Which of the two numbers is news for this folder is decided by the page (src\launcherRelease.ts).
+// Whether the launcher itself has a newer version: the list of the releases of the main repository on GitHub, one question by github.rs.
+// No release is downloaded here: the player does it in the browser. Not one word of the answer is shown or opened as it came - only the
+// numbers of the versions, taken apart and put together anew. Which of the two numbers is news for this folder is decided by the page
+// (src\launcherRelease.ts).
 
 use std::ffi::OsStr;
-use std::process::Command;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::github::{ask, code_word, Reply};
 use crate::outside::Outside;
 use crate::project::{one_question, Inspector};
-use crate::update_check::{last_line, run, ProgramEnd};
-use crate::win;
 
 pub const RELEASES: &str = "https://api.github.com/repos/ViacheslavNechyporenko/L2SinglePlayer/releases?per_page=30";
 const PAGE: &str = "https://github.com/ViacheslavNechyporenko/L2SinglePlayer/releases/tag/";
@@ -22,26 +19,7 @@ const TAG: &str = "launcher-v";
 /// installer\build_setup.ps1 makes it.
 pub const SETUP_FILE: &str = "L2SinglePlayer-setup.exe";
 const UPLOADED: &str = "uploaded";
-/// curl ends by itself after 20 seconds; this is for one that does not.
-const LIMIT: Duration = Duration::from_secs(25);
-/// "-q" is good only as the first one: the .curlrc of the player is not for us. There is no "-L": whoever sends us elsewhere is not followed.
-/// The code of the answer goes on a line of its own after it.
-pub const ARGS: [&str; 14] = [
-    "-q",
-    "-sS",
-    "--proto",
-    "=https",
-    "--connect-timeout",
-    "10",
-    "--max-time",
-    "20",
-    "--user-agent",
-    "L2SinglePlayer-launcher",
-    "--header",
-    "Accept: application/vnd.github+json",
-    "--write-out",
-    "\\n%{http_code}",
-];
+pub const ACCEPT: &str = "Accept: application/vnd.github+json";
 
 /// A trial version goes before the release of the same number, as semver has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -148,32 +126,20 @@ fn numbers(body: &str) -> Option<(Option<Number>, Option<Number>)> {
 }
 
 pub fn check(outside: &dyn Outside) -> LauncherAnswer {
-    let out = match outside.curl(&[&ARGS[..], &[RELEASES]].concat()) {
-        ProgramEnd::Absent => return LauncherAnswer::silent(ReleaseAnswer::NoCurl, None),
-        ProgramEnd::TimedOut => return LauncherAnswer::silent(ReleaseAnswer::NoAnswer, None),
-        ProgramEnd::Code { code: 0, out, .. } => out,
-        ProgramEnd::Code { err, .. } => return LauncherAnswer::silent(ReleaseAnswer::NoAnswer, last_line(&err)),
+    let (code, body) = match ask(outside, ACCEPT, RELEASES) {
+        Reply::NoCurl => return LauncherAnswer::silent(ReleaseAnswer::NoCurl, None),
+        Reply::Silence(words) => return LauncherAnswer::silent(ReleaseAnswer::NoAnswer, words),
+        Reply::Answer { code, body } => (code, body),
     };
-    let (body, code) = out.rsplit_once('\n').unwrap_or_default();
-    match (code.trim(), numbers(body)) {
-        ("200", Some((release, trial))) => LauncherAnswer {
+    match numbers(&body).filter(|_| code == Some(200)) {
+        Some((release, trial)) => LauncherAnswer {
             kind: ReleaseAnswer::Answered,
             release: release.map(|number| number.to_string()),
             trial: trial.map(|number| number.to_string()),
             details: None,
         },
-        (code, _) => LauncherAnswer::silent(ReleaseAnswer::Refused, code.parse::<u16>().ok().map(|code| format!("HTTP {code}"))),
+        None => LauncherAnswer::silent(ReleaseAnswer::Refused, code_word(code)),
     }
-}
-
-/// Only the one of Windows: a curl.exe in PATH may be anybody's.
-pub fn curl(args: &[&str]) -> ProgramEnd {
-    let end = win::system_folder().and_then(|folder| {
-        let mut command = Command::new(folder.join("curl.exe"));
-        command.args(args).current_dir(folder);
-        run(command, LIMIT)
-    });
-    end.unwrap_or(ProgramEnd::Absent)
 }
 
 impl Inspector {

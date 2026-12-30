@@ -12,7 +12,7 @@ use crate::guard;
 use crate::health::{self, Health};
 use crate::hidden_step::{self, End, Going, Identity, Sought, Step};
 use crate::launch;
-use crate::launcher_release;
+use crate::github;
 use crate::local_http::{self, Answer, HttpError, Request};
 use crate::memory::Program;
 use crate::running::{self, Observed};
@@ -60,7 +60,7 @@ pub trait Outside: Send + Sync {
     fn powershells(&self) -> io::Result<Vec<String>>;
     /// `inside` - about the project folder; else the folder is only where a Git may be.
     fn git(&self, root: &Path, inside: bool, args: &[&str]) -> ProgramEnd;
-    /// The curl.exe of Windows itself. The only one who asks the network by it is launcher_release.rs.
+    /// The curl.exe of Windows itself. The only one who asks the network by it is github.rs.
     fn curl(&self, args: &[&str]) -> ProgramEnd;
     /// An address in the browser or a folder in Explorer.
     fn open(&self, target: &OsStr) -> io::Result<()>;
@@ -162,7 +162,7 @@ impl Outside for Windows {
     }
 
     fn curl(&self, args: &[&str]) -> ProgramEnd {
-        launcher_release::curl(args)
+        github::curl(args)
     }
 
     fn open(&self, target: &OsStr) -> io::Result<()> {

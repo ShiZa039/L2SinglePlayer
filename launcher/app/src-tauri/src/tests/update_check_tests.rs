@@ -23,7 +23,7 @@ use crate::win;
 const SHA: &str = "1111111111111111111111111111111111111111";
 const TIP: &str = "2222222222222222222222222222222222222222";
 
-fn said(code: i32, out: &str, err: &str) -> ProgramEnd {
+pub fn said(code: i32, out: &str, err: &str) -> ProgramEnd {
     ProgramEnd::Code { code, out: out.into(), err: err.into() }
 }
 
@@ -83,8 +83,8 @@ fn no_answer() {
     assert_eq!(answer.details.as_deref(), words.lines().nth(1));
     assert_eq!(brief(answer), (AnswerKind::NoAnswer, None, None));
     assert_eq!(brief(ask(&dev(), |_, _| said(0, "", ""))), (AnswerKind::NoBranch, None, None));
-    // A folder without a channel asks nobody: the stand-in would fail the test.
-    for folder in [Folder::Zip, Folder::Own, Folder::Git { branch: "feature/x".into(), sha: SHA.into(), channel: false }] {
+    // A folder without a channel asks nobody: the stand-ins would fail the test.
+    for folder in [Folder::Own, Folder::Git { branch: "feature/x".into(), sha: SHA.into(), channel: false }] {
         assert_eq!(ask(&folder, |_, _| panic!()), UpdateAnswer::closed());
     }
 }
@@ -176,12 +176,13 @@ fn the_local_database_of_a_new_version() {
 #[test]
 fn shape() {
     let json = |answer| serde_json::to_value(answer).unwrap();
-    let expected = json!({"kind": "newer", "branch": "dev", "sha": SHA, "tip": TIP, "count": 7, "details": null});
+    let expected = json!({"kind": "newer", "branch": "dev", "sha": SHA, "tip": TIP, "count": 7, "versions": null, "details": null});
     assert_eq!(json(with_tip(TIP, 0, "7")), expected);
-    let nothing = json!({"kind": "closed", "branch": null, "sha": null, "tip": null, "count": null, "details": null});
+    let nothing = json!({"kind": "closed", "branch": null, "sha": null, "tip": null, "count": null, "versions": null, "details": null});
     assert_eq!(json(UpdateAnswer::closed()), nothing);
-    let kinds = [AnswerKind::Latest, AnswerKind::NoGit, AnswerKind::NoAnswer, AnswerKind::NoBranch];
-    assert_eq!(serde_json::to_value(kinds).unwrap(), json!(["latest", "noGit", "noAnswer", "noBranch"]));
+    let kinds = [AnswerKind::Latest, AnswerKind::NoGit, AnswerKind::NoAnswer, AnswerKind::NoBranch, AnswerKind::Versions, AnswerKind::NoCurl, AnswerKind::Refused];
+    let words = json!(["latest", "noGit", "noAnswer", "noBranch", "versions", "noCurl", "refused"]);
+    assert_eq!(serde_json::to_value(kinds).unwrap(), words);
 }
 
 /// Two questions at once are one question; the next one is asked anew. A step in the folder closes it.

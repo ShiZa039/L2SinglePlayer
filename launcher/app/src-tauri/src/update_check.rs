@@ -1,8 +1,8 @@
 // Whether the main repository on GitHub has a newer version of the branch of this folder, and, right before an update of a folder with a
-// database of its own, whether that version still knows such a database. Two requests leave this computer:
+// database of its own, whether that version still knows such a database. Two requests of git leave this computer:
 // "git ls-remote", which names one branch, and one "git fetch" of the names of its files, without what is in them, into a repository of
-// its own that is removed at once; the third and last one of the launcher is in launcher_release.rs. The rest is asked of the project folder itself and only read. The keys and the environment of git are
-// those of Invoke-L2Git (setup\00_wizard_steps.ps1).
+// its own that is removed at once. A folder from an archive is asked about without git (project_version.rs). The rest is asked of the
+// project folder itself and only read. The keys and the environment of git are those of Invoke-L2Git (setup\00_wizard_steps.ps1).
 
 use std::ffi::OsString;
 use std::fs;
@@ -18,6 +18,7 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::outside::Outside;
 use crate::project_git::Folder;
+use crate::project_version::{self, Versions};
 use crate::text::is_absent;
 use crate::win;
 
@@ -42,6 +43,12 @@ pub enum AnswerKind {
     NoAnswer,
     /// The main repository has no such branch.
     NoBranch,
+    /// A folder from an archive: the numbers of the channels are in `versions`.
+    Versions,
+    /// This Windows has no curl.exe.
+    NoCurl,
+    /// GitHub answered something else: too many questions. `details` - the code of the answer.
+    Refused,
     /// Nothing was asked: the folder is not on a channel, or a step works in it.
     Closed,
 }
@@ -55,12 +62,17 @@ pub struct UpdateAnswer {
     pub tip: Option<String>,
     /// How many new commits; None - not known before they are downloaded.
     pub count: Option<u64>,
+    pub versions: Option<Versions>,
     pub details: Option<String>,
 }
 
 impl UpdateAnswer {
     pub fn closed() -> Self {
-        Self { kind: AnswerKind::Closed, branch: None, sha: None, tip: None, count: None, details: None }
+        Self::without_commit(AnswerKind::Closed)
+    }
+
+    pub fn without_commit(kind: AnswerKind) -> Self {
+        Self { kind, branch: None, sha: None, tip: None, count: None, versions: None, details: None }
     }
 }
 
@@ -79,10 +91,12 @@ pub fn last_line(text: &str) -> Option<String> {
 }
 
 pub fn check(root: &Path, folder: &Folder, outside: &dyn Outside) -> UpdateAnswer {
-    let Folder::Git { branch, sha, channel: true } = folder else {
-        return UpdateAnswer::closed();
+    let (branch, sha) = match folder {
+        Folder::Git { branch, sha, channel: true } => (branch, sha),
+        Folder::Zip => return project_version::check(outside),
+        Folder::Git { .. } | Folder::Own => return UpdateAnswer::closed(),
     };
-    let answer = |kind| UpdateAnswer { kind, branch: Some(branch.clone()), sha: Some(sha.clone()), ..UpdateAnswer::closed() };
+    let answer = |kind| UpdateAnswer { branch: Some(branch.clone()), sha: Some(sha.clone()), ..UpdateAnswer::without_commit(kind) };
     let name = format!("refs/heads/{branch}");
     let out = match outside.git(root, false, &["ls-remote", REPOSITORY, &name]) {
         ProgramEnd::Absent => return answer(AnswerKind::NoGit),

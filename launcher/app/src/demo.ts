@@ -307,7 +307,7 @@ const BY_WORLD: Partial<Record<Verdict["world"], Pick<ProjectState, "pages" | "s
 
 function answer({ verdict, running, ...rest }: Changes): Loader {
 	return async () => ({
-		version: "0.1.0-beta.1",
+		version: "0.1.0-beta.2",
 		projectVersion: "2026.12.10.5",
 		checkedAt: Date.now(),
 		root: { state: "found", path: "C:\\L2SinglePlayer" },

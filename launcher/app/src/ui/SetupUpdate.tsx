@@ -1,8 +1,8 @@
 // The news from GitHub: the hook that asks for them, the card "Version" of the page "Setup" and the card "Updates" of the settings.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useWords } from "../i18n";
-import { launcherWord } from "../launcherRelease";
-import type { Check, Core, ProjectState, Setup } from "../project";
+import { useWords, type WordKey } from "../i18n";
+import { launcherWord, likelyChannel } from "../launcherRelease";
+import type { Check, Core, ProjectState, Setup, UpdateAnswer } from "../project";
 import {
 	channelWord,
 	checksProject,
@@ -23,10 +23,13 @@ import {
 	ZIP_CHANNELS,
 	type Channel,
 	type News,
+	type StoredVersions,
 } from "../setup";
 import { WIZARD_FILE } from "./files";
 import { Icon } from "./icons";
 import type { LauncherUpdates } from "./NewLauncher";
+
+const FAILURES = ["noAnswer", "noGit", "noCurl", "refused", "closed"] as const satisfies UpdateAnswer["kind"][];
 
 export interface Updates {
 	/** Whether the launcher asks GitHub at its start. */
@@ -34,8 +37,13 @@ export interface Updates {
 	setEnabled: (enabled: boolean) => void;
 	checking: boolean;
 	news: News;
+	/** Where the archive of the project came from, as the player has said; null - he has not. */
+	picked: Channel | null;
+	pick: (channel: Channel) => void;
+	/** The numbers of the channels, for a folder from an archive. */
+	versions: StoredVersions | null;
 	/** The last check said nothing; what was known before it stays. */
-	failure: { kind: "noAnswer" | "noGit" | "closed" | "error"; details: string | null } | null;
+	failure: { kind: (typeof FAILURES)[number] | "error"; details: string | null } | null;
 	check: () => void;
 }
 
@@ -43,6 +51,7 @@ export interface Updates {
 export function useUpdates({ checkUpdate }: Core, data: ProjectState | null): Updates {
 	const [enabled, setEnabled] = useState(checksUpdates);
 	const [stored, setStored] = useState(storedAnswer);
+	const [picked, setPicked] = useState<Channel | null>(null);
 	const [checking, setChecking] = useState(false);
 	const [failure, setFailure] = useState<Updates["failure"]>(null);
 	/** Two quick clicks come before the page is drawn again. */
@@ -50,6 +59,7 @@ export function useUpdates({ checkUpdate }: Core, data: ProjectState | null): Up
 	/** Once, by the first answer of the core. */
 	const looked = useRef(false);
 	const folder = data?.setup?.folder ?? null;
+	const archive = folder?.kind === "zip";
 
 	const check = useCallback(async () => {
 		if (pressed.current) {
@@ -62,7 +72,7 @@ export function useUpdates({ checkUpdate }: Core, data: ProjectState | null): Up
 			const answer = await checkUpdate();
 			const now = Date.now();
 			if (wasTried(answer.kind)) {
-				saveTried(now);
+				saveTried(archive, now);
 			}
 			const next = toStore(answer, now);
 			if (next) {
@@ -70,31 +80,33 @@ export function useUpdates({ checkUpdate }: Core, data: ProjectState | null): Up
 				setStored(next);
 			} else {
 				const { kind, details } = answer;
-				setFailure({ kind: kind === "noAnswer" || kind === "noGit" || kind === "closed" ? kind : "error", details });
+				setFailure({ kind: FAILURES.find((one) => one === kind) ?? "error", details });
 			}
 		} catch (error) {
 			setFailure({ kind: "error", details: String(error) });
 		}
 		setChecking(false);
 		pressed.current = false;
-	}, [checkUpdate]);
+	}, [checkUpdate, archive]);
 
 	useEffect(() => {
 		if (data === null || looked.current) {
 			return;
 		}
 		looked.current = true;
-		if (dueCheck(enabled, folder, lastTried(), Date.now())) {
+		if (dueCheck(enabled, folder, lastTried(archive), Date.now())) {
 			void check();
 		}
-	}, [data, enabled, folder, check]);
+	}, [data, enabled, folder, archive, check]);
 
 	const choose = useCallback((next: boolean) => {
 		saveChecksUpdates(next);
 		setEnabled(next);
 	}, []);
 
-	return { enabled, setEnabled: choose, checking, news: newsOf(folder, stored), failure, check };
+	const news = newsOf(folder, stored, data && { own: data.projectVersion, channel: picked ?? likelyChannel(data.version) });
+	const versions = archive && stored?.kind === "versions" ? stored : null;
+	return { enabled, setEnabled: choose, checking, news, picked, pick: setPicked, versions, failure, check };
 }
 
 interface AnswerProps {
@@ -144,19 +156,31 @@ function AnswerLines({ checking, word, tone, at, failure }: AnswerProps) {
 	);
 }
 
-function NewsLines({ updates: { checking, news, failure }, unfinished }: { updates: Updates; unfinished: boolean }) {
+function newsWord(news: News, half: boolean, picked: Channel | null): WordKey {
+	if (half) {
+		return "setup.news.latestBroken";
+	}
+	if ("version" in news) {
+		return news.kind === "newer" ? "setup.news.newerVersion" : picked ? "setup.news.older" : "setup.news.olderUnpicked";
+	}
+	return news.kind === "newer" && news.count !== null ? "setup.news.newerCount" : `setup.news.${news.kind}`;
+}
+
+function NewsLines({ state, updates: { checking, news, picked, failure }, unfinished }: { state: ProjectState; updates: Updates; unfinished: boolean }) {
 	const { t } = useWords();
 	// "This is the latest version" next to "the last update broke off" would contradict it.
-	const half = unfinished && news.kind === "latest";
-	const word = half
-		? "setup.news.latestBroken"
-		: news.kind === "newer" && news.count !== null
-			? "setup.news.newerCount"
-			: (`setup.news.${news.kind}` as const);
+	const half = unfinished && (news.kind === "latest" || news.kind === "older");
+	const values = {
+		count: "count" in news ? news.count : null,
+		file: WIZARD_FILE,
+		version: "version" in news ? news.version : null,
+		own: "own" in news ? news.own : null,
+		channel: t(channelWord(picked ?? likelyChannel(state.version))),
+	};
 	return (
 		<AnswerLines
 			checking={checking}
-			word={t(word, { count: "count" in news ? news.count : null, file: WIZARD_FILE })}
+			word={t(newsWord(news, half, picked), values)}
 			tone={news.kind === "newer" ? "tone-attention" : news.kind === "latest" && !half ? "tone-ok" : undefined}
 			at={"at" in news ? news.at : null}
 			failure={failure && { word: t(`setup.checkFailed.${failure.kind}`), details: failure.details }}
@@ -164,7 +188,7 @@ function NewsLines({ updates: { checking, news, failure }, unfinished }: { updat
 	);
 }
 
-function ChannelChoice({ picked, onPick, closed }: { picked: Channel | null; onPick: (channel: Channel) => void; closed: boolean }) {
+function ChannelChoice({ updates: { picked, pick, versions }, closed }: { updates: Updates; closed: boolean }) {
 	const { t } = useWords();
 	const id = useId();
 	return (
@@ -174,8 +198,9 @@ function ChannelChoice({ picked, onPick, closed }: { picked: Channel | null; onP
 				{ZIP_CHANNELS.map((channel) => (
 					<label key={channel} className={`choice ${closed ? "choice-closed" : ""}`}>
 						{/* Not `disabled`: it would lose the focus of the keyboard. */}
-						<input type="radio" name={id} checked={channel === picked} aria-disabled={closed} onChange={() => closed || onPick(channel)} />
+						<input type="radio" name={id} checked={channel === picked} aria-disabled={closed} onChange={() => closed || pick(channel)} />
 						<span className="choice-size">{t(channelWord(channel))}</span>
+						{versions?.[channel] && <span className="choice-bots">{versions[channel]}</span>}
 					</label>
 				))}
 			</div>
@@ -189,20 +214,18 @@ interface VersionProps {
 	state: ProjectState;
 	setup: Setup;
 	updates: Updates;
-	picked: Channel | null;
 	/** Its button is the main one of the page. */
 	main: boolean;
-	onPick: (channel: Channel) => void;
 	onUpdate: () => void;
 }
 
-export function VersionCard({ check: { busy }, state, setup, updates, picked, main, onPick, onUpdate }: VersionProps) {
+export function VersionCard({ check: { busy }, state, setup, updates, main, onUpdate }: VersionProps) {
 	const { t } = useWords();
 	const id = useId();
 	const { folder, unfinished } = setup;
 	const closed = updateClosed(setup);
 	const by = updatedBy(folder);
-	const open = mayUpdate(setup, busy, updates.news, picked);
+	const open = mayUpdate(setup, busy, updates.news, updates.picked);
 	const begins = busy === "update";
 	const version = t("setup.version.now", { version: state.projectVersion ?? t("diag.unknown") });
 	return (
@@ -216,8 +239,8 @@ export function VersionCard({ check: { busy }, state, setup, updates, picked, ma
 				<span>{version}</span>
 			</p>
 			{by === "wizard" && <p>{t("setup.wizardOnly", { file: WIZARD_FILE })}</p>}
-			{by === "channel" && <NewsLines updates={updates} unfinished={unfinished} />}
-			{by === "pick" && <ChannelChoice picked={picked} onPick={onPick} closed={setup.closed !== null || busy !== null} />}
+			{by !== "wizard" && <NewsLines state={state} updates={updates} unfinished={unfinished} />}
+			{by === "pick" && <ChannelChoice updates={updates} closed={setup.closed !== null || busy !== null} />}
 			{by !== "wizard" && (
 				<>
 					{unfinished && (
@@ -237,11 +260,9 @@ export function VersionCard({ check: { busy }, state, setup, updates, picked, ma
 							{(begins || closed) && <Icon name={begins ? "checking" : "lock"} size={20} />}
 							<span>{t(begins ? "setup.begins" : updateWord(setup))}</span>
 						</button>
-						{by === "channel" && (
-							<button type="button" className="secondary action" aria-disabled={updates.checking} onClick={updates.check}>
-								<span>{t("setup.check")}</span>
-							</button>
-						)}
+						<button type="button" className="secondary action" aria-disabled={updates.checking} onClick={updates.check}>
+							<span>{t("setup.check")}</span>
+						</button>
 						{closed && (
 							<p id={`${id}-note`} className="action-note">
 								{t(closed)}
@@ -278,7 +299,7 @@ export function UpdatesCard({ state, updates, launcher }: { state: ProjectState;
 			{setup && (
 				<div className="updates-row">
 					<h3>{t("updates.project", { version: state.projectVersion ?? t("diag.unknown") })}</h3>
-					{ofProject ? <NewsLines updates={updates} unfinished={setup.unfinished} /> : <p className="tone-quiet">{t("updates.notAsked")}</p>}
+					{ofProject ? <NewsLines state={state} updates={updates} unfinished={setup.unfinished} /> : <p className="tone-quiet">{t("updates.notAsked")}</p>}
 				</div>
 			)}
 			<div className="updates-row">

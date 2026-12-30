@@ -3,10 +3,11 @@
 // launcher_step.log (setup_job.rs), and the record of that work for the next launcher, launcher_job.json (setup_record.rs). Its
 // connections are to 127.0.0.1: to the language models (health.rs) and to the web server of the
 // game server of this folder for the settings of the bots, the state of the world and the actions on it (local_http.rs, module_api.rs,
-// world_action.rs). Three questions leave this computer, all to the main repository on GitHub. Two by git (update_check.rs): the last
+// world_action.rs). Four questions leave this computer, all to the main repository on GitHub. Two by git (update_check.rs): the last
 // commit of the branch of this folder, when the page asks for it, and the names of the files of that branch, before an update of a folder
-// with a database of its own; the latter keeps a repository in setup\tmp\launcher_look for its few seconds. And one by the curl.exe of
-// Windows: the list of the releases, for a new version of the launcher itself (launcher_release.rs). It never downloads one.
+// with a database of its own; the latter keeps a repository in setup\tmp\launcher_look for its few seconds. And two by the curl.exe of
+// Windows (github.rs): the list of the releases, for a new version of the launcher itself (launcher_release.rs; it never downloads one), and
+// the file VERSION of the channels "main" and "stage", for a folder from an archive, which knows no commit (project_version.rs).
 // It starts the world in one of two ways: the start file of the server with its windows (launch.rs), or the parts of that file one by one
 // without any window (hidden_start.rs) - the database of the game folder, the start files of the language models, of the login server and
 // of the game server; they do not depend on the launcher and live on without it.
@@ -47,6 +48,7 @@ mod closing;
 mod fit;
 mod folder_processes;
 mod geodata_source;
+mod github;
 mod guard;
 mod health;
 mod hidden_start;
@@ -70,6 +72,7 @@ mod project_git;
 mod project_models;
 mod project_settings;
 mod project_setup;
+mod project_version;
 mod repair_plan;
 mod report;
 mod root;

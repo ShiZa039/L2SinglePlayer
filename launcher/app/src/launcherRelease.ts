@@ -3,7 +3,8 @@
 // nothing is downloaded here. No DOM and no React here: tests\launcherRelease.test.ts runs it.
 import type { WordKey } from "./i18n";
 import type { Folder, LauncherAnswer } from "./project";
-import { askedLongAgo, readTried } from "./setup";
+import { compareParts } from "./projectVersion";
+import { askedLongAgo, readTried, type Channel } from "./setup";
 
 const PART = "(0|[1-9]\\d{0,8})";
 const NUMBER = new RegExp(`^${PART}\\.${PART}\\.${PART}(?:-beta\\.([1-9]\\d{0,8}))?$`);
@@ -16,18 +17,18 @@ function partsOf(version: string): number[] | null {
 
 /** Below zero - `a` goes before `b`; null - one of them is no version. */
 export function compareVersions(a: string, b: string): number | null {
-	const [first, second] = [partsOf(a), partsOf(b)];
-	if (!first || !second) {
-		return null;
-	}
-	const at = first.findIndex((part, index) => part !== second[index]);
-	return at < 0 ? 0 : first[at]! < second[at]! ? -1 : 1;
+	return compareParts(partsOf(a), partsOf(b));
 }
 
 /** Whether this player is told of the trial versions. "main" is for those who want none of them; without a branch the launcher itself tells
  * which of the two he has taken. */
 export function takesTrials(folder: Folder | null, own: string): boolean {
 	return folder?.kind === "git" ? folder.branch !== "main" : Number.isFinite(partsOf(own)?.[3]);
+}
+
+/** The channel whose number is news for a folder from an archive while the player has not said which one it is from. It is never picked for him. */
+export function likelyChannel(own: string): Channel {
+	return takesTrials(null, own) ? "stage" : "main";
 }
 
 /** The last answer of GitHub, kept between the runs of the launcher: both numbers, for the folder may go to another branch. */

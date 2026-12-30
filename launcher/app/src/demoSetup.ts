@@ -1,5 +1,6 @@
 // Invented states of the page "Setup" for demo.ts (development only): ?demo=installing&screen=setup. The buttons work too: the work goes
-// by a clock of its own. &update=latest | newer | noGit | noAnswer | noBranch | closed - what GitHub answers of the project,
+// by a clock of its own. &update=latest | newer | noGit | noAnswer | noBranch | closed - what GitHub answers of the project; of an archive
+// (updateZip, updateInterruptedZip) - latest | newer | older | unknown | noBranch | noAnswer | noCurl | refused | closed,
 // &launcher=latest | newer | trial | noPage | noCurl | noAnswer | refused - of the launcher.
 import type { AdminView } from "./admins";
 import { isAside, which, type Which } from "./aside";
@@ -644,16 +645,46 @@ export function demoWork(kind: JobKind, sleeps: boolean, takes: Which, before: P
 const KINDS = ["latest", "newer", "noGit", "noAnswer", "noBranch", "closed"] as const satisfies UpdateAnswer["kind"][];
 const LATEST = ["updateLatest", "updateDone", "updateSame", "updateUnfinished", "updateUnfinishedRebuild", "updateBotsFailed"];
 
+const ARCHIVE: Record<string, [main: string | null, stage: string | null]> = {
+	newer: ["2026.12.24", "2026.12.29.2"],
+	latest: ["2026.12.09", "2026.12.10.5"],
+	older: ["2026.12.09", "2026.12.10.2"],
+	noBranch: [null, "2026.12.29.2"],
+	unknown: [null, null],
+};
+
+/** The numbers of the channels against 2026.12.10.5 of the demo. */
+function ofArchive(asked: string | null): UpdateAnswer {
+	const nothing = { branch: null, sha: null, tip: null, count: null, versions: null, details: null };
+	switch (asked) {
+		case "noAnswer":
+			return { ...nothing, kind: asked, details: "curl: (6) Could not resolve host: api.github.com" };
+		case "refused":
+			return { ...nothing, kind: asked, details: "HTTP 403" };
+		case "noCurl":
+		case "closed":
+			return { ...nothing, kind: asked };
+		default: {
+			const [main, stage] = ARCHIVE[asked ?? ""] ?? ARCHIVE.newer!;
+			return { ...nothing, kind: "versions", versions: { main, stage } };
+		}
+	}
+}
+
 /** What GitHub answers in this demo. */
 export function demoGitHub(asked: URLSearchParams): (state: ProjectState) => UpdateAnswer {
 	// The answer of another demo must not be taken for one of this.
 	localStorage.removeItem("l2sp.update");
 	localStorage.removeItem("l2sp.updateTried");
+	localStorage.removeItem("l2sp.updateTriedArchive");
 	const kind = KINDS.find((one) => one === asked.get("update")) ?? (LATEST.includes(asked.get("demo") ?? "") ? "latest" : "newer");
 	return ({ setup }) => {
 		const folder = setup?.folder;
+		if (folder?.kind === "zip") {
+			return ofArchive(asked.get("update"));
+		}
 		if (folder?.kind !== "git") {
-			return { kind: "closed", branch: null, sha: null, tip: null, count: null, details: null };
+			return { kind: "closed", branch: null, sha: null, tip: null, count: null, versions: null, details: null };
 		}
 		const { branch, sha } = folder;
 		const silent = kind === "noGit" || kind === "noAnswer" || kind === "closed";
@@ -664,6 +695,7 @@ export function demoGitHub(asked: URLSearchParams): (state: ProjectState) => Upd
 			sha,
 			tip: silent || kind === "noBranch" ? null : latest ? sha : TIP,
 			count: kind === "newer" && !latest ? 14 : null,
+			versions: null,
 			details: kind === "noAnswer" ? "fatal: unable to access the repository: Could not resolve host: github.com" : null,
 		};
 	};

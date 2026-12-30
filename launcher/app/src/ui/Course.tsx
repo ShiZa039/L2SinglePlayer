@@ -6,7 +6,7 @@ import { useWords, type WordKey } from "../i18n";
 import { meanwhile, worksFrom } from "../llm";
 import type { Check, Job, JobEnd, JobKind, ProjectState, Setup as SetupState, StageId, StageView, StepFailure } from "../project";
 import { phaseWord, stageWord } from "../repair";
-import { clock, endOf, jobTitle, loadedOf, mayRepeat, repeatClosed, repeatOf, repeatWord, wholePercent, type Channel } from "../setup";
+import { clock, endOf, jobTitle, loadedOf, mayRepeat, repeatClosed, repeatOf, repeatWord, wholePercent, type Channel, type News } from "../setup";
 import type { Line } from "../sleep";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
@@ -114,6 +114,8 @@ interface EndProps {
 	setup: SetupState;
 	last: JobEnd;
 	picked: Channel | null;
+	/** Without them nothing is said of the versions: a repair has nothing to do with them. */
+	news?: News;
 	/** Why "Repeat" waits for the player: something chosen on the page is wrong. */
 	wrong?: WordKey | null;
 	/** Its button is the main one of the page. */
@@ -140,12 +142,12 @@ export function LocalAiButton({ onPress }: { onPress: () => void }) {
 
 const END_ICONS: Record<"ok" | "quiet" | "attention" | "error", IconName> = { ok: "ok", quiet: "quiet", attention: "attention", error: "missing" };
 
-export function EndCard({ check, state, setup, last, picked, wrong = null, main, copy = null, onRepeat, onWake, onLocalAi }: EndProps) {
+export function EndCard({ check, state, setup, last, picked, news, wrong = null, main, copy = null, onRepeat, onWake, onLocalAi }: EndProps) {
 	const { t } = useWords();
 	const { title, tone, lines, stage, details, retry, also } = endOf(last, state, copy);
 	const work = repeatOf(last, setup);
-	const repeats = wrong === null && mayRepeat(work, setup, check.busy, picked);
-	const closed = repeatClosed(last, setup, picked) ?? wrong;
+	const repeats = wrong === null && mayRepeat(work, setup, check.busy, picked, news);
+	const closed = repeatClosed(last, setup, picked, news) ?? wrong;
 	const said = (all: Line[], at: StageId | null) =>
 		all.map((line) => (
 			<p key={line.word} className={`tone-${line.tone}`}>
