@@ -25,6 +25,8 @@ LangString OfWindows ${LANG_RUSSIAN} "Это папка самой Windows. Вы
 LangString OfWindows ${LANG_ENGLISH} "This is the folder of Windows itself. Choose another one, for example C:\L2SinglePlayer."
 LangString NotEmpty ${LANG_RUSSIAN} "В этой папке уже лежат другие файлы. Выберите новую или пустую папку — или ту, где игра уже стоит."
 LangString NotEmpty ${LANG_ENGLISH} "This folder has other files in it. Choose a new or an empty folder, or the one where the game is already."
+LangString Older ${LANG_RUSSIAN} "Лаунчер в этой папке новее: $LauncherWas. Этот файл ставит ${VERSION}.$\r$\n$\r$\nСкачайте последний L2SinglePlayer-setup.exe. Нужна именно старая версия — сначала удалите «L2 Single Player» в «Приложениях» Windows: мир и персонажи останутся."
+LangString Older ${LANG_ENGLISH} "The launcher in this folder is newer: $LauncherWas. This file installs ${VERSION}.$\r$\n$\r$\nDownload the latest L2SinglePlayer-setup.exe. If you do need the older version, first remove “L2 Single Player” in the “Apps” of Windows: the world and the characters stay."
 LangString NoRights ${LANG_RUSSIAN} "Windows не даёт записать файлы в эту папку. Выберите другую, например C:\L2SinglePlayer."
 LangString NoRights ${LANG_ENGLISH} "Windows does not let files be written to this folder. Choose another one, for example C:\L2SinglePlayer."
 LangString OnlyLauncher ${LANG_RUSSIAN} "Игра в этой папке уже есть. Обновится только лаунчер: мир, боты, настройки и клиент останутся как были."

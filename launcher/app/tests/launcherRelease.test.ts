@@ -41,6 +41,21 @@ test("the versions go in their order: a trial one before its release, numbers by
 	}
 });
 
+test("the list of changes: the newest version first, this launcher at the head, the same lines in both languages", () => {
+	const read = (file: string) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"));
+	const list: { version: string; ru: string[]; en: string[] }[] = read("whats_new.json");
+	assert.equal(list[0].version, read("package.json").version);
+	for (const [index, { version, ru, en, ...rest }] of list.entries()) {
+		assert.deepEqual(Object.keys(rest), [], version);
+		assert.equal(compareVersions(version, version), 0, version);
+		assert.ok(index === 0 || compareVersions(version, list[index - 1].version) === -1, version);
+		assert.ok(ru.length > 0 && ru.length === en.length, version);
+		for (const line of [...ru, ...en]) {
+			assert.ok(line === line.trim() && /^[^\n]{10,200}\.$/.test(line), line);
+		}
+	}
+});
+
 test("main is told of releases only; every other branch - of trial versions too", () => {
 	for (const own of ["0.1.0", "0.1.0-beta.1"]) {
 		assert.equal(takesTrials(branch("main"), own), false, own);

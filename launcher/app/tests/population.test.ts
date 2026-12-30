@@ -12,7 +12,7 @@ registerHooks({
 	resolve: (specifier, context, next) => next(/^\.{1,2}\/\w+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
 const population = await import("../src/population.ts");
-const { argsOf, BOTS, botsOf, choiceOf, counts, fieldsOf, FIRST_CHOICE, homePopulation, howOf, installChoice, isShort, LIMITS, mayAdd, mayOrder, mayStop, minutesOf, notPlaced, numberOf, offersPopulation, paced, populationReason, REASONS, savePopulationChoice, spanOf, storedPopulationChoice, wavesFor, wavesOf, withInstall } = population;
+const { argsOf, BOTS, botsOf, choiceOf, counts, fieldsOf, FIRST_CHOICE, homePopulation, howOf, installChoice, isShort, LIMITS, mayAdd, mayOrder, mayStop, minutesOf, notPlaced, numberOf, offers, offersPopulation, paced, populationReason, REASONS, savePopulationChoice, spanOf, storedPopulationChoice, wavesFor, wavesOf, withInstall } = population;
 const { beside, FRESH, INSTALLED, IN_PLACE, SETUP_READY, stages } = await import("../src/demoSetup.ts");
 const { demoPopulation, POPULATION_DEMOS, populationOf } = await import("../src/demoPopulation.ts");
 const { saysItself } = await import("../src/button.ts");
@@ -138,15 +138,51 @@ test("only the numbers the memory of the server carries are offered", () => {
 	assert.deepEqual(at(most!), [...BOTS]);
 });
 
+test("the numbers the memory does not carry are on the page, closed, and say how much of it they need", () => {
+	// The sizes and the estimate of the core (server_memory.rs).
+	const sizes = [4, 6, 8, 12, 16].map((gb) => ({ gb, bots: gb * 60 - 90 }));
+	const at = (most: number | null, above = 0, bots: number | null = null) => offers({ ...FIRST_CHOICE, bots }, most, above, sizes);
+	const closed = (most: number | null, above = 0, bots: number | null = null) => at(most, above, bots).flatMap(({ bots, gb }) => (gb === null ? [] : [[bots, gb]]));
+	assert.deepEqual([closed(150), closed(270), closed(390), closed(510)], [[[200, 6], [300, 8], [500, 12]], [[300, 8], [500, 12]], [[500, 12]], []]);
+	assert.deepEqual(closed(0), BOTS.map((bots) => [bots, bots <= 150 ? 4 : bots === 200 ? 6 : bots === 300 ? 8 : 12]));
+	// The world has as many as the memory carries: there is nothing to choose, and it is seen what for the memory is to be added.
+	assert.deepEqual([at(150, 150), closed(150, 200)], [[{ bots: 200, gb: 6 }, { bots: 300, gb: 8 }, { bots: 500, gb: 12 }], [[300, 8], [500, 12]]]);
+	// Nobody knows the memory: nothing is said to need more of it.
+	assert.deepEqual(closed(null), []);
+	// A size that carries it is not known: a number with no advice is not shown.
+	assert.deepEqual([offers(FIRST_CHOICE, 150, 0, []).length, offers(FIRST_CHOICE, 150, 0, sizes.slice(0, 2)).at(-1)], [4, { bots: 200, gb: 6 }]);
+	// What can be chosen is what it was, and the numbers grow.
+	for (const most of [null, 0, 30, 150, 210, 270, 510]) {
+		for (const above of [0, 17, 60, 150, 300]) {
+			for (const bots of [null, 45, 120, 500]) {
+				const shown = at(most, above, bots);
+				const numbers = shown.map(({ bots }) => bots);
+				assert.deepEqual(shown.filter(({ gb }) => gb === null).map(({ bots }) => bots), counts({ ...FIRST_CHOICE, bots }, most, above));
+				assert.deepEqual(numbers, [...new Set(numbers)].sort((a, b) => a - b), `${most} ${above} ${bots}`);
+			}
+		}
+	}
+	assert.deepEqual([translate("ru", "population.needs", { gb: 8 }), translate("en", "population.needs", { gb: 8 })], ["от 8 ГБ", "from 8 GB"]);
+	const source = page("PopulationChoice.tsx");
+	assert.match(source, /const locked = closed \|\| gb !== null;/);
+	assert.match(source, /aria-disabled=\{locked\} onChange=\{\(\) => locked \|\| onChoice/);
+	// The way there: from Home and from Setup to the first card of "Launcher". Before the installation there is nothing to set yet.
+	assert.match(source, /\{installed && \(\s*<button type="button" className="quiet-link" onClick=\{onMemory\}>/);
+	assert.match(page("Setup.tsx"), /<PopulationTick view=\{state\.population\} memory=\{state\.serverMemory\} onMemory=\{onMemory\}/);
+	assert.match(readFileSync(project("launcher/app/src/App.tsx"), "utf8"), /setMemoryAsked\(\(times\) => times \+ 1\);\s*setScreen\("settings"\);/);
+	assert.match(page("Settings.tsx"), /if \(memoryAsked > 0\) \{\s*setPicked\(LAUNCHER\);/);
+});
+
 test("60 bots and the usual pace from the start; a number the memory does not carry gives way to a smaller one", () => {
 	assert.deepEqual(wavesOf(FIRST_CHOICE, null), ORDER);
 	assert.deepEqual([null, 390, 60, 59, 30, 29, 0].map((most) => botsOf(FIRST_CHOICE, most)), [60, 60, 60, 30, 30, null, null]);
 	assert.deepEqual([botsOf({ ...FIRST_CHOICE, bots: 150 }, 120), botsOf({ ...FIRST_CHOICE, bots: 500 }, 390)], [100, 300]);
 	assert.equal(wavesOf(FIRST_CHOICE, 0), null);
 	for (const lang of LANGS) {
-		// The advice names the card as it is called.
-		assert.ok(translate(lang, "population.memory").includes(translate(lang, "memory.title")) && translate(lang, "population.memory").includes(inside(lang, "nav.settings")), lang);
-		assert.ok(translate(lang, "population.memoryNone").includes(translate(lang, "memory.title")), lang);
+		// Where no button leads to the card it is named as it is called.
+		for (const word of ["population.memory.new", "population.memoryNone"] as const) {
+			assert.ok(translate(lang, word).includes(translate(lang, "memory.title")) && translate(lang, word).includes(inside(lang, "nav.settings")), `${lang} ${word}`);
+		}
 	}
 });
 
@@ -294,7 +330,7 @@ test("Home: what is said of every state, and what can be done", () => {
 	assert.equal(translate("ru", "population.goes", { created: 17, all: 60 }), "Мир заселяется: 17 из 60.");
 	assert.deepEqual(homePopulation(seen(settled(60)), null)?.lines[0]?.args, { bots: 60 });
 	assert.deepEqual(homePopulation(seen({ state: { kind: "waiting", order: ORDER } }), null)?.order, ORDER);
-	assert.match(page("Home.tsx"), /<PopulationBlock check=\{check\} \/>/);
+	assert.match(page("Home.tsx"), /<PopulationBlock check=\{check\} onMemory=\{onMemory\} \/>/);
 });
 
 test("Home: while an order is written, why it was not, and why the server did not take it", () => {
@@ -360,13 +396,12 @@ test("more bots: only numbers above what is there, and the pace is that of the n
 	}
 	assert.equal(translate("ru", "population.sum.more", { bots: 100, more: 40, time: time(63) }), "100 ботов, из них новых — 40, примерно за 1 час");
 	for (const lang of LANGS) {
-		assert.ok(translate(lang, "population.memoryMore").includes(translate(lang, "memory.title")), lang);
 		assert.ok(translate(lang, "population.ask.more").includes(inside(lang, "nav.home")), lang);
 	}
 	const window = page("Population.tsx");
 	assert.match(window, /wavesOf\(choice, most, over\)/);
 	assert.match(window, /adds \? "population\.ask\.more" : "population\.ask\.again"/);
-	assert.match(page("PopulationChoice.tsx"), /counts\(choice, most, above\)/);
+	assert.match(page("PopulationChoice.tsx"), /offers\(choice, most, above, memory\?\.variants \?\? \[\]\)/);
 });
 
 test("every refusal of step 39 and of the server has its words", () => {

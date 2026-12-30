@@ -1,12 +1,14 @@
 # Builds setup.exe of L2 Single Player (ADR-2017): the files of the project at the current commit and the launcher in one file.
 #  - The files are taken from git (git archive HEAD), so nothing of this computer gets in: no world, no logs, no settings. The tree must
 #    be clean, and the launcher must be built after its last change - otherwise the setup would carry another launcher than its sources.
+#  - The number of the launcher (tauri.conf.json) is the one inside the built launcher, and launcher\app\whats_new.json tells the player
+#    what is new in it (ADR-2018). The same words are written beside setup.exe: the text of the page on GitHub.
 #  - NSIS and the small WebView2 setup of Microsoft are not downloaded here: the script checks the files put into the cache once
 #    (launcher\prototype\.cache, outside git) and says where they come from.
 #  - Warnings of makensis stop the build.
 # -PayloadDir, -LauncherExe, -WebViewExe, -Define: for tools\setup_test\SetupExeTest.ps1 only - a small setup with a registry key and
 # folders of its own.
-# Result: the last line SETUP EXE BUILT: <file> (<bytes> bytes, SHA-256 <sum>) (exit 0) or SETUP EXE FAILED: <reason> (exit 1).
+# Result: setup.exe, launcher-v<number>.md beside it; the last line SETUP EXE BUILT: <file> (<bytes> bytes, SHA-256 <sum>) (exit 0) or SETUP EXE FAILED: <reason> (exit 1).
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File launcher\app\installer\build_setup.ps1
 param(
   [string]$Out = '',
@@ -26,6 +28,8 @@ $NsisFrom = 'https://github.com/tauri-apps/binary-releases/releases/download/nsi
 $MakeNsis = Join-Path $CacheDir 'nsis\nsis-3.13\makensis.exe'
 $WebViewFrom = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703'
 $TempDir = ''
+# "What is new" in Russian; this file has English letters only.
+$WhatsNewTitle = @{ ru = (-join [char[]](0x427, 0x442, 0x43E, 0x20, 0x43D, 0x43E, 0x432, 0x43E, 0x433, 0x43E)); en = 'What is new' }
 
 function Stop-Build {
   param([string]$Reason)
@@ -40,6 +44,25 @@ function Get-GitLines {
   return $lines
 }
 
+# What is new in this version, the lines of the page on GitHub: Russian first.
+function Get-WhatsNew {
+  param([string]$Version)
+  $path = Join-Path $AppDir 'whats_new.json'
+  if (-not [IO.File]::Exists($path)) { Stop-Build "there is no $path" }
+  $list = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8) | ConvertFrom-Json
+  $own = @($list | Where-Object { $_.version -ceq $Version })
+  if ($own.Count -ne 1) { Stop-Build "whats_new.json has $($own.Count) entries for $Version instead of one: write what is new for the player" }
+  $rows = @()
+  foreach ($lang in 'ru', 'en') {
+    $lines = @($own[0].$lang | Where-Object { "$_".Trim() })
+    if ($lines.Count -eq 0) { Stop-Build "whats_new.json says nothing about $Version in '$lang'" }
+    if ($rows) { $rows += '' }
+    $rows += "## $($WhatsNewTitle[$lang])", ''
+    $rows += $lines | ForEach-Object { "- $_" }
+  }
+  return $rows
+}
+
 try {
   if (-not [IO.File]::Exists($MakeNsis)) { Stop-Build "there is no $MakeNsis - unpack nsis-3.13.zip there ($NsisFrom)" }
   if (-not [IO.File]::Exists($NsisZip)) { Stop-Build "there is no $NsisZip ($NsisFrom)" }
@@ -48,6 +71,7 @@ try {
   $version = (Get-Content -LiteralPath (Join-Path $TauriDir 'tauri.conf.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
   # main gets 0.1.0, stage gets 0.1.0-beta.1 (30.12): the launcher itself looks for these two kinds only.
   if ($version -notmatch '^\d+\.\d+\.\d+(-beta\.[1-9]\d*)?$') { Stop-Build "the version of the launcher is '$version' in tauri.conf.json" }
+  $news = @(Get-WhatsNew $version)
   $projectVersion = ([IO.File]::ReadAllText((Join-Path $ProjectRoot 'VERSION'))).Trim()
 
   if (-not $WebViewExe) {
@@ -70,6 +94,8 @@ try {
       if ($item -and ($item.LastWriteTimeUtc -gt $builtAt)) { $newer += $item }
     }
     if ($newer.Count -gt 0) { Stop-Build "the launcher was built before $($newer.Count) of its files were changed, $($newer[0].Name) is one of them: build it again" }
+    $inside = (Get-Item -LiteralPath $LauncherExe).VersionInfo.ProductVersion
+    if ($inside -cne $version) { Stop-Build "the built launcher is $inside, and tauri.conf.json says $($version): build it again" }
   }
   $LauncherExe = [IO.Path]::GetFullPath($LauncherExe)
   $WebViewExe = [IO.Path]::GetFullPath($WebViewExe)
@@ -103,7 +129,11 @@ try {
   & $MakeNsis @flags
   if ($LASTEXITCODE -ne 0) { Stop-Build "makensis answered with code $LASTEXITCODE" }
   if (-not [IO.File]::Exists($Out)) { Stop-Build "makensis has not written $Out" }
-  "SETUP EXE BUILT: $Out ($((Get-Item -LiteralPath $Out).Length) bytes, SHA-256 $((Get-FileHash -LiteralPath $Out -Algorithm SHA256).Hash))"
+  $sum = (Get-FileHash -LiteralPath $Out -Algorithm SHA256).Hash
+  $page = Join-Path (Split-Path -Parent $Out) "launcher-v$version.md"
+  [IO.File]::WriteAllText($page, (($news + @('', "SHA-256 (L2SinglePlayer-setup.exe): ``$sum``", '')) -join "`n"))
+  "  The text of the page on GitHub: $page"
+  "SETUP EXE BUILT: $Out ($((Get-Item -LiteralPath $Out).Length) bytes, SHA-256 $sum)"
   $code = 0
 } catch {
   "SETUP EXE FAILED: $($_.Exception.Message)"

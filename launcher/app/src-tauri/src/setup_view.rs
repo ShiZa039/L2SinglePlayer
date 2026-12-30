@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::job_end::JobEnd;
+use crate::launcher_contract;
 use crate::project_client::FolderView;
 use crate::project_git::{self, Folder};
 use crate::repair_plan::{self, Repairs};
@@ -45,6 +46,8 @@ pub struct Known {
     /// The last update broke off: the next one brings the files back first.
     pub unfinished: bool,
     pub repair: Repairs,
+    /// This launcher knows how to work with this project.
+    pub fits_launcher: bool,
 }
 
 impl Known {
@@ -64,6 +67,7 @@ impl Known {
             components,
             folder: project_git::look(root),
             unfinished: is_unfinished(root),
+            fits_launcher: launcher_contract::fits_folder(root),
         }
     }
 }

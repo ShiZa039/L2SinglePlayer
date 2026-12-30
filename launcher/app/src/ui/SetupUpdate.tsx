@@ -1,4 +1,5 @@
-// The news from GitHub: the hook that asks for them, the card "Version" of the page "Setup" and the card "Updates" of the settings.
+// The news from GitHub: the hook that asks for them, the cards "Version" and "A new launcher is needed" of the page "Setup" and the card
+// "Updates" of the settings.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useWords, type WordKey } from "../i18n";
 import { launcherWord, likelyChannel } from "../launcherRelease";
@@ -275,12 +276,62 @@ export function VersionCard({ check: { busy }, state, setup, updates, main, onUp
 	);
 }
 
+/** What GitHub said of the launcher itself; `needed` - the project does not work with this one, and "it is the latest" is no good news. */
+function LauncherLines({ launcher: { checking, news, failure, openFailed }, needed = false }: { launcher: LauncherUpdates; needed?: boolean }) {
+	const { t } = useWords();
+	const none = needed && news.kind === "latest";
+	return (
+		<>
+			<AnswerLines
+				checking={checking}
+				word={news.kind === "unknown" && failure ? null : t(none ? "launcher.old.none" : launcherWord(news), { version: news.kind === "newer" ? news.version : null })}
+				tone={news.kind === "newer" || none ? "tone-attention" : news.kind === "latest" ? "tone-ok" : undefined}
+				at={"at" in news ? news.at : null}
+				failure={failure && { word: t(`launcher.checkFailed.${failure.kind}`), details: failure.details }}
+			/>
+			{openFailed && (
+				<p className="tone-attention" role="alert">
+					{t("launcher.openFailed")}
+				</p>
+			)}
+		</>
+	);
+}
+
+/** The project does not work with this launcher: the way to a newer one, on the page where the work is closed. */
+export function OldLauncherCard({ own, launcher }: { own: string; launcher: LauncherUpdates }) {
+	const { t } = useWords();
+	const { news, checking, check, open } = launcher;
+	const newer = news.kind === "newer";
+	return (
+		<section className="panel card">
+			<h2>
+				<Icon name="again" size={28} />
+				<span>{t("launcher.old.title")}</span>
+			</h2>
+			<p>{t("launcher.old.about", { version: own })}</p>
+			<LauncherLines launcher={launcher} needed />
+			{newer && (
+				<>
+					<p>{t("launcher.new.download")}</p>
+					<p>{t("launcher.new.install")}</p>
+				</>
+			)}
+			<div className="actions">
+				<button type="button" className="primary action" aria-disabled={!newer && checking} onClick={() => (newer ? void open(news.version) : checking || check())}>
+					<span>{t(newer ? "launcher.open" : "setup.check")}</span>
+				</button>
+			</div>
+		</section>
+	);
+}
+
 /** "Settings", the tab "Launcher": both the project and the launcher itself. A version the player has skipped is named here too. */
 export function UpdatesCard({ state, updates, launcher }: { state: ProjectState; updates: Updates; launcher: LauncherUpdates }) {
 	const { t } = useWords();
 	const id = useId();
 	const { enabled, setEnabled } = updates;
-	const { news, failure } = launcher;
+	const { news } = launcher;
 	const { setup } = state;
 	const ofProject = checksProject(setup?.folder ?? null);
 	const checking = launcher.checking || updates.checking;
@@ -309,18 +360,7 @@ export function UpdatesCard({ state, updates, launcher }: { state: ProjectState;
 						<span>{t("launcher.open")}</span>
 					</button>
 				)}
-				<AnswerLines
-					checking={launcher.checking}
-					word={news.kind === "unknown" && failure ? null : t(launcherWord(news), { version: news.kind === "newer" ? news.version : null })}
-					tone={news.kind === "newer" ? "tone-attention" : news.kind === "latest" ? "tone-ok" : undefined}
-					at={"at" in news ? news.at : null}
-					failure={failure && { word: t(`launcher.checkFailed.${failure.kind}`), details: failure.details }}
-				/>
-				{launcher.openFailed && (
-					<p className="tone-attention" role="alert">
-						{t("launcher.openFailed")}
-					</p>
-				)}
+				<LauncherLines launcher={launcher} />
 			</div>
 			<div className="actions">
 				<button type="button" className="secondary action" aria-disabled={checking} onClick={() => checking || check()}>

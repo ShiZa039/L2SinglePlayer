@@ -159,5 +159,5 @@
 | 19a | [19a-ostanovka-mira-so-stranicy.md](architecture/19a-ostanovka-mira-so-stranicy.md) | Остановка мира со страницы (26.12, ADR-2003) |
 | 19b | [19b-launcher-okna-serverov-i-znachok-u-chasov.md](architecture/19b-launcher-okna-serverov-i-znachok-u-chasov.md) | Лаунчер: мир без чёрных окон, окна серверов и значок у часов (29.12, ADR-2013) |
 | 19c | [19c-launcher-golos-prava-zagruzki-zaselenie.md](architecture/19c-launcher-golos-prava-zagruzki-zaselenie.md) | Лаунчер: голос, права администратора, остановка загрузок и заселение мира (29.12, ADR-2015, ADR-2016) |
-| 19d | [19d-launcher-ustanovshchik.md](architecture/19d-launcher-ustanovshchik.md) | Лаунчер: установщик `setup.exe` (30.12, ADR-2017) |
+| 19d | [19d-launcher-ustanovshchik.md](architecture/19d-launcher-ustanovshchik.md) | Лаунчер: установщик `setup.exe` и версии (30.12, ADR-2017, ADR-2018) |
 <!-- dev-docs:toc end -->

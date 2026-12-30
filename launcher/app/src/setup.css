@@ -355,6 +355,17 @@
 	font-size: 16px;
 }
 
+/* How much memory a closed number needs: under it, as wide as its place. */
+.choice-needs {
+	grid-column: 1 / -1;
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.population-choice .quiet-link {
+	padding: 0 2px;
+}
+
 .population-fields {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));

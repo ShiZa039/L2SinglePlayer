@@ -19,6 +19,7 @@ use crate::folder_processes::Process;
 use crate::health::Health;
 use crate::hidden_step::{End, Going, Identity, Sought, Step};
 use crate::launch::{missing_files, START_FILES};
+use crate::launcher_contract;
 use crate::local_http::{Answer, HttpError, Request};
 use crate::memory::{Program, GB};
 use crate::outside::Outside;
@@ -156,6 +157,13 @@ pub struct FakeWindows {
 }
 
 /// What Windows says when the player answers "no" to its question about the rights.
+/// Every update asks GitHub for the number of its launcher first: here the branch has none.
+fn no_contract(args: &[&str]) -> ProgramEnd {
+    let url = args.last().unwrap();
+    assert!(url.starts_with(launcher_contract::OF_BRANCH), "no test asked curl: {url}");
+    ProgramEnd::Code { code: 0, out: "\n404".into(), err: String::new() }
+}
+
 pub fn no_rights() -> io::Error {
     io::Error::from_raw_os_error(ERROR_CANCELLED.0 as i32)
 }
@@ -187,7 +195,7 @@ impl FakeWindows {
             powershells_asked: AtomicUsize::new(0),
             find: Mutex::new(Arc::new(Box::new(|_| Sought::Gone))),
             git: Mutex::new(Arc::new(Box::new(|_, _| panic!("no test asked git")))),
-            curl: Mutex::new(Arc::new(Box::new(|_| panic!("no test asked curl")))),
+            curl: Mutex::new(Arc::new(Box::new(no_contract))),
             cards: Mutex::new(Some(vec![card("GeForce", NVIDIA, 8 * GB)])),
             cards_asked: AtomicUsize::new(0),
             administrator: Mutex::new(Arc::new(Box::new(|_, _| Err(no_rights())))),

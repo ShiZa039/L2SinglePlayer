@@ -28,6 +28,8 @@ interface Props {
 	launcher: LauncherUpdates;
 	/** A tab that shows the live world is picked, or not: only then the server is asked. */
 	onAuthor: (picked: boolean) => void;
+	/** Grows with every press on another page that leads to the card of the memory: it is the first one of the tab "Launcher". */
+	memoryAsked: number;
 	/** The live world with its parts and actions (useWorldState, App.tsx). */
 	world: WorldScreen;
 }
@@ -88,7 +90,7 @@ function LauncherTab({ check, asks, onAsks, windows, updates, launcher }: Pick<P
  * "Launcher" and "Rates" (ADR-2002) first, then the tabs of the author's page settings.html in his order (ADR-2001). The head and the tabs stay in place, a
  * tab longer than the window scrolls inside (styles.css ".section-fill"). All panels are always here: what is typed in them stays.
  */
-export function Settings({ check, asks, onAsks, windows, updates, launcher, onAuthor, world }: Props) {
+export function Settings({ check, asks, onAsks, windows, updates, launcher, onAuthor, memoryAsked, world }: Props) {
 	const { t } = useWords();
 	const id = useId();
 	const [picked, setPicked] = useState(firstTab);
@@ -97,6 +99,13 @@ export function Settings({ check, asks, onAsks, windows, updates, launcher, onAu
 	const tab = tabs.find((one) => one === picked) ?? LAUNCHER;
 	const asksWorld = tab !== LAUNCHER && tab !== RATES && tab !== "phantoms";
 	useEffect(() => onAuthor(asksWorld), [onAuthor, asksWorld]);
+	useEffect(() => {
+		if (memoryAsked > 0) {
+			setPicked(LAUNCHER);
+			document.getElementById(`${id}-panel-${LAUNCHER}`)?.scrollTo(0, 0);
+			document.getElementById(`${id}-tab-${LAUNCHER}`)?.focus();
+		}
+	}, [id, memoryAsked]);
 	const move = (event: KeyboardEvent<HTMLButtonElement>) => {
 		const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
 		if (step === 0) {

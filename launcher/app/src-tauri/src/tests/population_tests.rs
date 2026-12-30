@@ -16,12 +16,14 @@ use super::start_tests::{inspector, project, FakeWindows, Scene};
 use super::step_lock_tests::{hold, BUILD, UPDATE};
 use super::TempDir;
 use crate::hidden_step::{End, FailureKind, StepFailure};
+use crate::memory::GB;
 use crate::population::{Population, PopulationLock, PopulationView, PopulationWork, Refusal, Waves, ACTIVE, ORDER, SERVER_JAR, STATE};
 use crate::project::{Inspector, ProjectState};
 use crate::repair_plan::Work;
 use crate::setup_plan::{Closed, STEP_POPULATION};
 use crate::step_tree::unix_ms;
 use crate::verdict::{Action, World};
+use crate::win_memory::Memory;
 
 pub const SIXTY: Waves = Waves { bots: 60, first: 15, wave: 4, pause: 7 };
 /// Ms: the start of the server that has written the state.
@@ -404,7 +406,7 @@ fn the_server_of_another_folder() {
 
 #[test]
 fn how_many_the_memory_carries() {
-    let (temp, _windows, inspector) = world();
+    let (temp, windows, inspector) = world();
     for (words, most) in [
         ("-server -Xmx4g -Xms2g", Some(150)),
         ("-Xmx8g", Some(390)),
@@ -422,7 +424,10 @@ fn how_many_the_memory_carries() {
     assert_eq!(population(inspector.inspect()).most, None);
     // There is no server yet: as many as the one that will be made carries.
     fs::remove_dir_all(temp.path().join("server")).unwrap();
-    assert_eq!(population(inspector.inspect()).most, Some(150));
+    for (computer, most) in [(Some(64 * GB), 270), (Some(159 * GB / 10), 270), (Some(12 * GB), 150), (None, 150)] {
+        *windows.computer.lock().unwrap() = computer.map(|total| Memory { total, free: GB });
+        assert_eq!(population(inspector.inspect()).most, Some(most), "{computer:?}");
+    }
 }
 
 /// The numbers of the step and of the module, and four that are lawful at the bounds.

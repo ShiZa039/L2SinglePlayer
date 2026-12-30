@@ -165,7 +165,8 @@ foreach ($fn in 'Invoke-L2Git', 'Read-L2Text', 'Get-L2RemoteHeads', 'Get-L2Updat
   'New-L2RestoreAction', 'Get-L2CopyArg', 'Get-L2SwitchArgs', 'Get-L2RestoreArgs', 'New-L2Dialog', 'Add-L2DialogPart', 'New-L2WrapLabel', 'New-L2Choice', 'Get-L2PartHeight',
   'Set-L2DialogLayout', 'New-L2SwitchDialog', 'Read-L2SwitchDialog', 'New-L2RestoreDialog', 'Read-L2RestoreDialog', 'Add-L2TipFacts', 'Get-L2BranchAge', 'Test-L2CopyName',
   'Get-L2WorldState', 'Get-L2RestoreActs', 'Get-L2LogView', 'Test-L2LessStable', 'Add-L2UnstableNote', 'New-L2ScrollText', 'Get-L2WorstDialogs', 'Add-L2GitLost', 'Get-L2TipKnowsGit', 'Add-L2GitNote',
-  'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus', 'Get-L2VoiceState', 'Get-L2VoiceStep', 'Start-L2OpenAction', 'Get-L2VoiceWorstActs', 'Get-L2ClientRuPart') {
+  'Get-L2WizardPrint', 'Test-L2WizardStale', 'Get-L2StaleStatus', 'Get-L2VoiceState', 'Get-L2VoiceStep', 'Start-L2OpenAction', 'Get-L2VoiceWorstActs', 'Get-L2ClientRuPart',
+  'Get-L2RamGb', 'Get-L2MemorySizes') {
   Set-Item "function:$fn" (Get-Body (Find-WizardFile $fn) $fn)
 }
 function Invoke-TestGit {
@@ -553,8 +554,28 @@ try {
   Check 'step 7, an out-of-date build: play_stale right after play_hint, the status info, the server button stays' (($step7.Status -eq 'info') -and ($hintAt -ge 0) -and (@($step7.Lines)[$hintAt + 1] -eq 'play_stale') -and (@($step7.Actions | Where-Object { $_.Label -eq 'a_server' }).Count -eq 1))
   $step7 = Get-TestStep (Get-TestState $null) 'play'
   Check 'step 7, a state without Build: play_stale, no error' (@($step7.Lines) -contains 'play_stale')
+  # 30.12 (owner's quiz): 6 GB too, and no size step 21 would refuse on this PC.
+  function Get-MemoryView {
+    param($ram, $heap, $stepsFn = 'Get-L2Steps')
+    $memState = Get-TestState $null
+    $memState.RamGb = $ram; $memState.HeapGb = $heap
+    $play = Get-TestStep $memState 'play' $stepsFn
+    $gbs = @($play.Actions | Where-Object { $_.Label -like 'a_mem|*' } | ForEach-Object { $_.Args -replace '^-Gb ', '' }) -join ','
+    return "$gbs$(if (@($play.Lines) -contains 'mem_none') { ' none' })"
+  }
+  $memSeen = @(foreach ($pc in @(64, 4), @(32, 12), @(24, 16), @(23, 4), @(16, 4), @(15, 4), @(15, 6), @(14, 4), @(12, 4), @(8, 4), @(0, 4), @(0, 16), @(64, 24), @(12, 0)) { Get-MemoryView $pc[0] $pc[1] })
+  Check "step 7, memory: the buttons by the memory of the PC and of the server ($($memSeen -join ' / '))" (($memSeen -join '/') -eq '6,8,12,16/6,8,16/6,8,12/6,8,12/6,8/6/ none/6/ none/ none/6,8,12,16/6,8,12/6,8,12,16/')
+  $memStep = [IO.File]::ReadAllText((Join-Path $Setup '21_server_memory.ps1'))
+  Check 'step 7, memory: the bound is that of step 21 (RAM - 8, not less than 2, whole GB)' ($memStep.Contains('$max = [math]::Max(2, $ram - 8)') -and $memStep.Contains('$ram = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)') -and (Get-FunctionText $Steps 'Get-L2MemorySizes').Contains('[math]::Max(2, $RamGb - 8)') -and (Get-FunctionText $Steps 'Get-L2RamGb').Contains('[math]::Floor((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB)'))
+  $memRun = Get-TestState $null
+  $memRun.RamGb = 64; $memRun.HeapGb = 4; $memRun.ServerRunning = $true
+  Check 'step 7, memory: no buttons while the server runs' (@((Get-TestStep $memRun 'play').Actions | Where-Object { $_.Label -like 'a_mem|*' }).Count -eq 0)
   # Spoiled copy: step 4 "done" without the record - the "files changed" state must then fail its check.
   $stepsText = (Get-FunctionAst $Steps 'Get-L2Steps').Body.Extent.Text
+  $sizesLine = 'Get-L2MemorySizes ([int]$st.RamGb)'
+  Check 'spoil: the line of the sizes of the memory is there' $stepsText.Contains($sizesLine)
+  Set-Item function:Get-SpoiledMemory (New-SpoiledBlock $stepsText $sizesLine 'Get-L2MemorySizes 0')
+  Check 'spoil caught: sizes without looking at the PC - 16 GB are offered on a PC with 15' ((Get-MemoryView 15 4 'Get-SpoiledMemory') -eq '6,8,12,16')
   $doneLine = 'elseif ($st.BotsLogOk -and $st.Kb -and $buildSame)'
   Check 'spoil: the line of "done" of step 4 is there' $stepsText.Contains($doneLine)
   Set-Item function:Get-SpoiledSteps (New-SpoiledBlock $stepsText $doneLine 'elseif ($st.BotsLogOk -and $st.Kb)')

@@ -8,8 +8,10 @@
 ;    delete the folder with the world: a folder the player had before, or a copy of it, is never deleted.
 ;  - The uninstaller renames the folder first: Windows refuses while anything inside is in use (the world, the base, the game), and then
 ;    nothing is deleted at all.
+;  - An older launcher is never put over a newer one (ADR-2018): the newer one is removed first, by hand. 0.1.0 is above any 0.1.0-beta.N.
 ;  - No rights of the administrator: everything belongs to the user who runs it.
-; Codes of /S: 0 - done, 2 - Windows or a file refused, 3 - the folder does not fit, 4 - the launcher or the world is running.
+; Codes of /S: 0 - done, 2 - Windows or a file refused, 3 - the folder does not fit, 4 - the launcher or the world is running, 5 - the
+; launcher in the folder is newer than this one.
 ; The uninstaller with /S keeps the game folder; /S /DELETEGAME deletes it, code 3 - it is not ours to delete.
 
 Unicode true
@@ -20,6 +22,7 @@ SetCompressor /SOLID lzma
 !include MUI2.nsh
 !include LogicLib.nsh
 !include FileFunc.nsh
+!include WordFunc.nsh
 !include WinVer.nsh
 !include x64.nsh
 !include nsDialogs.nsh
@@ -73,6 +76,8 @@ VIAddVersionKey "LegalCopyright" ""
 Var Mode        ; new - the files of the project are put too, launcher - only the launcher
 Var FolderWas   ; 1 - the folder is there already
 Var Refusal     ; why the folder does not fit; empty - it does
+Var RefusalCode ; the code of /S for it
+Var LauncherWas ; the version of the launcher in the folder, in its own words
 Var MayDelete   ; 1 - this setup made the game folder
 Var DeleteGame  ; 1 - the player asked to delete it too
 Var DeleteBox
@@ -157,9 +162,113 @@ Function IsPlainPath
   StrCpy $R1 1
 FunctionEnd
 
+; $R0 - a program; $LauncherWas - its version in its own words; empty - it has none.
+Function ReadVersion
+  StrCpy $LauncherWas ""
+  System::Call '$SYSDIR\version.dll::GetFileVersionInfoSizeW(w R0, *i) i .R1'
+  ${If} $R1 = 0
+    Return
+  ${EndIf}
+  System::Alloc $R1
+  Pop $R2
+  System::Call '$SYSDIR\version.dll::GetFileVersionInfoW(w R0, i 0, i R1, p R2) i .R3'
+  ${If} $R3 != 0
+    ; The words are kept by the language and the letters of the file.
+    System::Call '$SYSDIR\version.dll::VerQueryValueW(p R2, w "\VarFileInfo\Translation", *p .R4, *i .R5) i .R3'
+    ${If} $R3 != 0
+    ${AndIf} $R5 >= 4
+      System::Call '*$R4(&i2 .R6, &i2 .R7)'
+      IntFmt $R6 "%04x" $R6
+      IntFmt $R7 "%04x" $R7
+      System::Call '$SYSDIR\version.dll::VerQueryValueW(p R2, w "\StringFileInfo\$R6$R7\ProductVersion", *p .R4, *i .R5) i .R3'
+      ${If} $R3 != 0
+      ${AndIf} $R5 > 0
+        System::Call 'kernel32::lstrcpynW(w .R8, p R4, i 64)'
+        StrCpy $LauncherWas $R8
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  System::Free $R2
+FunctionEnd
+
+; $R0 - "0.1.0-beta.2" or "0.1.0"; $R1 - four numbers, 0.1.0.2 and 0.1.0.999999999; empty - it is written in some other way.
+Function ToNumbers
+  StrCpy $R1 ""
+  StrCpy $R2 $R0
+  StrCpy $R3 "999999999"
+  StrCpy $R4 0
+  ${Do}
+    StrCpy $R5 $R0 1 $R4
+    ${If} $R5 == "-"
+      StrCpy $R2 $R0 $R4
+      StrCpy $R3 $R0 "" $R4
+      StrCpy $R5 $R3 6
+      ${If} $R5 != "-beta."
+        Return
+      ${EndIf}
+      StrCpy $R3 $R3 "" 6
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R4 $R4 + 1
+  ${LoopUntil} $R5 == ""
+  StrCpy $R2 "$R2.$R3"
+  ; $R6 - dots, $R7 - digits after the last one.
+  StrCpy $R4 0
+  StrCpy $R6 0
+  StrCpy $R7 0
+  ${Do}
+    StrCpy $R5 $R2 1 $R4
+    ${If} $R5 == "."
+    ${OrIf} $R5 == ""
+      ${If} $R7 = 0
+      ${OrIf} $R7 > 9
+        Return
+      ${EndIf}
+      StrCpy $R7 0
+      ${If} $R5 == ""
+        ${ExitDo}
+      ${EndIf}
+      IntOp $R6 $R6 + 1
+    ${Else}
+      StrCpy $R8 0
+      ${DoWhile} $R8 < 10
+        ${If} $R5 == $R8
+          ${ExitDo}
+        ${EndIf}
+        IntOp $R8 $R8 + 1
+      ${Loop}
+      ${If} $R8 = 10
+        Return
+      ${EndIf}
+      IntOp $R7 $R7 + 1
+    ${EndIf}
+    IntOp $R4 $R4 + 1
+  ${Loop}
+  ${If} $R6 = 3
+    StrCpy $R1 $R2
+  ${EndIf}
+FunctionEnd
+
+; $R1 = 1 - the launcher in $INSTDIR is newer than this one. A version that cannot be read stops nothing: such a file is no launcher of ours.
+Function IsOlderThanThere
+  StrCpy $R0 "$INSTDIR\${EXE}"
+  Call ReadVersion
+  StrCpy $R0 $LauncherWas
+  Call ToNumbers
+  StrCpy $R9 $R1
+  ${If} $R9 == ""
+    StrCpy $R1 0
+    Return
+  ${EndIf}
+  StrCpy $R0 "${VERSION}"
+  Call ToNumbers
+  ${VersionCompare} $R9 $R1 $R1
+FunctionEnd
+
 ; $INSTDIR is looked at: $Refusal - why it does not fit, else $Mode and $FolderWas.
 Function CheckFolder
   StrCpy $Refusal ""
+  StrCpy $RefusalCode 3
   ; "D:\Games\" is "D:\Games"
   ${Do}
     StrCpy $R0 $INSTDIR 1 -1
@@ -227,6 +336,14 @@ Function CheckFolder
   ${ElseIf} ${FileExists} "$INSTDIR"
     StrCpy $Refusal "$(NotEmpty)"
     Return
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\${EXE}"
+    Call IsOlderThanThere
+    ${If} $R1 = 1
+      StrCpy $Refusal "$(Older)"
+      StrCpy $RefusalCode 5
+      Return
+    ${EndIf}
   ${EndIf}
   ; Can anything be written there?
   ClearErrors
@@ -303,7 +420,7 @@ Function .onInit
   ${If} ${Silent}
     Call CheckFolder
     ${If} $Refusal != ""
-      SetErrorLevel 3
+      SetErrorLevel $RefusalCode
       Quit
     ${EndIf}
   ${EndIf}

@@ -1,7 +1,8 @@
 // How many bots settle the world and how fast: one for the tick of the page "Setup" and for the window of Home. The rules - src\population.ts.
 import { useId } from "react";
 import { useWords, type Lang, type Translate } from "../i18n";
-import { botsOf, counts, FIELDS, fieldsOf, howOf, isShort, LIMITS, minutesOf, NOBODY, numberOf, PACES, spanOf, UNKNOWN_MOST, wavesOf, type Choice, type Over, type Waves } from "../population";
+import { botsOf, FIELDS, fieldsOf, howOf, isShort, LIMITS, minutesOf, NOBODY, numberOf, offers, PACES, spanOf, UNKNOWN_MOST, wavesOf, type Choice, type Over, type Waves } from "../population";
+import type { ServerMemory } from "../project";
 import { Icon } from "./icons";
 
 /** "60 bots in about 2 hours"; over the bots that are there - how many of them are new. */
@@ -14,6 +15,10 @@ interface Props {
 	choice: Choice;
 	/** About how many bots the memory of the server carries; null - not known. */
 	most: number | null;
+	/** The sizes of it: a closed number says which of them it needs. */
+	memory: ServerMemory | null;
+	/** To the card of the memory on "Settings". */
+	onMemory: () => void;
 	/** The bots of the world already. */
 	over?: Over;
 	/** Another press is on its way. */
@@ -21,38 +26,62 @@ interface Props {
 	onChoice: (choice: Choice) => void;
 }
 
-export function PopulationChoice({ choice, most, over = NOBODY, closed, onChoice }: Props) {
+export function PopulationChoice({ choice, most, memory, onMemory, over = NOBODY, closed, onChoice }: Props) {
 	const { t, lang } = useWords();
 	const id = useId();
 	const { there, above } = over;
 	const bots = botsOf(choice, most, above);
 	const order = wavesOf(choice, most, over);
 	const how = order && howOf(order, there);
-	if (bots === null) {
-		return <p className="population-choice tone-quiet">{above > 0 ? t("population.memoryMore", { most: most ?? UNKNOWN_MOST }) : t("population.memoryNone")}</p>;
-	}
 	const short = isShort(most);
-	const typed = fieldsOf(choice, bots, there);
-	return (
-		<div className="population-choice">
+	const numbers = offers(choice, most, above, memory?.variants ?? []);
+	// Before the installation there is no file of the server to change: the memory is added after it.
+	const installed = memory?.limit.kind === "set";
+	const few = bots === null && above === 0 ? "population.memoryNone" : installed ? "population.memory" : "population.memory.new";
+	const choices = numbers.length > 0 && (
+		<>
 			<p id={`${id}-bots`} className="population-name">
 				{t(above > 0 ? "population.bots.more" : "population.bots")}
 				{above > 0 && <span className="tone-quiet"> {t(above > there ? "population.now.goes" : "population.now", { there, above })}</span>}
 			</p>
 			<div className="choices population-choices population-counts" role="radiogroup" aria-labelledby={`${id}-bots`} aria-describedby={short ? `${id}-memory` : undefined}>
-				{counts(choice, most, above).map((count) => (
-					<label key={count} className={`choice ${closed ? "choice-closed" : ""}`}>
-						{/* Not `disabled`: it would lose the focus of the keyboard. */}
-						<input type="radio" name={`${id}-bots`} checked={count === bots} aria-disabled={closed} onChange={() => closed || onChoice({ ...choice, bots: count })} />
-						<span className="choice-size">{count}</span>
-					</label>
-				))}
+				{numbers.map(({ bots: count, gb }) => {
+					const locked = closed || gb !== null;
+					return (
+						<label key={count} className={`choice ${locked ? "choice-closed" : ""}`}>
+							{/* Not `disabled`: it would lose the focus of the keyboard. */}
+							<input type="radio" name={`${id}-bots`} checked={count === bots} aria-disabled={locked} onChange={() => locked || onChoice({ ...choice, bots: count })} />
+							<span className="choice-size">{count}</span>
+							{gb !== null && <span className="choice-needs">{t("population.needs", { gb })}</span>}
+						</label>
+					);
+				})}
 			</div>
-			{short && (
-				<p id={`${id}-memory`} className="tone-quiet">
-					{t("population.memory", { most })}
-				</p>
+		</>
+	);
+	const why = (short || bots === null) && (
+		<p id={`${id}-memory`} className="tone-quiet">
+			{t(few, { most: most ?? UNKNOWN_MOST })}{" "}
+			{installed && (
+				<button type="button" className="quiet-link" onClick={onMemory}>
+					{t("population.memory.open")}
+				</button>
 			)}
+		</p>
+	);
+	if (bots === null) {
+		return (
+			<div className="population-choice">
+				{choices}
+				{why}
+			</div>
+		);
+	}
+	const typed = fieldsOf(choice, bots, there);
+	return (
+		<div className="population-choice">
+			{choices}
+			{why}
 			<p id={`${id}-pace`} className="population-name">
 				{t("population.pace")}
 			</p>

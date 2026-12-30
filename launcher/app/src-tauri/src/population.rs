@@ -38,8 +38,6 @@ const FORMAT: u32 = 1;
 const LIMIT: Duration = Duration::from_secs(60);
 /// Ms. The server tells its own start by another clock than Windows does.
 const CLOCKS_APART: u64 = 2000;
-/// GB for a server that is not made yet: the default of its build.
-const NEW_SERVER: u64 = 4;
 
 /// So many bots of the world in all; of those that are not there yet `first` at once, the others in waves of 1 to `wave`, about `pause`
 /// minutes apart.
@@ -328,9 +326,10 @@ fn population(root: &Path, told: &Read<Told>, order: &Read<Placed>, seen: &Obser
     }
 }
 
-fn most(root: &Path) -> Option<u32> {
+fn most(root: &Path, outside: &dyn Outside) -> Option<u32> {
     if !root.join(GAME).is_dir() {
-        return Some(server_memory::bots(NEW_SERVER * GB));
+        let gb = server_memory::of_a_new_server(outside.memory().map(|memory| memory.total));
+        return Some(server_memory::bots(u64::from(gb) * GB));
     }
     match server_memory::read_limit(root) {
         Limit::Set { bytes } => Some(server_memory::bots(bytes)),
@@ -362,7 +361,7 @@ pub fn look(root: &Path, seen: &Observed, updating: bool, job: &PopulationJob, o
         Read::Whole(told) => (told.adds, told.bots, told.above()),
         Read::Absent | Read::Strange => (false, 0, 0),
     };
-    PopulationView { state: population(root, &told, &order, seen, outside), adds, there, above, refused, most: most(root), work, failure, locked }
+    PopulationView { state: population(root, &told, &order, seen, outside), adds, there, above, refused, most: most(root, outside), work, failure, locked }
 }
 
 /// The order of an installation whose launcher was closed (takeover.rs).

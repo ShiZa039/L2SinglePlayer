@@ -3,7 +3,7 @@
 // No DOM and no React here: tests\population.test.ts runs it.
 import { elsewhere } from "./aside";
 import type { WordKey } from "./i18n";
-import type { Busy, JobEnd, Order, ProjectState, Setup, StageId, StepFailure } from "./project";
+import type { Busy, JobEnd, Order, ProjectState, Setup, StageId, StepFailure, Variant } from "./project";
 import type { Line } from "./sleep";
 
 /** What is ordered: bots - all of them in the world, with those that are there already; first - at once when the player enters, wave - the most
@@ -51,7 +51,7 @@ export interface PopulationView {
 	locked: "noStep" | "notInstalled" | "updating" | null;
 }
 
-/** The numbers of bots that are offered, as far as the memory of the server carries them. */
+/** The numbers of bots that are offered. Those the memory of the server does not carry are shown closed. */
 export const BOTS: readonly number[] = [30, 60, 100, 150, 200, 300, 500];
 const USUAL_BOTS = 60;
 /** So many are offered at the most while nobody knows the memory: a new server carries them. */
@@ -115,7 +115,7 @@ function offered(most: number | null, above: number): number[] {
 	return BOTS.filter((count) => count > above && count <= (most ?? UNKNOWN_MOST));
 }
 
-/** Some of the numbers are not shown: the memory of the server does not carry them. */
+/** Some of the numbers are closed: the memory of the server does not carry them. */
 export function isShort(most: number | null): most is number {
 	return BOTS.some((count) => !carries(count, most));
 }
@@ -130,10 +130,27 @@ export function botsOf({ bots }: Choice, most: number | null, above = 0): number
 	return near.at(-1) ?? (above > 0 ? numbers[0] : null) ?? null;
 }
 
-/** The numbers to choose from: only what the memory carries. One that was ordered past them stands among them. */
+/** The numbers that can be chosen: only what the memory carries. One that was ordered past them stands among them. */
 export function counts({ bots }: Choice, most: number | null, above = 0): number[] {
 	const numbers = offered(most, above);
 	return bots === null || bots <= above || numbers.includes(bots) || !carries(bots, most) ? numbers : [...numbers, bots].sort((a, b) => a - b);
+}
+
+/** A number of the page; gb - so much memory the server has to have for it, null - it can be chosen. */
+export interface Offer {
+	bots: number;
+	gb: number | null;
+}
+
+/** The numbers of the page, the closed ones after those that can be chosen. While nobody knows the memory nothing is said to be too much for it,
+ * and a number no size of the memory carries is not shown. */
+export function offers(choice: Choice, most: number | null, above: number, sizes: readonly Pick<Variant, "gb" | "bots">[]): Offer[] {
+	const open = counts(choice, most, above).map((bots): Offer => ({ bots, gb: null }));
+	const closed = BOTS.filter((count) => count > above && !carries(count, most)).flatMap((count): Offer[] => {
+		const enough = sizes.filter(({ bots }) => bots >= count).map(({ gb }) => gb);
+		return enough.length > 0 ? [{ bots: count, gb: Math.min(...enough) }] : [];
+	});
+	return [...open, ...closed];
 }
 
 function waves(bots: number, [first, wave, pause]: Numbers): Waves {

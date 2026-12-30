@@ -410,6 +410,14 @@ export const SETUP_DEMOS: Record<string, SetupDemo> = {
 		setup: { ...SETUP_READY, last: { kind: "update", also: [], population: null, result: { kind: "notFit", why: "noLocalDb" }, stages: LOOKED.filter(({ id }) => id !== "asleep"), seconds: 6 } },
 		verdict: ASLEEP,
 	},
+	/** The new version asks for a newer launcher; with &launcher=newer there is one. */
+	updateOldLauncher: {
+		setup: { ...SETUP_READY, needsSleep: true, last: { kind: "update", also: [], population: null, result: { kind: "notFit", why: "oldLauncher" }, stages: LOOKED, seconds: 6 } },
+		verdict: AWAKE,
+		parts: "works",
+	},
+	/** The files of the folder were put there past the launcher, and they ask for a newer one. */
+	folderOldLauncher: { setup: { ...SETUP_READY, closed: "oldLauncher" }, verdict: ASLEEP },
 	/** GitHub did not answer, and the world works on. */
 	updateNotKnown: {
 		setup: { ...SETUP_READY, needsSleep: true, last: { kind: "update", also: [], population: null, result: { kind: "notFit", why: "unknown" }, stages: LOOKED, seconds: 6 } },

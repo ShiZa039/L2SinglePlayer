@@ -56,6 +56,7 @@ mod hidden_step;
 mod job_end;
 mod job_lock;
 mod launch;
+mod launcher_contract;
 mod launcher_release;
 mod llm_slots;
 mod llm_switch;

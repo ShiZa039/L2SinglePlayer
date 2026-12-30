@@ -57,13 +57,14 @@ export const POPULATION_DEMOS: Record<string, SetupDemo> = {
 	botsOdd: asleep({ failure: step39("something nobody has thought of") }),
 	botsLocked: asleep({ locked: "updating" }),
 	botsLittle: awake({ most: 30 }),
-	/** 10 GB: all the numbers are offered. */
+	/** 10 GB: all the numbers can be chosen. */
 	botsMany: awake({ most: 510 }),
-	botsFresh: fresh({ most: null }),
-	botsFreshLittle: fresh({ most: 90 }),
+	/** 6 GB on a computer with 16 GB and more, 4 GB on a weaker one. */
+	botsFresh: fresh({ most: 270 }),
+	botsFreshLittle: fresh({ most: 150 }),
 	/** The launcher was closed before the installation came to the bots: "Continue" orders the same ones. */
 	botsBroken: {
-		...fresh({ most: null }),
+		...fresh({ most: 270 }),
 		setup: {
 			...SETUP_READY,
 			install: FRESH,

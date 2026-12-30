@@ -20,8 +20,8 @@ use crate::setup_phases::{
 };
 use crate::setup_plan::StageId::{Asleep, Bots, Core, Database, Download, LlmCpu, LlmCuda, LlmVulkan, Replace, Schema};
 use crate::setup_plan::{
-    a_step_runs, closed, install_plan, order, path_fits, phases, rest_after_core, servers, usual_seconds, Channel, Closed, Growing,
-    InstallClosed, InstallPlan, JobKind, LlmOffer, Order, Servers, StageId, Stranger, Wish, LLM_STEP_WORD,
+    self, a_step_runs, install_plan, order, path_fits, phases, rest_after_core, servers, usual_seconds, Channel, Closed, Growing,
+    InstallClosed, InstallPlan, JobKind, LlmOffer, NewVersion, Order, Servers, StageId, Stranger, Wish, LLM_STEP_WORD,
     STEP_CLIENT, STEP_GEODATA_GET,
 };
 use crate::state::Log;
@@ -260,6 +260,8 @@ fn the_model_in_a_press() {
     }
     let busy = order(Wish::Llm { client: false, voice: false }, true, Some(Closed::Busy), false, false, &no_path, &Folder::Zip);
     assert_eq!(busy, Err(FailureKind::Busy));
+    let too_old = order(Wish::Llm { client: false, voice: false }, true, Some(Closed::OldLauncher), false, false, &no_path, &Folder::Zip);
+    assert_eq!(too_old, Err(FailureKind::Closed), "step 08 may be another one by now");
     // With the server it goes after the sleep of the world, as the server does.
     let asleep = order(Wish::Install { llm: true, client: false, voice: false, population: None }, true, None, true, false, &InstallPlan { closed: None, ..no_path }, &Folder::Zip);
     assert_eq!(asleep.unwrap().stages(), [Asleep, Core, Bots, StageId::Geodata, LlmCuda]);
@@ -362,6 +364,13 @@ fn what_the_servers_do() {
 
 #[test]
 fn when_it_is_closed() {
+    let closed = |servers, can_sleep, busy, aside| {
+        let known = setup_plan::closed(servers, can_sleep, busy, aside, true);
+        // A launcher that is too old changes nothing while a step works, and goes before all else.
+        let steps = known.filter(|closed| closed.by_a_step());
+        assert_eq!(setup_plan::closed(servers, can_sleep, busy, aside, false), steps.or(Some(Closed::OldLauncher)));
+        known
+    };
     assert_eq!(closed(Servers::Down, false, false, None), None);
     assert_eq!(closed(Servers::Up, true, false, None), None);
     assert_eq!(closed(Servers::Up, false, false, None), Some(Closed::World));
@@ -395,14 +404,16 @@ fn what_a_press_comes_to() {
     let update = |picked: Option<&str>, folder: &Folder| {
         order(Wish::Update(picked.and_then(Channel::of)), true, None, true, false, &nothing, folder).map(pressed)
     };
-    // With a database of the folder the same branch is looked at before the world falls asleep.
+    // The same branch is looked at before the world falls asleep.
     for (picked, folder, branch) in [(None, &git("dev", true), "dev"), (Channel::of("stage"), &zip, "stage")] {
-        let done = order(Wish::Update(picked), true, None, true, true, &nothing, folder).unwrap();
-        assert_eq!((done.look.as_deref(), &done.runs[0].args[1][..]), (Some(branch), branch));
-        assert_eq!(done.stages(), [StageId::Look, Asleep, Download, Replace, Bots]);
+        for own_database in [true, false] {
+            let done = order(Wish::Update(picked), true, None, true, own_database, &nothing, folder).unwrap();
+            assert_eq!(done.look, Some(NewVersion { branch: branch.into(), own_database }));
+            assert_eq!((&done.runs[0].args[1][..], done.stages()), (branch, vec![StageId::Look, Asleep, Download, Replace, Bots]));
+        }
     }
     let to = |branch: &str| {
-        let stages = vec![Asleep, Download, Replace, Bots];
+        let stages = vec![StageId::Look, Asleep, Download, Replace, Bots];
         Ok((vec!["23"], vec!["-Branch".to_string(), branch.to_string()], stages))
     };
     assert_eq!(update(None, &git("dev", true)), to("dev"));
@@ -420,6 +431,7 @@ fn what_a_press_comes_to() {
     for (reason, kind) in [
         (Closed::World, FailureKind::Closed),
         (Closed::Unknown, FailureKind::Closed),
+        (Closed::OldLauncher, FailureKind::Closed),
         (Closed::Busy, FailureKind::Busy),
         (Closed::LlmElsewhere, FailureKind::Busy),
     ] {

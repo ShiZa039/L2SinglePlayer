@@ -31,6 +31,7 @@ const {
 	mayRepeat,
 	mayUpdate,
 	megabytes,
+	needsNewLauncher,
 	newsOf,
 	notReady,
 	offersRepeat,
@@ -46,6 +47,7 @@ const {
 	serverBeyondPlan,
 	serverJob,
 	toStore,
+	updateClosed,
 	updatedBy,
 	updateWord,
 	wasTried,
@@ -243,14 +245,38 @@ test("no file of the step, and the database of the wizard", () => {
 });
 
 test("the new version does not fit the folder: nothing to repeat; it is not known: once more", () => {
-	const end = (why: "noLocalDb" | "unknown") => endOf(ended("update", { kind: "notFit", why }), state(READY));
-	for (const why of ["noLocalDb", "unknown"] as const) {
+	const end = (why: "noLocalDb" | "oldLauncher" | "unknown") => endOf(ended("update", { kind: "notFit", why }), state(READY));
+	for (const why of ["noLocalDb", "oldLauncher", "unknown"] as const) {
 		assert.deepEqual([end(why).title, end(why).tone, end(why).stage, end(why).details], ["setup.notBegun.update", "attention", null, null]);
 		assert.deepEqual(words(end(why).lines), [`setup.notFit.${why}`]);
 		assert.ok(isWordKey(`setup.notFit.${why}`));
 	}
 	assert.equal(end("noLocalDb").retry, false);
+	assert.equal(end("oldLauncher").retry, false);
 	assert.equal(end("unknown").retry, true);
+});
+
+test("a project that asks for a newer launcher closes every work but playing, and the way to the launcher is the main button", () => {
+	const refused = ended("update", { kind: "notFit", why: "oldLauncher" });
+	assert.deepEqual([needsNewLauncher(READY), needsNewLauncher({ ...READY, last: refused }), needsNewLauncher({ ...READY, closed: "oldLauncher" })], [false, true, true]);
+	assert.equal(needsNewLauncher({ ...READY, closed: "busy", last: ended("update", { kind: "notFit", why: "noLocalDb" }) }), false);
+	const all: Setup = { ...offers(withStages("bots")), closed: "oldLauncher" };
+	const word = "setup.closed.oldLauncher";
+	for (const kind of ["install", "update", "llm", "client", "voice"] as const) {
+		assert.equal(closedFor(kind, all), word, kind);
+		assert.equal(mayRepeat(kind, all, null, null, NEWER), false, kind);
+	}
+	assert.deepEqual([installClosed(all), updateClosed(all), mayInstall(all, null), mayUpdate(all, null, NEWER, null)], [word, word, false, false]);
+	// The version that was refused does not close what the project of the folder can do.
+	const open: Setup = { ...all, closed: null, last: refused };
+	assert.deepEqual([installClosed(open), mayInstall(open, null)], [null, true]);
+	for (const setup of [all, open, { ...READY, closed: "oldLauncher", unfinished: true } as Setup]) {
+		assert.equal(mainButton(setup, NEWER), null);
+	}
+	for (const language of ["ru", "en"] as const) {
+		assert.ok(translate(language, word).includes(translate(language, "launcher.old.title")), language);
+		assert.ok(translate(language, word).includes(translate(language, "nav.setup")), language);
+	}
 });
 
 test("what closes the installation leaves the update open", () => {
@@ -833,9 +859,9 @@ test("every stage, state and phase of the core has words", () => {
 	assert.deepEqual(names("setup.stage."), Object.keys(stages).sort());
 	assert.deepEqual(names("setup.state."), Object.keys(states).sort());
 	assert.deepEqual(names("setup.phase."), Object.keys(phases).sort());
-	assert.deepEqual(names("setup.closed."), ["busy", "clientElsewhere", "llmElsewhere", "ownFolder", "unknown", "voiceElsewhere", "world"]);
+	assert.deepEqual(names("setup.closed."), ["busy", "clientElsewhere", "llmElsewhere", "oldLauncher", "ownFolder", "unknown", "voiceElsewhere", "world"]);
 	assert.deepEqual(names("setup.installClosed."), ["noStep", "path", "unfinished"]);
-	assert.deepEqual(names("setup.notFit."), ["noLocalDb", "unknown"]);
+	assert.deepEqual(names("setup.notFit."), ["noLocalDb", "oldLauncher", "unknown"]);
 	assert.deepEqual(Object.keys(setupEn).sort(), Object.keys(setupRu).sort());
 });
 

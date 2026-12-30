@@ -196,6 +196,7 @@ fn nothing_beside_a_world_or_another_step() {
             (Closed::LlmElsewhere, FailureKind::Busy),
             (Closed::World, FailureKind::Closed),
             (Closed::Unknown, FailureKind::Closed),
+            (Closed::OldLauncher, FailureKind::Closed),
         ] {
             assert_eq!(order(work, Some(closed), false, &repairs).err(), Some(failure), "{work:?} {closed:?}");
         }

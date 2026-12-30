@@ -73,7 +73,7 @@ fn the_last_stage_of_the_server() {
     let gate = Arc::new(AtomicBool::new(false));
     steps(&windows, gate.clone(), false);
     let before = population(inspector.inspect());
-    assert_eq!((before.state, before.locked, before.most), (NOT_PLACED, Some(PopulationLock::NotInstalled), Some(150)));
+    assert_eq!((before.state, before.locked, before.most), (NOT_PLACED, Some(PopulationLock::NotInstalled), Some(270)));
     assert!(!setup(&inspector).install.stages.contains(&StageId::Population), "it is asked for by the player alone");
     let state = inspector.install_server(false, true, false, false, Some(SIXTY));
     assert_eq!(state.step_failure, None);

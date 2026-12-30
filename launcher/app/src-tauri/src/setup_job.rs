@@ -23,15 +23,17 @@ use crate::hidden_step::{written, FailureKind, StepFailure};
 use crate::job_end::{not_come_to, settle};
 pub use crate::job_end::{Awake, Fallen, JobEnd, JobResult, Unfit};
 use crate::job_lock::{is_taken, JobLock};
+use crate::launcher_contract;
 use crate::local_db::{self, Mark};
 use crate::outside::Outside;
 use crate::population::PopulationJob;
 use crate::project_client::FolderJob;
 use crate::project_git;
 use crate::repair_plan;
+use crate::server_memory;
 use crate::setup_plan::{
     self, a_step_runs, installs_the_model, is_unfinished, only_aside, runs_file, runs_with, servers, stages_of, Closed, JobKind, LlmOffer,
-    Order, Run, Servers, StageId, Stranger, STEP_POPULATION,
+    NewVersion, Order, Run, Servers, StageId, Stranger, STEP_POPULATION,
 };
 use crate::setup_progress::{Job, Progress};
 use crate::setup_record::{self, Record};
@@ -238,7 +240,7 @@ impl SetupJob {
         Setup {
             job,
             last,
-            closed: if own_folder { Some(Closed::OwnFolder) } else { setup_plan::closed(servers, can_sleep, busy, elsewhere) },
+            closed: if own_folder { Some(Closed::OwnFolder) } else { setup_plan::closed(servers, can_sleep, busy, elsewhere, known.fits_launcher) },
             needs_sleep: !busy && can_sleep && servers == Servers::Up,
             install,
             folder: known.folder.clone(),
@@ -472,14 +474,9 @@ impl Worker {
     /// What comes before the first step; Some - it will not be.
     fn prepare(&self) -> Option<JobResult> {
         // Before the world falls asleep: an update that will not be is no reason to stop the game.
-        if let Some(branch) = &self.order.look {
+        if let Some(version) = &self.order.look {
             self.progress(|progress, now| progress.begin(&[StageId::Look], now));
-            let why = match knows_local_database(&self.root, branch, &*self.outside) {
-                Some(true) => None,
-                Some(false) => Some(Unfit::NoLocalDb),
-                None => Some(Unfit::Unknown),
-            };
-            if let Some(why) = why {
+            if let Some(why) = self.unfit(version) {
                 self.progress(|progress, now| progress.fail(now));
                 return Some(JobResult::NotFit { why });
             }
@@ -494,6 +491,21 @@ impl Worker {
             self.progress(|progress, now| progress.end(now));
         }
         None
+    }
+
+    /// The launcher first: whatever else a version that asks for a newer one lacks, it may only look so from here.
+    fn unfit(&self, NewVersion { branch, own_database }: &NewVersion) -> Option<Unfit> {
+        if launcher_contract::fits_branch(&*self.outside, branch) == Some(false) {
+            return Some(Unfit::OldLauncher);
+        }
+        if !own_database {
+            return None;
+        }
+        match knows_local_database(&self.root, branch, &*self.outside) {
+            Some(true) => None,
+            Some(false) => Some(Unfit::NoLocalDb),
+            None => Some(Unfit::Unknown),
+        }
     }
 
     fn go(&self, under_way: Option<UnderWay>) -> (JobResult, Vec<Fallen>) {
@@ -541,6 +553,9 @@ impl Worker {
                 },
             }
             self.progress(|progress, now| progress.end(now));
+            if run.stages.iter().any(|stage| matches!(stage, StageId::Schema | StageId::Bots)) {
+                self.give_memory();
+            }
             // Step 01 may have set the server aside: what was planned after it is not all that is missing now.
             let (true, Some(next)) = (self.changes_the_plan(&run), runs.front()) else {
                 continue;
@@ -557,6 +572,15 @@ impl Worker {
             }
         }
         settle(JobResult::Done { changed: self.order.kind == JobKind::Install || version() != before }, fallen)
+    }
+
+    /// A new server gets more memory than it comes with where the computer has it. After either of the two stages: the launcher may have
+    /// been closed between them. The server works without it, and "Settings" can change it at any time: a failure stops nothing.
+    fn give_memory(&self) {
+        let total = self.outside.memory().map(|memory| memory.total);
+        if let Some(change) = server_memory::for_a_new_server(&self.root, total) {
+            drop(self.outside.run_step(&self.root, &change.step()));
+        }
     }
 
     /// A rebuild makes only what it was asked for, unless step 01 has taken the server away.

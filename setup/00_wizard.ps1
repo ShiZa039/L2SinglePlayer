@@ -496,7 +496,7 @@ function Get-L2WorstButtons {
   # 03.12: and the return of the bots' data (a whole copy under backup\).
   $updateSet += (New-L2Action (T 'a_world_restore') $Setup '' 'restore' '')
   $playSet = @((New-L2Action (T 'a_models') $Setup '' 'run'), (New-L2Action (T 'a_server') $Setup '' 'run'), (New-L2Action (T 'a_game') $Setup '' 'run'), (New-L2Action (T 'a_gm') $Setup '' 'run'))
-  foreach ($gbSize in 8, 12, 16) { $playSet += (New-L2Action (T 'a_mem' $gbSize) $Setup '' 'run') }
+  foreach ($gbSize in (Get-L2MemorySizes 0)) { $playSet += (New-L2Action (T 'a_mem' $gbSize) $Setup '' 'run') }
   # 03.12: step 7 - hosts and the longer of the two Fire.dll buttons.
   $fireLabel = T 'a_fire'
   $fireUndoLabel = T 'a_fire_undo'

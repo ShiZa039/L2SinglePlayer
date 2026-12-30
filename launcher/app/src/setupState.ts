@@ -135,7 +135,7 @@ export interface JobEnd {
 		/** The world did not fall asleep with everything saved for sure: the work was not begun. */
 		| { kind: "notAsleep"; why: "unknown" | "forced" | "left" | "cancelled" | "refused" }
 		/** The new version does not fit this folder, or it could not be found out: nothing was changed, and the world was not touched. */
-		| { kind: "notFit"; why: "noLocalDb" | "unknown" };
+		| { kind: "notFit"; why: "noLocalDb" | "oldLauncher" | "unknown" };
 	/** The model, the game and the voice do not wait for the good end of each other: what else did not come out beside `result`. */
 	also: { stage: StageId; failure: StepFailure }[];
 	stages: StageView[];
@@ -273,8 +273,9 @@ export interface Setup {
 	/** The world works and can be put to sleep from here: the player is asked before the work. */
 	needsSleep: boolean;
 	/** Why no work can be begun. The model, the game and the voice do not wait for the world; llmElsewhere, clientElsewhere,
-	 * voiceElsewhere - step 08, 37 or 25 works and is not of this launcher; ownFolder - this launcher works with the folder of the player (ClientView.work). */
-	closed: "world" | "unknown" | "busy" | "llmElsewhere" | "clientElsewhere" | "voiceElsewhere" | "ownFolder" | null;
+	 * voiceElsewhere - step 08, 37 or 25 works and is not of this launcher; ownFolder - this launcher works with the folder of the player (ClientView.work);
+	 * oldLauncher - the project asks for a newer launcher (launcher_contract.rs). */
+	closed: "world" | "unknown" | "busy" | "llmElsewhere" | "clientElsewhere" | "voiceElsewhere" | "ownFolder" | "oldLauncher" | null;
 }
 
 /** What GitHub says of the channel of the folder. */

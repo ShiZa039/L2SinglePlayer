@@ -9,6 +9,7 @@
 #                       24.12: step 2 "Database" - setup\00_wizard_db.ps1, Get-L2DbStep / Get-L2DbLocalStep)
 #  Get-L2StateWord / Get-L2StepHeading / Get-L2UpdStateText / Get-L2TitleTail   03.12: the branch in the list, the titles, -Check
 #  Get-L2FireView / Get-L2NewerLog   03.12: Fire.dll of the client for step 7 (memo), the newer of two logs
+#  Get-L2RamGb / Get-L2MemorySizes   30.12: the memory of the PC (memo) and the sizes of the Game server step 21 would not refuse on it
 #  Get-L2LogView        the end of a step's log and its hints in plain words
 #  Enter-L2StepLock / Test-L2StepLock / Get-L2HeldLocks   the locks of steps 23 and 09 (copies of setup\23_update.ps1)
 #  Invoke-L2Git         git with its output captured (a copy of setup\23_update_tree.ps1)
@@ -289,6 +290,7 @@ function Get-L2State {
   $st.HeapGb = 0
   $javaCfg = Join-Path $Root 'server\game\java.cfg'
   if ("$(Read-L2Text $javaCfg)" -match '-Xmx(\d+)[gG]') { $st.HeapGb = [int]$Matches[1] }
+  $st.RamGb = Get-L2RamGb
   $st.Oom = $false
   foreach ($errName in 'error0.log', 'error1.log') {
     $errFile = Join-Path $Root "server\game\log\$errName"
@@ -382,6 +384,22 @@ function Get-L2TitleTail {
   if ($upd.Branch -and $upd.Sha) { return (T 'title_branch' $upd.Branch (Get-L2ShortSha $upd.Sha)) }
   if ($upd.Sha) { return (T 'title_detached' (Get-L2ShortSha $upd.Sha)) }
   return ''
+}
+
+# 30.12 (owner's quiz): whole GB of the PC, as setup\21_server_memory.ps1 counts them; 0 - Windows did not say. Asked once: it does not change.
+function Get-L2RamGb {
+  param()
+  if (-not $script:RamGb) {
+    $script:RamGb = 0
+    try { $script:RamGb = [int][math]::Floor((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB) } catch { }
+  }
+  return $script:RamGb
+}
+
+# The sizes of the buttons: step 21 leaves 8 GB to Windows, the models and the game (the same bound is there). Memory not known - all.
+function Get-L2MemorySizes {
+  param([int]$RamGb)
+  return @(6, 8, 12, 16 | Where-Object { ($RamGb -le 0) -or ($_ -le [math]::Max(2, $RamGb - 8)) })
 }
 
 function Get-L2Steps {
@@ -516,8 +534,11 @@ function Get-L2Steps {
     if ($st.Oom) { $lines += (T 'play_oom') }
     if ($st.HeapGb -gt 0) { $lines += (T 'mem_now' $st.HeapGb ([math]::Max(0, [int](($st.HeapGb - 1.5) * 60)))) }
     $lines += (T 'mem_guide')
+    $sizes = @(Get-L2MemorySizes ([int]$st.RamGb))
+    # 30.12: no button for more is no mistake of the wizard - the PC has no more to give.
+    if (($st.HeapGb -gt 0) -and ($st.HeapGb -lt 16) -and (@($sizes | Where-Object { $_ -gt $st.HeapGb }).Count -eq 0)) { $lines += (T 'mem_none') }
     if (-not $st.ServerRunning) {
-      foreach ($size in 8, 12, 16) { if ($size -ne $st.HeapGb) { $acts += (New-L2Action (T 'a_mem' $size) (Join-Path $Setup '21_server_memory.bat') "-Gb $size" 'run') } }
+      foreach ($size in $sizes) { if ($size -ne $st.HeapGb) { $acts += (New-L2Action (T 'a_mem' $size) (Join-Path $Setup '21_server_memory.bat') "-Gb $size" 'run') } }
     }
   }
   $steps += (New-L2Step 'play' $status $lines $acts '05_admin.log')

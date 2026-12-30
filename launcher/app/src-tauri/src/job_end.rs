@@ -46,6 +46,8 @@ pub enum JobResult {
 pub enum Unfit {
     /// It does not know a database in the game folder, and this folder has one: the world would not wake with it.
     NoLocalDb,
+    /// It asks for a newer launcher (launcher_contract.rs).
+    OldLauncher,
     /// There was nobody to ask or no answer.
     Unknown,
 }

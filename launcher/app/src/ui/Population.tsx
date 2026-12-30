@@ -3,13 +3,15 @@
 import { useEffect, useId, useState } from "react";
 import { useWords } from "../i18n";
 import { botsOf, choiceOf, FIRST_CHOICE, homePopulation, mayOrder, mayStop, NOBODY, wavesOf, type Choice, type PopulationButton, type PopulationView } from "../population";
-import type { Check } from "../project";
+import type { Check, ServerMemory } from "../project";
 import { Icon } from "./icons";
 import { PopulationChoice, sumOf } from "./PopulationChoice";
 import { Question } from "./Question";
 
 interface TickProps {
 	view: PopulationView;
+	memory: ServerMemory | null;
+	onMemory: () => void;
 	takes: boolean;
 	choice: Choice;
 	closed: boolean;
@@ -18,7 +20,7 @@ interface TickProps {
 }
 
 /** Whether "Install" settles the world too. */
-export function PopulationTick({ view: { most }, takes, choice, closed, onTake, onChoice }: TickProps) {
+export function PopulationTick({ view: { most }, memory, onMemory, takes, choice, closed, onTake, onChoice }: TickProps) {
 	const { t } = useWords();
 	const id = useId();
 	// The memory of the server carries nobody: there is nothing to order.
@@ -36,14 +38,14 @@ export function PopulationTick({ view: { most }, takes, choice, closed, onTake, 
 				<p id={`${id}-about`} className="tone-quiet">
 					{t(none ? "population.memoryNone" : on ? "population.about" : "population.later")}
 				</p>
-				{on && <PopulationChoice choice={choice} most={most} closed={closed} onChoice={onChoice} />}
+				{on && <PopulationChoice choice={choice} most={most} memory={memory} onMemory={onMemory} closed={closed} onChoice={onChoice} />}
 			</div>
 		</div>
 	);
 }
 
 /** The window of the choice: a new order, more bots than there are, or another order instead of that nobody has come by yet. */
-function PopulationWindow({ check: { data, busy, perform }, onClosed }: { check: Check; onClosed: () => void }) {
+function PopulationWindow({ check: { data, busy, perform }, onMemory, onClosed }: { check: Check; onMemory: () => void; onClosed: () => void }) {
 	const { t } = useWords();
 	const view = data?.population ?? null;
 	const ordered = view?.state.kind === "ordered" || view?.state.kind === "waiting" ? view.state.order : null;
@@ -53,6 +55,11 @@ function PopulationWindow({ check: { data, busy, perform }, onClosed }: { check:
 	const most = view?.most ?? null;
 	const waves = wavesOf(choice, most, over);
 	const closed = busy !== null || view?.work != null || view?.locked != null;
+	// The window goes first: over the page "Settings" it would let nothing be pressed.
+	const toMemory = () => {
+		onClosed();
+		onMemory();
+	};
 	return (
 		<Question
 			icon="world"
@@ -69,7 +76,7 @@ function PopulationWindow({ check: { data, busy, perform }, onClosed }: { check:
 			}}
 			onClosed={onClosed}
 		>
-			<PopulationChoice choice={choice} most={most} over={over} closed={closed} onChoice={setChoice} />
+			<PopulationChoice choice={choice} most={most} memory={data?.serverMemory ?? null} onMemory={toMemory} over={over} closed={closed} onChoice={setChoice} />
 			{/* With nothing to order there is only the word about the memory. */}
 			{botsOf(choice, most, over.above) !== null && <p className="tone-quiet">{t(more ? "population.about.more" : "population.about")}</p>}
 		</Question>
@@ -101,7 +108,7 @@ function StopQuestion({ check: { data, busy, perform }, onClosed }: { check: Che
 const DAY_MS = 86_400_000;
 
 /** Home: one line and its buttons, so that the window need not grow. */
-export function PopulationBlock({ check }: { check: Check }) {
+export function PopulationBlock({ check, onMemory }: { check: Check; onMemory: () => void }) {
 	const { t, lang } = useWords();
 	const id = useId();
 	const [asked, setAsked] = useState<"choice" | "stop" | null>(null);
@@ -153,7 +160,7 @@ export function PopulationBlock({ check }: { check: Check }) {
 				))}
 			</div>
 			{details && <p className="path setup-details home-details">{details}</p>}
-			{asked === "choice" && !over && <PopulationWindow check={check} onClosed={() => setAsked(null)} />}
+			{asked === "choice" && !over && <PopulationWindow check={check} onMemory={onMemory} onClosed={() => setAsked(null)} />}
 			{asked === "stop" && !over && <StopQuestion check={check} onClosed={() => setAsked(null)} />}
 		</>
 	);

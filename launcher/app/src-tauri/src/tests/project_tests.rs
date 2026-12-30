@@ -54,9 +54,10 @@ fn steps_are_called_as_in_the_wizard() {
 
 #[test]
 fn one_version_everywhere() {
-    for file in ["tauri.conf.json", r"..\package.json"] {
+    // The fifth place, Cargo.lock, is written by cargo itself.
+    for (file, place) in [("tauri.conf.json", "/version"), (r"..\package.json", "/version"), (r"..\package-lock.json", "/version"), (r"..\package-lock.json", "/packages//version")] {
         let json: Value = serde_json::from_str(&source(file)).unwrap();
-        assert_eq!(json["version"], env!("CARGO_PKG_VERSION"), "{file}");
+        assert_eq!(json.pointer(place).unwrap(), env!("CARGO_PKG_VERSION"), "{file}{place}");
     }
 }
 
@@ -93,7 +94,7 @@ fn shape_of_the_answer() {
     let memory = json!({
         "limit": {"kind": "unknown"},
         "total": 64_u64 << 30,
-        "variants": [variant(4, 150, false), variant(8, 390, false), variant(12, 630, true), variant(16, 870, false)],
+        "variants": [variant(4, 150, false), variant(6, 270, false), variant(8, 390, false), variant(12, 630, true), variant(16, 870, false)],
         "canUndo": false,
         "outOfMemory": false,
         "locked": "noStep",
@@ -131,7 +132,7 @@ fn shape_of_the_answer() {
     assert_eq!(json["admins"], Value::Null);
     let population = json!({
         "state": {"kind": "empty"}, "adds": false, "there": 0, "above": 0,
-        "refused": null, "most": 150, "work": null, "failure": null, "locked": "noStep",
+        "refused": null, "most": 270, "work": null, "failure": null, "locked": "noStep",
     });
     assert_eq!(json["population"], population);
     for name in ["memory", "memoryQuestion", "stepFailure", "modelsLeft"] {

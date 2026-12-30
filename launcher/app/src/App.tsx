@@ -128,6 +128,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	const questionOpen = useQuestionOpen();
 	const [mindTab, setMindTab] = useState(initialTab);
 	const [onAuthorTab, setOnAuthorTab] = useState(false);
+	const [memoryAsked, setMemoryAsked] = useState(0);
 	// One for all screens that show the live world: a screen adds itself to `shown` and takes what it needs.
 	const world = useWorldState(core, {
 		shown: (screen === "settings" && onAuthorTab) || screen === "mind",
@@ -184,6 +185,12 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 		setScreen("mind");
 	};
 
+	/** The memory of the server has its card there. */
+	const showMemory = () => {
+		setMemoryAsked((times) => times + 1);
+		setScreen("settings");
+	};
+
 	const wakeAnyway = (never: boolean) => {
 		if (never) {
 			chooseAsks(false);
@@ -193,7 +200,7 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 	};
 
 	const pages: Record<Screen, ReactNode> = {
-		home: <Home check={check} news={updates.news} onStart={start} />,
+		home: <Home check={check} news={updates.news} onStart={start} onMemory={showMemory} />,
 		world: <WebPage check={check} />,
 		mind: <Mind check={check} world={world} shown={screen === "mind"} tab={mindTab} onTab={setMindTab} onSetup={() => setScreen("setup")} />,
 		settings: (
@@ -205,10 +212,11 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 				updates={updates}
 				launcher={launcher}
 				onAuthor={setOnAuthorTab}
+				memoryAsked={memoryAsked}
 				world={world}
 			/>
 		),
-		setup: <Setup check={check} updates={updates} onWake={wakeFromHome} onLocalAi={showLocalAi} />,
+		setup: <Setup check={check} updates={updates} launcher={launcher} onWake={wakeFromHome} onLocalAi={showLocalAi} onMemory={showMemory} />,
 		diagnostics: <Diagnostics check={check} report={report} onWake={wakeFromHome} />,
 	};
 

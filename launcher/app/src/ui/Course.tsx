@@ -6,7 +6,7 @@ import { useWords, type WordKey } from "../i18n";
 import { meanwhile, worksFrom } from "../llm";
 import type { Check, Job, JobEnd, JobKind, ProjectState, Setup as SetupState, StageId, StageView, StepFailure } from "../project";
 import { phaseWord, stageWord } from "../repair";
-import { clock, endOf, jobTitle, loadedOf, mayRepeat, repeatClosed, repeatOf, repeatWord, wholePercent, type Channel, type News } from "../setup";
+import { clock, endOf, jobTitle, loadedOf, mayRepeat, needsNewLauncher, repeatClosed, repeatOf, repeatWord, wholePercent, type Channel, type News } from "../setup";
 import type { Line } from "../sleep";
 import { WIZARD_FILE } from "./files";
 import { Icon, type IconName } from "./icons";
@@ -182,7 +182,7 @@ export function EndCard({ check, state, setup, last, picked, news, wrong = null,
 						<span>{t(repeatWord(last, setup))}</span>
 					</button>
 				)}
-				<WakeButton check={check} state={state} look={retry || setup.unfinished ? "secondary" : "primary"} onWake={onWake} />
+				<WakeButton check={check} state={state} look={retry || setup.unfinished || needsNewLauncher(setup) ? "secondary" : "primary"} onWake={onWake} />
 				{onLocalAi && lines.some(({ word }) => LOCAL_AI_WORDS.includes(word)) && <LocalAiButton onPress={onLocalAi} />}
 				<LogButton check={check} />
 				{retry && closed && <p className="action-note">{t(closed)}</p>}

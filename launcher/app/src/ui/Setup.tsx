@@ -15,6 +15,7 @@ import {
 	lastSetup,
 	mainButton,
 	mayInstall,
+	needsNewLauncher,
 	orderOf,
 	repeatOf,
 	serverBeyondPlan,
@@ -28,10 +29,11 @@ import { FilePath } from "./FilePath";
 import { WIZARD_FILE } from "./files";
 import { Icon } from "./icons";
 import { LlmTick } from "./LlmCard";
+import type { LauncherUpdates } from "./NewLauncher";
 import { PageHead } from "./PageHead";
 import { PopulationTick } from "./Population";
 import { Question } from "./Question";
-import { VersionCard, type Updates } from "./SetupUpdate";
+import { OldLauncherCard, VersionCard, type Updates } from "./SetupUpdate";
 import { Unready } from "./Unready";
 import { VoiceTick } from "./VoiceCard";
 
@@ -76,9 +78,10 @@ interface ServerProps {
 	onChoice: (choice: Choice) => void;
 	onInstall: () => void;
 	onLocalAi: () => void;
+	onMemory: () => void;
 }
 
-function ServerCard({ check, state, setup, takes, bots, main, onLlm, onClient, onVoice, onBots, onChoice, onInstall, onLocalAi }: ServerProps) {
+function ServerCard({ check, state, setup, takes, bots, main, onLlm, onClient, onVoice, onBots, onChoice, onInstall, onLocalAi, onMemory }: ServerProps) {
 	const { t } = useWords();
 	const id = useId();
 	const { install } = setup;
@@ -121,7 +124,7 @@ function ServerCard({ check, state, setup, takes, bots, main, onLlm, onClient, o
 					{game && <ClientTick check={check} offer={game} room={roomFor(install, state.client, { server: true, llm: takes.llm })} takes={takes.client} onTake={onClient} />}
 					{voice && <VoiceTick offer={voice} room={roomForVoice(install, state.client, { server: true, llm: takes.llm, client: takes.client })} takes={takes.voice} closed={check.busy !== null} onTake={onVoice} />}
 					{state.population && offersPopulation(setup, state.population) && (
-						<PopulationTick view={state.population} takes={bots.takes} choice={bots.choice} closed={check.busy !== null} onTake={onBots} onChoice={onChoice} />
+						<PopulationTick view={state.population} memory={state.serverMemory} onMemory={onMemory} takes={bots.takes} choice={bots.choice} closed={check.busy !== null} onTake={onBots} onChoice={onChoice} />
 					)}
 					<p className="tone-quiet">
 						{t(stages.includes("core") ? "setup.server.time" : net ? "setup.server.timeNet" : "setup.server.timeShort", { minutes: wholeMinutes(seconds), disk: needGb(install.needed) })}
@@ -197,13 +200,17 @@ function Refusal({ check: { refused, setupFailure } }: { check: Check }) {
 interface Props {
 	check: Check;
 	updates: Updates;
+	/** What GitHub said of the launcher itself. */
+	launcher: LauncherUpdates;
 	/** The way of the button on Home, and Home itself. */
 	onWake: () => void;
 	/** The card of the bot AI model on "Intelligence". */
 	onLocalAi: () => void;
+	/** The card of the memory of the server on "Settings". */
+	onMemory: () => void;
 }
 
-export function Setup({ check, updates, onWake, onLocalAi }: Props) {
+export function Setup({ check, updates, launcher, onWake, onLocalAi, onMemory }: Props) {
 	const { t } = useWords();
 	/** The question whether the world may fall asleep. */
 	const [asked, setAsked] = useState<SetupKind | null>(null);
@@ -295,6 +302,7 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 								onLocalAi={onLocalAi}
 							/>
 						)}
+						{needsNewLauncher(setup) && <OldLauncherCard own={data.version} launcher={launcher} />}
 						<ServerCard
 							check={check}
 							state={data}
@@ -309,6 +317,7 @@ export function Setup({ check, updates, onWake, onLocalAi }: Props) {
 							onChoice={setChosen}
 							onInstall={() => begin("install")}
 							onLocalAi={onLocalAi}
+							onMemory={onMemory}
 						/>
 						{gameCard}
 						<VersionCard

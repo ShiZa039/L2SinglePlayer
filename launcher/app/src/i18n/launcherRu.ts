@@ -20,6 +20,9 @@ export const launcherRu = {
 	"launcher.new.install": "Усыпите мир, закройте лаунчер, запустите этот файл и оставьте ту же папку. Мир, база и клиент останутся.",
 	"launcher.new.skip": "Пропустить эту версию",
 	"launcher.new.later": "Позже",
+	"launcher.old.title": "Нужен новый лаунчер",
+	"launcher.old.about": "У вас лаунчер {version}, а проекту нужен более новый.",
+	"launcher.old.none": "Нового лаунчера на GitHub пока нет. Попробуйте позже.",
 	"launcher.open": "Открыть страницу",
 	"launcher.openFailed": "Страница не открылась. Попробуйте ещё раз.",
 };

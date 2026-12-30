@@ -685,10 +685,11 @@ input {
 	color: var(--muted);
 }
 
+/* The five sizes of the memory of the server stand in a line. */
 .choices {
 	display: grid;
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-	gap: 12px;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: 8px;
 }
 
 /* The slots of the bot AI model: two choices with a line of words each. */

@@ -25,7 +25,7 @@ test("the need is never shown smaller, the free part never larger", () => {
 });
 
 test("a size of its own is no variant", () => {
-	const variants = [4, 8, 12, 16].map((gb) => ({ gb, bots: 0, available: true, advised: false }));
+	const variants = [4, 6, 8, 12, 16].map((gb) => ({ gb, bots: 0, available: true, advised: false }));
 	const current = (limit: ServerMemory["limit"]) =>
 		currentVariant({ limit, variants, total: null, canUndo: false, outOfMemory: false, locked: null })?.gb;
 	assert.equal(current({ kind: "set", bytes: 12 * GB }), 12);

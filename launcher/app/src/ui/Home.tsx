@@ -25,6 +25,8 @@ interface Props {
 	news: News;
 	/** "install" - only opens the page of the work. */
 	onStart: (action: Action) => void;
+	/** The card of the memory of the server on "Settings". */
+	onMemory: () => void;
 }
 
 type Tone = Verdict["tone"];
@@ -229,7 +231,7 @@ function Reason({ check }: { check: Check }) {
 }
 
 /** A new version is out: the way to the page "Setup". */
-function UpdateNews({ check: { data }, news, onStart }: Props) {
+function UpdateNews({ check: { data }, news, onStart }: Omit<Props, "onMemory">) {
 	const { t } = useWords();
 	if (!data || !offersUpdate(data.setup, news)) {
 		return null;
@@ -244,7 +246,7 @@ function UpdateNews({ check: { data }, news, onStart }: Props) {
 	);
 }
 
-function StartButton({ check: { data, busy }, onStart }: Omit<Props, "news">) {
+function StartButton({ check: { data, busy }, onStart }: Pick<Props, "check" | "onStart">) {
 	const { t } = useWords();
 	const { word, mark, action } = buttonOf(data?.verdict, busy, serverJob(data?.setup));
 	// Not `disabled`: the button would lose the focus of the keyboard at the very press.
@@ -262,7 +264,7 @@ function StartButton({ check: { data, busy }, onStart }: Omit<Props, "news">) {
 	);
 }
 
-export function Home({ check, news, onStart }: Props) {
+export function Home({ check, news, onStart, onMemory }: Props) {
 	const { t } = useWords();
 	const { data } = check;
 	const { setup, client } = data ?? {};
@@ -280,7 +282,7 @@ export function Home({ check, news, onStart }: Props) {
 				<ClientFailure check={check} />
 				<SleepButtons check={check} />
 				<VoiceBlock check={check} />
-				<PopulationBlock check={check} />
+				<PopulationBlock check={check} onMemory={onMemory} />
 				<div className="reason" id={REASON_ID}>
 					<Reason check={check} />
 				</div>

@@ -13,14 +13,14 @@ use super::step_lock_tests::{hold, BUILD, UPDATE};
 use super::TempDir;
 use crate::hidden_step::{End, FailureKind, Step, StepFailure};
 use crate::memory::{Limit, Parts, GB};
-use crate::server_memory::{lock, parse_limit, variants, Change, Lock, VARIANTS};
+use crate::server_memory::{for_a_new_server, lock, of_a_new_server, parse_limit, variants, Change, Lock, VARIANTS};
 
 const CONFIG: &str = r"server\game\java.cfg";
 const BEFORE: &str = r"server\backup\server_memory\java_cfg_before.txt";
 const LOG: &str = r"setup\logs\21_server_memory.log";
 /// The numbers of VARIANTS.
 const FOUR: usize = 0;
-const TWELVE: usize = 2;
+const TWELVE: usize = 3;
 
 fn gb(size: u64) -> Limit {
     Limit::Set { bytes: size * GB }
@@ -59,14 +59,19 @@ fn choice(tenths: u64, parts: Parts) -> (Vec<u32>, Option<u32>) {
 
 #[test]
 fn what_can_be_chosen_and_what_is_advised() {
-    assert_eq!(choice(159, ALL), (vec![4], Some(4)));
+    // 6 is what a new server gets there by itself: the advice is not less, with the language models too.
+    assert_eq!(choice(159, ALL), (vec![4, 6], Some(6)));
     // By the rule of the step 16 whole GB allow 8 for the server; Windows never shows them whole, and the advice stays.
-    assert_eq!(choice(160, ALL), (vec![4, 8], Some(4)));
-    assert_eq!(choice(239, ALL), (vec![4, 8, 12], Some(8)));
-    assert_eq!(choice(240, ALL), (vec![4, 8, 12, 16], Some(8)));
-    assert_eq!(choice(319, ALL), (vec![4, 8, 12, 16], Some(12)));
-    assert_eq!(choice(320, ALL), (vec![4, 8, 12, 16], Some(12)));
-    assert_eq!(choice(640, ALL), (vec![4, 8, 12, 16], Some(12)));
+    assert_eq!(choice(160, ALL), (vec![4, 6, 8], Some(6)));
+    assert_eq!(choice(239, ALL), (vec![4, 6, 8, 12], Some(8)));
+    assert_eq!(choice(240, ALL), (vec![4, 6, 8, 12, 16], Some(8)));
+    assert_eq!(choice(319, ALL), (vec![4, 6, 8, 12, 16], Some(12)));
+    assert_eq!(choice(320, ALL), (vec![4, 6, 8, 12, 16], Some(12)));
+    assert_eq!(choice(640, ALL), (vec![4, 6, 8, 12, 16], Some(12)));
+    // A smaller computer: as it was.
+    assert_eq!(choice(154, ALL), (vec![4, 6], Some(4)));
+    assert_eq!(choice(119, ALL), (vec![], None));
+    assert_eq!(choice(120, ALL), (vec![4], Some(4)));
     // Too small for any: nothing is open, nothing is advised.
     assert_eq!(choice(79, ALL), (vec![], None));
     // Without the language models there is more room.
@@ -74,8 +79,44 @@ fn what_can_be_chosen_and_what_is_advised() {
     // The memory is not known: the step checks by itself.
     let list = variants(None, ALL);
     assert!(list.iter().all(|one| one.available && !one.advised));
-    assert_eq!(list.iter().map(|one| one.bots).collect::<Vec<_>>(), [150, 390, 630, 870]);
+    assert_eq!(list.iter().map(|one| one.bots).collect::<Vec<_>>(), [150, 270, 390, 630, 870]);
     assert_eq!(list.iter().map(|one| one.gb).collect::<Vec<_>>(), VARIANTS);
+}
+
+#[test]
+fn what_a_new_server_gets() {
+    for (tenths, gb) in [(79, 4), (120, 4), (154, 4), (155, 6), (159, 6), (160, 6), (640, 6)] {
+        assert_eq!(of_a_new_server(Some(tenths * GB / 10)), gb, "{tenths}");
+    }
+    assert_eq!(of_a_new_server(None), 4);
+    // What it gets the step takes on every computer that gets it.
+    for tenths in 80..=700 {
+        let total = Some(tenths * GB / 10);
+        let given = of_a_new_server(total);
+        assert!(given == 4 || variants(total, ALL).iter().any(|one| one.gb == given && one.available), "{tenths}");
+    }
+}
+
+/// Nobody has chosen the memory and the server has never worked: only then it is given by itself.
+#[test]
+fn whose_memory_is_changed_by_itself() {
+    let (temp, _windows) = scene();
+    let given = |total: u64| for_a_new_server(temp.path(), Some(total * GB));
+    assert_eq!((given(16), given(8)), (Some(Change::Set(6)), None));
+    assert_eq!(for_a_new_server(temp.path(), None), None);
+    for words in ["-server -Xmx6g", "-Xmx2g", "-server", "-Xmxmuch"] {
+        temp.file(CONFIG, words);
+        assert_eq!(given(16), None, "{words}");
+    }
+    temp.file(CONFIG, "-server -Xmx4g -Xms2g");
+    for file in [BEFORE, r"server\game\log\java0.log"] {
+        temp.file(file, "");
+        assert_eq!(given(16), None, "{file}");
+        fs::remove_file(temp.path().join(file)).unwrap();
+    }
+    assert_eq!(given(16), Some(Change::Set(6)));
+    fs::remove_file(temp.path().join(r"setup\21_server_memory.ps1")).unwrap();
+    assert_eq!(given(16), None, "an old version of the project");
 }
 
 /// The lines of the real step this module relies on.

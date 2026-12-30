@@ -6,7 +6,7 @@ use std::io;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -17,17 +17,19 @@ use super::sleeper_tests::{working, Test, CANCEL, MODEL, STOP, STRANGERS};
 use super::start_tests::{brief, inspector, project, steps, FakeWindows, Scene};
 use super::step_lock_tests::{hold, BUILD, UPDATE};
 use super::TempDir;
-use crate::hidden_step::{FailureKind, Going, Identity, StepFailure};
+use crate::hidden_step::{End, FailureKind, Going, Identity, StepFailure};
+use crate::memory::GB;
 use crate::project::{Inspector, ProjectState};
 use crate::project_git::Folder;
 use crate::setup_job::{Awake, JobEnd, JobResult};
-use crate::setup_plan::StageId::{Bots, Core, Database, Download, Replace, Schema};
+use crate::setup_plan::StageId::{Bots, Core, Database, Download, Look, Replace, Schema};
 use crate::setup_plan::{Closed, InstallClosed, JobKind, PhaseId, Run, StageId};
 use crate::setup_progress::StageState::{self, Done, Failed, Skipped, Waiting};
 use crate::setup_view::Setup;
 use crate::sleep::{REST_LIMIT, STOP_LIMIT};
 use crate::state::Condition;
 use crate::verdict::{Action, World};
+use crate::win_memory::Memory;
 
 const OLD: &str = "1111111111111111111111111111111111111111";
 const NEW: &str = "2222222222222222222222222222222222222222";
@@ -179,6 +181,60 @@ fn a_whole_installation() {
     // What is left is what the folder says now, not what the work has promised.
     let left = setup(&inspector).install.stages;
     assert!(!left.contains(&Core) && !left.contains(&Schema), "{left:?}");
+}
+
+/// (total memory of the computer in GB, what step 21 does, the file of the memory before) -> (the calls of step 21, how it all ended)
+fn memory_of_a_new_server(total: u64, step: fn() -> io::Result<End>, chosen: Option<&str>) -> (Vec<String>, JobResult, Vec<&'static str>) {
+    let (temp, windows, inspector) = new_folder();
+    temp.file(r"setup\21_server_memory.ps1", "");
+    if let Some(file) = chosen {
+        temp.file(file, "");
+    }
+    *windows.computer.lock().unwrap() = Some(Memory { total: total * GB, free: GB });
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let kept = calls.clone();
+    windows.step_does(move |root, called| {
+        kept.lock().unwrap().push(format!("{} {}", called.file, called.args.join(" ")));
+        assert!(root.join(r"server\game\java.cfg").is_file(), "the server is unpacked by now");
+        if matches!(step(), Ok(End::Code(0))) {
+            write(root, r"server\game\java.cfg", "-server -Xmx6g -Xms2g");
+        }
+        step()
+    });
+    windows.goes(|root, run, screen| {
+        finishes(root, run, screen);
+        makes(root, run);
+        if run.step.number == "02" {
+            write(root, r"server\game\java.cfg", "-server -Xmx4g -Xms2g");
+        }
+        Ok(Box::new(Stub { gate: open_gate(), code: 0 }))
+    });
+    inspector.install_server(false, false, false, false, None);
+    let end = to_the_end(&inspector);
+    let calls = calls.lock().unwrap().clone();
+    (calls, end.result, numbers(&windows))
+}
+
+/// 101 bots fill the 4 GB a server comes with: where the computer has 16, a new one gets 6 by itself.
+#[test]
+fn a_new_server_gets_more_memory() {
+    const ALL_STEPS: [&str; 4] = ["01", "32", "02", "09"];
+    const GIVES: &str = r"setup\21_server_memory.ps1 -Gb 6";
+    let done = JobResult::Done { changed: true };
+    let good: fn() -> io::Result<End> = || Ok(End::Code(0));
+    // Once: after the second stage of the two there is nothing to give any more.
+    assert_eq!(memory_of_a_new_server(16, good, None), (vec![GIVES.to_string()], done.clone(), ALL_STEPS.to_vec()));
+    assert_eq!(memory_of_a_new_server(12, good, None), (vec![], done.clone(), ALL_STEPS.to_vec()));
+    // The player has changed it, or this server has worked already.
+    for file in [r"server\backup\server_memory\java_cfg_before.txt", r"server\game\log\java0.log"] {
+        assert_eq!(memory_of_a_new_server(64, good, Some(file)), (vec![], done.clone(), ALL_STEPS.to_vec()), "{file}");
+    }
+    // It did not work out: tried again after the bots, and the installation goes on.
+    let bad: [fn() -> io::Result<End>; 3] = [|| Ok(End::Code(1)), || Ok(End::TimedOut), || Err(io::ErrorKind::NotFound.into())];
+    for step in bad {
+        let twice = vec![GIVES.to_string(); 2];
+        assert_eq!(memory_of_a_new_server(16, step, None), (twice, done.clone(), ALL_STEPS.to_vec()));
+    }
 }
 
 /// The bar by the words of the screen while the step goes on.
@@ -601,7 +657,7 @@ fn what_an_update_has_changed() {
         let end = to_the_end(&inspector);
         assert_eq!((end.kind, &end.result), (JobKind::Update, &JobResult::Done { changed: changes }));
         let rest = if changes { Done } else { Skipped };
-        assert_eq!(states(&end), [(Download, Done), (Replace, rest), (Bots, rest)]);
+        assert_eq!(states(&end), [(Look, Done), (Download, Done), (Replace, rest), (Bots, rest)]);
         let view = setup(&inspector);
         let sha = if changes { NEW } else { OLD }.to_string();
         assert_eq!((view.folder, view.unfinished), (Folder::Git { branch: "dev".into(), sha, channel: true }, !changes));
@@ -677,7 +733,7 @@ pub fn until(test: &Test, what: impl Fn(&Setup, &crate::sleep_view::SleepView) -
 fn not_asleep(test: &Test, why: Awake) {
     let end = to_the_end(&test.inspector);
     assert_eq!((end.kind, &end.result), (JobKind::Update, &JobResult::NotAsleep { why }));
-    assert_eq!(states(&end), [(StageId::Asleep, Failed), (Download, Waiting), (Replace, Waiting), (Bots, Waiting)]);
+    assert_eq!(states(&end), [(Look, Done), (StageId::Asleep, Failed), (Download, Waiting), (Replace, Waiting), (Bots, Waiting)]);
     assert!(numbers(&test.windows).is_empty(), "no step runs beside a world that may be awake");
 }
 
@@ -706,7 +762,7 @@ fn an_update_of_a_world_at_work() {
     test.game_ends(true);
     let end = to_the_end(&test.inspector);
     assert_eq!(end.result, JobResult::Done { changed: false });
-    assert_eq!(states(&end), [(StageId::Asleep, Done), (Download, Done), (Replace, Skipped), (Bots, Skipped)]);
+    assert_eq!(states(&end), [(Look, Done), (StageId::Asleep, Done), (Download, Done), (Replace, Skipped), (Bots, Skipped)]);
     assert_eq!(numbers(&test.windows), ["23"]);
 }
 

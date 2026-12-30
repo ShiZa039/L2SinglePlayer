@@ -134,13 +134,16 @@ function limitOf(gb: number): ServerMemory["limit"] {
 	return { kind: "set", bytes: gb * GB };
 }
 
+const SIZES = [4, 6, 8, 12, 16];
+const botsAt = (gb: number) => gb * 60 - 90;
+
 /** The card of the settings on a computer with so many GB, where the variants up to `most` can be chosen. */
 function serverMemory(total: number, most: number, advised: number, changes: Partial<ServerMemory> = {}): ServerMemory {
 	return {
 		limit: limitOf(4),
 		// Windows shows a little less than the box says.
 		total: (total - 0.1) * GB,
-		variants: [4, 8, 12, 16].map((gb) => ({ gb, bots: gb * 60 - 90, available: gb <= most, advised: gb === advised })),
+		variants: SIZES.map((gb) => ({ gb, bots: botsAt(gb), available: gb <= most, advised: gb === advised })),
 		canUndo: false,
 		outOfMemory: false,
 		locked: null,
@@ -149,7 +152,13 @@ function serverMemory(total: number, most: number, advised: number, changes: Par
 }
 
 const BIG_PC = serverMemory(64, 16, 12, { limit: limitOf(12), canUndo: true });
-const SMALL_PC = serverMemory(16, 4, 4);
+const SMALL_PC = serverMemory(16, 7, 6);
+
+/** The memory that carries so many bots, on a computer with 16 GB; without a server there is no file of it. */
+function memoryFor(most: number | null, installed: boolean): ServerMemory {
+	const limit: ServerMemory["limit"] = installed && most !== null ? limitOf((most + 90) / 60) : { kind: "unknown" };
+	return { ...SMALL_PC, limit, locked: installed ? null : "noSetting" };
+}
 
 /** The bot AI model with this file of slots; `running` - the slots of the model at work. */
 function llmSlots(setting: LlmSlots["setting"], running: number | null = null, changes: Partial<LlmSlots> = {}): LlmSlots {
@@ -430,7 +439,8 @@ const SETUPS = Object.entries({ ...SETUP_DEMOS, ...CLIENT_DEMOS, ...VOICE_DEMOS,
 		}),
 		running: parts === "works" ? { ...ALL, ...(!llm.installed && models) } : verdict.world === "running" ? { ...ALL, ...models } : models,
 	};
-	return [name, answer({ setup: parts === "none" ? { ...setup, repair: NO_REPAIRS } : setup, verdict, llm, client, voice: voiceOf(demo), admins: adminsOf(demo), population: populationOf(demo), ...here, ...locked, ...(parts === "none" ? bare : partly) })];
+	const memory = demo.population && { serverMemory: memoryFor(populationOf(demo).most, parts !== "none") };
+	return [name, answer({ setup: parts === "none" ? { ...setup, repair: NO_REPAIRS } : setup, verdict, llm, client, voice: voiceOf(demo), admins: adminsOf(demo), population: populationOf(demo), ...memory, ...here, ...locked, ...(parts === "none" ? bare : partly) })];
 });
 
 /** The world sleeps, and its language models may be still at work (demoModels.ts). */
@@ -921,7 +931,8 @@ export function demoFromAddress(): Demo | undefined {
 			}
 			const undo = command === "undo_server_memory";
 			const gb = undo ? 4 : (memory.variants[args?.variant as number]?.gb ?? 4);
-			const changed = { ...now, serverMemory: { ...memory, limit: limitOf(gb), canUndo: !undo } };
+			const population = now.population && { ...now.population, most: botsAt(gb) };
+			const changed = { ...now, population, serverMemory: { ...memory, limit: limitOf(gb), canUndo: !undo } };
 			current = async () => changed;
 			return changed;
 		}

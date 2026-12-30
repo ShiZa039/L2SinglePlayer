@@ -30,6 +30,12 @@
 `now = min(first, missing − 1)`, `rest = missing − now`, `waves = ceil(2·rest / (wave + 1))`, окно `(waves − 1)·pause` минут. Ту же формулу считает страница
 лаунчера; обе сверяет `tools\population_test\waves_table.txt`.
 
+**Память и числа ботов** (30.12, ADR-2015, «Дополнение 30.12: память»). Сколько ботов тянет сервер — `population.rs` `most`: стоящий сервер — по `-Xmx` его
+`java.cfg`, ещё не поставленный — по `server_memory::of_a_new_server` (6 ГБ на компьютере с 16 ГБ и больше, иначе 4). Эту память новому серверу ставит
+`setup_job.rs` `give_memory` шагом 21 после стадий «база» или «боты»; что сервер новый, решает `server_memory::for_a_new_server`. Числа больше `most`
+страница показывает закрытыми с нужной памятью (`population.ts` `offers`); дорога к настройке — `App.tsx` `showMemory`. Кнопки памяти мастера —
+`Get-L2MemorySizes` (`setup\00_wizard_steps.ps1`), та же граница, что в шаге 21: меняется одна — сверить все три.
+
 ### Голос, права, остановка загрузок (ADR-2016)
 
 | Файл (`launcher\app\`) | Вид | Что делает |

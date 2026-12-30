@@ -13,6 +13,7 @@ mod health_tests;
 mod hidden_start_tests;
 mod hidden_step_tests;
 mod job_lock_tests;
+mod launcher_contract_tests;
 mod launcher_release_tests;
 mod llm_job_tests;
 mod llm_slots_tests;

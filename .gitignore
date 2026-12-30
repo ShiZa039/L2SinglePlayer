@@ -83,6 +83,8 @@ setup/tmp/
 
 # ===== Бинарники, архивы, мусор =====
 *.exe
+# setup.exe и текст к его выпуску: собирает launcher/app/installer/build_setup.ps1
+launcher/app/installer/out/
 *.dll
 *.lib
 *.jar

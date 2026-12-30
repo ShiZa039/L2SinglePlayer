@@ -21,7 +21,7 @@ use super::TempDir;
 use crate::hidden_step::{FailureKind, Going, Identity, Sought};
 use crate::project::Inspector;
 use crate::setup_job::{JobEnd, JobResult};
-use crate::setup_plan::StageId::{self, Bots, Core, Database, Download, LlmCuda, Replace, Schema};
+use crate::setup_plan::StageId::{self, Bots, Core, Database, Download, LlmCuda, Look, Replace, Schema};
 use crate::setup_plan::{Closed, JobKind, PhaseId};
 use crate::setup_progress::StageState::{Done, Failed, Running, Skipped, Waiting};
 use crate::takeover::Found;
@@ -356,7 +356,7 @@ fn opened_in_the_middle_of_the_update() {
         let job = state.setup.unwrap().job.unwrap();
         assert_eq!((job.kind, job.now.phase), (JobKind::Update, PhaseId::Check));
         let stages: Vec<_> = job.stages.iter().map(|stage| (stage.id, stage.state)).collect();
-        assert_eq!(stages, [(Download, Done), (Replace, Running), (Bots, Waiting)]);
+        assert_eq!(stages, [(Look, Done), (Download, Done), (Replace, Running), (Bots, Waiting)]);
         if after {
             new_version(&desk);
         }
@@ -410,7 +410,7 @@ fn it_ended_well_without_us() {
         desk.end_with(0);
         let (_, end) = over(&mut desk);
         assert_eq!((end.kind, &end.result), (JobKind::Update, &JobResult::Done { changed: changes }));
-        assert_eq!(states(&end), [(Download, Done), (Replace, Skipped), (Bots, Skipped)]);
+        assert_eq!(states(&end), [(Look, Done), (Download, Done), (Replace, Skipped), (Bots, Skipped)]);
     }
 }
 
@@ -478,7 +478,7 @@ fn it_broke_off_in_the_middle() {
     desk.end_with(1);
     let (second, end) = over(&mut desk);
     assert_eq!((end.kind, &end.result), (JobKind::Update, &JobResult::Broken { stage: Replace }));
-    assert_eq!(states(&end), [(Download, Done), (Replace, Waiting), (Bots, Waiting)]);
+    assert_eq!(states(&end), [(Look, Done), (Download, Done), (Replace, Waiting), (Bots, Waiting)]);
     assert!(setup(&second).unfinished);
 }
 

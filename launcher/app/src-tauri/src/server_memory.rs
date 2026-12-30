@@ -20,11 +20,19 @@ pub const LOG: &str = r"setup\logs\21_server_memory.log";
 const CONFIG: &str = r"server\game\java.cfg";
 /// The line from before the first change; the step makes the file and removes it on the way back.
 const BEFORE: &str = r"server\backup\server_memory\java_cfg_before.txt";
+/// The first start of the server makes it.
+const STARTED: &str = r"server\game\log\java0.log";
 /// The step asks Windows two questions and writes one line: a minute is enough on any computer.
 const STEP_LIMIT: Duration = Duration::from_secs(60);
 
 /// GB.
-pub const VARIANTS: [u32; 4] = [4, 8, 12, 16];
+pub const VARIANTS: [u32; 5] = [4, 6, 8, 12, 16];
+/// GB. What the server comes with from its build (java.cfg of the core).
+const BUILT: u32 = 4;
+/// GB. What a new server gets on a computer with BIG_COMPUTER GB and more: 101 bots have filled 4 (owner's quiz of 30.12).
+const ON_BIG: u32 = 6;
+/// GB as written on the box.
+const BIG_COMPUTER: u64 = 16;
 /// GB the step leaves to Windows, the language models and the game.
 const LEFT_TO_OTHERS: u64 = 8;
 /// GB the step allows on any computer.
@@ -151,18 +159,36 @@ pub fn bots(bytes: u64) -> u32 {
     u32::try_from(bots).unwrap_or(u32::MAX)
 }
 
+/// The size written on the box: Windows shows a little less, and the advice must not turn on that little.
+fn whole(total: u64) -> u64 {
+    total.saturating_add(GB / 2) / GB * GB
+}
+
+/// GB a new server gets on this computer. `total` - bytes.
+pub fn of_a_new_server(total: Option<u64>) -> u32 {
+    if total.is_some_and(|total| whole(total) >= BIG_COMPUTER * GB) { ON_BIG } else { BUILT }
+}
+
+/// The server has been unpacked and has never worked, and nobody has chosen its memory: what it gets now. None - it stays as it is.
+pub fn for_a_new_server(root: &Path, total: Option<u64>) -> Option<Change> {
+    let gb = of_a_new_server(total);
+    let is_new = || read_limit(root) == Limit::Set { bytes: u64::from(BUILT) * GB } && !can_undo(root) && !root.join(STARTED).exists();
+    (gb > BUILT && has_step(root) && is_new()).then_some(Change::Set(gb))
+}
+
 /// `installed` - the parts of the whole world, whatever of it runs now. `total` - bytes.
 pub fn variants(total: Option<u64>, installed: Parts) -> Vec<Variant> {
     // The step counts whole GB; a computer "with 16 GB" shows 15.9 and gets what 15 give.
     let allowed = total.map(|total| (total / GB).saturating_sub(LEFT_TO_OTHERS).max(ALLOWED_ANYWHERE));
     let available = |gb: u32| allowed.is_none_or(|most| u64::from(gb) <= most);
-    // The size written on the box: Windows shows a little less, and the advice must not turn on that little.
-    let whole = total.map(|total| total.saturating_add(GB / 2) / GB * GB);
+    let whole = total.map(whole);
     let fits = |gb: u32| {
         let parts = Parts { limit: Limit::Set { bytes: u64::from(gb) * GB }, ..installed };
         whole.is_some_and(|whole| need(parts, whole).is_some_and(|need| need + WINDOWS_NEEDS * GB <= whole))
     };
     let best = VARIANTS.into_iter().rev().find(|gb| *gb <= ADVISED_MOST && available(*gb) && fits(*gb)).unwrap_or(VARIANTS[0]);
+    // The advice is never less than what a new server gets here by itself.
+    let best = best.max(of_a_new_server(total));
     VARIANTS
         .into_iter()
         .map(|gb| Variant {

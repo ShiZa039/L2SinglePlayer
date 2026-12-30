@@ -4,6 +4,8 @@
 #  - A folder: new, empty, the project already there, other files inside, a stopped setup; paths that do not fit; the launcher held open.
 #  - The uninstaller: keeps the game, deletes it only on /DELETEGAME and only when the setup made the folder; whatever is behind the
 #    links inside survives; a file in use - nothing is deleted.
+#  - An older launcher over a newer one: refused with 5, nothing is changed; the same, an older one and a file without our number: put.
+#  - The build: no words of what is new in this version - no setup.exe; the page for GitHub has them and the sum of the file.
 #  - The words: every text in both languages, every text used.
 #  - A rule is proven by a "mutant": a setup built from the script with that rule taken back - the check of that rule must fail on it.
 # The windows of the setup and the real WebView2 are not checked here.
@@ -125,12 +127,32 @@ function New-Junction {
   [void](New-Item -ItemType Junction -Path $Link -Target $Target)
 }
 
+# A program that says this version of itself, as the built launcher does.
+function New-Launcher {
+  param([string]$Path, [string]$Version)
+  Add-Type -OutputAssembly $Path -OutputType ConsoleApplication -TypeDefinition @"
+[assembly: System.Reflection.AssemblyInformationalVersion("$Version")]
+public static class Stub { public static int Main() { return 0; } }
+"@
+  if ((Get-Item -LiteralPath $Path).VersionInfo.ProductVersion.Trim() -ne $Version.Trim()) { throw "the stub $Path does not say $Version" }
+}
+
+# A folder with the game of the player and a launcher of this version in it.
+function New-GameWith {
+  param([string]$Version)
+  $dir = New-GamePath
+  New-OwnProject $dir
+  New-Launcher (Join-Path $dir 'l2sp-launcher.exe') $Version
+  return $dir
+}
+
 # A setup of the harness; -Script - a changed copy of setup.nsi (a mutant), built beside the other files of the installer; -Version -
-# another version of the launcher than the one of the project.
+# another version of the launcher than the one of the project; -News - another whats_new.json than a good one.
 function Build-Setup {
-  param([string]$Name, [string]$Launcher, [string]$Script = '', [string]$Version = '')
+  param([string]$Name, [string]$Launcher, [string]$Script = '', [string]$Version = '', [string]$News = '')
   $dir = $InstallerDir
   if ($Script -or $Version) {
+    if (-not $Version) { $Version = '1.2.3-beta.2' }
     $dir = Join-Path $TempRoot "installer_$Name\launcher\app\installer"
     [void][IO.Directory]::CreateDirectory($dir)
     foreach ($file in @('build_setup.ps1', 'words.nsh', 'side.bmp')) { [IO.File]::Copy((Join-Path $InstallerDir $file), (Join-Path $dir $file)) }
@@ -138,10 +160,9 @@ function Build-Setup {
     $fakeRoot = Join-Path $TempRoot "installer_$Name"
     New-Text (Join-Path $fakeRoot 'VERSION') '2026.01.02'
     [void][IO.Directory]::CreateDirectory((Join-Path $fakeRoot 'launcher\app\src-tauri\icons'))
-    foreach ($file in @('tauri.conf.json', 'icons\icon.ico')) {
-      [IO.File]::Copy((Join-Path $ProjectRoot "launcher\app\src-tauri\$file"), (Join-Path $fakeRoot "launcher\app\src-tauri\$file"))
-    }
-    if ($Version) { New-Text (Join-Path $fakeRoot 'launcher\app\src-tauri\tauri.conf.json') "{ `"version`": `"$Version`" }" }
+    [IO.File]::Copy((Join-Path $ProjectRoot 'launcher\app\src-tauri\icons\icon.ico'), (Join-Path $fakeRoot 'launcher\app\src-tauri\icons\icon.ico'))
+    New-Text (Join-Path $fakeRoot 'launcher\app\src-tauri\tauri.conf.json') "{ `"version`": `"$Version`" }"
+    New-Text (Join-Path $fakeRoot 'launcher\app\whats_new.json') $(if ($News) { $News } else { "[ { `"version`": `"$Version`", `"ru`": [`"one`", `"two`"], `"en`": [`"three`", `"four`"] } ]" })
     [void][IO.Directory]::CreateDirectory((Join-Path $fakeRoot 'launcher\prototype'))
     New-Junction (Join-Path $fakeRoot 'launcher\prototype\.cache') (Join-Path $ProjectRoot 'launcher\prototype\.cache')
   }
@@ -207,6 +228,19 @@ public static class Stub {
   $taken = @()
   foreach ($bad in '1.2', '1.2.3-beta', '1.2.3-beta.0', '1.2.3-rc.1', 'v1.2.3', '1.2.3-beta.1 ') { try { [void](Build-Setup "bad$($taken.Count)$([Guid]::NewGuid().ToString('N').Substring(0, 6))" $LauncherOne -Version $bad); $taken += $bad } catch { if ($_.Exception.Message -notmatch 'the version of the launcher is') { $taken += "$bad ($($_.Exception.Message))" } } }
   Check "any other version stops the build$(if ($taken) { ': ' + ($taken -join '; ') })" ($taken.Count -eq 0)
+
+  $page = Join-Path $TempRoot 'launcher-v1.2.3-beta.14.md'
+  $pageText = $(if ([IO.File]::Exists($page)) { [IO.File]::ReadAllText($page) } else { '' })
+  Check 'the page for GitHub: what is new in both languages and the sum of the file' (($pageText -match '(?s)^## \S+ \S+\n\n- one\n- two\n\n## What is new\n\n- three\n- four\n\nSHA-256 \(L2SinglePlayer-setup\.exe\): `([0-9A-F]{64})`\n$') -and ($Matches[1] -eq (Get-FileHash -LiteralPath (Join-Path $TempRoot 'beta.exe')).Hash))
+  $taken = @()
+  $badNews = @('[]', '[ { "version": "1.2.4", "ru": ["a"], "en": ["b"] } ]', '[ { "version": "1.2.3", "ru": ["a"], "en": [] } ]', '[ { "version": "1.2.3", "ru": [" "], "en": ["b"] } ]',
+    '[ { "version": "1.2.3", "en": ["b"] } ]', '[ { "version": "1.2.3", "ru": ["a"], "en": ["b"] }, { "version": "1.2.3", "ru": ["a"], "en": ["b"] } ]')
+  foreach ($bad in $badNews) {
+    $name = "news$([Guid]::NewGuid().ToString('N').Substring(0, 6))"
+    try { [void](Build-Setup $name $LauncherOne -Version '1.2.3' -News $bad); $taken += $bad } catch { if ($_.Exception.Message -notmatch 'whats_new\.json') { $taken += "$bad ($($_.Exception.Message))" } }
+    if ([IO.File]::Exists((Join-Path $TempRoot "$name.exe"))) { $taken += "$bad (the file is there)" }
+  }
+  Check "without the words of what is new there is no setup.exe$(if ($taken) { ': ' + ($taken -join '; ') })" ($taken.Count -eq 0)
 
   "A new folder"
   $game = New-GamePath
@@ -299,6 +333,38 @@ public static class Stub {
   Check 'the uninstaller with the game: the same' (((Uninstall $game '/DELETEGAME') -eq 4) -and ((Get-Tree $game) -eq $before))
   $held.Dispose()
 
+  "A launcher of another version is there"
+  $LauncherOfBeta = Join-Path $TempRoot 'launcher_beta2.exe'
+  $LauncherOfMain = Join-Path $TempRoot 'launcher_main.exe'
+  New-Launcher $LauncherOfBeta '1.2.3-beta.2'
+  New-Launcher $LauncherOfMain '1.2.3'
+  $ofBeta = Build-Setup 'v_beta2' $LauncherOfBeta -Version '1.2.3-beta.2'
+  $ofMain = Build-Setup 'v_main' $LauncherOfMain -Version '1.2.3'
+  foreach ($there in '1.2.3-beta.3', '1.2.3-beta.10', '1.2.3', '1.2.4-beta.1', '1.2.10', '1.10.0', '2.0.0-beta.1', '10.0.0') {
+    $game = New-GameWith $there
+    $before = Get-Tree $game
+    Check "1.2.3-beta.2 over $($there): 5, nothing is changed" (((Install $ofBeta $game) -eq 5) -and ((Get-Tree $game) -eq $before))
+  }
+  foreach ($there in '1.2.3-beta.2', '1.2.3-beta.1', '1.2.2', '1.2.2-beta.30', '1.1.9', '0.10.10') {
+    $game = New-GameWith $there
+    Check "1.2.3-beta.2 over $($there): put" (((Install $ofBeta $game) -eq 0) -and ((Get-FileHash -LiteralPath (Join-Path $game 'l2sp-launcher.exe')).Hash -eq (Get-FileHash -LiteralPath $LauncherOfBeta).Hash))
+  }
+  foreach ($there in '9.9.9.9', '9.9', '9.9.9-rc.1', '9.9.9-beta', '9.9.9-beta.x', 'v9.9.9', '9.9.9 (2026.01.02)', '9..9.9', '9999999999.0.0', ' ') {
+    $game = New-GameWith $there
+    Check "a number that is not ours ('$there') stops nothing" ((Install $ofBeta $game) -eq 0)
+  }
+  $game = New-GameWith '1.2.3-beta.10'
+  Check '1.2.3 over 1.2.3-beta.10: put, the release is above its trial versions' ((Install $ofMain $game) -eq 0)
+  $game = New-GameWith '1.2.4-beta.1'
+  Check '1.2.3 over 1.2.4-beta.1: 5' ((Install $ofMain $game) -eq 5)
+  $game = New-GamePath
+  [void](Install $ofMain $game)
+  Add-World $game
+  $before = Get-Tree $game
+  Check 'the real way: the newer one put by its setup, the older one refused' (((Install $ofBeta $game) -eq 5) -and ((Get-Tree $game) -eq $before) -and ((Get-RegValue 'DisplayVersion') -eq '1.2.3'))
+  Check 'the newer one is removed first - the older one is put, the world stays' (((Uninstall $game) -eq 0) -and ((Install $ofBeta $game) -eq 0) -and ((Get-RegValue 'DisplayVersion') -eq '1.2.3-beta.2') -and ([IO.File]::ReadAllText((Join-Path $game 'server\game\world.txt')) -eq 'a world'))
+  Check 'both texts of the refusal name the two versions' (@([regex]::Matches([IO.File]::ReadAllText((Join-Path $InstallerDir 'words.nsh'), [Text.Encoding]::UTF8), '(?m)^LangString Older .+\$LauncherWas.+\$\{VERSION\}')).Count -eq 2)
+
   "Other folders"
   $game = New-GamePath
   [void][IO.Directory]::CreateDirectory($game)
@@ -390,6 +456,10 @@ public static class Stub {
   $game = New-GamePath
   New-Text (Join-Path $game 'photo.txt') 'a photo'
   Check 'without the check of the folder the game would be put among other files' ((Install $mutant $game) -eq 0)
+  $mutant = Build-Setup 'm4' $LauncherOfBeta (New-Mutant 'Call IsOlderThanThere' 'StrCpy $R1 0')
+  Check 'without the check of the version the older launcher would be put over the newer one' ((Install $mutant (New-GameWith '1.2.3')) -eq 0)
+  $mutant = Build-Setup 'm5' $LauncherOfBeta (New-Mutant 'StrCpy $R3 "999999999"' 'StrCpy $R3 "0"')
+  Check 'without the high number of a release its trial version would be put over it' ((Install $mutant (New-GameWith '1.2.3')) -eq 0)
 } catch {
   $script:Checks++
   $script:Failed++

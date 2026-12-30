@@ -22,6 +22,9 @@ export const launcherEn: Record<keyof typeof launcherRu, string> = {
 	"launcher.new.install": "Put the world to sleep, close the launcher, start this file and keep the same folder. The world, the database and the client stay.",
 	"launcher.new.skip": "Skip this version",
 	"launcher.new.later": "Later",
+	"launcher.old.title": "A new launcher is needed",
+	"launcher.old.about": "You have launcher {version}, and the project needs a newer one.",
+	"launcher.old.none": "There is no newer launcher on GitHub yet. Try later.",
 	"launcher.open": "Open the page",
 	"launcher.openFailed": "The page did not open. Try again.",
 };

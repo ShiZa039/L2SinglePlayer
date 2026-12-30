@@ -146,8 +146,8 @@ export function offersRepeat(last: JobEnd, setup: Setup | null): boolean {
 		// The card "Server" says why the plan cannot be done here.
 		return setup !== null && setup.install.stages.length > 0 && setup.install.closed === null;
 	}
-	// Until the channel has another version, the answer will be the same.
-	return !(result.kind === "notFit" && result.why === "noLocalDb");
+	// Until the channel has another version, or this launcher is another one, the answer will be the same.
+	return !(result.kind === "notFit" && result.why !== "unknown");
 }
 
 /** The last work of this page: how a repair ended is said by "Diagnostics". */
@@ -155,9 +155,19 @@ export function lastSetup({ last }: Pick<Setup, "last">): JobEnd | null {
 	return last && !isRepair(last.kind) ? last : null;
 }
 
-/** Whose button is the main one of the page: of the end of the last work, of the server, of the game or of the version. One at a time. */
+/** The project in the folder, or the version the last update was begun for, asks for a newer launcher: the page tells the way to it. */
+export function needsNewLauncher(setup: Setup): boolean {
+	const result = lastSetup(setup)?.result;
+	return setup.closed === "oldLauncher" || (result?.kind === "notFit" && result.why === "oldLauncher");
+}
+
+/** Whose button is the main one of the page: of the end of the last work, of the server, of the game or of the version. One at a time; null
+ * is also when that of the new launcher is. */
 export function mainButton(setup: Setup, news: News): "end" | "server" | "client" | "version" | null {
 	const { install, folder, unfinished } = setup;
+	if (needsNewLauncher(setup)) {
+		return null;
+	}
 	const last = lastSetup(setup);
 	const by = updatedBy(folder);
 	const repeats = last !== null && offersRepeat(last, setup) ? repeatOf(last, setup) : null;

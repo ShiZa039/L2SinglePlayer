@@ -113,12 +113,20 @@ pub struct Run {
     pub stages: Vec<StageId>,
 }
 
+/// The version an update goes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewVersion {
+    pub branch: String,
+    /// It has to know the database of this folder.
+    pub own_database: bool,
+}
+
 /// What a press of the button has come to: the core alone makes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {
     pub kind: JobKind,
-    /// The branch of the update that is looked at before all else.
-    pub look: Option<String>,
+    /// The new version is looked at before all else.
+    pub look: Option<NewVersion>,
     /// The world is put to sleep before the first step.
     pub asleep: bool,
     /// The numbers of its stage `Population`.
@@ -484,6 +492,8 @@ pub enum Closed {
     VoiceElsewhere,
     /// Step 37 works in the folder of the player for this launcher (project_client.rs). The world is open too.
     OwnFolder,
+    /// The project in this folder asks for a newer launcher (launcher_contract.rs). The world is open.
+    OldLauncher,
 }
 
 impl Closed {
@@ -494,14 +504,18 @@ impl Closed {
 }
 
 /// `can_sleep` - the world of this folder can be put to sleep from here; `busy` - a step works; `aside` - only one that touches no server
-/// does, and not for this launcher.
-pub fn closed(servers: Servers, can_sleep: bool, busy: bool, aside: Option<Stranger>) -> Option<Closed> {
+/// does, and not for this launcher; `is_known` - this launcher knows how to work with this project.
+pub fn closed(servers: Servers, can_sleep: bool, busy: bool, aside: Option<Stranger>, is_known: bool) -> Option<Closed> {
     match (busy, aside) {
         (true, _) | (false, Some(Stranger::Server)) => return Some(Closed::Busy),
         (false, Some(Stranger::Client)) => return Some(Closed::ClientElsewhere),
         (false, Some(Stranger::Llm)) => return Some(Closed::LlmElsewhere),
         (false, Some(Stranger::Voice)) => return Some(Closed::VoiceElsewhere),
         (false, None) => {}
+    }
+    // Before the world: it would be put to sleep in vain.
+    if !is_known {
+        return Some(Closed::OldLauncher);
     }
     match servers {
         Servers::Unknown => Some(Closed::Unknown),
@@ -512,7 +526,7 @@ pub fn closed(servers: Servers, can_sleep: bool, busy: bool, aside: Option<Stran
 
 /// A press of the button against what the fresh check says. `sleep` - the player has agreed to put the world to sleep; `own_database` -
 /// the folder has a database of its own (or a part of one), and a version without step 32 would leave it with a world that does not wake.
-/// The bot AI model, the game and the voice touch no server: only another step stands in their way.
+/// The bot AI model, the game and the voice touch no server: only another step stands in their way, or a launcher that is too old.
 pub fn order(
     wish: Wish,
     sleep: bool,
@@ -524,6 +538,7 @@ pub fn order(
 ) -> Result<Order, FailureKind> {
     match closed {
         Some(closed) if closed.by_a_step() => return Err(FailureKind::Busy),
+        Some(Closed::OldLauncher) => return Err(FailureKind::Closed),
         _ if wish.kind().is_aside() => {}
         Some(_) => return Err(FailureKind::Closed),
         None if needs_sleep && !sleep => return Err(FailureKind::Closed),
@@ -561,7 +576,7 @@ pub fn order(
                 Folder::Zip => picked.map(Channel::branch).ok_or(FailureKind::Closed)?,
                 Folder::Git { .. } | Folder::Own => return Err(FailureKind::Closed),
             };
-            let look = own_database.then(|| branch.to_string());
+            let look = Some(NewVersion { branch: branch.to_string(), own_database });
             Ok(Order { kind, look, asleep, population: None, runs: vec![update_to(branch)] })
         }
     }

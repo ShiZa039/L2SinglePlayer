@@ -1,5 +1,5 @@
 // One question to the public pages of the main repository on GitHub, without a key, by the curl.exe of Windows. Who asks:
-// launcher_release.rs and project_version.rs. Nothing of this computer goes with it.
+// launcher_release.rs, project_version.rs and launcher_contract.rs. Nothing of this computer goes with it.
 
 use std::process::Command;
 use std::time::Duration;
