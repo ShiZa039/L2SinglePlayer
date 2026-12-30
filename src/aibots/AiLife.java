@@ -70,6 +70,9 @@ final class AiLife
 		"# Core 07.11b (user 07.11): Class Manager fees for the 1st (Lv 20), 2nd (Lv 40) and 3rd (Lv 76) profession. ProfessionFee* - players", //
 		"# at NPC 50101, BotProfessionFee* - the bots. Changes work after //aibot reload (no rebuild).", //
 		"# Core 07.12b (user quiz 07.12): the 2nd and the 3rd profession half the price for everybody (players and bots).", //
+		"# ADR-1001 (owner 28.12): the Class Manager sells professions (true / false, default true) - to the live players and to the", //
+		"# bots alike; false - nobody buys a profession, it is earned by the class quests only. Works at once, no restart.", //
+		"ClassManager = true", //
 		"ProfessionFee1 = 50000", //
 		"ProfessionFee2 = 250000", //
 		"ProfessionFee3 = 500000000", //
@@ -195,6 +198,17 @@ final class AiLife
 		"# //aibot reload, no restart.", //
 		"SignsDungeons = true", //
 		"Festival = true", //
+		"# ADR-1002 (owner 28.12): the minor epics (Queen Ant, Core, Orfen, Zaken) and their retinue - level 80, so the raid curse never", //
+		"# fires on them (true, default); false - the levels of the datapack (40 / 50 / 50 / 60 and the retinue's own), and a character", //
+		"# 9 levels over a boss or its guard is petrified. Works at once, also on the bosses already in the world.", //
+		"EpicsLevel80 = true", //
+		"# ADR-1004 (owner 28.12): the NPC buffer of the server - the core's Scheme Buffer beside the GM shop place of every town, for the", //
+		"# bots and the live players (true / false, default false). What it gives, for what price and what of it the bots may take -", //
+		"# the page \"Buffer\" (data\\aibots\\buffer.json). Works at once, no restart.", //
+		"NpcBuffer = false", //
+		"# ADR-1004 (owner 28.12): every buff, dance and song lasts 2 hours (true, default - the project's rule of setup step 10);", //
+		"# false - the times of the official server (buffs 20 minutes, dances and songs 2). Works at once: the skills are loaded again.", //
+		"Buffs2Hours = true", //
 		"# ADR-0108 (owner quiz 24.12): Spoil and Sweeper only for the dwarves, as on the official server - for the bots and the live", //
 		"# players alike (true / false, default true). false - every class has them again (the project's rule C1 of setup 10).", //
 		"SpoilDwarvesOnly = true", //
@@ -305,6 +319,9 @@ final class AiLife
 	/** G1a (owner 14.12): life.ini GmShop - the GM shop is open (AiGmShop.open); only "false" closes it. */
 	static final boolean GM_SHOP_DEFAULT = true;
 	private static volatile boolean _gmShop = GM_SHOP_DEFAULT;
+	/** ADR-1001 (owner 28.12): life.ini ClassManager - professions are sold for adena (AiBrain.classManagerOpen); only "false" closes it. */
+	static final boolean CLASS_MANAGER_DEFAULT = true;
+	private static volatile boolean _classManager = CLASS_MANAGER_DEFAULT;
 
 	/** ADR-0086 (owner quiz 19.12): life.ini KarmaWashRate (times the core's own, 1..1000) and KarmaDeathLossPercent (percent, 25..100). */
 	private static volatile int _karmaWashRate = AiKarma.WASH_RATE_DEFAULT;
@@ -354,6 +371,12 @@ final class AiLife
 	static final boolean FESTIVAL_DEFAULT = true;
 	private static volatile boolean _signsDungeons = SIGNS_DUNGEONS_DEFAULT;
 	private static volatile boolean _festival = FESTIVAL_DEFAULT;
+	/** ADR-1002 (owner 28.12): life.ini EpicsLevel80 - the minor epics and their retinue are level 80 (AiEpicLevels); only "false" gives their own levels. */
+	static final boolean EPICS_LEVEL_80_DEFAULT = true;
+	private static volatile boolean _epicsLevel80 = EPICS_LEVEL_80_DEFAULT;
+	/** ADR-1004 (owner 28.12): life.ini NpcBuffer (only "true" puts the NPC buffer into the towns) and Buffs2Hours (only "false" gives the official times). */
+	private static volatile boolean _npcBuffer;
+	private static volatile boolean _buffs2Hours = true;
 	private static volatile boolean _signsAlwaysOpen = SIGNS_ALWAYS_OPEN_DEFAULT;
 	private static volatile boolean _spoilDwarvesOnly = SPOIL_DWARVES_ONLY_DEFAULT;
 	private static volatile boolean _humanTargets = HUMAN_TARGETS_DEFAULT;
@@ -379,6 +402,24 @@ final class AiLife
 	static boolean signsDungeons()
 	{
 		return _signsDungeons;
+	}
+
+	/** @return life.ini NpcBuffer (true / false, default false): AiBufferBody */
+	static boolean npcBuffer()
+	{
+		return _npcBuffer;
+	}
+
+	/** @return life.ini Buffs2Hours (true / false, default true): AiBufferBody.durations, and a bot at the NPC buffer (dances and songs) */
+	static boolean buffs2Hours()
+	{
+		return _buffs2Hours;
+	}
+
+	/** @return life.ini EpicsLevel80 (true / false, default true): the only consumer is AiEpicLevels (ADR-1002) */
+	static boolean epicsLevel80()
+	{
+		return _epicsLevel80;
 	}
 
 	/** @return life.ini Festival (true / false, default true): the only consumer is AiFestival.on */
@@ -475,6 +516,12 @@ final class AiLife
 	static int karmaDeathLoss()
 	{
 		return _karmaDeathLoss;
+	}
+
+	/** @return life.ini ClassManager (true / false, default true): the only consumer is AiBrain.classManagerOpen */
+	static boolean classManager()
+	{
+		return _classManager;
 	}
 
 	/** @return life.ini GmShop (true / false, default true): the only consumer is AiGmShop.open */
@@ -624,11 +671,15 @@ final class AiLife
 			// written once after the file (a closed GM shop must not open for a moment on every save of the settings page).
 			boolean goalRoads = GOAL_ROADS_DEFAULT; // E10: a missing key - the goal roads on.
 			boolean gmShop = GM_SHOP_DEFAULT; // G1a: a missing key - the GM shop open.
+			boolean classManager = CLASS_MANAGER_DEFAULT; // ADR-1001: a missing key - professions are sold.
 			boolean parallelJobs = PARALLEL_JOBS_DEFAULT; // Owner quiz 14.12 evening: a missing key - the second slot used.
 			// ADR-0108: the same rule - read by the bots' threads, written once after the file.
 			boolean signsAlwaysOpen = SIGNS_ALWAYS_OPEN_DEFAULT;
 			boolean signsDungeons = SIGNS_DUNGEONS_DEFAULT;
 			boolean festival = FESTIVAL_DEFAULT;
+			boolean epicsLevel80 = EPICS_LEVEL_80_DEFAULT;
+			boolean npcBuffer = false;
+			boolean buffs2Hours = true;
 			boolean spoilDwarvesOnly = SPOIL_DWARVES_ONLY_DEFAULT;
 			boolean humanTargets = HUMAN_TARGETS_DEFAULT;
 			boolean humanWalk = HUMAN_WALK_DEFAULT;
@@ -696,11 +747,15 @@ final class AiLife
 					case "bantermaxminutes" -> _banterMax = Math.max(0, Math.min(240, (int) num(value, BANTER_MAX_DEFAULT)));
 					case "goalroads" -> goalRoads = !value.equalsIgnoreCase("false");
 					case "gmshop" -> gmShop = !value.equalsIgnoreCase("false");
+					case "classmanager" -> classManager = !value.equalsIgnoreCase("false");
 					case "karmawashrate" -> _karmaWashRate = Math.max(1, Math.min(1000, (int) num(value, AiKarma.WASH_RATE_DEFAULT)));
 					case "karmadeathlosspercent" -> _karmaDeathLoss = Math.max(AiKarma.CORE_DEATH_LOSS, Math.min(100, (int) num(value, AiKarma.DEATH_LOSS_DEFAULT)));
 					case "signsalwaysopen" -> signsAlwaysOpen = value.equalsIgnoreCase("true");
 					case "signsdungeons" -> signsDungeons = !value.equalsIgnoreCase("false");
 					case "festival" -> festival = !value.equalsIgnoreCase("false");
+					case "epicslevel80" -> epicsLevel80 = !value.equalsIgnoreCase("false");
+					case "npcbuffer" -> npcBuffer = value.equalsIgnoreCase("true");
+					case "buffs2hours" -> buffs2Hours = !value.equalsIgnoreCase("false");
 					case "spoildwarvesonly" -> spoilDwarvesOnly = !value.equalsIgnoreCase("false");
 					case "humantargets" -> humanTargets = !value.equalsIgnoreCase("false");
 					case "humanwalk" -> humanWalk = !value.equalsIgnoreCase("false");
@@ -728,10 +783,14 @@ final class AiLife
 			}
 			_goalRoads = goalRoads;
 			_gmShop = gmShop;
+			_classManager = classManager;
 			_parallelJobs = parallelJobs;
 			_signsAlwaysOpen = signsAlwaysOpen;
 			_signsDungeons = signsDungeons;
 			_festival = festival;
+			_epicsLevel80 = epicsLevel80;
+			_npcBuffer = npcBuffer;
+			_buffs2Hours = buffs2Hours;
 			_spoilDwarvesOnly = spoilDwarvesOnly;
 			_humanTargets = humanTargets;
 			_humanWalk = humanWalk;
@@ -759,6 +818,8 @@ final class AiLife
 		{
 			dungeonRoads(); // Owner 25.12: the entrances through the dungeon guides appeared / went - after the field is written.
 		}
+		epicLevels(); // ADR-1002: EpicsLevel80 changed - the NPC templates in the thread pool, not under this lock.
+		npcBuffer(true); // ADR-1004: NpcBuffer / Buffs2Hours changed - the NPC and the skills in the thread pool, not under this lock.
 		spoilRule(); // ADR-0108: SpoilDwarvesOnly changed - the players' Spoil / Sweeper in the thread pool, not under this lock.
 		mobInfo(); // ADR-0108 (round 3): the level, the marks and the drop window of the monsters follow life.ini.
 		LOGGER.info("AiLife: Seven Signs registration " + (_signsAlwaysOpen ? "kept open (SignsAlwaysOpen)" : "by the core's calendar") + ", outings into the Seven Signs dungeons " + (_signsDungeons ? "on" : "off (SignsDungeons)") + ", to the Festival of Darkness " + (_festival ? "on" : "off (Festival)") + ", Spoil and Sweeper " + (_spoilDwarvesOnly ? "only for the dwarves" : "for every class") + ", human choice of a monster " + (_humanTargets ? "on" : "off") + " (search " + _huntSearchRange + "), human walk " + (_humanWalk ? "on" : "off") + ", fast hunt " + (_fastHunt ? "on" : "off") + ", pairs in a party " + (_partyPairs ? "on" : "off") + ", over a monster: level " + (_showMobLevel ? "on" : "off") + ", marks " + (_showMobAggro ? "on" : "off") + ", drop window " + (_mobDropInfo ? "on" : "off") + ", class mix " + java.util.Arrays.toString(_classMix) + " (" + String.join(" / ", MIX_GROUPS) + ").");
@@ -776,6 +837,35 @@ final class AiLife
 		catch (LinkageError | RuntimeException e)
 		{
 			LOGGER.log(Level.WARNING, "AiLife: SignsDungeons - the cached roads were not dropped: " + e);
+		}
+	}
+
+	/** ADR-1004: life.ini NpcBuffer and Buffs2Hours go to the world (AiBufferBody); a harness without the core's classes has no body to load. */
+	private static void npcBuffer(boolean read)
+	{
+		try
+		{
+			if (read)
+			{
+				AiBufferBody.settingRead();
+			}
+		}
+		catch (LinkageError | RuntimeException e)
+		{
+			LOGGER.fine("AiLife: no core here - NpcBuffer / Buffs2Hours are not applied (" + e + ").");
+		}
+	}
+
+	/** ADR-1002: life.ini EpicsLevel80 goes to the NPC templates (AiEpicLevels, the body); a harness without the core's classes has no body to load. */
+	private static void epicLevels()
+	{
+		try
+		{
+			AiEpicLevels.settingRead();
+		}
+		catch (LinkageError | RuntimeException e)
+		{
+			LOGGER.fine("AiLife: no core here - EpicsLevel80 is not applied (" + e + ").");
 		}
 	}
 

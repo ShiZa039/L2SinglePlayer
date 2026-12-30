@@ -39,11 +39,23 @@ fn addresses() {
     assert_eq!(Page::Ai.address(9000), "http://127.0.0.1:9000/ai.html");
     assert_eq!(Page::Settings.address(8787), "http://127.0.0.1:8787/settings.html");
     assert_eq!(Page::Crystals.address(8787), "http://127.0.0.1:8787/crystals.html");
-    // The page of the launcher names one of four, and nothing else gets through.
+    // The page of the launcher names one of these, and nothing else gets through.
     let parse = serde_json::from_str::<Page>;
     assert_eq!((parse(r#""map""#).unwrap(), parse(r#""ai""#).unwrap()), (Page::Map, Page::Ai));
     assert_eq!((parse(r#""settings""#).unwrap(), parse(r#""crystals""#).unwrap()), (Page::Settings, Page::Crystals));
-    for other in [r#""rank""#, r#""http://example.org""#, r#""../ai.html""#, r#""Map""#, "1"] {
+    for (name, page, file) in [
+        ("gmShop", Page::GmShop, "gmshop.html"),
+        ("buffer", Page::Buffer, "buffer.html"),
+        ("textbook", Page::Textbook, "textbook.html"),
+        ("rank", Page::Rank, "rank.html"),
+        ("quests", Page::Quests, "quests.html"),
+        ("dungeonLab", Page::DungeonLab, "dlab.html"),
+        ("raidLab", Page::RaidLab, "rlab.html"),
+    ] {
+        assert_eq!(serde_json::from_value::<Page>(name.into()).unwrap(), page);
+        assert_eq!(page.address(8787), format!("http://127.0.0.1:8787/{file}"));
+    }
+    for other in [r#""dlab""#, r#""rank.html""#, r#""http://example.org""#, r#""../ai.html""#, r#""Map""#, "1"] {
         assert!(parse(other).is_err(), "{other}");
     }
 }

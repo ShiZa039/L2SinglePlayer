@@ -19,6 +19,21 @@ test("author.ru.json is what the page of the author says now", () => {
 	assert.equal(file, authorWords(page), "the author changed his words: npm run author-words, then look at the words of the launcher");
 });
 
+test("a block of the tab \"server\" renamed, moved or with other keys is another file", () => {
+	const blocks = /const SERVER_BLOCKS = \[\n([^]*?)\n\t\];/.exec(plain(page))?.[1];
+	assert.ok(blocks, "SERVER_BLOCKS is not found on the page of the author: mend this test");
+	const lines = blocks.split("\n").map((line) => line.replace(/,?$/, ","));
+	const changed = {
+		renamed: blocks.replace("title: 'Осады'", "title: 'Замки'"),
+		moved: [...lines.slice(1), lines[0]].join("\n"),
+		"a key gone": blocks.replace("'ClassManager', ", ""),
+	};
+	for (const [what, other] of Object.entries(changed)) {
+		assert.notEqual(other, blocks, what);
+		assert.notEqual(authorWords(plain(page).replace(blocks, () => other)), file, what);
+	}
+});
+
 test("the ends of the lines of the page change nothing", () => {
 	const lf = plain(page);
 	assert.equal(authorWords(lf), authorWords(lf.replaceAll("\n", "\r\n")));
@@ -27,7 +42,11 @@ test("the ends of the lines of the page change nothing", () => {
 test("a page without the words is an error, not an empty file; a page reaches neither files nor the process", () => {
 	const made = (words: string) => `'use strict'; module.exports = ${words};`;
 	const good = `LABELS: { A: { title: "a", hint: "b" } }, MIX_GROUPS: { B: ["c", "d"] }`;
-	assert.ok(authorWords(made(`{ ${good}, SIGNS_PERIODS: ["1", "2", "3", "4"] }`)));
+	const periods = `SIGNS_PERIODS: ["1", "2", "3", "4"]`;
+	assert.ok(authorWords(made(`{ ${good}, ${periods}, SERVER_BLOCKS: [{ title: "e", keys: ["A"] }] }`)));
+	for (const blocks of ["", "SERVER_BLOCKS: []", `SERVER_BLOCKS: [{ title: "e" }]`, `SERVER_BLOCKS: [{ title: " ", keys: ["A"] }]`, `SERVER_BLOCKS: [{ title: "e", keys: [] }]`, "SERVER_BLOCKS: [null]"]) {
+		assert.throws(() => authorWords(made(`{ ${good}, ${periods}, ${blocks} }`)), /SERVER_BLOCKS/, blocks);
+	}
 	assert.throws(() => authorWords(made(`{ ${good}, SIGNS_PERIODS: ["1", "2", "3"] }`)), /SIGNS_PERIODS/);
 	assert.throws(() => authorWords(made("{}")), /LABELS/);
 	assert.throws(() => authorWords(made(`{ LABELS: { A: { title: "a" } } }`)), /LABELS/);

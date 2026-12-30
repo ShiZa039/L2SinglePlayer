@@ -1,9 +1,9 @@
 // What the blocks of the author's page have in common (ADR-2001): a text with code in it, an action with the line of its result, the
 // part of the state an answer already brought, and a button that opens a page of the server in the browser.
 import { useId, useRef, useState } from "react";
-import { pieces, resultLine, type ActionWords, type Line } from "../../authorPages";
+import { pageLook, pieces, resultLine, type ActionWords, type Line } from "../../authorPages";
 import { translate, useWords, type Lang, type WordKey } from "../../i18n";
-import type { Check, Order } from "../../project";
+import type { Check, PageName } from "../../project";
 import type { ActionResult, WorldAction, WorldParts, WorldScreen } from "../../worldState";
 
 export function Text({ text }: { text: string }) {
@@ -76,16 +76,14 @@ export function ResultLine({ line, className = "" }: { line: Line | null; classN
 	);
 }
 
-type PageName = Extract<Order, { kind: "page" }>["page"];
-
 /** Opens a page of the game server in the browser; closed, with the reason under the mouse and for a screen reader, while it is not there. */
 export function PageButton({ check, page, word, className = "" }: { check: Check; page: PageName; word: WordKey; className?: string }) {
 	const { t } = useWords();
 	const id = useId();
-	const { data, busy, refused, perform } = check;
+	const { data, refused, perform } = check;
 	const pages = data?.pages;
-	const open = pages?.state === "open" && busy === null;
-	const reason = pages ? t(`page.state.${pages.state}`, { port: pages.port, name: pages.occupiedBy }) : t("page.state.unknown");
+	const { open, opens, why } = pageLook(pages?.state ?? null, check, page);
+	const reason = t(why, pages ? { port: pages.port, name: pages.occupiedBy } : undefined);
 	const failed = refused?.order.kind === "page" && refused.order.page === page ? refused.details : null;
 	return (
 		<span className={`page-button ${className}`}>
@@ -97,7 +95,7 @@ export function PageButton({ check, page, word, className = "" }: { check: Check
 				title={reason}
 				onClick={() => open && perform({ kind: "page", page })}
 			>
-				{t(word)}
+				{t(opens ? "page.opening" : word)}
 			</button>
 			<span id={id} hidden>
 				{reason}

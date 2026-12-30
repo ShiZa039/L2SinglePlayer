@@ -33,7 +33,7 @@
 	overflow-wrap: anywhere;
 }
 
-/* A block of a tab with its own name ("Seven Signs"); the keys of the tab stand above it in the same columns. */
+/* A block of a tab with its own name ("Seven Signs", "GM shop"); the keys stand in the same columns in all of them. */
 .author-block {
 	display: grid;
 	gap: 10px;

@@ -2,7 +2,7 @@
 // paths, and every text of it, against what the screen "Settings" repeats. Something new, gone or said in other words fails here and
 // says what to do. The lists below are the page as the launcher knows it, in the order of the page.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
@@ -10,7 +10,7 @@ registerHooks({
 	resolve: (specifier, context, next) => next(/^\.{1,2}\/[\w/]+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
 const { ru } = await import("../src/i18n/ru.ts");
-const { PAGE_TABS } = await import("../src/authorPages.ts");
+const { BLOCK_PAGES, PAGE_TABS } = await import("../src/authorPages.ts");
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const HTML = read("../../../src/aibots/web/settings.html");
@@ -40,7 +40,8 @@ const KNOWN = {
 		crystalsLine: "settings/Crystals",
 		crystalsRes: "settings/Crystals",
 	},
-	link: { "crystals.html": "settings/Crystals", "ai.html": "Mind", "index.html": "WebPage" },
+	/** Without the menu of the site: it has a list of its own. */
+	link: { "crystals.html": "settings/Crystals", "ai.html": "Mind" },
 	path: {
 		"/api/ai/settings": "settings/SettingRows",
 		"/api/ai/state": "Settings",
@@ -50,6 +51,23 @@ const KNOWN = {
 		"/api/ai/crystals/reload": "settings/Crystals",
 	},
 } as const;
+
+/** The pages of the menu of the author's site -> the file of src\ui whose button opens each. */
+const MENU: Record<string, string> = {
+	"index.html": "WebPage",
+	"settings.html": "Settings",
+	"rank.html": "WebPage",
+	"gmshop.html": "AuthorSettings",
+	"buffer.html": "AuthorSettings",
+	"quests.html": "WebPage",
+	"dlab.html": "WebPage",
+	"rlab.html": "WebPage",
+	"ai.html": "Mind",
+	"crystals.html": "settings/Crystals",
+};
+
+/** The cards of "My world" bear the names of his menu. */
+const CARDS: Record<string, string> = { "rank.html": "page.rank.name", "quests.html": "page.quests.name", "dlab.html": "page.dungeonLab.name", "rlab.html": "page.raidLab.name" };
 
 /** The texts of the page -> the words of the launcher, in the order of the page. */
 const TEXTS = {
@@ -97,6 +115,22 @@ interface Page {
 	nameless: string[];
 }
 
+const TOPNAV = /<nav class="topnav"[^>]*>.*?<\/nav>/s;
+const linksOf = (html: string) => [...new Set(every(html, /<a\b[^>]*\bhref="([^"#][^"]*)"/g))];
+
+/** The menu of the site: a page the launcher knows nothing of, or one that is gone. */
+function menuProblems(html: string): string[] {
+	const have = linksOf(TOPNAV.exec(html)?.[0] ?? "");
+	const known = Object.keys(MENU);
+	if (have.length === 0) {
+		return ["the menu: nothing found - the page of the author is built otherwise, mend this test"];
+	}
+	return [
+		...have.filter((one) => !known.includes(one)).map((one) => `a new page of the author "${one}": ask the owner whether the launcher opens it, add it to src-tauri/src/pages.rs and src/ui, then name it in MENU of this test`),
+		...known.filter((one) => !have.includes(one)).map((one) => `the page of the author "${one}" is gone from his menu: take it out of the launcher and of this test`),
+	];
+}
+
 function pageOf(html: string, script: string): Page {
 	const body = html.slice(html.indexOf("<main"));
 	const id = /\bid="(\w+)"/;
@@ -108,7 +142,7 @@ function pageOf(html: string, script: string): Page {
 			button: named("button"),
 			field: named("input|select|textarea"),
 			place: named("div|span|table|tbody|ul|ol"),
-			link: [...new Set(every(html, /<a\b[^>]*\bhref="([^"#][^"]*)"/g))],
+			link: linksOf(html.replace(TOPNAV, "")),
 			path: [...new Set(every(script, /["'`](\/api\/[\w/]+)/g))],
 		},
 		texts: {
@@ -163,9 +197,56 @@ test("the tabs of the screen are the tabs of the page, in its order", () => {
 	assert.deepEqual(PAGE_TABS.map((tab) => WORDS[`authorTab.${tab}`]), strip);
 });
 
+test("the menu of the author's site has no page the launcher does not know of", () => {
+	assert.deepEqual(menuProblems(HTML), []);
+	const added = HTML.replace('<a href="rank.html" class="item">', '<a href="weather.html" class="item">Погода</a>$&');
+	assert.match(menuProblems(added).join("\n"), /^a new page of the author "weather\.html"[^\n]*$/);
+	assert.match(menuProblems(HTML.replace(/<a href="rlab\.html".*?<\/a>/, "")).join("\n"), /^the page of the author "rlab\.html" is gone[^\n]*$/);
+	assert.match(menuProblems(HTML.replace(TOPNAV, "")).join("\n"), /^the menu: nothing found/);
+	const links = new Map([...TOPNAV.exec(HTML)![0].matchAll(/href="([^"]+)" class="item[^>]*>([^<]+)</g)].map(([, page, name]) => [page!, name!]));
+	for (const [page, word] of Object.entries(CARDS)) {
+		assert.equal(WORDS[word], links.get(page), page);
+	}
+	assert.ok(read("../../../src/aibots/web/textbook.html").includes(`<title>${WORDS["page.textbook.name"]} — `));
+});
+
+const PAGES_RS = read("../src-tauri/src/pages.rs");
+const inWeb = (file: string) => existsSync(new URL(`../../../src/aibots/web/${file}`, import.meta.url));
+/** The name the launcher's page sends -> the file of the author, as Page of the core has them. */
+const addresses = (rust: string) => [...rust.matchAll(/Page::(\w+) => "([^"]*)"/g)].map(([, name, file]) => ({ name: name![0]!.toLowerCase() + name!.slice(1), file: file || "index.html" }));
+
+/** A page the launcher opens has to be there: the browser would show an error of the server instead. */
+function addressProblems(rust: string, has: (file: string) => boolean): string[] {
+	const pages = addresses(rust);
+	return pages.length === 0
+		? ["the pages of the core: nothing found - pages.rs is built otherwise, mend this test"]
+		: pages.filter(({ file }) => !has(file)).map(({ name, file }) => `the page "${name}": src/aibots/web/${file} is not there - the author has renamed or removed it, mend src-tauri/src/pages.rs and src/ui`);
+}
+
+test("every page the launcher opens is a file of the author and has its button", () => {
+	assert.deepEqual(addressProblems(PAGES_RS, inWeb), []);
+	assert.match(addressProblems(PAGES_RS, (file) => file !== "textbook.html" && inWeb(file)).join("\n"), /^the page "textbook": [^\n]*textbook\.html is not there[^\n]*$/);
+	assert.match(addressProblems(PAGES_RS.replace('"rank.html"', '"rating.html"'), inWeb).join("\n"), /^the page "rank": [^\n]*rating\.html is not there[^\n]*$/);
+	assert.match(addressProblems("", inWeb).join("\n"), /^the pages of the core: nothing found/);
+
+	const pages = addresses(PAGES_RS);
+	const sent = every(/export type PageName = ([^;]+);/.exec(read("../src/project.ts"))![1]!, /"(\w+)"/g);
+	assert.deepEqual(sent, pages.map(({ name }) => name));
+	assert.deepEqual(pages.map(({ file }) => file).sort(), [...Object.keys(MENU), "textbook.html"].sort());
+	const blocks = Object.values(BLOCK_PAGES).map(({ page }) => page);
+	for (const { name, file } of pages) {
+		const shown = MENU[file] ?? "WebPage";
+		if (shown === "AuthorSettings") {
+			assert.ok(blocks.includes(name as (typeof blocks)[number]), `nobody opens ${file}`);
+		} else {
+			assert.match(read(`../src/ui/${shown}.tsx`), new RegExp(`page(: |=)"${name}"`), `nobody opens ${file}`);
+		}
+	}
+});
+
 test("every file named here is there and has what it is named for", () => {
 	const files = new Set(Object.values(KNOWN).flatMap((all) => Object.values(all)));
-	const own = [...files].filter((file) => file !== "Mind" && file !== "WebPage");
+	const own = [...files].filter((file) => file !== "Mind");
 	const sources = own.map((file) => read(`../src/ui/${file}.tsx`)).join("\n");
 	for (const kind of ["signsOpen", "signsNext", "crystalsReload", "trader"]) {
 		assert.ok(sources.includes(`"${kind}"`), `nobody does ${kind}`);

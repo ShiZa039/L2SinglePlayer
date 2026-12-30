@@ -415,9 +415,9 @@ final class AiRival
 		{
 			_lastDispute = now;
 			_steals.remove(side);
-			if (outnumbered(me, killer))
+			if (AiSignsWalk.givesWay(_bot, me, killer.getName()) || outnumbered(me, killer))
 			{
-				return;
+				return; // ADR-1005 (owner 28.12): inside a dungeon a free room is tried first - a quarrel only when every room is taken.
 			}
 			warn(me, killer, side);
 		}
@@ -449,7 +449,7 @@ final class AiRival
 			return false;
 		}
 		final long now = System.currentTimeMillis();
-		if (AiConflict.yields(_bot, holder) || (!AiConflict.freeSide(me) && AiConflict.tired(_bot, holder)) || ((now - _lastDispute) < DISPUTE_GAP_MS))
+		if (AiConflict.yields(_bot, holder) || (!AiConflict.freeSide(me) && AiConflict.tired(_bot, holder)) || ((now - _lastDispute) < DISPUTE_GAP_MS) || AiSignsWalk.givesWay(_bot, me, holder.getName())) // ADR-1005: inside a dungeon - to a free room first.
 		{
 			return false;
 		}

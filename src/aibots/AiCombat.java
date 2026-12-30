@@ -2071,7 +2071,15 @@ final class AiCombat
 		final Player me = _bot.getPlayer();
 		try
 		{
-			if ((me == null) || me.isDead() || me.isTeleporting() || AiSocial.isSelling(me) || me.isCastingNow() || _bot.isEscaping())
+			if ((me == null) || me.isDead() || me.isTeleporting() || AiSocial.isSelling(me) || _bot.isEscaping())
+			{
+				return;
+			}
+			if (lastHeal(me))
+			{
+				return; // Owner 28.12: a mage saves a dying member of a party with no healer (or with a dry one) - its own cast stops for it.
+			}
+			if (me.isCastingNow())
 			{
 				return;
 			}
@@ -2147,6 +2155,104 @@ final class AiCombat
 		}
 		return (hp < SELF_HEAL_URGENT) || ((System.currentTimeMillis() - _selfHealAt) >= SELF_HEAL_GAP_MS);
 	}
+
+	/**
+	 * Owner 28.12 (AiLastHeal): on a hunt a bot that is no healer but has a heal and the mana for it saves a party member (or itself)
+	 * that is about to die, when the party has no healer near with mana. The reflex below waits for the end of a cast, and a mage on a
+	 * hunt casts all the time: its own cast is stopped for the heal (a heal already being cast goes on). Not in a fight with players.
+	 */
+	private boolean lastHeal(Player me)
+	{
+		final long now = System.currentTimeMillis();
+		if ((_enemy != null) || isFleeing() || AiGroup.isHealer(me) || AiSiege.busy(_bot) || (now < _lastHealMute))
+		{
+			return false;
+		}
+		List<Player> members = me.isInParty() ? me.getParty().getMembers() : List.of(me);
+		if ((me.getClanId() > 0) && (now >= _lastHealLook))
+		{
+			// The review of 28.12 (owner: "the party and the clan in the line of sight"): the dying clan mates near, once a second.
+			_lastHealLook = now + 1_000;
+			final List<Player> clan = World.getVisibleObjectsInRange(me, Player.class, AiLastHeal.HEALER_RANGE, c -> (c.getClanId() == me.getClanId()) && AiLastHeal.low((int) c.getCurrentHpPercent(), c.isDead()) && (!me.isInParty() || (c.getParty() != me.getParty())));
+			if (!clan.isEmpty())
+			{
+				members = new ArrayList<>(members);
+				members.addAll(clan);
+			}
+		}
+		boolean low = false;
+		for (Player m : members)
+		{
+			if (AiLastHeal.low((int) m.getCurrentHpPercent(), m.isDead()))
+			{
+				low = true;
+				break;
+			}
+		}
+		if (!low)
+		{
+			return false; // The usual tick: nobody is dying, nothing more is looked at.
+		}
+		final Skill any = bestSkill(me, true, s -> s.hasEffectType(EffectType.HEAL) && ((s.getTargetType() == TargetType.ONE) || (s.getTargetType() == TargetType.PARTY_MEMBER)));
+		final List<AiLastHeal.Mate> party = new ArrayList<>(members.size());
+		for (Player m : members)
+		{
+			final int dist = m == me ? 0 : org.l2jmobius.gameserver.geoengine.GeoEngine.getInstance().canSeeTarget(me, m) ? (int) me.calculateDistance3D(m) : AiLastHeal.UNSEEN; // Behind a wall: no heal goes there.
+			party.add(new AiLastHeal.Mate((int) m.getCurrentHpPercent(), m.isDead(), (m != me) && AiGroup.isHealer(m), (int) ((m.getCurrentMp() * 100) / Math.max(1, m.getMaxMp())), dist));
+		}
+		final int pick = AiLastHeal.pick(false, any != null, false, party, any == null ? 0 : Math.max(600, any.getCastRange() + 200));
+		if (pick < 0)
+		{
+			return false;
+		}
+		final Player target = members.get(pick);
+		final Skill planned = AiTacticsPlan.heal(me, target, true);
+		final Skill heal = planned != null ? planned : any;
+		if ((target == me) && !selfTargetable(heal))
+		{
+			return false;
+		}
+		final Skill running = me.isCastingNow() ? me.getLastSkillCast() : null;
+		final boolean healRuns = (running != null) && running.hasEffectType(EffectType.HEAL);
+		final int hp = (int) target.getCurrentHpPercent();
+		_lastHealFails = AiLastHeal.fails(_lastHealFails, healRuns, (target.getObjectId() != _lastHealId) || (hp > _lastHealHp), now - _lastHealTry);
+		if (healRuns)
+		{
+			return true; // A heal is on its way.
+		}
+		if (AiLastHeal.backsOff(_lastHealFails))
+		{
+			// The review of 28.12: the game refuses the cast - the mage does not stop its own attack for it again and again.
+			_lastHealFails = 0;
+			_lastHealMute = now + AiLastHeal.BACK_OFF_MS;
+			if (dbg())
+			{
+				dbg("LAST HEAL gives up for " + (AiLastHeal.BACK_OFF_MS / 1000) + " s: " + AiLastHeal.TRIES + " tries for " + target.getName() + " started no heal");
+			}
+			return false;
+		}
+		_lastHealFails++;
+		_lastHealTry = now;
+		_lastHealId = target.getObjectId();
+		_lastHealHp = hp;
+		if (me.isCastingNow())
+		{
+			me.abortCast();
+		}
+		if (dbg())
+		{
+			dbg("LAST HEAL " + target.getName() + " (HP " + hp + "%) with " + heal.getName() + " - no healer with mana in the party");
+		}
+		cast(me, target, heal, false);
+		return true;
+	}
+
+	private long _lastHealMute;
+	private long _lastHealLook;
+	private long _lastHealTry;
+	private int _lastHealFails;
+	private int _lastHealId;
+	private int _lastHealHp;
 
 	/** Heals a party member / friend below 55% HP, or self below {@value #SELF_HEAL_HP}% (hunting too). */
 	private boolean healAlly(Player me)

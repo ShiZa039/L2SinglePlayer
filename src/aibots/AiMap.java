@@ -200,6 +200,12 @@ final class AiMap
 				file(ex, path);
 				return;
 			}
+			if (path.equals("/api/dungeon/plan")) // ADR-1001: the floor plan of a Seven Signs dungeon, a picture drawn from the geodata.
+			{
+				final byte[] png = AiMapDungeons.plan(q.get("name"));
+				send(ex, (png == null) || (png.length == 0) ? 404 : 200, "image/png", png == null ? new byte[0] : png);
+				return;
+			}
 			if (path.startsWith("/api/voice/")) // ADR-0037: the voice helper - its "say" body is plain text, not JSON.
 			{
 				final String voice = AiVoice.http(ex.getRequestMethod(), path, q, new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -215,6 +221,7 @@ final class AiMap
 				case "/api/graph/nodes" -> graphNodes(); // 11.12 (owner quiz 11.12): the graph layer asks the nodes once, the edges by the view.
 				case "/api/graph/edges" -> graphEdges(q);
 				case "/api/graph/edge" -> graphEdge(q);
+				case "/api/dungeons" -> AiMapDungeons.json(); // ADR-1001: the inside of the 14 dungeons - the rooms and their monsters.
 				case "/api/labels" -> labels(); // 11.12: town and Seven Signs dungeon names on the map.
 				case "/api/regions" -> AiMapZones.regions(); // 11.12 (owner quiz 11.12b): named areas of the world (client zonename-e.dat via kb).
 				case "/api/peace" -> AiMapZones.peace(); // 11.12 (owner quiz 11.12b): town peace zone polygons from the live ZoneManager.
@@ -248,6 +255,11 @@ final class AiMap
 				case "/api/disputed/delete" -> AiDisputed.delete(body);
 				case "/api/traps/delete" -> AiDisputed.deleteTraps(body); // Core 07.12: a real trap deleted (the road graph is built again).
 				case "/api/gm/teleport" -> teleportGm(body);
+				case "/api/gmshop" -> post ? AiGmStockBody.save(body) : AiGmStockBody.stateJson(); // ADR-1002: the owner's stock of the GM shop.
+				case "/api/buffer" -> post ? AiBufferBody.save(body) : AiBufferBody.stateJson(); // ADR-1004: the owner's stock of the NPC buffer.
+				case "/api/buffer/catalog" -> AiBufferBody.catalogJson(); // ADR-1004: every buff the page can switch.
+				case "/api/textbook" -> post ? AiTextbook.post(body, System.currentTimeMillis()) : AiTextbook.json(); // ADR-1005: the draft of the labs and what is released to the bots.
+				case "/api/gmshop/catalog" -> AiGmStockBody.catalogJson(); // ADR-1002: every item the page can put into the shop.
 				case "/api/keepitems" -> post ? AiBag.saveKeep(body) : AiBag.keepJson(); // Core 03.12: the dear items (never to a merchant).
 				default ->
 				{

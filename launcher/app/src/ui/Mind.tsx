@@ -1,6 +1,7 @@
 // The screen "Intelligence" (ADR-2001): the author's page ai.html on five tabs. Four show the living world and say in one line what is
 // missing when there is none; "Models on this PC" works always. All panels lie one over another and scroll inside.
 import { useCallback, useId, useState, type KeyboardEvent } from "react";
+import { pageLook } from "../authorPages";
 import { clockOf } from "../authorSettings";
 import { useWords } from "../i18n";
 import { MIND_TABS, needOf, type Drafts, type MindTab, type Need } from "../mind";
@@ -22,16 +23,12 @@ export function initialTab(): MindTab {
 	return MIND_TABS.find((tab) => tab === asked) ?? "bots";
 }
 
-/** First the world has to be woken: the button says so itself. */
-const SLEEPS: Pages["state"][] = ["asleep", "neverStarted"];
-
 /** The author's page itself, in the browser. */
 function OpenPage({ check, pages }: { check: Check; pages: Pages }) {
 	const { t } = useWords();
 	const { state, port, occupiedBy } = pages;
-	const { busy, refused, perform } = check;
-	const open = state === "open" && busy === null;
-	const opening = busy === "page";
+	const { refused, perform } = check;
+	const { open, opens, sleeps, why } = pageLook(state, check, "ai");
 	const failed = refused?.order.kind === "page" && refused.order.page === "ai";
 	return (
 		<div className="mind-open">
@@ -44,11 +41,11 @@ function OpenPage({ check, pages }: { check: Check; pages: Pages }) {
 				type="button"
 				className="secondary action"
 				aria-disabled={!open}
-				title={t(`page.state.${state}`, { port, name: occupiedBy })}
+				title={t(why, { port, name: occupiedBy })}
 				onClick={() => open && perform({ kind: "page", page: "ai" })}
 			>
-				{!open && <Icon name={opening ? "checking" : "lock"} size={20} />}
-				<span>{t(opening ? "page.opening" : SLEEPS.includes(state) ? "page.wakeFirst" : "page.open")}</span>
+				{!open && <Icon name={opens ? "checking" : "lock"} size={20} />}
+				<span>{t(opens ? "page.opening" : sleeps ? "page.wakeFirst" : "page.open")}</span>
 			</button>
 		</div>
 	);

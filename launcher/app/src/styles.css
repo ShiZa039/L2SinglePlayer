@@ -563,6 +563,35 @@ input {
 	border: 0;
 }
 
+/* The small cards under the map ("My world"): the buttons of a row stand on one line. */
+.page-cards {
+	display: grid;
+	grid-auto-columns: minmax(0, 1fr);
+	grid-auto-flow: column;
+	gap: 10px;
+}
+
+.page-card {
+	display: grid;
+	grid-template-rows: auto 1fr auto;
+	gap: 4px;
+	font-size: 14px;
+	line-height: 1.35;
+}
+
+.page-card > p {
+	color: var(--muted);
+}
+
+.page-card > .page-button {
+	margin-top: 4px;
+}
+
+.page-group {
+	font-size: 22px;
+	line-height: 1.2;
+}
+
 .line {
 	display: flex;
 	align-items: center;

@@ -20,6 +20,7 @@ interface AuthorWords {
 	LABELS: Record<string, { title: string; hint: string }>;
 	MIX_GROUPS: Record<string, string[]>;
 	SIGNS_PERIODS: string[];
+	SERVER_BLOCKS: { title: string; keys: string[] }[];
 }
 const author = JSON.parse(readFileSync(new URL("../src/i18n/author.ru.json", import.meta.url), "utf8")) as AuthorWords;
 
@@ -55,11 +56,14 @@ test("the English of the author's words has exactly his keys", () => {
 	assert.deepEqual(Object.keys(authorEn.LABELS), plain);
 	assert.deepEqual(Object.keys(authorEn.MIX_GROUPS), Object.keys(author.MIX_GROUPS));
 	assert.equal(authorEn.SIGNS_PERIODS.length, author.SIGNS_PERIODS.length);
+	assert.deepEqual(Object.keys(authorEn.SERVER_BLOCKS), author.SERVER_BLOCKS.map(({ title }) => title), "say the new heading in authorEn.SERVER_BLOCKS (settingsEn.ts)");
+	const titles = Object.values(authorEn.SERVER_BLOCKS);
+	assert.ok(titles.every((title) => /^[^а-яё]+$/i.test(title)) && new Set(titles).size === titles.length, titles.join(" | "));
 });
 
 test("a missing, a spare and a double word are named", () => {
-	const { "setting.SiegeHour.hint": _, ...less } = settingsRu;
-	assert.deepEqual(problems(less, author.LABELS), ["no words setting.SiegeHour.hint"]);
+	const { "setting.PkPerHour.hint": _, ...less } = settingsRu;
+	assert.deepEqual(problems(less, author.LABELS), ["no words setting.PkPerHour.hint"]);
 	assert.deepEqual(problems({ ...settingsRu, "setting.Nope.title": "x" }, author.LABELS), ["words of no key: setting.Nope.title"]);
 	assert.deepEqual(problems({ ...settingsRu, "setting.GmShop.title": "x" }, author.LABELS), ["the author says it himself: setting.GmShop.title"]);
 	const { GmShop: __, ...his } = author.LABELS;

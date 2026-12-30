@@ -1,11 +1,12 @@
 // The rules of the author's page settings.html (src\aibots\web\settings.js) that the screen "Settings" repeats (ADR-2001): its tabs,
-// the words of a key, the lines of the Seven Signs, of the goods and of the crystallization, what an action came to. No React and no
+// the words of a key, the blocks of the tab "server", the lines of the Seven Signs, of the goods and of the crystallization, what an action came to. No React and no
 // DOM: tests\authorPages.test.ts holds the Russian lines against the author's own functions, tests\authorSettingsPage.test.ts guards
 // what his page has.
 import { authorTabs, isMix, parseNumber, usedNumber, type Row } from "./authorSettings";
 import author from "./i18n/author.ru.json" with { type: "json" };
 import { isWordKey, translate, type Lang, type WordKey } from "./i18n/index";
 import { authorEn } from "./i18n/settingsEn";
+import type { Check, PageName, Pages } from "./project";
 import {
 	nextPeriod,
 	priceProblem,
@@ -97,6 +98,60 @@ export function mixShares(rows: Row[]): Map<string, number | null> {
 export function shareText(lang: Lang, shares: Map<string, number | null>, key: string): string | null {
 	const share = shares.get(key);
 	return share === undefined ? null : share === null ? DASH : translate(lang, "mix.share", { share });
+}
+
+// ------------------------------------------------------------------------------------------------- the blocks of the tab "server"
+
+export interface Block {
+	/** The heading of the author: blockTitle says it. */
+	title: string;
+	rows: Row[];
+}
+
+const BLOCKS_EN: Record<string, string> = authorEn.SERVER_BLOCKS;
+
+/**
+ * The keys of the tab "server" under the headings of the author (blocksOf of his page): a block has its keys in his order, one without
+ * a key is left out, and a key no block names goes to the last block, before its own.
+ */
+export function blocksOf(rows: Row[], blocks: { title: string; keys: string[] }[] = author.SERVER_BLOCKS): Block[] {
+	const named = new Set(blocks.flatMap(({ keys }) => keys));
+	const rest = rows.filter((row) => !named.has(row.key));
+	return blocks
+		.map(({ title, keys }, index) => {
+			const own = keys.flatMap((key) => rows.find((row) => row.key === key) ?? []);
+			return { title, rows: index === blocks.length - 1 ? [...rest, ...own] : own };
+		})
+		.filter((block) => block.rows.length > 0);
+}
+
+/** The blocks with a page of their own, by the key of the block: the server fills it, the launcher opens it in the browser. */
+export const BLOCK_PAGES: Record<string, { page: PageName; word: WordKey }> = {
+	GmShop: { page: "gmShop", word: "gmShop.page" },
+	NpcBuffer: { page: "buffer", word: "buffer.page" },
+};
+
+export function blockPages(rows: Row[]): { page: PageName; word: WordKey }[] {
+	return rows.flatMap(({ key }) => ownOf(BLOCK_PAGES, key) ?? []);
+}
+
+/** First the world has to be woken: the button says so itself. */
+const SLEEPS: Pages["state"][] = ["asleep", "neverStarted"];
+
+/** A button that opens a page of the server: only the pressed one says "Opening", and a closed one gives the true reason. No state - it is not known yet. */
+export function pageLook(state: Pages["state"] | null, { busy, opening }: Pick<Check, "busy" | "opening">, page: PageName): { open: boolean; opens: boolean; sleeps: boolean; why: WordKey } {
+	const waits = state === "open" && busy !== null && busy !== "page";
+	return {
+		open: state === "open" && busy === null,
+		opens: opening === page,
+		sleeps: state !== null && SLEEPS.includes(state),
+		why: waits ? "author.reason.busy" : `page.state.${state ?? "unknown"}`,
+	};
+}
+
+/** A heading the launcher has no English for is shown as the author writes it. */
+export function blockTitle(lang: Lang, title: string): string {
+	return lang === "ru" ? title : (ownOf(BLOCKS_EN, title) ?? title);
 }
 
 // ------------------------------------------------------------------------------------------------------------- the Seven Signs

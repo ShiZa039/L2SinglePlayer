@@ -655,6 +655,20 @@ final class AiBuffs
 	/** Core 15.11c: the player has a buff of the slot from someone (not his own aura / Sprint) with time left. */
 	static boolean hasSlot(Player p, Slot slot)
 	{
+		return slotOn(p, slot, true);
+	}
+
+	/**
+	 * The review of 29.12 ("with 20 buffs the bot does not renew the ones that run out"): a buff of the slot is on the player,
+	 * however little time it has left - its renewal takes no new buff place, the core puts the new one in the place of the old.
+	 */
+	static boolean wornSlot(Player p, Slot slot)
+	{
+		return slotOn(p, slot, false);
+	}
+
+	private static boolean slotOn(Player p, Slot slot, boolean timeLeft)
+	{
 		final AbnormalType type = abnormalOf(slot.ids[0]);
 		for (BuffInfo info : p.getEffectList().getEffects())
 		{
@@ -663,7 +677,7 @@ final class AiBuffs
 			{
 				continue;
 			}
-			if (((k.getId() == slot.ids[0]) || (!type.isNone() && (k.getAbnormalType() == type))) && (info.getTime() >= refreshLeft(k)))
+			if (((k.getId() == slot.ids[0]) || (!type.isNone() && (k.getAbnormalType() == type))) && (!timeLeft || (info.getTime() >= refreshLeft(k))))
 			{
 				return true;
 			}
@@ -1408,6 +1422,11 @@ final class AiBuffs
 	{
 		final Profile pr = profileOf(p);
 		final List<Buff> list = new ArrayList<>();
+		// The review of 28.12: a profession wants 22-26 buffs and a character holds 20 with the songs and dances - the buff over
+		// the limit pushed the oldest out and the bot bought that one again, in a circle. It wants only what still fits.
+		// The review of 29.12: that limit is for the new buffs only - one that is on the bot and runs out is renewed in its own place.
+		final int room = AiBufferStock.room(Integer.MAX_VALUE, p.getStat().getMaxBuffCount(), p.getEffectList().getBuffCount() + p.getEffectList().getDanceCount());
+		int fresh = 0;
 		for (Slot slot : pr.wants())
 		{
 			final Buff b = slot.buff();
@@ -1415,7 +1434,7 @@ final class AiBuffs
 			{
 				continue; // Core 07.12b: a summon buff comes with a deal, it does not make the bot look for a seller.
 			}
-			if (!hasSlot(p, slot))
+			if (!hasSlot(p, slot) && (wornSlot(p, slot) || (fresh++ < room)))
 			{
 				list.add(b);
 			}
@@ -2130,8 +2149,11 @@ final class AiBuffs
 
 	boolean isDealing()
 	{
-		return (_deal != null) || (_playerDeal != null);
+		return (_deal != null) || (_playerDeal != null) || (_npcVisit != null);
 	}
+
+	/** ADR-1004: the bot's visit to the NPC buffer of the server (AiBufferBody), or {@code null}. */
+	private volatile AiBufferBody.Visit _npcVisit;
 
 	// ---------------------------------------------------------------- bot-bot deal
 
@@ -2242,7 +2264,7 @@ final class AiBuffs
 		final long now = System.currentTimeMillis();
 		_nextShop = now + SHOP_GAP_MS + Rnd.get(0, 30_000);
 		shop(p, now, true);
-		return _deal != null;
+		return (_deal != null) || (_npcVisit != null); // ADR-1004: a walk to the NPC buffer is shopping too - the outing waits for it.
 	}
 
 	/**
@@ -2273,6 +2295,12 @@ final class AiBuffs
 		return _bought;
 	}
 
+	/** The review of 29.12: buffs taken from the NPC buffer are a purchase too (AiSignsDungeon: "anything bought - to the guide"). */
+	void boughtAtNpc()
+	{
+		_bought++;
+	}
+
 	/** The seller bot near that adds most of what this bot lacks, the haggle, the deal; {@code outing} - see {@link #shopNow}. */
 	private void shop(Player p, long now, boolean outing)
 	{
@@ -2280,6 +2308,14 @@ final class AiBuffs
 		if (party.hasBuffer && _bot.getGroup().isManaged())
 		{
 			return; // The party buffer buffs us (AiCombat.partyBuff).
+		}
+		if (_npcVisit == null)
+		{
+			_npcVisit = AiBufferBody.visitFor(_bot, p); // ADR-1004 (owner 28.12): the NPC buffer of the town first - as far as its money and greed go, a seller for the rest.
+		}
+		if (_npcVisit != null)
+		{
+			return;
 		}
 		final List<Buff> wanted = wanted(p);
 		int value = 0;
@@ -2443,6 +2479,15 @@ final class AiBuffs
 	/** Drives the deal (buyer side) and the player deal casting. */
 	boolean pump(Player p)
 	{
+		final AiBufferBody.Visit visit = _npcVisit;
+		if (visit != null)
+		{
+			if ((_deal == null) && AiBufferBody.visitTick(_bot, p, visit))
+			{
+				return true; // ADR-1004: on the way to the NPC buffer.
+			}
+			_npcVisit = null;
+		}
 		final Deal d = _deal;
 		if ((d != null) && (d.buyer == _bot))
 		{
@@ -4866,7 +4911,7 @@ final class AiBuffs
 					}
 					if (d > TRADE_DISTANCE)
 					{
-						final AiMove.Result r = _bot.go(p.getX(), p.getY(), p.getZ(), TRADE_DISTANCE - 30, "подходит к " + player + " (сделка)");
+						final AiMove.Result r = _bot.getMove().goBeside(p, TRADE_DISTANCE - 10, "подходит к " + player + " (сделка)"); // Owner 28.12: its own place beside him, not into him.
 						if (r == AiMove.Result.BLOCKED)
 						{
 							finish(false, "не смог подойти к " + player);
@@ -5227,7 +5272,7 @@ final class AiBuffs
 					}
 					if (me.calculateDistance3D(p) > TRADE_DISTANCE)
 					{
-						_bot.go(p.getX(), p.getY(), p.getZ(), TRADE_DISTANCE - 30, "подходит заплатить " + player);
+						_bot.getMove().goBeside(p, TRADE_DISTANCE - 10, "подходит заплатить " + player);
 						if ((now - stateAt) > 600_000)
 						{
 							finish(false, "не смог подойти заплатить " + player);
@@ -5341,7 +5386,7 @@ final class AiBuffs
 					}
 					if (d > TRADE_DISTANCE)
 					{
-						final AiMove.Result r = _bot.go(p.getX(), p.getY(), p.getZ(), TRADE_DISTANCE - 30, "подходит вернуть деньги " + player);
+						final AiMove.Result r = _bot.getMove().goBeside(p, TRADE_DISTANCE - 10, "подходит вернуть деньги " + player);
 						if (r == AiMove.Result.BLOCKED)
 						{
 							refundRoad = new AiErrand(_bot, AiErrand.Kind.GO_TO, 0, 0, player); // A wall between them: the road planner.

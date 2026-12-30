@@ -1,6 +1,6 @@
-// The pages the game server itself shows in a browser of this computer (src\aibots\AiMap.java): the map of the world, "AI and
-// companions", the settings of the server and the list of the crystals. The launcher finds out whether they are there and opens their
-// address; what it asks of the web server behind them itself is in module_api.rs, author_settings.rs and world_action.rs.
+// The pages the game server itself shows in a browser of this computer (src\aibots\AiMap.java): the map of the world and
+// the author's pages beside it (src\aibots\web). The launcher finds out whether they are there and opens their address; what it asks of
+// the web server behind them itself is in module_api.rs, author_settings.rs and world_action.rs.
 
 use std::path::Path;
 
@@ -22,6 +22,13 @@ pub enum Page {
     Ai,
     Settings,
     Crystals,
+    GmShop,
+    Buffer,
+    Textbook,
+    Rank,
+    Quests,
+    DungeonLab,
+    RaidLab,
 }
 
 impl Page {
@@ -31,6 +38,13 @@ impl Page {
             Page::Ai => "ai.html",
             Page::Settings => "settings.html",
             Page::Crystals => "crystals.html",
+            Page::GmShop => "gmshop.html",
+            Page::Buffer => "buffer.html",
+            Page::Textbook => "textbook.html",
+            Page::Rank => "rank.html",
+            Page::Quests => "quests.html",
+            Page::DungeonLab => "dlab.html",
+            Page::RaidLab => "rlab.html",
         };
         format!("http://127.0.0.1:{port}/{file}")
     }

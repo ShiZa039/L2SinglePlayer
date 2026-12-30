@@ -40,7 +40,27 @@ final class AiDungeonLabState
 	/** The most lab bots at once (owner 25.12: the craft lab once laid the server down). */
 	static final int MAX_BOTS = 27;
 	static final int MAX_GROUPS = 9;
-	static final int MAX_ROOMS = 400;
+	static final int MAX_ROOMS = 600; // ADR-1001: the 14 dungeons hold 429 spawn territories, and the owner's own rooms.
+	/** {@link #putRoom} keeps the file for the end of a batch ({@code AiDungeonLabOwner.roomsFromSpawns}). */
+	private static boolean _batch;
+	/**
+	 * The review of 29.12 (third look; the owner: "in memory, the file is not touched"): the rooms the live walk made of a dungeon's
+	 * plan for itself (AiSignsWalk) - they are not the owner's: not written to the file, gone at a restart. A room the owner
+	 * changes on the page becomes his.
+	 */
+	private static final java.util.Set<String> MEMORY = new java.util.HashSet<>();
+	private static final ThreadLocal<Boolean> MEMORY_ONLY = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+	/** {@link #putRoom} of this thread makes rooms of the memory only (AiDungeonLabOwner.roomsFromSpawns for the live walk). */
+	static void memoryOnly(boolean on)
+	{
+		MEMORY_ONLY.set(on);
+	}
+
+	static synchronized boolean inMemoryOnly(String id)
+	{
+		return MEMORY.contains(id);
+	}
 	static final int GROUP_SIZE = 9;
 
 	/** What a group does. */
@@ -55,7 +75,12 @@ final class AiDungeonLabState
 		/** The puller gathers the monsters of the rooms and brings them to the group at the first room. */
 		TRAIN,
 		/** Only the commands Claude or the owner gives by hand. */
-		MANUAL
+		MANUAL,
+		/**
+		 * ADR-1001: by the group itself - up to three pull a few monsters to a point before the room, more clear the room where they
+		 * stand; the rooms of the group's level, forward along its list to the end (AiDungeonLabTactic).
+		 */
+		AUTO
 	}
 
 	/** The numbers of a behaviour: name -> {default, min, max}. All in game units, seconds, percent or pieces - see the page. */
@@ -141,11 +166,19 @@ final class AiDungeonLabState
 		final List<String> rooms = new ArrayList<>();
 		final Map<String, Integer> params = new TreeMap<>();
 		String puller = "";
+		/** ADR-1001: how the last walk in {@link Mode#AUTO} ended (the rooms, the time, the levels); saved, shown on the page. */
+		String report = "";
 		/** Not saved: the room of the list it works now, since when its room is empty, the phase of a train. */
 		int roomAt;
 		long emptySince;
 		String phase = "";
 		long phaseSince;
+		/**
+		 * ADR-1005 (owner 28.12: "transfer how we walked there to the usual bots"): a group of the world's bots inside a Seven Signs
+		 * dungeon (AiSignsWalk) - its rooms in the order it walks them and its members; never saved. {@code null} - a group of the lab.
+		 */
+		List<Room> liveRooms;
+		List<String> liveNames;
 
 		Group(int id)
 		{
@@ -168,6 +201,7 @@ final class AiDungeonLabState
 			g.rooms.addAll(rooms);
 			g.params.putAll(params);
 			g.puller = puller;
+			g.report = report;
 			g.roomAt = roomAt;
 			g.emptySince = emptySince;
 			g.phase = phase;
@@ -179,6 +213,13 @@ final class AiDungeonLabState
 	private static final Map<String, Spec> BOTS = new LinkedHashMap<>();
 	private static final Map<Integer, Group> GROUPS = new TreeMap<>();
 	private static final Map<String, Room> ROOMS = new LinkedHashMap<>();
+	/** ADR-1001: room id -> the pull point the owner marked for it {x, y, z}; a room without one gets its point from the walk. */
+	private static final Map<String, int[]> CAMPS = new LinkedHashMap<>();
+	/**
+	 * ADR-1001 (owner 28.12: "let the points they make be shown ... they may move theirs, but the one I fixed they must not
+	 * change"): the pull point a group found by itself last, room id -> {x, y, z}. Shown on the map; {@link #CAMPS} is the fixed one.
+	 */
+	private static final Map<String, int[]> FOUND = new LinkedHashMap<>();
 	private static final List<Instruction> INSTRUCTIONS = new ArrayList<>();
 	/** Names the lab gave: such a name stays the lab's until its character is deleted. */
 	private static final Map<String, String> REMOVE = new LinkedHashMap<>();
@@ -454,11 +495,82 @@ final class AiDungeonLabState
 		}
 	}
 
+	/** ADR-1001 (quiz 28.12: "the test group writes its progress down and saves it"): the result of a walk in AUTO. */
+	static synchronized void report(int id, String text)
+	{
+		final Group g = GROUPS.get(id);
+		if (g != null)
+		{
+			g.report = text == null ? "" : text;
+			save();
+		}
+	}
+
 	// ---------------------------------------------------------------- rooms
 
 	static synchronized Room room(String id)
 	{
 		return id == null ? null : ROOMS.get(id);
+	}
+
+	/** @return the owner's pull point of the room {x, y, z}, {@code null} - none marked */
+	static synchronized int[] camp(String id)
+	{
+		final int[] c = id == null ? null : CAMPS.get(id);
+		return c == null ? null : c.clone();
+	}
+
+	/** @return the pull point a group found for the room by itself last {x, y, z}, {@code null} - none yet */
+	static synchronized int[] found(String id)
+	{
+		final int[] c = id == null ? null : FOUND.get(id);
+		return c == null ? null : c.clone();
+	}
+
+	/** A group found its pull point of a room (the newest one stays). */
+	static synchronized void setFound(String id, int[] at)
+	{
+		if ((id != null) && ROOMS.containsKey(id) && (at != null) && (at.length >= 3))
+		{
+			FOUND.put(id, new int[]
+			{
+				at[0],
+				at[1],
+				at[2]
+			});
+			saveRooms();
+		}
+	}
+
+	/**
+	 * The owner's pull point of a room; {@code null} takes it away.
+	 * @return {@code null}, or why not
+	 */
+	static synchronized String setCamp(String id, int[] at)
+	{
+		if ((id == null) || !ROOMS.containsKey(id))
+		{
+			return "no room " + id;
+		}
+		if (at == null)
+		{
+			CAMPS.remove(id);
+		}
+		else if ((at.length < 3) || ((at[0] == 0) && (at[1] == 0)))
+		{
+			return "the pull point needs x, y, z";
+		}
+		else
+		{
+			CAMPS.put(id, new int[]
+			{
+				at[0],
+				at[1],
+				at[2]
+			});
+		}
+		saveRooms();
+		return null;
 	}
 
 	static synchronized List<Room> rooms()
@@ -505,8 +617,30 @@ final class AiDungeonLabState
 		}
 		final int r = Math.max(150, Math.min(3000, radius <= 0 ? (old == null ? 700 : old.radius()) : radius));
 		ROOMS.put(key, new Room(key, pick(dungeon, old == null ? "" : old.dungeon()), pick(name, old == null ? key : old.name()), (x == 0) && (y == 0) && (old != null) ? old.x() : x, (x == 0) && (y == 0) && (old != null) ? old.y() : y, (x == 0) && (y == 0) && (old != null) ? old.z() : z, r, note == null ? (old == null ? "" : old.note()) : note, mobs == null ? (old == null ? "" : old.mobs()) : mobs));
-		saveRooms();
+		if (MEMORY_ONLY.get())
+		{
+			if (old == null)
+			{
+				MEMORY.add(key);
+			}
+			return key;
+		}
+		MEMORY.remove(key);
+		if (!_batch)
+		{
+			saveRooms();
+		}
 		return key;
+	}
+
+	/** Many rooms at once: the file is written once, when the batch ends. */
+	static synchronized void batch(boolean on)
+	{
+		_batch = on;
+		if (!on && !MEMORY_ONLY.get())
+		{
+			saveRooms();
+		}
 	}
 
 	private static String pick(String fresh, String old)
@@ -520,6 +654,9 @@ final class AiDungeonLabState
 		{
 			return false;
 		}
+		MEMORY.remove(id);
+		CAMPS.remove(id);
+		FOUND.remove(id);
 		for (Group g : GROUPS.values())
 		{
 			g.rooms.remove(id);
@@ -642,7 +779,7 @@ final class AiDungeonLabState
 		{
 			sb.append(k++ == 0 ? "" : ",").append('"').append(key).append("\":").append(g.param(key));
 		}
-		return sb.append("},\"puller\":").append(q(g.puller)).append(",\"roomAt\":").append(g.roomAt).append(",\"phase\":").append(q(g.phase)).append('}').toString();
+		return sb.append("},\"puller\":").append(q(g.puller)).append(",\"report\":").append(q(g.report)).append(",\"roomAt\":").append(g.roomAt).append(",\"phase\":").append(q(g.phase)).append('}').toString();
 	}
 
 	static synchronized String roomsJson()
@@ -651,7 +788,22 @@ final class AiDungeonLabState
 		int n = 0;
 		for (Room r : ROOMS.values())
 		{
-			sb.append(n++ == 0 ? "" : ",").append("{\"id\":").append(q(r.id())).append(",\"dungeon\":").append(q(r.dungeon())).append(",\"name\":").append(q(r.name())).append(",\"x\":").append(r.x()).append(",\"y\":").append(r.y()).append(",\"z\":").append(r.z()).append(",\"radius\":").append(r.radius()).append(",\"note\":").append(q(r.note())).append(",\"mobs\":").append(q(r.mobs())).append('}');
+			if (MEMORY.contains(r.id()))
+			{
+				continue; // Third look: a room the live walk made for itself - not the owner's, not in the file nor on the page.
+			}
+			sb.append(n++ == 0 ? "" : ",").append("{\"id\":").append(q(r.id())).append(",\"dungeon\":").append(q(r.dungeon())).append(",\"name\":").append(q(r.name())).append(",\"x\":").append(r.x()).append(",\"y\":").append(r.y()).append(",\"z\":").append(r.z()).append(",\"radius\":").append(r.radius()).append(",\"note\":").append(q(r.note())).append(",\"mobs\":").append(q(r.mobs()));
+			final int[] camp = CAMPS.get(r.id());
+			if (camp != null)
+			{
+				sb.append(",\"camp\":[").append(camp[0]).append(',').append(camp[1]).append(',').append(camp[2]).append(']');
+			}
+			final int[] found = FOUND.get(r.id());
+			if (found != null)
+			{
+				sb.append(",\"found\":[").append(found[0]).append(',').append(found[1]).append(',').append(found[2]).append(']');
+			}
+			sb.append('}');
 		}
 		return sb.append("]}").toString();
 	}
@@ -661,9 +813,13 @@ final class AiDungeonLabState
 		write(labFile, labJson());
 	}
 
+	/**
+	 * The review of 29.12: the rooms file is changed by the groups of the world's bots from their ticks (a pull point found, the
+	 * rooms of a dungeon made from its plan) - it is written by AiLateWrite's thread, not by the bot's.
+	 */
 	private static void saveRooms()
 	{
-		write(roomsFile, roomsJson());
+		AiLateWrite.later(roomsFile, AiDungeonLabState::roomsJson);
 	}
 
 	private static int num(Object o, String key, int def)
@@ -677,6 +833,9 @@ final class AiDungeonLabState
 		BOTS.clear();
 		GROUPS.clear();
 		ROOMS.clear();
+		MEMORY.clear();
+		CAMPS.clear();
+		FOUND.clear();
 		INSTRUCTIONS.clear();
 		REMOVE.clear();
 		_nextBot = 1;
@@ -687,12 +846,36 @@ final class AiDungeonLabState
 			{
 				final Object root = AiData.parseJson(Files.readString(roomsFile, StandardCharsets.UTF_8));
 				final List<?> rooms = AiData.getList(root, "rooms");
-				for (Object o : rooms == null ? List.of() : rooms)
+				if (rooms == null)
+				{
+					throw new IllegalStateException("no list \"rooms\" in it");
+				}
+				for (Object o : rooms)
 				{
 					final String id = AiData.getString(o, "id", "");
 					if (!id.isEmpty())
 					{
 						ROOMS.put(id, new Room(id, AiData.getString(o, "dungeon", ""), AiData.getString(o, "name", id), num(o, "x", 0), num(o, "y", 0), num(o, "z", 0), Math.max(150, num(o, "radius", 700)), AiData.getString(o, "note", ""), AiData.getString(o, "mobs", "")));
+						final List<?> camp = AiData.getList(o, "camp");
+						if ((camp != null) && (camp.size() >= 3) && (camp.get(0) instanceof Number cx) && (camp.get(1) instanceof Number cy) && (camp.get(2) instanceof Number cz))
+						{
+							CAMPS.put(id, new int[]
+							{
+								cx.intValue(),
+								cy.intValue(),
+								cz.intValue()
+							});
+						}
+						final List<?> found = AiData.getList(o, "found");
+						if ((found != null) && (found.size() >= 3) && (found.get(0) instanceof Number fx) && (found.get(1) instanceof Number fy) && (found.get(2) instanceof Number fz))
+						{
+							FOUND.put(id, new int[]
+							{
+								fx.intValue(),
+								fy.intValue(),
+								fz.intValue()
+							});
+						}
 					}
 				}
 			}
@@ -700,6 +883,7 @@ final class AiDungeonLabState
 		catch (IOException | RuntimeException e)
 		{
 			AiDungeonLabLog.add("SYS", "", "dungeon_rooms.json is not read: " + e);
+			AiLateWrite.aside(roomsFile); // The review of 29.12 (third look): the unread file goes aside as .bad - the next write does not wipe what a hand may still mend.
 		}
 		try
 		{
@@ -779,6 +963,7 @@ final class AiDungeonLabState
 						}
 					}
 					g.puller = AiData.getString(o, "puller", "");
+					g.report = AiData.getString(o, "report", "");
 					g.mode = Mode.HOLD; // After a restart nothing acts by itself.
 					GROUPS.put(id, g);
 				}

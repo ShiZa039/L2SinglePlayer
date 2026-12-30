@@ -536,6 +536,8 @@ const DEMOS: Record<string, Loader | undefined> = {
 	pagesTaken: answer({ verdict: PLAYS, running: ALL, pages: pages("occupied", "AnotherProgram.exe") }),
 	pagesOff: answer({ verdict: PLAYS, running: ALL, pages: pages("off") }),
 	pagesSilent: answer({ verdict: PLAYS, running: ALL, pages: pages("silent") }),
+	/** Windows opens no browser. */
+	pagesRefused: answer({ verdict: PLAYS, running: ALL, pages: pages("open") }),
 	neverStarted: answer({ verdict: READY, pages: pages("neverStarted"), report: { state: "noLogs", logs: false } }),
 	/** The report fails after five seconds. */
 	reportError: answer({ verdict: PLAYS, running: ALL }),
@@ -729,6 +731,7 @@ const DEMO_SETTINGS: DemoSetting[] = [
 	["BanterMinMinutes", "number", "ai", "3", "minutes", 0, 240, true],
 	["BanterMaxMinutes", "number", "ai", "6", "minutes", 0, 240, true],
 	["GoalRoads", "bool", "bots", "true", null, null, null, false],
+	["ClassManager", "bool", "server", "true", null, null, null, false],
 	["GmShop", "bool", "server", "true", null, null, null, false],
 	["KarmaWashRate", "number", "server", "60", "times", 1, 1000, true],
 	["KarmaDeathLossPercent", "number", "server", "75", "percent", 25, 100, true],
@@ -737,6 +740,9 @@ const DEMO_SETTINGS: DemoSetting[] = [
 	["HumanTargets", "bool", "bots", "true", null, null, null, false],
 	["SignsDungeons", "bool", "server", "true", null, null, null, false],
 	["Festival", "bool", "server", "true", null, null, null, false],
+	["EpicsLevel80", "bool", "server", "true", null, null, null, false],
+	["NpcBuffer", "bool", "server", "false", null, null, null, false],
+	["Buffs2Hours", "bool", "server", "true", null, null, null, false],
 	["HuntSearchRange", "number", "bots", "4500", "gameUnits", 1400, 6000, true],
 	["MobChaseRange", "number", "server", "10000", "gameUnits", 1000, 50000, true],
 	["HumanWalk", "bool", "bots", "true", null, null, null, false],
@@ -898,6 +904,9 @@ export function demoFromAddress(): Demo | undefined {
 	const state: Core["state"] = async (command, args) => {
 		const now = await current!(command);
 		const memory = now.serverMemory;
+		if (command === "open_page" && name === "pagesRefused") {
+			throw new Error("os error 1155");
+		}
 		if (command === "wake_world") {
 			if (now.memory?.short && !args?.anyway) {
 				return { ...now, memoryQuestion: { ...now.memory, programs: name === "shortageQuiet" ? [] : PROGRAMS } };

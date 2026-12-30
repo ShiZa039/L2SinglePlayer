@@ -17,6 +17,8 @@ export const settingsEn: Record<keyof typeof settingsRu, string> = {
 	"pane.server": "The rules of the world for everybody, players and bots. A switch is saved at once by a click; a number and a text - with \"Save\" or Enter. Some of the settings take effect after `//aibot reload` or a restart of the server.",
 	"pane.bots": "The life and the economy of the bots. A switch is saved at once by a click; a number and a text - with \"Save\" or Enter. Some of the settings take effect after `//aibot reload` or a restart of the server.",
 	"pane.phantoms": "The phantoms are not made yet - their settings will come with them.",
+	"gmShop.page": "Choose the goods in the browser",
+	"buffer.page": "Choose the buffs in the browser",
 	"mix.title": "Shares of the classes of new bots",
 	"mix.about": "The weight of a group, 0 to 1000: the share of a group = its weight / the sum of the weights, and the professions of the group share it evenly; all zeros - all professions evenly. Works on `//aibot roster` and `//aibot dynamic`; the bots that are already made do not change.",
 	"mix.share": "{share} %",
@@ -92,22 +94,6 @@ export const settingsEn: Record<keyof typeof settingsRu, string> = {
 	"acted.failed": "Not done: the server answered not as the launcher expected.",
 	"acted.rejected": "Not done: {details}",
 
-	"setting.ProfessionFee1.title": "Fee for the 1st profession",
-	"setting.ProfessionFee1.hint": "The adena the Class Manager (NPC 50101) takes from a player for the first profession (level 20).",
-	"setting.ProfessionFee2.title": "Fee for the 2nd profession",
-	"setting.ProfessionFee2.hint": "The adena the Class Manager takes from a player for the second profession (level 40).",
-	"setting.ProfessionFee3.title": "Fee for the 3rd profession",
-	"setting.ProfessionFee3.hint": "The adena the Class Manager takes from a player for the third profession (level 76).",
-	"setting.PanelWidth.title": "Width of the GM panel",
-	"setting.PanelWidth.hint": "The width of the GM panel on the Alt+B board: 950 - the big board (step 13), 620 - the client's own board. The Narrow / Wide button of the panel changes it until the server restarts.",
-	"setting.ClanCrests.title": "Crests of the bots' clans",
-	"setting.ClanCrests.hint": "The bots' clans get crests from their founding. Turn off if the client shows them broken.",
-	"setting.CursedAura.title": "Aura of the cursed weapon",
-	"setting.CursedAura.hint": "The aura of Zariche and Akamanah on the holder. Off - no aura: some clients fall when they draw it; the sword's skill, kills and power are the same.",
-	"setting.SiegeHour.title": "Siege hour",
-	"setting.SiegeHour.hint": "The daily siege (one castle a day, in turn) starts at this hour of the server's clock and lasts 2 hours.",
-	"setting.ClanAnnounce.title": "Clan announcements",
-	"setting.ClanAnnounce.hint": "Announcements to everybody: a new clan, a war, a castle taken, a new PvP leader.",
 	"setting.PkPerHour.title": "PK by the bots",
 	"setting.PkPerHour.hint": "The chance an hour that a predator bot of aggression 0.5 attacks a weaker innocent; it grows with aggression.",
 	"setting.PkPlayers.title": "Which players the bots kill",
@@ -174,6 +160,54 @@ export const settingsEn: Record<keyof typeof settingsRu, string> = {
 // of the professions the author lists there (authorPages.ts settingWords).
 export const authorEn = {
 	LABELS: {
+		NpcBuffer: {
+			title: "The buffer is on",
+			hint: "On: in every town an NPC buffer stands beside the place of the GM shop merchant, for players and bots. What it buffs, for how much and what of it the bots may take - on the page \"Buffer\" (in Russian). Off: there is no buffer in the world. Takes effect at once.",
+		},
+		Buffs2Hours: {
+			title: "Buffs for 2 hours",
+			hint: "On: all buffs, dances, songs, malaria and flu last 2 hours. Off: as on the official server - buffs 20 minutes, dances and songs 2 minutes; the bots do not run to the buffer for dances and songs. Takes effect at once (the skills are read again, it takes a few seconds).",
+		},
+		EpicsLevel80: {
+			title: "Minor epics of level 80, without the curse",
+			hint: "Queen Ant, Core, Orfen, Zaken and all their guards. On: all of them are level 80, and the raid curse works on nobody near them. Off: each has its own level (40 / 50 / 50 / 60, the guards their own), and the curse turns to stone a character 9 levels above the boss or its guard. Takes effect at once, also on the bosses already in the world.",
+		},
+		ClassManager: {
+			title: "The Class Manager sells professions",
+			hint: "On: a profession can be bought for adena, by a player and by a bot (the bots try the class quest first). Off: nobody buys anything, a profession comes only from the class quests; the prices below do not count.",
+		},
+		ProfessionFee1: {
+			title: "Price of the first profession, adena",
+			hint: "What a player pays the Class Manager for the first profession (from level 20). The price for the bots is set apart, on the tab \"Bot settings\".",
+		},
+		ProfessionFee2: {
+			title: "Price of the second profession, adena",
+			hint: "What a player pays the Class Manager for the second profession (from level 40).",
+		},
+		ProfessionFee3: {
+			title: "Price of the third profession, adena",
+			hint: "What a player pays the Class Manager for the third profession (from level 76).",
+		},
+		SiegeHour: {
+			title: "Hour the siege starts",
+			hint: "There is a siege every day, the castles take turns. It starts at this hour of the server's clock and lasts two hours. From 0 to 23.",
+		},
+		CursedAura: {
+			title: "Aura of the cursed sword",
+			hint: "The glow around the holder of Zariche or Akamanah (from 10 kills). Off - no aura: for some clients the game falls when it draws it. The power of the sword, its skill and the count of its kills do not depend on it.",
+		},
+		ClanCrests: {
+			title: "Crests of the bots' clans",
+			hint: "A clan led by a bot gets a drawn crest from its founding. Turn off if the client shows the crests broken. The clans of players are not concerned.",
+		},
+		ClanAnnounce: {
+			title: "Clan announcements for everybody",
+			hint: "Messages to the whole server: a new clan is made, a war is declared, a castle is taken, the PvP leader has changed. Off - no announcements.",
+		},
+		PanelWidth: {
+			title: "Width of the GM panel (Alt+B), pixels",
+			hint: "950 - for the big window of the board that step 13 makes; 620 - for the client's own window. It is the width of what is inside, not of the window: the client sets the size of the window. The button \"Narrow / Wide\" of the panel itself is stronger until the server restarts.",
+		},
 		GmShop: {
 			title: "GM shop is on",
 			hint: "Off: the merchant of the GM shop is taken out of the world for everybody, bots and players; the bots get and craft their things themselves.",
@@ -256,6 +290,19 @@ export const authorEn = {
 		Daggers: "daggers",
 		Tanks: "tanks",
 		Summoners: "summoners",
+	},
+	/** The blocks of the tab "server": the heading of the author -> its English. */
+	SERVER_BLOCKS: {
+		"Класс-менеджер": "Class Manager",
+		"ГМ-шоп": "GM shop",
+		"Бафер": "Buffer",
+		"Осады": "Sieges",
+		"Катакомбы и рейды": "Catacombs and raids",
+		"Дроп, спойл, квесты": "Drop, spoil, quests",
+		"Интерфейс в игре": "In-game interface",
+		"Монстры": "Monsters",
+		"Карма и проклятое оружие": "Karma and cursed weapons",
+		"Второстепенное": "Minor things",
 	},
 	SIGNS_PERIODS: [
 		"Recruiting before the competition - the registration is still closed",

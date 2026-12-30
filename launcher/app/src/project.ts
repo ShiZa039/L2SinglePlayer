@@ -189,6 +189,9 @@ export interface Pages {
 	occupiedBy: string | null;
 }
 
+/** Each opens by its name only (Page there). */
+export type PageName = "map" | "ai" | "settings" | "crystals" | "gmShop" | "buffer" | "textbook" | "rank" | "quests" | "dungeonLab" | "raidLab";
+
 export interface ReportState {
 	state: "ready" | "noLogs" | "noStep";
 	/** There is a folder of logs to open. */
@@ -354,7 +357,7 @@ export type Order =
 	| { kind: "useLlm"; on: boolean }
 	| { kind: "setupLog" }
 	| { kind: "geodataFolder" }
-	| { kind: "page"; page: "map" | "ai" | "settings" | "crystals" }
+	| { kind: "page"; page: PageName }
 	| { kind: "logs" };
 export type Busy = Order["kind"];
 
@@ -373,6 +376,8 @@ export interface Check {
 	again: () => void;
 	/** What was pressed last and is not over yet. */
 	busy: Busy | null;
+	/** The page that press opens in the browser. */
+	opening: PageName | null;
 	/** The last press did nothing: the words of Windows. */
 	refused: { order: Order; details: string } | null;
 	perform: (order: Order) => void;
@@ -519,6 +524,7 @@ export function useProject({ state: load }: Core): Check {
 	const [answer, setAnswer] = useState<Answer>({ data: null, failure: null });
 	const [checking, setChecking] = useState(true);
 	const [busy, setBusy] = useState<Busy | null>(null);
+	const [opening, setOpening] = useState<PageName | null>(null);
 	const [refused, setRefused] = useState<Refusal | null>(null);
 	const [question, setQuestion] = useState<MemoryQuestion | null>(null);
 	const [stepFailure, setStepFailure] = useState<StepFailure | null>(null);
@@ -599,6 +605,7 @@ export function useProject({ state: load }: Core): Check {
 			const { kind } = order;
 			pressed.current = true;
 			setBusy(kind);
+			setOpening(order.kind === "page" ? order.page : null);
 			setRefused(null);
 			setSetupFailure(null);
 			setPressFailure(null);
@@ -652,11 +659,12 @@ export function useProject({ state: load }: Core): Check {
 			}
 			pressed.current = false;
 			setBusy(null);
+			setOpening(null);
 		},
 		[load, show],
 	);
 
 	const closeQuestion = useCallback(() => setQuestion(null), []);
 
-	return { ...answer, checking, again, busy, refused, perform, question, closeQuestion, stepFailure, slotsFailure, llmFailure, clientFailure, ratesFailure, databaseFailure, setupFailure, pressFailure };
+	return { ...answer, checking, again, busy, opening, refused, perform, question, closeQuestion, stepFailure, slotsFailure, llmFailure, clientFailure, ratesFailure, databaseFailure, setupFailure, pressFailure };
 }

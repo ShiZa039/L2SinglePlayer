@@ -117,8 +117,10 @@
   параметры — работает и на спящем мире). Остальное видно и меняется, пока мир живой. **Ключ облака** живёт только в поле ввода: нажатие
   стирает его и один раз передаёт серверу, обратно приходит только «задан» / «не задан» и почему сохранённый не годится. «Проверить связь» и «Список моделей» уходят только
   по нажатию: проверка платная. Одновременно идёт одно действие, второе получает ответ «занято».
-- **«Мой мир»** открывает в браузере карту мира. Кнопки «Открыть в браузере» в «Настройках» и «Интеллекте» открывают страницы автора. Кнопка
-  открыта, только когда их порт слушает сам игровой сервер.
+- **«Мой мир»** открывает в браузере страницы игрового сервера: карту мира, под ней — «Рейтинг» и «Квесты», ниже, «Для разработчика», —
+  «Учебник ботов» и лаборатории «Катакомбы» и «Рейды». Ассортимент ГМ-шопа и список бафов открывают кнопки в их блоках («Настройки» →
+  «Настройки сервера»), сами страницы настроек, ИИ и списка кристаллизации — кнопки в «Настройках» и «Интеллекте». Своих экранов для этих
+  страниц у лаунчера нет (квиз владельца 30.12). Кнопка открыта, только когда их порт слушает сам игровой сервер.
 - **«Отчёт о ботах»** и **«Папка журналов»** — в «Диагностике». Отчёт собирает `setup\17_report.ps1` без окна и открывает в Блокноте: три
   последних часа работы мира, все боты. Это минуты; остальное в лаунчере работает, дольше получаса отчёт не ждут.
 - Закрывают окно, пока мир оживает, работает или засыпает либо идёт установка, обновление или загрузка нейросети, — лаунчер спрашивает и говорит, что будет дальше; при работающем мире в вопросе есть
@@ -266,11 +268,11 @@ src-tauri\target\release\l2sp-launcher.exe --root "C:\L2SinglePlayer"
 | `src-tauri\src\llm_switch.rs` | выключатель нейросети: файл `llm\off.txt`, шаг 34, когда менять нельзя |
 | `src-tauri\src\server_rates.rs` | рейты: 18 ключей `Rates.ini`, что проходит в шаг 33, когда менять нельзя |
 | `src-tauri\src\local_db.rs` | база в папке игры: метка, порт и пути из `my.ini`, чья Java в `run\*.bat`, её процесс и серверы этой папки, осталась ли без мира, шаг 32 |
-| `src-tauri\src\pages.rs` | страницы сервера в браузере (карта, `ai.html`, `settings.html`, `crystals.html`): порт из `life.ini`, когда открыты, адрес |
+| `src-tauri\src\pages.rs` | страницы сервера в браузере (карта и десять страниц `src\aibots\web`: закрытый список `Page`): порт из `life.ini`, когда открыты, адрес |
 | `src-tauri\src\local_http.rs` | запрос к веб-серверу игрового сервера: только 127.0.0.1, свои пределы времени и размера |
 | `src-tauri\src\module_api.rs` | разбор ответов: части `/api/ai/state` из закрытого списка `PARTS`, запись ключа, ответ действия |
 | `src-tauri\src\world_action.rs` | действия на живом мире: закрытый список, проверка данных, путь, тело, предел времени; тип ключа облака `CloudKey` |
-| `src-tauri\src\author_settings.rs` | ключи `life.ini`: таблица 61 ключа (единица, границы — по строкам `AiLife`; вкладка — для спящего мира), сведение с ответом сервера и с файлом, запись |
+| `src-tauri\src\author_settings.rs` | ключи `life.ini`: таблица 69 ключей (единица, границы — по строкам `AiLife`; вкладка — для спящего мира), сведение с ответом сервера и с файлом, запись |
 | `src-tauri\src\report.rs` | отчёт о ботах: за сколько часов, получился ли; папка журналов |
 | `src-tauri\src\hidden_step.rs` | запуск шага `setup` без окна: предел ожидания и чем закончился |
 | `src-tauri\src\wake.rs` | память между проверками: свой запуск, пока игровой сервер не открыл порт, и остановка мира |
@@ -364,7 +366,7 @@ cargo test --offline -- --ignored --nocapture print_real_project   # состо�
 Вид страниц без ядра: `npm run dev`, затем в браузере
 `http://localhost:1420/?demo=blocked&screen=diagnostics&lang=en` (`screen`: `home`, `world`, `mind`, `settings`, `diagnostics`, `setup`; `demo`: `ready`, `playable`, `starting`, `startingModels`,
 `stopping`, `updating`, `running`, `runningClean`, `runningNoClient`, `wakeFailed`, `wakeNoDatabase`, `wakeNoFile`, `startError`, `gameStopped`, `loginStopped`, `noStartFile`, `no8b`,
-`shortage`, `shortageQuiet`, `memoryUnknown`, `ownSize`, `outOfMemory`, `stepError`, `stepTimeout`, `stepForbidden`, `memoryAbsent`, `tinyPc`, `pagesTaken`, `pagesOff`, `pagesSilent`,
+`shortage`, `shortageQuiet`, `memoryUnknown`, `ownSize`, `outOfMemory`, `stepError`, `stepTimeout`, `stepForbidden`, `memoryAbsent`, `tinyPc`, `pagesTaken`, `pagesOff`, `pagesSilent`, `pagesRefused`,
 `neverStarted`, `reportError`, `slotsTwo`, `slotsOne`, `slotsDiffers`, `slotsShort`, `slotsShortOne`, `slotsShortChanged`, `slotsOwn`, `slotsStepError`,
 `slotsNoStep`, `silent`, `blocked`, `databaseStopped`, `databaseUnknown`, `localAsleep`, `localRunning`, `localStuck`, `localStopError`,
 `localBusy`, `localOccupied`, `localLost`, `localCreating`, `occupied`, `unknown`, `noroot`, `error`, `checking`; усыпление и перезапуск —

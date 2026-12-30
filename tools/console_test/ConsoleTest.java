@@ -372,7 +372,7 @@ public class ConsoleTest
 		{
 			check(js.contains("\t\t" + group + ": ['"), "settings.js: the Russian words of Mix" + group);
 		}
-		for (String key : List.of("SignsAlwaysOpen", "SignsDungeons", "Festival", "SpoilDwarvesOnly", "HumanTargets", "HuntSearchRange", "HumanWalk", "FastHunt", "PartyPairs", "ShowMobLevel", "ShowMobAggro", "MobDropInfo"))
+		for (String key : List.of("SignsAlwaysOpen", "SignsDungeons", "Festival", "SpoilDwarvesOnly", "HumanTargets", "HuntSearchRange", "HumanWalk", "FastHunt", "PartyPairs", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "EpicsLevel80", "ClassManager"))
 		{
 			check(js.contains("\t\t" + key + ": {"), "settings.js: the Russian words of " + key);
 		}
@@ -478,7 +478,7 @@ public class ConsoleTest
 		check(AiConsole.SETTINGS.get(GM_SHOP) == AiConsole.Kind.BOOL && "server".equals(AiConsole.TABS.get(GM_SHOP)), "tabs: GmShop is a BOOL of the tab server");
 		check("bots".equals(AiConsole.TABS.get("GoalRoads")), "tabs: GoalRoads - bots");
 		check("ai".equals(AiConsole.TABS.get("ChatTranslitToLatin")), "tabs: ChatTranslitToLatin - ai");
-		final List<String> server = List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SignsDungeons", "Festival","SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "MobChaseRange", "DebugLabs");
+		final List<String> server = List.of("GmShop", "KarmaWashRate", "KarmaDeathLossPercent", "ClassManager", "ProfessionFee1", "ProfessionFee2", "ProfessionFee3", "PanelWidth", "ClanCrests", "CursedAura", "SiegeHour", "ClanAnnounce", "SignsAlwaysOpen", "SignsDungeons", "Festival", "EpicsLevel80", "SpoilDwarvesOnly", "ShowMobLevel", "ShowMobAggro", "MobDropInfo", "MobChaseRange", "DebugLabs", "NpcBuffer", "Buffs2Hours");
 		final List<String> bots = new ArrayList<>(List.of("PkPerHour", "PkPlayers", "DuelPerHour", "PvpPerHour", "BotProfessionFee1", "BotProfessionFee2", "BotProfessionFee3", "BotCraftFeePercent", "SupplyHoursMin", "SupplyHoursBase", "SupplyHoursMax", "SupplySharePercent", "ClanChatMinutes", "AmbientTalkMinutes", "StrategyMinutes", "ChronicleWeight", "ChronicleMinutes", "GoalRoads", "HumanTargets", "HuntSearchRange", "HumanWalk", "FastHunt", "PartyPairs"));
 		AiLife.MIX_GROUPS.forEach(g -> bots.add("Mix" + g)); // ADR-0108: the shares of the classes of the new bots.
 		boolean layout = true;
@@ -1850,6 +1850,37 @@ public class ConsoleTest
 		check(accepted(setting("Festival", "false")) && !AiFestival.on(), "outings: Festival = false - off");
 		check(accepted(setting("SignsDungeons", "true")) && AiSignsDungeon.on() && !AiFestival.on(), "outings: SignsDungeons = true - on again, the festival stays off");
 		check(accepted(setting("Festival", "true")) && AiFestival.on(), "outings: Festival = true - on again");
+		epics();
+		buffer();
+	}
+
+	/** ADR-1002 (owner 28.12): EpicsLevel80 - on by default, on the tab server; the levels of the minor epics and their retinue by it. */
+	static void epics()
+	{
+		final String key = "EpicsLevel80";
+		check((AiConsole.SETTINGS.get(key) == AiConsole.Kind.BOOL) && "server".equals(AiConsole.TABS.get(key)) && String.valueOf(stateValue(key)).startsWith("true\u0000"), "epics: " + key + " is a BOOL key of the tab server, true by default");
+		check(refused(setting(key, "maybe"), null), "epics: \"maybe\" -> refused");
+		check(AiLife.epicsLevel80(), "epics: read as true");
+		check(accepted(setting(key, "false")) && !AiLife.epicsLevel80(), "epics: false - their own levels");
+		check(accepted(setting(key, "true")) && AiLife.epicsLevel80(), "epics: true - on again");
+		check(AiEpicLevels.OWN.size() == 23, "epics: 23 NPC - four bosses and their retinue (" + AiEpicLevels.OWN.size() + ")");
+		check((AiEpicLevels.level(29001, true) == 80) && (AiEpicLevels.level(29001, false) == 40), "epics: Queen Ant - 80 while on, 40 while off");
+		check((AiEpicLevels.level(29022, false) == 60) && (AiEpicLevels.level(29027, false) == 57) && (AiEpicLevels.level(29027, true) == 80), "epics: Zaken 60 and his zombie 57 while off; the guard is 80 while on too");
+		check((AiEpicLevels.level(29019, true) == -1) && (AiEpicLevels.level(1, false) == -1), "epics: another NPC is not touched");
+		check(AiEpicLevels.due(null, true) && AiEpicLevels.due(null, false) && AiEpicLevels.due(Boolean.TRUE, false) && !AiEpicLevels.due(Boolean.TRUE, true) && !AiEpicLevels.due(Boolean.FALSE, false), "epics: the templates are changed at the start and when the switch changes, not on every reading");
+	}
+
+	/** ADR-1004 (owner 28.12): NpcBuffer - off by default, Buffs2Hours - on by default, both on the tab server. */
+	static void buffer()
+	{
+		check((AiConsole.SETTINGS.get("NpcBuffer") == AiConsole.Kind.BOOL) && "server".equals(AiConsole.TABS.get("NpcBuffer")) && String.valueOf(stateValue("NpcBuffer")).startsWith("false\u0000"), "buffer: NpcBuffer is a BOOL key of the tab server, false in the template");
+		check((AiConsole.SETTINGS.get("Buffs2Hours") == AiConsole.Kind.BOOL) && "server".equals(AiConsole.TABS.get("Buffs2Hours")) && String.valueOf(stateValue("Buffs2Hours")).startsWith("true\u0000"), "buffer: Buffs2Hours is a BOOL key of the tab server, true in the template");
+		check(!AiLife.npcBuffer() && AiLife.buffs2Hours(), "buffer: read as off / 2 hours");
+		check(accepted(setting("NpcBuffer", "true")) && AiLife.npcBuffer(), "buffer: NpcBuffer = true - the buffer is on");
+		check(accepted(setting("NpcBuffer", "false")) && !AiLife.npcBuffer(), "buffer: off again");
+		check(accepted(setting("Buffs2Hours", "false")) && !AiLife.buffs2Hours(), "buffer: Buffs2Hours = false - the official times");
+		check(accepted(setting("Buffs2Hours", "true")) && AiLife.buffs2Hours(), "buffer: 2 hours again");
+		check(refused(setting("NpcBuffer", "maybe"), null) && refused(setting("Buffs2Hours", "maybe"), null), "buffer: \"maybe\" -> refused");
 	}
 
 	/** ADR-0108 (owner quiz 24.12, round 3): PartyPairs, ShowMobLevel, ShowMobAggro, MobDropInfo - on by default, applied at once, false = the core's own value. */

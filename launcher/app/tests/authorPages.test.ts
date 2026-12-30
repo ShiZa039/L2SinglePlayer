@@ -10,11 +10,16 @@ registerHooks({
 	resolve: (specifier, context, next) => next(/^\.{1,2}\/[\w/]+$/.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
 const {
+	BLOCK_PAGES,
+	blockPages,
+	blocksOf,
+	blockTitle,
 	crystalsLine,
 	goodName,
 	itemId,
 	keyLine,
 	mixShares,
+	pageLook,
 	pageTabs,
 	PAGE_TABS,
 	pieces,
@@ -40,8 +45,11 @@ type Signs = import("../src/worldState.ts").SignsPart;
 type Result = import("../src/worldState.ts").ActionResult;
 
 const SOURCE = readFileSync(new URL("../../../src/aibots/web/settings.js", import.meta.url), "utf8");
+type Blocks = { title: string; keys: string[] }[];
 interface AuthorPage {
 	LABELS: Record<string, { title: string; hint: string }>;
+	SERVER_BLOCKS: Blocks;
+	blocksOf: (list: { key: string }[], blocks: Blocks) => { title: string; items: { key: string }[] }[];
 	spanOf: (minutes: unknown) => string;
 	signsLine: (signs: unknown) => string;
 	signsNextAsk: (signs: unknown) => string;
@@ -56,6 +64,8 @@ interface AuthorPage {
 const context = vm.createContext({ module: { exports: {} } });
 vm.runInContext(SOURCE, context, { timeout: 5000 });
 const author = (context as { module: { exports: AuthorPage } }).module.exports;
+/** As data of this context: deepEqual tells the arrays of another one apart. */
+const HIS_BLOCKS = JSON.parse(JSON.stringify(author.SERVER_BLOCKS)) as Blocks;
 
 /** The launcher groups the digits with no-break spaces. */
 const same = (mine: string | null, his: string, about: unknown) => assert.equal((mine ?? "").replaceAll("\u00a0", " "), his.replaceAll("\u00a0", " "), JSON.stringify(about));
@@ -70,6 +80,65 @@ test("the tabs of the author, \"Other\" only with a key of a tab the launcher do
 	assert.deepEqual(pageTabs([]), PAGE_TABS);
 	assert.deepEqual(pageTabs([rowOf("A", { tab: "ai" })]), PAGE_TABS, "the keys of the AI are on another screen");
 	assert.deepEqual(pageTabs([rowOf("A", { tab: "other" })]), [...PAGE_TABS, "other"]);
+});
+
+/** The keys of the tab "server" as a world gives them, of the core's table (its guard holds it against AiConsole.TABS). */
+const TABLE = readFileSync(new URL("../src-tauri/src/author_settings.rs", import.meta.url), "utf8");
+const SERVER_KEYS = [...TABLE.matchAll(/\b(?:switch\("(\w+)"|known\("(\w+)", Kind::\w+), Server,/g)].map(([, one, other]) => (one ?? other)!);
+
+test("the blocks of the tab \"server\": the headings, the keys and the order of the author", () => {
+	assert.ok(SERVER_KEYS.length >= 24, `keys found: ${SERVER_KEYS.length}`);
+	const mine = (keys: string[], blocks?: Blocks) => blocksOf(keys.map((key) => rowOf(key, { tab: "server" })), blocks).map(({ title, rows }) => ({ title, keys: rows.map(({ key }) => key) }));
+	const his = (keys: string[], blocks: Blocks) =>
+		Array.from(author.blocksOf(keys.map((key) => ({ key })), blocks), ({ title, items }) => ({ title, keys: Array.from(items, ({ key }) => key) }));
+	const lists = [SERVER_KEYS, [...SERVER_KEYS].reverse(), ["Strange", ...SERVER_KEYS, "Stranger"], ["Strange"], ["GmShop", "SiegeHour"], []];
+	for (const keys of lists) {
+		assert.deepEqual(mine(keys), his(keys, HIS_BLOCKS), keys.join());
+		assert.deepEqual(mine(keys).flatMap((block) => block.keys).sort(), [...keys].sort(), "no key is lost and none is there twice");
+	}
+	// All the keys: every block of his page is there, as he writes it.
+	assert.deepEqual(mine(SERVER_KEYS), HIS_BLOCKS);
+	const last = mine(["GmShop", "Strange", "ClanCrests", "Stranger"]);
+	assert.deepEqual(last, [{ title: "ГМ-шоп", keys: ["GmShop"] }, { title: "Второстепенное", keys: ["Strange", "Stranger", "ClanCrests"] }]);
+	// A list with a key taken out or two blocks changed about is seen by the comparison above.
+	const [first, ...rest] = HIS_BLOCKS;
+	for (const other of [[...rest, first!], [{ ...first!, keys: first!.keys.slice(1) }, ...rest], [{ ...first!, title: "Другое" }, ...rest]]) {
+		assert.notDeepEqual(mine(SERVER_KEYS, other), mine(SERVER_KEYS));
+		assert.deepEqual(mine(SERVER_KEYS, other), his(SERVER_KEYS, other));
+	}
+});
+
+test("a block with a page of its own has its button; a key the author has renamed is named here", () => {
+	/** The keys of the buttons that would silently not be there. */
+	const lost = (blocks: Blocks) => Object.keys(BLOCK_PAGES).filter((key) => blocks.filter(({ keys }) => keys.includes(key)).length !== 1 || !SERVER_KEYS.includes(key));
+	assert.deepEqual(lost(HIS_BLOCKS), [], "the author has taken the key out of his blocks: tie the button of BLOCK_PAGES to the key he has now");
+	assert.deepEqual(lost(HIS_BLOCKS.map(({ title, keys }) => ({ title, keys: keys.map((key) => (key === "NpcBuffer" ? "TownBuffer" : key)) }))), ["NpcBuffer"]);
+	const buttons = blocksOf(SERVER_KEYS.map((key) => rowOf(key, { tab: "server" }))).map(({ title, rows }) => [title, ...blockPages(rows).map(({ page }) => page)]);
+	assert.deepEqual(buttons.filter((block) => block.length > 1), [["ГМ-шоп", "gmShop"], ["Бафер", "buffer"]]);
+	assert.deepEqual(blockPages([rowOf("constructor", { tab: "server" })]), []);
+});
+
+test("a button of a page: only the pressed one opens, a closed one gives the true reason", () => {
+	const free = { busy: null, opening: null };
+	assert.deepEqual(pageLook("open", free, "rank"), { open: true, opens: false, sleeps: false, why: "page.state.open" });
+	const map = { busy: "page", opening: "map" } as const;
+	assert.deepEqual(pageLook("open", map, "map"), { open: false, opens: true, sleeps: false, why: "page.state.open" });
+	assert.deepEqual(pageLook("open", map, "rank"), { open: false, opens: false, sleeps: false, why: "page.state.open" });
+	assert.equal(pageLook("open", { busy: "setMemory", opening: null }, "rank").why, "author.reason.busy");
+	assert.deepEqual(pageLook("asleep", { busy: "wake", opening: null }, "map"), { open: false, opens: false, sleeps: true, why: "page.state.asleep" });
+	assert.equal(pageLook(null, free, "map").why, "page.state.unknown");
+	assert.equal(pageLook("occupied", free, "map").open, false);
+	assert.ok(ru["author.reason.busy"]);
+});
+
+test("a heading of a block: the author's in Russian, the launcher's in English, his own if it has none", () => {
+	for (const { title } of HIS_BLOCKS) {
+		assert.equal(blockTitle("ru", title), title);
+		assert.match(blockTitle("en", title), NO_CYRILLIC);
+	}
+	assert.equal(blockTitle("en", "Осады"), "Sieges");
+	assert.equal(blockTitle("en", "Погода"), "Погода");
+	assert.equal(blockTitle("en", "constructor"), "constructor");
 });
 
 test("the Seven Signs: the lines and the question of the author", () => {
@@ -147,8 +216,9 @@ test("the words of a key: the author's, then the launcher's, then none", () => {
 	for (const [key, words] of Object.entries(author.LABELS)) {
 		assert.deepEqual(settingWords("ru", key), { title: words.title, hint: words.hint }, key);
 	}
-	assert.equal(settingTitle("ru", "SiegeHour"), "Час осады");
-	assert.equal(settingTitle("en", "SiegeHour"), "Siege hour");
+	assert.equal(settingTitle("ru", "PkPerHour"), "ПК ботами");
+	assert.equal(settingTitle("en", "PkPerHour"), "PK by the bots");
+	assert.equal(settingTitle("en", "SiegeHour"), "Hour the siege starts");
 	assert.equal(settingTitle("en", "MixTanks"), "Share of new bots: tanks");
 	assert.match(settingWords("en", "MixTanks")!.hint, /^Paladin, Dark Avenger, Temple Knight, Shillien Knight\. Weight:/);
 	for (const strange of ["MysteryKnob", "MixNobody", "Mix", "constructor", "toString"]) {

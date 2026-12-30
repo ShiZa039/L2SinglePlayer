@@ -312,9 +312,12 @@ final class AiQuest
 		final int tier = player.getPlayerClass().level();
 		// Core 03.12 (user quiz 03.12): no "the fee is in the bag - buy it" any more (Core 07.11) - the class quests first up to the
 		// profession level +PROF_QUEST_GRACE whatever the bag holds, then the fee (saved for, the warehouse too: AiBrain.professionFund).
-		if ((tier == _profTier) && (_profByQuest != null))
+		// ADR-1001 (owner 28.12): the Class Manager closed - "buy it" is no way out: such a decision is made again and none of the
+		// give-ups below turns the bot to the fee.
+		final boolean sold = AiBrain.classManagerOpen();
+		if ((tier == _profTier) && (_profByQuest != null) && (_profByQuest || sold))
 		{
-			if (_profByQuest && (player.getLevel() >= (AiBrain.professionLevel(tier) + PROF_QUEST_GRACE)))
+			if (sold && _profByQuest && (player.getLevel() >= (AiBrain.professionLevel(tier) + PROF_QUEST_GRACE)))
 			{
 				final AiQuestPlan.Change c = targetChange(player);
 				if ((c == null) || !hasAll(player, c.items()))
@@ -389,6 +392,10 @@ final class AiQuest
 		final int tier = player.getPlayerClass().level();
 		final AiQuestPlan.Change change = targetChange(player);
 		final int fee = AiBrain.professionFee(tier);
+		if ((change != null) && !AiBrain.classManagerOpen())
+		{
+			return "Следующая профессия " + PlayerClass.getPlayerClass(change.to()) + " с " + change.level() + " уровня — только классовыми квестами: за адену профессии не продаются.";
+		}
 		if ((change == null) || (fee < 0))
 		{
 			return tier >= 2 ? "Следующая профессия — только квестами Саги с 76 уровня." : "Для следующей профессии нет данных.";
@@ -2179,7 +2186,7 @@ final class AiQuest
 			final List<AiQuestPlan.Plan> proofs = proofQuests(player, change);
 			// ADR-0058 (owner quiz 13.12): every proof quest given up by this bot itself (_banned) - the profession is bought; no quest is
 			// closed for everybody any more, so only the bot's own give-ups count.
-			if (!proofs.isEmpty() && proofs.stream().allMatch(p -> _banned.containsKey(p.id())) && (level >= change.level()))
+			if (!proofs.isEmpty() && proofs.stream().allMatch(p -> _banned.containsKey(p.id())) && (level >= change.level()) && AiBrain.classManagerOpen())
 			{
 				_profByQuest = false; // Every proof quest failed: buy it now (AiReflex).
 				if (dbg())
@@ -3250,7 +3257,7 @@ final class AiQuest
 		}
 		else
 		{
-			_profByQuest = false; // The master refused: buy it (AiReflex) next level check.
+			_profByQuest = !AiBrain.classManagerOpen(); // The master refused: buy it (AiReflex) next level check; ADR-1001: closed - tries again.
 			_bot.event("profession", "мастер " + npc.getName() + " не сменил профессию");
 		}
 	}

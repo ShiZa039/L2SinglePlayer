@@ -98,14 +98,15 @@ fn put_line(line: &str, map: &str, life: &str) -> Option<(Vec<String>, String)> 
     (!prefix.is_empty() && !groups.is_empty()).then_some((keys, value(rest, "));")?))
 }
 
-/// The table of AiConsole between two lines: (key, value) in its order; a line that puts in a form nobody here reads is a pair with an
-/// empty key and the line itself, so that the guard names it.
+/// The table of AiConsole between two lines: (key, value) in its order; the author may put twice in one line. What puts in a form nobody
+/// here reads is a pair with an empty key and its text, so that the guard names it.
 fn author_table(sources: &Sources, begin: &str, end: &str, map: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for line in block(&sources.console, begin, end).lines().map(str::trim).filter(|line| !line.starts_with("//")) {
-        match put_line(line, map, &sources.life) {
+    let lines = block(&sources.console, begin, end).lines().map(|line| line.split("//").next().unwrap_or_default());
+    for put in lines.flat_map(|line| line.split_inclusive(';')).map(str::trim) {
+        match put_line(put, map, &sources.life) {
             Some((keys, value)) => out.extend(keys.into_iter().map(|key| (key, value.clone()))),
-            None if line.contains(&format!("{map}.put")) => out.push((String::new(), line.to_string())),
+            None if put.contains(&format!("{map}.put")) => out.push((String::new(), put.to_string())),
             None => {}
         }
     }
@@ -299,8 +300,8 @@ fn author_settings_guard() {
     let failures = guard(&Sources::real());
     println!("author_settings guard: {} keys", TABLE.len());
     assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(author_settings(&Sources::real()).len(), 65);
-    assert_eq!(TABLE.len(), 65);
+    assert_eq!(author_settings(&Sources::real()).len(), 69);
+    assert_eq!(TABLE.len(), 69);
 }
 
 /// Each corruption: the guard fails and names it.
@@ -321,6 +322,7 @@ fn author_settings_guard_corruptions() {
     fails(real().with(|s| &mut s.console, "static final String TAB_BOTS = \"bots\";", "static final String TAB_BOTS = \"life\";"), "PkPlayers: the tab");
     // A line in a form the guard does not read, a key on no tab.
     fails(real().with(|s| &mut s.console, "m.put(\"GmShop\", Kind.BOOL);", "m.putIfAbsent(\"GmShop\", Kind.BOOL);"), "a form the guard does not read");
+    fails(real().with(|s| &mut s.console, "m.put(\"ClassManager\", Kind.BOOL);", "m.putIfAbsent(\"ClassManager\", Kind.BOOL);"), "a form the guard does not read");
     fails(real().with(|s| &mut s.console, "\"GoalRoads\", \"HumanTargets\"", "\"HumanTargets\""), "GoalRoads is not in both");
     fails(real().with(|s| &mut s.life, "static final String MIX_KEY =", "static final String MIX_PREFIX ="), "a form the guard does not read");
     // A new key of the author, on its tab and with its kind: named with the places to put it in.
@@ -427,9 +429,12 @@ fn the_guard_reads_the_whole_table_of_the_author() {
     assert_eq!(tabs.get("BanterMaxMinutes").map(String::as_str), Some("ai"));
     assert_eq!(tabs.get("MixSpoilers").map(String::as_str), Some("bots"));
     assert_eq!(settings.iter().find(|(key, _)| key == "MobDropInfo").map(|(_, kind)| kind.as_str()), Some("bool"));
+    // Two keys in one line of the author.
+    assert_eq!(settings.iter().find(|(key, _)| key == "ClassManager").map(|(_, kind)| kind.as_str()), Some("bool"));
+    assert_eq!(settings.iter().find(|(key, _)| key == "GmShop").map(|(_, kind)| kind.as_str()), Some("bool"));
     assert_eq!(tabs.len(), settings.len());
     let count = |tab: &str| tabs.values().filter(|one| *one == tab).count();
-    assert_eq!([count("server"), count("bots"), count("ai")], [20, 33, 12]);
+    assert_eq!([count("server"), count("bots"), count("ai")], [24, 33, 12]);
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the paths and the parts

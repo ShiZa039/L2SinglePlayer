@@ -2952,7 +2952,14 @@ final class AiRaid
 				{
 					return true;
 				}
-				final int t = AiClanDuty.travel(bot, me, r.x, r.y, r.z, 300, "место сбора рейда на " + r.bossName);
+				// Owner 28.12 (seven members of a raid stood on the one point of the rally): near the rally every member walks to a place of
+				// its own round the point; no such place (a wall, no geodata) or no way there - to the point, as before.
+				final int[] own = Math.hypot(me.getX() - r.x, me.getY() - r.y) > AiRaidGather.SPOT_FROM ? null : AiMove.ownSpot(r.x, r.y, r.z, AiRaidGather.placeOf(r.roles.keySet(), bot.getName()), AiRaidGather.SPOT_MIN, AiRaidGather.SPOT_MAX, me.getInstanceId());
+				int t = own == null ? -1 : AiClanDuty.travel(bot, me, own[0], own[1], own[2], AiMove.OWN_ARRIVE, "место сбора рейда на " + r.bossName);
+				if (t < 0)
+				{
+					t = AiClanDuty.travel(bot, me, r.x, r.y, r.z, 300, "место сбора рейда на " + r.bossName);
+				}
 				if (t < 0)
 				{
 					dbg(bot.getName(), tag(r) + "gave up the road to the rally: no way (" + (int) me.calculateDistance2D(new Location(r.x, r.y, r.z)) + " in a straight line, " + ((System.currentTimeMillis() - r.phaseAt) / 1000) + " s into GATHER) - out of the raid");
