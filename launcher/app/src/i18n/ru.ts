@@ -1,3 +1,4 @@
+import { aboutRu } from "./aboutRu";
 import { adminRu } from "./adminRu";
 import { clientRu } from "./clientRu";
 import { launcherRu } from "./launcherRu";
@@ -30,6 +31,7 @@ export const ru = {
 	...stopRu,
 	...adminRu,
 	...populationRu,
+	...aboutRu,
 	"app.name": "L2 Single Player",
 	"app.later": "позже",
 	"app.langLabel": "Язык",

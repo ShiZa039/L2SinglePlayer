@@ -54,6 +54,13 @@ const SHAPES = {
 	folder: <path d="M3 6h6l2 2.500h10V19H3z" />,
 	voice: <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M8.500 21h7" />,
 	admin: <path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.500 21v-2a5 5 0 0 1 5-5h5a5 5 0 0 1 5 5v2" />,
+	about: (
+		<>
+			<circle cx="12" cy="12" r="9" />
+			<path d="M12 11v5.500m0-9v.1" />
+		</>
+	),
+	support: <path d="M12 20s-7.500-4.600-7.500-10.200A4.200 4.200 0 0 1 12 7.300a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z" />,
 	lock: <path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3" />,
 } satisfies Record<string, ReactNode>;
 

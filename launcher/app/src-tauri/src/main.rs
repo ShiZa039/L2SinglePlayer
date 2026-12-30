@@ -59,6 +59,7 @@ mod job_lock;
 mod launch;
 mod launcher_contract;
 mod launcher_release;
+mod links;
 mod llm_slots;
 mod llm_switch;
 mod local_db;
@@ -480,6 +481,12 @@ async fn open_launcher_page(inspector: State<'_, Arc<Inspector>>, version: Strin
     aside(inspector, move |inspector| inspector.open_launcher_page(&version)).await?
 }
 
+/// A page of the web from about.json, in the browser. Err "notALink" - no such id.
+#[tauri::command]
+async fn open_link(inspector: State<'_, Arc<Inspector>>, id: String) -> Result<(), String> {
+    aside(inspector, move |inspector| inspector.open_link(&id)).await?
+}
+
 #[tauri::command]
 async fn open_setup_log(inspector: State<'_, Arc<Inspector>>) -> Result<ProjectState, String> {
     aside(inspector, Inspector::open_setup_log).await?
@@ -658,6 +665,7 @@ fn main() {
             check_channels,
             check_launcher,
             open_launcher_page,
+            open_link,
             open_setup_log,
             open_geodata_folder,
             closing::stay,

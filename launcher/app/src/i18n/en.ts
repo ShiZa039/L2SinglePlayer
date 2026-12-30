@@ -1,4 +1,5 @@
 import type { WordKey } from "./index";
+import { aboutEn } from "./aboutEn";
 import { adminEn } from "./adminEn";
 import { clientEn } from "./clientEn";
 import { launcherEn } from "./launcherEn";
@@ -30,6 +31,7 @@ export const en: Record<WordKey, string> = {
 	...stopEn,
 	...adminEn,
 	...populationEn,
+	...aboutEn,
 	"app.name": "L2 Single Player",
 	"app.later": "later",
 	"app.langLabel": "Language",

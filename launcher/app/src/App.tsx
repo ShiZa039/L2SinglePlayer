@@ -8,6 +8,7 @@ import { LAUNCHER, useProject, type Action, type Check, type Core } from "./proj
 import { isRepair } from "./repair";
 import { useReport } from "./report";
 import { serverJob } from "./setup";
+import { About } from "./ui/About";
 import { CloseQuestion } from "./ui/CloseQuestion";
 import { Diagnostics } from "./ui/Diagnostics";
 import { Footer } from "./ui/Footer";
@@ -22,12 +23,13 @@ import { Setup } from "./ui/Setup";
 import { useUpdates } from "./ui/SetupUpdate";
 import { SideMenu } from "./ui/SideMenu";
 import { SleepAndClose, StuckQuestion } from "./ui/SleepWorld";
+import { Support } from "./ui/Support";
 import { TitleBar } from "./ui/TitleBar";
 import { WebPage } from "./ui/WebPage";
 import { minimizesToClock, saveMinimizesToClock, saveShowsServerWindows, showsServerWindows, trayWords, wakeOrder } from "./windows";
 import { useWorldState } from "./worldState";
 
-const SCREENS = ["home", "world", "mind", "settings", "setup", "diagnostics"] as const;
+const SCREENS = ["home", "world", "mind", "settings", "setup", "diagnostics", "support", "about"] as const;
 export type Screen = (typeof SCREENS)[number];
 
 function initialScreen(): Screen {
@@ -218,6 +220,8 @@ export function App({ core = LAUNCHER, badge, closeQuestion = false }: Props) {
 		),
 		setup: <Setup check={check} updates={updates} launcher={launcher} onWake={wakeFromHome} onLocalAi={showLocalAi} onMemory={showMemory} />,
 		diagnostics: <Diagnostics check={check} report={report} onWake={wakeFromHome} />,
+		support: <Support openLink={core.openLink} />,
+		about: <About check={check} openLink={core.openLink} />,
 	};
 
 	const { data, busy, perform } = check;
