@@ -457,6 +457,8 @@ export interface Core extends SettingsCore {
 	checkLauncher: () => Promise<LauncherAnswer>;
 	/** The page of this version on GitHub, in the browser. */
 	openLauncherPage: (version: string) => Promise<void>;
+	/** A page of about.json in the browser, by its id. */
+	openLink: (id: string) => Promise<void>;
 }
 
 class NoCoreError extends Error {}
@@ -471,6 +473,7 @@ export const LAUNCHER: Core = {
 	checkChannels: () => ask("check_channels"),
 	checkLauncher: () => ask("check_launcher"),
 	openLauncherPage: (version) => ask("open_launcher_page", { version }),
+	openLink: (id) => ask("open_link", { id }),
 	settings: () => ask("author_settings"),
 	setSetting: (key, value) => ask("set_author_setting", { key, value }),
 	worldAction: (action) => ask("world_action", { action }),

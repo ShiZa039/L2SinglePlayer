@@ -1038,5 +1038,11 @@ export function demoFromAddress(): Demo | undefined {
 		return ofArchive(asked.get("channels"));
 	};
 	const shown: Core["state"] = async (command, args) => ofTrials(await state(command, args));
-	return { core: { state: shown, report, checkUpdate, checkChannels, ...launcher, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
+	// &links=broken - the browser does not open.
+	const openLink: Core["openLink"] = async () => {
+		if (asked.get("links") === "broken") {
+			throw new Error("os error 1155");
+		}
+	};
+	return { core: { state: shown, report, checkUpdate, checkChannels, openLink, ...launcher, ...demoSettingsCore(asked, project) }, badge: BADGE, closeQuestion: asked.has("question") };
 }

@@ -214,6 +214,11 @@ button {
 	text-align: left;
 }
 
+/* "Support the project" and "About" stand at the bottom, away from what the player works with. */
+.side-menu button:nth-last-child(2) {
+	margin-top: auto;
+}
+
 .side-menu button:hover {
 	background: var(--panel);
 }
@@ -585,6 +590,50 @@ input {
 
 .page-card > .page-button {
 	margin-top: 4px;
+}
+
+.about-panels {
+	display: grid;
+	grid-row: 2 / -1;
+	gap: 10px;
+	align-content: start;
+}
+
+/* The buttons that open a page of the web ("About"). */
+.link-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+/* A way to support: the buttons of the row stand on one line. */
+.support-way {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	line-height: 1.35;
+}
+
+.support-way > p:not([class]) {
+	color: var(--muted);
+}
+
+.support-way .again {
+	align-self: flex-start;
+	min-width: 160px;
+	margin: auto 0 4px;
+}
+
+.support-way .number {
+	margin-bottom: 4px;
+	overflow-wrap: anywhere;
+	font-size: 15px;
+	user-select: text;
+}
+
+.address {
+	overflow-wrap: anywhere;
+	user-select: text;
 }
 
 .page-group {

@@ -6,14 +6,16 @@
       "Запускает мир без чёрных окон и усыпляет его с сохранением.",
       "Заселяет мир ботами и прибавляет их, когда захотите.",
       "Меняет рейты, память сервера и настройки ботов.",
-      "Обновляет игру, меняет канал, чинит базу и сборку."
+      "Обновляет игру, меняет канал, чинит базу и сборку.",
+      "Справочник и помощь — на странице «О проекте», поддержать разработчиков — «Поддержать проект»."
     ],
     "en": [
       "The first version of the launcher for everybody. It sets up the whole game: the server, the database, the maps, the client, the bot AI and the voice.",
       "It runs the world without black windows and puts it to sleep with everything saved.",
       "It fills the world with bots and adds more whenever you like.",
       "It changes the rates, the memory of the server and the settings of the bots.",
-      "It updates the game, changes the channel, repairs the database and the build."
+      "It updates the game, changes the channel, repairs the database and the build.",
+      "The guide and the help are on the page “About”, the ways to support the developers - on “Support us”."
     ]
   },
   {

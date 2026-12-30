@@ -11,6 +11,8 @@ const SECTIONS: { word: WordKey; icon: IconName; screen?: Screen }[] = [
 	{ word: "nav.settings", icon: "settings", screen: "settings" },
 	{ word: "nav.setup", icon: "install", screen: "setup" },
 	{ word: "nav.diagnostics", icon: "diagnostics", screen: "diagnostics" },
+	{ word: "nav.support", icon: "support", screen: "support" },
+	{ word: "nav.about", icon: "about", screen: "about" },
 ];
 
 export function SideMenu({ screen, onScreen }: { screen: Screen; onScreen: (screen: Screen) => void }) {

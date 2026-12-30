@@ -392,7 +392,7 @@ cargo test --offline -- --ignored --nocapture print_real_project   # состо�
 `Compare-L2BuildRecord` из `setup\09_build_record.ps1` для той же папки.
 
 Вид страниц без ядра: `npm run dev`, затем в браузере
-`http://localhost:1420/?demo=blocked&screen=diagnostics&lang=en` (`screen`: `home`, `world`, `mind`, `settings`, `diagnostics`, `setup`; `demo`: `ready`, `playable`, `starting`, `startingModels`,
+`http://localhost:1420/?demo=blocked&screen=diagnostics&lang=en` (`screen`: `home`, `world`, `mind`, `settings`, `diagnostics`, `setup`, `support`, `about` (у двух последних `&links=broken` — браузер не открылся); `demo`: `ready`, `playable`, `starting`, `startingModels`,
 `stopping`, `updating`, `running`, `runningClean`, `runningNoClient`, `wakeFailed`, `wakeNoDatabase`, `wakeNoFile`, `startError`, `gameStopped`, `loginStopped`, `noStartFile`, `no8b`,
 `shortage`, `shortageQuiet`, `memoryUnknown`, `ownSize`, `outOfMemory`, `stepError`, `stepTimeout`, `stepForbidden`, `memoryAbsent`, `tinyPc`, `pagesTaken`, `pagesOff`, `pagesSilent`, `pagesRefused`,
 `neverStarted`, `reportError`, `slotsTwo`, `slotsOne`, `slotsDiffers`, `slotsShort`, `slotsShortOne`, `slotsShortChanged`, `slotsOwn`, `slotsStepError`,

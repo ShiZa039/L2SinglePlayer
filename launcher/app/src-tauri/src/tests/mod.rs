@@ -16,6 +16,7 @@ mod hidden_step_tests;
 mod job_lock_tests;
 mod launcher_contract_tests;
 mod launcher_release_tests;
+mod links_tests;
 mod llm_job_tests;
 mod llm_slots_tests;
 mod llm_switch_tests;
