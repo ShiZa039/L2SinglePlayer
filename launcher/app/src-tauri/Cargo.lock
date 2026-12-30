@@ -1879,7 +1879,7 @@ dependencies = [
 
 [[package]]
 name = "l2sp-launcher"
-version = "0.1.0-beta.4"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",

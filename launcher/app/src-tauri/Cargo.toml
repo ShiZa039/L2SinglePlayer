@@ -1,6 +1,6 @@
 [package]
 name = "l2sp-launcher"
-version = "0.1.0-beta.4"
+version = "0.1.0"
 description = "L2 Single Player launcher: shows what is installed and what runs, starts the world and the game"
 edition = "2021"
 publish = false

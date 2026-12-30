@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.1.0",
+    "ru": [
+      "Первая версия лаунчера для всех. Ставит игру целиком: сервер, базу, карты, клиент, нейросеть и голос.",
+      "Запускает мир без чёрных окон и усыпляет его с сохранением.",
+      "Заселяет мир ботами и прибавляет их, когда захотите.",
+      "Меняет рейты, память сервера и настройки ботов.",
+      "Обновляет игру, меняет канал, чинит базу и сборку."
+    ],
+    "en": [
+      "The first version of the launcher for everybody. It sets up the whole game: the server, the database, the maps, the client, the bot AI and the voice.",
+      "It runs the world without black windows and puts it to sleep with everything saved.",
+      "It fills the world with bots and adds more whenever you like.",
+      "It changes the rates, the memory of the server and the settings of the bots.",
+      "It updates the game, changes the channel, repairs the database and the build."
+    ]
+  },
+  {
     "version": "0.1.0-beta.4",
     "ru": [
       "Канал обновлений меняется в самом лаунчере: «Установка» → «Версия» → «Сменить канал». Мир уснёт сам, персонажи и память ботов останутся.",
