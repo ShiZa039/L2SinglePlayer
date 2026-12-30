@@ -6,24 +6,28 @@
 
 | Файл | Вид | Что делает |
 |---|---|---|
-| `src\aibots\AiPopulation.java` | логика, ядро не вызывает | читает заказ, ждёт первого входа живого игрока, начинает и останавливает план, пишет состояние; шов `SOURCE` для харнесса |
+| `src\aibots\AiPopulation.java` | логика, ядро не вызывает | читает заказ, в мире без ботов ждёт первого входа живого игрока, начинает, заменяет и останавливает план, пишет состояние; шов `SOURCE` для харнесса |
 | `src\aibots\AiDynamic.java` | логика | `within` — план с окном в минутах; `build` с часами зовёт его |
-| `src\aibots\AiBotManager.java` | тело | врезки `AiPopulation.load / ready / tick / onLogin`; `dynamicStart`, `dynamicStop`, `dynamicProgress` |
+| `src\aibots\AiBotManager.java` | тело | врезки `AiPopulation.load / ready / tick / onLogin`; `dynamicStart`, `dynamicStop`, `dynamicProgress`; `population` — боты мира и те, кто в пути (30.12) |
 | `setup\39_population.ps1` (`.bat`, `_undo.bat`) | шаг без вопросов | пишет заказ; `-Cancel` — отмена или остановка |
 | `launcher\app\src-tauri\src\population.rs` | ядро лаунчера | состояние по двум файлам, границы чисел, запуск шага 39, стадия `population` установки |
 | `launcher\app\src\population.ts`, `ui\Population.tsx`, `ui\PopulationChoice.tsx` | страницы | темпы, «примерно за сколько», галочка «Установки», блок и окно «Главной» |
 
 Данные в `server\game\data\aibots` (часть мира «учёт»: уходят со своим миром):
 
-- `population_order.json` — заказ; пишет только шаг 39: `{"format":1,"id":"…","bots":60,"first":15,"wave":4,"pause":7}`; `bots: 0` — «новых не надо».
-- `population.json` — состояние; пишет только `AiPopulation`: `started`, `seen`, `waiting`, `refused` (`format`, `numbers`, `bots`, `late`, `gm`), `bots`,
-  `plan` (`by`, `created`, `all`, `end`), `ours`.
+- `population_order.json` — заказ; пишет только шаг 39: `{"format":1,"id":"…","bots":60,"first":15,"wave":4,"pause":7}`; `bots` — сколько ботов должно
+  быть в мире всего, вместе с теми, что уже есть; `bots: 0` — «новых не надо».
+- `population.json` — состояние; пишет только `AiPopulation`: `started`, `adds` (30.12: модуль принимает заказ и в мир с ботами; без ключа лаунчер
+  «Прибавить ботов» не показывает), `seen`, `waiting`, `refused` (`format`, `numbers`, `bots` — столько уже есть, `gm`; `late` говорили сборки до
+  30.12), `bots` (вместе с теми, кто в пути), `plan` (`by`, `created`, `all`, `end` — только боты самого плана), `ours`.
 
-Порядок: шаг пишет заказ → модуль читает его при старте, на тике раз в 5 с и при входе игрока → заказ принят (`waiting`) → живой игрок в мире, плана и
-ботов нет → план в `dynamic.json`, затем `waiting` снимается → дальше работает `AiDynamic`. Один `id` второй раз не берётся. Остановка — `AiPopulation.stopPlan` под
+Порядок: шаг пишет заказ → модуль читает его при старте, на тике раз в 5 с и при входе игрока → заказ принят (`waiting`) → живой игрок в мире (нужен,
+только пока ботов нет), плана нет → план недостающих в `dynamic.json`, затем `waiting` снимается → дальше работает `AiDynamic`. Идёт план прежнего
+заказа — он останавливается, и новый начинается на недостающих (ADR-2015, «Дополнение 30.12»). Один `id` второй раз не берётся. Остановка — `AiPopulation.stopPlan` под
 `_dynamicLock`: только план с ожидаемым `startMs`, идущий или лежащий в файле; план ГМа не трогается (`gm`); правила — ADR-2015, «Остановка».
-`ours` — `id`, `startMs` и `unwritten: true`, пока план не записан в `dynamic.json` (лаунчер этот ключ не читает). Числа плана:
-`now = min(first, bots − 1)`, `rest = bots − now`, `waves = ceil(2·rest / (wave + 1))`, окно `(waves − 1)·pause` минут. Ту же формулу считает страница
+`ours` — `id`, `startMs`, `there` (сколько ботов было до плана; только больше нуля, есть и в `waiting`) и `unwritten: true`, пока план не записан в
+`dynamic.json` (этот ключ лаунчер не читает). «Мир заселяется» лаунчер считает вместе с `there`. Числа плана: недостающих `missing = bots − there`,
+`now = min(first, missing − 1)`, `rest = missing − now`, `waves = ceil(2·rest / (wave + 1))`, окно `(waves − 1)·pause` минут. Ту же формулу считает страница
 лаунчера; обе сверяет `tools\population_test\waves_table.txt`.
 
 ### Голос, права, остановка загрузок (ADR-2016)
@@ -44,7 +48,7 @@
 
 ### Проверка без игры
 
-`tools\population_test\run.ps1` (приём заказа, сбои, остановка, настоящий `AiDynamic.within` на всех сочетаниях, таблица волн),
+`tools\population_test\run.ps1 [-Threads 3]` (приём заказа, заказ поверх ботов и поверх плана, сбои, остановка, настоящий `AiDynamic.within` на всех сочетаниях, таблица волн),
 `tools\setup_test\PopulationStepTest.ps1`, `AdminRightsStepTest.ps1`, `VoiceStepTest.ps1` (поддельные программы, сеть не трогается); с ними —
 `dynamic_test`, `class_mix_test`, `console_test`, `WorldTest.ps1`, `WorldResetTest.ps1`. Лаунчер — `cargo test --offline` и `npm test` из `launcher\app`.
 Вход игрока и приход ботов, вопрос Windows при включении голоса, настоящие загрузки и их остановка, права в игре — только глазами владельца.

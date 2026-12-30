@@ -28,8 +28,11 @@ import java.util.regex.Pattern;
  * {@code population.json} - this class only, and only when something in it changed. The bots themselves come by {@link AiDynamic}.</li>
  * <li>An order is taken once: its id becomes {@code seen}, also when it is refused. The same id is never taken again - not after a restart,
  * a wipe or a copy of the world put back.</li>
- * <li>A taken order waits ({@code waiting}) until a live player is in the world and there is no bot; the launcher may replace or cancel it
- * till then. After the start {@code "bots": 0} stops the plan, but only the plan of the order - never one a GM began.</li>
+ * <li>An order names the bots of the world in all: the ones that are there already ({@link Order#there}) are not ordered again, and no order
+ * takes a bot away. An order for no more than are there is refused (owner quiz 30.12: more bots at any time).</li>
+ * <li>A taken order waits ({@code waiting}) until a live player is in the world, but only in a world without bots; the launcher may replace or
+ * cancel it till then. Over a plan of an order it takes the place of that plan: the plan is stopped, the missing bots come by a new one.
+ * {@code "bots": 0} stops the plan. A plan a GM began is never touched.</li>
  * <li>No second plan: the plan begins only from a {@code waiting} that is on the disk, its file comes first, {@code waiting} goes after it.
  * Broken off in between, the plan is known by its numbers ({@link #settle}).</li>
  * <li>A file that is there but cannot be read now is no broken file: until population.json was read once nothing is taken, begun or written
@@ -58,8 +61,7 @@ final class AiPopulation
 	// Why an order is refused: the launcher translates these words.
 	static final String WHY_FORMAT = "format";
 	static final String WHY_NUMBERS = "numbers";
-	static final String WHY_BOTS = "bots";
-	static final String WHY_LATE = "late";
+	static final String WHY_BOTS = "bots"; // so many are there already ("late" of the first version is never said any more)
 	static final String WHY_GM = "gm";
 
 	private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,40}");
@@ -98,7 +100,7 @@ final class AiPopulation
 		/** @return the live players in the world now */
 		int live();
 
-		/** @return the bots of the world, without those of the labs and without the companion */
+		/** @return the bots of the world and the ones on their way to it, without those of the labs and without the companion */
 		int bots();
 
 		/** @return the running plan, {@code null} - none */
@@ -123,15 +125,7 @@ final class AiPopulation
 		@Override
 		public int bots()
 		{
-			int n = 0;
-			for (AiBot bot : AiBotManager.getInstance().getBots())
-			{
-				if (!AiCraftLab.isLab(bot.getName()) && !AiCompanion.is(bot.getName()))
-				{
-					n++;
-				}
-			}
-			return n;
+			return AiBotManager.getInstance().population();
 		}
 
 		@Override
@@ -165,19 +159,28 @@ final class AiPopulation
 		}
 	};
 
-	/** An order; {@code bots} 0 - no new bots: a cancel or a stop (the other numbers are 0 then). */
-	record Order(String id, int bots, int first, int wave, int pause)
+	/**
+	 * An order; {@code bots} - in the world in all, 0 - no new bots: a cancel or a stop (the other numbers are 0 then); {@code there} - the bots
+	 * of the world when its plan begins.
+	 */
+	record Order(String id, int bots, int first, int wave, int pause, int there)
 	{
+		/** The same order for a world with {@code count} bots; at least one is to come. */
+		Order over(int count)
+		{
+			return new Order(id, bots, first, wave, pause, Math.min(count, bots - 1));
+		}
+
 		/** The bots at once: at least one is left for the waves. */
 		int now()
 		{
-			return Math.min(first, bots - 1);
+			return Math.min(first, bots - there - 1);
 		}
 
 		/** The bots of the waves. */
 		int rest()
 		{
-			return bots - now();
+			return bots - there - now();
 		}
 
 		boolean madeOf(Plan plan)
@@ -194,13 +197,14 @@ final class AiPopulation
 	/**
 	 * The plan begun by an order; kept after its end too. {@code unwritten} - dynamic.json does not have it: a restart ends it and never begins
 	 * it anew. That is told while the plan runs so and after the restart that ended it - till the file is written, a stop or the next plan.
+	 * {@code there} - {@link Order#there}: the plan itself counts only the bots it brings.
 	 */
-	private record Ours(String id, long startMs, boolean unwritten)
+	private record Ours(String id, long startMs, boolean unwritten, int there)
 	{
 		/** The same plan with nothing to tell. */
 		Ours quiet()
 		{
-			return unwritten ? new Ours(id, startMs, false) : this;
+			return unwritten ? new Ours(id, startMs, false, there) : this;
 		}
 	}
 
@@ -333,7 +337,8 @@ final class AiPopulation
 
 	/**
 	 * Which plan an order began, beside a broken state: the start of the plan, if the text has it yet (no plan of a GM is ever written there),
-	 * else the numbers of the order that lies there, if the running plan is made of them - as {@link #settle} knows it.
+	 * else the numbers of the order that lies there, if the running plan is made of them - as {@link #settle} knows it (in a world that had no
+	 * bots: how many there were is not known here).
 	 * @return {@code null} - not known: a plan that runs is taken for one of a GM
 	 */
 	private static Ours known(String text, Object root)
@@ -341,15 +346,15 @@ final class AiPopulation
 		final Matcher start = OURS.matcher(text);
 		if (start.find())
 		{
-			return new Ours(start.group(1), Long.parseLong(start.group(2)), false);
+			return new Ours(start.group(1), Long.parseLong(start.group(2)), false, 0);
 		}
 		final String id = AiData.getString(root, "id", "");
 		final Order order = ID.matcher(id).matches() ? order(root, id) : null;
 		final Plan plan = SOURCE.plan();
-		return (order != null) && (order.bots() > 0) && (plan != null) && order.madeOf(plan) ? new Ours(id, plan.startMs(), false) : null;
+		return (order != null) && (order.bots() > 0) && (plan != null) && order.madeOf(plan) ? new Ours(id, plan.startMs(), false, 0) : null;
 	}
 
-	/** A plan or bots are here already while an order still waits: it is over. */
+	/** A plan or all its bots are here already while an order still waits: it is over. */
 	private static void settle(Plan plan)
 	{
 		if ((_ours != null) && _ours.unwritten())
@@ -369,7 +374,7 @@ final class AiPopulation
 		{
 			if (_waiting.madeOf(plan))
 			{
-				own(_waiting.id(), plan.startMs(), planWritten(plan.startMs())); // Its own plan: the state was not written after the start.
+				own(_waiting, plan.startMs(), planWritten(plan.startMs())); // Its own plan: the state was not written after the start.
 			}
 			else
 			{
@@ -377,20 +382,20 @@ final class AiPopulation
 			}
 			_waiting = null;
 		}
-		else if (_ready && (_bots > 0))
+		else if (_ready && (_bots >= _waiting.bots()))
 		{
 			_refused = new Refused(_waiting.id(), WHY_BOTS);
 			_waiting = null;
 		}
 	}
 
-	private static void own(String id, long startMs, boolean written)
+	private static void own(Order order, long startMs, boolean written)
 	{
-		_ours = new Ours(id, startMs, !written);
+		_ours = new Ours(order.id(), startMs, !written, order.there());
 		_runs = true;
 	}
 
-	/** Looks for a new order and takes or refuses it. @return {@code false} - a stop waits for its next try: nothing begins till then */
+	/** Looks for a new order and takes or refuses it. @return {@code false} - the plan could not be stopped for it: nothing begins till its next try */
 	private static boolean look(Plan plan)
 	{
 		final String text = orderText();
@@ -418,22 +423,31 @@ final class AiPopulation
 					return false; // Not stopped: the order is not seen yet, again on the next tick.
 				}
 			}
-			else if (plan != null)
+			else if ((plan != null) && !mine(plan))
 			{
-				refuse(id, mine(plan) ? WHY_LATE : WHY_GM);
+				refuse(id, WHY_GM);
 			}
 			else if (!_ready)
 			{
 				return true; // The bots are not counted yet: looked at again by ready().
 			}
-			else if (_bots > 0)
+			else if (order.bots() <= _bots)
 			{
-				refuse(id, WHY_BOTS);
+				refuse(id, WHY_BOTS); // A plan that runs goes on.
 			}
 			else
 			{
-				_waiting = order;
-				accept(id, order.bots() + " bots, " + order.now() + " at once, then waves of 1-" + order.wave() + " about " + order.pause() + " min apart - they come with the first live player");
+				if (plan != null)
+				{
+					if (!stopped(plan, id))
+					{
+						return false;
+					}
+					_ours = _ours.quiet();
+					_bots = SOURCE.bots(); // The plan may have brought one more since this step began.
+				}
+				_waiting = order.over(_bots);
+				accept(id, order.bots() + " bots in all, " + _bots + " are there; " + _waiting.now() + " at once, then waves of 1-" + order.wave() + " about " + order.pause() + " min apart" + (_bots > 0 ? "" : " - they come with the first live player"));
 			}
 		}
 		_judged = text;
@@ -454,18 +468,9 @@ final class AiPopulation
 			return false;
 		}
 		final boolean ours = (there != null) && ours(there);
-		if (ours)
+		if (ours && !stopped(there, id))
 		{
-			if ((_stopFailed != null) && ((CLOCK.getAsLong() - _stopFailed) < STOP_AGAIN_MS))
-			{
-				return false;
-			}
-			final Stop stop = SOURCE.stop(there.startMs(), "the order " + id);
-			_stopFailed = stop == Stop.KEPT ? CLOCK.getAsLong() : null;
-			if (stop != Stop.DONE)
-			{
-				return false; // OTHER: a GM or the end of the plan came between, the next tick sees what is there now.
-			}
+			return false;
 		}
 		if (_waiting != null)
 		{
@@ -486,6 +491,18 @@ final class AiPopulation
 		}
 		_ours = _ours == null ? null : _ours.quiet();
 		return true;
+	}
+
+	/** Stops the plan of an order for the order {@code id}. @return {@code false} - not now: that order is looked at again on the next tick */
+	private static boolean stopped(Plan plan, String id)
+	{
+		if ((_stopFailed != null) && ((CLOCK.getAsLong() - _stopFailed) < STOP_AGAIN_MS))
+		{
+			return false;
+		}
+		final Stop stop = SOURCE.stop(plan.startMs(), "the order " + id);
+		_stopFailed = stop == Stop.KEPT ? CLOCK.getAsLong() : null;
+		return stop == Stop.DONE; // OTHER: a GM or the end of the plan came between, the next tick sees what is there now.
 	}
 
 	/**
@@ -548,20 +565,28 @@ final class AiPopulation
 		LOGGER.warning("AiPopulation: the order " + (id.isEmpty() ? "in " + ORDER : id) + " is refused (" + why + ").");
 	}
 
-	/** Starts the plan of the waiting order, if it is time (over bots nothing waits: {@link #settle}, {@link #look}). */
+	/** Starts the plan of the waiting order, if it is time: with a live player, over bots at once (all of them there - {@link #settle} ends it). */
 	private static void begin(boolean arrived) throws IOException
 	{
-		if ((_waiting == null) || !_ready || (SOURCE.plan() != null) || (!arrived && (SOURCE.live() <= 0)) || !write())
+		if ((_waiting == null) || !_ready || (_bots >= _waiting.bots()) || (SOURCE.plan() != null) || ((_bots == 0) && !arrived && (SOURCE.live() <= 0)) || !write())
 		{
 			return;
 		}
-		final Order order = _waiting;
 		final Plan lies = lying(); // Cannot be read now: step() tells it, the order waits.
 		if ((lies != null) && !ours(lies))
 		{
-			refuse(order.id(), WHY_GM); // The file was busy at the start: the next start goes on with it.
+			refuse(_waiting.id(), WHY_GM); // The file was busy at the start: the next start goes on with it.
 			_waiting = null;
 			return;
+		}
+		final Order order = _waiting.over(_bots);
+		if (!order.equals(_waiting))
+		{
+			_waiting = order; // Bots came or went while it waited: the plan is known by these numbers, so they come first to the disk.
+			if (!write())
+			{
+				return;
+			}
 		}
 		final Begun begun = SOURCE.start(order.rest(), order.wave(), minutes(order.rest(), order.wave(), order.pause()), order.pause(), order.now(), "the order " + order.id());
 		if (begun == null)
@@ -571,7 +596,7 @@ final class AiPopulation
 		_waiting = null;
 		if (begun.startMs() > 0)
 		{
-			own(order.id(), begun.startMs(), begun.written());
+			own(order, begun.startMs(), begun.written());
 		}
 		else
 		{
@@ -651,12 +676,12 @@ final class AiPopulation
 		final int bots = whole(root, "bots", 0, MAX_BOTS);
 		if (bots <= 0)
 		{
-			return bots < 0 ? null : new Order(id, 0, 0, 0, 0);
+			return bots < 0 ? null : new Order(id, 0, 0, 0, 0, 0);
 		}
 		final int first = whole(root, "first", 0, MAX_FIRST);
 		final int wave = whole(root, "wave", 1, MAX_WAVE);
 		final int pause = whole(root, "pause", 1, MAX_PAUSE);
-		return (first < 0) || (wave < 0) || (pause < 0) ? null : new Order(id, bots, first, wave, pause);
+		return (first < 0) || (wave < 0) || (pause < 0) ? null : new Order(id, bots, first, wave, pause, 0);
 	}
 
 	/** @return the whole number {@code key} within the bounds, -1 - it is not one */
@@ -678,16 +703,17 @@ final class AiPopulation
 		final Object waiting = AiData.get(root, "waiting");
 		if (waiting != null)
 		{
-			_waiting = order(waiting, AiData.getString(waiting, "id", ""));
-			if ((_waiting == null) || (_waiting.bots() == 0))
+			final Order order = order(waiting, AiData.getString(waiting, "id", ""));
+			if ((order == null) || (order.bots() == 0))
 			{
 				throw new IllegalArgumentException("the waiting order");
 			}
+			_waiting = order.over(Math.max(0, AiData.getInt(waiting, "there")));
 		}
 		final Object refused = AiData.get(root, "refused");
 		_refused = refused == null ? null : new Refused(AiData.getString(refused, "id", ""), AiData.getString(refused, "why", WHY_FORMAT));
 		final Object ours = AiData.get(root, "ours");
-		_ours = ours == null ? null : new Ours(AiData.getString(ours, "id", ""), (long) AiData.getDouble(ours, "startMs"), AiData.getBoolean(ours, "unwritten", false));
+		_ours = ours == null ? null : new Ours(AiData.getString(ours, "id", ""), (long) AiData.getDouble(ours, "startMs"), AiData.getBoolean(ours, "unwritten", false), Math.max(0, AiData.getInt(ours, "there")));
 		_written = text;
 	}
 
@@ -697,6 +723,7 @@ final class AiPopulation
 		final Map<String, Object> root = new LinkedHashMap<>();
 		root.put("format", FORMAT);
 		root.put("started", ManagementFactory.getRuntimeMXBean().getStartTime());
+		root.put("adds", true); // This module takes orders over bots: the launcher offers more of them only then.
 		root.put("seen", _seen);
 		Map<String, Object> waiting = null;
 		if (_waiting != null)
@@ -708,6 +735,10 @@ final class AiPopulation
 			waiting.put("wave", _waiting.wave());
 			waiting.put("pause", _waiting.pause());
 			waiting.put("minutes", minutes(_waiting.rest(), _waiting.wave(), _waiting.pause()));
+			if (_waiting.there() > 0)
+			{
+				waiting.put("there", _waiting.there());
+			}
 		}
 		root.put("waiting", waiting);
 		Map<String, Object> refused = null;
@@ -736,6 +767,10 @@ final class AiPopulation
 			ours = new LinkedHashMap<>();
 			ours.put("id", _ours.id());
 			ours.put("startMs", _ours.startMs());
+			if (_ours.there() > 0)
+			{
+				ours.put("there", _ours.there());
+			}
 			if (_ours.unwritten())
 			{
 				ours.put("unwritten", true);

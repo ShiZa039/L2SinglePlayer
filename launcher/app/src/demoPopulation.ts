@@ -1,16 +1,19 @@
 // Invented states of the bots that settle the world, for demo.ts (development only): ?demo=botsEmpty | botsUnknown | botsOldBuild |
-// botsOrdered | botsWaits | botsWaitsAsleep | botsGoes | botsGoesAsleep | botsGoesGm | botsStopping | botsSettled | botsOrdering |
-// botsRefused | botsLate | botsChanged | botsOdd | botsLocked | botsLittle | botsMany | botsFresh | botsFreshLittle | botsBroken | botsNotPlaced. The buttons
-// work too: the server "takes" an order in two seconds.
+// botsOrdered | botsWaits | botsWaitsAsleep | botsGoes | botsGoesAsleep | botsGoesGm | botsStopping | botsSettled | botsSettledMost |
+// botsSettledOld | botsStopped | botsMore | botsMoreAsleep | botsMoreGoes | botsMoreGoesAsleep | botsOrdering | botsRefused | botsLate |
+// botsChanged | botsOdd | botsLocked | botsLittle | botsMany | botsFresh | botsFreshLittle | botsBroken | botsNotPlaced. The buttons work too:
+// the server "takes" an order in two seconds.
 import { AWAKE, ASLEEP, FRESH, INSTALLED, SETUP_READY, stages, type SetupDemo } from "./demoSetup";
 import type { PopulationView, Waves } from "./population";
 import type { Command, ProjectState, StepFailure } from "./project";
 
-const EMPTY: PopulationView = { state: { kind: "empty" }, refused: null, most: 390, work: null, failure: null, locked: null };
+const EMPTY: PopulationView = { state: { kind: "empty" }, adds: true, there: 0, above: 0, refused: null, most: 390, work: null, failure: null, locked: null };
 const USUAL: Waves = { bots: 60, first: 15, wave: 4, pause: 7 };
 const OWN: Waves = { bots: 100, first: 0, wave: 10, pause: 20 };
 const HOUR = 3_600_000;
-const goes = (ours: boolean): PopulationView["state"] => ({ kind: "goes", created: 17, all: 60, end: Date.now() + 1.7 * HOUR, ours });
+const MORE: Waves = { bots: 150, first: 15, wave: 6, pause: 5 };
+const goes = (ours: boolean): Partial<PopulationView> => ({ state: { kind: "goes", created: 17, all: 60, end: Date.now() + 1.7 * HOUR, ours }, there: 17, above: ours ? 60 : 17 });
+const settled = (bots: number): Partial<PopulationView> => ({ state: { kind: "settled", bots }, there: bots, above: bots });
 const step39 = (why: string): StepFailure => ({ kind: "failed", details: `SETUP 39 FAILED: ${why}` });
 
 const awake = (population: Partial<PopulationView>): SetupDemo => ({ setup: SETUP_READY, verdict: AWAKE, parts: "works", population });
@@ -26,18 +29,29 @@ export const POPULATION_DEMOS: Record<string, SetupDemo> = {
 	botsEmpty: awake({}),
 	botsUnknown: asleep({ state: { kind: "unknown" } }),
 	botsOldBuild: awake({ state: { kind: "oldBuild" } }),
-	botsOrdered: awake({ state: { kind: "ordered", order: USUAL } }),
+	botsOrdered: awake({ state: { kind: "ordered", order: USUAL, goes: false } }),
 	botsWaits: awake({ state: { kind: "waiting", order: USUAL } }),
 	/** Numbers of the player. */
 	botsWaitsAsleep: asleep({ state: { kind: "waiting", order: OWN } }),
-	botsGoes: awake({ state: goes(true) }),
-	botsGoesAsleep: asleep({ state: goes(true) }),
-	botsGoesGm: awake({ state: goes(false) }),
+	botsGoes: awake(goes(true)),
+	botsGoesAsleep: asleep(goes(true)),
+	botsGoesGm: awake(goes(false)),
 	botsStopping: awake({ state: { kind: "stopping" } }),
-	botsSettled: awake({ state: { kind: "settled", bots: 60 } }),
+	botsSettled: awake(settled(60)),
+	/** The memory carries no more: the window says what to do. */
+	botsSettledMost: awake({ ...settled(150), most: 150 }),
+	/** The server is of a build that cannot add to them: nothing is said. */
+	botsSettledOld: awake({ ...settled(60), adds: false }),
+	/** Stopped halfway. */
+	botsStopped: awake({ ...settled(17), most: 150 }),
+	botsMore: awake({ ...settled(60), state: { kind: "ordered", order: MORE, goes: false } }),
+	botsMoreAsleep: asleep({ ...settled(60), state: { kind: "ordered", order: MORE, goes: false } }),
+	/** More of them were ordered while those of the last order still come. */
+	botsMoreGoes: awake({ ...goes(true), state: { kind: "ordered", order: MORE, goes: true } }),
+	botsMoreGoesAsleep: asleep({ ...goes(true), state: { kind: "ordered", order: MORE, goes: true } }),
 	botsOrdering: awake({ work: "order" }),
 	botsRefused: awake({ refused: "numbers" }),
-	botsLate: awake({ state: goes(true), refused: "late" }),
+	botsLate: awake({ ...goes(true), adds: false, refused: "late" }),
 	botsChanged: asleep({ failure: step39("the world is being changed") }),
 	/** The launcher has no words of its own for this. */
 	botsOdd: asleep({ failure: step39("something nobody has thought of") }),
@@ -80,11 +94,11 @@ export const POPULATION_DEMOS: Record<string, SetupDemo> = {
 	},
 };
 
-/** The bots of a demo of the setup: a world of the old demos is settled already, and nothing is said of it. */
+/** The bots of a demo of the setup: a world of the old demos is settled already. */
 export function populationOf({ setup, parts, population }: Pick<SetupDemo, "setup" | "parts" | "population">): PopulationView {
-	const state: PopulationView["state"] = parts === "none" ? { kind: "empty" } : { kind: "settled", bots: 60 };
+	const world = parts === "none" ? {} : settled(60);
 	const locked = setup.job && !setup.job.background ? "updating" : parts === "none" ? "notInstalled" : null;
-	return { ...EMPTY, state: population ? EMPTY.state : state, locked, ...population };
+	return { ...EMPTY, ...(population ? {} : world), locked, ...population };
 }
 
 type Loader = (command: Command) => Promise<ProjectState>;
@@ -98,14 +112,17 @@ export function demoPopulation(command: Command, args: Record<string, unknown> |
 	const orders = command === "order_population";
 	const from = Date.now();
 	const awakeNow = verdict.world === "running";
-	const { state } = population;
+	const { state, there } = population;
 	const order = args as unknown as Waves;
-	const placed: PopulationView["state"] = orders ? { kind: "ordered", order } : { kind: "stopping" };
-	const taken: PopulationView["state"] = orders ? { kind: "waiting", order } : state.kind === "goes" ? { kind: "settled", bots: state.created } : { kind: "empty" };
+	const comes = state.kind === "goes" || (state.kind === "ordered" && state.goes);
+	const rest: Partial<PopulationView> = there > 0 ? settled(there) : { state: { kind: "empty" } };
+	const placed: Partial<PopulationView> = orders ? { state: { kind: "ordered", order, goes: comes } } : comes ? { state: { kind: "stopping" } } : rest;
+	const begun = (): Partial<PopulationView> => there > 0 ? { state: { kind: "goes", created: there, all: order.bots, end: from + HOUR, ours: true }, above: order.bots } : { state: { kind: "waiting", order } };
+	const taken = orders ? begun() : rest;
 	const plain = { ...population, refused: null, failure: null, work: null };
 	const next: Loader = async () => {
 		const passed = Date.now() - from;
-		const view: PopulationView = passed < 1200 ? { ...plain, state, work: orders ? "order" : "cancel" } : passed < 3200 || !awakeNow ? { ...plain, state: placed } : { ...plain, state: taken };
+		const view: PopulationView = passed < 1200 ? { ...plain, state, work: orders ? "order" : "cancel" } : passed < 3200 || !awakeNow ? { ...plain, ...placed } : { ...plain, ...taken };
 		return { ...now, population: view };
 	};
 	return { next, failure: null };

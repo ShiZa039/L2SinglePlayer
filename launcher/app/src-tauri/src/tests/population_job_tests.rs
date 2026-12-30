@@ -26,7 +26,7 @@ const REASON: &str = "SETUP 39 FAILED: the numbers are out of range: x. Nothing 
 const NOT_PLACED: Population = Population::Empty;
 
 fn ordered() -> Population {
-    Population::Ordered { order: SIXTY }
+    Population::Ordered { order: SIXTY, goes: false }
 }
 
 fn why(kind: FailureKind, details: Option<&str>) -> StepFailure {

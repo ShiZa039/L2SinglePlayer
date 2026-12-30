@@ -121,7 +121,7 @@ fn what_the_files_say() {
     let (temp, _windows, inspector) = world();
     let one = order_text("one", SIXTY);
     let waiting = Population::Waiting { order: SIXTY };
-    let ordered = Population::Ordered { order: SIXTY };
+    let ordered = Population::Ordered { order: SIXTY, goes: false };
     let goes = |ours| Population::Goes { created: 17, all: 60, end: 1_798_546_500_000, ours };
     let settled = Population::Settled { bots: 60 };
     let sixty = json!({"bots": 60});
@@ -167,6 +167,56 @@ fn what_the_files_say() {
     assert!(matches!(seen(&inspector), Population::Ordered { .. }));
     temp.file(STATE, told(json!("one"), waits()));
     assert_eq!(seen(&inspector), waiting);
+}
+
+/// The module of this version takes an order over the bots of a world, and says so; the plan itself counts only the bots it brings.
+#[test]
+fn more_bots_for_a_world_that_has_some() {
+    let (temp, _windows, inspector) = world();
+    let hundred = Waves { bots: 100, ..SIXTY };
+    let end = 1_798_546_500_000_u64;
+    let over = |by: &str, more: Value| {
+        let mut state = json!({
+            "adds": true, "bots": 37, "plan": {"by": by, "created": 17, "all": 40, "end": end}, "ours": {"id": "one", "startMs": 5, "there": 20},
+        });
+        for (key, value) in more.as_object().unwrap() {
+            state[key] = value.clone();
+        }
+        told(json!("one"), state)
+    };
+    let look = |order: Option<String>, state: String| {
+        match order {
+            Some(order) => drop(temp.file(ORDER, order)),
+            None => drop(fs::remove_file(temp.path().join(ORDER))),
+        }
+        temp.file(STATE, state);
+        let view = population(inspector.inspect());
+        (view.state, view.adds, view.there, view.above)
+    };
+    let goes = |created, all, ours| Population::Goes { created, all, end, ours };
+    let ordered = |goes| Population::Ordered { order: hundred, goes };
+    let settled = json!({"adds": true, "bots": 60});
+    let two = || Some(order_text("two", hundred));
+    assert_eq!(look(None, over("order", json!({}))), (goes(37, 60, true), true, 37, 60), "20 were there, 17 of 40 have come");
+    assert_eq!(look(None, over("order", json!({"ours": {"id": "one", "startMs": 5}}))), (goes(17, 40, true), true, 37, 40), "nobody was there");
+    assert_eq!(look(None, over("order", json!({"bots": 75}))), (goes(37, 60, true), true, 75, 75), "the administrator has added some");
+    assert_eq!(look(None, over("gm", json!({}))), (goes(17, 40, false), true, 37, 37), "a plan of the administrator, after one of ours");
+    assert_eq!(look(two(), over("order", json!({}))), (ordered(true), true, 37, 60), "a cancel would stop those that come");
+    assert_eq!(look(two(), over("gm", json!({}))), (ordered(false), true, 37, 37));
+    assert_eq!(look(two(), told(json!("one"), settled.clone())), (ordered(false), true, 60, 60));
+    assert_eq!(look(Some(cancel_text("two")), over("order", json!({}))), (Population::Stopping, true, 37, 60));
+    assert_eq!(look(Some(cancel_text("two")), told(json!("one"), settled.clone())), (Population::Settled { bots: 60 }, true, 60, 60), "nothing comes: only the order is taken back");
+    let mut waiting = settled;
+    waiting["waiting"] = json!({"id": "two", "bots": 100, "first": 15, "wave": 4, "pause": 7, "minutes": 63, "there": 60});
+    assert_eq!(look(two(), told(json!("two"), waiting)), (Population::Waiting { order: hundred }, true, 60, 60));
+    // A module of before it, and a world nothing is told of.
+    assert_eq!(look(None, told(json!("one"), json!({"bots": 60}))), (Population::Settled { bots: 60 }, false, 60, 60));
+    assert_eq!(look(None, "{".into()), (Population::Unknown, false, 0, 0));
+    assert_eq!(look(None, over("order", json!({"plan": {"by": "order", "created": 1, "all": u32::MAX, "end": end}}))).3, u32::MAX);
+    let module = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap().join(r"src\aibots\AiPopulation.java")).unwrap();
+    for word in ["root.put(\"adds\", true);", "ours.put(\"there\", _ours.there());", "plan.put(\"by\", mine(running) ? \"order\" : \"gm\");"] {
+        assert!(module.contains(word), "{word}");
+    }
 }
 
 /// Bots of a world nobody has counted: "no bots" would be a lie.
@@ -290,7 +340,7 @@ fn the_order_was_not_taken() {
     // The player has ordered anew since: that one is on its way.
     temp.file(ORDER, order_text("two", SIXTY));
     let view = population(inspector.inspect());
-    assert_eq!((view.state, view.refused), (Population::Ordered { order: SIXTY }, None));
+    assert_eq!((view.state, view.refused), (Population::Ordered { order: SIXTY, goes: false }, None));
     fs::remove_file(temp.path().join(ORDER)).unwrap();
     assert_eq!(population(inspector.inspect()).refused, None);
     // The id is whole and the rest is not.
@@ -446,7 +496,7 @@ fn an_order_and_a_cancel() {
     assert_eq!(population(inspector.cancel_population()).work, Some(PopulationWork::Order));
     gate.store(true, Ordering::SeqCst);
     let view = at_rest(&inspector);
-    assert_eq!((view.state, view.failure), (Population::Ordered { order: waves }, None));
+    assert_eq!((view.state, view.failure), (Population::Ordered { order: waves, goes: false }, None));
     gate.store(false, Ordering::SeqCst);
     assert_eq!(population(inspector.cancel_population()).work, Some(PopulationWork::Cancel));
     gate.store(true, Ordering::SeqCst);
@@ -570,7 +620,7 @@ fn the_words_of_the_answer() {
     assert_eq!(of(Population::Empty), json!({"kind": "empty"}));
     assert_eq!(of(Population::Unknown), json!({"kind": "unknown"}));
     assert_eq!(of(Population::OldBuild), json!({"kind": "oldBuild"}));
-    assert_eq!(of(Population::Ordered { order: SIXTY }), json!({"kind": "ordered", "order": waves}));
+    assert_eq!(of(Population::Ordered { order: SIXTY, goes: false }), json!({"kind": "ordered", "order": waves, "goes": false}));
     assert_eq!(of(Population::Waiting { order: SIXTY }), json!({"kind": "waiting", "order": waves}));
     let goes = Population::Goes { created: 1, all: 60, end: 9, ours: false };
     assert_eq!(of(goes), json!({"kind": "goes", "created": 1, "all": 60, "end": 9, "ours": false}));
@@ -578,13 +628,16 @@ fn the_words_of_the_answer() {
     assert_eq!(of(Population::Settled { bots: 60 }), json!({"kind": "settled", "bots": 60}));
     let view = PopulationView {
         state: Population::Empty,
+        adds: true,
+        there: 3,
+        above: 60,
         refused: Some(Refusal::Late),
         most: Some(0),
         work: Some(PopulationWork::Cancel),
         failure: None,
         locked: Some(PopulationLock::NotInstalled),
     };
-    let expected = json!({"state": {"kind": "empty"}, "refused": "late", "most": 0, "work": "cancel", "failure": null, "locked": "notInstalled"});
+    let expected = json!({"state": {"kind": "empty"}, "adds": true, "there": 3, "above": 60, "refused": "late", "most": 0, "work": "cancel", "failure": null, "locked": "notInstalled"});
     assert_eq!(serde_json::to_value(view).unwrap(), expected);
     let words = [PopulationLock::NoStep, PopulationLock::Updating].map(|lock| serde_json::to_value(lock).unwrap());
     assert_eq!((words, serde_json::to_value(PopulationWork::Order).unwrap()), ([json!("noStep"), json!("updating")], json!("order")));

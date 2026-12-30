@@ -901,12 +901,13 @@ ADR-0089; все — раздел 2 п. 3). Чат и «характер» — �
    ручки отказывают, вслепую модуль не действует. `System.exit` и `Runtime.halt` в модуле не пишутся. Силам, агенту и модели
    путь закрыт (`AiPowers.NEVER`). Проверка без игры: `tools\console_test\run.ps1`.
    Заселение мира по заказу из лаунчера (29.12, ADR-2015, ARCHITECTURE 19c). `AiPopulation.java` — логика, ядро не вызывает: читает заказ
-   `data\aibots\population_order.json` (пишет только шаг `setup\39_population`), ждёт первого входа живого игрока и начинает обычный план
-   `AiDynamic`; своё состояние `population.json` пишет только он. **Заказ модуль не пишет и не удаляет**: у каждого файла один писатель, повтор
+   `data\aibots\population_order.json` (пишет только шаг `setup\39_population`), в мире без ботов ждёт первого входа живого игрока и начинает обычный план
+   `AiDynamic` на недостающих: `bots` заказа — сколько ботов должно быть в мире **всего** (30.12, «Прибавить ботов»), план прежнего заказа он заменяет, план
+   ГМа не трогает; сколько ботов есть — только `AiBotManager.population()` (вместе с теми, кто в пути). Своё состояние `population.json` пишет только он. **Заказ модуль не пишет и не удаляет**: у каждого файла один писатель, повтор
    отсекает `seen`. Новый путь, который создаёт ботов «по заказу», идёт через него, а не вторым планом; живых игроков он считает через
    `AiConsoleWorld.SOURCE.players()` (тело `AiConsoleWorldBody` зовёт только `AiConsoleWorld`). Окно плана в минутах — `AiDynamic.within`, `build` с
    часами зовёт его; формат `dynamic.json` прежний. Формула волн живёт в модуле и в лаунчере: менять только вместе с таблицей
-   `tools\population_test\waves_table.txt`. Проверка без игры: `tools\population_test\run.ps1` (29.12: POPULATION TEST ALL OK (329)), `tools\setup_test\PopulationStepTest.ps1`; с ними —
+   `tools\population_test\waves_table.txt`. Проверка без игры: `tools\population_test\run.ps1 [-Threads 3]` (30.12: POPULATION TEST ALL OK (393)), `tools\setup_test\PopulationStepTest.ps1`; с ними —
    `dynamic_test`, `class_mix_test`, `console_test`.
 4. Если факт не подтверждён кодом или данными — пометить в ответе как **не проверено**.
 5. Не выдумывать содержимое файла, который не открывался в этой сессии.

@@ -595,7 +595,7 @@ export function demoWork(kind: JobKind, sleeps: boolean, takes: Which, before: P
 	const secondsOf = (stage: StageId) => PHASES[stage].length * PHASE_SECONDS;
 	const base = { ...before, sleep: before.sleep && { ...before.sleep, canSleep: false, canRestart: false } };
 	const done = alone ? before : serverDone(kind, base, setup);
-	const ready: ProjectState = alone || !done.population ? done : { ...done, population: { ...done.population, locked: null, ...(bots && { state: { kind: "ordered", order: bots } }) } };
+	const ready: ProjectState = alone || !done.population ? done : { ...done, population: { ...done.population, locked: null, ...(bots && { state: { kind: "ordered", order: bots, goes: false } }) } };
 	const all = course.length * PHASE_SECONDS;
 	return () => {
 		const model = besides.includes("llm");

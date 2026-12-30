@@ -129,7 +129,10 @@ fn shape_of_the_answer() {
     // Older than its voice too, and without a server there are no characters.
     assert_eq!(json["voice"], json!({"engines": "none", "helper": {"kind": "off"}, "locked": "noFile", "guide": false}));
     assert_eq!(json["admins"], Value::Null);
-    let population = json!({"state": {"kind": "empty"}, "refused": null, "most": 150, "work": null, "failure": null, "locked": "noStep"});
+    let population = json!({
+        "state": {"kind": "empty"}, "adds": false, "there": 0, "above": 0,
+        "refused": null, "most": 150, "work": null, "failure": null, "locked": "noStep",
+    });
     assert_eq!(json["population"], population);
     for name in ["memory", "memoryQuestion", "stepFailure", "modelsLeft"] {
         assert_eq!(json.get(name), Some(&Value::Null), "{name}");

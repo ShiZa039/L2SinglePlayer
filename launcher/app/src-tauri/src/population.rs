@@ -41,7 +41,8 @@ const CLOCKS_APART: u64 = 2000;
 /// GB for a server that is not made yet: the default of its build.
 const NEW_SERVER: u64 = 4;
 
-/// So many bots in all; `first` of them at once, the others in waves of 1 to `wave`, about `pause` minutes apart.
+/// So many bots of the world in all; of those that are not there yet `first` at once, the others in waves of 1 to `wave`, about `pause`
+/// minutes apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waves {
     pub bots: u32,
@@ -72,11 +73,12 @@ pub enum Population {
     Unknown,
     /// The world works, but its server is of an older build and does not read the orders.
     OldBuild,
-    /// The server has not read it yet.
-    Ordered { order: Waves },
+    /// The server has not read it yet. `goes` - the bots of an order before it still come: a cancel would stop them.
+    Ordered { order: Waves, goes: bool },
     /// Read; waits for the first live player.
     Waiting { order: Waves },
-    /// `end` - unix ms; `ours` - by an order, and not by the administrator in the game.
+    /// `created` of `all`, with the bots that were there before the order; `end` - unix ms; `ours` - by an order, and not by the
+    /// administrator in the game.
     Goes { created: u32, all: u32, end: u64, ours: bool },
     /// The stop or the cancel is placed and not read yet.
     Stopping,
@@ -89,7 +91,9 @@ pub enum Population {
 pub enum Refusal {
     Format,
     Numbers,
+    /// So many are there already.
     Bots,
+    /// Said only by a module that cannot add to the bots of a world.
     Late,
     Gm,
 }
@@ -129,6 +133,12 @@ pub enum PopulationLock {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PopulationView {
     pub state: Population,
+    /// The server takes orders over the bots that are there, too.
+    pub adds: bool,
+    /// The bots of the world, as last counted.
+    pub there: u32,
+    /// An order is for more bots than this: than there are, or than the order that is being carried out brings.
+    pub above: u32,
     /// Of the last order alone.
     pub refused: Option<Refusal>,
     /// About how many bots the memory of the server carries; None - not known.
@@ -170,6 +180,23 @@ struct Told {
     refused: Option<Refused>,
     bots: u32,
     plan: Option<Plan>,
+    /// Of the plan that an order has begun.
+    #[serde(default)]
+    ours: Option<Ours>,
+    #[serde(default)]
+    adds: bool,
+}
+
+impl Told {
+    /// The bots that were there before the plan that goes on by an order; None - no such plan goes on.
+    fn before(&self) -> Option<u32> {
+        self.plan.as_ref().filter(|plan| plan.is_ours()).map(|_| self.ours.as_ref().map_or(0, |ours| ours.there))
+    }
+
+    fn above(&self) -> u32 {
+        let planned = self.before().zip(self.plan.as_ref()).map_or(0, |(before, plan)| before.saturating_add(plan.all));
+        planned.max(self.bots)
+    }
 }
 
 #[derive(Deserialize)]
@@ -185,6 +212,18 @@ struct Plan {
     created: u32,
     all: u32,
     end: u64,
+}
+
+impl Plan {
+    fn is_ours(&self) -> bool {
+        self.by == "order"
+    }
+}
+
+#[derive(Deserialize)]
+struct Ours {
+    #[serde(default)]
+    there: u32,
 }
 
 enum Read<T> {
@@ -269,7 +308,7 @@ fn population(root: &Path, told: &Read<Told>, order: &Read<Placed>, seen: &Obser
         Some(order) if order.bots == 0 && is_under_way => return Population::Stopping,
         Some(order) => {
             if let Some(order) = order.waves() {
-                return Population::Ordered { order };
+                return Population::Ordered { order, goes: told.is_some_and(|told| told.before().is_some()) };
             }
         }
         None => {}
@@ -277,7 +316,9 @@ fn population(root: &Path, told: &Read<Told>, order: &Read<Placed>, seen: &Obser
     match told {
         Some(Told { waiting: Some(order), .. }) => Population::Waiting { order: *order },
         Some(Told { plan: Some(plan), .. }) => {
-            Population::Goes { created: plan.created, all: plan.all, end: plan.end, ours: plan.by == "order" }
+            let before = told.and_then(Told::before).unwrap_or(0);
+            let (created, all) = (before.saturating_add(plan.created), before.saturating_add(plan.all));
+            Population::Goes { created, all, end: plan.end, ours: plan.is_ours() }
         }
         Some(told) if told.bots > 0 => Population::Settled { bots: told.bots },
         Some(_) => Population::Empty,
@@ -317,7 +358,11 @@ pub fn look(root: &Path, seen: &Observed, updating: bool, job: &PopulationJob, o
         let is_made = root.join(BOTS).is_dir() && root.join(SERVER_JAR).is_file();
         (!is_made).then_some(PopulationLock::NotInstalled)
     };
-    PopulationView { state: population(root, &told, &order, seen, outside), refused, most: most(root), work, failure, locked }
+    let (adds, there, above) = match &told {
+        Read::Whole(told) => (told.adds, told.bots, told.above()),
+        Read::Absent | Read::Strange => (false, 0, 0),
+    };
+    PopulationView { state: population(root, &told, &order, seen, outside), adds, there, above, refused, most: most(root), work, failure, locked }
 }
 
 /// The order of an installation whose launcher was closed (takeover.rs).

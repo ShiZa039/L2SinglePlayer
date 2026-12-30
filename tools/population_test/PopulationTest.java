@@ -299,16 +299,17 @@ public class PopulationTest
 		AiPopulation.tick();
 		check(!Files.exists(AiPopulation.FILE) && !world.counted, "before ready() of a first start: no file, the bots are not counted");
 		AiPopulation.ready();
-		final String head = "{\"format\":1,\"started\":" + STARTED + ",";
+		final String head = "{\"format\":1,\"started\":" + STARTED + ",\"adds\":true,";
 		check(text().equals(head + "\"seen\":null,\"waiting\":null,\"refused\":null,\"bots\":0,\"plan\":null,\"ours\":null}"), "an empty world: " + text());
 		order("20261229T101500Z-4f2a");
 		AiPopulation.tick();
 		check(text().equals(head + "\"seen\":\"20261229T101500Z-4f2a\",\"waiting\":{\"id\":\"20261229T101500Z-4f2a\",\"bots\":60,\"first\":15,\"wave\":4,\"pause\":7,\"minutes\":119},\"refused\":null,\"bots\":0,\"plan\":null,\"ours\":null}"), "a taken order: " + text());
 		AiPopulation.onLogin(false);
 		check(text().equals(head + "\"seen\":\"20261229T101500Z-4f2a\",\"waiting\":null,\"refused\":null,\"bots\":0,\"plan\":{\"by\":\"order\",\"created\":0,\"all\":60,\"end\":" + world.plan.endMs() + "},\"ours\":{\"id\":\"20261229T101500Z-4f2a\",\"startMs\":" + T0 + "}}"), "a begun plan: " + text());
-		order("late-1");
+		world.create();
+		order("few-1", 15, 15, 4, 7);
 		AiPopulation.tick();
-		check(text().contains("\"refused\":{\"id\":\"late-1\",\"why\":\"late\"}"), "a refused order: " + text());
+		check(text().contains("\"refused\":{\"id\":\"few-1\",\"why\":\"bots\"}") && text().contains("\"by\":\"order\"") && (world.bots >= 15), "a refused order: " + text());
 		final FileTime old = FileTime.fromMillis(1_000_000_000_000L);
 		Files.setLastModifiedTime(AiPopulation.FILE, old);
 		for (int i = 0; i < 20; i++)
@@ -316,6 +317,7 @@ public class PopulationTest
 			AiPopulation.tick();
 		}
 		check(Files.getLastModifiedTime(AiPopulation.FILE).equals(old), "20 ticks without a change: the file is not written");
+		world.clock += AiDynamic.HOUR_MS;
 		world.create();
 		AiPopulation.tick();
 		check(!Files.getLastModifiedTime(AiPopulation.FILE).equals(old) && text().contains("\"bots\":" + world.bots + ",") && text().contains("\"created\":" + world.bots + ","), "bots came: written again, " + world.bots + " bots");
@@ -326,6 +328,21 @@ public class PopulationTest
 		final byte[] orderBytes = Files.readAllBytes(AiPopulation.ORDER);
 		world.restart();
 		check(java.util.Arrays.equals(orderBytes, Files.readAllBytes(AiPopulation.ORDER)), "the order file is never changed");
+		fresh();
+		world.bots = 20;
+		order("more-1");
+		world.breaks = "before";
+		AiPopulation.tick();
+		check(text().contains("\"waiting\":{\"id\":\"more-1\",\"bots\":60,\"first\":15,\"wave\":4,\"pause\":7,\"minutes\":63,\"there\":20},"), "an order over 20 bots, not begun yet: " + text());
+		world.breaks = "";
+		AiPopulation.tick();
+		check(text().equals(head + "\"seen\":\"more-1\",\"waiting\":null,\"refused\":null,\"bots\":20,\"plan\":{\"by\":\"order\",\"created\":0,\"all\":40,\"end\":" + world.plan.endMs() + "},\"ours\":{\"id\":\"more-1\",\"startMs\":" + T0 + ",\"there\":20}}"), "...begun: " + text());
+	}
+
+	/** @return the bots that were there when the plan of an order began, as told */
+	static int there() throws Exception
+	{
+		return AiData.getInt(AiData.get(state(), "ours"), "there");
 	}
 
 	// ---------------------------------------------------------------- every order in every state
@@ -354,14 +371,37 @@ public class PopulationTest
 		AiPopulation.tick();
 		is("c/-/-/-/-", "empty world, a cancel: only seen");
 
+		for (int more : new int[]
+		{
+			0,
+			1
+		})
+		{
+			fresh();
+			world.bots = 60 + more;
+			order("a");
+			AiPopulation.tick();
+			is("a/-/a:bots/-/-", world.bots + " bots in the world, an order for 60: refused - bots");
+			cancel("c");
+			AiPopulation.tick();
+			is("c/-/-/-/-", "...a cancel: only seen, the refusal is gone");
+			check(world.starts == 0, "...nothing begins");
+		}
 		fresh();
 		world.bots = 3;
 		order("a");
 		AiPopulation.tick();
-		is("a/-/a:bots/-/-", "bots in the world, an order: refused - bots");
+		is("a/-/-/order/a", "3 bots in the world, an order for 60: the missing ones come at once, without a live player");
+		check(world.lastStart.equals("42 4 112 7 15") && (there() == 3), "...57 of them: rest, wave, window, pause, now: " + world.lastStart);
+		world.clock += 1000L * AiDynamic.HOUR_MS;
+		world.create();
+		check((world.plan == null) && (world.bots == 60), "...60 in all then: " + world.bots);
+		order("b", 61, 50, 4, 7);
+		AiPopulation.tick();
+		check(world.lastStart.equals("1 4 0 7 0"), "...one more: a wave of one bot: " + world.lastStart);
 		cancel("c");
 		AiPopulation.tick();
-		is("c/-/-/-/-", "bots in the world, a cancel: only seen, the refusal is gone");
+		is("c/-/-/-/b", "...a cancel stops it");
 
 		fresh();
 		world.gm();
@@ -379,17 +419,34 @@ public class PopulationTest
 		AiPopulation.tick();
 		is("a/-/-/order/a", "a live player is in the world already: an order begins on the tick");
 		check(world.lastStart.equals("45 4 119 7 15"), "...rest, wave, window, pause, now: " + world.lastStart);
-		order("b");
+		world.create();
+		final int had = world.bots;
+		order("few", had, 15, 4, 7);
 		AiPopulation.tick();
-		is("b/-/b:late/order/a", "our plan, new numbers: refused - late");
+		is("few/-/few:bots/order/a", "our plan, an order for the " + had + " bots that are there: refused - bots");
+		check((world.stops == 0) && (world.plan != null), "...the plan goes on");
+		world.live = 0;
+		order("b", 100, 10, 6, 5);
+		AiPopulation.tick();
+		is("b/-/-/order/b", "our plan, an order for 100: it takes the place of the plan, without a live player too");
+		check((world.stops == 1) && (world.starts == 2) && (world.plan.all() == (100 - had)) && (world.plan.now == 10) && (there() == had) && (lies() == world.plan.startMs), "...a plan of the missing " + world.plan.all() + ", its file on the disk");
+		world.clock += 1000L * AiDynamic.HOUR_MS;
+		world.create();
+		check((world.plan == null) && (world.bots == 100), "...100 in all then: " + world.bots);
+		order("b2", 130, 10, 6, 5);
+		AiPopulation.tick();
 		cancel("c");
 		AiPopulation.tick();
-		is("c/-/-/-/a", "our plan, a cancel: stopped");
-		check((world.stops == 1) && !Files.exists(AiDynamic.FILE), "...and dynamic.json is gone");
+		is("c/-/-/-/b2", "our plan, a cancel: stopped");
+		check((world.stops == 2) && !Files.exists(AiDynamic.FILE), "...and dynamic.json is gone");
 		world.gm();
 		cancel("d");
 		AiPopulation.tick();
-		is("d/-/d:gm/gm/a", "after our plan a GM's one: a cancel is refused - gm");
+		is("d/-/d:gm/gm/b2", "after our plan a GM's one: a cancel is refused - gm");
+		order("e", 500, 10, 6, 5);
+		AiPopulation.tick();
+		is("e/-/e:gm/gm/b2", "...more bots too");
+		check((world.stops == 2) && (world.starts == 3), "...his plan goes on");
 
 		// The same id is never taken again.
 		fresh();
@@ -410,7 +467,7 @@ public class PopulationTest
 		check(world.starts == 2, "...a new id does");
 
 		fresh();
-		world.bots = 2;
+		world.bots = 60;
 		order("a");
 		AiPopulation.tick();
 		world.bots = 0;
@@ -424,9 +481,16 @@ public class PopulationTest
 		fresh();
 		order("a");
 		AiPopulation.tick();
+		world.bots = 60;
+		AiPopulation.tick();
+		is("a/-/a:bots/-/-", "all its bots come while an order waits: it is over - bots");
+		fresh();
+		order("a");
+		AiPopulation.tick();
 		world.bots = 1;
 		AiPopulation.tick();
-		is("a/-/a:bots/-/-", "bots come while an order waits: it is over - bots");
+		is("a/-/-/order/a", "a bot comes while an order waits: the missing ones begin");
+		check((world.plan.all() == 59) && (there() == 1), "...59 of them");
 		fresh();
 		order("a");
 		AiPopulation.tick();
@@ -491,8 +555,10 @@ public class PopulationTest
 		raw("{\"format\": 1, \"id\": \"n\", \"bots\": 60, \"first\": 15, \"wave\": 4}");
 		AiPopulation.tick();
 		is("n/-/n:numbers/-/-", "no pause at all: refused - numbers");
-		final AiPopulation.Order one = new AiPopulation.Order("n", 10, 50, 4, 7);
+		final AiPopulation.Order one = new AiPopulation.Order("n", 10, 50, 4, 7, 0);
 		check((one.now() == 9) && (one.rest() == 1) && (AiPopulation.minutes(1, 4, 7) == 0), "first above the bots: all but one at once, one wave of one bot, 0 minutes");
+		final AiPopulation.Order over = one.over(7);
+		check((over.now() == 2) && (over.rest() == 1) && (over.bots() == 10) && one.over(9).equals(one.over(12)) && (one.over(12).rest() == 1) && (one.over(12).now() == 0), "...over 7 bots: 2 at once, one later; over 9 and more: one bot");
 	}
 
 	// ---------------------------------------------------------------- files that are no order and no state
@@ -663,6 +729,36 @@ public class PopulationTest
 			AiPopulation.tick();
 			is("c/-/-/-/a", "...and it can be stopped");
 		}
+		// 3a. The same over bots: the plan is known by the number that was there.
+		fresh();
+		world.bots = 20;
+		order("a");
+		world.breaks = "before";
+		AiPopulation.tick();
+		final String more = text();
+		world.breaks = "";
+		AiPopulation.tick();
+		world.create();
+		world.plan.save(AiDynamic.FILE);
+		Files.writeString(AiPopulation.FILE, more);
+		world.boot();
+		is("a/-/-/order/a", "killed between the two files over 20 bots: the plan is ours");
+		check(there() == 20, "...and the 20 are known");
+		AiPopulation.ready();
+		AiPopulation.tick();
+		check((world.starts == 1) && (world.bots > 20), "...no second plan, " + world.bots + " bots");
+		world.restart();
+		check((there() == 20) && brief().equals("a/-/-/order/a"), "...one more restart: still known [" + brief() + "]");
+		// 3b. A bot came while the order waited: the disk knows of it before the plan.
+		fresh();
+		order("a");
+		AiPopulation.tick();
+		world.bots = 1;
+		world.breaks = "after";
+		AiPopulation.tick();
+		AiPopulation.tick();
+		is("a/-/-/order/a", "a bot came, then the start breaks after the plan: ours");
+		check((world.starts == 1) && (there() == 1), "...no second plan");
 		// 4. Killed so, and the player cancels while the world sleeps.
 		fresh();
 		order("a");
@@ -761,7 +857,11 @@ public class PopulationTest
 		check((world.plan == null) && (world.stops == 1) && (world.bots == came) && (came >= 15), "living: stopped after " + came + " bots, they stay");
 		order("d");
 		AiPopulation.tick();
-		is("d/-/d:bots/-/a", "...a new order over them: refused - bots");
+		is("d/-/-/order/d", "...the same order again: the missing ones come after all");
+		check((world.plan.all() == (60 - came)) && (there() == came), "..." + world.plan.all() + " of them");
+		world.clock += 1000L * AiDynamic.HOUR_MS;
+		world.create();
+		check((world.plan == null) && (world.bots == 60), "...60 in all then: " + world.bots);
 
 		fresh();
 		order("a");
@@ -846,13 +946,15 @@ public class PopulationTest
 		fresh();
 		order("a");
 		AiPopulation.onLogin(false);
+		world.live = 1;
 		order("b");
 		try (FileChannel busy = hold(AiPopulation.FILE, true))
 		{
 			world.restart();
 		}
 		AiPopulation.tick();
-		is("b/-/b:late/order/a", "our plan, the state is busy: afterwards it is still ours, the new order is judged then");
+		is("b/-/-/order/b", "our plan, the state is busy: afterwards it is still ours, the new order takes its place then");
+		check((world.stops == 1) && (world.starts == 2), "...once");
 
 		System.out.println("--- a broken population.json");
 		fresh();
@@ -918,6 +1020,42 @@ public class PopulationTest
 		world.boot();
 		is("c/-/-/-/a", "the server went down before the second try: stopped in load()");
 		check((world.plan == null) && !Files.exists(AiDynamic.FILE), "...with its file");
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		world.live = 1;
+		order("b", 100, 10, 6, 5);
+		try (FileChannel busy = hold(AiDynamic.FILE, false))
+		{
+			AiPopulation.tick();
+			AiPopulation.tick();
+			is("a/-/-/order/a", "more bots, the plan cannot be stopped: the order is not seen, the old plan goes on");
+			check((world.starts == 1) && (world.plan.all() == 60), "...the same one");
+		}
+		ticks += AiPopulation.STOP_AGAIN_MS;
+		AiPopulation.tick();
+		is("b/-/-/order/b", "...the new one a minute later");
+		check((world.stops == 1) && (world.starts == 2) && (world.plan.all() == 100), "...with its own numbers");
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		world.create();
+		world.plan.save(AiDynamic.FILE);
+		order("b", 100, 10, 6, 5);
+		world.boot();
+		is("a/-/-/order/a", "more bots ordered asleep: before ready() the old plan goes on");
+		AiPopulation.ready();
+		is("b/-/-/order/b", "...then the new one takes its place");
+		check(world.live == 0, "...without a live player: bots are there");
+		check(world.plan.all() == (100 - world.bots), "...over the " + world.bots + " bots that are there");
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		order("b", 100, 10, 6, 5);
+		AiPopulation.tick();
+		is("b/b/-/-/a", "no bot of the old plan came yet and the player is gone: the new order waits for a live player");
+		AiPopulation.onLogin(false);
+		is("b/-/-/order/b", "...and begins with him");
 	}
 
 	/** Nobody can read, rename or remove the file: AiDynamic.load takes it for broken and it stays. */
@@ -1089,6 +1227,36 @@ public class PopulationTest
 		AiPopulation.tick();
 		is("c/-/c:gm/gm/a", "...judged anew at the very next tick: refused - gm");
 		check((world.stops == 0) && (lies() == (T0 + 5)), "...his plan goes on");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		order("b", 100, 10, 6, 5);
+		world.between = () ->
+		{
+			world.gmStop();
+			world.gm();
+		};
+		AiPopulation.tick();
+		is("a/-/-/gm/a", "the same with an order for more bots: his plan is not touched, the order is not seen yet");
+		AiPopulation.tick();
+		check(brief().equals("b/-/b:gm/gm/a") && (world.stops == 0) && (world.starts == 1), "...then refused - gm [" + brief() + "]");
+
+		fresh();
+		order("a");
+		AiPopulation.onLogin(false);
+		world.create();
+		final int had = world.bots;
+		order("b", 100, 10, 6, 5);
+		world.between = () -> world.bots++;
+		AiPopulation.tick();
+		check((there() == (had + 1)) && (world.plan.all() == (100 - had - 1)), "one more bot came just before the stop: it is counted, " + world.plan.all() + " are missing");
+		order("d", had + 2, 10, 6, 5);
+		world.between = () -> world.bots++;
+		AiPopulation.tick();
+		check((world.plan == null) && (world.starts == 2), "...the last one that was missing: nothing begins");
+		AiPopulation.tick();
+		is("d/-/d:bots/-/b", "...the order is over - bots");
 
 		asleep(false);
 		try (FileChannel busy = holdAll(AiDynamic.FILE))
@@ -1278,7 +1446,14 @@ public class PopulationTest
 		check((world.starts == 1) && (world.plan == null) && told(), "a restart after the first bots: no second plan");
 		order("b");
 		AiPopulation.tick();
-		is("b/-/b:bots/-/a", "...a new order over them: refused - bots");
+		is("b/-/-/order/b", "...the player orders again: the missing ones come");
+		check((world.starts == 2) && (world.plan.all() == (60 - world.bots)), "..." + world.plan.all() + " of them");
+
+		beginUnwritten();
+		world.breaks = "before";
+		order("b", 100, 10, 6, 5);
+		AiPopulation.tick();
+		check(brief().equals("b/b/-/-/a") && !told(), "stopped for an order of more bots: told no more [" + brief() + "]");
 
 		beginUnwritten();
 		AiPopulation.tick();
@@ -1334,8 +1509,8 @@ public class PopulationTest
 		world.live = 1;
 		world.restart();
 		AiPopulation.tick();
-		is("a/-/a:bots/-/-", "neither file was written, bots came, a restart: refused - bots");
-		check(world.starts == 1, "...no second plan");
+		is("a/-/-/order/a", "neither file was written, bots came, a restart: the order is carried out to its end");
+		check((world.starts == 2) && (world.plan.all() == (60 - world.bots)) && (there() == world.bots), "...only the missing " + world.plan.all());
 		final String again = beginUnwritten();
 		Files.writeString(AiPopulation.FILE, again);
 		world.live = 1;
@@ -1410,7 +1585,7 @@ public class PopulationTest
 		};
 		for (int[] p : paces)
 		{
-			final AiPopulation.Order o = new AiPopulation.Order("p", p[0], p[1], p[2], p[3]);
+			final AiPopulation.Order o = new AiPopulation.Order("p", p[0], p[1], p[2], p[3], 0);
 			check(AiPopulation.minutes(o.rest(), p[2], p[3]) == p[4], p[0] + " bots, " + p[1] + " / " + p[2] + " / " + p[3] + ": " + AiPopulation.minutes(o.rest(), p[2], p[3]) + " min (the decision: " + p[4] + ")");
 		}
 	}
@@ -1445,7 +1620,7 @@ public class PopulationTest
 				{
 					for (int pause = 1; pause <= 60; pause++)
 					{
-						final AiPopulation.Order o = new AiPopulation.Order("p", bots, first, wave, pause);
+						final AiPopulation.Order o = new AiPopulation.Order("p", bots, first, wave, pause, 0);
 						final int window = AiPopulation.minutes(o.rest(), wave, pause);
 						final AiDynamic.Build build = AiDynamic.within(o.rest(), wave, window, pause, o.now(), T0, 0, new Random((((first * 100L) + wave) * 100) + pause + bots));
 						plans++;
@@ -1658,7 +1833,12 @@ public class PopulationTest
 			"private void dynamicStep(",
 			"private boolean dynamicCommand(",
 			"DynamicStart dynamicStart(",
-			"AiPopulation.Stop dynamicStop("
+			"AiPopulation.Stop dynamicStop(",
+			"int population()", // the lock of the class mix: under it nothing asks AiPopulation either
+			"private void newBotByMix(",
+			"private void newBotOf(",
+			"private void coming(",
+			"private int[] callings()"
 		})
 		{
 			if (method(mgr, m).isEmpty() || method(mgr, m).replace("AiPopulation.Stop", "").replace("AiPopulation.stopPlan(", "").contains("AiPopulation."))
@@ -1670,7 +1850,7 @@ public class PopulationTest
 		{
 			fails.add("pure");
 		}
-		if (!inOrder(pop, "public int bots()", "!AiCraftLab.isLab(bot.getName()) && !AiCompanion.is(bot.getName())", "public Plan plan()"))
+		if (!inOrder(pop, "public int bots()", "return AiBotManager.getInstance().population();", "public Plan plan()") || !inOrder(method(mgr, "\tint population()"), "synchronized (_mixLock)", "int n = java.util.Arrays.stream(_coming).sum();", "if (mixed(bot) && !AiCompanion.is(bot.getName()))", "return n;") || !method(mgr, "private boolean mixed(AiBot bot)").contains("return !AiCraftLab.isLab(name) && !AiQuestLab.is(name) && !_comingNames.contains(name.toLowerCase());"))
 		{
 			fails.add("count");
 		}
@@ -1723,6 +1903,9 @@ public class PopulationTest
 		spoiled("the failed stop is dropped", "results", mgr, pop, dyn, "return AiBotManager.getInstance().dynamicStop(startMs, by);", "AiBotManager.getInstance().dynamicStop(startMs, by);\n\t\t\treturn Stop.DONE;");
 		spoiled("the failed save is dropped", "results", mgr, pop, dyn, "start.written());", "true);");
 		spoiled("the companion counts", "count", mgr, pop, dyn, " && !AiCompanion.is(bot.getName())", "");
+		spoiled("the bots on their way do not count", "count", mgr, pop, dyn, "int n = java.util.Arrays.stream(_coming).sum();", "int n = 0;");
+		spoiled("a bot being created counts twice", "count", mgr, pop, dyn, " && !_comingNames.contains(name.toLowerCase())", "");
+		spoiled("the count asks the order", "lock", mgr, pop, dyn, "\t\t\tint n = java.util.Arrays.stream(_coming).sum();", "\t\t\tAiPopulation.tick();\n\t\t\tint n = java.util.Arrays.stream(_coming).sum();");
 		spoiled("a core import", "pure", mgr, pop, dyn, "import java.lang.management.ManagementFactory;", "import org.l2jmobius.gameserver.model.World;");
 		spoiled("the order is removed", "order", mgr, pop, dyn, "\t\t_judged = text;", "\t\tFiles.deleteIfExists(ORDER);");
 		spoiled("the window of the GM in hours", "gm", mgr, pop, dyn, "n[2] * 60", "n[2]");

@@ -402,7 +402,8 @@ cargo test --offline -- --ignored --nocapture print_real_project   # состо�
 `clientOwnOpen`, `clientOwnRefused`, `clientLost`, `clientClosed`, `clientAsking`, `clientRefused`, `clientEntryFailed`, `clientEntrySlow`, `clientTaking`, `clientReturning`, `clientLoads`,
 `clientLoadsWorld`, `clientWaits`, `clientElsewhere`, `clientInterrupted`, `clientFailed`, `clientBothFailed`, `clientCame`, `clientDone`, `geodataDrive`, `geodataGet`;
 починка — `repairReady`, `repairAwake`, `repairSystem`, `repairNoCopy`, `repairBadCopy`, `repairing`, `repairDone`, `repairFailed`, `repairBuildFailed`,
-`repairHalf`, `repairHalfCopy`, `repairNowHalf`, `repairNewCore`, `repairFreshCore`, `repairStrange`; установка и обновление — ключи `demoSetup.ts`
+`repairHalf`, `repairHalfCopy`, `repairNowHalf`, `repairNewCore`, `repairFreshCore`, `repairStrange`; боты — ключи `demoPopulation.ts` (`botsMore`,
+`botsStopped`, `botsSettledMost`, …); установка и обновление — ключи `demoSetup.ts`
 (у `updateZip` и `updateInterruptedZip` — ещё `&update=newer | latest | older | unknown | noBranch | noAnswer | noCurl | refused | closed`); `&question` — с
 вопросом перед закрытием, слова — по состоянию; `&settings=` — настройки ботов: `live`, `asleep`, `noFile`, `foreign`, `notServed`, `off`,
 `saving`, `refused`, `unknown`, `strange`, `own`, без него — по страницам демо; `&tab=` — вкладка «Настроек» или «Интеллекта»; `&world=empty` / `old` / `odd` —

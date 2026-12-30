@@ -2,7 +2,7 @@
 // are stopped. The rules - src\population.ts.
 import { useEffect, useId, useState } from "react";
 import { useWords } from "../i18n";
-import { botsOf, choiceOf, FIRST_CHOICE, homePopulation, mayOrder, wavesOf, type Choice, type PopulationButton, type PopulationView } from "../population";
+import { botsOf, choiceOf, FIRST_CHOICE, homePopulation, mayOrder, mayStop, NOBODY, wavesOf, type Choice, type PopulationButton, type PopulationView } from "../population";
 import type { Check } from "../project";
 import { Icon } from "./icons";
 import { PopulationChoice, sumOf } from "./PopulationChoice";
@@ -42,21 +42,23 @@ export function PopulationTick({ view: { most }, takes, choice, closed, onTake, 
 	);
 }
 
-/** The window of the choice: a new order, or another one instead of that nobody has come by yet. */
+/** The window of the choice: a new order, more bots than there are, or another order instead of that nobody has come by yet. */
 function PopulationWindow({ check: { data, busy, perform }, onClosed }: { check: Check; onClosed: () => void }) {
 	const { t } = useWords();
 	const view = data?.population ?? null;
 	const ordered = view?.state.kind === "ordered" || view?.state.kind === "waiting" ? view.state.order : null;
-	const [choice, setChoice] = useState<Choice>(() => (ordered ? choiceOf(ordered) : FIRST_CHOICE));
+	const over = view ?? NOBODY;
+	const more = over.above > 0;
+	const [choice, setChoice] = useState<Choice>(() => (ordered ? choiceOf(ordered, over.there) : FIRST_CHOICE));
 	const most = view?.most ?? null;
-	const waves = wavesOf(choice, most);
+	const waves = wavesOf(choice, most, over);
 	const closed = busy !== null || view?.work != null || view?.locked != null;
 	return (
 		<Question
 			icon="world"
-			title={t(ordered ? "population.window.change" : "population.window.title")}
+			title={t(ordered ? "population.window.change" : more ? "population.more" : "population.window.title")}
 			stay={t("population.window.stay")}
-			go={t(ordered ? "population.window.save" : "population.go")}
+			go={t(ordered ? "population.window.save" : more ? "population.more.go" : "population.go")}
 			form
 			waits={closed || waves === null}
 			onGo={(close) => {
@@ -67,13 +69,14 @@ function PopulationWindow({ check: { data, busy, perform }, onClosed }: { check:
 			}}
 			onClosed={onClosed}
 		>
-			<PopulationChoice choice={choice} most={most} closed={closed} onChoice={setChoice} />
-			<p className="tone-quiet">{t("population.about")}</p>
+			<PopulationChoice choice={choice} most={most} over={over} closed={closed} onChoice={setChoice} />
+			{/* With nothing to order there is only the word about the memory. */}
+			{botsOf(choice, most, over.above) !== null && <p className="tone-quiet">{t(more ? "population.about.more" : "population.about")}</p>}
 		</Question>
 	);
 }
 
-function StopQuestion({ check: { busy, perform }, onClosed }: { check: Check; onClosed: () => void }) {
+function StopQuestion({ check: { data, busy, perform }, onClosed }: { check: Check; onClosed: () => void }) {
 	const { t } = useWords();
 	return (
 		<Question
@@ -89,7 +92,7 @@ function StopQuestion({ check: { busy, perform }, onClosed }: { check: Check; on
 			onClosed={onClosed}
 		>
 			<p>{t("population.ask.stay")}</p>
-			<p>{t("population.ask.again")}</p>
+			<p>{t(data?.population?.adds ? "population.ask.more" : "population.ask.again")}</p>
 		</Question>
 	);
 }
@@ -107,9 +110,9 @@ export function PopulationBlock({ check }: { check: Check }) {
 	const ours = kind === "orderPopulation" || kind === "cancelPopulation";
 	const pressed = pressFailure?.of === "orderPopulation" || pressFailure?.of === "cancelPopulation" ? pressFailure : null;
 	const shown = data && homePopulation(data, busy, ours ? refused : null, pressed);
-	const state = data?.population?.state;
-	const goes = state?.kind === "goes" ? state : null;
-	const over = shown === null || (asked === "choice" ? !mayOrder(data?.population ?? null) : asked === "stop" && !goes?.ours);
+	const view = data?.population ?? null;
+	const goes = view?.state.kind === "goes" ? view.state : null;
+	const over = shown === null || (asked === "choice" ? !mayOrder(view) : asked === "stop" && !mayStop(view));
 	// The player has entered the game while the window stood open, or the bots have all come: its buttons would do nothing.
 	useEffect(() => {
 		if (over) {
@@ -133,7 +136,7 @@ export function PopulationBlock({ check }: { check: Check }) {
 		<>
 			<div className="home-update home-population">
 				<p id={id} role="status">
-					{order && <span>{t("population.ordered", { what: sumOf(order, t, lang) })} </span>}
+					{order && <span>{t("population.ordered", { what: sumOf(order, view?.there ?? 0, t, lang) })} </span>}
 					{lines.map(({ word, args, tone }) => (
 						<span key={word} className={tone === "quiet" ? undefined : `tone-${tone}`}>
 							{t(word, args)}{" "}

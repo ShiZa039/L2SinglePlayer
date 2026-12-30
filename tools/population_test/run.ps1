@@ -7,8 +7,9 @@
 # -BuildDir: an absent or empty folder, or the one of an earlier run - tools\population_test\build by default.
 # -Table: writes tools\population_test\waves_table.txt anew instead of the checks (a line: "<rest> <wave> <waves>"; the launcher checks its
 #         own copy of the formula by the same file). A plain run compares the file with the module.
+# -Threads: how many spoiled copies are compiled and run at once, each in a folder of its own.
 # The last line: "POPULATION TEST ALL OK (N)" or "POPULATION TEST FAILED ...". Exit code 0 = all ok, 1 = a failure.
-param([string]$DepsRoot = '', [string]$BuildDir = '', [switch]$Table)
+param([string]$DepsRoot = '', [string]$BuildDir = '', [ValidateRange(1, 8)][int]$Threads = 3, [switch]$Table)
 $ErrorActionPreference = 'Stop'
 $projectDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $DepsRoot) { $DepsRoot = $projectDir }
@@ -58,15 +59,30 @@ $moduleText = [System.IO.File]::ReadAllText((Join-Path $srcDir 'AiPopulation.jav
 $mutants = @(
 	@('the same id is taken again', 'else if (!id.equals(_seen))', 'else'),
 	@('a refused order is not seen', '_seen = id.isEmpty() ? _seen : id;', ''),
-	@('begins without a live player', '(!arrived && (SOURCE.live() <= 0))', 'false'),
+	@('begins without a live player', '((_bots == 0) && !arrived && (SOURCE.live() <= 0))', 'false'),
+	@('waits for a live player over bots', '((_bots == 0) && !arrived', '(!arrived'),
 	@('the login of a bot counts', 'if (!bot)', 'if (true)'),
-	@('bots that came do not end the waiting', 'else if (_ready && (_bots > 0))', 'else if (false)'),
-	@('an order over bots', "else if (_bots > 0)`n", "else if (false)`n"),
+	@('all the bots that came do not end the waiting', 'else if (_ready && (_bots >= _waiting.bots()))', 'else if (false)'),
+	@('one bot that came ends the waiting', 'else if (_ready && (_bots >= _waiting.bots()))', 'else if (_ready && (_bots > 0))'),
+	@('an order for no more than are there', 'else if (order.bots() <= _bots)', 'else if (false)'),
+	@('an order for as many as are there', 'else if (order.bots() <= _bots)', 'else if (order.bots() < _bots)'),
+	@('no order over bots', 'else if (order.bots() <= _bots)', 'else if (_bots > 0)'),
+	@('an order for more takes the plan of a GM', 'else if ((plan != null) && !mine(plan))', 'else if (false)'),
+	@('no order over a plan of its own', 'else if ((plan != null) && !mine(plan))', 'else if (plan != null)'),
+	@('a plan that could not be stopped for an order is forgotten', 'if (!stopped(plan, id))', 'if (!stopped(plan, id) && false)'),
+	@('the bots are not counted after the stop', '_bots = SOURCE.bots(); // The plan may', '// The plan may'),
+	@('begins without a bot to bring', ' || (_bots >= _waiting.bots()) || ', ' || '),
+	@('the bots that are there are not told', '!written, order.there());', '!written, 0);'),
+	@('the bots that are there are forgotten by a restart', 'false), Math.max(0, AiData.getInt(ours, "there"))', 'false), 0'),
+	@('a waiting order forgets the bots that are there', 'order.over(Math.max(0, AiData.getInt(waiting, "there")))', 'order'),
+	@('bots that came while it waited are ordered again', 'final Order order = _waiting.over(_bots);', 'final Order order = _waiting;'),
+	@('bots that came while it waited are not on the disk', 'if (!order.equals(_waiting))', 'if (false)'),
+	@('told on after the stop for an order', "_ours = _ours.quiet();`n`t`t`t`t`t_bots", '_bots'),
 	@('bots counted before ready()', "if (_ready)`n", "if (true)`n"),
 	@('a plan of its own not known after a break', 'if (_waiting.madeOf(plan))', 'if (false)'),
 	@('waiting outlives the plan', "WHY_GM);`n`t`t`t}`n`t`t`t_waiting = null;", "WHY_GM);`n`t`t`t}"),
 	@('begins from a state that is not on the disk', ' || !write())', ')'),
-	@('a cancel stops the plan of a GM', "`t`tif (ours)`n", "`t`tif (there != null)`n"),
+	@('a cancel stops the plan of a GM', 'if (ours && !stopped(there, id))', 'if ((there != null) && !stopped(there, id))'),
 	@('written on every tick', 'if (there && text.equals(_written))', 'if (false)'),
 	@('a broken state takes the order again', '? null : AiData.getString(order, "id", null);', '? null : null;'),
 	@('a busy state is taken for none', 'if (!_recalled)', 'if (!_recalled && (_recalled = true))'),
@@ -78,7 +94,7 @@ $mutants = @(
 	@('any dynamic.json is the plan', '"startMs") == startMs;', '"startMs") > 0;'),
 	@('501 bots', 'MAX_BOTS = 500;', 'MAX_BOTS = 501;'),
 	@('a wave of 0', '"wave", 1, MAX_WAVE', '"wave", 0, MAX_WAVE'),
-	@('all bots at once', 'Math.min(first, bots - 1)', 'Math.min(first, bots)'),
+	@('all bots at once', 'Math.min(first, bots - there - 1)', 'Math.min(first, bots - there)'),
 	@('a file that lies there is not looked at', '? null : Plan.of(AiDynamic', '? null : true ? null : Plan.of(AiDynamic'),
 	@('a lying plan of its own stays', 'return AiDynamic.remove(AiDynamic.FILE) ?', 'return true ?'),
 	@('a lying plan is of the waiting order whatever it is', '_waiting.madeOf(plan));', 'true);'),
@@ -96,32 +112,47 @@ $mutants = @(
 	@('told no more after a restart that lost it', '(!runs && (_runs || (plan != null)))', '!runs'),
 	@('told beside a plan of a GM', '(_runs || (plan != null))', '_runs'),
 	@('a stop takes whatever plan is there', "lies.startMs() : -1) != startMs)", "lies.startMs() : -1) == 0)"),
-	@('a stop of another plan is taken', 'if (stop != Stop.DONE)', 'if (stop == Stop.KEPT)'),
+	@('a stop of another plan is taken', 'return stop == Stop.DONE;', 'return stop != Stop.KEPT;'),
 	@('a stop removes the older plan of a GM', 'if ((lies != null) && (lies.startMs() != startMs))', 'if (false)'),
 	@('an order begins over a lying plan of a GM', 'if ((lies != null) && !ours(lies))', 'if (false)'),
 	@('an order is refused for its own lying plan', 'if ((lies != null) && !ours(lies))', 'if (lies != null)'),
 	@('an order begins over a file that cannot be read', "final Plan lies = lying(); // Cannot", "Plan lies = null; try { lies = lying(); } catch (IOException e) { } // Cannot"),
 	@('a refusal outlives the next order', "_seen = id;`n`t`t_refused = null;", "_seen = id;")
 )
+$mutantRoot = Join-Path $BuildDir 'mutants'
+if (Test-Path $mutantRoot) { Remove-Item -Recurse -Force $mutantRoot }
+$runs = @()
 foreach ($mutant in $mutants)
 {
-	$mutantDir = Join-Path $BuildDir 'mutant'
-	if (Test-Path $mutantDir) { Remove-Item -Recurse -Force $mutantDir }
-	New-Item -ItemType Directory -Force $mutantDir | Out-Null
-	$found = $moduleText.Split([string[]]@($mutant[1]), 'None').Count - 1
-	$mutantBad = 0
-	if ($found -eq 1)
+	$mutantDir = Join-Path $mutantRoot ([string]$runs.Count)
+	$mutantWork = Join-Path $mutantDir 'work'
+	New-Item -ItemType Directory -Force $mutantWork | Out-Null
+	$run = @{ Name = $mutant[0]; Found = $moduleText.Split([string[]]@($mutant[1]), 'None').Count - 1; Out = (Join-Path $mutantDir 'out.txt'); Process = $null }
+	if ($run.Found -eq 1)
 	{
 		$mutantFile = Join-Path $mutantDir 'AiPopulation.java'
 		[System.IO.File]::WriteAllText($mutantFile, $moduleText.Replace($mutant[1], $mutant[2]))
-		& $javacExe -proc:none -nowarn -encoding UTF-8 -d $mutantDir -cp $classPath $mutantFile
-		if ($LASTEXITCODE -eq 0)
-		{
-			$mutantBad = @(cmd /c "cd /d `"$workDir`" && `"$javaExe`" -Dstdout.encoding=UTF-8 -cp `"$mutantDir;$classPath`" org.l2jmobius.gameserver.aibots.PopulationTest `"$srcDir`" `"$tableFile`" states 2>&1" | Where-Object { $_ -like '  FAIL *' }).Count
-		}
+		$command = "@cd /d `"$mutantWork`" && `"$javacExe`" -proc:none -nowarn -encoding UTF-8 -d `"$mutantDir`" -cp `"$classPath`" `"$mutantFile`" && `"$javaExe`" -Dstdout.encoding=UTF-8 -cp `"$mutantDir;$classPath`" org.l2jmobius.gameserver.aibots.PopulationTest `"$srcDir`" `"$tableFile`" states"
+		$commandFile = Join-Path $mutantDir 'run.cmd'
+		[System.IO.File]::WriteAllText($commandFile, $command, [System.Text.Encoding]::Default)
+		while (@($runs | Where-Object { $_.Process -and -not $_.Process.HasExited }).Count -ge $Threads) { Start-Sleep -Milliseconds 50 }
+		$start = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', "/c `"`"$commandFile`" > `"$($run.Out)`" 2>&1`"" # Start-Process adds seconds to each.
+		$start.UseShellExecute = $false
+		$start.CreateNoWindow = $true
+		$run.Process = [System.Diagnostics.Process]::Start($start)
+	}
+	$runs += $run
+}
+foreach ($run in $runs)
+{
+	$mutantBad = 0
+	if ($run.Process)
+	{
+		$run.Process.WaitForExit()
+		$mutantBad = @([System.IO.File]::ReadAllLines($run.Out) | Where-Object { $_ -like '  FAIL *' }).Count # Nothing there: it did not compile.
 	}
 	$word = if ($mutantBad -gt 0) { '  ok  ' } else { '  FAIL' }
-	$verdictLine = "$word spoiled ($($mutant[0])): its place found $found time(s), $mutantBad checks fail"
+	$verdictLine = "$word spoiled ($($run.Name)): its place found $($run.Found) time(s), $mutantBad checks fail"
 	Write-Output $verdictLine
 	$lines += $verdictLine
 }

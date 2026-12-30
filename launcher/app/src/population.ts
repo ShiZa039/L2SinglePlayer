@@ -6,7 +6,8 @@ import type { WordKey } from "./i18n";
 import type { Busy, JobEnd, Order, ProjectState, Setup, StageId, StepFailure } from "./project";
 import type { Line } from "./sleep";
 
-/** What is ordered: bots - all of them, first - at once when the player enters, wave - the most in one wave, pause - minutes between two. */
+/** What is ordered: bots - all of them in the world, with those that are there already; first - at once when the player enters, wave - the most
+ * in one wave, pause - minutes between two. */
 export interface Waves {
 	bots: number;
 	first: number;
@@ -24,14 +25,21 @@ export interface PopulationView {
 		/** The world works, but its server is of an older build and does not read the orders. */
 		| { kind: "oldBuild" }
 		/** Placed, and the server has not read it yet. */
-		| { kind: "ordered"; order: Waves }
+		| { kind: "ordered"; order: Waves; /** Bots of an order before it still come: a cancel would stop them. */ goes: boolean }
 		/** Read; waits for the first live player. */
 		| { kind: "waiting"; order: Waves }
-		/** end - unix time in milliseconds; ours - ordered from here; false - by the administrator in the game. */
+		/** created of all - with the bots that were there before; end - unix time in milliseconds; ours - ordered from here; false - by the
+		 * administrator in the game. */
 		| { kind: "goes"; created: number; all: number; end: number; ours: boolean }
 		/** The stop or the cancel is placed and not read yet. */
 		| { kind: "stopping" }
 		| { kind: "settled"; bots: number };
+	/** The server takes orders over the bots that are there, too. */
+	adds: boolean;
+	/** The bots of the world, as last counted. */
+	there: number;
+	/** An order is for more bots than this: than there are, or than the order that is being carried out brings. */
+	above: number;
 	/** Why the server did not take the last order made here. */
 	refused: "format" | "numbers" | "bots" | "late" | "gm" | null;
 	/** About how many bots the memory of the server carries; null - not known. */
@@ -47,7 +55,7 @@ export interface PopulationView {
 export const BOTS: readonly number[] = [30, 60, 100, 150, 200, 300, 500];
 const USUAL_BOTS = 60;
 /** So many are offered at the most while nobody knows the memory: a new server carries them. */
-const UNKNOWN_MOST = 150;
+export const UNKNOWN_MOST = 150;
 
 export const PACES = ["fast", "usual", "smooth", "own"] as const;
 export type Pace = (typeof PACES)[number];
@@ -103,8 +111,8 @@ function carries(bots: number, most: number | null): boolean {
 	return most === null || bots <= most;
 }
 
-function offered(most: number | null): number[] {
-	return BOTS.filter((count) => count <= (most ?? UNKNOWN_MOST));
+function offered(most: number | null, above: number): number[] {
+	return BOTS.filter((count) => count > above && count <= (most ?? UNKNOWN_MOST));
 }
 
 /** Some of the numbers are not shown: the memory of the server does not carry them. */
@@ -112,34 +120,35 @@ export function isShort(most: number | null): most is number {
 	return BOTS.some((count) => !carries(count, most));
 }
 
-/** The number of bots that is chosen now; null - the memory carries none of those offered. */
-export function botsOf({ bots }: Choice, most: number | null): number | null {
-	if (bots !== null && carries(bots, most)) {
+/** The number of bots that is chosen now; null - the memory carries none of those offered. `above` - of the view: 0 for a world without bots. */
+export function botsOf({ bots }: Choice, most: number | null, above = 0): number | null {
+	if (bots !== null && bots > above && carries(bots, most)) {
 		return bots;
 	}
-	const near = offered(most).filter((count) => count <= (bots ?? USUAL_BOTS));
-	return near.at(-1) ?? null;
+	const numbers = offered(most, above);
+	const near = numbers.filter((count) => count <= (bots ?? USUAL_BOTS));
+	return near.at(-1) ?? (above > 0 ? numbers[0] : null) ?? null;
 }
 
 /** The numbers to choose from: only what the memory carries. One that was ordered past them stands among them. */
-export function counts({ bots }: Choice, most: number | null): number[] {
-	const numbers = offered(most);
-	return bots === null || numbers.includes(bots) || !carries(bots, most) ? numbers : [...numbers, bots].sort((a, b) => a - b);
+export function counts({ bots }: Choice, most: number | null, above = 0): number[] {
+	const numbers = offered(most, above);
+	return bots === null || bots <= above || numbers.includes(bots) || !carries(bots, most) ? numbers : [...numbers, bots].sort((a, b) => a - b);
 }
 
 function waves(bots: number, [first, wave, pause]: Numbers): Waves {
 	return { bots, first, wave, pause };
 }
 
-/** The numbers of a pace; of a number of bots that is not in the table - by the next one in it. */
-export function paced(bots: number, pace: Exclude<Pace, "own">): Waves {
-	const row = TABLE.find((one) => bots <= one.bots) ?? TABLE[TABLE.length - 1]!;
+/** The numbers of a pace, by the bots that are still to come; of a number that is not in the table - by the next one in it. */
+export function paced(bots: number, pace: Exclude<Pace, "own">, there = 0): Waves {
+	const row = TABLE.find((one) => bots - there <= one.bots) ?? TABLE[TABLE.length - 1]!;
 	return waves(bots, row[pace]);
 }
 
 /** What stands in the three fields. */
-export function fieldsOf({ own }: Choice, bots: number): Record<Field, string> {
-	const { first, wave, pause } = paced(bots, "usual");
+export function fieldsOf({ own }: Choice, bots: number, there = 0): Record<Field, string> {
+	const { first, wave, pause } = paced(bots, "usual", there);
 	return own ?? { first: String(first), wave: String(wave), pause: String(pause) };
 }
 
@@ -151,25 +160,29 @@ export function numberOf(field: Field, typed: string): number | null {
 	return number >= min && number <= max ? number : null;
 }
 
+/** What stands in the world already. */
+export type Over = Pick<PopulationView, "there" | "above">;
+export const NOBODY: Over = { there: 0, above: 0 };
+
 /** What would be ordered; null - a number of the player is wrong, or the memory carries nobody. */
-export function wavesOf(choice: Choice, most: number | null): Waves | null {
-	const bots = botsOf(choice, most);
+export function wavesOf(choice: Choice, most: number | null, { there, above }: Over = NOBODY): Waves | null {
+	const bots = botsOf(choice, most, above);
 	if (bots === null) {
 		return null;
 	}
 	if (choice.pace !== "own") {
-		return paced(bots, choice.pace);
+		return paced(bots, choice.pace, there);
 	}
-	const typed = fieldsOf(choice, bots);
+	const typed = fieldsOf(choice, bots, there);
 	const [first, wave, pause] = FIELDS.map((field) => numberOf(field, typed[field]));
 	return first == null || wave == null || pause == null ? null : { bots, first, wave, pause };
 }
 
 /** The choice an order was made of, for "Change". */
-export function choiceOf(order: Waves): Choice {
+export function choiceOf(order: Waves, there = 0): Choice {
 	const { bots, first, wave, pause } = order;
 	const same = (["usual", "fast", "smooth"] as const).find((pace) => {
-		const one = paced(bots, pace);
+		const one = paced(bots, pace, there);
 		return one.first === first && one.wave === wave && one.pause === pause;
 	});
 	return { bots, pace: same ?? "own", own: same ? null : { first: String(first), wave: String(wave), pause: String(pause) } };
@@ -190,10 +203,11 @@ export function wavesFor(rest: number, wave: number): number {
 /** A bot of the first wave comes in about so many seconds. */
 const BOT_SECONDS = 2;
 
-/** About how many minutes the whole order takes from the first entry. */
-export function minutesOf({ bots, first, wave, pause }: Waves): number {
-	const now = Math.min(first, bots - 1);
-	return (wavesFor(bots - now, wave) - 1) * pause + (now * BOT_SECONDS) / 60;
+/** About how many minutes the whole order takes from the first bot. */
+export function minutesOf({ bots, first, wave, pause }: Waves, there = 0): number {
+	const missing = Math.max(bots - there, 1);
+	const now = Math.min(first, missing - 1);
+	return (wavesFor(missing - now, wave) - 1) * pause + (now * BOT_SECONDS) / 60;
 }
 
 export interface Span {
@@ -217,8 +231,8 @@ export function spanOf(minutes: number, lang: "ru" | "en"): Span[] {
 }
 
 /** How they come, in one line. */
-export function howOf({ bots, first, wave, pause }: Waves): { word: WordKey; args: Record<string, number> } {
-	if (first >= bots - 1) {
+export function howOf({ bots, first, wave, pause }: Waves, there = 0): { word: WordKey; args: Record<string, number> } {
+	if (first >= bots - there - 1) {
 		return { word: "population.how.once", args: {} };
 	}
 	return first === 0 ? { word: "population.how.waves", args: { wave, pause } } : { word: "population.how", args: { first, wave, pause } };
@@ -269,8 +283,8 @@ export function argsOf(order: Order): Record<string, unknown> {
 }
 
 export interface PopulationButton {
-	/** choose and change open the window of the choice, stop - the question. */
-	act: "choose" | "change" | "cancel" | "stop";
+	/** choose, more and change open the window of the choice, stop - the question. */
+	act: "choose" | "more" | "change" | "cancel" | "stop";
 	word: WordKey;
 }
 
@@ -288,9 +302,30 @@ export interface PopulationShown {
 type Seen = Pick<ProjectState, "population" | "setup"> & { verdict: Pick<ProjectState["verdict"], "ready" | "world"> };
 
 const CHOOSE: PopulationButton = { act: "choose", word: "population.go" };
-const ORDERED: PopulationButton[] = [{ act: "change", word: "population.change" }, { act: "cancel", word: "population.cancel" }];
+const MORE: PopulationButton = { act: "more", word: "population.more" };
+const CHANGE: PopulationButton = { act: "change", word: "population.change" };
+const CANCEL: PopulationButton = { act: "cancel", word: "population.cancel" };
+const STOP: PopulationButton = { act: "stop", word: "population.stop" };
 
-/** What Home says of the bots of the world; null - nothing: there is no server yet, this version cannot do it, or the world is settled. */
+/** The world has bots of its own or of an order from here, and more can be ordered. Whether the memory carries them the window says. */
+export function mayAdd({ state, adds, above }: PopulationView): boolean {
+	return adds && above < BOTS.at(-1)! && (state.kind === "settled" || (state.kind === "goes" && state.ours));
+}
+
+/** An order that is not carried out yet: when its bots begin to come. */
+function waits({ state, there }: PopulationView, awake: boolean): WordKey {
+	if (there > 0) {
+		return !awake ? "population.waits.world.more" : state.kind === "ordered" ? "population.waits.server.more" : "population.waits.soon";
+	}
+	return !awake ? "population.waits.world" : state.kind === "ordered" ? "population.waits.server" : "population.waits.player";
+}
+
+/** What the server says of an order, as long as it means something: over a settled world only that it was not understood. */
+function refusalOf({ state, refused }: PopulationView): PopulationView["refused"] {
+	return state.kind !== "settled" || refused === "format" || refused === "numbers" ? refused : null;
+}
+
+/** What Home says of the bots of the world; null - nothing: there is no server yet, this version cannot do it, or nothing can be added. */
 export function homePopulation(state: Seen, busy: Busy | null, refused: { details: string } | null = null, pressed: StepFailure | null = null): PopulationShown | null {
 	const { population, setup, verdict } = state;
 	if (!population || !verdict.ready || population.locked === "noStep" || population.locked === "notInstalled" || (setup?.job && !setup.job.background)) {
@@ -305,7 +340,12 @@ export function homePopulation(state: Seen, busy: Busy | null, refused: { detail
 	let buttons: PopulationButton[] = [];
 	switch (now.kind) {
 		case "settled":
-			return null;
+			if (!mayAdd(population)) {
+				return null;
+			}
+			lines.push({ word: "population.there", args: { bots: now.bots }, tone: "quiet" });
+			buttons = [MORE];
+			break;
 		case "empty":
 			lines.push({ word: "population.empty", tone: "quiet" });
 			buttons = [CHOOSE];
@@ -317,8 +357,8 @@ export function homePopulation(state: Seen, busy: Busy | null, refused: { detail
 		case "ordered":
 		case "waiting":
 			order = now.order;
-			lines.push({ word: !awake ? "population.waits.world" : now.kind === "ordered" ? "population.waits.server" : "population.waits.player", tone: "quiet" });
-			buttons = ORDERED;
+			lines.push({ word: waits(population, awake), tone: "quiet" });
+			buttons = [CHANGE, now.kind === "ordered" && now.goes ? STOP : CANCEL];
 			break;
 		case "goes":
 			lines.push({ word: "population.goes", args: { created: now.created, all: now.all }, tone: "ok" });
@@ -326,7 +366,7 @@ export function homePopulation(state: Seen, busy: Busy | null, refused: { detail
 				lines.push({ word: "population.goes.asleep", tone: "quiet" });
 			}
 			if (now.ours) {
-				buttons = [{ act: "stop", word: "population.stop" }];
+				buttons = mayAdd(population) ? [MORE, STOP] : [STOP];
 			} else {
 				lines.push({ word: "population.goes.gm", tone: "quiet" });
 			}
@@ -342,8 +382,9 @@ export function homePopulation(state: Seen, busy: Busy | null, refused: { detail
 	if (failure || refused) {
 		const reason = failure && populationReason(failure);
 		lines.push({ word: "population.failed", tone: "attention" }, ...(reason ? [{ word: reason, tone: "attention" } as const] : []));
-	} else if (population.refused) {
-		lines.push({ word: `population.refused.${population.refused}`, tone: "attention" });
+	} else {
+		const said = refusalOf(population);
+		lines.push(...(said ? [{ word: `population.refused.${said}`, tone: "attention" } as const] : []));
 	}
 	if (locked === "updating") {
 		lines.push({ word: "population.locked.updating", tone: "quiet" });
@@ -354,5 +395,11 @@ export function homePopulation(state: Seen, busy: Busy | null, refused: { detail
 /** The window of the choice is of use: the world can still take an order. */
 export function mayOrder(view: PopulationView | null): boolean {
 	const kind = view?.state.kind;
-	return kind === "empty" || kind === "ordered" || kind === "waiting";
+	return kind === "empty" || kind === "ordered" || kind === "waiting" || (view !== null && mayAdd(view));
+}
+
+/** The question before the stop is of use: bots of an order from here still come. */
+export function mayStop(view: PopulationView | null): boolean {
+	const state = view?.state;
+	return state?.kind === "goes" ? state.ours : state?.kind === "ordered" && state.goes;
 }

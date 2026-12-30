@@ -531,6 +531,23 @@ public class AiBotManager
 		}
 	}
 
+	/** ADR-2015: @return the bots of {@link #callings} in all, a calling of any kind, without the companion */
+	int population()
+	{
+		synchronized (_mixLock)
+		{
+			int n = java.util.Arrays.stream(_coming).sum();
+			for (AiBot bot : getBots())
+			{
+				if (mixed(bot) && !AiCompanion.is(bot.getName()))
+				{
+					n++;
+				}
+			}
+			return n;
+		}
+	}
+
 	/** ADR-0108: does the bot count in the class mix (called under _mixLock)? */
 	private boolean mixed(AiBot bot)
 	{

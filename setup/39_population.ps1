@@ -1,7 +1,8 @@
 # Step 39 (29.12, owner's quizzes, ADR-2015; the launcher runs it hidden, with the input closed): the order "bring bots into the world" for
 # the module of the bots, without questions. By hand a GM does the same in the game with //aibot dynamic.
 #   -Bots <1-500> -First <0-50> -Wave <1-20> -Pause <1-60>
-#                  so many bots in all; First of them at once, the others in waves of 1 to Wave bots, the waves about Pause minutes apart
+#                  so many bots of the world in all, with those that are there already; of the missing ones First at once, the others in
+#                  waves of 1 to Wave bots, the waves about Pause minutes apart
 #   -Cancel        no new bots: an order that waits is cancelled, bots that come already come no more (-Bots 0 is the same)
 #   nothing        what is ordered and how far it is; nothing is changed
 #  - It only writes server\game\data\aibots\population_order.json (UTF-8 without BOM, a temporary file and a replace):
