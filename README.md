@@ -10,9 +10,11 @@ Lineage 2 Interlude для одного игрока. Мир живой: по н
 
 ### 1. Скачайте
 
-### ✅ [Скачать установщик](https://github.com/ViacheslavNechyporenko/L2SinglePlayer/releases/latest/download/L2SinglePlayer-setup.exe)
+### ✅ [Скачать установщик](https://github.com/ViacheslavNechyporenko/L2SinglePlayer/releases/download/launcher-v0.1.0-beta.4/L2SinglePlayer-setup.exe)
 
-Файл `L2SinglePlayer-setup.exe`, около 30 МБ. Windows может написать «Система Windows защитила ваш компьютер»: платной подписи у программы нет.
+Это первая пробная версия лаунчера (0.1.0-beta.4). [Что она умеет и чего пока нет](https://github.com/ViacheslavNechyporenko/L2SinglePlayer/releases/tag/launcher-v0.1.0-beta.4).
+
+Файл `L2SinglePlayer-setup.exe`, около 20 МБ. Windows может написать «Система Windows защитила ваш компьютер»: платной подписи у программы нет.
 Нажмите **«Подробнее» → «Выполнить в любом случае»**.
 
 ### 2. Запустите его
@@ -91,6 +93,11 @@ Windows один раз спросит разрешение — согласит
 
 <details>
 <summary>Другие версии: предрелизная и экспериментальная</summary>
+
+**С лаунчером** скачивать архив не нужно. Версия меняется в нём самом: **«Установка» → «Версия»**, там «Стабильная» (`main`) и «Бета» (`stage`).
+Перейти можно только на версию не старше вашей. Сейчас установщик ставит версию с «Беты»; на «Стабильную» с ней можно будет перейти, когда лаунчер появится и там.
+
+**Без лаунчера** — архивом:
 
 | Версия | Скачать | Для кого |
 |---|---|---|
